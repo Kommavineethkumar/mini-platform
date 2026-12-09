@@ -1,0 +1,54 @@
+$ vitest run --passWithNoTests test/paste-scope.ui.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ❯ test/paste-scope.ui.test.tsx (6 tests | 1 failed) 396ms
+   ✓ dismisses a paste approval when Terminal changes tab 66ms
+   ✓ dismisses a paste approval when Terminal changes hidden 54ms
+   ✓ starts a fresh Find when switching panes and rejects late background pane counts 106ms
+   ✓ drops a delayed Terminal export after a pane switch 54ms
+   ✓ drops a delayed Terminal export after a pane hide 53ms
+   × reports unavailable scrollback without exporting a blank file and permits a fresh export 62ms
+     → expected "click" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st click call:
+
+    Array []
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/paste-scope.ui.test.tsx > reports unavailable scrollback without exporting a blank file and permits a fresh export
+AssertionError: expected "click" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st click call:
+
+    Array []
+
+
+Number of calls: 1
+
+ ❯ test/paste-scope.ui.test.tsx:162:26
+    160|   try {
+    161|     await act(async () => { fixture.panes.get("one")!.onShortcut?.("ex…
+    162|     expect(download).not.toHaveBeenCalled();
+       |                          ^
+    163|     expect(fixture.toast).toHaveBeenCalledExactlyOnceWith("Could not r…
+    164|     expect(fixture.snapshot).toHaveBeenCalledExactlyOnceWith("one");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 passed (6)
+   Start at  06:05:21
+   Duration  1.15s (transform 264ms, setup 0ms, collect 373ms, tests 396ms, environment 165ms, prepare 40ms)
+
+error: script "test" exited with code 1

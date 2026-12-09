@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/share-destination-portal.integration.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/share-destination-portal.integration.test.tsx (1 test) 513ms
+   ✓ shares the rendered Reader draft only to the new project in a disposable Portal  513ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  11:51:07
+   Duration  1.69s (transform 525ms, setup 0ms, collect 746ms, tests 513ms, environment 188ms, prepare 45ms)
+
+$ tsc -p tsconfig.json --noEmit

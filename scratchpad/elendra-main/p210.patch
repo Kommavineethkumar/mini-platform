@@ -1,0 +1,143 @@
+diff --git a/apps/portal/src/appsettings.test.ts b/apps/portal/src/appsettings.test.ts
+index 0b45be49d0301c386da368ded225b7b6fa135bf9..93db4fb01f7e2dd23862cc95e3aba0178d418e2c 100644
+--- a/apps/portal/src/appsettings.test.ts
++++ b/apps/portal/src/appsettings.test.ts
+@@ -1,6 +1,14 @@
+-import { describe, expect, it } from "vitest";
++// @vitest-environment happy-dom
++import { afterEach, describe, expect, it, vi } from "vitest";
+ import { changedEdits, checkInput, columnsInUse, isSetHere, settingsAt, shownValue, sourceWords, summarize, templateName } from "./appsettings";
+ import type { AppConfig, OrgSetting } from "./types";
++import { h, render } from "preact";
++import { act } from "preact/test-utils";
++import { AppSettings } from "./sections/AppSettings";
++
++const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn() }));
++vi.mock("./portal", () => ({ orgApps:ui.apps, appConfig:ui.config, putAppConfig:ui.put }));
++vi.mock("./session", () => ({ useSession:() => ({ org:{ id:"org_fixture", name:"Fixture org", workspaces:[] }, nav:{ params:{} } }) }));
+ 
+ const def = (p: Partial<OrgSetting> & { key: string }): OrgSetting => ({ type: "string", title: p.key, ...p });
+ const cfg = (p: Partial<AppConfig> = {}): AppConfig => ({
+@@ -91,3 +99,43 @@ describe("template names", () => {
+     expect(templateName("tpl_abc")).toBe("tpl_abc");
+   });
+ });
++
++
++describe("Portal app settings form", () => {
++  const root = document.createElement("div");
++  document.body.append(root);
++  afterEach(() => { render(null, root); ui.apps.mockReset(); ui.config.mockReset(); ui.put.mockReset(); });
++  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
++  const field = (rows: number) => root.querySelector<HTMLTextAreaElement>(`textarea[rows="${rows}"]`)!;
++  async function mount(writable: boolean) {
++    const schema = [def({ key:"message", title:"Notice", type:"text" }), def({ key:"rules", title:"Rules", type:"json" })];
++    ui.apps.mockResolvedValue([{ appId:"dev.example.app", name:"Example", version:"1", schema, configured:{ org:0, workspaces:0, projects:0 } }]);
++    ui.config.mockResolvedValue(cfg({ appId:"dev.example.app", orgId:"org_fixture", level:"org", schema, values:{ message:"Before", rules:[] },
++      can:{ org:writable, workspace:false, project:null } }));
++    await act(() => render(h(AppSettings, {}), root));
++    await vi.waitFor(() => expect(field(3)?.value).toBe("Before"));
++  }
++
++  it("does not let a read-only user type a setting that cannot be saved", async () => {
++    await mount(false);
++    expect(field(3).disabled).toBe(true);
++    expect(button("Advanced: edit JSON").disabled).toBe(true);
++  });
++
++  it("locks text and open JSON controls while sending one set of app settings", async () => {
++    await mount(true);
++    await act(() => button("Advanced: edit JSON").click());
++    await act(() => { field(3).value = "Save this exact message"; field(3).dispatchEvent(new Event("input", { bubbles:true })); });
++    let release!: () => void;
++    const gate = new Promise<void>(resolve => { release = resolve; });
++    ui.put.mockReturnValue(gate);
++    const save = button("Save for Fixture org");
++    try {
++      await act(() => { save.click(); save.click(); });
++      expect(field(3).disabled).toBe(true);
++      expect(field(10).disabled).toBe(true);
++      expect(button("Use this JSON").disabled).toBe(true);
++      expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message:"Save this exact message" }]]);
++    } finally { await act(async () => { release(); await gate; }); }
++  });
++});
+diff --git a/apps/portal/src/sections/AppSettings.tsx b/apps/portal/src/sections/AppSettings.tsx
+index af1e801a92d9fa7a9541c18cf20ab4e9171e0cf5..f6d19c1505d202ade697d0ac856463b41246135d 100644
+--- a/apps/portal/src/sections/AppSettings.tsx
++++ b/apps/portal/src/sections/AppSettings.tsx
+@@ -1,6 +1,6 @@
+ // Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
+ // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
+-import { useEffect, useMemo, useState } from "preact/hooks";
++import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+ import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
+ import * as api from "../portal";
+ import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+@@ -113,13 +113,20 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
+   const [edits, setEdits] = useState<Record<string, unknown>>({});
+   const [problems, setProblems] = useState<Record<string, string>>({});
+   const [busy, wrap] = useBusy();
++  const writing = useRef(false);
++  const commit = async (work: () => Promise<unknown>) => {
++    if (!writable || writing.current) return;
++    writing.current = true;
++    try { await wrap(work); } finally { writing.current = false; }
++  };
+   const pending = changedEdits(cfg, edits);
+   const dirty = Object.keys(pending).length > 0;
+ 
+-  const setEdit = (key: string, v: unknown) => { setEdits((e) => ({ ...e, [key]: v })); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
++  const setEdit = (key: string, v: unknown) => { if (!writable || writing.current) return; setEdits((e) => ({ ...e, [key]: v })); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
+   const dropEdit = (key: string) => setEdits((e) => { const { [key]: _, ...rest } = e; return rest; });
+ 
+   const save = async () => {
++    if (!writable || writing.current || !dirty) return;
+     const out: Record<string, unknown> = {};
+     const bad: Record<string, string> = {};
+     for (const [k, raw] of Object.entries(pending)) {
+@@ -129,12 +136,13 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
+     }
+     setProblems(bad);
+     if (Object.keys(bad).length) { toast("Fix the highlighted settings first.", "error"); return; }
+-    await wrap(() => run({ done: `Saved for ${scopeName ?? "this scope"}` }, () => api.putAppConfig(level, targetId, app.appId, out), async () => { setEdits({}); await onSaved(); }));
++    await commit(() => run({ done: `Saved for ${scopeName ?? "this scope"}` }, () => api.putAppConfig(level, targetId, app.appId, out), async () => { setEdits({}); await onSaved(); }));
+   };
+   const reset = async (def: OrgSetting) => {
++    if (!writable || writing.current) return;
+     const ok = await confirmDialog({ title: `Reset "${def.title}" to inherited?`, body: `${scopeName ?? "This scope"} will use the value it inherits again. The value set here is removed.`, confirmLabel: "Reset", danger: false });
+     if (!ok) return;
+-    await wrap(() => run({ done: "Reset to inherited" }, () => api.putAppConfig(level, targetId, app.appId, { [def.key]: null }), async () => { dropEdit(def.key); await onSaved(); }));
++    await commit(() => run({ done: "Reset to inherited" }, () => api.putAppConfig(level, targetId, app.appId, { [def.key]: null }), async () => { dropEdit(def.key); await onSaved(); }));
+   };
+ 
+   const teamBoard = isTeamBoard(app.appId);
+@@ -203,7 +211,7 @@ function SettingControl({ def, value, disabled, problem, onChange }: { def: OrgS
+       return <input id={id} class="inp" type="number" step={def.type === "integer" ? 1 : "any"} min={def.min} max={def.max} disabled={disabled} aria-invalid={!!problem}
+         value={value === undefined || value === null ? "" : String(value)} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
+     case "text":
+-      return <TextArea value={String(value ?? "")} rows={3} onInput={onChange} />;
++      return <TextArea ariaLabel={def.title} value={String(value ?? "")} rows={3} disabled={disabled} onInput={onChange} />;
+     case "json":
+       return <JsonControl def={def} value={value} disabled={disabled} onChange={onChange} />;
+     default:
+@@ -218,6 +226,7 @@ function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; valu
+   const [problem, setProblem] = useState<string | null>(null);
+   const show = () => { setText(JSON.stringify(value ?? null, null, 2)); setProblem(null); setOpen(true); };
+   const apply = () => {
++    if (disabled) return;
+     const r = checkInput(def, text);
+     if (!r.ok) { setProblem(r.problem); return; }
+     onChange(r.value);
+@@ -229,9 +238,9 @@ function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; valu
+       {!open && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show}>Advanced: edit JSON</Button></div>}
+       {open && (
+         <>
+-          <TextArea mono rows={10} value={text} onInput={(v) => { setText(v); setProblem(null); }} />
++          <TextArea ariaLabel={`${def.title} JSON`} mono rows={10} value={text} disabled={disabled} onInput={(v) => { if (!disabled) { setText(v); setProblem(null); } }} />
+           {problem && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{problem}</div>}
+-          <div style={{ display: "flex", gap: 6 }}><Button size="sm" kind="primary" onClick={apply}>Use this JSON</Button><Button size="sm" onClick={() => setOpen(false)}>Cancel</Button></div>
++          <div style={{ display: "flex", gap: 6 }}><Button size="sm" kind="primary" disabled={disabled} onClick={apply}>Use this JSON</Button><Button size="sm" disabled={disabled} onClick={() => setOpen(false)}>Cancel</Button></div>
+         </>
+       )}
+     </div>

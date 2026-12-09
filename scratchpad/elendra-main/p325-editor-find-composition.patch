@@ -1,0 +1,50 @@
+diff --git a/apps/editor/src/FindInFiles.tsx b/apps/editor/src/FindInFiles.tsx
+index 3393c7e2d..2218eb076 100644
+--- a/apps/editor/src/FindInFiles.tsx
++++ b/apps/editor/src/FindInFiles.tsx
+@@ -54,10 +54,11 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
+   useEffect(() => { document.getElementById(`fif-${i}`)?.scrollIntoView({ block: "nearest" }); }, [i, res]);
+ 
+   const key = (e: KeyboardEvent) => {
++    if (e.isComposing || e.keyCode === 229) return;
+     if (e.key === "Escape") { e.preventDefault(); onClose(); }
+     else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(targets.length - 1, x + 1)); }
+     else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
+-    else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); const t = targets[i]; if (t) pick(t); }
++    else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (e.repeat) return; const t = targets[i]; if (t) pick(t); }
+   };
+ 
+   const short = q.trim().length < MIN_QUERY;
+diff --git a/apps/editor/test/find-in-files.ui.test.tsx b/apps/editor/test/find-in-files.ui.test.tsx
+index eb286cd6b..cb1d3e899 100644
+--- a/apps/editor/test/find-in-files.ui.test.tsx
++++ b/apps/editor/test/find-in-files.ui.test.tsx
+@@ -36,3 +36,28 @@ it.each(["query", "case"] as const)("disables old Editor Find results immediatel
+   await act(() => { enter(); });
+   expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/new.txt", line: 1, column: 1 });
+ });
++
++it("leaves composition keys alone and opens a result only on fresh Enter", async () => {
++  document.body.append(root);
++  const pick = vi.fn();
++  const close = vi.fn();
++  const run = vi.fn().mockResolvedValue(result("/fixture/current.txt"));
++  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={close} />, root); });
++  const input = root.querySelector<HTMLInputElement>("input")!;
++  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("current.txt"));
++  const key = (name: string, options: KeyboardEventInit = {}, keyCode?: number) => {
++    const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options });
++    if (keyCode !== undefined) Object.defineProperty(e, "keyCode", { value: keyCode });
++    input.dispatchEvent(e);
++    return e;
++  };
++  for (const name of ["Escape", "Enter", "ArrowDown"]) {
++    expect(key(name, { isComposing: true }).defaultPrevented).toBe(false);
++  }
++  expect(key("Enter", {}, 229).defaultPrevented).toBe(false);
++  key("Enter", { repeat: true });
++  expect(close).not.toHaveBeenCalled();
++  expect(pick).not.toHaveBeenCalled();
++  expect(key("Enter").defaultPrevented).toBe(true);
++  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/current.txt", line: 1, column: 1 });
++});

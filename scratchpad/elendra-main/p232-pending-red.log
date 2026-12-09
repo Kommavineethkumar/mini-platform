@@ -1,0 +1,68 @@
+
+> @mini-app/canvas@0.2.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+> vitest run --passWithNoTests workshop.ui -t 'private workshop title'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ❯ test/workshop.ui.test.tsx (24 tests | 1 failed | 23 skipped) 67ms
+   ↓ recovers only the author's private drafts after the facilitator starts another workshop
+   ↓ pages earlier drafts on request without loading current-session or other-author drafts
+   ↓ discards only the confirmed earlier local idea and leaves the shared workshop intact
+   ↓ does not discard a newer copy saved by another pane after review
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: open
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: closed
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: in transit
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: replaced
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: publication
+   ↓ a facilitated workshop > a second teammate on the same device cannot see or share the first teammate's unfinished ideas
+   ↓ a facilitated workshop > does not show optimistic selections as shared voting totals
+   ↓ a facilitated workshop > keeps two rapid votes and does not toggle off a repeated Add vote click
+   ↓ a facilitated workshop > distinguishes my saved ballot from the frozen totals after a late change and reconnect
+   ↓ a facilitated workshop > takes two teammates from private ideas to a published decision with assigned tasks, in the list view
+   ↓ a facilitated workshop > keeps two private ideas written in separate panes of the same device and reveals each once
+   ↓ a facilitated workshop > keeps both ballots consistent when a held draft save finishes with voting open
+   ↓ a facilitated workshop > keeps both ballots consistent when a held draft save finishes with voting closed
+   ↓ a facilitated workshop > shares a teammate's drafts once after a reconnect across the stage change, and lets a late joiner vote
+   ↓ a facilitated workshop > keeps a draft the portal refused, says so, and shares it after a reconnect without trying in a loop
+   ↓ a facilitated workshop > keeps drafts that missed the vote on the device, marked as too late, until their author discards them
+   ↓ a facilitated workshop > leaves the reviewed draft editable when the connected Portal cannot publish atomically
+   ↓ a facilitated workshop > recovers the complete publication after a lost reply, without adding tasks
+   × keeps a private workshop title when the optimistic start is refused 67ms
+     → expected <h2 class="wk-title"></h2> to be null
+   ↓ does not carry a pending workshop start or its refusal to another workspace
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/workshop.ui.test.tsx > keeps a private workshop title when the optimistic start is refused
+AssertionError: expected <h2 class="wk-title"></h2> to be null
+
+- Expected: 
+null
+
++ Received: 
+<h2
+  class="wk-title"
+>
+  Can we improve onboarding without more setup?
+</h2>
+
+ ❯ test/workshop.ui.test.tsx:1505:47
+    1503|     });
+    1504|     await vi.waitFor(() => expect(workshop.waiting).toBeGreaterThan(0)…
+    1505|     expect(a.host.querySelector(".wk-title")).toBeNull();
+       |                                               ^
+    1506|     expect(a.text()).toContain("Waiting for Portal to confirm the work…
+    1507|     expect(a.host.querySelector('textarea[placeholder="One idea, in a …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 23 skipped (24)
+   Start at  22:05:53
+   Duration  1.12s (transform 454ms, setup 0ms, collect 599ms, tests 67ms, environment 186ms, prepare 52ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/canvas@0.2.0 test: `vitest run --passWithNoTests workshop.ui -t 'private workshop title'`
+Exit status 1

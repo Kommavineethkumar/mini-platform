@@ -1,0 +1,76 @@
+diff --git a/apps/checkin/test/portal-snapshot.integration.test.tsx b/apps/checkin/test/portal-snapshot.integration.test.tsx
+index 4fd82053cf891f1b02f4c7a35fbeac206d3cc696..b23122ed25132655b309a7dfac2d8d08d71cd69d 100644
+--- a/apps/checkin/test/portal-snapshot.integration.test.tsx
++++ b/apps/checkin/test/portal-snapshot.integration.test.tsx
+@@ -14,11 +14,24 @@ const fixture = vi.hoisted(() => {
+     context: { account: "fixture", org: env.MINI_P207_ORG, workspace: env.MINI_P207_WORKSPACE, project: env.MINI_P207_PROJECT },
+     rejectSnapshot: env.MINI_P207_REJECT_SNAPSHOT === "1",
+     release: env.MINI_P207_RELEASE === "1",
++    store: new Map<string, unknown>(),
+     request: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(),
+   };
+ });
+ vi.mock("@mini/sdk", () => ({ mini: {
+   context: fixture.context, on: () => () => {}, ui: {}, cap: async () => ({ value: null }),
++  kv: {
++    async get(key: string, workspace: string) {
++      expect(workspace).toBe(fixture.context.workspace);
++      return structuredClone(fixture.store.get(key));
++    },
++    async compareExchange(key: string, before: unknown, after: unknown, workspace: string) {
++      expect(workspace).toBe(fixture.context.workspace);
++      if (JSON.stringify(fixture.store.get(key)) !== JSON.stringify(before)) return false;
++      if (after === undefined) fixture.store.delete(key); else fixture.store.set(key, structuredClone(after));
++      return true;
++    },
++  },
+   portal: { request: fixture.request },
+ } }));
+ 
+@@ -29,6 +42,8 @@ it.skipIf(!fixture.base)("renders the scoped snapshot outcome from a disposable
+   expect(base.port).not.toBe("");
+   expect(fixture.token).toBeTruthy();
+   const updatesPath = "projects/" + fixture.context.project + "/updates";
++  const operationPrefix = "projects/" + fixture.context.project + "/check-in-operations/";
++  const checkinWrites = () => fixture.request.mock.calls.filter(([, m, p]) => m === "POST" && p.startsWith(operationPrefix));
+   const releaseReads = new Set(["projects/" + fixture.context.project + "/milestones", "projects/" + fixture.context.project + "/board"]);
+   const snapshotsPath = "orgs/" + fixture.context.org + "/snapshots";
+   let release!: () => void;
+@@ -39,9 +54,11 @@ it.skipIf(!fixture.base)("renders the scoped snapshot outcome from a disposable
+   fixture.request.mockImplementation(async (account, method, path, body) => {
+     expect(account).toBe("fixture");
+     const update = path === updatesPath;
++    const operation = path.startsWith(operationPrefix) && /^[a-zA-Z0-9_-]{16,128}$/.test(path.slice(operationPrefix.length));
++    const identity = method === "GET" && path === "me";
+     const snapshot = path === snapshotsPath && method === "POST";
+     const seen = method === "POST" && /^project-updates\/[^/]+\/seen$/.test(path);
+-    if (!update && !snapshot && !seen && !(fixture.release && method === "GET" && releaseReads.has(path))) throw new Error("Unexpected fixture path: " + path);
++    if (!update && !operation && !identity && !snapshot && !seen && !(fixture.release && method === "GET" && releaseReads.has(path))) throw new Error("Unexpected fixture path: " + path);
+     if (seen) return {}; // avoid a second real write when the writer reopens
+     const target = new URL(base.toString().replace(/\/$/, "") + "/" + path);
+     const response = await fetch(target, {
+@@ -52,7 +69,7 @@ it.skipIf(!fixture.base)("renders the scoped snapshot outcome from a disposable
+     const value = await response.json();
+     if (snapshot) { snapshotStatus = response.status; if (response.ok) snapshotToken = value.token; }
+     if (!response.ok) throw new Error("Portal refused request (" + response.status + ")");
+-    if (!fixture.release && update && method === "POST") { recorded = true; await hold; }
++    if (!fixture.release && operation && method === "POST") { recorded = true; await hold; }
+     return value;
+   });
+ 
+@@ -106,11 +123,13 @@ it.skipIf(!fixture.base)("renders the scoped snapshot outcome from a disposable
+     if (fixture.rejectSnapshot) expect(snapshotStatus).toBe(400);
+     else await verifyRecipient("Fixture submitted check-in", "Unsaved next fixture draft");
+     expect(root.querySelector("textarea")?.value).toBe("Unsaved next fixture draft");
+-    expect(fixture.request.mock.calls.filter(([, m, p]) => m === "POST" && p === updatesPath)).toHaveLength(1);
++    expect(checkinWrites()).toHaveLength(1);
++    expect(fixture.request.mock.calls.filter(([, m, p]) => m === "POST" && p === updatesPath)).toHaveLength(0);
++    expect(fixture.store.size).toBe(0);
+     await act(async () => { render(null, root); });
+     await act(async () => { render(<App />, root); });
+     await vi.waitFor(() => expect(root.textContent).toContain("Fixture submitted check-in"));
+-    expect(fixture.request.mock.calls.filter(([, m, p]) => m === "POST" && p === updatesPath)).toHaveLength(1);
++    expect(checkinWrites()).toHaveLength(1);
+   } finally {
+     release();
+     await act(async () => { render(null, root); });

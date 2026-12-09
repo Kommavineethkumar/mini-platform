@@ -1,0 +1,181 @@
+diff --git a/crates/mini-host/src/api.rs b/crates/mini-host/src/api.rs
+index c0b3933f..8c8e7592 100644
+--- a/crates/mini-host/src/api.rs
++++ b/crates/mini-host/src/api.rs
+@@ -607,11 +607,15 @@ async fn collab_forward(
+             path.push_str(&format!("/{a}/{}?seal={}", enc(workshop), enc(seal)));
+         }
+         Some(a) if a == "walkthrough-share-receipt" => {
+-            // Match Portal's opaque operation ID format. Forward only this query field.
+-            let operation = text("operationId").filter(|s| (16..=80).contains(&s.len())
+-                && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)))
+-                .ok_or_else(|| err(ErrorCode::InvalidInput, "A valid walkthrough share operation id is required."))?;
+-            path.push_str(&format!("/{a}?operationId={}", enc(operation)));
++            // Forward one exact query mode, never a room write or arbitrary user-supplied query fields.
++            match (q.get("operationId"), q.get("probe").map(String::as_str)) {
++                (Some(operation), None) if (16..=80).contains(&operation.len())
++                    && operation.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)) => {
++                    path.push_str(&format!("/{a}?operationId={}", enc(operation)));
++                }
++                (None, Some("1")) => path.push_str(&format!("/{a}?probe=1")),
++                _ => return Err(err(ErrorCode::InvalidInput, "Use a walkthrough share operation id or a capability probe, not both.")),
++            }
+         }
+         Some(a) => path.push_str(&format!("/{a}")),
+         None => {
+@@ -3078,6 +3082,15 @@ mod tests {
+         assert_eq!(forwarded, json!({"method":"GET",
+             "path":"/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-share-receipt?operationId=p184_first_exact_step",
+             "auth":"Bearer ptok","body":null}));
++        let probe = format!("{receipt_path}?{identity}&probe=1&title=private");
++        let (status, forwarded) = call("GET", probe.clone(), browser.clone(), None).await;
++        assert_eq!(status, 200);
++        assert_eq!(forwarded, json!({"method":"GET",
++            "path":"/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-share-receipt?probe=1",
++            "auth":"Bearer ptok","body":null}));
++        assert_eq!(call("GET", format!("{probe}&operationId=p184_first_exact_step"), browser.clone(), None).await.0, 400);
++        assert_eq!(call("GET", probe.replace("probe=1", "probe=0"), browser.clone(), None).await.0, 400);
++        assert_eq!(call("GET", format!("{probe}&app_id=dev.mini.browser"), app.clone(), None).await.0, 404);
+         let (browser_runner, _) = host.state.mint_token(TokenKind::AgentRun, Some("dev.mini.browser"), None, json!({}), None).unwrap();
+         for wrong in [browser_runner, app.clone(), shell.clone()] {
+             assert_eq!(call("GET", format!("{receipt}&app_id=dev.mini.browser"), wrong, None).await.0, 404);
+diff --git a/crates/mini-portal/src/http.rs b/crates/mini-portal/src/http.rs
+index 181856e3..6534a0fb 100644
+--- a/crates/mini-portal/src/http.rs
++++ b/crates/mini-portal/src/http.rs
+@@ -4273,8 +4273,9 @@ async fn collab_walkthrough_share_receipt(
+     Path(p): Path<collab::RoomPath>,
+     Query(q): Query<collab::WalkthroughShareReceiptQuery>,
+ ) -> Response {
++    let epoch = s.events().epoch();
+     private_json_response(s.store.read(move |tx|
+-        collab::read_walkthrough_share_receipt(tx, &c.user, &p, &q.operation_id)).await)
++        collab::read_walkthrough_share_receipt(tx, &c.user, &p, q, epoch)).await)
+ }
+ 
+ async fn collab_walkthrough_remove_guest(
+diff --git a/crates/mini-portal/src/service/collab.rs b/crates/mini-portal/src/service/collab.rs
+index fea25d47..beba7137 100644
+--- a/crates/mini-portal/src/service/collab.rs
++++ b/crates/mini-portal/src/service/collab.rs
+@@ -102,7 +102,8 @@ pub struct WalkthroughShareIn {
+ #[derive(Debug, Deserialize)]
+ #[serde(rename_all = "camelCase", deny_unknown_fields)]
+ pub struct WalkthroughShareReceiptQuery {
+-    pub operation_id: String,
++    pub operation_id: Option<String>,
++    pub probe: Option<u8>,
+ }
+ 
+ /// Remove one recorded guest, never replace the audience with a client-supplied list.
+@@ -515,27 +516,50 @@ fn walkthrough_share_receipt_json(operation: &str, r: &WalkthroughShareReceipt)
+         "head": r.revision, "stepSeq": r.step, "expiresAt": r.expires_at})
+ }
+ 
+-/// Check a historical acknowledgement without opening a writable room or exposing shared page data.
+-pub fn read_walkthrough_share_receipt(
+-    tx: &mut dyn Tx, user: &User, p: &RoomPath, operation: &str,
+-) -> MiniResult<Value> {
+-    let missing = || MiniError::not_found("Walkthrough share receipt not found.");
+-    if !is_browser_walkthrough(p) || !valid_walkthrough_share_operation(operation) {
+-        return Err(missing());
++fn walkthrough_receipt_missing() -> MiniError {
++    MiniError::not_found("Walkthrough share receipt not found.")
++}
++
++fn walkthrough_receipt_room(
++    tx: &mut dyn Tx, user: &User, p: &RoomPath,
++) -> MiniResult<(Room, CollabEntryRow)> {
++    if !is_browser_walkthrough(p) {
++        return Err(walkthrough_receipt_missing());
+     }
+     let (room, roles) = open(tx, user, p)?;
+     if !perm::allowed(&roles, Perm::WriteCollab) {
+-        return Err(missing());
++        return Err(walkthrough_receipt_missing());
+     }
+     let meta = tx.collab_entry(&room.key, "e", "meta")?
+-        .filter(|meta| !meta.tomb && meta.by_user == user.id).ok_or_else(missing)?;
+-    let receipt = tx.walkthrough_share_receipt(&room.key, &user.id, operation)?
+-        .filter(|r| r.expires_at > now_ms() && meta.value.get("started").and_then(Value::as_i64) == Some(r.started))
+-        .ok_or_else(missing)?;
+-    if tx.collab_room_head(&room.key)?.is_none_or(|head| head < receipt.revision) {
+-        return Err(missing());
+-    }
+-    Ok(walkthrough_share_receipt_json(operation, &receipt))
++        .filter(|meta| !meta.tomb && meta.by_user == user.id).ok_or_else(walkthrough_receipt_missing)?;
++    Ok((room, meta))
++}
++
++/// Check a historical acknowledgement without opening a writable room or exposing shared page data.
++pub fn read_walkthrough_share_receipt(
++    tx: &mut dyn Tx, user: &User, p: &RoomPath, q: WalkthroughShareReceiptQuery, epoch: i64,
++) -> MiniResult<Value> {
++    match (q.operation_id.as_deref(), q.probe) {
++        (Some(operation), None) if valid_walkthrough_share_operation(operation) => {
++            let (room, meta) = walkthrough_receipt_room(tx, user, p)?;
++            let receipt = tx.walkthrough_share_receipt(&room.key, &user.id, operation)?
++                .filter(|r| r.expires_at > now_ms() && meta.value.get("started").and_then(Value::as_i64) == Some(r.started))
++                .ok_or_else(walkthrough_receipt_missing)?;
++            if tx.collab_room_head(&room.key)?.is_none_or(|head| head < receipt.revision) {
++                return Err(walkthrough_receipt_missing());
++            }
++            Ok(walkthrough_share_receipt_json(operation, &receipt))
++        }
++        (None, Some(1)) => {
++            // A positive response through the real receipt path proves both Host routing and Portal support.
++            let (room, meta) = walkthrough_receipt_room(tx, user, p)?;
++            let started = meta.value.get("started").and_then(Value::as_i64)
++                .filter(|n| *n >= 0 && meta.value.get("ended").is_none()).ok_or_else(walkthrough_receipt_missing)?;
++            let head = tx.collab_room_head(&room.key)?.filter(|head| *head > 0).ok_or_else(walkthrough_receipt_missing)?;
++            Ok(json!({"walkthroughShareReceiptVersion": 1, "started": started, "expectedEpoch": epoch, "head": head}))
++        }
++        _ => Err(MiniError::invalid("Use a walkthrough share operation id or a capability probe, not both.")),
++    }
+ }
+ 
+ /// Publish the next explicitly reviewed page. The server computes its sequence, and never creates or reopens a room.
+diff --git a/crates/mini-portal/tests/collab.rs b/crates/mini-portal/tests/collab.rs
+index 4f54137d..067bde8f 100644
+--- a/crates/mini-portal/tests/collab.rs
++++ b/crates/mini-portal/tests/collab.rs
+@@ -548,6 +548,7 @@ fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
+     let room = project_room(&c, "walkthrough-share-receipts").replace(APP, "dev.mini.browser");
+     let action = format!("{room}/walkthrough-share");
+     let receipt_path = |id: &str| format!("{room}/walkthrough-share-receipt?operationId={id}");
++    let probe = format!("{room}/walkthrough-share-receipt?probe=1");
+     let original_id = "test-walkthrough-first";
+     let later_id = "test-walkthrough-later";
+     let missing = "test-walkthrough-missing";
+@@ -563,6 +564,11 @@ fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
+     let share = |head: i64, id: &str, url: &str| json!({"expectedEpoch":epoch,"expectedHead":head,
+         "started":12,"url":url,"title":"Page text is not a receipt","highlight":"Selection is not a receipt","operationId":id});
+     assert_eq!(p.get(&receipt_path(original_id), &c.rahul).0, 404);
++    assert_eq!(p.ok(p.get(&probe, &c.rahul)), json!({"walkthroughShareReceiptVersion":1,"started":12,"expectedEpoch":epoch,"head":2}));
++    assert_eq!(p.get(&probe, &c.priya).0, 404);
++    assert_eq!(p.get(&format!("{probe}&operationId={original_id}"), &c.rahul).0, 400);
++    assert_eq!(p.get(&probe.replace("probe=1", "probe=2"), &c.rahul).0, 400);
++    assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 2);
+     let first = p.ok(p.post(&action, &c.rahul, share(2, original_id, "https://example.test/first")));
+     let second_token = p.ok(p.call("POST", "/auth/login", None,
+         Some(json!({"email":"rahul@acme.test","password":"correct horse"}))))["token"].as_str().unwrap().to_owned();
+@@ -590,6 +596,8 @@ fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
+     assert_ne!(reopened["walkthroughEpoch"], epoch);
+     assert_eq!(p.ok(p.get(&receipt_path(original_id), &c.rahul)), exact);
+     assert_eq!(p.ok(p.get(&receipt_path(later_id), &c.rahul))["stepSeq"], 2);
++    assert_eq!(p.ok(p.get(&probe, &c.rahul)), json!({"walkthroughShareReceiptVersion":1,"started":12,
++        "expectedEpoch":reopened["walkthroughEpoch"],"head":4}));
+     assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 4);
+     // Only the exact historical acknowledgement expires; checking it does not touch the room.
+     rusqlite::Connection::open(dir.path().join("portal.db")).unwrap()
+@@ -603,6 +611,10 @@ fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
+     assert_eq!(p.get(&receipt_path(later_id), &c.rahul).0, 404);
+ 
+     // A restored copy taken before the share cannot claim the operation or publish anything.
++    let end = format!("{room}/walkthrough-end");
++    p.ok(p.post(&end, &c.rahul, json!({"expectedEpoch":reopened["walkthroughEpoch"],"expectedHead":5,"started":42})));
++    assert_eq!(p.get(&probe, &c.rahul).0, 404);
++
+     let restored = start_at(snapshot.path(), false, vec![]);
+     assert_eq!(restored.get(&receipt_path(original_id), &c.rahul).0, 404);
+     assert_eq!(restored.get(&receipt_path(later_id), &c.rahul).0, 404);

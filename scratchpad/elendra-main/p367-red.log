@@ -1,0 +1,53 @@
+$ vitest run --passWithNoTests test/launch.test.tsx -t "keeps routine actions exclusive"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes
+
+ ❯ test/launch.test.tsx (12 tests | 2 failed | 10 skipped) 45ms
+   ↓ opens the blueprint from initial view parameters
+   ↓ starts the sheet in the bot's own mode, so an Ask bot is not quietly made Read only
+   ↓ an Open in Recipes for a recipe this view has not loaded yet reads the list again
+   ↓ prefills Browser inputs on cold launch and waits for Run
+   ↓ updates Browser inputs on a direct warm handoff, including the same recipe
+   ↓ updates Browser inputs on a wrapped warm handoff, including the same recipe
+   ↓ starts a recipe only once when Run is clicked twice before repaint
+   ↓ keeps each sidebar recipe busy until its own run finishes
+   ↓ lets the user retry a failed recipe without retrying it automatically
+   ↓ claims one routine save before a same-turn Run now click
+   × keeps routine actions exclusive when Delete routine is pressed first 32ms
+     → expected "removeRoutine" to be called 1 times, but got 2 times
+   × keeps routine actions exclusive when Save is pressed first 12ms
+     → expected "removeRoutine" to be called +0 times, but got 1 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/launch.test.tsx > keeps routine actions exclusive when Delete routine is pressed first
+AssertionError: expected "removeRoutine" to be called 1 times, but got 2 times
+ ❯ test/launch.test.tsx:222:20
+    220|       onClose={onClose} onSaved={onSaved} />, root));
+    221|     await act(() => { button(first).click(); button("Delete routine").…
+    222|     expect(remove).toHaveBeenCalledTimes(removing ? 1 : 0);
+       |                    ^
+    223|     expect(save).toHaveBeenCalledTimes(removing ? 0 : 1);
+    224|     await act(async () => { refuse(new Error("Fixture refused the acti…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/launch.test.tsx > keeps routine actions exclusive when Save is pressed first
+AssertionError: expected "removeRoutine" to be called +0 times, but got 1 times
+ ❯ test/launch.test.tsx:222:20
+    220|       onClose={onClose} onSaved={onSaved} />, root));
+    221|     await act(() => { button(first).click(); button("Delete routine").…
+    222|     expect(remove).toHaveBeenCalledTimes(removing ? 1 : 0);
+       |                    ^
+    223|     expect(save).toHaveBeenCalledTimes(removing ? 0 : 1);
+    224|     await act(async () => { refuse(new Error("Fixture refused the acti…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 10 skipped (12)
+   Start at  10:07:34
+   Duration  2.39s (transform 864ms, setup 0ms, collect 1.25s, tests 45ms, environment 282ms, prepare 136ms)
+
+error: script "test" exited with code 1

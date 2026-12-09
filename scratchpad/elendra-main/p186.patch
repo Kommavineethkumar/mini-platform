@@ -1,0 +1,75 @@
+diff --git a/apps/agent/src/ui/Composer.tsx b/apps/agent/src/ui/Composer.tsx
+index 2bd06960..1b22e7e3 100644
+--- a/apps/agent/src/ui/Composer.tsx
++++ b/apps/agent/src/ui/Composer.tsx
+@@ -612,11 +612,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
+       const arg = (cmd[2] ?? "").trim();
+       // A skill of the same name wins (as it always has), and /compact stays the controller's own.
+       const taken = name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
++      const draftAtSubmit = fromBox ? c.draftRevision(convId) : undefined;
++      const editsAtSubmit = edits.current;
+       const done = (keep = "") => {
+-        // Only the typed text is the draft: a starter chip never touches it.
+-        if (!fromBox) return;
++        if (!fromBox || edits.current !== editsAtSubmit || c.draftRevision(convId) !== draftAtSubmit) return;
+         c.saveDraft(convId, keep);
+-        if (ta.current && ta.current.value === submitted) { edits.current++; setText(keep); }
++        if (ta.current) { edits.current++; setText(keep); }
+       };
+       if (name === "schedule") { void c.send(submitted).then(sent => { if (sent) done(); }); return; }
+       if (!taken && UI_COMMANDS.has(name)) {
+diff --git a/apps/agent/test/composer.test.tsx b/apps/agent/test/composer.test.tsx
+index 324bd89a..2ae7add1 100644
+--- a/apps/agent/test/composer.test.tsx
++++ b/apps/agent/test/composer.test.tsx
+@@ -190,6 +190,50 @@ describe("hero starters go through the composer's own submission", () => {
+     expect(t.drafts.get(undefined)).toBe("");
+   });
+ 
++  it.each(["same words", "reopened chat", "unchanged", "failed command"] as const)("clears only the draft used for a delayed slash command (%s)", async (scenario) => {
++    const t = setup();
++    const versions = new Map<string | undefined, number>();
++    let revision = 0;
++    let finish!: (ok: boolean) => void;
++    const c = {
++      ...t.c,
++      setInteractionMode: vi.fn(),
++      draftRevision: (id?: string) => versions.get(id),
++      saveDraft: (id: string | undefined, text: string) => {
++        versions.set(id, ++revision);
++        t.drafts.set(id, text);
++      },
++      goalCommand: vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; })),
++    };
++    const open = (id: string) => act(async () => {
++      render(<Composer key={id} c={c as never} s={{ ...t.s, conv: { id } } as never} />, root);
++    });
++    await open("a");
++    await type("/goal show");
++    await act(() => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
++    expect(c.goalCommand).toHaveBeenCalledExactlyOnceWith("show");
++    if (scenario === "same words") {
++      await type("");
++      await type("/goal show");
++    }
++    if (scenario === "reopened chat") {
++      await open("b");
++      await type("Another chat's words");
++      await open("a");
++      await type("Keep this newer draft");
++    }
++    await act(async () => { finish(scenario !== "failed command"); await Promise.resolve(); await Promise.resolve(); });
++    const expected = scenario === "unchanged" ? "" : scenario === "reopened chat" ? "Keep this newer draft" : "/goal show";
++    expect(root.querySelector("textarea")!.value).toBe(expected);
++    expect(t.drafts.get("a")).toBe(expected);
++    if (scenario === "reopened chat") expect(t.drafts.get("b")).toBe("Another chat's words");
++    await open("b");
++    await open("a");
++    await act(async () => { await Promise.resolve(); });
++    expect(root.querySelector("textarea")!.value).toBe(expected);
++    expect(t.c.send).not.toHaveBeenCalled();
++  });
++
+   it("queues a starter behind a running turn instead of bypassing the follow-up choice", async () => {
+     const t = setup({ ensemble: true, session: { running: true, queue: [] } });
+     await show(t);

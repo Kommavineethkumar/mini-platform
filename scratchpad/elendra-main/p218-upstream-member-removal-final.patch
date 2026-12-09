@@ -1,0 +1,137 @@
+diff --git a/apps/portal/src/member-paging-ui.test.ts b/apps/portal/src/member-paging-ui.test.ts
+index 40839f7ed6d9f8efc18881e68a4cf7caf1e38ceb..78bb04dfddd6a333f7729422611349ba60dc2d20 100644
+--- a/apps/portal/src/member-paging-ui.test.ts
++++ b/apps/portal/src/member-paging-ui.test.ts
+@@ -3,16 +3,18 @@ import { h, render } from "preact";
+ import { act } from "preact/test-utils";
+ import { afterEach, beforeEach, expect, it, vi } from "vitest";
+ import { Members } from "./sections/Members";
++import { ConfirmHost } from "./kitx";
+ import { SessionProvider, useBoot } from "./session";
+ 
+ const state = vi.hoisted(() => ({
+   requests: [] as { path: string; method: string; body: unknown }[],
+   hold: new Map<string, (value: unknown) => void>(),
++  roles: new Map<string, string>(),
+ }));
+ 
+ vi.mock("./host", async (orig) => {
+   const real = await orig<typeof import("./host")>();
+-  const row = (id: string) => ({ userId: id, email: `${id}@example.test`, name: "Same Name", role: "member", status: "active" });
++  const row = (id: string) => ({ userId: id, email: `${id}@example.test`, name: "Same Name", role: state.roles.get(id) ?? "member", status: "active" });
+   return {
+     ...real,
+     hostStatus: async () => ({ portals: [] }),
+@@ -65,6 +67,7 @@ function Harness() {
+   if (boot.state !== "ready") return null;
+   const s = boot.session;
+   return h(SessionProvider, { session: s },
++    h(ConfirmHost, {}),
+     h("button", { onClick: () => s.go("members") }, "Open members"),
+     h("button", { onClick: () => { s.switchOrg("beta"); s.go("members"); } }, "Switch org"),
+     h("button", { onClick: () => s.go("audit") }, "Open audit"),
+@@ -75,6 +78,7 @@ function Harness() {
+ beforeEach(() => {
+   state.requests.length = 0;
+   state.hold.clear();
++  state.roles.clear();
+   document.body.append(root);
+   act(() => render(h(Harness, {}), root));
+ });
+@@ -147,3 +151,48 @@ it("can go back to the previous member page while the next page is slow or unava
+   await click("Previous page");
+   await findText("alpha-broken-page@example.test");
+ });
++
++it("dismisses a member removal when the organization changes, and requires a fresh review", async () => {
++  await findText("Open members");
++  await click("Open members");
++  await findText("alpha-first@example.test");
++  const remove = () => need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove Same Name"]'), "remove member button");
++  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Remove now");
++  await act(() => remove().click());
++  await vi.waitFor(() => expect(confirm()).toBeDefined());
++  const old = confirm()!;
++  await click("Switch org");
++  await findText("beta-first@example.test");
++  await act(async () => { old.click(); });
++  expect(confirm()).toBeUndefined();
++  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
++
++  await act(() => remove().click());
++  await vi.waitFor(() => expect(confirm()).toBeDefined());
++  await act(async () => { const fresh = confirm()!; fresh.click(); fresh.click(); });
++  await vi.waitFor(() => expect(state.requests.filter(r => r.method === "DELETE")).toEqual([
++    { path: "/orgs/beta/members/beta-first", method: "DELETE", body: undefined },
++  ]));
++});
++
++it.each(["role refresh", "leaving Members"])("does not submit a removal after %s", async (transition) => {
++  await findText("Open members");
++  await click("Open members");
++  await findText("alpha-first@example.test");
++  const remove = need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove Same Name"]'), "remove");
++  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Remove now");
++  await act(() => remove.click());
++  await vi.waitFor(() => expect(confirm()).toBeDefined());
++  const old = confirm()!;
++  if (transition === "role refresh") {
++    state.roles.set("alpha-first", "developer");
++    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: ["members"] })); });
++    await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>("tbody select")?.value).toBe("developer"));
++  } else {
++    await click("Open audit");
++    await findText("alpha-picker@example.test");
++  }
++  await act(async () => { old.click(); });
++  expect(confirm()).toBeUndefined();
++  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
++});
+diff --git a/apps/portal/src/sections/Members.tsx b/apps/portal/src/sections/Members.tsx
+index d8c05b023250fe40ecc5704f91cd9fa4fe38521e..6745845002a8020e481f75481fe4d546eb68856a 100644
+--- a/apps/portal/src/sections/Members.tsx
++++ b/apps/portal/src/sections/Members.tsx
+@@ -1,4 +1,4 @@
+-import { useEffect, useRef, useState } from "preact/hooks";
++import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+ import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
+ import * as api from "../portal";
+ import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
+@@ -59,6 +59,21 @@ export function Members() {
+     error: waiting ? null : members.error };
+   const page = list.data;
+   const rows = page?.rows ?? [];
++  const reviewKey = JSON.stringify([pageKey, s.me.user.id, manage]);
++  const removalReview = useRef<{ controller: AbortController; key: string; member: Member } | null>(null);
++  const currentReview = useRef({ key: reviewKey, rows });
++  currentReview.current = { key: reviewKey, rows };
++  const canSubmitRemoval = (review: NonNullable<typeof removalReview.current>) => {
++    const current = currentReview.current;
++    return current.key === review.key && current.rows.some(row =>
++      row.userId === review.member.userId && row.role === review.member.role && row.status === review.member.status
++      && row.name === review.member.name && row.email === review.member.email);
++  };
++  useLayoutEffect(() => () => { removalReview.current?.controller.abort(); }, []);
++  useLayoutEffect(() => {
++    const review = removalReview.current;
++    if (review && !canSubmitRemoval(review)) review.controller.abort();
++  }, [reviewKey, rows]);
+   const inv = useResource(() => api.invites(org), [org], !manage);
+   useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
+ 
+@@ -95,7 +110,14 @@ export function Members() {
+     <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
+       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
+-        if (!(await confirmDialog({ title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
++        const confirmation = new AbortController();
++        const review = { controller: confirmation, key: reviewKey, member: m };
++        removalReview.current?.controller.abort();
++        removalReview.current = review;
++        const confirmed = await confirmDialog({ signal: confirmation.signal, title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" });
++        if (removalReview.current !== review) return;
++        removalReview.current = null;
++        if (!confirmed || confirmation.signal.aborted || !canSubmitRemoval(review)) return;
+         await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
+       }} />
+     </span>);

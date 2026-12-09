@@ -1,0 +1,99 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/rollouts-ui.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/rollouts-ui.test.ts (18 tests | 5 failed) 2608ms
+   ✓ shows existing pilot checks and target version to a Catalog approver, and refreshes without promoting 118ms
+   ✓ shows the blocked workflow and distinguishes failed support from a missing observation 54ms
+   ✓ distinguishes an older Portal without staged rollouts from an empty rollout list 52ms
+   ✓ requires confirmation for pause and resume and never promotes from these controls 166ms
+   × does not claim a pause from an unmatched response (another rollout) 115ms
+     → expected 'CatalogWhat members can find, get, or…' not to contain 'Pilot paused.'
+   × does not claim a pause from an unmatched response (another version) 108ms
+     → expected 'CatalogWhat members can find, get, or…' not to contain 'Pilot paused.'
+   × does not claim a pause from an unmatched response (unchanged stage) 107ms
+     → expected 'CatalogWhat members can find, get, or…' not to contain 'Pilot paused.'
+   × does not submit an open pause dialog after the workspace changes 58ms
+     → expected [ [ 'fixture', 'POST', …(2) ] ] to have a length of +0 but got 1
+   × does not refresh from a departed workspace after a late pause response 57ms
+     → expected [ [ 'fixture', 'GET', …(2) ], …(4) ] to have a length of 4 but got 5
+   ✓ reloads a conflict without retrying the rollout action 104ms
+   ✓ does not change an open pilot until a failed refresh is resolved 208ms
+   ✓ keeps a stale pilot draft visible for copying but does not submit it twice 126ms
+   ✓ checks capability read-only and distinguishes no advertisement from an unverifiable workspace 215ms
+   ✓ requires a fresh promotion review when a pilot replaces even a passing report 108ms
+   ✓ recovers an exact promotion after reopen and rollback without replaying the write 261ms
+   ✓ hides a pending promotion and drops a late receipt when the account changes 159ms
+   ✓ clears a refused review without automatically promoting the refreshed one 109ms
+   ✓ closes only the reviewed pending attempt after reopen without blocking another rollout  481ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/rollouts-ui.test.ts > does not claim a pause from an unmatched response (another rollout)
+ FAIL  src/rollouts-ui.test.ts > does not claim a pause from an unmatched response (another version)
+ FAIL  src/rollouts-ui.test.ts > does not claim a pause from an unmatched response (unchanged stage)
+AssertionError: expected 'CatalogWhat members can find, get, or…' not to contain 'Pilot paused.'
+
+Expected: "Pilot paused."
+Received: "CatalogWhat members can find, get, or must have.Publish…Review queueStaged rolloutsStaged rolloutsVersion offers and pilot checks. Pausing or resuming does not change installed copies.Refresh rolloutsPilot paused.fixture.notesPrevious: 1.0.0 · Target: 2.0.0Pilot onlyPromotion blockedPause pilot…Pilot workspaceLatest checkNoteDesignCheck failedWorkspace did not reopenOperationsWaiting for check—"
+
+ ❯ src/rollouts-ui.test.ts:153:32
+    151|   await act(async () => { button("Pause pilot", dialog()).click(); });
+    152|   await vi.waitFor(() => expect(root.querySelector('[role="dialog"]'))…
+    153|   expect(root.textContent).not.toContain("Pilot paused.");
+       |                                ^
+    154|   expect(root.textContent).toContain("Portal did not confirm this pilo…
+    155|   expect(root.textContent).toContain("Pilot only");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  src/rollouts-ui.test.ts > does not submit an open pause dialog after the workspace changes
+AssertionError: expected [ [ 'fixture', 'POST', …(2) ] ] to have a length of +0 but got 1
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ src/rollouts-ui.test.ts:168:19
+    166|   fx.workspace = "fixture/operations";
+    167|   await act(async () => { confirm.click(); });
+    168|   expect(posts()).toHaveLength(0);
+       |                   ^
+    169|   await mount();
+    170|   await vi.waitFor(() => expect(root.querySelector('[role="dialog"]'))…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  src/rollouts-ui.test.ts > does not refresh from a departed workspace after a late pause response
+AssertionError: expected [ [ 'fixture', 'GET', …(2) ], …(4) ] to have a length of 4 but got 5
+
+- Expected
++ Received
+
+- 4
++ 5
+
+ ❯ src/rollouts-ui.test.ts:194:33
+    192|     await held;
+    193|   });
+    194|   expect(fx.request.mock.calls).toHaveLength(before);
+       |                                 ^
+    195|   expect(root.textContent).not.toContain("Pilot paused.");
+    196| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 13 passed (18)
+   Start at  09:00:49
+   Duration  5.86s (transform 718ms, setup 0ms, collect 2.19s, tests 2.61s, environment 518ms, prepare 215ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/portal@0.1.0 test: `vitest run --passWithNoTests src/rollouts-ui.test.ts`
+Exit status 1

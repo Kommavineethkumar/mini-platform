@@ -1,0 +1,38 @@
+$ vitest run --passWithNoTests test/find-in-files.ui.test.tsx -t "leaves composition keys alone"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/find-in-files.ui.test.tsx (3 tests | 1 failed | 2 skipped) 276ms
+   ↓ disables old Editor Find results immediately when query changes
+   ↓ disables old Editor Find results immediately when case changes
+   × leaves composition keys alone and opens a result only on fresh Enter 275ms
+     → expected true to be false // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/find-in-files.ui.test.tsx > leaves composition keys alone and opens a result only on fresh Enter
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/find-in-files.ui.test.tsx:55:63
+     53|   };
+     54|   for (const name of ["Escape", "Enter", "ArrowDown"]) {
+     55|     expect(key(name, { isComposing: true }).defaultPrevented).toBe(fal…
+       |                                                               ^
+     56|   }
+     57|   expect(key("Enter", {}, 229).defaultPrevented).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  07:36:44
+   Duration  1.10s (transform 270ms, setup 0ms, collect 401ms, tests 276ms, environment 182ms, prepare 45ms)
+
+error: script "test" exited with code 1

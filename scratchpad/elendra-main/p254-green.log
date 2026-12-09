@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/work-view.test.tsx (9 tests) 146ms
+ ✓ test/bot-working.test.tsx (14 tests) 485ms
+
+ Test Files  2 passed (2)
+      Tests  23 passed (23)
+   Start at  00:41:12
+   Duration  1.99s (transform 2.60s, setup 0ms, collect 1.64s, tests 631ms, environment 188ms, prepare 77ms)
+

@@ -1,0 +1,72 @@
+diff --git a/apps/agent/src/ui/DeleteConfirm.tsx b/apps/agent/src/ui/DeleteConfirm.tsx
+index 8d6362319..a20328bb7 100644
+--- a/apps/agent/src/ui/DeleteConfirm.tsx
++++ b/apps/agent/src/ui/DeleteConfirm.tsx
+@@ -43,6 +43,7 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
+   const loading = preview === undefined;
+   const [forgetMemory, setForgetMemory] = useState(readSettings(c.mini.settings).memoryConfig.forgetWithChat);
+   const [deleteFiles, setDeleteFiles] = useState(false);
++  const choices = useRef({ forgetMemory, deleteFiles });
+   useEffect(() => {
+     let live = true;
+     void c.deletePreview(cv.id).catch(() => null).then((p) => {
+@@ -57,9 +58,13 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
+   const del = async () => {
+     if (loading || submitted.current) return;
+     submitted.current = true;
++    const cleanup = {
++      forgetMemory: !!preview?.learned.length && choices.current.forgetMemory,
++      deleteFiles: !cv.bot && !!preview?.removable.length && choices.current.deleteFiles,
++    };
+     onClose();
+     try {
+-      const r = await c.remove(cv.id, { forgetMemory: !!preview?.learned.length && forgetMemory, deleteFiles: !cv.bot && !!preview?.removable.length && deleteFiles });
++      const r = await c.remove(cv.id, cleanup);
+       const bits = [
+         r.forgotten ? `forgot ${count(r.forgotten, "note")}` : "",
+         r.filesDeleted ? `deleted ${count(r.filesDeleted, "file")}` : "",
+@@ -79,11 +84,11 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
+       {loading && <div class="muted" role="status">Checking related notes and files…</div>}
+       {preview === null && <div class="muted" role="status">Mini couldn’t check related notes or files. Optional cleanup won’t run.</div>}
+       {learned.length > 0 && (
+-        <Checkbox checked={forgetMemory} onChange={setForgetMemory} label={`Forget the ${count(learned.length, "thing")} only this chat taught the agent`} />
++        <Checkbox checked={forgetMemory} onChange={(v) => { choices.current.forgetMemory = v; setForgetMemory(v); }} label={`Forget the ${count(learned.length, "thing")} only this chat taught the agent`} />
+       )}
+       {removable.length > 0 && cv.bot && <div class="muted">Bot-created files are kept; delete them separately if needed.</div>}
+       {removable.length > 0 && !cv.bot && (
+-        <Checkbox checked={deleteFiles} onChange={setDeleteFiles} label={`Also delete the ${count(removable.length, "file")} the agent made (${removable.slice(0, 3).map((f) => f.title).join(", ")}${removable.length > 3 ? ", …" : ""})`} />
++        <Checkbox checked={deleteFiles} onChange={(v) => { choices.current.deleteFiles = v; setDeleteFiles(v); }} label={`Also delete the ${count(removable.length, "file")} the agent made (${removable.slice(0, 3).map((f) => f.title).join(", ")}${removable.length > 3 ? ", …" : ""})`} />
+       )}
+       {kept.length > 0 && (
+         <div class="muted">{count(kept.length, "file")} the agent wrote {kept.length === 1 ? "stays where it is: it" : "stay where they are: they"} replaced something or can't be removed from here.</div>
+diff --git a/apps/agent/test/bot-header.test.tsx b/apps/agent/test/bot-header.test.tsx
+index 9bd5239e1..eeb7cb24e 100644
+--- a/apps/agent/test/bot-header.test.tsx
++++ b/apps/agent/test/bot-header.test.tsx
+@@ -247,6 +247,26 @@ describe("Deleting from the chat list", () => {
+     expect(close).toHaveBeenCalledTimes(1);
+   });
+ 
++  it("keeps Agent-created files when optional cleanup is unchecked immediately before confirmation", async () => {
++    const { c } = await setup();
++    const cv: ConversationSummary = { id: "conv_fixture", title: "Synthetic chat", updatedAt: 1 };
++    vi.spyOn(c, "deletePreview").mockResolvedValue({ learned: [], removable: [{ title: "Synthetic file", app: "fixture" }], kept: [] });
++    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 });
++    await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={() => {}} />, root));
++    await settle();
++    const checkbox = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
++    const confirm = button("Delete chat");
++    if (!checkbox || !confirm) throw new Error("Expected a reviewed chat deletion");
++    const check = (checked: boolean) => {
++      checkbox.checked = checked;
++      checkbox.dispatchEvent(new Event("change", { bubbles: true }));
++    };
++    await act(() => check(true));
++    expect(checkbox.checked).toBe(true);
++    await act(() => { check(false); confirm.click(); });
++    expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, { forgetMemory: false, deleteFiles: false });
++  });
++
+   it("waits for the cleanup preview and never selects optional cleanup after an unreadable preview", async () => {
+     const { c } = await setup();
+     const cv: ConversationSummary = { id:"conv_fixture", title:"Synthetic chat", updatedAt:1 };

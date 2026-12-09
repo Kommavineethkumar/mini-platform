@@ -1,0 +1,72 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.check.test.tsx (8 tests | 3 failed) 39ms
+   ✓ shows when it runs, what each run gathered, what failed and who saw it 16ms
+   ✓ previews the inputs and audience before scheduling with the previewed scope 4ms
+   ✓ discards an old preview if the schedule is edited while it loads 3ms
+   × reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'publishing' } 7ms
+     → expected 'Published to the project.' to be 'Publication is not confirmed yet.' // Object.is equality
+   × reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'blocked_access' } 3ms
+     → expected 'Published to the project.' to be 'Not published: project access was los…' // Object.is equality
+   × reports the actual confirmation from the reviewed run: { period: '2026-W49', status: 'published', publication: { updateId: 'other' } } 2ms
+     → expected 'Published to the project.' to be 'Could not confirm publication for thi…' // Object.is equality
+   ✓ reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'published', publication: { updateId: 'fixture-update' } } 2ms
+   ✓ asks for a project outside one 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.check.test.tsx > reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'publishing' }
+AssertionError: expected 'Published to the project.' to be 'Publication is not confirmed yet.' // Object.is equality
+
+Expected: "Publication is not confirmed yet."
+Received: "Published to the project."
+
+ ❯ test/ui.check.test.tsx:105:67
+    103|   await act(async () => { button("Approve and publish").click(); });
+    104|   await flush();
+    105|   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe…
+       |                                                                   ^
+    106|   expect(mocks.call.mock.calls.filter(([action]) => action === "checki…
+    107|     ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48"…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/ui.check.test.tsx > reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'blocked_access' }
+AssertionError: expected 'Published to the project.' to be 'Not published: project access was los…' // Object.is equality
+
+Expected: "Not published: project access was lost."
+Received: "Published to the project."
+
+ ❯ test/ui.check.test.tsx:105:67
+    103|   await act(async () => { button("Approve and publish").click(); });
+    104|   await flush();
+    105|   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe…
+       |                                                                   ^
+    106|   expect(mocks.call.mock.calls.filter(([action]) => action === "checki…
+    107|     ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48"…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  test/ui.check.test.tsx > reports the actual confirmation from the reviewed run: { period: '2026-W49', status: 'published', publication: { updateId: 'other' } }
+AssertionError: expected 'Published to the project.' to be 'Could not confirm publication for thi…' // Object.is equality
+
+Expected: "Could not confirm publication for this run."
+Received: "Published to the project."
+
+ ❯ test/ui.check.test.tsx:105:67
+    103|   await act(async () => { button("Approve and publish").click(); });
+    104|   await flush();
+    105|   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe…
+       |                                                                   ^
+    106|   expect(mocks.call.mock.calls.filter(([action]) => action === "checki…
+    107|     ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48"…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 5 passed (8)
+   Start at  04:21:47
+   Duration  754ms (transform 209ms, setup 0ms, collect 270ms, tests 39ms, environment 158ms, prepare 52ms)
+

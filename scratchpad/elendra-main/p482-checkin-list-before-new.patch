@@ -1,0 +1,87 @@
+diff --git a/apps/checkin/src/CheckPanel.tsx b/apps/checkin/src/CheckPanel.tsx
+index 9471e0b3b..ede8faf8e 100644
+--- a/apps/checkin/src/CheckPanel.tsx
++++ b/apps/checkin/src/CheckPanel.tsx
+@@ -53,7 +53,9 @@ export function CheckPanel({ ctx }: { ctx: Context }) {
+ }
+ 
+ function ScopedCheckPanel({ project }: { project: string }) {
+-  const [list, setList] = useState<Listed[]>([]), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
++  const [schedules, setSchedules] = useState<{ state: "loading" } | { state: "ready"; checks: Listed[] } | { state: "error"; message: string }>({ state: "loading" });
++  const readingSchedules = useRef(false);
++  const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
+   const [weekday, setWeekday] = useState("1"), [time, setTime] = useState("09:00"), [tz, setTz] = useState(zone()), [review, setReview] = useState<{ preview: Preview; revision: number; input: { weekday: number; time: string; timeZone: string } } | null>(null);
+   const edits = useRef(0);
+   const invalidateReview = () => { edits.current++; setReview(null); };
+@@ -64,16 +66,19 @@ function ScopedCheckPanel({ project }: { project: string }) {
+     return () => { active.current = false; };
+   }, []);
+   const reload = useCallback(async () => {
+-    if (!active.current) return;
++    if (!active.current || readingSchedules.current) return;
++    readingSchedules.current = true;
++    setSchedules({ state: "loading" });
+     try {
+       const { checks } = await call<{ checks: Listed[] }>("checkin.check.list.v1", {});
+-      if (active.current) { setList(checks); setError(null); }
+-    } catch (e) { if (active.current) setError(explain(e)); }
++      if (active.current) setSchedules({ state: "ready", checks });
++    } catch (e) { if (active.current) setSchedules({ state: "error", message: explain(e) }); }
++    finally { readingSchedules.current = false; }
+   }, []);
+   useEffect(() => { void reload(); }, [reload]);
+   const inFlight = useRef(false);
+   const run = async (fn: () => Promise<unknown>, done?: string) => {
+-    if (!active.current || inFlight.current) return;
++    if (!active.current || inFlight.current || readingSchedules.current || schedules.state !== "ready") return;
+     inFlight.current = true;
+     setBusy(true); setError(null); setNotice("");
+     try {
+@@ -87,7 +92,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
+   };
+   const renderedRevision = edits.current;
+   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
+-  const mine = list.filter(l => l.check.scope.project === project.split("/").pop());
++  const mine = schedules.state === "ready" ? schedules.checks.filter(l => l.check.scope.project === project.split("/").pop()) : [];
+   return <section class="stack" aria-label="Recurring project check">
+     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
+     {mine.map(({ check: c, when, runs, seen }) => <article class="entry stack" key={c.id} aria-label={c.title}>
+@@ -127,7 +132,9 @@ function ScopedCheckPanel({ project }: { project: string }) {
+         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
+       </details>; })}
+     </article>)}
+-    {!mine.length && <div class="composer stack" aria-label="New recurring check">
++    {schedules.state === "loading" && <p role="status">Checking recurring schedules…</p>}
++    {schedules.state === "error" && <><ErrorNote error={schedules.message} /><Button onClick={() => void reload()}>Retry loading checks</Button></>}
++    {schedules.state === "ready" && !mine.length && <div class="composer stack" aria-label="New recurring check">
+       <h3>Weekly test and review check</h3>
+       <p class="muted">Once a week, gathers this project's overdue test tasks and stale reviews into a digest for you. It is published only as a project update inside Mini, and the first one waits for your approval.</p>
+       <Select label="Day" value={weekday} onChange={v => { setWeekday(v); invalidateReview(); }} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
+diff --git a/apps/checkin/test/ui.check.test.tsx b/apps/checkin/test/ui.check.test.tsx
+index 8a87bb320..147c98e14 100644
+--- a/apps/checkin/test/ui.check.test.tsx
++++ b/apps/checkin/test/ui.check.test.tsx
+@@ -177,3 +177,23 @@ it.each([
+     ["checkin.check.run.v1", { checkId: "chk1", trigger }],
+   ]);
+ });
++
++it("does not offer a second recurring check until the existing check list is known", async () => {
++  let refuse!: (error: Error) => void;
++  const delayed = new Promise<never>((_, reject) => { refuse = reject; });
++  mocks.call.mockReturnValueOnce(delayed).mockResolvedValueOnce(listed);
++  try {
++    await act(() => render(<CheckPanel ctx={ctx} />, host));
++    expect(host.textContent).toContain("Checking recurring schedules");
++    expect(button("Preview")).toBeUndefined();
++    await act(async () => { refuse(new Error("Fixture list unavailable")); await delayed.catch(() => {}); });
++    expect(host.textContent).toContain("Fixture list unavailable");
++    expect(button("Preview")).toBeUndefined();
++    const retry = button("Retry loading checks");
++    await act(() => { retry.click(); retry.click(); });
++    await flush();
++    expect(host.textContent).toContain("Every Monday at 09:00");
++    expect(button("Preview")).toBeUndefined();
++    expect(mocks.call.mock.calls).toEqual([["checkin.check.list.v1", {}], ["checkin.check.list.v1", {}]]);
++  } finally { refuse(new Error("Fixture cleanup")); }
++});

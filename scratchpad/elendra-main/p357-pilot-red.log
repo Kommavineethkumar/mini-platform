@@ -1,0 +1,54 @@
+$ vitest run --passWithNoTests src/rollouts-ui.test.ts -t "checks capability read-only" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/rollouts-ui.test.ts (19 tests | 1 failed | 18 skipped) 238ms
+   ↓ shows existing pilot checks and target version to a Catalog approver, and refreshes without promoting
+   ↓ shows the blocked workflow and distinguishes failed support from a missing observation
+   ↓ distinguishes an older Portal without staged rollouts from an empty rollout list
+   ↓ requires confirmation for pause and resume and never promotes from these controls
+   ↓ does not claim a pause from an unmatched response (another rollout)
+   ↓ does not claim a pause from an unmatched response (another version)
+   ↓ does not claim a pause from an unmatched response (unchanged stage)
+   ↓ does not submit an open pause dialog after the workspace changes
+   ↓ does not refresh from a departed workspace after a late pause response
+   ↓ reloads a conflict without retrying the rollout action
+   ↓ does not change an open pilot until a failed refresh is resolved
+   ↓ keeps a stale pilot draft visible for copying but does not submit it twice
+   × checks capability read-only and distinguishes no advertisement from an unverifiable workspace 238ms
+     → expected 2 to be 1 // Object.is equality
+   ↓ requires a fresh promotion review when a pilot replaces even a passing report
+   ↓ recovers an exact promotion after reopen and rollback without replaying the write
+   ↓ hides a pending promotion and drops a late receipt when the account changes
+   ↓ clears a refused review without automatically promoting the refreshed one
+   ↓ closes only the reviewed pending attempt after reopen without blocking another rollout
+   ↓ pauses and resumes an exact pilot through real Portal Catalog
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/rollouts-ui.test.ts > checks capability read-only and distinguishes no advertisement from an unverifiable workspace
+AssertionError: expected 2 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ src/rollouts-ui.test.ts:336:35
+    334|   await act(async () => { probe.click(); probe.click(); });
+    335|   await vi.waitFor(() => expect(observation()).toContain("Checking"));
+    336|   expect(probeCount() - previous).toBe(1);
+       |                                   ^
+    337|   await act(async () => {
+    338|     setAccount("other-portal");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  09:43:08
+   Duration  1.95s (transform 865ms, setup 0ms, collect 1.21s, tests 238ms, environment 260ms, prepare 48ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,155 @@
+diff --git a/apps/portal/src/portal.ts b/apps/portal/src/portal.ts
+index c98b6eea..d4e4e958 100644
+--- a/apps/portal/src/portal.ts
++++ b/apps/portal/src/portal.ts
+@@ -1129,9 +1129,14 @@ export async function promoteReviewedRollout(accountId: string, org: string, rol
+   }
+ }
+ 
+-export function setRolloutPaused(accountId: string, rollout: string, paused: boolean) {
+-  if (getAccount() !== accountId) return Promise.reject(toPortalError({ code: "conflict", message: "The Portal account changed. Reopen the rollout before changing it." }));
+-  return req("POST", `/rollouts/${enc(rollout)}/${paused ? "pause" : "resume"}`, {});
++export async function setRolloutPaused(accountId: string, org: string, rollout: StagedRollout, paused: boolean) {
++  if (getAccount() !== accountId) throw toPortalError({ code: "conflict", message: "The Portal account changed. Reopen the rollout before changing it." });
++  const result = (await req<{ rollout: StagedRollout }>("POST", `/rollouts/${enc(rollout.id)}/${paused ? "pause" : "resume"}`, {}, accountId))?.rollout;
++  if (result?.id !== rollout.id || result.orgId !== org || result.toVersion !== rollout.toVersion ||
++    result.subject?.kind !== rollout.subject.kind || result.subject?.id !== rollout.subject.id ||
++    result.stage !== (paused ? "paused" : "pilot")) {
++    throw new Error("Portal did not confirm this pilot change. Check the current offer before trying again.");
++  }
+ }
+ 
+ export async function catalog(f: { org: string; workspace?: string; project?: string; q?: string }): Promise<CatalogItem[]> {
+diff --git a/apps/portal/src/rollouts-ui.test.ts b/apps/portal/src/rollouts-ui.test.ts
+index a41ac111..52028ce7 100644
+--- a/apps/portal/src/rollouts-ui.test.ts
++++ b/apps/portal/src/rollouts-ui.test.ts
+@@ -32,7 +32,7 @@ beforeEach(() => {
+     if (method === "POST" && /\/rollouts\/pilot-1\/(pause|resume)$/.test(url)) {
+       if (refuse) { stage = "stopped"; throw { code: "conflict", status: 409, message: "Another approver stopped this rollout." }; }
+       stage = url.endsWith("/pause") ? "paused" : "pilot";
+-      return {};
++      return { rollout: { id: "pilot-1", orgId: "org-1", subject: { kind: "app", id: "fixture.notes" }, toVersion: "2.0.0", stage } };
+     }
+     if (method !== "GET") throw new Error("Unexpected fixture mutation");
+     if (url !== path) return { listings: [] };
+@@ -137,6 +137,64 @@ it("requires confirmation for pause and resume and never promotes from these con
+   ]);
+ });
+ 
++it.each(["another rollout", "another version", "unchanged stage"])("does not claim a pause from an unmatched response (%s)", async (mismatch) => {
++  const original = fx.request.getMockImplementation()!;
++  fx.request.mockImplementation(async (account, method, target, body) => {
++    if (method !== "POST") return original(account, method, target, body);
++    return { rollout: { id: mismatch === "another rollout" ? "pilot-2" : "pilot-1", orgId: "org-1",
++      subject: { kind: "app", id: "fixture.notes" }, toVersion: mismatch === "another version" ? "3.0.0" : "2.0.0",
++      stage: mismatch === "unchanged stage" ? "pilot" : "paused" } };
++  });
++  await mount();
++  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
++  await act(async () => { button("Pause pilot…").click(); });
++  await act(async () => { button("Pause pilot", dialog()).click(); });
++  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).toBeNull());
++  expect(root.textContent).not.toContain("Pilot paused.");
++  expect(root.textContent).toContain("Portal did not confirm this pilot change.");
++  expect(root.textContent).toContain("Pilot only");
++  expect(posts()).toHaveLength(1);
++});
++
++it("does not submit an open pause dialog after the workspace changes", async () => {
++  fx.workspace = "fixture/engineering";
++  await mount();
++  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
++  await act(async () => { button("Pause pilot…").click(); });
++  const confirm = button("Pause pilot", dialog());
++  // The host context changes before this frame receives its next render.
++  fx.workspace = "fixture/operations";
++  await act(async () => { confirm.click(); });
++  expect(posts()).toHaveLength(0);
++  await mount();
++  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).toBeNull());
++  expect(root.textContent).not.toContain("Pilot paused.");
++});
++
++it("does not refresh from a departed workspace after a late pause response", async () => {
++  fx.workspace = "fixture/engineering";
++  const original = fx.request.getMockImplementation()!;
++  let complete!: (result: unknown) => void;
++  const held = new Promise(resolve => { complete = resolve; });
++  fx.request.mockImplementation(async (account, method, target, body) => method === "POST"
++    ? held : original(account, method, target, body));
++  await mount();
++  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
++  await act(async () => { button("Pause pilot…").click(); });
++  await act(async () => { button("Pause pilot", dialog()).click(); });
++  expect(posts()).toHaveLength(1);
++  fx.account = "other"; setAccount(fx.account); fx.workspace = "other/engineering";
++  await mount();
++  await vi.waitFor(() => expect(fx.request).toHaveBeenCalledWith("other", "GET", path, undefined));
++  const before = fx.request.mock.calls.length;
++  await act(async () => {
++    complete({ rollout: { id: "pilot-1", orgId: "org-1", subject: { kind: "app", id: "fixture.notes" }, toVersion: "2.0.0", stage: "paused" } });
++    await held;
++  });
++  expect(fx.request.mock.calls).toHaveLength(before);
++  expect(root.textContent).not.toContain("Pilot paused.");
++});
++
+ it("reloads a conflict without retrying the rollout action", async () => {
+   await mount();
+   await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+diff --git a/apps/portal/src/sections/StagedRollouts.tsx b/apps/portal/src/sections/StagedRollouts.tsx
+index e37e1105..fd55f294 100644
+--- a/apps/portal/src/sections/StagedRollouts.tsx
++++ b/apps/portal/src/sections/StagedRollouts.tsx
+@@ -164,23 +164,24 @@ export function StagedRollouts({ org, account }: { org: string; account: string
+   };
+   const pause = choice?.stage === "pilot";
+   const latest = choice && res.data?.find((r) => r.id === choice.id);
+-  const stillCurrent = latest && latest.stage === choice?.stage && latest.toVersion === choice?.toVersion;
++  const stillCurrent = choice && latest && latest.stage === choice.stage && latest.toVersion === choice.toVersion
++    && latest.subject.id === choice.subject.id && latest.subject.kind === choice.subject.kind
++    && (latest.orgId === undefined || latest.orgId === org);
+   // The last successful list is useful to read, but cannot confirm an action after a failed refresh.
+   const hasFreshList = !res.loading && !res.error;
+   const submit = async () => {
+-    if (!choice || !stillCurrent || !hasFreshList || sending.current) return;
++    if (!active() || !choice || !stillCurrent || !hasFreshList || sending.current) return;
+     sending.current = true;
+     setBusy(true); setError(""); setNotice("");
+     try {
+-      await setRolloutPaused(account, choice.id, pause);
+-      setNotice(pause ? "Pilot paused." : "Pilot resumed.");
++      await setRolloutPaused(account, org, choice, pause);
++      if (active()) setNotice(pause ? "Pilot paused." : "Pilot resumed.");
+     } catch (e) {
+-      setError(toPortalError(e).message);
++      if (active()) setError(toPortalError(e).message);
+     } finally {
+-      choose(null);
+-      await res.reload();
++      if (active()) { choose(null); await res.reload(); }
+       sending.current = false;
+-      setBusy(false);
++      if (active()) setBusy(false);
+     }
+   };
+   const currentPromotion = promotion && res.data?.find(row => row.id === promotion.id && row.orgId === org
+@@ -272,7 +273,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string
+                 {r.portalRequirement && <p>Required Portal workflow: {PORTAL_WORKFLOW.get(r.portalRequirement) ?? "Unrecognized feature"}</p>}
+                 {r.stage === "pilot" && <Pill kind={r.readyToPromote ? "ok" : "warn"}>{r.readyToPromote ? "Ready for promotion" : "Promotion blocked"}</Pill>}
+                 {(r.stage === "pilot" || r.stage === "paused") && (
+-                  <Button size="sm" disabled={busy || !hasFreshList} onClick={() => choose(r)}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
++                  <Button size="sm" disabled={busy || !hasFreshList || !active()} onClick={() => { if (active()) choose(r); }}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
+                 )}
+                 {r.stage === "pilot" && r.orgId === org && r.readyToPromote && r.promotionReview && (
+                   <Button size="sm" disabled={busy || !hasFreshList || blocked(r)} onClick={() => {
+@@ -308,7 +309,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string
+             ))}
+           </ul>}
+       </Async>
+-      {choice && (
++      {active() && choice && (
+         <Dialog title={pause ? "Pause the pilot?" : "Resume the pilot?"} width={440} onClose={() => { if (!sending.current) choose(null); }}
+           footer={<><Button disabled={busy} onClick={() => { if (!sending.current) choose(null); }}>Cancel</Button>
+             <Button kind="primary" disabled={busy || !hasFreshList || !stillCurrent} onClick={() => void submit()}>{pause ? "Pause pilot" : "Resume pilot"}</Button></>}>

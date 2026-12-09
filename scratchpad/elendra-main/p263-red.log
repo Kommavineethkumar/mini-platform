@@ -1,0 +1,62 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/ui.test.tsx (29 tests | 1 failed | 28 skipped) 24ms
+   ↓ Files view > opens with a populated workspace list and accessible preview controls
+   ↓ Files view > selects a file and renders the inline preview
+   ↓ Files view > keeps the latest preview when an earlier read finishes late
+   ↓ Files view > renders line numbers for code and a collapsible JSON tree
+   ↓ Checkpoints rewind > maps checkpoints to a timeline that ends at the current file
+   ↓ Checkpoints rewind > steps through checkpoints with the scrubber, shows each diff, and restores the inspected one
+   ↓ Checkpoints rewind > edits HTML as its raw markup, never the stripped text
+   ↓ Checkpoints rewind > edits JSON as the file's own text and saves it byte for byte
+   ↓ Checkpoints rewind > asks before dropping unsaved edits when another file is opened, and keeps them on request
+   ↓ Checkpoints rewind > does not ask when nothing was changed
+   ↓ Checkpoints rewind > asks before Restore overwrites unsaved edits, and restores straight away when the editor is clean
+   ↓ Checkpoints rewind > restores without a question when nothing is being edited
+   × Checkpoints rewind > keeps newer typing in the Files editor after an earlier save confirms 24ms
+     → expected undefined to be '# Newer unsaved edit' // Object.is equality
+   ↓ Checkpoints rewind > renames the open file without losing the unsaved text or the dirty state
+   ↓ Checkpoints rewind > keeps a pending file name open and sends one create for a rapid shortcut and click
+   ↓ Checkpoints rewind > creates a new file from the dialog and shows the validation error for a bad name
+   ↓ Checkpoints rewind > renames the selected file and surfaces a conflict from the worker
+   ↓ Checkpoints rewind > Escape in the filter box clears the filter
+   ↓ Checkpoints rewind > copies the file path with an icon-swap button
+   ↓ Checkpoints rewind > offers Open in Reader for a PDF and hands it over as the standard open.file intent
+   ↓ Checkpoints rewind > tells the person to install Reader when nothing handles open.file or open.pdf
+   ↓ Files chrome in and out of Mini's shell > titles the open file, with the app name and folder as the subtitle
+   ↓ Files chrome in and out of Mini's shell > standalone keeps the folder toolbar and breadcrumb rows
+   ↓ Files chrome in and out of Mini's shell > hosted merges navigation and actions into one slim bar
+   ↓ does not replace the selected checkpoint comparison with a slower one
+   ↓ discards an old checkpoint response after Current file
+   ↓ discards an old checkpoint response after Close and reopen
+   ↓ keeps the reopened checkpoint list when the previous list arrives late
+   ↓ restores a checkpoint once on repeated confirmation before repaint
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > Checkpoints rewind > keeps newer typing in the Files editor after an earlier save confirms
+AssertionError: expected undefined to be '# Newer unsaved edit' // Object.is equality
+
+- Expected: 
+"# Newer unsaved edit"
+
++ Received: 
+undefined
+
+ ❯ test/ui.test.tsx:230:72
+    228|     await type(editor, "# Newer unsaved edit");
+    229|     await act(async () => { finish({ path: "README.md", bytes: 16 }); …
+    230|     expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value)…
+       |                                                                        ^
+    231|     expect(byText("Save file")).toBeTruthy();
+    232|     expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md"…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 28 skipped (29)
+   Start at  01:30:49
+   Duration  799ms (transform 286ms, setup 0ms, collect 380ms, tests 24ms, environment 172ms, prepare 45ms)
+

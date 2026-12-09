@@ -1,0 +1,3 @@
+22c63e66e1bcd766b955e148685d78333f6ef0e56bea9289bb22ad8b91d6c53a  /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples/elendra_packet_fixture
+2941fe8396b4c029fed3cd849668cd05df52a1d83059bb86ea348b271d4e30b9  packages/dev.mini.agent.minipkg
+f31e68af0ef6a63db66a3d33d490de5e41b63a0a23e39841dad3ba21c6a01a56  packages/dev.mini.editor.minipkg

@@ -1,0 +1,15 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/personal-board.test.ts (20 tests) 708ms
+   ✓ Board view in a local workspace > shows the seeded personal board with its pill, and hands a card to the Agent  342ms
+
+ Test Files  1 passed (1)
+      Tests  20 passed (20)
+   Start at  20:15:53
+   Duration  1.47s (transform 569ms, setup 0ms, collect 341ms, tests 708ms, environment 165ms, prepare 45ms)
+
+
+> @mini-app/teamboard@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,95 @@
+diff --git a/apps/portal/src/audit-export-scope.test.ts b/apps/portal/src/audit-export-scope.test.ts
+new file mode 100644
+index 000000000..684db7861
+--- /dev/null
++++ b/apps/portal/src/audit-export-scope.test.ts
+@@ -0,0 +1,43 @@
++// @vitest-environment happy-dom
++import { h, render } from "preact";
++import { act } from "preact/test-utils";
++import { afterEach, expect, it, vi } from "vitest";
++
++const fixture = vi.hoisted(() => ({ account: "first", list: vi.fn(), export: vi.fn(), download: vi.fn(), copy: vi.fn(), toast: vi.fn() }));
++vi.mock("./portal", async (orig) => ({
++  ...(await orig<typeof import("./portal")>()), audit: fixture.list, auditCsvExport: fixture.export,
++}));
++vi.mock("./session", () => ({
++  useSession: () => ({ account: fixture.account, org: { id: "org_fixture", name: "Fixture workspace" }, people: [], nameOf: () => "Fixture person" }),
++}));
++vi.mock("./kitx", async (orig) => ({
++  ...(await orig<typeof import("./kitx")>()), downloadText: fixture.download, copyText: fixture.copy, toast: fixture.toast,
++}));
++
++const { Audit } = await import("./sections/Audit");
++const root = document.createElement("div");
++document.body.append(root);
++afterEach(() => { render(null, root); vi.resetAllMocks(); });
++const paint = () => act(async () => { render(h(Audit, {}), root); });
++const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
++
++it("never downloads or copies an old account's export after switching accounts on the same organization ID", async () => {
++  fixture.account = "first";
++  const row = { id: "reviewed-event", action: "fixture.account.first", at: Date.now(), actorKind: "system", targetKind: "fixture", targetId: "one" };
++  fixture.list.mockImplementation(async () => fixture.account === "first" ? [row] : []);
++  let finish!: (s: string | null) => void;
++  fixture.export.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++  fixture.download.mockReturnValue(true);
++  await paint();
++  await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
++  await act(() => { button("Export CSV").click(); });
++  expect(fixture.export).toHaveBeenCalledTimes(1);
++  fixture.account = "second";
++  await paint();
++  await act(async () => { finish("action\nfixture.account.first"); });
++  expect(fixture.download).not.toHaveBeenCalled();
++  expect(fixture.copy).not.toHaveBeenCalled();
++  expect(fixture.toast).not.toHaveBeenCalled();
++  expect(root.textContent).not.toContain("fixture.account.first");
++  expect(fixture.list).toHaveBeenCalledTimes(2);
++});
+diff --git a/apps/portal/src/sections/Audit.tsx b/apps/portal/src/sections/Audit.tsx
+index 4701917eb..225144f55 100644
+--- a/apps/portal/src/sections/Audit.tsx
++++ b/apps/portal/src/sections/Audit.tsx
+@@ -1,4 +1,4 @@
+-import { useMemo, useState } from "preact/hooks";
++import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+ import { Bars, Button, Card, Icon, IconButton, Pill, Select, Sheet, Table } from "@mini/kit";
+ import * as api from "../portal";
+ import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, Who, PageHead } from "../kitx";
+@@ -17,7 +17,16 @@ function targetText(r: AuditRow): string {
+ 
+ export function Audit() {
+   const s = useSession();
++  return <ScopedAudit key={JSON.stringify([s.account, s.org.id])} session={s} />;
++}
++
++function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> }) {
+   const org = bare(s.org.id);
++  const active = useRef(false);
++  useLayoutEffect(() => {
++    active.current = true;
++    return () => { active.current = false; };
++  }, []);
+   const [actor, setActor] = useState("");
+   const [action, setAction] = useState("");
+   const [range, setRange] = useState("24h");
+@@ -35,14 +44,17 @@ export function Audit() {
+ 
+   /** The portal's own export (up to AUDIT_EXPORT_MAX rows) when it has one, otherwise the rows shown. */
+   const exportCsv = () => wrapExport(async () => {
++    if (!active.current) return;
+     const name = csvFileName("audit", s.org.name);
+     let csv: string | null = null, server = false;
+     try { csv = await api.auditCsvExport(org, { ...filter(), limit: AUDIT_EXPORT_MAX }); server = csv !== null; } catch { /* fall back to the rows on screen */ }
++    if (!active.current) return;
+     if (csv === null) csv = auditCsv(rows, s.nameOf);
+     const count = server ? Math.max(0, csvRecords(csv) - 1) : rows.length;
+     const what = `${count} event${count === 1 ? "" : "s"}`;
+     if (downloadText(name, csv)) { toast(server ? `Exported ${what} to ${name}` : `Exported the ${what} shown to ${name}`); return; }
+-    toast(await copyText(csv) ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
++    const copied = await copyText(csv);
++    if (active.current) toast(copied ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
+   });
+ 
+   const hourly = useMemo(() => hourlyBuckets(rows.map((r) => r.at)), [rows]);

@@ -1,0 +1,39 @@
+$ vitest run --passWithNoTests src/myrequests.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/myrequests.test.tsx (7 tests | 1 failed) 1288ms
+   ✓ building the rows > names who may decide a pending access request, never who decided it 4ms
+   ✓ building the rows > never says who blocked a version, nor any note on it 1ms
+   ✓ building the rows > shows devices without a decider and orders newest first 1ms
+   ✓ All requests > mixes workspace access, listings and devices in one list 54ms
+   ✓ All requests > opens a detail with who may decide, and withdraws the request after a confirmation 110ms
+   ✓ All requests > offers no Withdraw on a device 54ms
+   × dismisses a withdrawal confirmation when the workspace request is decided by a teammate 1064ms
+     → expected 'My requests1 waiting on an adminAll r…' not to contain 'It leaves the queue'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/myrequests.test.tsx > dismisses a withdrawal confirmation when the workspace request is decided by a teammate
+AssertionError: expected 'My requests1 waiting on an adminAll r…' not to contain 'It leaves the queue'
+
+Expected: "It leaves the queue"
+Received: "My requests1 waiting on an adminAll requestsMy submissionsAgent requestsRun handoffsLedger listingListing · YesterdayPendingAccess to PlatformWorkspace · Dec 7ApprovedNew laptopDevice · Dec 6ApprovedAccess to PlatformAskedDec 7, 2026StatusApprovedNoteNo reason neededWithdraw Access to Platform?It leaves the queue. You can ask again later.CancelWithdrawRequest withdrawnDismiss"
+
+ ❯ src/myrequests.test.tsx:122:55
+    120|   act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invali…
+    121|   await findText("Approved");
+    122|   await vi.waitFor(() => expect(root.textContent).not.toContain("It le…
+       |                                                       ^
+    123|   act(() => oldConfirm.click());
+    124|   expect(state.posts).toHaveLength(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 passed (7)
+   Start at  06:22:05
+   Duration  2.91s (transform 734ms, setup 0ms, collect 1.05s, tests 1.29s, environment 241ms, prepare 66ms)
+
+error: script "test" exited with code 1

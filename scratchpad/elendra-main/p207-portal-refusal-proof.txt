@@ -1,0 +1,22 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.28s
+     Running tests/checkin_snapshot_client.rs (target/debug/deps/checkin_snapshot_client-0298a98b1840a79d)
+
+running 1 test
+test check_in_stays_posted_when_snapshot_is_refused ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+stderr | test/portal-snapshot.integration.test.tsx > renders the partial-success outcome from a disposable Portal
+POST http://127.0.0.1:51117/portal/v1/orgs/org_01a254e47df27566ad49ec9c766172fc/snapshots 400 (Bad Request)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 176ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  14:33:11
+   Duration  760ms (transform 161ms, setup 0ms, collect 230ms, tests 176ms, environment 137ms, prepare 40ms)
+
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.76s
+

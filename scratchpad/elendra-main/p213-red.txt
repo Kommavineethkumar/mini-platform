@@ -1,0 +1,62 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stdout | src/ui/Omnibox.test.tsx > Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed
+[measure] suggest() runs for 7 keys typed 15 ms apart: 3
+
+ ❯ src/ui/Omnibox.test.tsx (6 tests | 1 failed) 48ms
+   ✓ Omnibox focus > selects the whole address after focus swaps the short display text for the full URL, so typing replaces it 10ms
+   ✓ Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed 19ms
+   ✓ Omnibox typing > goes to the pick for the text typed last, even before the list catches up 5ms
+   ✓ keeps typing after immediately returning focus to the address bar 3ms
+   ✓ commits only the new address after a fast refocus, and still closes normally on blur 4ms
+   × does not navigate when Enter confirms a character combination 7ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "https://example.org/composed",
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Omnibox.test.tsx > does not navigate when Enter confirms a character combination
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "https://example.org/composed",
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/ui/Omnibox.test.tsx:117:22
+    115|   for (const event of [enter({ isComposing: true }), enter({ keyCode: …
+    116|     await act(async () => { input().dispatchEvent(event); });
+    117|     expect(onGo).not.toHaveBeenCalled();
+       |                      ^
+    118|     expect(event.defaultPrevented).toBe(false);
+    119|     expect(document.activeElement).toBe(input());
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 passed (6)
+   Start at  16:45:50
+   Duration  1.20s (transform 240ms, setup 0ms, collect 330ms, tests 48ms, environment 297ms, prepare 97ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/ui/Omnibox.test.tsx

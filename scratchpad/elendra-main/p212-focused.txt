@@ -1,0 +1,15 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/appsettings.test.ts src/access.test.ts src/staged-rollouts-ui.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/access.test.ts (8 tests) 2ms
+ ✓ src/appsettings.test.ts (13 tests) 226ms
+
+ Test Files  2 passed (2)
+      Tests  21 passed (21)
+   Start at  10:28:18
+   Duration  1.16s (transform 828ms, setup 0ms, collect 1.21s, tests 228ms, environment 107ms, prepare 67ms)
+

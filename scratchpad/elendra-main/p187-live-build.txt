@@ -1,0 +1,3 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.92s
+  Executable tests/tasks.rs (target/debug/deps/tasks-6cfccdd9b59f97c1)

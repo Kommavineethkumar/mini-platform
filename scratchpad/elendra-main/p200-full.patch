@@ -1,0 +1,135 @@
+diff --git a/ui/shell/src/pages/library/index.tsx b/ui/shell/src/pages/library/index.tsx
+index a83bde0b857c71f5d3431c3015cae8431216b788..c266e66d304175b8df93894013248d2f7e0a3144 100644
+--- a/ui/shell/src/pages/library/index.tsx
++++ b/ui/shell/src/pages/library/index.tsx
+@@ -41,7 +41,10 @@ export function LibraryPage(props: PageProps) {
+   const appId = typeof p.appId === "string" ? p.appId : sub.startsWith("app/") ? sub.slice(4) : undefined;
+   const refresh = () => { void catalog.reload(); void apps.reload(); };
+ 
+-  const entries = useMemo(() => dedupeCatalog((catalog.data?.entries ?? []) as RichEntry[]), [catalog.data]);
++  const entries = useMemo(() => {
++    const saved = dedupeCatalog((catalog.data?.entries ?? []) as RichEntry[]);
++    return catalog.error ? saved.map(e => e.updateAvailable ? { ...e, updateAvailable: false } : e) : saved;
++  }, [catalog.data, catalog.error]);
+   const unchecked = catalog.data?.uncheckedUpdates ?? [];
+   const uncheckedNames = unchecked.slice(0, 2).map((app) => app.name).join(" and ");
+   const filtersActive = !!query.trim() || scope !== "all" || kind !== "all";
+@@ -57,6 +60,7 @@ export function LibraryPage(props: PageProps) {
+ 
+   const get = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined });
+   const update = (e: RichEntry) => {
++    if (catalog.error) return;
+     const cur = apps.data?.find((a) => a.id === e.packageId);
+     if (!cur) { props.toast("Mini couldn’t verify the installed copy. Check for updates again."); return; }
+     setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, updating: cur,
+@@ -68,12 +72,14 @@ export function LibraryPage(props: PageProps) {
+   const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
+ 
+   const body = () => {
+-    if (catalog.error && !catalog.data) return <ErrorState error={catalog.error} onRetry={catalog.reload} title="Mini cannot load the library" />;
+-    if (catalog.loading && !catalog.data) return <Loading rows={5} />;
+     if (tab === "installed") {
+       if (apps.loading && !apps.data) return <Loading />;
+       return (
+         <>
++          {catalog.error && <div role="status">
++            <p>Mini could not check the catalogue. Installed apps are still listed below.</p>
++            <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check catalogue again</Button>
++          </div>}
+           <ErrorNote error={toggle.error} />
+           <Table rows={installedApps}
+             empty={<Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />}
+@@ -94,6 +100,8 @@ export function LibraryPage(props: PageProps) {
+         </>
+       );
+     }
++    if (catalog.error && !catalog.data) return <ErrorState error={catalog.error} onRetry={catalog.reload} title="Mini cannot load the library" />;
++    if (catalog.loading && !catalog.data) return <Loading rows={5} />;
+     if (!shown.length) {
+       if (tab === "updates") {
+         if (catalog.loading) return <Loading />;
+diff --git a/ui/shell/src/pages/tests/library.grid.ui.test.ts b/ui/shell/src/pages/tests/library.grid.ui.test.ts
+index a4259b8daecb6f2415866cd00fd223405227f30e..026ddd373bc9d379d3337c872a2620760b5aae7e 100644
+--- a/ui/shell/src/pages/tests/library.grid.ui.test.ts
++++ b/ui/shell/src/pages/tests/library.grid.ui.test.ts
+@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
+ import type { CatalogEntry, InstalledApp } from "@mini/types";
+ import { CatalogGrid, LibraryPage } from "../library";
+ import { api, HostError } from "../../api/client";
+-import { apps } from "../../state";
++import { apps, catalogVersion } from "../../state";
+ import { entryByline, type RichEntry } from "../library/logic";
+ 
+ const entry = (name: string, o: Partial<CatalogEntry> = {}): RichEntry => ({
+@@ -139,6 +139,27 @@ describe("Library update accuracy", () => {
+     expect(root.textContent).toContain("Everything is up to date");
+   });
+ 
++  it("hides a cached update after a failed refresh and does not bring it back once withdrawn", async () => {
++    const offer = entry("Calendar", { version:"1.1.0", installed:true, updateAvailable:true });
++    const read = vi.spyOn(api, "catalogWithStatus")
++      .mockResolvedValueOnce({ ...verified, entries:[offer] })
++      .mockRejectedValueOnce(new HostError(503, { code:"internal", message:"The disposable catalogue is offline." }))
++      .mockResolvedValueOnce(verified);
++    const install = vi.spyOn(api, "updateApp");
++    await show();
++    expect(root.querySelector('[aria-label="Update Calendar"]')).not.toBeNull();
++    await act(async () => { catalogVersion.value += 1; });
++    expect(read).toHaveBeenCalledTimes(2);
++    await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t check for updates"));
++    expect(root.querySelector('[aria-label="Update Calendar"]')).toBeNull();
++    expect(root.textContent).not.toContain("Everything is up to date");
++    await click("Try again");
++    expect(read).toHaveBeenCalledTimes(3);
++    expect(root.querySelector('[aria-label="Update Calendar"]')).toBeNull();
++    expect(root.textContent).toContain("Everything is up to date");
++    expect(install).not.toHaveBeenCalled();
++  });
++
+   it("keeps a confirmed update usable when another installed app cannot be checked", async () => {
+     const checked = entry("Calendar", { installed: true, updateAvailable: true });
+     vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ ...pending, entries: [checked] });
+@@ -250,3 +271,43 @@ describe("Library update accuracy", () => {
+     expect(root.querySelector('[aria-label="Update Private notes"]')).not.toBeNull();
+   });
+ });
++
++
++it("keeps installed inventory visible independently of a failed catalogue read", async () => {
++  const app: InstalledApp = { id:"dev.test.calendar", source:"local", enabled:true, scope:{kind:"user"},
++    version:"1.0.0", sha256:"a".repeat(64), installedAt:1, dir:"/fixture", required:false,
++    manifest:{ schema:"mini.app/v1", id:"dev.test.calendar", version:"1.0.0", entry:{ui:"index.html"},
++      name:"Fixture Calendar", publisher:{id:"fixture",name:"Fixture"}, views:[], actions:[], capabilities:[] } };
++  const root = document.createElement("div");
++  document.body.append(root);
++  const previous = apps.peek();
++  vi.stubGlobal("fetch", async () => new Response("", { status:404 }));
++  let failCatalogue!: (reason: Error) => void;
++  const pendingCatalogue = new Promise<never>((_, reject) => { failCatalogue = reject; });
++  const read = vi.spyOn(api, "catalogWithStatus").mockReturnValueOnce(pendingCatalogue)
++    .mockResolvedValueOnce({ entries:[], uncheckedUpdates:[] });
++  const navigate = vi.fn();
++  apps.value = [app];
++  try {
++    await act(async () => render(h(LibraryPage, { params:{tab:"installed"}, navigate, openApp:vi.fn(), toast:vi.fn() }), root));
++    expect(read).toHaveBeenCalled();
++    expect(apps.peek()[0]?.manifest.name).toBe("Fixture Calendar");
++    expect(root.textContent).toContain("Fixture Calendar");
++    await act(async () => failCatalogue(new HostError(503, { code:"internal", message:"The disposable catalogue is offline." })));
++    await vi.waitFor(() => expect(root.textContent).toContain("Mini could not check the catalogue"));
++    expect(root.textContent).toContain("Fixture Calendar");
++    const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Check catalogue again")!;
++    await act(async () => retry.click());
++    expect(read).toHaveBeenCalledTimes(2);
++    expect(root.textContent).not.toContain("Mini could not check the catalogue");
++    const installedApp = [...root.querySelectorAll("tr")].find(row => row.textContent?.includes("Fixture Calendar"))!;
++    await act(() => installedApp.click());
++    expect(navigate).toHaveBeenCalledWith("library", { appId: app.id });
++  } finally {
++    await act(async () => render(null, root));
++    apps.value = previous;
++    root.remove();
++    vi.restoreAllMocks();
++    vi.unstubAllGlobals();
++  }
++});

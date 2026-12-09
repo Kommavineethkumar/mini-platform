@@ -1,0 +1,14 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (64 tests | 63 skipped) 169ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 63 skipped (64)
+   Start at  05:06:01
+   Duration  1.07s (transform 480ms, setup 0ms, collect 618ms, tests 169ms, environment 87ms, prepare 28ms)
+
+
+> @mini-app/canvas@0.2.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+> tsc -p tsconfig.json --noEmit
+

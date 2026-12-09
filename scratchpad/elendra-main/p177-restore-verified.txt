@@ -1,0 +1,109 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/server-health-ui.test.ts (23 tests | 4 skipped) 98ms
+ ✓ src/received-partner-proposal.test.ts (29 tests | 5 skipped) 3199ms
+   ✓ P125 rechecks both decisions before dismissing a local change check: empty  326ms
+ ✓ src/work-order-history.test.ts (18 tests) 4219ms
+   ✓ does not switch to the compatibility view when a timeline is hidden or access fails  319ms
+   ✓ recovers the exact verification receipt without another write after a lost reply  430ms
+   ✓ does not offer replay from a stale accepted revision after an exact receipt is absent  376ms
+   ✓ previews only the selected provider and drops an older preview response  432ms
+   ✓ previews and confirms only the acknowledged replacement and recovers its exact receipt without resending  525ms
+ ✓ src/partner-work-orders.test.ts (15 tests) 4740ms
+   ✓ P69 previews, recovers exactly one private save, isolates accounts, reopens and discards  488ms
+   ✓ P69 retries only the exact reviewed save after Portal confirms it was not recorded  376ms
+   ✓ P69 sends only the displayed proposal and recovers delivery after a lost reply without resending  483ms
+   ✓ sender attaches one reviewed existing result and recovers the receipt  381ms
+   ✓ P126 sender saves the exact reviewed revision privately and checks without another submission  1172ms
+ ✓ src/invite-recovery-ui.test.ts (10 tests) 1497ms
+   ✓ resumes an interrupted batch without replay, hides it from another admin, and forgets locally  335ms
+ ✓ src/member-paging-ui.test.ts (3 tests) 2500ms
+   ✓ never displays late results from an old search or org, and accepts an older unpaged server  1416ms
+   ✓ can go back to the previous member page while the next page is slow or unavailable  846ms
+ ✓ src/rollouts-ui.test.ts (13 tests) 2246ms
+   ✓ closes only the reviewed pending attempt after reopen without blocking another rollout  479ms
+ ✓ src/gateway-budget-ui.test.ts (14 tests | 2 skipped) 1429ms
+ ✓ src/agent-services-directory.test.ts (8 tests) 1316ms
+ ✓ src/packet-history-ui.test.ts (14 tests | 3 skipped) 1239ms
+ ✓ src/messages-ui.test.ts (17 tests) 1082ms
+   ✓ the list > lists channels, DMs and mail with unread counts and last lines, aimed at the org Portal shows  378ms
+ ✓ src/lazy-sections.test.ts (7 tests) 1437ms
+   ✓ entry > loads only the island for the island view  328ms
+ ✓ src/idp-impact-ui.test.ts (9 tests | 2 skipped) 1183ms
+   ✓ checks and explicitly closes an expired prepared application without retrying it  320ms
+ ✓ src/collaboration-inbox-scope.test.ts (14 tests | 1 skipped) 703ms
+ ✓ src/agent-rehearsal-review.test.ts (5 tests) 728ms
+   ✓ keeps an unconfirmed reviewer decision locked across reopening and reads back a late receipt before dismissing  388ms
+ ✓ src/compute.test.ts (25 tests | 3 skipped) 1087ms
+   ✓ reopens an exact locally saved submission check without sending the numeric input again  385ms
+ ✓ src/people-ui.test.ts (7 tests) 404ms
+ ✓ src/document-reviews-ui.test.ts (2 tests) 364ms
+ ✓ src/control-room-ui.test.ts (4 tests) 538ms
+ ✓ src/shared-action-fixtures-ui.test.ts (4 tests | 1 skipped) 338ms
+ ✓ src/strategy-rehearsal-ui.test.ts (6 tests) 296ms
+ ✓ src/handoff-review-ui.test.ts (5 tests | 1 skipped) 342ms
+ ✓ src/work-order-evidence-lifecycle.test.ts (1 test) 277ms
+ ✓ src/work-order-deliverable.test.ts (1 test) 276ms
+ ✓ src/botface.test.ts (3 tests) 64ms
+ ✓ src/policyImpact-ui.test.ts (4 tests) 229ms
+ ✓ src/botidentity.test.ts (22 tests) 110ms
+ ✓ src/rollouts.test.tsx (3 tests) 59ms
+ ✓ src/goal-reviews.test.ts (1 test) 171ms
+ ✓ src/jointRun-ui.test.ts (1 test) 75ms
+ ✓ src/release-readiness-hidden.test.ts (7 tests | 1 skipped) 36ms
+ ✓ src/projects-search-debounce.test.ts (1 test) 28ms
+ ✓ src/escalation.test.ts (15 tests | 1 skipped) 21ms
+ ✓ src/session-ended.test.ts (6 tests) 13ms
+ ✓ src/parked-timers.test.ts (4 tests) 15ms
+ ✓ src/live-refresh-parked.test.ts (3 tests) 3ms
+ ✓ src/live-reload-count.test.ts (6 tests) 3ms
+ ✓ src/live.test.ts (10 tests) 85ms
+ ✓ src/host.test.ts (4 tests) 287ms
+ ✓ src/knowledge.test.ts (55 tests) 483ms
+   ✓ requests > encodes each entry path segment on its own and keeps the slashes  416ms
+ ✓ src/jointRun.test.ts (7 tests) 9ms
+ ✓ src/network.test.ts (17 tests) 9ms
+ ✓ src/projects.test.ts (21 tests) 12ms
+ ✓ src/bots.test.ts (14 tests) 4ms
+ ✓ src/projectHome.test.ts (15 tests) 9ms
+ ✓ src/orgchart.test.ts (5 tests) 7ms
+ ✓ src/gateway.test.ts (12 tests) 11ms
+ ✓ src/policy.test.ts (29 tests) 6ms
+ ✓ src/roadmap.test.ts (8 tests) 3ms
+ ✓ src/inviteBatchJournal.test.ts (4 tests) 6ms
+ ✓ src/projectsearch.test.ts (18 tests) 6ms
+ ✓ src/widgets.test.ts (23 tests) 6ms
+ ✓ src/projectmove.test.ts (11 tests) 3ms
+ ✓ src/collab.test.ts (25 tests) 5ms
+ ✓ src/util.test.ts (22 tests) 5ms
+ ✓ src/perms.test.ts (17 tests) 5ms
+ ✓ src/messages.test.ts (11 tests) 4ms
+ ✓ src/live-refresh.test.ts (2 tests) 3ms
+ ✓ src/docReview.test.ts (5 tests) 3ms
+ ✓ src/externalReview.test.ts (4 tests) 2ms
+ ✓ src/policyImpact.test.ts (8 tests) 3ms
+ ✓ src/csv.test.ts (11 tests) 3ms
+ ✓ src/partnerShare.test.ts (6 tests) 3ms
+ ✓ src/gatewayRequests.test.ts (6 tests) 3ms
+ ✓ src/governance.test.ts (12 tests) 3ms
+ ✓ src/portfolioLinks.test.ts (5 tests) 3ms
+ ✓ src/federation.test.ts (6 tests) 3ms
+ ✓ src/appsettings.test.ts (9 tests) 3ms
+ ✓ src/access.test.ts (8 tests) 2ms
+ ✓ src/projectaccess.test.ts (8 tests) 2ms
+ ✓ src/avatar.test.ts (4 tests) 2ms
+ ✓ src/catalogbundle.test.ts (4 tests) 2ms
+ ✓ src/sla.test.ts (6 tests) 1ms
+ ✓ src/packetHistory.test.ts (2 tests) 2ms
+ ✓ src/botlimits.test.ts (2 tests) 2ms
+ ✓ src/people-network.test.ts (5 tests) 2ms
+ ✓ src/sections/Members.test.ts (5 tests) 1ms
+ ✓ src/policy-enforcement.test.ts (1 test) 69458ms
+   ✓ fixture_c_ac4_portal_policy_enforcement_labels  69457ms
+
+ Test Files  78 passed (78)
+      Tests  753 passed | 24 skipped (777)
+   Start at  04:41:20
+   Duration  70.41s (transform 2.72s, setup 0ms, collect 9.21s, tests 102.83s, environment 5.07s, prepare 2.41s)
+

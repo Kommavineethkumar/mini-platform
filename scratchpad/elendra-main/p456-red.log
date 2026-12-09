@@ -1,0 +1,90 @@
+$ vitest run --passWithNoTests src/ui/Omnibox.test.tsx -t "stale address suggestion"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Omnibox.test.tsx (8 tests | 1 failed | 7 skipped) 18ms
+   ↓ Omnibox focus > selects the whole address after focus swaps the short display text for the full URL, so typing replaces it
+   ↓ Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed
+   ↓ Omnibox typing > goes to the pick for the text typed last, even before the list catches up
+   ↓ keeps typing after immediately returning focus to the address bar
+   ↓ commits only the new address after a fast refocus, and still closes normally on blur
+   ↓ does not navigate when Enter confirms a character combination
+   ↓ releases the in-pane address field on an outside pointer even when the surface does not transfer focus
+   × does not open a stale address suggestion or navigate again after the field blurs 17ms
+     → expected "spy" to be called once with arguments: [ 'https://new.example.test/latest' ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "https://new.example.test/latest",
++   "https://example.com/current",
+  ]
+
+  2nd spy call:
+
+  [
+-   "https://new.example.test/latest",
++   "https://old.example.test/old",
+  ]
+
+  3rd spy call:
+
+  [
+-   "https://new.example.test/latest",
++   "https://old.example.test/old",
+  ]
+
+
+Number of calls: 3
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Omnibox.test.tsx > does not open a stale address suggestion or navigate again after the field blurs
+AssertionError: expected "spy" to be called once with arguments: [ 'https://new.example.test/latest' ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "https://new.example.test/latest",
++   "https://example.com/current",
+  ]
+
+  2nd spy call:
+
+  [
+-   "https://new.example.test/latest",
++   "https://old.example.test/old",
+  ]
+
+  3rd spy call:
+
+  [
+-   "https://new.example.test/latest",
++   "https://old.example.test/old",
+  ]
+
+
+Number of calls: 3
+
+ ❯ src/ui/Omnibox.test.tsx:156:16
+    154|     enter();
+    155|   });
+    156|   expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.te…
+       |                ^
+    157|   expect(document.activeElement).not.toBe(input());
+    158| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  16:15:52
+   Duration  568ms (transform 175ms, setup 0ms, collect 232ms, tests 18ms, environment 138ms, prepare 36ms)
+
+error: script "test" exited with code 1

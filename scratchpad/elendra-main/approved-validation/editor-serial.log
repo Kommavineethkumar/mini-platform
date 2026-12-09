@@ -1,0 +1,42 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor
+
+ ❯ test/refresh.test.tsx (13 tests | 1 failed) 2787ms
+   ✓ one return to the app probes each open file once and lists each shown folder once 133ms
+   ✓ returns while a probe is still running share it instead of piling up 112ms
+   ✓ does not probe or list while hidden, and catches up when shown again 129ms
+   ✓ reloads a clean file changed outside and flags a dirty one without touching its buffer 147ms
+   ✓ keeps what was typed while the probe was in flight 142ms
+   ✓ lists a folder one at a time and shows the newest listing 136ms
+   ✓ drops a listing that finishes after the workspace changed 130ms
+   × keeps the draft and disk contents when saving after an external edit 1136ms
+     → the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+   ✓ creates a copy without replacing the disk version or losing newer typing 131ms
+   ✓ dismisses a pending file copy when the workspace switches 141ms
+   ✓ checks disk contents immediately before saving even when no change was announced 139ms
+   ✓ compares the disk version, then preserves a newer disk change when Save is attempted 145ms
+   ✓ ignores a late disk comparison after switching away and returning to the same tab 167ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/refresh.test.tsx > keeps the draft and disk contents when saving after an external edit
+AssertionError: the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ test/refresh.test.tsx:141:89
+    139|   disk["a.txt"] = { text:"newer disk version", mtime:2 };
+    140|   await comeBack();
+    141|   await vi.waitFor(() => expect(root.querySelector(".ed-ext[role=alert…
+       |                                                                                         ^
+    142|   const save = [...root.querySelectorAll("button")].find(b => b.textCo…
+    143|   await act(async () => save.click());
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 passed (13)
+   Start at  23:31:51
+   Duration  3.61s (transform 395ms, setup 0ms, collect 460ms, tests 2.79s, environment 164ms, prepare 42ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/refresh.test.tsx --maxWorkers=1 --minWorkers=1

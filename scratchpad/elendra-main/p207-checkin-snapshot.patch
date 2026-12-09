@@ -1,0 +1,261 @@
+diff --git a/apps/checkin/src/service.ts b/apps/checkin/src/service.ts
+index a36aef26e5388c5fad0b1dabaa091799927a5034..4ce82b2d33437720668c0fa0d146c954350169be 100644
+--- a/apps/checkin/src/service.ts
++++ b/apps/checkin/src/service.ts
+@@ -56,9 +56,13 @@ export async function milestones(client: Client, c: Context): Promise<Milestone[
+   return (await client.request<{ milestones: Milestone[] }>("GET", `${base(c)}/milestones`)).milestones.filter(m => m.status !== "closed");
+ }
+ export async function signs(client: Client, c: Context, id: string): Promise<Signoff[]> { return (await client.get<Signoff[]>(key(c, `signoffs:${id}`))) ?? []; }
+-export async function snapshot(client: Client, c: Context, kind: "note" | "board", title: string, body: unknown) {
+-  if (personal(c) || !c.org) throw new Error("Snapshots need an organisation workspace.");
+-  return client.request("POST", `orgs/${enc(bare(c.org))}/snapshots`, { kind, title: title.slice(0, 120), body, share: { workspaceId: bare(c.workspace), ...(c.project ? { projectId: bare(c.project) } : {}) } });
++export async function snapshot(client: Client, c: Context, kind: "note" | "report", title: string, content: string) {
++  const org = bare(c.org), workspaceId = bare(c.workspace), projectId = bare(c.project);
++  if (personal(c) || !org || !workspaceId || (c.project && !projectId)) throw new Error("Choose a workspace or project before sharing a snapshot.");
++  return client.request("POST", "orgs/" + enc(org) + "/snapshots", {
++    kind, title: title.slice(0, 120), content, visibility: "org", workspaceId,
++    ...(projectId ? { projectId } : {}),
++  });
+ }
+ 
+ export type SourceState = "ok" | "unavailable";
+diff --git a/apps/checkin/test/service.test.ts b/apps/checkin/test/service.test.ts
+index 3f2d71aa0f6ceeeeb20fd50b7d3ab0b63e619bd3..50d8a01557ec8f5ed832937b46701e232d92c5bb 100644
+--- a/apps/checkin/test/service.test.ts
++++ b/apps/checkin/test/service.test.ts
+@@ -14,8 +14,8 @@ describe("portal requests", () => {
+     const client = { request } as unknown as Client;
+     await post(client, context, { done: "Shipped", next: "Review", blockers: "", health: "at_risk" });
+     expect(request).toHaveBeenCalledWith("POST", "projects/p_1/updates", { health: "at_risk", body: "## Completed\nShipped\n\n## Up next\nReview\n\n## Blockers\nNone", syncProjectHealth: false });
+-    await snapshot(client, context, "board", "Release · v1", { ready: true });
+-    expect(request).toHaveBeenCalledWith("POST", "orgs/org_1/snapshots", { kind: "board", title: "Release · v1", body: { ready: true }, share: { workspaceId: "ws_1", projectId: "p_1" } });
++    await snapshot(client, context, "report", "Release · v1", "Ready for release");
++    expect(request).toHaveBeenCalledWith("POST", "orgs/org_1/snapshots", { kind: "report", title: "Release · v1", content: "Ready for release", visibility: "org", workspaceId: "ws_1", projectId: "p_1" });
+   });
+ });
+ 
+--- a/apps/checkin/src/App.tsx
++++ b/apps/checkin/src/App.tsx
+@@ -139,8 +139,8 @@
+               setFeed(f => f.some(x => x.id === u.id) ? f : [u, ...f]);
+               if (revision === draftRevision.current) setForm(empty);
+             }
+-            if (share) {
+-              try { await snapshot(client, ctx, "note", "Project check-in", { health, body: u.body }); }
++            if (share && isCurrent()) {
++              try { await snapshot(client, ctx, "note", "Project check-in", "Health: " + healthLabel(u.health) + "\n\n" + u.body); }
+               catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
+             }
+             if (isCurrent()) setNotice("Check-in posted.");
+@@ -161,7 +161,13 @@
+         <p class="muted">High-risk tasks require human approval on the Team board before release.</p>
+         <h2>Sign-offs</h2>{checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} onChange={v => void run(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy} onClick={() => void run(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
+         <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || !newItem.trim()} onClick={() => void run(async () => { await saveSigns([...checklist, { id: crypto.randomUUID(), title: newItem.trim(), reviewedAt: null }]); setNewItem(""); })}>Add sign-off</Button></div>
+-        {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns} onClick={() => void run(async () => { const title = `Release · ${chosen.title}`; await snapshot(client, ctx, "board", title, { milestone: chosen, readiness: ready, tasks: milestoneTasks, signoffs: checklist }); if (ctx.project) { try { await client.request("POST", `projects/${encodeURIComponent(bare(ctx.project))}/updates`, { health: ready.ready ? "on_track" : "at_risk", title, syncProjectHealth: false, body: `Release snapshot captured. ${ready.done} of ${ready.total} tasks complete; ${ready.blocked} blocked, ${ready.overdue} overdue, ${ready.unapproved} unapproved high-risk, ${ready.unsigned} unsigned.` }); } catch (e) { throw new Error(`Release snapshot captured, but the project update was not posted. ${explain(e)}`); } } setNotice("Release snapshot captured."); })}>Capture release snapshot</Button>}
++        {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns} onClick={() => void run(async () => { const title = `Release · ${chosen.title}`; await snapshot(client, ctx, "report", title, [
++          ready.ready ? "Ready for release" : "Not ready",
++          ready.done + " / " + ready.total + " tasks complete",
++          ready.blocked + " blocked tasks", ready.overdue + " overdue tasks",
++          ready.unapproved + " unapproved high-risk tasks",
++          ...checklist.map(s => s.title + (s.reviewedAt && s.reviewer ? " (reviewed by " + s.reviewer + ")" : " (not reviewed)")),
++        ].join("\n")); if (ctx.project) { try { await client.request("POST", `projects/${encodeURIComponent(bare(ctx.project))}/updates`, { health: ready.ready ? "on_track" : "at_risk", title, syncProjectHealth: false, body: `Release snapshot captured. ${ready.done} of ${ready.total} tasks complete; ${ready.blocked} blocked, ${ready.overdue} overdue, ${ready.unapproved} unapproved high-risk, ${ready.unsigned} unsigned.` }); } catch (e) { throw new Error(`Release snapshot captured, but the project update was not posted. ${explain(e)}`); } } setNotice("Release snapshot captured."); })}>Capture release snapshot</Button>}
+       </>}
+     </section>}
+   </main>;
+--- a/apps/checkin/test/ui.test.tsx
++++ b/apps/checkin/test/ui.test.tsx
+@@ -192,8 +192,8 @@
+   expect(posts).toEqual([
+     ["fixture-a", "POST", "projects/project-a/updates", expect.objectContaining({ body: expect.stringContaining("Original shared check-in") })],
+     ["fixture-a", "POST", "orgs/org-a/snapshots", expect.objectContaining({
+-      share: { workspaceId: "workspace-a", projectId: "project-a" },
+-      body: expect.objectContaining({ body: expect.stringContaining("Original shared check-in") }),
++      visibility: "org", workspaceId: "workspace-a", projectId: "project-a",
++      content: expect.stringContaining("Original shared check-in"),
+     })],
+   ]);
+   expect(JSON.stringify(posts)).not.toContain("Private newer check-in");
+diff --git a/apps/checkin/test/portal-snapshot.integration.test.tsx b/apps/checkin/test/portal-snapshot.integration.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a05b2b18aaf6f6f33f0158caee91efff618ce671
+--- /dev/null
++++ b/apps/checkin/test/portal-snapshot.integration.test.tsx
+@@ -0,0 +1,103 @@
++// @vitest-environment happy-dom
++import { expect, it, vi } from "vitest";
++import { render } from "preact";
++import { act } from "preact/test-utils";
++import { App } from "../src/App";
++
++const fixture = vi.hoisted(() => {
++  const env = process.env;
++  return {
++    base: env.MINI_P207_LOOPBACK,
++    token: env.MINI_P207_MEMBER,
++    recipient: env.MINI_P207_RECIPIENT,
++    outside: env.MINI_P207_OUTSIDE,
++    context: { account: "fixture", org: env.MINI_P207_ORG, workspace: env.MINI_P207_WORKSPACE, project: env.MINI_P207_PROJECT },
++    rejectSnapshot: env.MINI_P207_REJECT_SNAPSHOT === "1",
++    request: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(),
++  };
++});
++vi.mock("@mini/sdk", () => ({ mini: {
++  context: fixture.context, on: () => () => {}, ui: {},
++  portal: { request: fixture.request },
++} }));
++
++it.skipIf(!fixture.base)("renders the scoped snapshot outcome from a disposable Portal", async () => {
++  const base = new URL(fixture.base!);
++  expect(base.protocol).toBe("http:");
++  expect(base.hostname).toBe("127.0.0.1");
++  expect(base.port).not.toBe("");
++  expect(fixture.token).toBeTruthy();
++  const updatesPath = "projects/" + fixture.context.project + "/updates";
++  const snapshotsPath = "orgs/" + fixture.context.org + "/snapshots";
++  let release!: () => void;
++  const hold = new Promise<void>(resolve => { release = resolve; });
++  let recorded = false;
++  let snapshotStatus: number | undefined;
++  let snapshotToken: string | undefined;
++  fixture.request.mockImplementation(async (account, method, path, body) => {
++    expect(account).toBe("fixture");
++    const update = path === updatesPath;
++    const snapshot = path === snapshotsPath && method === "POST";
++    const seen = method === "POST" && /^project-updates\/[^/]+\/seen$/.test(path);
++    if (!update && !snapshot && !seen) throw new Error("Unexpected fixture path: " + path);
++    if (seen) return {}; // avoid a second real write when the writer reopens
++    const target = new URL(base.toString().replace(/\/$/, "") + "/" + path);
++    const response = await fetch(target, {
++      method, body: body === undefined ? undefined : JSON.stringify(snapshot && fixture.rejectSnapshot ? { ...(body as object), expiresInSec: 1 } : body),
++      headers: { Authorization: "Bearer " + fixture.token, "Content-Type": "application/json" },
++      redirect: "error", signal: AbortSignal.timeout(3000),
++    });
++    const value = await response.json();
++    if (snapshot) { snapshotStatus = response.status; if (response.ok) snapshotToken = value.token; }
++    if (!response.ok) throw new Error("Portal refused request (" + response.status + ")");
++    if (update && method === "POST") { recorded = true; await hold; }
++    return value;
++  });
++
++  const root = document.createElement("div");
++  document.body.append(root);
++  const enter = (text: string) => act(async () => {
++    const area = root.querySelector("textarea")!;
++    area.value = text;
++    area.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++  try {
++    await act(async () => { render(<App />, root); });
++    await enter("Fixture submitted check-in");
++    await act(async () => { root.querySelector<HTMLInputElement>("input[type=checkbox]")!.click(); });
++    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
++    await act(() => button.click());
++    await vi.waitFor(() => expect(recorded).toBe(true));
++    await enter("Unsaved next fixture draft");
++    await act(async () => { release(); });
++    await vi.waitFor(() => expect(root.textContent).toContain(fixture.rejectSnapshot ? "Check-in posted, but the snapshot was not shared." : "Check-in posted."));
++    if (fixture.rejectSnapshot) expect(snapshotStatus).toBe(400);
++    else {
++      expect(snapshotStatus).toBeGreaterThanOrEqual(200);
++      expect(snapshotStatus).toBeLessThan(300);
++      expect(Boolean(snapshotToken && fixture.recipient && fixture.outside)).toBe(true);
++      const url = base.toString().replace(/\/$/, "") + "/snapshots/" + encodeURIComponent(snapshotToken!);
++      const open = (token: string) => fetch(url, {
++        headers: { Authorization: "Bearer " + token },
++        redirect: "error", signal: AbortSignal.timeout(3000),
++      });
++      const accepted = await open(fixture.recipient!);
++      expect(accepted.status).toBe(200);
++      const received = await accepted.json();
++      expect(received.readOnly).toBe(true);
++      expect(received.content).toContain("Fixture submitted check-in");
++      expect(received.content).not.toContain("Unsaved next fixture draft");
++      expect((await open(fixture.outside!)).status).toBe(404);
++    }
++    expect(root.querySelector("textarea")?.value).toBe("Unsaved next fixture draft");
++    expect(fixture.request.mock.calls.filter(([, m, p]) => m === "POST" && p === updatesPath)).toHaveLength(1);
++    await act(async () => { render(null, root); });
++    await act(async () => { render(<App />, root); });
++    await vi.waitFor(() => expect(root.textContent).toContain("Fixture submitted check-in"));
++    expect(fixture.request.mock.calls.filter(([, m, p]) => m === "POST" && p === updatesPath)).toHaveLength(1);
++  } finally {
++    release();
++    await act(async () => { render(null, root); });
++    root.remove();
++  }
++});
+diff --git a/crates/mini-portal/tests/checkin_snapshot_client.rs b/crates/mini-portal/tests/checkin_snapshot_client.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..00fd20449f7c2947a4e2461935e38e07f3f69367
+--- /dev/null
++++ b/crates/mini-portal/tests/checkin_snapshot_client.rs
+@@ -0,0 +1,69 @@
++//! Rehearse the Check-ins mini-app against an isolated Portal.
++mod common;
++use common::*;
++use serde_json::json;
++use std::process::Command;
++
++#[test]
++#[ignore = "requires offline-installed Check-ins UI dependencies and Corepack"]
++fn check_in_stays_posted_when_snapshot_is_refused() {
++    check_in_snapshot(true);
++}
++
++#[test]
++#[ignore = "requires offline-installed Check-ins UI dependencies and Corepack"]
++fn check_in_snapshot_is_visible_only_in_its_project() {
++    check_in_snapshot(false);
++}
++
++fn check_in_snapshot(refuse_snapshot: bool) {
++    let portal = start();
++    let crew = crew(&portal);
++    let w = &crew.w;
++    let other = portal.ok(portal.post(
++        &format!("/workspaces/{}/projects", w.support),
++        &w.op,
++        json!({"name": "Mini 1.4"}),
++    ));
++    let other_id = other["project"]["id"].as_str().unwrap();
++    let status = Command::new("corepack")
++        .args([
++            "pnpm", "--filter", "@mini-app/checkin", "exec", "vitest", "run",
++            "test/portal-snapshot.integration.test.tsx",
++        ])
++        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
++        .env("MINI_P207_LOOPBACK", &portal.base)
++        .env("MINI_P207_MEMBER", &crew.rahul)
++        .env("MINI_P207_RECIPIENT", &crew.priya)
++        .env("MINI_P207_OUTSIDE", &crew.outsider)
++        .env("MINI_P207_ORG", &w.org)
++        .env("MINI_P207_WORKSPACE", &w.eng)
++        .env("MINI_P207_PROJECT", &w.project)
++        .env("MINI_P207_REJECT_SNAPSHOT", if refuse_snapshot { "1" } else { "0" })
++        .status()
++        .unwrap();
++    assert!(status.success());
++
++    let check_ins = format!("/projects/{}/updates", w.project);
++    let updates = portal.ok(portal.get(&check_ins, &crew.priya));
++    let updates = updates["updates"].as_array().unwrap();
++    assert_eq!(updates.len(), 1);
++    assert!(updates[0]["body"].as_str().unwrap().contains("Fixture submitted check-in"));
++    let unrelated = portal.ok(portal.get(&format!("/projects/{other_id}/updates"), &crew.outsider));
++    assert!(unrelated["updates"].as_array().unwrap().is_empty());
++    let snapshots = portal.ok(portal.get(&format!("/orgs/{}/snapshots", w.org), &w.op));
++    let rows = snapshots["snapshots"].as_array().unwrap();
++    if refuse_snapshot {
++        assert!(rows.is_empty());
++    } else {
++        assert_eq!(rows.len(), 1);
++        assert_eq!(rows[0]["kind"], "note");
++        assert_eq!(rows[0]["projectId"], w.project);
++        assert_eq!(rows[0]["workspaceId"], w.eng);
++        assert_eq!(rows[0]["visibility"], "org");
++        let entitled = portal.ok(portal.get(&format!("/orgs/{}/snapshots", w.org), &crew.priya));
++        assert_eq!(entitled["snapshots"].as_array().unwrap().len(), 1);
++        let outside = portal.ok(portal.get(&format!("/orgs/{}/snapshots", w.org), &crew.outsider));
++        assert!(outside["snapshots"].as_array().unwrap().is_empty());
++    }
++}

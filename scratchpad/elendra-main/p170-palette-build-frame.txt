@@ -1,0 +1,2 @@
+   Compiling mini-desktop v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-desktop)
+    Finished `release` profile [optimized] target(s) in 1m 44s

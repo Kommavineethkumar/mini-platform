@@ -1,0 +1,72 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
+     Running tests/schedule_reviewed_event.rs (target/debug/deps/schedule_reviewed_event-8b2c4fc8dd0a871a)
+
+running 2 tests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 169ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  21:21:48
+   Duration  1.63s (transform 594ms, setup 0ms, collect 829ms, tests 169ms, environment 185ms, prepare 64ms)
+
+test delayed_schedule_save_refuses_newer_event ... ok
+ ❯ test/reviewed-event-portal.test.tsx (1 test | 1 failed) 1125ms
+   × preserves a teammate's series at the real Portal write boundary 1125ms
+     → expected 'TodayDec 6 – 12, 2026WeekDayAgendaDis…' to contain 'Look at it again'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/reviewed-event-portal.test.tsx > preserves a teammate's series at the real Portal write boundary
+AssertionError: expected 'TodayDec 6 – 12, 2026WeekDayAgendaDis…' to contain 'Look at it again'
+
+Expected: "Look at it again"
+Received: "TodayDec 6 – 12, 2026WeekDayAgendaDisposable project · Can editNew eventTeammate changed the seriesTomorrow · 11 AM – 12 PMRepeats every dayMeetingTeammate changed the seriesThu, Dec 10 · 11 AM – 12 PMRepeats every dayMeetingTeammate changed the seriesFri, Dec 11 · 11 AM – 12 PMRepeats every dayMeetingSun6Mon7Tue8Wed9Thu10Fri11Sat121 AM2 AM3 AM4 AM5 AM6 AM7 AM8 AM9 AM10 AM11 AM12 PM1 PM2 PM3 PM4 PM5 PM6 PM7 PM8 PM9 PM10 PM11 PMTeammate changed the series11 AM – 12 PMTeammate changed the series11 AM – 12 PMTeammate changed the series11 AM – 12 PMTeammate changed the series11 AM – 12 PMTeammate changed the series11 AM – 12 PMEdit repeating event Everyone in Disposable projectTitleKindMeetingBrainstormBuild sessionReviewDateStartsEnds11 AM – 12 PMRepeatDoes not repeatEvery dayEvery weekdayEvery weekUntilLeave empty to repeat for everThis repeats, so a change here applies to the whole series. The date is its first day.Who can see itEveryone hereOnly meEveryone in Disposable project can see it.PeopleHosted by TeammateJoin linkLive in MiniHeld as a live session in the Creative app. People join from here with one button; it needs Creative installed.NotesDeleteCancelSave"
+
+ ❯ test/reviewed-event-portal.test.tsx:111:53
+    109|     expect(saved.seq).toBe(initial.seq + 1);
+    110|     release();
+    111|     await vi.waitFor(() => expect(root.textContent).toContain("Look at…
+       |                                                     ^
+    112|     if (save) expect(root.querySelector<HTMLInputElement>('input[place…
+    113|     expect(authorOps).toHaveLength(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  21:21:48
+   Duration  2.58s (transform 592ms, setup 0ms, collect 829ms, tests 1.13s, environment 185ms, prepare 41ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/reviewed-event-portal.test.tsx
+test delayed_schedule_series_deletion_refuses_newer_event ... FAILED
+
+failures:
+
+---- delayed_schedule_series_deletion_refuses_newer_event stdout ----
+
+This portal has no operator yet.
+  Setup code: [redacted fixture code]
+  Open http://127.0.0.1:59349 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+thread 'delayed_schedule_series_deletion_refuses_newer_event' (117332678) panicked at crates/mini-portal/tests/schedule_reviewed_event.rs:34:5:
+assertion failed: status.success()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    delayed_schedule_series_deletion_refuses_newer_event
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.14s
+
+error: test failed, to rerun pass `-p mini-portal --test schedule_reviewed_event`

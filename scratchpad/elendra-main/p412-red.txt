@@ -1,0 +1,137 @@
+$ vitest run --passWithNoTests src/ui/Identity.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Identity.test.tsx (12 tests | 2 failed) 89ms
+   ✓ the identity chip > a new tab with nothing typed already says which profile it will sign in with 5ms
+   ✓ the identity chip > an open tab shows its own profile, whatever new tabs use 1ms
+   ✓ the identity chip > a tab whose profile is gone says so instead of naming another profile 0ms
+   ✓ picking the profile for new tabs with the keyboard > the list takes focus; arrows and Enter choose 11ms
+   ✓ picking the profile for new tabs with the keyboard > a digit picks directly 2ms
+   ✓ a project link with no profile here > asks, and opens only where the person says 3ms
+   ✓ a project link with no profile here > claims one link destination and never opens a replaced link after setup 2ms
+   ✓ a project link with no profile here > where profiles cannot be kept apart it offers Personal, said plainly, and no profile 1ms
+   ✓ clear a project profile > uses the current checkbox once and ignores a late clear after the dialog is replaced 3ms
+   ✓ clear a project profile > preserves the checked option and requires an explicit retry after refusal 54ms
+   × adding a project profile > claims one Add and leaves the next account's project list open after a late reply 5ms
+     → expected "spy" to be called once with arguments: [ { id: 'one', …(2) } ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+  3rd spy call:
+
+  [
+    {
+-     "id": "one",
+-     "name": "First project",
++     "id": "two",
++     "name": "Second project",
+      "orgName": "Example",
+    },
+  ]
+
+
+Number of calls: 3
+
+   × adding a project profile > does not create a profile from old choices before the new account paints 1ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "id": "old",
+        "name": "Old project",
+        "orgName": "Example",
+      },
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Identity.test.tsx > adding a project profile > claims one Add and leaves the next account's project list open after a late reply
+AssertionError: expected "spy" to be called once with arguments: [ { id: 'one', …(2) } ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+  3rd spy call:
+
+  [
+    {
+-     "id": "one",
+-     "name": "First project",
++     "id": "two",
++     "name": "Second project",
+      "orgName": "Example",
+    },
+  ]
+
+
+Number of calls: 3
+
+ ❯ src/ui/Identity.test.tsx:188:29
+    186|     try {
+    187|       await act(() => { first.click(); first.click(); second.click(); …
+    188|       expect(ensureProfile).toHaveBeenCalledExactlyOnceWith({ id: "one…
+       |                             ^
+    189|       context.account = "next";
+    190|       projectChoices.mockResolvedValueOnce([choice("three", "Next acco…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/ui/Identity.test.tsx > adding a project profile > does not create a profile from old choices before the new account paints
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "id": "old",
+        "name": "Old project",
+        "orgName": "Example",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/ui/Identity.test.tsx:210:31
+    208|     context.account = "next";
+    209|     await act(() => add.click());
+    210|     expect(ensureProfile).not.toHaveBeenCalled();
+       |                               ^
+    211|   });
+    212| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 10 passed (12)
+   Start at  13:15:58
+   Duration  771ms (transform 227ms, setup 0ms, collect 321ms, tests 89ms, environment 152ms, prepare 40ms)
+
+error: script "test" exited with code 1

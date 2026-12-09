@@ -1,0 +1,69 @@
+diff --git a/apps/reader/src/ReviewPanel.tsx b/apps/reader/src/ReviewPanel.tsx
+index 68976d37d..6a227004b 100644
+--- a/apps/reader/src/ReviewPanel.tsx
++++ b/apps/reader/src/ReviewPanel.tsx
+@@ -206,10 +206,15 @@ function ReviewPane(p: ReviewPanelProps) {
+     }
+   };
+ 
++  const readOriginalReview = async (client: ReviewClient, id: string) => {
++    const project = active?.view.review.projectId;
++    const fresh = await client.view(id).catch(() => null);
++    return fresh?.review.id === id && fresh.review.projectId === project ? fresh : null;
++  };
+   const refreshAfterSend = async (client: ReviewClient, id: string, kind: "Comment" | "Reply") => {
+     if (visibleKey.current !== key) return;
+     setReceiptNote(undefined);
+-    const fresh = await client.view(id).catch(() => null);
++    const fresh = await readOriginalReview(client, id);
+     if (visibleKey.current !== key) return;
+     if (fresh) p.onChanged(fresh);
+     else setReceiptNote({ key, message:`${kind} sent. Reopen the review to refresh it.` });
+@@ -266,7 +271,7 @@ function ReviewPane(p: ReviewPanelProps) {
+     editReply(pending.commentId, "");
+     if (visibleKey.current !== key) return;
+     setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal confirmed this reply. Nothing was sent again." });
+-    const fresh = await client.view(reviewId).catch(() => null);
++    const fresh = await readOriginalReview(client, reviewId);
+     if (fresh && scopeCurrent() && visibleKey.current === key) p.onChanged(fresh);
+   });
+ 
+@@ -341,8 +346,8 @@ function ReviewPane(p: ReviewPanelProps) {
+       if (!scopeCurrent() || visibleKey.current !== key) return;
+       setStored(await storage.list());
+       setReceiptNote({ key, message:"Portal confirmed this comment. Nothing was sent again." });
+-      const view = await p.client.view(ref.reviewId).catch(() => null);
+-      if (view && visibleKey.current === key) p.onChanged(view);
++      const view = await readOriginalReview(p.client, ref.reviewId);
++      if (view && scopeCurrent() && visibleKey.current === key) p.onChanged(view);
+     } catch (error) {
+       if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
+           && error.message === "Review comment request not found." && scopeCurrent() && visibleKey.current === key) {
+diff --git a/apps/reader/test/review-panel.test.tsx b/apps/reader/test/review-panel.test.tsx
+index c39acba1a..fed9b7fda 100644
+--- a/apps/reader/test/review-panel.test.tsx
++++ b/apps/reader/test/review-panel.test.tsx
+@@ -69,6 +69,23 @@ describe("review panel", () => {
+     expect(post[3]).toMatchObject({ revision: 1, contentHash: "abc", page: 2, body: "Which build?", quote: "two percent" });
+   });
+ 
++  it.each([
++    { id: "drv_other", projectId: "prj_1" },
++    { id: "drv_1", projectId: "prj_other" },
++  ])("keeps the current PDF when a comment refresh returns a different review or project: %j", async (identity) => {
++    const { c, request } = client();
++    const onChanged = vi.fn();
++    request.mockImplementation(async (_account, method) => method === "POST" ? { comment: {} }
++      : { ...view, review: { ...view.review, ...identity, title: "Wrong fixture review" } });
++    await act(async () => { render(<ReviewPanel {...base} client={c} active={active()} onChanged={onChanged} selection={() => "two percent"} />, host); });
++    await type(must(host.querySelector("textarea"), "textarea"), "Which build?");
++    await submit(must(host.querySelector<HTMLFormElement>(".note-form")));
++    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
++    expect(onChanged).not.toHaveBeenCalled();
++    await vi.waitFor(() => expect(host.textContent).toContain("Comment sent. Reopen the review to refresh it."));
++    expect(host.textContent).not.toContain("Wrong fixture review");
++  });
++
+   it("P105 keeps an unsent comment on its original page and passage", async () => {
+     const { c, request } = client();
+     const display = (page: number, selection: string, revision = 1) => act(async () => {

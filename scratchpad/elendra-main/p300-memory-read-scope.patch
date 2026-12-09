@@ -1,0 +1,97 @@
+diff --git a/apps/agent/src/ui/controller.ts b/apps/agent/src/ui/controller.ts
+index ffad7177f..faccd8c9a 100644
+--- a/apps/agent/src/ui/controller.ts
++++ b/apps/agent/src/ui/controller.ts
+@@ -252,6 +252,7 @@ export class Controller {
+   private work?: ControllerWork;
+   private workLoading?: Promise<ControllerWork>;
+   private disposed = false;
++  private memoryRead?: symbol;
+   private pollTimer: ReturnType<typeof setTimeout> | undefined;
+   private pollDelay = LIVE_POLL_MS;
+   private wakeTimer: ReturnType<typeof setTimeout> | undefined;
+@@ -2666,11 +2667,20 @@ export class Controller {
+   }
+ 
+   closeMemory() {
++    this.memoryRead = undefined;
+     this.set({ memory: { ...this.state.memory, open: false } });
+   }
+ 
+   async loadMemory() {
+     const ctx = this.memoryContext();
++    const account = this.mini.context?.account;
++    const read = Symbol();
++    this.memoryRead = read;
++    const isCurrent = () => {
++      if (this.disposed || this.memoryRead !== read || this.mini.context?.account !== account) return false;
++      const now = this.memoryContext();
++      return now.workspace === ctx.workspace && now.org === ctx.org && now.project === ctx.project && now.chatId === ctx.chatId;
++    };
+     // The names the notes do not hold: a chat's title and a project's name head their files.
+     const names = {
+       chats: Object.fromEntries(this.state.convs.map((c) => [c.id, c.title])),
+@@ -2682,9 +2692,10 @@ export class Controller {
+     };
+     try {
+       const { items: mine, others, files, commits } = await this.memory.sheet(ctx, { names });
++      if (!isCurrent()) return;
+       this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
+     } catch (e) {
+-      this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
++      if (isCurrent()) this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
+     }
+   }
+ 
+diff --git a/apps/agent/test/memory-reads.test.ts b/apps/agent/test/memory-reads.test.ts
+index 958004077..d6b7df520 100644
+--- a/apps/agent/test/memory-reads.test.ts
++++ b/apps/agent/test/memory-reads.test.ts
+@@ -1,9 +1,11 @@
+ // How often memory goes to storage. Every read of a shard is a round trip to the host carrying all of that scope's
+ // notes, so a call that needs several views of the same notes must build them from one read, not one read per view.
+-import { describe, expect, it } from "vitest";
++import { describe, expect, it, vi } from "vitest";
+ import { selectMemory } from "../src/core/context-review";
+ import { DEFAULT_MEMORY_CONFIG, KEY, MemoryEngine, type MemoryContext, type Who } from "../src/core/memory";
+ 
++import { Controller } from "../src/ui/controller";
++
+ const T0 = 1_700_000_000_000;
+ const person: Who = { author: "person" };
+ 
+@@ -115,3 +117,34 @@ describe("how often memory reads storage", () => {
+     expect(count(mine.reads, KEY.person)).toBe(1);
+   });
+ });
++
++it("ignores old Memory reads after a chat change or closing the sheet", async () => {
++  const initial = { workspace: "fixture-w", org: "fixture-org", project: "fixture-p", chatId: "fixture-a" };
++  let ctx = initial;
++  const sheet = (label: string) => ({ items: [{ text: label }], others: [], files: [], commits: [] });
++  let old!: (value: ReturnType<typeof sheet>) => void;
++  let closing!: (value: ReturnType<typeof sheet>) => void;
++  const read = vi.fn().mockImplementationOnce(() => new Promise(resolve => { old = resolve; }))
++    .mockResolvedValueOnce(sheet("New chat notes")).mockImplementationOnce(() => new Promise(resolve => { closing = resolve; }));
++  const fixture = {
++    mini: { context: { account: "fixture" } }, memory: { sheet: read, hasPerson: false }, memoryContext: () => ctx,
++    state: { convs: [], memory: { open: true, loading: false, items: [], files: [], commits: [], ctx: initial } },
++    set(patch: { memory: unknown }) { Object.assign(this.state, patch); },
++  };
++  const controller = fixture as unknown as Controller;
++  const load = () => Controller.prototype.loadMemory.call(controller);
++  const earlier = load();
++  ctx = { ...initial, chatId: "fixture-b" };
++  await load();
++  old(sheet("Old chat notes"));
++  await earlier;
++  expect(fixture.state.memory.items).toEqual([{ text: "New chat notes" }]);
++  expect(fixture.state.memory.ctx).toEqual(ctx);
++
++  const pending = load();
++  Controller.prototype.closeMemory.call(controller);
++  closing(sheet("Closed sheet response"));
++  await pending;
++  expect(fixture.state.memory.open).toBe(false);
++  expect(fixture.state.memory.items).toEqual([{ text: "New chat notes" }]);
++});

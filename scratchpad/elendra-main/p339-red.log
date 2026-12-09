@@ -1,0 +1,71 @@
+$ vitest run --passWithNoTests src/server-version-action.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/server-version-action.test.tsx (2 tests | 2 failed) 17ms
+   × keeps one exact Server package action under review and through completion 12ms
+     → expected "spy" to be called 1 times, but got 2 times
+   × drops an old Server version confirmation after changing Portal account 4ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "com.fixture.notes",
+      "1.2.0",
+      "Fixture reason",
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server-version-action.test.tsx > keeps one exact Server package action under review and through completion
+AssertionError: expected "spy" to be called 1 times, but got 2 times
+ ❯ src/server-version-action.test.tsx:40:29
+     38|     await fill();
+     39|     await act(() => { button("Block version").click(); button("Unblock…
+     40|     expect(fixture.confirm).toHaveBeenCalledTimes(1);
+       |                             ^
+     41|     expect(fixture.confirm).toHaveBeenCalledWith(expect.objectContaini…
+     42|     expect([...root.querySelectorAll("input")].every(i => i.disabled))…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/server-version-action.test.tsx > drops an old Server version confirmation after changing Portal account
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "com.fixture.notes",
+      "1.2.0",
+      "Fixture reason",
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/server-version-action.test.tsx:63:33
+     61|     fixture.account = "second";
+     62|     await act(async () => { approve(true); await review; });
+     63|     expect(fixture.unblock).not.toHaveBeenCalled();
+       |                                 ^
+     64|     expect(fixture.toast).not.toHaveBeenCalled();
+     65|   } finally { approve(false); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  08:21:20
+   Duration  3.11s (transform 1.22s, setup 0ms, collect 1.80s, tests 17ms, environment 535ms, prepare 133ms)
+
+error: script "test" exited with code 1

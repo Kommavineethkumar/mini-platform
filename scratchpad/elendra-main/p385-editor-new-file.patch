@@ -1,0 +1,193 @@
+diff --git a/apps/editor/src/App.tsx b/apps/editor/src/App.tsx
+index f10480ebd..0d7405f4a 100644
+--- a/apps/editor/src/App.tsx
++++ b/apps/editor/src/App.tsx
+@@ -92,7 +92,10 @@ export function App() {
+   const [quick, setQuick] = useState(false);
+   const [find, setFind] = useState<string | null>(null);
+   const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean }>({ files: [], truncated: false, loading: false });
+-  const [newFile, setNewFile] = useState<string | null>(null);
++  const [newFile, setNewFile] = useState<{ name: string; dir: string } | null>(null);
++  const newFileJob = useRef<symbol | null>(null);
++  const [creatingFile, setCreatingFile] = useState(false);
++  const [newFileError, setNewFileError] = useState<string | null>(null);
+   const [saveAs, setSaveAs] = useState<{ path: string; name: string; closeAfter: boolean; copy?: boolean } | null>(null);
+   const savingCopy = useRef(false);
+   const diskReviewRequest = useRef(0);
+@@ -579,16 +582,38 @@ export function App() {
+     if (live(seq)) setIndex({ ...r, loading: false });
+   }, []);
+ 
++  const openNewFile = () => {
++    if (newFileJob.current) return;
++    setNewFileError(null);
++    setNewFile({ name: "", dir: selectedDir });
++  };
++  const closeNewFile = () => { if (!newFileJob.current) setNewFile(null); };
++
+   const createFile = async () => {
+-    const name = newFile; setNewFile(null);
+-    if (!name?.trim()) return;
++    if (!newFile?.name.trim() || newFileJob.current) return;
++    const { name, dir } = newFile;
++    const seq = contextSeq.current, pick = picks.current;
++    const ticket = Symbol();
++    newFileJob.current = ticket;
++    setCreatingFile(true);
++    setNewFileError(null);
+     try {
+-      const rel = relPath(join(selectedDir, name.trim()));
++      const rel = relPath(join(dir, name.trim()));
+       if (!rel) throw new Error("Give the file a name.");
+       await fsx.create(rel);
++      if (!live(seq)) return;
++      setNewFile(null);
+       refreshTree();
+-      await openFile(rel);
+-    } catch (e) { setError(`Could not create the file: ${explain(e)}`); }
++      // The new file is on disk, but a newer choice of tab stays in front.
++      if (picks.current === pick) void openFile(rel).catch(() => {});
++    } catch (e) {
++      if (live(seq)) setNewFileError(`Could not create the file: ${explain(e)}`);
++    } finally {
++      if (newFileJob.current === ticket) {
++        newFileJob.current = null;
++        setCreatingFile(false);
++      }
++    }
+   };
+ 
+   const saveDraft = async () => {
+@@ -775,6 +800,7 @@ export function App() {
+       setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
+       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
+       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
++      newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
+       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
+       void loadDir("").then(() => act.current.restoreTabs(false));
+     });
+@@ -864,7 +890,7 @@ export function App() {
+       {showTree && (
+         <aside class="tree-col" aria-label="File explorer" data-mini-region="file-tree" data-mini-region-label="File explorer">
+           <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><span class="grow">Files</span>
+-            <IconButton icon="plus" label="New file" onClick={() => setNewFile("")} size={14} />
++            <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
+             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
+           </div>
+           {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onOpen={onTreeOpen} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner /> Loading files…</div>}
+@@ -926,7 +952,7 @@ export function App() {
+               <p class="welcome-s">Pick a file from the sidebar, press ⌘P to jump by name, or ⇧⌘F to find in files.</p>
+               <div class="welcome-a">
+                 <button type="button" class="ed-btn" onClick={() => void openQuick()}><Icon name="search" size={13} />Quick open <Kbd>⌘P</Kbd></button>
+-                <button type="button" class="ed-btn" onClick={() => setNewFile("")}><Icon name="plus" size={13} />New file</button>
++                <button type="button" class="ed-btn" onClick={openNewFile}><Icon name="plus" size={13} />New file</button>
+               </div>
+             </div></div>
+           )}
+@@ -991,9 +1017,10 @@ export function App() {
+         </Dialog>
+       )}
+       {newFile !== null && (
+-        <Dialog title="New file" sub={selectedDir ? `in ${selectedDir}/` : "in the workspace folder"} width={400} onClose={() => setNewFile(null)}
+-          footer={<><Button onClick={() => setNewFile(null)}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={!newFile.trim()}>Create</Button></>}>
+-          <Field label="File name" value={newFile} onInput={setNewFile} placeholder="notes.md or src/lib.rs" onEnter={() => void createFile()} />
++        <Dialog title="New file" sub={newFile.dir ? `in ${newFile.dir}/` : "in the workspace folder"} width={400} onClose={closeNewFile}
++          footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>
++          <Field label="File name" disabled={creatingFile} value={newFile.name} onInput={(name) => setNewFile({ ...newFile, name })} placeholder="notes.md or src/lib.rs" onEnter={() => void createFile()} />
++          {newFileError && <ErrorNote error={newFileError} />}
+         </Dialog>
+       )}
+       {diskReview && (
+diff --git a/apps/editor/test/save.test.tsx b/apps/editor/test/save.test.tsx
+index 3e67ee24b..158df6c2b 100644
+--- a/apps/editor/test/save.test.tsx
++++ b/apps/editor/test/save.test.tsx
+@@ -4,9 +4,15 @@ import { render } from "preact";
+ import { act } from "preact/test-utils";
+ import { EditorView } from "@codemirror/view";
+ 
+-const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
++const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), cap: vi.fn() }));
++const contextEvents = vi.hoisted(() => ({
++  listener: null as null | ((ctx: { workspace: string }) => void),
++}));
+ const kv = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }));
+-vi.mock("@mini/sdk", () => ({ mini: { fs: mocks, kv, context: { workspace: "ws-save" }, on: () => () => {}, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: () => {} } } }));
++vi.mock("@mini/sdk", () => ({ mini: { fs: mocks, cap: mocks.cap, kv, context: { workspace: "ws-save" }, on: (event: string, listener: (ctx: { workspace: string }) => void) => {
++  if (event === "context") contextEvents.listener = listener;
++  return () => { if (contextEvents.listener === listener) contextEvents.listener = null; };
++}, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: () => {} } } }));
+ 
+ /** The editor chunk as the app's dynamic import gets it: counted, and held back or failed when a test says so. */
+ const chunk = { requests: 0, buffers: 0, hold: undefined as Promise<void> | undefined, fail: false };
+@@ -43,12 +49,69 @@ beforeEach(async () => {
+   mocks.stat.mockResolvedValue({ kind: "file", size: 1, mtime: 1 });
+   mocks.read.mockResolvedValue("a");
+   kv.get.mockReset().mockResolvedValue(undefined);
+-  mocks.write.mockReset(); mocks.read.mockClear();
++  mocks.write.mockReset(); mocks.read.mockClear(); mocks.cap.mockReset();
+   root = document.createElement("div"); document.body.appendChild(root);
+   await act(async () => { render(<App />, root); }); await flush();
+ });
+ afterEach(() => { act(() => render(null, root)); root.remove(); });
+ 
++it("creates one reviewed new file and keeps its name when the Host refuses", async () => {
++  let refuse!: (error: Error) => void;
++  const pending = new Promise<never>((_, reject) => { refuse = reject; });
++  void pending.catch(() => {});
++  mocks.cap.mockImplementationOnce(() => pending).mockResolvedValue({});
++  const dialog = () => document.querySelector('[role="dialog"]');
++  const file = () => dialog()?.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/lib.rs"]');
++  const button = (name: string) => [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent === name);
++  await click('[aria-label="New file"]');
++  await act(() => {
++    const field = file()!;
++    field.value = "new-note.txt";
++    field.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++  try {
++    await act(() => { const create = button("Create")!; create.click(); create.click(); });
++    expect(mocks.cap).toHaveBeenCalledExactlyOnceWith("host.fs", "create", expect.objectContaining({ path: expect.stringMatching(/new-note\.txt$/) }));
++    expect(file()?.value).toBe("new-note.txt");
++    await act(async () => { refuse(new Error("File name already exists")); await pending.catch(() => {}); });
++    await vi.waitFor(() => expect(dialog()?.textContent).toContain("File name already exists"));
++    expect(file()?.value).toBe("new-note.txt");
++    expect(mocks.cap).toHaveBeenCalledTimes(1);
++    await act(() => button("Create")!.click());
++    await vi.waitFor(() => expect(dialog()).toBeNull());
++    expect(mocks.cap).toHaveBeenCalledTimes(2);
++    expect(mocks.cap.mock.calls[0]).toEqual(mocks.cap.mock.calls[1]);
++    await vi.waitFor(() => expect(root.querySelector('.tabs [role="tab"]')?.textContent).toContain("new-note.txt"));
++  } finally { refuse(new Error("Fixture cleanup")); }
++});
++
++it("keeps a new workspace's file name when an earlier creation is refused late", async () => {
++  let refuse!: (error: Error) => void;
++  const pending = new Promise<never>((_, reject) => { refuse = reject; });
++  void pending.catch(() => {});
++  mocks.cap.mockReturnValueOnce(pending);
++  const dialog = () => document.querySelector('[role="dialog"]');
++  const name = () => dialog()?.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/lib.rs"]');
++  const type = (value: string) => act(() => {
++    name()!.value = value;
++    name()!.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++  try {
++    await click('[aria-label="New file"]');
++    await type("old-workspace.txt");
++    await act(() => { [...dialog()!.querySelectorAll("button")].find(b => b.textContent === "Create")!.click(); });
++    expect(mocks.cap).toHaveBeenCalledTimes(1);
++    await act(() => contextEvents.listener?.({ workspace: "other-fixture" }));
++    await vi.waitFor(() => expect(dialog()).toBeNull());
++    await click('[aria-label="New file"]');
++    await type("new-workspace.txt");
++    await act(async () => { refuse(new Error("Old workspace refused this name")); await pending.catch(() => {}); });
++    expect(name()?.value).toBe("new-workspace.txt");
++    expect(dialog()?.textContent).not.toContain("Old workspace refused this name");
++    expect(mocks.cap).toHaveBeenCalledTimes(1);
++  } finally { refuse(new Error("Fixture cleanup")); }
++});
++
+ it("asks before closing even when the last edit has not repainted the tab", async () => {
+   await click('.trow[title="a.txt"]');
+   const view = await editorView();

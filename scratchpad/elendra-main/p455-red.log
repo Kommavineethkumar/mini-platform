@@ -1,0 +1,72 @@
+$ vitest run --passWithNoTests src/myrequests.test.tsx -t "reviewed account|when My submissions is left"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/myrequests.test.tsx (18 tests | 2 failed | 16 skipped) 1176ms
+   ↓ building the rows > names who may decide a pending access request, never who decided it
+   ↓ building the rows > never says who blocked a version, nor any note on it
+   ↓ building the rows > shows devices without a decider and orders newest first
+   × withdraws a submission in the reviewed account, not the ambient Portal account 116ms
+     → expected [ 'another-account' ] to deeply equal [ 'acct' ]
+   × dismisses a listing withdrawal review when My submissions is left 1060ms
+     → expected 'My requests2 waiting on an adminAll r…' not to contain 'Withdraw Ledger?'
+   ↓ All requests > mixes workspace access, listings and devices in one list
+   ↓ All requests > opens a detail with who may decide, and withdraws the request after a confirmation
+   ↓ All requests > offers no Withdraw on a device
+   ↓ dismisses a withdrawal confirmation when the workspace request is decided by a teammate
+   ↓ checks the exact workspace request read-only after a lost reply (approved)
+   ↓ checks the exact workspace request read-only after a lost reply (absent)
+   ↓ keeps only the original withdrawal on hold when reopening details
+   ↓ does not offer a second withdrawal while its first reply is pending or after late success
+   ↓ uses the exact current Portal status without falling back to the list (approved)
+   ↓ uses the exact current Portal status without falling back to the list (withdrawn)
+   ↓ uses the exact current Portal status without falling back to the list (absent)
+   ↓ uses the exact current Portal status without falling back to the list (mismatch)
+   ↓ shows recent confirmed withdrawals on a fresh open without changing another pending request
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/myrequests.test.tsx > withdraws a submission in the reviewed account, not the ambient Portal account
+AssertionError: expected [ 'another-account' ] to deeply equal [ 'acct' ]
+
+- Expected
++ Received
+
+  [
+-   "acct",
++   "another-account",
+  ]
+
+ ❯ src/myrequests.test.tsx:104:32
+    102|   press("Withdraw");
+    103|   await vi.waitFor(() => expect(state.posts).toEqual(["/listings/l1/wi…
+    104|   expect(state.postedAccounts).toEqual(["acct"]);
+       |                                ^
+    105| });
+    106| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/myrequests.test.tsx > dismisses a listing withdrawal review when My submissions is left
+AssertionError: expected 'My requests2 waiting on an adminAll r…' not to contain 'Withdraw Ledger?'
+
+Expected: "Withdraw Ledger?"
+Received: "My requests2 waiting on an adminAll requestsMy submissionsAgent requestsRun handoffsLedger listingListing · YesterdayPendingAccess to PlatformWorkspace · Dec 7PendingNew laptopDevice · Dec 6ApprovedWithdraw Ledger?It leaves the review queue. You can submit it again later.CancelWithdraw"
+
+ ❯ src/myrequests.test.tsx:116:55
+    114|   const old = [...root.querySelectorAll<HTMLButtonElement>("button")].…
+    115|   press("All requests");
+    116|   await vi.waitFor(() => expect(root.textContent).not.toContain("Withd…
+       |                                                       ^
+    117|   await act(async () => { old?.click(); });
+    118|   expect(state.posts).toEqual([]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 16 skipped (18)
+   Start at  16:11:03
+   Duration  2.49s (transform 578ms, setup 0ms, collect 846ms, tests 1.18s, environment 187ms, prepare 50ms)
+
+error: script "test" exited with code 1

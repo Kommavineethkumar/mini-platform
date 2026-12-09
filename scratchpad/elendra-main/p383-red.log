@@ -1,0 +1,65 @@
+$ vitest run --passWithNoTests test/paste-scope.ui.test.tsx -t "sends one terminal close"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ❯ test/paste-scope.ui.test.tsx (9 tests | 1 failed | 8 skipped) 66ms
+   ↓ dismisses a paste approval when Terminal changes tab
+   ↓ dismisses a paste approval when Terminal changes hidden
+   ↓ keeps a split out of the newer selection (original pane closed: false)
+   ↓ keeps a split out of the newer selection (original pane closed: true)
+   × sends one terminal close and allows an explicit retry after refusal 66ms
+     → expected "spy" to be called once with arguments: [ 'one' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+   ↓ starts a fresh Find when switching panes and rejects late background pane counts
+   ↓ drops a delayed Terminal export after a pane switch
+   ↓ drops a delayed Terminal export after a pane hide
+   ↓ reports unavailable scrollback without exporting a blank file and permits a fresh export
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/paste-scope.ui.test.tsx > sends one terminal close and allows an explicit retry after refusal
+AssertionError: expected "spy" to be called once with arguments: [ 'one' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ test/paste-scope.ui.test.tsx:161:26
+    159|   try {
+    160|     await act(() => { close().click(); close().click(); });
+    161|     expect(fixture.kill).toHaveBeenCalledExactlyOnceWith("one");
+       |                          ^
+    162|     await act(async () => { refuse(new Error("Fixture could not close …
+    163|     await vi.waitFor(() => expect(root.textContent).toContain("Fixture…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  10:57:57
+   Duration  840ms (transform 286ms, setup 0ms, collect 402ms, tests 66ms, environment 170ms, prepare 42ms)
+
+error: script "test" exited with code 1

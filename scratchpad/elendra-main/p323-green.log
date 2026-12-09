@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/collab.ui.test.tsx -t "keeps the Canvas reply open and unsent"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (66 tests | 63 skipped) 819ms
+   ✓ Comments on frames > keeps the Canvas reply open and unsent on 'composing Escape'  330ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed | 63 skipped (66)
+   Start at  07:31:30
+   Duration  2.81s (transform 984ms, setup 0ms, collect 1.32s, tests 819ms, environment 154ms, prepare 83ms)
+
+$ tsc -p tsconfig.json --noEmit

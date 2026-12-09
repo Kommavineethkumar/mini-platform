@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests src/ui/Identity.test.tsx src/profiles.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/profiles.test.ts (7 tests) 5ms
+ ✓ src/ui/Identity.test.tsx (10 tests) 74ms
+
+ Test Files  2 passed (2)
+      Tests  17 passed (17)
+   Start at  13:11:10
+   Duration  797ms (transform 314ms, setup 0ms, collect 471ms, tests 79ms, environment 346ms, prepare 91ms)
+
+$ tsc -p tsconfig.json --noEmit

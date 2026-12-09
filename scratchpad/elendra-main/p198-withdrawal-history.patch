@@ -1,0 +1,114 @@
+diff --git a/crates/mini-portal/src/service/workspace_access.rs b/crates/mini-portal/src/service/workspace_access.rs
+index fdc9b1125..45908f4ab 100644
+--- a/crates/mini-portal/src/service/workspace_access.rs
++++ b/crates/mini-portal/src/service/workspace_access.rs
+@@ -67,14 +67,13 @@ pub fn overview(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
+         }
+     }
+     let name_of = |id: &str| workspaces.iter().find(|w| w.id == id).map(|w| w.name.clone());
+-    let mine_json: Vec<Value> = mine
+-        .iter()
+-        .map(|r| {
+-            let mut v = request_json(r);
+-            v["workspaceName"] = json!(name_of(&r.workspace_id));
+-            v
+-        })
+-        .collect();
++    let named = |r: &WorkspaceAccessRequest| {
++        let mut v = request_json(r);
++        v["workspaceName"] = json!(name_of(&r.workspace_id));
++        v
++    };
++    let mine_json: Vec<Value> = mine.iter().map(named).collect();
++    let withdrawals: Vec<Value> = tx.recent_access_withdrawals(&org.id, &user.id)?.iter().map(named).collect();
+     let mut to_decide = Vec::new();
+     for r in tx.access_requests_pending_for_org(&org.id)? {
+         let Some(w) = workspaces.iter().find(|w| w.id == r.workspace_id) else { continue };
+@@ -87,7 +86,7 @@ pub fn overview(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
+         v["requester"] = json!({"userId": who.id, "name": who.name, "email": who.email});
+         to_decide.push(v);
+     }
+-    Ok(json!({"available": available, "mine": mine_json, "toDecide": to_decide}))
++    Ok(json!({"available": available, "mine": mine_json, "toDecide": to_decide, "recentWithdrawals": withdrawals}))
+ }
+ 
+ /// `POST /workspaces/{ws}/access-requests`: the caller asks to join. Asking again while one is pending answers with it.
+diff --git a/crates/mini-portal/src/store/sqlite.rs b/crates/mini-portal/src/store/sqlite.rs
+index ec20d5371..c7a7f2e68 100644
+--- a/crates/mini-portal/src/store/sqlite.rs
++++ b/crates/mini-portal/src/store/sqlite.rs
+@@ -1503,6 +1503,10 @@ CREATE TABLE IF NOT EXISTS project_checkin_operations(
+ CREATE INDEX IF NOT EXISTS project_checkin_operations_project ON project_checkin_operations(project_id);
+ "# },
+     Migration { name: "workspace_access_withdrawal_receipts", hooks: &[], sql: workspace_access::WITHDRAWAL_RECEIPTS },
++    Migration { name: "workspace_access_withdrawal_history_index", hooks: &[], sql: r#"
++CREATE INDEX IF NOT EXISTS workspace_access_withdrawal_history
++ON workspace_access_withdrawal_receipts(org_id, user_id, withdrawn_at DESC, id DESC);
++"# },
+ ];
+ 
+ fn rehearsal_decision_feedback_column(c: &Connection) -> MiniResult<()> {
+diff --git a/crates/mini-portal/src/store/sqlite/workspace_access.rs b/crates/mini-portal/src/store/sqlite/workspace_access.rs
+index a8fdbede5..fae5edda7 100644
+--- a/crates/mini-portal/src/store/sqlite/workspace_access.rs
++++ b/crates/mini-portal/src/store/sqlite/workspace_access.rs
+@@ -63,6 +63,15 @@ impl WorkspaceAccessTx for SqliteTx<'_> {
+             row,
+         )
+     }
++    fn recent_access_withdrawals(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
++        self.many(
++            "SELECT id, org_id, workspace_id, user_id, 'withdrawn', created_at, NULL, withdrawn_at
++             FROM workspace_access_withdrawal_receipts WHERE org_id = ?1 AND user_id = ?2
++             ORDER BY withdrawn_at DESC, id DESC LIMIT 20",
++            params![org_id, user_id],
++            row,
++        )
++    }
+     fn access_request_pending(&mut self, workspace_id: &str, user_id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
+         self.one(
+             &format!("SELECT {COLS} FROM workspace_access_requests WHERE workspace_id = ?1 AND user_id = ?2 AND status = 'pending'"),
+diff --git a/crates/mini-portal/src/store/workspace_access.rs b/crates/mini-portal/src/store/workspace_access.rs
+index 459f5e719..54aaa012c 100644
+--- a/crates/mini-portal/src/store/workspace_access.rs
++++ b/crates/mini-portal/src/store/workspace_access.rs
+@@ -24,6 +24,8 @@ pub trait WorkspaceAccessTx {
+     fn access_request_by_id(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
+     /// The exact minimal receipt for a removed request, never included in an overview.
+     fn access_withdrawal_receipt(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
++    /// The requester's latest withdrawal receipts in the org, newest first (at most 20).
++    fn recent_access_withdrawals(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>>;
+     /// The person's pending request for this workspace, if any.
+     fn access_request_pending(&mut self, workspace_id: &str, user_id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
+     /// Pending requests for one workspace, oldest first.
+diff --git a/crates/mini-portal/tests/workspace_access.rs b/crates/mini-portal/tests/workspace_access.rs
+index 83f7ea686..21809534d 100644
+--- a/crates/mini-portal/tests/workspace_access.rs
++++ b/crates/mini-portal/tests/workspace_access.rs
+@@ -320,6 +320,13 @@ fn a_requester_can_read_their_withdrawal_receipt_after_portal_restart() {
+     assert_eq!(mine.len(), 1);
+     assert_eq!(mine[0]["id"], again["request"]["id"]);
+     assert_eq!(mine[0]["status"], "pending");
++    let history = listed["recentWithdrawals"].as_array().expect("requester withdrawal history");
++    assert_eq!(history.len(), 1);
++    assert_eq!(history[0]["id"], id);
++    assert_eq!(history[0]["status"], "withdrawn");
++    assert_eq!(history[0]["workspaceName"], "Engineering");
++    assert!(history[0].get("decidedBy").is_none());
++    assert!(overview(&p, &c.w.org, &c.priya)["recentWithdrawals"].as_array().unwrap().is_empty());
+     let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.withdraw&limit=10", c.w.org), &c.w.op));
+     assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
+ }
+diff --git a/docs/PORTAL_API.md b/docs/PORTAL_API.md
+index b8ab9f9de..c6f1b1783 100644
+--- a/docs/PORTAL_API.md
++++ b/docs/PORTAL_API.md
+@@ -1100,7 +1100,7 @@ workspace's admins or, with none, the org's admins. Counts, projects and members
+ 
+ | Call | Who | Does |
+ |---|---|---|
+-| `GET /orgs/{org}/workspace-access` | any org member | `{available:[{workspaceId,name,slug,approvers,request}], mine:[…own requests, newest first], toDecide:[…pending ones for workspaces the caller manages]}`; `available` is empty for guests and org admins |
++| `GET /orgs/{org}/workspace-access` | any org member | `{available:[{workspaceId,name,slug,approvers,request}], mine:[…own requests, newest first], toDecide:[…pending ones for workspaces the caller manages], recentWithdrawals:[…at most 20 of the requester's own receipts, newest withdrawal first]}`; `available` is empty for guests and org admins |
+ | `POST /workspaces/{ws}/access-requests` | active non-guest org member | `{request, approvers}`. 409 when already a member or an org admin; asking again while one is pending returns it (idempotent); 403 for a guest; 404 outside the org |
+ | `GET /workspaces/{ws}/access-requests` | workspace admin, org admin | `{requests:[…pending, each with requester {userId,name,email}]}`; 403 for members, 404 for non-members |
+ | `GET /workspaces/{ws}/access-requests/{id}` | the requester with current access to the organisation | Read-only `{request:{id,workspaceId,status,createdAt,decidedAt}}`. Does not include the approver. A withdrawal recorded by a current Portal returns `status:"withdrawn"`. 404 for a wrong workspace, another person's request, or an absent row; absence alone does not prove withdrawal (older withdrawals may have no receipt). |

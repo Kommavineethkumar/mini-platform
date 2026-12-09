@@ -1,0 +1,46 @@
+$ vitest run --passWithNoTests src/workspaces-home-ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/workspaces-home-ui.test.ts (12 tests | 2 failed) 2585ms
+   ✓ splits the member's workspaces into Mine and Available with people and project counts 55ms
+   ✓ opens a workspace from its row and offers a way back 55ms
+   ✓ still lists a workspace when its counts cannot be read, and omits Available when empty 52ms
+   ✓ says so when the member is in no workspace 51ms
+   ✓ keeps the working view for organisation admins 53ms
+   ✓ helpers: role labels, sub line, split 0ms
+   ✓ offers Request access on a workspace the member is not in, names who it goes to, and shows Requested afterwards 101ms
+   ✓ still shows Requested after a reload, from the server's pending request 51ms
+   ✓ keeps the button and says why when the request fails 105ms
+   × offers a read-only access-list retry after an outage (member: false) 1006ms
+     → expected 'at:workspaces:WorkspacesWhere your or…' to contain 'Could not check which workspaces you …'
+   × offers a read-only access-list retry after an outage (member: true) 1002ms
+     → expected 'at:workspaces:WorkspacesWhere your or…' to contain 'Could not check which workspaces you …'
+   ✓ keeps the existing empty view for an older Portal without access requests 52ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/workspaces-home-ui.test.ts > offers a read-only access-list retry after an outage (member: false)
+ FAIL  src/workspaces-home-ui.test.ts > offers a read-only access-list retry after an outage (member: true)
+AssertionError: expected 'at:workspaces:WorkspacesWhere your or…' to contain 'Could not check which workspaces you …'
+
+Expected: "Could not check which workspaces you can request access to."
+Received: "at:workspaces:WorkspacesWhere your organisation works together.No workspaces yetYou are not in a workspace yet. An admin can add you to one.Request sent to Priya NairDismissdownDismiss"
+
+ ❯ src/workspaces-home-ui.test.ts:53:75
+     51| 
+     52| const root = document.createElement("div");
+     53| const findText = (t: string) => vi.waitFor(() => expect(root.textConte…
+       |                                                                           ^
+     54| const click = (label: string) => act(() => { [...root.querySelectorAll…
+     55| function Harness() {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 10 passed (12)
+   Start at  06:15:29
+   Duration  3.90s (transform 690ms, setup 0ms, collect 948ms, tests 2.59s, environment 139ms, prepare 36ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,328 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Composer } from "../src/ui/parts";
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => render(null, root));
+
+describe("composer drafts", () => {
+  it("appends a hand-off to the current draft and saves both", async () => {
+    let draft = "";
+    const consumed: number[] = [];
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async () => draft,
+      saveDraft: (_id: string, text: string) => { draft = text; }, consumePrefill: (n: number) => consumed.push(n),
+    };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" };
+    await act(async () => { render(<Composer c={c as never} s={state as never} />, root); });
+    const input = root.querySelector("textarea")!;
+    await act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { render(<Composer c={c as never} s={{ ...state, prefill: { text: "hand-off", n: 1 } } as never} />, root); });
+    await act(async () => { await Promise.resolve(); });
+    expect(input.value).toBe("unfinished\n\nhand-off");
+    expect(draft).toBe("unfinished\n\nhand-off");
+    expect(consumed).toEqual([1]);
+  });
+
+  it("preserves a stored draft when a hand-off arrives before the draft loads", async () => {
+    let resolveDraft!: (value: string) => void;
+    const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });
+    let saved = "";
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: () => pending,
+      saveDraft: (_id: string, text: string) => { saved = text; }, consumePrefill: () => {},
+    };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
+    await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
+    await act(async () => { resolveDraft("stored draft"); await pending; });
+    expect(root.querySelector("textarea")!.value).toBe("stored draft\n\nhand-off");
+    expect(saved).toBe("stored draft\n\nhand-off");
+  });
+
+  it("does not restore a stale draft after the user clears text while it loads", async () => {
+    let resolveDraft!: (value: string) => void;
+    const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: () => pending, saveDraft: () => {}, consumePrefill: () => {},
+    };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
+    await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
+    const input = root.querySelector("textarea")!;
+    await act(() => {
+      input.value = "typed"; input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { resolveDraft("stale draft"); await pending; });
+    expect(input.value).toBe("hand-off");
+  });
+
+  it("restores an unsent new-chat draft after visiting another chat and clears it on send", async () => {
+    const drafts = new Map<string | undefined, string>();
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async (id: string | undefined) => drafts.get(id) ?? "",
+      saveDraft: (id: string | undefined, text: string) => drafts.set(id, text), send: async () => true,
+    };
+    const state = (id?: string) => ({ conv: id ? { id } : undefined, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" });
+    const show = async (id?: string) => { await act(async () => { render(<Composer key={id ?? "new"} c={c as never} s={state(id) as never} />, root); }); };
+    await show();
+    let input = root.querySelector("textarea")!;
+    await act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await show("existing");
+    expect(root.querySelector("textarea")!.value).toBe("");
+    await show();
+    input = root.querySelector("textarea")!;
+    expect(input.value).toBe("unfinished");
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
+    await show("existing");
+    await show();
+    expect(root.querySelector("textarea")!.value).toBe("");
+  });
+  for (const method of ["Tab", "Enter", "mouse"] as const) {
+    it(`keeps slash completion after switching chats (${method})`, async () => {
+      const drafts = new Map<string, string>();
+      const c = {
+        followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+        loadSkills: async () => {}, draftOf: async (id: string) => drafts.get(id) ?? "",
+        saveDraft: (id: string, text: string) => drafts.set(id, text),
+      };
+      const state = (id: string) => ({ conv: { id }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" });
+      const show = async (id: string) => { await act(async () => { render(<Composer key={id} c={c as never} s={state(id) as never} />, root); }); };
+      await show("a");
+      let input = root.querySelector("textarea")!;
+      await act(() => { input.value = "/com"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(() => {
+        if (method === "mouse") root.querySelector('[role="option"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        else input.dispatchEvent(new KeyboardEvent("keydown", { key: method, bubbles: true }));
+      });
+      expect(input.value).toBe("/compact ");
+      await show("b");
+      await show("a");
+      input = root.querySelector("textarea")!;
+      expect(input.value).toBe("/compact ");
+    });
+  }
+});
+
+describe("hero starters go through the composer's own submission", () => {
+  const starters = [{ slug: "triage-tasks", prompt: "Review open tasks and suggest priorities" }, { slug: "draft-reply", prompt: "Draft a reply to " }];
+  const setup = (over: Record<string, unknown> = {}) => {
+    const drafts = new Map<string | undefined, string>();
+    const sent: { text: string; opts: unknown }[] = [];
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async (id: string | undefined) => drafts.get(id) ?? "",
+      saveDraft: (id: string | undefined, text: string) => drafts.set(id, text),
+      send: vi.fn(async (text: string, opts: unknown) => { sent.push({ text, opts }); return true; }),
+      setEnsemble: vi.fn(), setResearch: () => {},
+    };
+    const s = {
+      conv: undefined, session: { running: false, queue: [] }, skills: [], models: [{ id: "m1", name: "M1" }], modelsLoaded: true,
+      attachments: [], mode: "ask", thinking: "off", ...over,
+    };
+    return { c, s, drafts, sent };
+  };
+  const show = async ({ c, s }: { c: unknown; s: unknown }) => {
+    await act(async () => { render(<Composer c={c as never} s={s as never} hero={{ tagline: "test", starters }} />, root); });
+  };
+  const chip = (slug: string) => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.textContent === `/${slug}`)!;
+  const type = async (value: string) => {
+    const input = root.querySelector("textarea")!;
+    await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  const click = async (slug: string) => { await act(async () => { chip(slug).click(); await Promise.resolve(); }); };
+
+  it("opts Agent’s prompt field out of native autocorrection", async () => {
+    await show(setup());
+    const field = root.querySelector("#ag-input");
+    expect(field?.getAttribute("autocorrect")).toBe("off");
+  });
+
+  it("sends a starter with Ensemble, turns Ensemble off after, and leaves an unsent draft alone", async () => {
+    const t = setup({ ensemble: true });
+    await show(t);
+    await type("my unfinished thought");
+    await click("triage-tasks");
+    expect(t.sent).toEqual([{ text: "team: Review open tasks and suggest priorities", opts: { attachments: [] } }]);
+    expect(t.c.setEnsemble).toHaveBeenCalledWith(false);
+    expect(root.querySelector("textarea")!.value).toBe("my unfinished thought");
+    expect(t.drafts.get(undefined)).toBe("my unfinished thought");
+  });
+
+  it("marks a typed message as the composer's own draft, and a starter as not", async () => {
+    const t = setup();
+    await show(t);
+    await type("Review open tasks and suggest priorities");
+    await act(async () => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
+    await click("triage-tasks");
+    expect(t.sent).toEqual([
+      { text: "Review open tasks and suggest priorities", opts: { fromDraft: true } },
+      { text: "Review open tasks and suggest priorities", opts: { attachments: [] } },
+    ]);
+  });
+
+  it("keeps the same words retyped while the send was still going: only the text that was sent is cleared", async () => {
+    const t = setup();
+    let finish!: (v: boolean) => void;
+    t.c.send.mockImplementationOnce(async (text: string, opts: unknown) => { t.sent.push({ text, opts }); return new Promise<boolean>((r) => { finish = r; }); });
+    await show(t);
+    await type("Tidy my notes");
+    await act(async () => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
+    await type("");
+    await type("Tidy my notes");
+    await act(async () => { finish(true); await Promise.resolve(); await Promise.resolve(); });
+    expect(root.querySelector("textarea")!.value).toBe("Tidy my notes");
+    expect(t.drafts.get(undefined)).toBe("Tidy my notes");
+  });
+
+  it("clears the typed text once its send goes through when nothing was typed meanwhile", async () => {
+    const t = setup();
+    await show(t);
+    await type("Tidy my notes");
+    await act(async () => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(root.querySelector("textarea")!.value).toBe("");
+    expect(t.drafts.get(undefined)).toBe("");
+  });
+
+  it.each(["same words", "reopened chat", "unchanged", "failed command"] as const)("clears only the draft used for a delayed slash command (%s)", async (scenario) => {
+    const t = setup();
+    const versions = new Map<string | undefined, number>();
+    let revision = 0;
+    let finish!: (ok: boolean) => void;
+    const c = {
+      ...t.c,
+      setInteractionMode: vi.fn(),
+      draftRevision: (id?: string) => versions.get(id),
+      saveDraft: (id: string | undefined, text: string) => {
+        versions.set(id, ++revision);
+        t.drafts.set(id, text);
+      },
+      goalCommand: vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; })),
+    };
+    const open = (id: string) => act(async () => {
+      render(<Composer key={id} c={c as never} s={{ ...t.s, conv: { id } } as never} />, root);
+    });
+    await open("a");
+    await type("/goal show");
+    await act(() => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(c.goalCommand).toHaveBeenCalledExactlyOnceWith("show");
+    if (scenario === "same words") {
+      await type("");
+      await type("/goal show");
+    }
+    if (scenario === "reopened chat") {
+      await open("b");
+      await type("Another chat's words");
+      await open("a");
+      await type("Keep this newer draft");
+    }
+    await act(async () => { finish(scenario !== "failed command"); await Promise.resolve(); await Promise.resolve(); });
+    const expected = scenario === "unchanged" ? "" : scenario === "reopened chat" ? "Keep this newer draft" : "/goal show";
+    expect(root.querySelector("textarea")!.value).toBe(expected);
+    expect(t.drafts.get("a")).toBe(expected);
+    if (scenario === "reopened chat") expect(t.drafts.get("b")).toBe("Another chat's words");
+    await open("b");
+    await open("a");
+    await act(async () => { await Promise.resolve(); });
+    expect(root.querySelector("textarea")!.value).toBe(expected);
+    expect(t.c.send).not.toHaveBeenCalled();
+  });
+
+  it("queues a starter behind a running turn instead of bypassing the follow-up choice", async () => {
+    const t = setup({ ensemble: true, session: { running: true, queue: [] } });
+    await show(t);
+    await click("triage-tasks");
+    expect(t.sent).toEqual([{ text: "team: Review open tasks and suggest priorities", opts: { how: "queue", attachments: [] } }]);
+  });
+
+  it("does not send a starter while a failed send is held for the person to resolve", async () => {
+    const t = setup({ failedSend: { text: "earlier", attachments: [] } });
+    await show(t);
+    await click("triage-tasks");
+    expect(t.c.send).not.toHaveBeenCalled();
+  });
+
+  it("puts a starter to finish in front of an unsent draft, not over it", async () => {
+    const t = setup();
+    await show(t);
+    await click("draft-reply");
+    expect(root.querySelector("textarea")!.value).toBe("Draft a reply to ");
+    // Another chip's untouched words are not a draft: the next chip replaces them.
+    await click("compact");
+    expect(root.querySelector("textarea")!.value).toBe("/compact ");
+    await type("the vendor about pricing");
+    await click("compact");
+    expect(root.querySelector("textarea")!.value).toBe("/compact the vendor about pricing");
+    expect(t.drafts.get(undefined)).toBe("/compact the vendor about pricing");
+    await click("compact");
+    expect(root.querySelector("textarea")!.value).toBe("/compact the vendor about pricing");
+    expect(t.c.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("an unsent message whose outcome is unknown", () => {
+  const show = async (rec: Record<string, unknown>) => {
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send: async () => true,
+      discardRecovered: vi.fn(async () => {}), restoreRecovered: vi.fn(async () => {}),
+    };
+    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec] };
+    await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
+    const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+    return { c, button };
+  };
+  const base = { id: "kept_1", kind: "sending", text: "Ship it", attachments: [], at: 1, dispatch: 5 };
+
+  it("left by a view that let it go: the person resolves it with a plain choice", async () => {
+    const { c, button } = await show(base);
+    expect(root.querySelector('[aria-label="Unsent messages"] [role="alert"]')).toBeNull();
+    button("Not sent: restore")!.click();
+    expect(c.restoreRecovered).toHaveBeenCalledWith("kept_1", { resolve: true });
+  });
+
+  it("still held by a view that stopped responding: both choices come only under an explicit warning", async () => {
+    const { c, button } = await show({ ...base, owner: "view_b", leaseUntil: 1 });
+    expect(root.querySelector('[aria-label="Unsent messages"] [role="alert"]')!.textContent).toContain("may still be running it");
+    expect(button("Not sent: restore")).toBeUndefined();
+    button("Restore anyway")!.click();
+    expect(c.restoreRecovered).toHaveBeenCalledWith("kept_1", { resolve: true, unresponsive: true });
+    button("It was sent")!.click();
+    expect(c.discardRecovered).toHaveBeenCalledWith("kept_1", { resolve: true, unresponsive: true });
+  });
+});
+
+it("leaves composing shortcut keys to the input method and sends only on a separate Enter", async () => {
+  const send = vi.fn(async () => true);
+  const c = {
+    followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+    loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send,
+  };
+  const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" };
+  await act(async () => { render(<Composer c={c as never} s={state as never} />, root); });
+  const input = root.querySelector("textarea")!;
+  const draft = (value: string) => act(() => {
+    input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const press = async (key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, ...init, bubbles: true, cancelable: true });
+    await act(() => { input.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  await draft("/com");
+  expect(await press("Tab", { isComposing: true })).toBe(false);
+  expect(input.value).toBe("/com");
+  await draft("候補を確認");
+  expect(await press("Enter", { keyCode: 229 })).toBe(false);
+  expect(await press("Enter", { repeat: true })).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  expect(input.value).toBe("候補を確認");
+  await press("Enter");
+  expect(send).toHaveBeenCalledExactlyOnceWith("候補を確認", expect.any(Object));
+});

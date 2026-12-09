@@ -1,0 +1,81 @@
+diff --git a/apps/agent/src/ui/WorkView.tsx b/apps/agent/src/ui/WorkView.tsx
+index 5349cd01e..e0b31c538 100644
+--- a/apps/agent/src/ui/WorkView.tsx
++++ b/apps/agent/src/ui/WorkView.tsx
+@@ -254,7 +254,7 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number })
+   const acting = useRef(false);
+   const [failure, setFailure] = useState<string>();
+   const [loadFailed, setLoadFailed] = useState(false);
+-  const [checking, setChecking] = useState(false);
++  const [checking, setChecking] = useState(true);
+   const readRevision = useRef(0);
+   const load = async () => {
+     const revision = ++readRevision.current;
+@@ -273,7 +273,7 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number })
+     }
+   };
+   useEffect(() => { void load(); return () => { readRevision.current++; }; }, [bots]);
+-  if (!runs.length && !failure && !loadFailed) return null;
++  if (!bots && !runs.length && !failure && !loadFailed) return null;
+   const act = async (r: ScheduledRun, start: boolean) => {
+     if (acting.current || loadFailed || checking) return;
+     acting.current = true;
+@@ -288,7 +288,13 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number })
+   };
+   return (
+     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
+-      <header><h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>{!loadFailed && <Pill kind="agent">{runs.length}</Pill>}</header>
++      <header>
++        <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
++        {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
++        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={() => void load()}>Check scheduled runs</Button>}
++      </header>
++      {checking && <p role="status">Checking scheduled runs…</p>}
++      {!checking && !loadFailed && !runs.length && <p>No scheduled runs are waiting.</p>}
+       {failure && <p class="bs-error" role="alert">{failure}</p>}
+       {loadFailed && <div class="bs-row">
+         <p class="bs-error" role="alert">Could not load scheduled runs.</p>
+diff --git a/apps/agent/test/work-view.test.tsx b/apps/agent/test/work-view.test.tsx
+index a16658176..29a0c2b66 100644
+--- a/apps/agent/test/work-view.test.tsx
++++ b/apps/agent/test/work-view.test.tsx
+@@ -108,6 +108,29 @@ describe("the Work page's scheduled runs", () => {
+     expect(dismissScheduledRun).not.toHaveBeenCalled();
+   });
+ 
++  it("can find a newly waiting run without closing an initially empty Work page", async () => {
++    const due = Date.now() - 60_000;
++    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
++    let finish!: (rows: ScheduledRun[]) => void;
++    const read = vi.fn<() => Promise<ScheduledRun[]>>()
++      .mockResolvedValueOnce([])
++      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [], read);
++    const queue = () => root.querySelector('[aria-label="Scheduled runs waiting for you"]');
++    await vi.waitFor(() => expect(queue()?.textContent ?? "").toContain("No scheduled runs are waiting."));
++    await act(() => { button(root, "Check scheduled runs")!.click(); });
++    expect(queue()?.textContent).toContain("Checking scheduled runs");
++    expect(queue()?.textContent).not.toContain("No scheduled runs are waiting.");
++    expect(button(root, "Check scheduled runs")?.disabled).toBe(true);
++    expect(button(root, "Start")).toBeUndefined();
++    await act(() => { finish([run]); });
++    await vi.waitFor(() => expect(queue()?.textContent).toContain("Daily check"));
++    expect(button(root, "Start")?.disabled).toBe(false);
++    expect(read).toHaveBeenCalledTimes(2);
++    expect(startScheduledRun).not.toHaveBeenCalled();
++    expect(dismissScheduledRun).not.toHaveBeenCalled();
++  });
++
+   it("lists a bot's schedules that wait for the owner, and starts or drops each from there", async () => {
+     const due = Date.now() - 60_000;
+     const runs: ScheduledRun[] = [
+@@ -123,7 +146,8 @@ describe("the Work page's scheduled runs", () => {
+     expect(startScheduledRun).toHaveBeenCalledWith("b1", `daily@${due}`);
+     await act(async () => { [...root.querySelector('[aria-label="Scheduled runs waiting for you"]')!.querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!.click(); await new Promise((r) => setTimeout(r, 0)); });
+     expect(dismissScheduledRun).toHaveBeenCalledWith("b1", `weekly@${due}`);
+-    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')).toBeNull();
++    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')?.textContent).toContain("No scheduled runs are waiting.");
++    expect(button(root, "Check scheduled runs")?.disabled).toBe(false);
+   });
+ });
+ 

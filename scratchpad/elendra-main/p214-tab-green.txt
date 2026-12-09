@@ -1,0 +1,30 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/shell.test.ts (2 tests) 3ms
+stdout | src/ui/Omnibox.test.tsx > Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed
+[measure] suggest() runs for 7 keys typed 15 ms apart: 3
+
+ ✓ src/ui/Omnibox.test.tsx (6 tests) 50ms
+ ✓ src/ui/TabStrip.test.tsx (5 tests) 17ms
+stdout | src/ui/ControlBar.test.ts > re-renders > none while the frame is parked, and the line is current at once on return
+[measure] ControlBar renders, 10 min parked: 0
+
+stdout | src/ui/ControlBar.test.ts > re-renders > only when what it says changes while shown
+[measure] ControlBar renders, 10 min shown, one step: 2
+
+stdout | src/ui/ControlBar.test.ts > re-renders > the take-back bar goes once the agent's step is old, and not before
+[measure] PersonalTabBar renders, 10 min shown: 1
+
+ ✓ src/ui/ControlBar.test.ts (10 tests) 20ms
+ ✓ src/ui/Main.shortcuts.test.ts (3 tests) 470ms
+   ✓ closes the currently selected tab after tabs change  341ms
+ ✓ src/ui/Main.toolbar.test.ts (11 tests) 1919ms
+   ✓ does not find after the user closes Find during the debounce delay  352ms
+   ✓ ignores a late Find error and runs a new query once when Enter beats debounce  360ms
+
+ Test Files  6 passed (6)
+      Tests  37 passed (37)
+   Start at  17:10:38
+   Duration  3.17s (transform 1.11s, setup 0ms, collect 3.71s, tests 2.48s, environment 925ms, prepare 250ms)
+

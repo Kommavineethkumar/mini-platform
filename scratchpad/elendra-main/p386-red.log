@@ -1,0 +1,67 @@
+$ vitest run --passWithNoTests test/ui.test.tsx -t "preserves a sign-off saved in another"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.test.tsx (20 tests | 1 failed | 19 skipped) 84ms
+   ↓ drafts and hands the live text to the Agent
+   ↓ standalone keeps the Check-ins heading
+   ↓ in the shell hides the duplicate heading and retitles when switching to release gates
+   ↓ protects saved release sign-offs when the checklist read is pending
+   ↓ protects saved release sign-offs when the checklist read is failed
+   ↓ does not paint a completed sign-off save onto a different release checklist
+   × preserves a sign-off saved in another window while keeping this window's new item 83ms
+     → expected [ …(2) ] to deeply equal [ { id: 'qa', title: 'QA', …(2) } ]
+   ↓ keeps newer typing when a requested task draft arrives late
+   ↓ ignores task draft success from the previous workspace
+   ↓ ignores task draft failure from the previous workspace
+   ↓ ignores pulled draft sources that arrive after a workspace switch
+   ↓ keeps an explicitly chosen health when a task draft arrives late
+   ↓ keeps a newer draft after the previous check-in is posted
+   ↓ keeps a late post confirmation out of the next workspace
+   ↓ keeps the posted check-in and newer draft when the snapshot is refused
+   ↓ requires choosing the snapshot audience again after switching projects
+   ↓ does not share a release report without a confirmed board
+   ↓ captures one release snapshot for two rapid clicks
+   ↓ hides the old check-in feed immediately after switching project
+   ↓ hides the old check-in feed immediately after switching account
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > preserves a sign-off saved in another window while keeping this window's new item
+AssertionError: expected [ …(2) ] to deeply equal [ { id: 'qa', title: 'QA', …(2) } ]
+
+- Expected
++ Received
+
+  [
+    {
+      "id": "qa",
+-     "reviewedAt": 81,
+-     "reviewer": "Other window",
++     "reviewedAt": null,
+      "title": "QA",
++   },
++   {
++     "id": "a9ea17c5-2a69-4d4c-889c-ab4561885408",
++     "reviewedAt": null,
++     "title": "New gate",
+    },
+  ]
+
+ ❯ test/ui.test.tsx:162:30
+    160|   await vi.waitFor(() => expect(add().disabled).toBe(false));
+    161|   await act(() => add().click());
+    162|   expect(mocks.store.get(k)).toEqual([elsewhere]);
+       |                              ^
+    163|   expect(field.value).toBe("New gate");
+    164|   expect(host.textContent).toContain("Checklist changed in another Min…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 19 skipped (20)
+   Start at  11:06:05
+   Duration  1.15s (transform 355ms, setup 0ms, collect 465ms, tests 84ms, environment 281ms, prepare 81ms)
+
+error: script "test" exited with code 1

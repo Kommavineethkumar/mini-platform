@@ -1,0 +1,20 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.86s
+     Running tests/api.rs (target/debug/deps/api-39257c2efb8fd26a)
+
+running 1 test
+$ vitest run --passWithNoTests src/template-conflict-live.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/template-conflict-live.test.tsx (1 test) 238ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  08:52:39
+   Duration  3.31s (transform 1.47s, setup 0ms, collect 2.07s, tests 238ms, environment 561ms, prepare 150ms)
+
+test rendered_catalog_reconciles_two_admin_template_conflict ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 4.53s
+

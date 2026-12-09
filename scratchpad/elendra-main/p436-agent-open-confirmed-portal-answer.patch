@@ -1,0 +1,112 @@
+diff --git a/apps/agent/src/ui/AnswerShare.tsx b/apps/agent/src/ui/AnswerShare.tsx
+index 7666ac4e1..3b4a840be 100644
+--- a/apps/agent/src/ui/AnswerShare.tsx
++++ b/apps/agent/src/ui/AnswerShare.tsx
+@@ -1,6 +1,6 @@
+ import { Button, Dialog, IconButton } from "@mini/kit";
+ import { useLayoutEffect, useRef, useState } from "preact/hooks";
+-import { answerShareSupport, type AnswerSharePortal, type AnswerShareScope } from "../core/answer-share";
++import { answerShareSupport, type AnswerSharePortal, type AnswerShareReceipt, type AnswerShareScope } from "../core/answer-share";
+ import { answerShareJournal, type AnswerShareOutcome } from "../core/answer-share-journal";
+ import type { KvStore } from "../core/types";
+ 
+@@ -14,9 +14,10 @@ const messages = {
+   unconfirmed: "Could not check this Portal. Nothing was sent.",
+ } as const;
+ 
+-export function AnswerShare({ answer, scope, portal, kv, current, verify }: {
++export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen }: {
+   answer: ReviewedAnswer; scope: AnswerShareScope; portal: AnswerSharePortal; kv: KvStore;
+   current: () => boolean; verify: () => Promise<boolean>;
++  onOpen?: (receipt: AnswerShareReceipt) => boolean;
+ }) {
+   const [review, setReview] = useState<Review>();
+   const [open, setOpen] = useState(false);
+@@ -69,13 +70,24 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify }: {
+       if (view.current === id) setBusy(false);
+     }
+   };
+-  const state = review?.result?.state;
++  const result = review?.result;
++  const state = result?.state;
++  const openInPortal = () => {
++    if (state !== "shared" || !result || !("receipt" in result) || !shown() || acting.current || !onOpen) return;
++    try {
++      if (onOpen(result.receipt)) close();
++      else setError("The project changed. Return to the original chat to open the shared answer.");
++    } catch {
++      setError("Could not open Portal. The answer is still shared.");
++    }
++  };
+   const reviewable = !!review && state !== "shared" && state !== "unavailable";
+   return <>
+     <IconButton icon="send" label="Share answer" size={14} onClick={() => void begin()} />
+     {open && shown() && <Dialog title="Share answer with the project" width={540} onClose={close}
+       footer={<>
+         <Button disabled={busy} onClick={close}>{state === "shared" || state === "unavailable" ? "Close" : "Cancel"}</Button>
++        {state === "shared" && onOpen && <Button kind="primary" onClick={openInPortal}>Open in Portal</Button>}
+         {reviewable && (review.pending
+           ? <Button disabled={busy} onClick={() => void act(true)}>Check Portal</Button>
+           : <Button kind="primary" disabled={busy || !!error} onClick={() => void act(false)}>Share this answer</Button>)}
+diff --git a/apps/agent/src/ui/ChatAnswerShare.tsx b/apps/agent/src/ui/ChatAnswerShare.tsx
+index 730c90f5a..dc9cfea8f 100644
+--- a/apps/agent/src/ui/ChatAnswerShare.tsx
++++ b/apps/agent/src/ui/ChatAnswerShare.tsx
+@@ -1,3 +1,4 @@
++import type { AnswerShareReceipt } from "../core/answer-share";
+ import { Button, Dialog, IconButton } from "@mini/kit";
+ import { useState } from "preact/hooks";
+ import type { Context } from "@mini/types";
+@@ -69,6 +70,15 @@ export function ChatAnswerShare({ c, run }: { c: Controller; run: Run }) {
+       return result;
+     },
+   };
++  const open = (receipt: AnswerShareReceipt) => {
++    const project = c.mini.context?.project;
++    if (!current() || !project || receipt.state !== "shared" || receipt.projectId !== scope.project ||
++      !/^snap_[0-9a-f]{64}$/.test(receipt.snapshotId)) return false;
++    c.mini.ui.openView({ app: "dev.mini.portal", view: "main", slot: "pane", newInstance: true,
++      params: { section: "shared", account: scope.account, org: scope.org, workspace: scope.workspace,
++        project, answerSnapshot: receipt.snapshotId } });
++    return true;
++  };
+   return <AnswerShare key={JSON.stringify([contextKey, runId, endedAt])} answer={{ runId, title: "Agent answer", content }}
+-    scope={{ ...scope, workspace: bare(scope.workspace)! }} portal={c.mini.portal} kv={kv} current={current} verify={verify} />;
++    scope={{ ...scope, workspace: bare(scope.workspace)! }} portal={c.mini.portal} kv={kv} current={current} verify={verify} onOpen={open} />;
+ }
+diff --git a/apps/agent/test/chat-answer-share.test.tsx b/apps/agent/test/chat-answer-share.test.tsx
+index 76b1c4f0c..44c4e1af4 100644
+--- a/apps/agent/test/chat-answer-share.test.tsx
++++ b/apps/agent/test/chat-answer-share.test.tsx
+@@ -58,7 +58,8 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends
+       return true;
+     }),
+   };
+-  const mini = { context: { ...context }, portal: { request: requests }, kv };
++  const openView = vi.fn();
++  const mini = { context: { ...context }, portal: { request: requests }, kv, ui: { openView } };
+   const c = { mini, state: { conv: chat, runs: { run: done }, sessions: {} }, subscribeRun: () => () => {} } as unknown as Controller;
+   const show = (allowed: boolean) => act(async () => render(<LiveRunBody runId={done.id} c={c} shareAnswer={allowed} />, root));
+   const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
+@@ -75,6 +76,7 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends
+     mini.context.workspace = context.workspace;
+     await show(true);
+     await has("Share answer"); await click("Share answer"); await has("Share this answer");
++    expect(button("Open in Portal")).toBeUndefined();
+     const preview = root.querySelector('[aria-label="Answer to share"]');
+     expect(preview?.textContent).toBe("Final displayed answer.");
+     expect(root.textContent).toContain("Fixture Organisation / Brief review");
+@@ -90,6 +92,13 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends
+     expect(writes()).toHaveLength(1);
+     expect(writes()[0]).toMatchObject(["acct", "POST", expect.stringMatching(/^\/projects\/proj\/answer-shares\//),
+       { title: "Agent answer", content: "Final displayed answer." }]);
++    const receiptKey = String(writes()[0][2]).split("/").at(-1);
++    const open = button("Open in Portal")!;
++    await act(async () => { open.click(); open.click(); });
++    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.portal", view: "main", slot: "pane", newInstance: true,
++      params: { section: "shared", account: "acct", org: "org", workspace: context.workspace, project: context.project,
++        answerSnapshot: "snap_" + sha256Hex(`agent-answer-v1\0author\0${receiptKey}`) } });
++    expect(writes()).toHaveLength(1);
+   } finally { render(null, root); root.remove(); }
+ });
+ 

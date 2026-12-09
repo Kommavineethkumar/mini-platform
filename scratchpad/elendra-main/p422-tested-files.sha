@@ -1,0 +1,4 @@
+b09cb6a8d886476afc413ecac4368fa9c2142818b743ddab529a56d255dcea1f  crates/mini-portal/src/service/mod.rs
+f900117244e2f72e8205ca6d3d8369641f23e31526bb8b8c6595ea5a0e9d9810  crates/mini-portal/tests/agent_answer_share.rs
+fe2b202cfb057eed7bc3d45854c704956f73dfc9474c033168c081e6b7f1444c  apps/agent/src/core/answer-share.ts
+dc58eaeb595676ee33b0467401448f3360f812dac1d5003b9cec4b087cd198c0  apps/agent/test/answer-share.test.ts

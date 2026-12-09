@@ -1,0 +1,81 @@
+diff --git a/apps/notes/src/BriefPanel.tsx b/apps/notes/src/BriefPanel.tsx
+index f2cad48fe749bb9bafe5c2e3ecc27cc5109266e7..08d1968620e9e48dec2a26f3fe42214ec99df4a8 100644
+--- a/apps/notes/src/BriefPanel.tsx
++++ b/apps/notes/src/BriefPanel.tsx
+@@ -30,6 +30,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+   const [sel, setSel] = useState<string | null>(null);
+   const [edit, setEdit] = useState<Editing | null>(null);
+   const [busy, setBusy] = useState(false);
++  const sharing = useRef(false);
+   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
+   const [comparing, setComparing] = useState<string | null>(null);
+   const [said, setSaid] = useState("");
+@@ -145,11 +146,14 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+     } catch (e) { setError(msg(e)); } finally { setBusy(false); }
+   }
+ 
++  const keepPersonal = () => { if (!sharing.current) onShareDone?.(false); };
+   async function confirmShare() {
+-    if (!room || !share) return;
++    if (!room || !share || busy || sharing.current) return;
++    sharing.current = true;
+     setBusy(true);
+     try { const n = await shareAsBrief(room, share.text); announce(`Shared as the project brief: ${n} section${n === 1 ? "" : "s"}.`); onShareDone?.(true); }
+-    catch (e) { setError(msg(e)); onShareDone?.(false); } finally { setBusy(false); }
++    catch (e) { setError(msg(e)); onShareDone?.(false); }
++    finally { sharing.current = false; setBusy(false); }
+   }
+ 
+   function onListKey(e: KeyboardEvent) {
+@@ -280,13 +284,14 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+       ) : null}
+ 
+       {share && room ? (
+-        <Dialog title="Share this note as the project brief?" label="Share as brief" onClose={() => onShareDone?.(false)} width={480}
++        <Dialog title="Share this note as the project brief?" label="Share as brief" onClose={keepPersonal} width={480}
+           footer={<>
+-            <Button onClick={() => onShareDone?.(false)}>Keep it personal</Button>
++            <Button disabled={sharing.current} onClick={keepPersonal}>Keep it personal</Button>
+             <Button kind="primary" disabled={busy || readOnly || sections.length > 0} onClick={() => void confirmShare()}>Share with {scopeLabel}</Button>
+           </>}>
+           <p>“{share.title}” is a personal note: only you can see it. Sharing copies it into the brief, where everyone in {scopeLabel} can read it{readOnly ? "" : " and members can edit it"}. Your personal note stays as it is.</p>
+-          {sections.length ? <p class="brief-note" role="note">This project already has a brief, so nothing will be overwritten. Copy what you need into a section instead.</p> : null}
++          {sharing.current && <p role="status">Sharing this note. Wait for the result before closing.</p>}
++          {sections.length && !sharing.current ? <p class="brief-note" role="note">This project already has a brief, so nothing will be overwritten. Copy what you need into a section instead.</p> : null}
+           {readOnly ? <p class="brief-note" role="note">You have view-only access here, so you cannot share into this brief.</p> : null}
+         </Dialog>
+       ) : null}
+diff --git a/apps/notes/test/brief.ui.test.tsx b/apps/notes/test/brief.ui.test.tsx
+index 9b21b8744eacb7fa24d0eb15cf44acb127aeab66..7cb9a3ac3d1cbdd2b5dc8f784a115642824e1be5 100644
+--- a/apps/notes/test/brief.ui.test.tsx
++++ b/apps/notes/test/brief.ui.test.tsx
+@@ -319,6 +319,29 @@ describe("brief screen", () => {
+     expect(host.querySelector(".brief-editor")).toBeNull();
+   });
+ 
++  it("does not imply a dispatched personal-note share can still be cancelled", async () => {
++    const portal = briefPortal();
++    const ada = portal.user("usr_ada", "Ada", "member");
++    const ben = portal.user("usr_ben", "Ben", "member");
++    const done = vi.fn();
++    await mount(ada, { share: { title: "Plan", text: "# Goal\nShare once." }, onShareDone: done });
++    const peer = await mount(ben);
++    const dialog = must(document.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
++    let release!: () => void;
++    ada.holdNextSend(new Promise<void>(resolve => { release = resolve; }));
++    try {
++      await act(() => { const submit = button(dialog, "Share with Launch"); submit.click(); submit.click(); });
++      await act(() => { button(dialog, "Keep it personal").click(); });
++      await key(dialog, "Escape");
++      expect(done).not.toHaveBeenCalled();
++      expect(dialog.textContent).toContain("Sharing this note");
++      expect(orderedSections(peer.room())).toEqual([]);
++    } finally { release(); }
++    await settle();
++    expect(done).toHaveBeenCalledExactlyOnceWith(true);
++    expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Share once."]);
++  });
++
+   it("shares a personal note only after the person confirms", async () => {
+     const portal = briefPortal();
+     const ada = portal.user("usr_ada", "Ada", "member");

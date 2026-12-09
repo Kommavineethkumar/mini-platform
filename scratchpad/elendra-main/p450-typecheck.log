@@ -1,0 +1,18 @@
+$ vitest run --passWithNoTests test/collab-ui.test.ts test/collab.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/collab.test.ts (35 tests) 22ms
+ ✓ test/collab-ui.test.ts (31 tests | 2 skipped) 4081ms
+   ✓ organisation board > searches an organisation board by title, notes, label and assignee, with an n of m count and a clear button  843ms
+   ✓ organisation board > reloads when a teammate changes a task, and polls slowly while live  831ms
+   ✓ organisation board > a live change that arrives during a write is applied after it, not on top of it  428ms
+   ✓ organisation board > announces the filter count to screen readers  668ms
+
+ Test Files  2 passed (2)
+      Tests  64 passed | 2 skipped (66)
+   Start at  15:46:54
+   Duration  5.42s (transform 1.81s, setup 0ms, collect 1.68s, tests 4.10s, environment 202ms, prepare 122ms)
+
+$ tsc -p tsconfig.json --noEmit
+test/snapshot-portal.test.tsx(63,17): error TS2322: Type '"all"' is not assignable to type 'Filter'.

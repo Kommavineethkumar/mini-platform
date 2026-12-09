@@ -1,0 +1,181 @@
+$ vitest run --passWithNoTests src/frame/browserBand.ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ❯ src/frame/browserBand.ui.test.ts (20 tests | 2 failed) 2712ms
+   ✓ takes the title's place with a domain pill, and keeps the page items beside the island 45ms
+   ✓ tells the app to step its own bar aside, and to take it back when the band lets go 112ms
+   ✓ does not repeat itself once the app reports that it heard  1515ms
+   ✓ says it again when the app's state disagrees, as a reloaded or restored view's does 196ms
+   ✓ a Browser that is parked while another app is shown comes back hosted, without its own bar flashing 200ms
+   ✓ presses go back to the app as commands 16ms
+   ✓ hides the pane-count buttons where only one pane can exist, and keeps them where several can 10ms
+   ✓ narrows in steps: Forward leaves first, then the band lets go below 720 px 12ms
+   ✓ More lists what did not fit or was placed in the menu, the app's own menu, and Customize 10ms
+   ✓ a lone Browser's own pane controls (pop out, view options) live in More, so the band has one menu button less 10ms
+   ✓ with several panes each pane keeps its own header, so More does not repeat the view controls 9ms
+   ✓ the person's placement moves an item between the band and the menu 15ms
+   ✓ the pill opens an address field; typing asks the app for suggestions; Return commits what was typed 101ms
+   ✓ moving the highlight commits that row; Escape closes, and gives the page the keyboard back 194ms
+   ✓ ⌘L from the app opens the address field 11ms
+   ✓ several panes: the band follows the focused Browser and keeps it while focus is on another pane 17ms
+   ✓ a Browser beside another app keeps the band when focus moves to the other app 15ms
+   ✓ drops the app's own top-bar action strip while the band carries its bar (no New tab or Reader twice) 11ms
+   × closes address suggestions when the Browser address loses element focus without a shell pointer event 108ms
+     → expected <div …(2)>…(2)</div> to be null
+   × closes address suggestions when the Browser address loses window focus without a shell pointer event 104ms
+     → expected <div …(2)>…(2)</div> to be null
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/frame/browserBand.ui.test.ts > closes address suggestions when the Browser address loses element focus without a shell pointer event
+ FAIL  src/frame/browserBand.ui.test.ts > closes address suggestions when the Browser address loses window focus without a shell pointer event
+AssertionError: expected <div …(2)>…(2)</div> to be null
+
+- Expected: 
+null
+
++ Received: 
+<div
+  class="bb-addr nodrag centered"
+  data-testid="band-address"
+>
+  <div
+    class="bb-field"
+  >
+    <span
+      aria-hidden="true"
+      class="bb-ic"
+    >
+      <svg
+        aria-hidden="true"
+        fill="none"
+        height="14"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="1.4"
+        style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+        viewBox="0 0 16 16"
+        width="14"
+      >
+        <circle
+          cx="7"
+          cy="7"
+          r="4.6"
+        />
+        <path
+          d="M10.4 10.4l3.6 3.6"
+        />
+      </svg>
+    </span>
+    <input
+      aria-activedescendant="bb-sug-0"
+      aria-autocomplete="list"
+      aria-controls="bb-list"
+      aria-expanded="true"
+      aria-label="Address and search"
+      autocapitalize="off"
+      autocomplete="off"
+      placeholder="Search or type an address"
+      role="combobox"
+      type="text"
+    />
+  </div>
+  <div
+    aria-label="Suggestions"
+    class="bb-sug"
+    id="bb-list"
+    role="listbox"
+  >
+    <div
+      aria-selected="true"
+      class="mini-lr"
+      data-interactive=""
+      data-selected=""
+      id="bb-sug-0"
+      role="option"
+      tabindex="-1"
+    >
+      <span
+        class="mini-lr-lead"
+      >
+        <span
+          aria-hidden="true"
+        >
+          <svg
+            aria-hidden="true"
+            fill="none"
+            height="14"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.4"
+            style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+            viewBox="0 0 16 16"
+            width="14"
+          >
+            <path
+              d="M2.6 8a5.4 5.4 0 1 0 1.6-3.8M2.4 2.6v2.6H5"
+            />
+            <path
+              d="M8 5v3.2l2 1.2"
+            />
+          </svg>
+        </span>
+      </span>
+      <span
+        class="mini-lr-body"
+      >
+        <span
+          class="mini-lr-title"
+        >
+          <span
+            style="font-weight: 450;"
+          >
+            Fixture
+          </span>
+        </span>
+      </span>
+      <span
+        class="mini-lr-meta"
+      >
+        History
+      </span>
+    </div>
+    <div
+      class="bb-foot"
+    >
+      <span>
+        ⇥ complete
+      </span>
+      <span>
+        ↵ go
+      </span>
+      <span>
+        ⌥↵ open beside
+      </span>
+      <span>
+        ⌘↵ ask the agent
+      </span>
+    </div>
+  </div>
+</div>
+
+ ❯ src/frame/browserBand.ui.test.ts:285:45
+    283|     act(() => { window.dispatchEvent(new Event("blur")); });
+    284|   }
+    285|   expect(q('[data-testid="band-address"]')).toBeNull();
+       |                                             ^
+    286|   expect(calls("toolbar.commit")).toHaveLength(0);
+    287|   expect(calls("toolbar.item")).toHaveLength(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 18 passed (20)
+   Start at  06:33:41
+   Duration  8.05s (transform 2.17s, setup 0ms, collect 4.50s, tests 2.71s, environment 363ms, prepare 97ms)
+
+error: script "test" exited with code 1

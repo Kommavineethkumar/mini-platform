@@ -1,0 +1,23 @@
+   Compiling mini-host v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-host)
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 46.04s
+     Running tests/uninstall_owned_work.rs (target/debug/deps/uninstall_owned_work-f38aa746ab3c3319)
+
+running 1 test
+test a_reviewed_removal_will_not_touch_an_identical_reinstall ... FAILED
+
+failures:
+
+---- a_reviewed_removal_will_not_touch_an_identical_reinstall stdout ----
+
+thread 'a_reviewed_removal_will_not_touch_an_identical_reinstall' (6325718) panicked at crates/mini-host/tests/uninstall_owned_work.rs:914:63:
+the review names this exact install
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_reviewed_removal_will_not_touch_an_identical_reinstall
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p mini-host --test uninstall_owned_work`

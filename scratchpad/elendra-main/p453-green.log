@@ -1,0 +1,15 @@
+$ vitest run --passWithNoTests test/review-panel.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/review-panel.test.tsx (24 tests | 2 skipped) 1792ms
+   ✓ review panel > keeps an unsent reply privately and restores it only to the original review and comment  330ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)  383ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)  425ms
+
+ Test Files  1 passed (1)
+      Tests  22 passed | 2 skipped (24)
+   Start at  16:01:05
+   Duration  2.53s (transform 334ms, setup 0ms, collect 449ms, tests 1.79s, environment 84ms, prepare 30ms)
+
+$ tsc -p tsconfig.json --noEmit

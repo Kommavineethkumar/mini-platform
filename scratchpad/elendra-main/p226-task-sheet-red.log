@@ -1,0 +1,100 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/task-sheet-save.test.tsx (2 tests | 2 failed) 24ms
+   × locks Task Sheet Save and Cancel until storage reports success 19ms
+     → expected "spy" to be called once with arguments: [ 'tsk_mxetc8fk001', …(1) ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+   × locks Task Sheet Save and Cancel until storage reports refusal 5ms
+     → expected "spy" to be called once with arguments: [ 'tsk_mxetc8g3001', …(1) ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/task-sheet-save.test.tsx > locks Task Sheet Save and Cancel until storage reports success
+AssertionError: expected "spy" to be called once with arguments: [ 'tsk_mxetc8fk001', …(1) ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ test/task-sheet-save.test.tsx:44:18
+     42|   await act(() => { input.value = "Exactly this reviewed title"; input…
+     43|   await act(() => { const save = button("Save")!; save.click(); save.c…
+     44|   expect(update).toHaveBeenCalledExactlyOnceWith(task.id, { title: "Ex…
+       |                  ^
+     45|   await act(() => { button("Cancel")!.click(); document.dispatchEvent(…
+     46|   expect(button("Discard")).toBeUndefined();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/task-sheet-save.test.tsx > locks Task Sheet Save and Cancel until storage reports refusal
+AssertionError: expected "spy" to be called once with arguments: [ 'tsk_mxetc8g3001', …(1) ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ test/task-sheet-save.test.tsx:44:18
+     42|   await act(() => { input.value = "Exactly this reviewed title"; input…
+     43|   await act(() => { const save = button("Save")!; save.click(); save.c…
+     44|   expect(update).toHaveBeenCalledExactlyOnceWith(task.id, { title: "Ex…
+       |                  ^
+     45|   await act(() => { button("Cancel")!.click(); document.dispatchEvent(…
+     46|   expect(button("Discard")).toBeUndefined();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  20:17:12
+   Duration  978ms (transform 408ms, setup 0ms, collect 536ms, tests 24ms, environment 159ms, prepare 43ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/task-sheet-save.test.tsx

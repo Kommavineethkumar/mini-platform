@@ -1,0 +1,49 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/server-health-ui.test.ts (23 tests | 1 failed | 22 skipped) 23ms
+   ↓ polls after 30 seconds, expires an old healthy report during a held refresh, and never overlaps
+   ↓ does not show the previous account's late report or keep data after operator access is refused
+   ↓ does not poll a hidden view and refreshes promptly when it becomes visible
+   ↓ keeps no poll timer while the shell has the frame parked (document.hidden stays false), and reads once when it is shown
+   ↓ does not query server endpoints for a non-operator
+   ↓ reflects changing backup evidence on the same screen against a real Portal
+   ↓ distinguishes a stopped subscriber from an outage and recovers on the same screen
+   ↓ does not count an older verified backup or a timestamp-only report as restore evidence
+   ↓ does not attach a passing rehearsal to different contents with the same backup ID
+   ↓ distinguishes stale diagnostics, expired verification and a failed rehearsal
+   ↓ shows a real Portal restore receipt, then the same screen shows a newer unrehearsed backup
+   ↓ discards a held diagnostic export when the account changes
+   ↓ discards a held diagnostic export when the operator role changes
+   ↓ does not save an unmarked report or claim that a refused download was saved
+   ↓ shows an expired health response as history and does not renew it when refreshed
+   ↓ does not replace a newer health report with one that arrived out of order
+   ↓ flags a report too far in the future and never extends the deadline of a repeated report
+   ↓ refuses a reviewed receipt when the report elapsed while its expiry timer was delayed
+   × requires a fresh backup check after Portal does not confirm recording a receipt 23ms
+     → expected "spy" to be called 2 times, but got 1 times
+   ↓ reviews locally, rejects extra fields, and discards a confirmation on account switch
+   ↓ waits for refreshed backup id before letting the operator record a receipt
+   ↓ waits for refreshed backup contents before letting the operator record a receipt
+   ↓ records an actual restore receipt only after review and explicit confirmation
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server-health-ui.test.ts > requires a fresh backup check after Portal does not confirm recording a receipt
+AssertionError: expected "spy" to be called 2 times, but got 1 times
+ ❯ src/server-health-ui.test.ts:477:26
+    475|   await clickNamed("Record reviewed receipt");
+    476|   expect(health()?.textContent).toContain("Portal did not confirm reco…
+    477|   expect(fixture.health).toHaveBeenCalledTimes(2);
+       |                          ^
+    478|   expect(healthButton("Record reviewed receipt")?.disabled).toBe(true);
+    479|   await act(async () => { healthButton("Record reviewed receipt")?.cli…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 22 skipped (23)
+   Start at  04:41:05
+   Duration  955ms (transform 413ms, setup 0ms, collect 564ms, tests 23ms, environment 160ms, prepare 47ms)
+

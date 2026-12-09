@@ -1,0 +1,20 @@
+$ vitest run --passWithNoTests test/app-keys.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/app-keys.test.tsx (33 tests) 4958ms
+   ✓ App keys act on the state the previous key left > N zoom-in presses apply N zoom steps  504ms
+   ✓ App keys act on the state the previous key left > a size key right after r acts on the view r switched to  511ms
+   ✓ the hand tool shortcut > Shift+H turns the hand tool on and off, and says so  1006ms
+   ✓ the hand tool shortcut > two presses with no render in between end in the starting tool  504ms
+   ✓ the hand tool shortcut > plain h does not touch the tool  505ms
+   ✓ switching views keeps the page > leaving the reading view lands on the page it was on, not where the pane was scrolled  506ms
+   ✓ switching views keeps the page > entering the reading view keeps the reported page  303ms
+   ✓ does not show or step through the previous Find results while newer text debounces  415ms
+
+ Test Files  1 passed (1)
+      Tests  33 passed (33)
+   Start at  10:26:09
+   Duration  6.26s (transform 539ms, setup 0ms, collect 760ms, tests 4.96s, environment 229ms, prepare 60ms)
+
+$ tsc -p tsconfig.json --noEmit

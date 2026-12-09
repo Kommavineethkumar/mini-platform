@@ -1,0 +1,169 @@
+diff --git a/ui/shell/src/frame/ResumeStrip.tsx b/ui/shell/src/frame/ResumeStrip.tsx
+index 403d3503..c4ff875c 100644
+--- a/ui/shell/src/frame/ResumeStrip.tsx
++++ b/ui/shell/src/frame/ResumeStrip.tsx
+@@ -8,7 +8,7 @@ import { announce } from "../state/announce";
+ import { restoreEvent } from "../state/restoreFocus";
+ import { countsAsInteraction, resumeSummary, resumeVisible } from "../state/resumeModel";
+ import { resumeInfo, resumeStripEnabled } from "../state/store";
+-import { focusFrontView } from "./focusReturn";
++import { focusFrontView, focusOrigin } from "./focusReturn";
+ 
+ export const resumeDismissed = signal(false);
+ export const resumeShown = computed(() => resumeVisible({ enabled: resumeStripEnabled.value, dismissed: resumeDismissed.value, info: resumeInfo.value }));
+@@ -29,8 +29,18 @@ export function ResumeStrip() {
+     if (!ev || ev.seq === handledSeq) return;
+     handledSeq = ev.seq;
+     settleUntil = Date.now() + SETTLE_MS;
+-    const t = setTimeout(() => { announce(ev.announcement); focusFrontView(2500); }, 250);
+-    return () => clearTimeout(t);
++    let movingFocus = !focusOrigin();
++    const interactions = ["pointerdown", "keydown", "focusin"] as const;
++    const leaveFocus = () => {
++      movingFocus = false;
++      for (const type of interactions) document.removeEventListener(type, leaveFocus, true);
++    };
++    if (movingFocus) for (const type of interactions) document.addEventListener(type, leaveFocus, true);
++    const t = setTimeout(() => {
++      announce(ev.announcement);
++      focusFrontView(2500, () => movingFocus && restoreEvent.peek()?.seq === ev.seq && !focusOrigin());
++    }, 250);
++    return () => { clearTimeout(t); leaveFocus(); };
+   }, [ev?.seq]);
+ 
+   const shown = resumeShown.value;
+diff --git a/ui/shell/src/frame/focusReturn.ts b/ui/shell/src/frame/focusReturn.ts
+index 434c7818..2beaff94 100644
+--- a/ui/shell/src/frame/focusReturn.ts
++++ b/ui/shell/src/frame/focusReturn.ts
+@@ -19,11 +19,12 @@ export function returnFocus(el: HTMLElement | null): boolean {
+  * Move focus into the view in front (its frame) once it is drawn, after a palette result opened it or a workspace
+  * switch or recipe launch brought a new layout. Waits while a modal overlay is still on screen (the palette or dialog
+  * that ran the command is closing, and puts focus back as it goes; any other modal keeps it). Tries each frame for up
+- * to `ms`, then leaves focus alone.
++ * to `ms`, then leaves focus alone. A caller can stop waiting by revoking `mayFocus`.
+  */
+-export function focusFrontView(ms = 1000): void {
++export function focusFrontView(ms = 1000, mayFocus = () => true): void {
+   const until = Date.now() + ms;
+   const step = () => {
++    if (!mayFocus()) return;
+     const id = focused.peek()?.id;
+     const modal = document.querySelector('[aria-modal="true"]');
+     const el = id && !modal ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null;
+diff --git a/ui/shell/src/frame/resumeFocus.ui.test.ts b/ui/shell/src/frame/resumeFocus.ui.test.ts
+index bf657ee3..c568bdba 100644
+--- a/ui/shell/src/frame/resumeFocus.ui.test.ts
++++ b/ui/shell/src/frame/resumeFocus.ui.test.ts
+@@ -9,7 +9,7 @@ import { PALETTE_COMMANDS, COMMANDS } from "./commands";
+ import { SHORTCUTS } from "./Overlays";
+ import { politeText } from "../state/announce";
+ import { noteRestore } from "../state/restoreFocus";
+-import { apps, firstRunChoice, layout, resumeInfo, resumeStripEnabled, sidebarHidden, sidebarSheet } from "../state/store";
++import { apps, firstRunChoice, focusedId, layout, resumeInfo, resumeStripEnabled, sidebarHidden, sidebarSheet } from "../state/store";
+ import { emptyLayout } from "../state/layout";
+ 
+ vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
+@@ -86,7 +86,7 @@ it("is off when the setting is off", () => {
+ 
+ it("announces a restore once and not again on re-render", async () => {
+   act(() => render(h(ResumeStrip, {}), root));
+-  act(() => { noteRestore("Restored 3 panes: Browser, Editor, Agent. Focus is on the active pane."); });
++  act(() => { noteRestore("Restored 3 panes: Browser, Editor, Agent."); });
+   act(() => { vi.advanceTimersByTime(400); });
+   await Promise.resolve();
+   expect(politeText.value).toContain("Restored 3 panes");
+@@ -97,6 +97,48 @@ it("announces a restore once and not again on re-render", async () => {
+   expect(politeText.value).toBe("");
+ });
+ 
++it.each(["before announcement", "while waiting for the pane", "after focus left a field"])("preserves a user-focused field after a restore (%s)", async (when) => {
++  const view = { id: "restored-view", appId: "dev.mini.browser", viewId: "main", slot: "pane" as const };
++  layout.value = { ...emptyLayout(), items: [view] };
++  focusedId.value = view.id;
++  const pane = document.createElement("iframe");
++  pane.srcdoc = "";
++  pane.dataset.item = view.id;
++  const field = document.createElement("input");
++  root.after(field);
++  try {
++    act(() => render(h(ResumeStrip, {}), root));
++    act(() => { noteRestore("Restored 1 pane: Browser."); });
++    if (when === "while waiting for the pane") act(() => { vi.advanceTimersByTime(350); });
++    field.focus();
++    field.value = "keep typing here";
++    if (when === "after focus left a field") field.blur();
++    root.after(pane);
++    act(() => { vi.advanceTimersByTime(350); });
++    await Promise.resolve();
++    expect(politeText.value).toContain("Restored 1 pane");
++    expect(document.activeElement).toBe(when === "after focus left a field" ? document.body : field);
++    expect(field.value).toBe("keep typing here");
++  } finally { pane.remove(); field.remove(); layout.value = emptyLayout(); focusedId.value = null; }
++});
++
++it("still focuses an untouched restored pane when its frame appears", () => {
++  const view = { id: "restored-view", appId: "dev.mini.browser", viewId: "main", slot: "pane" as const };
++  layout.value = { ...emptyLayout(), items: [view] };
++  focusedId.value = view.id;
++  const pane = document.createElement("iframe");
++  pane.srcdoc = "";
++  pane.dataset.item = view.id;
++  try {
++    act(() => render(h(ResumeStrip, {}), root));
++    act(() => { noteRestore("Restored 1 pane: Browser."); });
++    act(() => { vi.advanceTimersByTime(350); });
++    root.after(pane);
++    act(() => { vi.advanceTimersByTime(150); });
++    expect(document.activeElement).toBe(pane);
++  } finally { pane.remove(); layout.value = emptyLayout(); focusedId.value = null; }
++});
++
+ it("first run offers three buttons with the first focused", () => {
+   layout.value = emptyLayout();
+   const mk = (id: string, name: string) => ({ id, enabled: true, manifest: { id, name, entry: { ui: "index.html" }, views: [{ id: "main", slots: ["pane"] }], category: "x" } }) as never;
+diff --git a/ui/shell/src/state/resumeModel.test.ts b/ui/shell/src/state/resumeModel.test.ts
+index 3d49763a..e90882a7 100644
+--- a/ui/shell/src/state/resumeModel.test.ts
++++ b/ui/shell/src/state/resumeModel.test.ts
+@@ -14,9 +14,9 @@ describe("resumeSummary", () => {
+     expect(resumeSummary(null)).toBeNull();
+     expect(resumeSummary({ paneNames: [], pendingRequests: 3 })).toBeNull();
+   });
+-  it("announces the same sentence plus where focus is", () => {
++  it("announces the same sentence without claiming focus moved", () => {
+     const s = resumeSummary({ paneNames: ["Browser"], pendingRequests: 0 })!;
+-    expect(s.announcement.startsWith(s.text)).toBe(true);
++    expect(s.announcement).toBe(s.text + ".");
+   });
+ });
+ 
+@@ -60,7 +60,7 @@ describe("first run", () => {
+ 
+ describe("appliedSummary", () => {
+   it("names the layout and its panes", () => {
+-    expect(appliedSummary("Work", ["Browser", "Editor"])).toBe("Applied layout “Work”: Browser, Editor. Focus is on the active pane.");
++    expect(appliedSummary("Work", ["Browser", "Editor"])).toBe("Applied layout “Work”: Browser, Editor.");
+     expect(appliedSummary("Empty", [])).toBe("Applied layout “Empty”.");
+   });
+ });
+diff --git a/ui/shell/src/state/resumeModel.ts b/ui/shell/src/state/resumeModel.ts
+index 52b7eab1..199f7032 100644
+--- a/ui/shell/src/state/resumeModel.ts
++++ b/ui/shell/src/state/resumeModel.ts
+@@ -21,7 +21,7 @@ export function resumeSummary(info: ResumeInfo | null): ResumeSummary | null {
+   const n = info.paneNames.length;
+   let text = `Restored ${n} ${n === 1 ? "pane" : "panes"}: ${listPaneNames(info.paneNames)}`;
+   if (info.pendingRequests > 0) text += ` · ${info.pendingRequests} ${info.pendingRequests === 1 ? "request is" : "requests are"} waiting for review`;
+-  return { text, announcement: `${text}. Focus is on the active pane.` };
++  return { text, announcement: `${text}.` };
+ }
+ 
+ export interface ResumeVisibility { enabled: boolean; dismissed: boolean; info: ResumeInfo | null }
+@@ -53,5 +53,5 @@ export function firstRunChoices(apps: readonly { id: string; name: string }[]):
+ 
+ /** Sentence for a saved layout that was just applied. */
+ export function appliedSummary(name: string, paneNames: readonly string[]): string {
+-  return paneNames.length ? `Applied layout “${name}”: ${listPaneNames(paneNames)}. Focus is on the active pane.` : `Applied layout “${name}”.`;
++  return paneNames.length ? `Applied layout “${name}”: ${listPaneNames(paneNames)}.` : `Applied layout “${name}”.`;
+ }

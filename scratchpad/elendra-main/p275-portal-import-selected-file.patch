@@ -1,0 +1,147 @@
+diff --git a/apps/portal/src/projectmove-ui.test.tsx b/apps/portal/src/projectmove-ui.test.tsx
+new file mode 100644
+index 000000000..f5956d562
+--- /dev/null
++++ b/apps/portal/src/projectmove-ui.test.tsx
+@@ -0,0 +1,65 @@
++// @vitest-environment happy-dom
++import { render } from "preact";
++import { act } from "preact/test-utils";
++import { afterEach, expect, it, vi } from "vitest";
++import { BUNDLE_FORMAT, BUNDLE_VERSION } from "./projectmove";
++import { ImportProjectDialog } from "./sections/ProjectMove";
++
++const mock = vi.hoisted(() => ({ members: vi.fn(async () => []), importProject: vi.fn() }));
++vi.mock("./portal", async original => ({ ...(await original<object>()), ...mock }));
++const root = document.body.appendChild(document.createElement("div"));
++const workspaces = [{ id: "target-ws", name: "Destination" }];
++const bundle = (name: string) => JSON.stringify({
++  manifest: { format: BUNDLE_FORMAT, version: BUNDLE_VERSION, exportId: `pex-${name}`, createdAt: 1, createdBy: "fixture",
++    source: { orgId: "org", workspaceId: "source", projectId: name, projectName: name },
++    payloadSha256: "ab", counts: { tasks: 0 }, identities: [], excluded: [], unavailableLinks: 0 },
++  payload: {},
++});
++const button = (name: string) => [...document.querySelectorAll("button")].find(el => el.textContent?.trim() === name);
++const mount = () => act(() => { render(<ImportProjectDialog org="target-org" workspaces={workspaces} onClose={() => {}} />, root); });
++const pick = async (read: () => Promise<string>) => {
++  const input = document.querySelector<HTMLInputElement>("#pm-bundle")!;
++  const file = new File([""], "fixture.miniproject.json");
++  Object.defineProperty(file, "text", { value: read });
++  Object.defineProperty(input, "files", { value: [file], configurable: true });
++  await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
++};
++
++afterEach(() => { render(null, root); mock.importProject.mockReset(); });
++
++it.each(["late success", "late failure"])("keeps the newest chosen project file after %s", async scenario => {
++  await mount();
++  let resolve!: (text: string) => void;
++  let reject!: (error: Error) => void;
++  const first = new Promise<string>((ok, no) => { resolve = ok; reject = no; });
++  await pick(() => first);
++  await pick(async () => bundle("Current project"));
++  await vi.waitFor(() => expect(document.body.textContent).toContain("From: Current project"));
++  await act(async () => {
++    if (scenario === "late success") resolve(bundle("Old project"));
++    else reject(new Error("Unrelated old file error"));
++  });
++  expect(document.body.textContent).toContain("From: Current project");
++  expect(document.body.textContent).not.toContain("From: Old project");
++  expect(document.body.textContent).not.toContain("Unrelated old file error");
++  expect(button("Import")?.disabled).toBe(false);
++  expect(mock.importProject).not.toHaveBeenCalled();
++});
++
++it("reports when the chosen file could not be read, without offering Import", async () => {
++  await mount();
++  let fail!: (error: Error) => void;
++  const unreadable = new Promise<string>((_, no) => { fail = no; });
++  await pick(() => unreadable);
++  expect(document.body.textContent).toContain("Reading the selected project file");
++  expect(button("Import")?.disabled).toBe(true);
++  await act(() => { fail(new Error("fixture I/O failure")); });
++  await vi.waitFor(() => expect(document.body.textContent).toContain("Could not read the selected project file."));
++  expect(button("Import")?.disabled).toBe(true);
++  expect(mock.importProject).not.toHaveBeenCalled();
++  await pick(async () => bundle("Retried project"));
++  await vi.waitFor(() => expect(document.body.textContent).toContain("From: Retried project"));
++  expect(document.body.textContent).not.toContain("Could not read");
++  expect(button("Import")?.disabled).toBe(false);
++  expect(mock.importProject).not.toHaveBeenCalled();
++});
+diff --git a/apps/portal/src/sections/ProjectMove.tsx b/apps/portal/src/sections/ProjectMove.tsx
+index 38d060ea9..b8ae50255 100644
+--- a/apps/portal/src/sections/ProjectMove.tsx
++++ b/apps/portal/src/sections/ProjectMove.tsx
+@@ -3,7 +3,7 @@
+ // dialog makes the owner decide, per person, who they become here, then shows
+ // the receipt: what moved, what stayed, and who has access now. All rules live
+ // in the server; ../projectmove holds the pure helpers and the wire types.
+-import { useState } from "preact/hooks";
++import { useEffect, useRef, useState } from "preact/hooks";
+ import { Button, Checkbox, Dialog, Field, Pill, Section, Select } from "@mini/kit";
+ import * as api from "../portal";
+ import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
+@@ -82,17 +82,30 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: {
+   const [workspaceId, setWorkspaceId] = useState(workspaces[0]?.id ?? "");
+   const [bundle, setBundle] = useState<MoveBundle | null>(null);
+   const [fileErr, setFileErr] = useState("");
++  const [reading, setReading] = useState(false);
++  const [fileName, setFileName] = useState("");
++  const fileRead = useRef(0);
+   const [choice, setChoice] = useState<IdentityChoice>({});
+   const [name, setName] = useState("");
+   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
+   const [busy, wrap] = useBusy();
+ 
++  useEffect(() => () => { fileRead.current++; }, []);
+   const pick = async (f: File | null | undefined) => {
+-    setBundle(null); setFileErr("");
++    const read = ++fileRead.current;
++    setBundle(null); setFileErr(""); setReading(!!f); setFileName(f?.name ?? "");
+     if (!f) return;
+-    const r = parseBundle(await f.text());
+-    if ("error" in r) return setFileErr(r.error);
+-    setBundle(r.bundle); setChoice(initialChoice(r.bundle.manifest.identities));
++    try {
++      const text = await f.text();
++      if (read !== fileRead.current) return;
++      const r = parseBundle(text);
++      if ("error" in r) { setFileErr(r.error); return; }
++      setBundle(r.bundle); setChoice(initialChoice(r.bundle.manifest.identities));
++    } catch {
++      if (read === fileRead.current) setFileErr("Could not read the selected project file. Choose it again or select another file.");
++    } finally {
++      if (read === fileRead.current) setReading(false);
++    }
+   };
+ 
+   if (receipt) return <ImportReceiptDialog receipt={receipt} onClose={onClose} />;
+@@ -102,7 +115,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: {
+   const deciders = mustBeMapped(ids, choice);
+   const map = identityMap(ids, choice);
+   const shared = sharedTargets(choice);
+-  const submit = () => map && bundle && workspaceId && wrap(() => run(
++  const submit = () => !reading && map && bundle && workspaceId && wrap(() => run(
+     { done: (r: ImportReceipt) => r.alreadyImported ? "Already imported; nothing new was created." : `Imported ${r.project.name}` },
+     async () => { const r = await api.importProject(workspaceId, { bundle, identityMap: map, name: name.trim() || undefined }); setReceipt(r); return r; },
+     onImported,
+@@ -111,10 +124,16 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: {
+ 
+   return (
+     <Dialog title="Import project" sub="Nothing is shared until you say who each person becomes here." width={600} onClose={onClose}
+-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !map} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
++      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || reading || !bundle || !map || !workspaceId} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
+       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+         <label class="lbl" for="pm-bundle">Project file (.miniproject.json)</label>
+-        <input id="pm-bundle" class="inp" type="file" accept=".json,application/json" onChange={(e) => pick((e.target as HTMLInputElement).files?.[0])} />
++        <input id="pm-bundle" class="inp" type="file" accept=".json,application/json" onChange={(e) => {
++          const file = e.currentTarget.files?.[0];
++          e.currentTarget.value = "";
++          void pick(file);
++        }} />
++        {reading && <p role="status">Reading the selected project file…</p>}
++        {bundle && <span class="muted">Selected file: {fileName}</span>}
+         {fileErr && <div role="alert" style={{ color: "var(--danger-ink)" }}>{fileErr}</div>}
+         {bundle && (
+           <>

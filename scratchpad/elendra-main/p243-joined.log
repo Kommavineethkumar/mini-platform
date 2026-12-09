@@ -1,0 +1,26 @@
+
+running 1 test
+
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:55550 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/brief.ui.test.tsx (21 tests | 20 skipped) 153ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 20 skipped (21)
+   Start at  23:40:43
+   Duration  1.08s (transform 383ms, setup 0ms, collect 510ms, tests 153ms, environment 174ms, prepare 40ms)
+
+test rendered_notes_keeps_delayed_conflict_private ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 2.35s
+
+
+> @mini-app/notes@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> tsc -p tsconfig.json --noEmit
+

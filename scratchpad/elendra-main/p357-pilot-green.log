@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests src/rollouts-ui.test.ts "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/rollouts-ui.test.ts (19 tests | 1 skipped) 2669ms
+   ✓ closes only the reviewed pending attempt after reopen without blocking another rollout  478ms
+
+ Test Files  1 passed (1)
+      Tests  18 passed | 1 skipped (19)
+   Start at  09:43:11
+   Duration  3.98s (transform 663ms, setup 0ms, collect 943ms, tests 2.67s, environment 101ms, prepare 46ms)
+
+$ tsc -p tsconfig.json --noEmit

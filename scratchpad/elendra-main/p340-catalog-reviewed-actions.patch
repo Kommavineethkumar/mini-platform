@@ -1,0 +1,178 @@
+diff --git a/apps/portal/src/sections/Catalog.tsx b/apps/portal/src/sections/Catalog.tsx
+index 0e768a5a8..86a1e11f6 100644
+--- a/apps/portal/src/sections/Catalog.tsx
++++ b/apps/portal/src/sections/Catalog.tsx
+@@ -1,7 +1,7 @@
+-import { useEffect, useState } from "preact/hooks";
++import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+ import { Button, Dialog, Field, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
+ import * as api from "../portal";
+-import { mini, publishPackage, uploadPackage } from "../host";
++import { mini, publishPackage, toPortalError, uploadPackage } from "../host";
+ import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+ import { can, mayTry } from "../perms";
+ import { useSession } from "../session";
+@@ -90,26 +90,66 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
+ // ---------------------------------------------------------------- review sheet (PA6 right side)
+ 
+ 
+-export function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClose: () => void; onDecided: () => unknown }) {
++type ReviewSheetProps = { listing: Listing; onClose: () => void; onDecided: () => unknown };
++
++export function ReviewSheet(props: ReviewSheetProps) {
++  const s = useSession();
++  const account = api.getAccount();
++  const l = props.listing;
++  return <ScopedReviewSheet key={JSON.stringify([account, s.role, s.isOperator, l.id, l.packageId, l.version, l.status, l.versionBlockedAt])}
++    {...props} account={account} />;
++}
++
++function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheetProps & { account: string }) {
+   const s = useSession();
+   const [availability, setAvailability] = useState<"available" | "required">(listing.availability);
+   const [note, setNote] = useState("");
+-  const [busy, wrap] = useBusy();
++  const [busy, setBusy] = useState(false);
++  const inFlight = useRef<AbortController>();
++  useLayoutEffect(() => () => { inFlight.current?.abort(); }, []);
+   const pending = listing.status === "pending";
+   const name = listing.name ?? listing.packageId;
+   const canRequire = listing.scopeKind === "org" || listing.scopeKind === "workspace";
+   const scopeName = scopeLabel(s, listing.scopeKind, listing.scopeId);
+ 
+-  const decide = (decision: "approve" | "reject" | "block") => wrap(async () => {
+-    if (decision === "block" && !(await confirmDialog({ title: `Block ${name}?`, body: "A blocked version is blocked everywhere it is listed in this portal, and cannot be installed until someone approves it again.", confirmLabel: "Block" }))) return;
++  const mutate = async (done: string, apply: () => Promise<unknown>, review?: Parameters<typeof confirmDialog>[0]) => {
++    if (inFlight.current || api.getAccount() !== account) return;
++    const scope = new AbortController();
++    inFlight.current = scope;
++    setBusy(true);
++    const current = () => !scope.signal.aborted && api.getAccount() === account;
++    try {
++      if (review && !(await confirmDialog({ ...review, signal: scope.signal }))) return;
++      if (!current()) return;
++      await apply();
++      if (!current()) return;
++      toast(done);
++      try { await onDecided(); } catch { /* A failed refresh is shown by its own resource. */ }
++    } catch (e) {
++      if (current()) toast(toPortalError(e).message, "error");
++    } finally {
++      inFlight.current = undefined;
++      if (!scope.signal.aborted) setBusy(false);
++    }
++  };
++  const decide = (decision: "approve" | "reject" | "block") => {
+     const label = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "blocked";
+-    return run({ done: `${name} ${label}` }, () => api.decideListing(listing.id, { decision, note: note.trim() || undefined, availability: decision === "approve" && canRequire ? availability : undefined }), onDecided);
+-  });
+-
+-  const unblock = () => wrap(async () => {
+-    if (!(await confirmDialog({ title: `Unblock ${name} ${listing.version}?`, body: "Members can install and update to this version again wherever it is still approved.", confirmLabel: "Unblock version" }))) return;
+-    return run({ done: `${name} ${listing.version} unblocked` }, () => api.unblockVersion(listing.packageId, listing.version), onDecided);
+-  });
++    return mutate(`${name} ${label}`, () => api.decideListing(listing.id, {
++      decision, note: note.trim() || undefined, availability: decision === "approve" && canRequire ? availability : undefined,
++    }), decision === "block" ? {
++      title: `Block ${name} ${listing.version}?`,
++      body: "A blocked version is blocked everywhere it is listed in this portal, and cannot be installed until someone approves it again.",
++      confirmLabel: "Block",
++    } : undefined);
++  };
++  const unblock = () => {
++    if (!s.isOperator || !listing.versionBlockedAt) return;
++    return mutate(`${name} ${listing.version} unblocked`, () => api.unblockVersion(listing.packageId, listing.version), {
++      title: `Unblock ${name} ${listing.version}?`,
++      body: "Members can install and update to this version again wherever it is still approved.",
++      confirmLabel: "Unblock version",
++    });
++  };
+ 
+   return (
+     <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={onClose}
+@@ -132,9 +172,9 @@ export function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing;
+       <ScanCard listing={listing} />
+       <CapabilitiesCard listing={listing} />
+ 
+-      {pending && canRequire && <Select label="Make it" value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
++      {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
+       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required" : "available"}.</div>}
+-      {pending && <TextArea label="Note to the requester (optional)" rows={2} value={note} onInput={setNote} placeholder="Why you decided this" />}
++      {pending && <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={setNote} placeholder="Why you decided this" />}
+       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Rejected" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
+     </Sheet>
+   );
+diff --git a/apps/portal/src/version-block-ui.test.ts b/apps/portal/src/version-block-ui.test.ts
+index bd8767481..904b3ce03 100644
+--- a/apps/portal/src/version-block-ui.test.ts
++++ b/apps/portal/src/version-block-ui.test.ts
+@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
+ import { afterEach, describe, expect, it, vi } from "vitest";
+ import type { Listing } from "./types";
+ 
+-const world = vi.hoisted(() => ({ operator: true, confirm: true, fail: false, calls: [] as string[] }));
++const world = vi.hoisted(() => ({ operator: true, confirm: true, fail: false, calls: [] as string[], holdReview: undefined as Promise<boolean> | undefined, holdDecision: undefined as Promise<unknown> | undefined }));
+ 
+ vi.mock("./session", () => ({
+   useSession: () => ({ isOperator: world.operator, nameOf: (id: string) => id }),
+@@ -17,10 +17,11 @@ vi.mock("./sections/common", async (orig) => ({
+ }));
+ vi.mock("./kitx", async (orig) => ({
+   ...(await orig<typeof import("./kitx")>()),
+-  confirmDialog: async (o: { title: string }) => { world.calls.push(`confirm ${o.title}`); return world.confirm; },
++  confirmDialog: async (o: { title: string }) => { world.calls.push(`confirm ${o.title}`); return world.holdReview ?? world.confirm; },
+ }));
+ vi.mock("./portal", async (orig) => ({
+   ...(await orig<typeof import("./portal")>()),
++  decideListing: async (id: string, body: { decision: string }) => { world.calls.push(`decide ${id} ${body.decision}`); return world.holdDecision; },
+   unblockVersion: async (id: string, v: string) => { world.calls.push(`unblock ${id} ${v}`); if (world.fail) throw new Error("refused"); return {}; },
+ }));
+ 
+@@ -31,7 +32,7 @@ const listing = (o: Partial<Listing> = {}) => ({
+ 
+ const root = document.createElement("div");
+ document.body.appendChild(root);
+-afterEach(() => { render(null, root); Object.assign(world, { operator: true, confirm: true, fail: false, calls: [] }); });
++afterEach(() => { render(null, root); Object.assign(world, { operator: true, confirm: true, fail: false, calls: [], holdReview: undefined, holdDecision: undefined }); });
+ 
+ async function open(l: Listing) {
+   const { ReviewSheet } = await import("./sections/Catalog");
+@@ -83,3 +84,38 @@ describe("a blocked version in the listing sheet", () => {
+     expect(document.body.textContent).toContain("Version 1.2.0 is blocked on this whole portal");
+   });
+ });
++
++
++it("sends only one Catalog decision when Approve and Reject are pressed before repaint", async () => {
++  let release!: (result: unknown) => void;
++  world.holdDecision = new Promise(resolve => { release = resolve; });
++  try {
++    const opened = await open(listing({ status: "pending", versionBlockedAt: null }));
++    const buttons = [...root.querySelectorAll<HTMLButtonElement>("button")];
++    const approve = buttons.find(b => b.textContent?.startsWith("Approve for "))!;
++    const reject = buttons.find(b => b.textContent === "Reject")!;
++    await act(() => { approve.click(); reject.click(); });
++    expect(world.calls).toEqual(["decide lst_1 approve"]);
++    expect(approve.disabled).toBe(true);
++    expect(reject.disabled).toBe(true);
++    expect(root.querySelector("textarea")?.disabled).toBe(true);
++    await act(async () => { release({}); await world.holdDecision; });
++    expect(opened.decided()).toBe(1);
++  } finally { release({}); }
++});
++
++it("does not apply an old Unblock confirmation after the listing sheet is replaced", async () => {
++  let release!: (approved: boolean) => void;
++  world.holdReview = new Promise(resolve => { release = resolve; });
++  try {
++    const first = await open(listing());
++    await act(() => { unblockButton()!.click(); });
++    const next = await open(listing({ id: "lst_2", packageId: "dev.fixture.reader", version: "2.0.0", name: "Reader" }));
++    await act(async () => { release(true); await world.holdReview; });
++    expect(world.calls).toEqual(["confirm Unblock Notes 1.2.0?"]);
++    expect(first.decided()).toBe(0);
++    expect(next.decided()).toBe(0);
++    expect(unblockButton()?.disabled).toBe(false);
++    expect(root.textContent).toContain("Version 2.0.0 is blocked");
++  } finally { release(false); }
++});

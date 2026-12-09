@@ -1,0 +1,55 @@
+diff --git a/apps/portal/src/invite-recovery-ui.test.ts b/apps/portal/src/invite-recovery-ui.test.ts
+index f59454fca..4c226532d 100644
+--- a/apps/portal/src/invite-recovery-ui.test.ts
++++ b/apps/portal/src/invite-recovery-ui.test.ts
+@@ -135,6 +135,32 @@ it("locks the reviewed invitation fields while creation is pending", async () =>
+   expect(posts()).toHaveLength(1);
+ });
+ 
++it("shows partial batch progress without calling an unconfirmed invite created", async () => {
++  let finish!: (value: unknown) => void;
++  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
++    if (method !== "POST") return fallback(route);
++    if (body?.email === "one@acme.test") throw new Error("Fixture withheld the first confirmation");
++    return new Promise(resolve => { finish = resolve; });
++  });
++  await act(() => render(el(), root));
++  await fill("one@acme.test two@acme.test");
++  await click("Create 2 invites");
++  await vi.waitFor(() => expect(finish).toBeDefined());
++  try {
++    expect(root.textContent).toContain("Processed 1 of 2 recipients");
++    expect(root.textContent).toContain("Creation not confirmed.");
++    expect(root.textContent).not.toContain("2 invitations created");
++    expect(button("Done")?.disabled).toBe(true);
++    expect(codes()).toEqual([]);
++  } finally {
++    await act(() => finish({ invite: invite("second", "two@acme.test"), token: "fixture-second-code" }));
++  }
++  await text("Processed 2 of 2 recipients");
++  expect(root.textContent).toContain("Creation not confirmed.");
++  expect(codes()).toEqual(["fixture-second-code"]);
++  expect(posts()).toHaveLength(2);
++});
++
+ it("stops the remaining batch and hides an old invite code on an account switch", async () => {
+   let reply!: (value: unknown) => void;
+   fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+diff --git a/apps/portal/src/sections/Members.tsx b/apps/portal/src/sections/Members.tsx
+index 0c1c4aa60..1663b28fa 100644
+--- a/apps/portal/src/sections/Members.tsx
++++ b/apps/portal/src/sections/Members.tsx
+@@ -563,11 +563,13 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
+     {sendError && <p role="status">{sendError}</p>}
+   </>;
+   if (attempts) {
++    const batchSize = batch.current?.entries.length ?? attempts.length;
+     const hasLink = attempts.some(entry => entry.issued?.token && entry.issued.url);
+     const hasCodeOnly = attempts.some(entry => entry.issued?.token && !entry.issued.url);
+     return (
+       <Dialog title="Invitation status" sub="Codes are shown once. Check an uncertain invitation without sending it again." width={620} onClose={close}
+         footer={<><Button disabled={busy} onClick={() => void forget(batch.current, true)}>Forget and close</Button><Button kind="primary" disabled={busy} onClick={close}>Done</Button></>}>
++        {batchSize > 1 && <p class="hint" role="status">Processed {attempts.length} of {batchSize} recipients.</p>}
+         {attempts.map((entry) => {
+           const c = entry.issued;
+           const email = entry.reviewed.email;

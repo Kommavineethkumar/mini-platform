@@ -1,0 +1,69 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.35s
+     Running tests/agent_answer_share.rs (target/debug/deps/agent_answer_share-670ec0ad9c6d229b)
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/composer-handoff.test.tsx (5 tests | 1 failed | 4 skipped) 3755ms
+   ↓ a hand-off draft in a new chat and a starter > keeps the hand-off text and chips visible when the starter creates the chat, and sends them later
+   ↓ a hand-off draft in a new chat and a starter > does not show a typed first message again once its chat exists
+   ↓ can remove just one of two same-URL excerpts before sending the draft
+   ↓ takes one current Browser selection into the real Agent composer and one explicit scripted turn
+   × joins Browser selection, scripted Agent turn and real Portal share 3755ms
+     → expected undefined to be truthy
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/composer-handoff.test.tsx > joins Browser selection, scripted Agent turn and real Portal share
+AssertionError: expected undefined to be truthy
+
+- Expected: 
+true
+
++ Received: 
+undefined
+
+ ❯ vi.waitFor.timeout test/composer-handoff.test.tsx:273:73
+    271|     .find(b => b.getAttribute("aria-label") === name || b.textContent?…
+    272|   const click = (name: string) => act(async () => button(name)?.click(…
+    273|   const shown = (name: string) => vi.waitFor(() => expect(button(name)…
+       |                                                                         ^
+    274|   const list = async (token: string) => (await raw(token, "GET", `/org…
+    275|   try {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  14:06:01
+   Duration  5.24s (transform 997ms, setup 0ms, collect 1.12s, tests 3.76s, environment 115ms, prepare 33ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/composer-handoff.test.tsx -t joins Browser selection
+test browser_selection_reaches_a_teammate_through_agent_chat ... FAILED
+
+failures:
+
+---- browser_selection_reaches_a_teammate_through_agent_chat stdout ----
+
+This portal has no operator yet.
+  Setup code: 4GCW2-6MBYX-WEZ6M-DEJW8-TQW3U
+  Open http://127.0.0.1:49662 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+thread 'browser_selection_reaches_a_teammate_through_agent_chat' (8826382) panicked at crates/mini-portal/tests/agent_answer_share.rs:100:5:
+assertion failed: status.success()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    browser_selection_reaches_a_teammate_through_agent_chat
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 6.24s
+
+error: test failed, to rerun pass `-p mini-portal --test agent_answer_share`

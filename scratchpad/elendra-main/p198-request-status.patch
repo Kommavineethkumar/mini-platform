@@ -1,0 +1,94 @@
+diff --git a/crates/mini-portal/src/http/workspace_access.rs b/crates/mini-portal/src/http/workspace_access.rs
+index 13985177a..d0a6584c2 100644
+--- a/crates/mini-portal/src/http/workspace_access.rs
++++ b/crates/mini-portal/src/http/workspace_access.rs
+@@ -11,10 +11,16 @@ pub(super) fn routes() -> Router<PortalState> {
+     Router::new()
+         .route("/orgs/{org}/workspace-access", get(overview))
+         .route("/workspaces/{ws}/access-requests", get(list_pending).post(request))
++        .route("/workspaces/{ws}/access-requests/{id}", get(read_own_request))
+         .route("/workspaces/{ws}/access-requests/{id}/decision", post(decide))
+         .route("/workspaces/{ws}/access-requests/{id}/withdraw", post(withdraw))
+ }
+ 
++async fn read_own_request(State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>) -> ApiResult {
++    let user = c.user.clone();
++    Ok(Json(s.store.read(move |tx| svc::read_own_request(tx, &user, &ws, &id)).await?))
++}
++
+ async fn withdraw(State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>) -> ApiResult {
+     let user = c.user.clone();
+     Ok(Json(s.store.write(move |tx| svc::withdraw(tx, &user, &ws, &id)).await?))
+diff --git a/crates/mini-portal/src/service/workspace_access.rs b/crates/mini-portal/src/service/workspace_access.rs
+index 4091e5593..c1823955b 100644
+--- a/crates/mini-portal/src/service/workspace_access.rs
++++ b/crates/mini-portal/src/service/workspace_access.rs
+@@ -177,6 +177,17 @@ pub fn decide(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, input: DecisionI
+     Ok(json!({"request": request_json(&done)}))
+ }
+ 
++/// Read the requester's exact retained request, independently of the paged overview.
++pub fn read_own_request(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
++    let w = super::orgs::find_ws(tx, ws)?;
++    perm::require(tx, user, Perm::ReadOrg, &Target::Org(w.org_id.clone()))?;
++    let r = tx
++        .access_request_by_id(id)?
++        .filter(|r| r.workspace_id == w.id && r.user_id == user.id)
++        .ok_or_else(|| MiniError::not_found("Access request not found."))?;
++    Ok(json!({"request": request_json(&r)}))
++}
++
+ /// `POST /workspaces/{ws}/access-requests/{id}/withdraw`: the requester takes back their own pending request. Anyone
+ /// else's request answers `404`, as if it were not there (workspace admins deny instead); a decided one is `409`.
+ pub fn withdraw(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
+diff --git a/crates/mini-portal/tests/workspace_access.rs b/crates/mini-portal/tests/workspace_access.rs
+index c07d68654..281cdc5a2 100644
+--- a/crates/mini-portal/tests/workspace_access.rs
++++ b/crates/mini-portal/tests/workspace_access.rs
+@@ -261,3 +261,34 @@ fn competing_managers_and_requester_leave_one_workspace_access_outcome() {
+     };
+     assert_eq!(count("decide") + count("withdraw"), 1);
+ }
++
++#[test]
++fn requester_reads_the_exact_workspace_request_without_replaying_a_decision() {
++    let p = start();
++    let c = crew(&p);
++    let request = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
++    let id = request["request"]["id"].as_str().unwrap();
++    let path = format!("{}/{id}", ask(&c.w.eng));
++    assert_eq!(p.ok(p.get(&path, &c.outsider))["request"]["status"], "pending");
++
++    p.ok(p.post(&decide(&c.w.eng, id), &c.priya, json!({"decision": "deny"})));
++    let again = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
++    assert_ne!(again["request"]["id"], id);
++    let read = p.ok(p.get(&path, &c.outsider));
++    assert_eq!(read["request"]["id"], id);
++    assert_eq!(read["request"]["status"], "denied");
++    assert!(read["request"].get("decidedBy").is_none());
++    assert!(read["request"].get("requester").is_none());
++    assert_eq!(p.get(&path, &c.priya).0, 404);
++    assert_eq!(p.get(&format!("{}/{id}", ask(&c.w.support)), &c.outsider).0, 404);
++
++    let duplicate = p.ok(p.get(&path, &c.outsider));
++    assert_eq!(duplicate, read);
++    let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.decide&limit=10", c.w.org), &c.w.op));
++    assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
++
++    let newer = again["request"]["id"].as_str().unwrap();
++    p.ok(p.post(&withdraw(&c.w.eng, newer), &c.outsider, json!({})));
++    assert_eq!(p.get(&format!("{}/{newer}", ask(&c.w.eng)), &c.outsider).0, 404);
++    assert_eq!(p.ok(p.get(&path, &c.outsider)), read);
++}
+diff --git a/docs/PORTAL_API.md b/docs/PORTAL_API.md
+index 7ddb170ec..1a7c6d6a6 100644
+--- a/docs/PORTAL_API.md
++++ b/docs/PORTAL_API.md
+@@ -1103,6 +1103,7 @@ workspace's admins or, with none, the org's admins. Counts, projects and members
+ | `GET /orgs/{org}/workspace-access` | any org member | `{available:[{workspaceId,name,slug,approvers,request}], mine:[…own requests, newest first], toDecide:[…pending ones for workspaces the caller manages]}`; `available` is empty for guests and org admins |
+ | `POST /workspaces/{ws}/access-requests` | active non-guest org member | `{request, approvers}`. 409 when already a member or an org admin; asking again while one is pending returns it (idempotent); 403 for a guest; 404 outside the org |
+ | `GET /workspaces/{ws}/access-requests` | workspace admin, org admin | `{requests:[…pending, each with requester {userId,name,email}]}`; 403 for members, 404 for non-members |
++| `GET /workspaces/{ws}/access-requests/{id}` | the requester with current access to the organisation | Read-only `{request:{id,workspaceId,status,createdAt,decidedAt}}`. Does not include the approver. 404 for a wrong workspace, another person's request, or an absent row; absence does not prove withdrawal. |
+ | `POST /workspaces/{ws}/access-requests/{id}/decision` `{decision:"approve"\|"deny"}` | workspace admin, org admin | approve adds the person as a workspace `member`; audit `workspace.access_request.decide`; 409 once decided or if the requester left the org |
+ | `POST /workspaces/{ws}/access-requests/{id}/withdraw` | the requester only | `{withdrawn:true, id}`; removes the pending request from every queue; audit `workspace.access_request.withdraw`. Anyone else's request (workspace and org admins included; they deny instead), or a wrong workspace in the path, is 404; a decided request is 409 and its outcome stays |
+ 

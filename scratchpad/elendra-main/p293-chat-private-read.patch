@@ -1,0 +1,100 @@
+diff --git a/apps/canvas/src/ChatPanel.tsx b/apps/canvas/src/ChatPanel.tsx
+index 76bb4e3e0..22ee45c22 100644
+--- a/apps/canvas/src/ChatPanel.tsx
++++ b/apps/canvas/src/ChatPanel.tsx
+@@ -44,6 +44,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+   const [restored, setRestored] = useState(false);
+   const savedHint = useId();
+   const [loaded, setLoaded] = useState(!draftStorage);
++  const [readFailed, setReadFailed] = useState(false);
++  const [readAttempt, setReadAttempt] = useState(0);
+   const [problem, setProblem] = useState<string>();
+   const [busy, setBusy] = useState(false);
+   const [dismissing, setDismissing] = useState(false);
+@@ -54,11 +56,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+ 
+   useEffect(() => {
+     live.current = true;
++    let reading = true;
+     if (kv && workspace && key && holdKey) {
+       void (async () => {
+         const pending = await kv.get<HeldSend>(holdKey, workspace);
+         const value = await kv.get<SavedDraft>(key, workspace);
+-        if (!live.current) return;
++        if (!reading) return;
+         if (pending != null && (pending.v !== 1 || typeof pending.attemptId !== "string" ||
+           typeof pending.original !== "string" || typeof pending.conversation !== "string" ||
+           addressParts(pending.author)?.kind !== "user" || typeof pending.consumesDraft !== "boolean" ||
+@@ -72,10 +75,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+           }
+         }
+         setLoaded(true);
+-      })().catch(() => { if (live.current) setProblem("This device could not read the saved draft. Reopen chat to try again."); });
++      })().catch(() => { if (reading) setReadFailed(true); });
+     }
+-    return () => { live.current = false; };
+-  }, [kv, workspace, key, holdKey]);
++    return () => { reading = false; live.current = false; };
++  }, [kv, workspace, key, holdKey, readAttempt]);
+ 
+   const write = async (work: () => Promise<void>) => {
+     if (!loaded || writing.current || !live.current) return;
+@@ -241,6 +244,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+       </header>
+       <ErrorNote error={chat.error} />
+       {problem && <p role="alert" class="chat-note">{problem}</p>}
++      {readFailed && <div class="chat-note">
++        <p role="alert">This device could not read the saved draft.</p>
++        <Button type="button" size="sm" onClick={() => { setReadFailed(false); setReadAttempt(n => n + 1); }}>Retry reading draft</Button>
++      </div>}
+       {held && !chat.refusals.some(row => row.clientId === held.attemptId) && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
+         <p>This send is not confirmed. Copy your text or check Portal without sending again.</p>
+         <textarea class="inp" aria-label="Unconfirmed chat send" rows={2} readOnly value={held.submitted.text} />
+diff --git a/apps/canvas/test/collab.ui.test.tsx b/apps/canvas/test/collab.ui.test.tsx
+index 07c764aa9..910ecee39 100644
+--- a/apps/canvas/test/collab.ui.test.tsx
++++ b/apps/canvas/test/collab.ui.test.tsx
+@@ -1288,6 +1288,43 @@ describe("Canvas chat", () => {
+     expect(chat.posts).toHaveLength(1);
+   });
+ 
++  it("retries reading the private chat draft without closing chat or writing a message", async () => {
++    const chat = chatNet(), device = fakeKv();
++    mocks.messages = chat.api("usr_me");
++    mocks.kv = device;
++    await mount(teamScope("member"));
++    await click(chatButton());
++    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
++    await typeIn("Private review thoughts");
++    await click(button("Save draft on this device"));
++    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
++    const key = need([...device.store.keys()].find(k => k.includes("chat")), "chat draft key");
++    const saved = device.store.get(key);
++    await click(button("Close chat"));
++    const get = device.get.bind(device);
++    const reads: string[] = [];
++    let refuse = true;
++    const read = vi.spyOn(device, "get").mockImplementation(async (k) => {
++      if (k === key || k === `${key}:sending`) reads.push(k);
++      if (k === key && refuse) { refuse = false; throw new Error("Temporary private read failure"); }
++      return get(k);
++    });
++    const write = vi.spyOn(device, "compareExchange");
++    try {
++      await click(chatButton());
++      await vi.waitFor(() => expect(host.textContent).toContain("could not read the saved draft"));
++      expect(composer()?.disabled).toBe(true);
++      expect(button("Retry reading draft")).not.toBeNull();
++      await click(button("Retry reading draft"));
++      await vi.waitFor(() => expect(composer()?.value).toBe("Private review thoughts"));
++      expect(composer()?.disabled).toBe(false);
++      expect(reads).toEqual([`${key}:sending`, key, `${key}:sending`, key]);
++      expect(write).not.toHaveBeenCalled();
++      expect(device.store.get(key)).toEqual(saved);
++      expect(chat.posts).toEqual([]);
++    } finally { read.mockRestore(); write.mockRestore(); }
++  });
++
+   it("holds a saved Canvas send after interruption and checks the exact receipt without resending", async () => {
+     const chat = chatNet(), device = fakeKv();
+     const original = teamScope("member");

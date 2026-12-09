@@ -1,0 +1,131 @@
+diff --git a/apps/portal/src/member-paging-ui.test.ts b/apps/portal/src/member-paging-ui.test.ts
+index 78bb04dfddd6a333f7729422611349ba60dc2d20..5f6da27c0924a445232f44864baf99602f1641c7 100644
+--- a/apps/portal/src/member-paging-ui.test.ts
++++ b/apps/portal/src/member-paging-ui.test.ts
+@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
+   requests: [] as { path: string; method: string; body: unknown }[],
+   hold: new Map<string, (value: unknown) => void>(),
+   roles: new Map<string, string>(),
++  inviteStates: new Map<string, string>(),
+ }));
+ 
+ vi.mock("./host", async (orig) => {
+@@ -33,6 +34,10 @@ vi.mock("./host", async (orig) => {
+           ] };
+           const u = new URL(path, "https://test.invalid");
+           if (u.pathname.endsWith("/members/home-author")) return { member: { ...row("home-author"), name: "Resolved author" } };
++          if (method === "GET" && u.pathname.endsWith("/invites")) {
++            const org = u.pathname.split("/")[2];
++            return { invites: [{ id: `${org}-invite`, email: "guest@example.test", role: "member", state: state.inviteStates.get(org) ?? "pending" }] };
++          }
+           if (method === "GET" && u.pathname.endsWith("/members")) {
+             const q = u.searchParams.get("q") ?? "";
+             const org = u.pathname.split("/")[2];
+@@ -79,6 +84,7 @@ beforeEach(() => {
+   state.requests.length = 0;
+   state.hold.clear();
+   state.roles.clear();
++  state.inviteStates.clear();
+   document.body.append(root);
+   act(() => render(h(Harness, {}), root));
+ });
+@@ -196,3 +202,37 @@ it.each(["role refresh", "leaving Members"])("does not submit a removal after %s
+   expect(confirm()).toBeUndefined();
+   expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+ });
++
++it.each(["switch org", "invite accepted"])("discards an invitation revocation review after %s", async (transition) => {
++  await findText("Open members");
++  await click("Open members");
++  const openInvites = async () => {
++    const tab = () => [...root.querySelectorAll("button")].find(el => (el.textContent ?? "").startsWith("Invited"));
++    await vi.waitFor(() => expect(tab()).toBeDefined());
++    await act(() => tab()!.click());
++    await findText("guest@example.test");
++  };
++  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Revoke invite");
++  await openInvites();
++  await click("Revoke");
++  await vi.waitFor(() => expect(confirm()).toBeDefined());
++  const old = confirm()!;
++  if (transition === "switch org") {
++    await click("Switch org");
++    await vi.waitFor(() => expect(state.requests.some(r => r.path === "/orgs/beta/invites")).toBe(true));
++    await openInvites();
++  } else {
++    state.inviteStates.set("alpha", "accepted");
++    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: ["members"] })); });
++    await vi.waitFor(() => expect(button("Revoke")).toBeUndefined());
++  }
++  await act(async () => { old.click(); });
++  expect(confirm()).toBeUndefined();
++  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
++  if (transition === "switch org") {
++    await click("Revoke");
++    await vi.waitFor(() => expect(confirm()).toBeDefined());
++    await act(async () => { const fresh = confirm()!; fresh.click(); fresh.click(); });
++    expect(state.requests.filter(r => r.method === "DELETE").map(r => r.path)).toEqual(["/orgs/beta/invites/beta-invite"]);
++  }
++});
+diff --git a/apps/portal/src/sections/Members.tsx b/apps/portal/src/sections/Members.tsx
+index 6745845002a8020e481f75481fe4d546eb68856a..b9537c438a3cfde0f001901bd614b6d1b57e78ca 100644
+--- a/apps/portal/src/sections/Members.tsx
++++ b/apps/portal/src/sections/Members.tsx
+@@ -74,10 +74,28 @@ export function Members() {
+     const review = removalReview.current;
+     if (review && !canSubmitRemoval(review)) review.controller.abort();
+   }, [reviewKey, rows]);
+-  const inv = useResource(() => api.invites(org), [org], !manage);
++  const inviteScope = JSON.stringify([s.account, org, s.me.user.id, manage]);
++  const inviteScopeRef = useRef({ key: inviteScope });
++  if (inviteScopeRef.current.key !== inviteScope) inviteScopeRef.current = { key: inviteScope };
++  const inviteGeneration = inviteScopeRef.current;
++  const invitations = useResource(async () => ({ generation: inviteGeneration, rows: await api.invites(org) }), [inviteGeneration], !manage, ["members"]);
++  const inv = { ...invitations, data: invitations.data?.generation === inviteGeneration ? invitations.data : undefined };
++  const inviteReview = useRef<{ controller: AbortController; generation: typeof inviteGeneration; invite: Invite } | null>(null);
++  const currentInvites = useRef({ generation: inviteGeneration, rows: inv.data?.rows, tab });
++  currentInvites.current = { generation: inviteGeneration, rows: inv.data?.rows, tab };
++  const canRevoke = (review: NonNullable<typeof inviteReview.current>) => {
++    const current = currentInvites.current;
++    return current.tab === "invited" && current.generation === review.generation && current.rows?.some(i =>
++      i.id === review.invite.id && i.email === review.invite.email && i.state === "pending");
++  };
++  useLayoutEffect(() => () => { inviteReview.current?.controller.abort(); }, []);
++  useLayoutEffect(() => {
++    const review = inviteReview.current;
++    if (review && !canRevoke(review)) review.controller.abort();
++  }, [inviteGeneration, inv.data, tab]);
+   useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
+ 
+-  const pendingInvites = (inv.data ?? []).filter((i) => i.state === "pending");
++  const pendingInvites = (inv.data?.rows ?? []).filter((i) => i.state === "pending");
+   const refresh = async () => {
+     await Promise.all([(tab === "active" || removedTab) && !waiting ? list.reload() : undefined, inv.reload(), s.refreshBadges()]);
+   };
+@@ -124,7 +142,14 @@ export function Members() {
+   const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
+   const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
+   const revokeButton = (i: Invite) => i.state === "pending" ? <Button size="sm" kind="danger" onClick={async () => {
+-    if (!(await confirmDialog({ title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" }))) return;
++    const review = { controller: new AbortController(), generation: inviteGeneration, invite: i };
++    if (!canRevoke(review)) return;
++    inviteReview.current?.controller.abort();
++    inviteReview.current = review;
++    const confirmed = await confirmDialog({ signal: review.controller.signal, title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" });
++    if (inviteReview.current !== review) return;
++    inviteReview.current = null;
++    if (!confirmed || review.controller.signal.aborted || !canRevoke(review)) return;
+     await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
+   }}>Revoke</Button> : null;
+ 
+@@ -194,8 +219,8 @@ export function Members() {
+           )}
+         </Async>
+       ) : (
+-        <Async res={inv} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
+-          {(rowsI) => (
++        <Async res={inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
++          {({ rows: rowsI }) => (
+             <Table rows={rowsI} label="Invitations" columns={narrow ? [
+               { key: "email", title: "Email", render: (i: Invite) => (
+                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>

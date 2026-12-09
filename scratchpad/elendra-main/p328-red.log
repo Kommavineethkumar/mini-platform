@@ -1,0 +1,37 @@
+$ vitest run --passWithNoTests test/quick-open.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/quick-open.test.tsx (2 tests | 1 failed) 17ms
+   ✓ selects the first result when indexing finishes after Arrow Down 12ms
+   × lets the input method handle its keys and opens a file only on fresh Enter 5ms
+     → expected true to be false // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/quick-open.test.tsx > lets the input method handle its keys and opens a file only on fresh Enter
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/quick-open.test.tsx:34:65
+     32|     };
+     33|     for (const name of ["Escape", "ArrowDown", "Enter"]) {
+     34|       expect(key(name, { isComposing: true }).defaultPrevented).toBe(f…
+       |                                                                 ^
+     35|     }
+     36|     expect(key("Enter", {}, 229).defaultPrevented).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  07:45:26
+   Duration  2.24s (transform 514ms, setup 0ms, collect 718ms, tests 17ms, environment 792ms, prepare 206ms)
+
+error: script "test" exited with code 1

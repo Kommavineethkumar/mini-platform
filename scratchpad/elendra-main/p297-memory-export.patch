@@ -1,0 +1,131 @@
+diff --git a/apps/agent/src/ui/MemorySheet.tsx b/apps/agent/src/ui/MemorySheet.tsx
+index aff7cb572..bc3a3f754 100644
+--- a/apps/agent/src/ui/MemorySheet.tsx
++++ b/apps/agent/src/ui/MemorySheet.tsx
+@@ -4,7 +4,7 @@
+ // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
+ // pass taken back as a whole.
+ import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
+-import { useEffect, useState } from "preact/hooks";
++import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+ import { scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
+ import { readSettings } from "../core/settings";
+ import { plural, type Controller, type UiState } from "./controller";
+@@ -166,6 +166,34 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
+   const [scope, setScope] = useState<ScopeKind>("workspace");
+   const [file, setFile] = useState<string | undefined>();
+   const [commit, setCommit] = useState<string | undefined>();
++  const [exporting, setExporting] = useState(false);
++  const [exportError, setExportError] = useState<string>();
++  const exportFlight = useRef<symbol>();
++  const exportScope = JSON.stringify([m.open, c.mini.context?.account, c.mini.context?.org, c.mini.context?.workspace,
++    c.mini.context?.project, m.ctx.org, m.ctx.workspace, m.ctx.project, m.ctx.chatId, s.conv?.id]);
++  useLayoutEffect(() => {
++    setExporting(false);
++    setExportError(undefined);
++    return () => { exportFlight.current = undefined; };
++  }, [c, exportScope]);
++  const close = () => { exportFlight.current = undefined; c.closeMemory(); };
++  const exportFile = async (format: "markdown" | "json") => {
++    if (exportFlight.current || !m.open || m.loading) return;
++    const flight = Symbol();
++    exportFlight.current = flight;
++    setExporting(true);
++    setExportError(undefined);
++    try {
++      const text = await c.exportMemory(format);
++      if (exportFlight.current !== flight) return;
++      if (format === "markdown") download("mini-memory.md", text, "text/markdown");
++      else download("mini-memory.json", text, "application/json");
++    } catch {
++      if (exportFlight.current === flight) setExportError("Could not export memory. Try again.");
++    } finally {
++      if (exportFlight.current === flight) { exportFlight.current = undefined; setExporting(false); }
++    }
++  };
+   useEffect(() => {
+     if (m.open && scope === "person" && !m.personWide) setScope("workspace");
+   }, [m.open, m.personWide]);
+@@ -213,7 +241,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
+       </div>
+     );
+   return (
+-    <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={() => c.closeMemory()} label="Agent memory">
++    <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
+       {off && <div class="muted" style={{ fontSize: 12.5 }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
+       <Tabs<Tab>
+         label="Memory"
+@@ -229,6 +257,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
+         ]}
+       />
+       {m.error && <ErrorNote error={m.error} />}
++      {exportError && <ErrorNote error={exportError} />}
+       {m.notice && (
+         <Banner tone="ok" role="status" action={m.undo ? <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button> : undefined}>{m.notice}</Banner>
+       )}
+@@ -261,8 +290,8 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
+         <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>
+           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
+         </span>
+-        <Button size="sm" kind="ghost" icon="download" onClick={() => void c.exportMemory("markdown").then((t) => download("mini-memory.md", t, "text/markdown"))}>Export</Button>
+-        <Button size="sm" kind="ghost" onClick={() => void c.exportMemory("json").then((t) => download("mini-memory.json", t, "application/json"))}>JSON</Button>
++        <Button size="sm" kind="ghost" icon="download" disabled={exporting || m.loading} onClick={() => void exportFile("markdown")}>Export</Button>
++        <Button size="sm" kind="ghost" disabled={exporting || m.loading} onClick={() => void exportFile("json")}>JSON</Button>
+       </div>
+     </Sheet>
+   );
+diff --git a/apps/agent/test/memory-sheet.test.tsx b/apps/agent/test/memory-sheet.test.tsx
+index 3a885edd5..7224c4b3a 100644
+--- a/apps/agent/test/memory-sheet.test.tsx
++++ b/apps/agent/test/memory-sheet.test.tsx
+@@ -25,7 +25,7 @@ const commits: Commit[] = [
+ ];
+ 
+ function make(settings: Record<string, unknown> = {}, memory: Partial<UiState["memory"]> = {}) {
+-  const c = { mini: { settings }, closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
++  const c = { mini: { settings }, exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
+   const s = { memory: { open: true, loading: false, items: [], files, commits, personWide: false, ctx: {}, ...memory }, convs: [] };
+   return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
+ }
+@@ -46,6 +46,41 @@ describe("the Memory sheet's Files and History tabs", () => {
+   const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
+   const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.trim() === name);
+ 
++  it("drops the pending private Memory export after the sheet is closed", async () => {
++    const { c, ui } = make();
++    let finish!: (text: string) => void;
++    c.exportMemory.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
++    try {
++      await show(ui);
++      await click(button("Export"));
++      expect(c.exportMemory).toHaveBeenCalledExactlyOnceWith("markdown");
++      await show(null);
++      await act(async () => { finish("Synthetic private memory, not a real record"); });
++      expect(download).not.toHaveBeenCalled();
++    } finally { download.mockRestore(); }
++  });
++
++  it("allows only one Memory format in flight and a deliberate retry after refusal", async () => {
++    const { c, ui } = make();
++    let refuse!: (error: Error) => void;
++    c.exportMemory.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }))
++      .mockResolvedValueOnce('{"fixture":true}');
++    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
++    try {
++      await show(ui);
++      await act(() => { button("Export")!.click(); button("JSON")!.click(); });
++      expect(c.exportMemory).toHaveBeenCalledExactlyOnceWith("markdown");
++      expect(button("JSON")?.disabled).toBe(true);
++      await act(async () => { refuse(new Error("Fixture temporarily unavailable")); });
++      expect(root.textContent).toContain("Could not export memory");
++      expect(download).not.toHaveBeenCalled();
++      await click(button("JSON"));
++      expect(c.exportMemory.mock.calls).toEqual([["markdown"], ["json"]]);
++      expect(download).toHaveBeenCalledTimes(1);
++    } finally { download.mockRestore(); }
++  });
++
+   it("marks a note the tidy pass wrote as Tidied, and no other", async () => {
+     const note = (id: string, text: string, author: string) => ({
+       id, text, type: "fact", scope: "workspace", status: "active", author, importance: 0.5, uses: 0,

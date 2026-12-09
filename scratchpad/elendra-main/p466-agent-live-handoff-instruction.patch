@@ -1,0 +1,45 @@
+diff --git a/apps/agent/src/ui/HandoffPreview.tsx b/apps/agent/src/ui/HandoffPreview.tsx
+index 4bd61b5e7..c60cda270 100644
+--- a/apps/agent/src/ui/HandoffPreview.tsx
++++ b/apps/agent/src/ui/HandoffPreview.tsx
+@@ -122,7 +122,12 @@ export async function runHandoffText(mini: Pick<Mini, "context" | "portal" | "mo
+ 
+ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | "portal" | "on" | "model">; params: unknown }) {
+   const [state, setState] = useState<{ data?: Received; error?: string }>({});
+-  const [instruction, setInstruction] = useState("");
++  const [instruction, showInstruction] = useState("");
++  const instructionRef = useRef("");
++  const setInstruction = (value: string) => {
++    instructionRef.current = value;
++    showInstruction(value);
++  };
+   const [working, setWorking] = useState(false);
+   const [models, setModels] = useState<TextModel[] | null>(null);
+   const [choice, setChoice] = useState("");
+@@ -154,7 +159,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" |
+   async function change(action: "prepare" | "cancel") {
+     const data = state.data, current = viewIsCurrent.current;
+     if (!current() || operating.current || !data || mutationError !== null) return;
+-    const text = instruction.trim();
++    const text = instructionRef.current.trim();
+     if (action === "prepare" ? !text || !!data.preparation : data.preparation?.state !== "prepared") return;
+     operating.current = true; setWorking(true);
+     try {
+diff --git a/apps/agent/test/handoff-preview.test.tsx b/apps/agent/test/handoff-preview.test.tsx
+index bd15e0ae0..e9055013e 100644
+--- a/apps/agent/test/handoff-preview.test.tsx
++++ b/apps/agent/test/handoff-preview.test.tsx
+@@ -61,8 +61,11 @@ it("prepares one written step without dispatch, and checks a lost receipt before
+   await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
+   const input = root.querySelector("textarea");
+   if (!input) throw new Error("No preparation field");
+-  await act(async () => { input.value = "Summarize the approved notes."; input.dispatchEvent(new Event("input", { bubbles: true })); });
+-  await push("Prepare next step");
++  const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
++  await act(() => type("Earlier instruction."));
++  const prepare = need([...root.querySelectorAll("button")].find((b) => b.textContent === "Prepare next step"), "prepare");
++  await act(() => { type("Summarize the approved notes."); prepare.click(); prepare.click(); });
++  expect(request.mock.calls.find((call) => call[1] === "POST")?.[3]?.instruction).toBe("Summarize the approved notes.");
+   await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm"));
+   expect(request.mock.calls.filter((c) => c[1] === "POST")).toHaveLength(1);
+   await push("Check Portal");

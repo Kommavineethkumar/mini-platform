@@ -1,0 +1,15 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/composer.test.tsx (22 tests | 21 skipped) 20ms
+ ✓ test/ui-wave2.test.tsx (140 tests | 137 skipped) 147ms
+
+ Test Files  2 passed (2)
+      Tests  4 passed | 158 skipped (162)
+   Start at  20:35:40
+   Duration  1.89s (transform 3.27s, setup 0ms, collect 1.92s, tests 167ms, environment 347ms, prepare 101ms)
+
+
+> @mini-app/agent@1.5.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> tsc -p tsconfig.json --noEmit
+

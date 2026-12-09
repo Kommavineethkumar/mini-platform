@@ -1,0 +1,56 @@
+diff --git a/apps/portal/src/server-version-action.test.tsx b/apps/portal/src/server-version-action.test.tsx
+index ae2e33eb2..ca7bc0c47 100644
+--- a/apps/portal/src/server-version-action.test.tsx
++++ b/apps/portal/src/server-version-action.test.tsx
+@@ -64,3 +64,51 @@ it("drops an old Server version confirmation after changing Portal account", asy
+     expect(fixture.toast).not.toHaveBeenCalled();
+   } finally { approve(false); }
+ });
++
++it("aborts a pending Server package review when its sheet is closed", async () => {
++  let approve!: (answer: boolean) => void;
++  const review = new Promise<boolean>(resolve => { approve = resolve; });
++  fixture.confirm.mockReturnValueOnce(review);
++  try {
++    await fill();
++    await act(() => button("Block version").click());
++    const signal = fixture.confirm.mock.calls[0]?.[0]?.signal as AbortSignal;
++    expect(signal.aborted).toBe(false);
++    await act(() => render(null, root));
++    expect(signal.aborted).toBe(true);
++    await act(async () => { approve(true); await review; });
++    expect(fixture.block).not.toHaveBeenCalled();
++    expect(fixture.toast).not.toHaveBeenCalled();
++  } finally { approve(false); }
++});
++
++it.each(["confirmed", "refused"] as const)("keeps a late %s write out of the new Server view", async outcome => {
++  let finish!: () => void;
++  let fail!: (error: Error) => void;
++  const request = new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; });
++  fixture.confirm.mockResolvedValueOnce(true);
++  fixture.block.mockReturnValueOnce(request);
++  try {
++    await fill();
++    await act(() => button("Block version").click());
++    await vi.waitFor(() => expect(fixture.block).toHaveBeenCalledTimes(1));
++    await act(() => render(null, root));
++    fixture.account = "second";
++    await fill();
++    const reason = root.querySelectorAll<HTMLInputElement>("input")[2]!;
++    await act(() => {
++      reason.value = "New operator draft";
++      reason.dispatchEvent(new Event("input", { bubbles: true }));
++    });
++    await act(async () => {
++      if (outcome === "confirmed") finish();
++      else fail(new Error("Fixture refusal"));
++      await request.catch(() => {});
++    });
++    expect(reason.value).toBe("New operator draft");
++    expect(button("Block version").disabled).toBe(false);
++    expect(fixture.toast).not.toHaveBeenCalled();
++    expect(fixture.block).toHaveBeenCalledTimes(1);
++    expect(fixture.unblock).not.toHaveBeenCalled();
++  } finally { finish(); }
++});

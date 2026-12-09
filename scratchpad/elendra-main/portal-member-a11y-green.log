@@ -1,0 +1,20 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/member-paging-ui.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/member-paging-ui.test.ts (10 tests) 3605ms
+   ✓ never displays late results from an old search or org, and accepts an older unpaged server  1407ms
+   ✓ can go back to the previous member page while the next page is slow or unavailable  793ms
+
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+   Start at  18:35:53
+   Duration  5.80s (transform 534ms, setup 0ms, collect 1.81s, tests 3.61s, environment 121ms, prepare 58ms)
+
+
+> @mini-app/portal@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> tsc -p tsconfig.json --noEmit
+

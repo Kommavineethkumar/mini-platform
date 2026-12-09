@@ -1,0 +1,12 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 06s
+     Running tests/api.rs (target/debug/deps/api-39257c2efb8fd26a)
+
+running 4 tests
+test reviewed_template_mutations_reject_stale_administrators ... ok
+test org_required_listing_and_effective_template ... ok
+test closing_absent_template_creation_fences_late_posts_and_leaves_saved_templates ... ok
+test template_creation_receipt_survives_restart_without_recreating ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 35 filtered out; finished in 1.27s
+

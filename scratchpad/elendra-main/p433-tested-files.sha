@@ -1,0 +1,4 @@
+a023d32a6ae74c006c67efda32f3c6afa7d89aae472a956b0d7664562fd9cc57  apps/agent/src/ui/controller.ts
+1c8cd11528176f8b5969e37589277ddad69d79415e522bb0942da580282e32b9  apps/agent/src/ui/Composer.tsx
+ba30fc794b76974410a43b52515413605529312602c1f4b4c809a3895bdd6b51  apps/agent/src/ui/ProjectDraftChoice.tsx
+a240c44d4889e4a89453ea41c1632282511a573cd4e7d74c1b954283e39ddf53  apps/agent/test/composer-handoff.test.tsx

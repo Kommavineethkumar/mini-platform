@@ -1,0 +1,12 @@
+$ vitest run --passWithNoTests src/walkthroughRoom.test.ts "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/walkthroughRoom.test.ts (21 tests) 9ms
+
+ Test Files  1 passed (1)
+      Tests  21 passed (21)
+   Start at  09:38:31
+   Duration  735ms (transform 180ms, setup 0ms, collect 248ms, tests 9ms, environment 155ms, prepare 53ms)
+
+$ tsc -p tsconfig.json --noEmit

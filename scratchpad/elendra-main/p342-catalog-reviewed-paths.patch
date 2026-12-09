@@ -1,0 +1,146 @@
+diff --git a/apps/portal/src/portal.ts b/apps/portal/src/portal.ts
+index 4a8b23b56..2a465f7bd 100644
+--- a/apps/portal/src/portal.ts
++++ b/apps/portal/src/portal.ts
+@@ -1198,6 +1198,24 @@ export const createTemplate = (o: string, body: { scopeKind: string; scopeId: st
+ /** The server only lets a template's name and items change. */
+ export const putTemplate = (id: string, body: { name: string; items: TemplateItem[] }) => req("PUT", `/templates/${enc(id)}`, body);
+ export const deleteTemplate = (id: string) => req("DELETE", `/templates/${enc(id)}`);
++/** The reviewed endpoint is intentionally separate: older Portals must not silently ignore the precondition. */
++async function reviewedTemplateRequest(account: string, method: "PUT" | "DELETE", id: string, expectedUpdatedAt: number, body?: { name: string; items: TemplateItem[] }) {
++  const path = `/templates/${enc(id)}/reviewed`;
++  try {
++    return await req(method, method === "DELETE" ? path + qs({ expectedUpdatedAt }) : path,
++      method === "PUT" ? { ...body, expectedUpdatedAt } : undefined, account);
++  } catch (e) {
++    const err = toPortalError(e);
++    if (err.code === "not_found" && err.message === "No such endpoint.") {
++      throw toPortalError({ code: "not_found", message: "This Portal does not support guarded template changes. Update Portal before saving or deleting this template." });
++    }
++    throw err;
++  }
++}
++export const putReviewedTemplate = (account: string, id: string, stamp: number, body: { name: string; items: TemplateItem[] }) =>
++  reviewedTemplateRequest(account, "PUT", id, stamp, body);
++export const deleteReviewedTemplate = (account: string, id: string, stamp: number) =>
++  reviewedTemplateRequest(account, "DELETE", id, stamp);
+ export async function effectiveTemplate(o: string, workspace?: string): Promise<EffectiveItem[]> {
+   const r: any = await req("GET", `/orgs/${enc(o)}/templates/effective${qs({ workspace })}`);
+   return asList<any>(r, "apps", "installs", "packages").map((i) => ({ packageId: String(i.packageId ?? i.id ?? ""), version: i.version, required: !!i.required || i.availability === "required", name: i.name }));
+diff --git a/apps/portal/src/sections/Catalog.tsx b/apps/portal/src/sections/Catalog.tsx
+index dc9730b34..6e18da750 100644
+--- a/apps/portal/src/sections/Catalog.tsx
++++ b/apps/portal/src/sections/Catalog.tsx
+@@ -290,6 +290,8 @@ function ScopedTemplateEditor({ target, targetName, existing, catalog, onSaved,
+   const [items, setItems] = useState<TemplateItem[]>(existing?.items ?? []);
+   const [add, setAdd] = useState("");
+   const { busy, mutate, editingLocked } = useCatalogMutation(account, onSaved);
++  const stamp = existing?.updatedAt;
++  const revision = typeof stamp === "number" && Number.isSafeInteger(stamp) && stamp > 0 ? stamp : undefined;
+   const nameOf = (id: string) => catalog.find((c) => c.id === id)?.name ?? id;
+   const dirty = JSON.stringify(items.map(({ packageId, required }) => ({ packageId, required }))) !== JSON.stringify((existing?.items ?? []).map(({ packageId, required }) => ({ packageId, required })));
+   const addable = catalog.filter((c) => !items.some((i) => i.packageId === c.id));
+@@ -317,12 +319,19 @@ function ScopedTemplateEditor({ target, targetName, existing, catalog, onSaved,
+         <Select label="Add an app" width={260} value={add} disabled={busy || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editingLocked()) setAdd(value); }} />
+         <Button disabled={busy || !add} onClick={() => { if (editingLocked()) return; setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
+         <span style={{ flex: 1 }} />
+-        {existing && <Button kind="danger" disabled={busy} onClick={() => mutate("Template deleted", () => api.deleteTemplate(existing.id), {
+-          title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template",
+-        })}>Delete</Button>}
+-        <Button kind="primary" disabled={busy || !dirty} onClick={() => mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}`,
+-          () => existing ? api.putTemplate(existing.id, body) : api.createTemplate(org, body))}>Save template</Button>
++        {existing && <Button kind="danger" disabled={busy || revision === undefined} onClick={() => {
++          if (revision === undefined) return;
++          return mutate("Template deleted", () => api.deleteReviewedTemplate(account, existing.id, revision), {
++            title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template",
++          });
++        }}>Delete</Button>}
++        <Button kind="primary" disabled={busy || !dirty || (!!existing && revision === undefined)} onClick={() => {
++          if (existing && revision === undefined) return;
++          return mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}`,
++            () => existing && revision !== undefined ? api.putReviewedTemplate(account, existing.id, revision, body) : api.createTemplate(org, body));
++        }}>Save template</Button>
+       </div>
++      {existing && revision === undefined && <Note>This Portal does not expose a review revision for this template. Existing templates cannot be saved or deleted safely.</Note>}
+     </div>
+   );
+ }
+diff --git a/apps/portal/src/template-actions.test.tsx b/apps/portal/src/template-actions.test.tsx
+index 7e3f2f88f..bf2b5bb57 100644
+--- a/apps/portal/src/template-actions.test.tsx
++++ b/apps/portal/src/template-actions.test.tsx
+@@ -4,10 +4,11 @@ import { act } from "preact/test-utils";
+ import { afterEach, expect, it, vi } from "vitest";
+ import type { Template } from "./types";
+ 
+-const world = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
++const world = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), guardedSave: vi.fn(), guardedRemove: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
+ vi.mock("./session", () => ({ useSession: () => ({ org: { id: "org/fixture", name: "Fixture" } }) }));
+ vi.mock("./portal", async (orig) => ({
+   ...(await orig<typeof import("./portal")>()), getAccount: () => "fixture", putTemplate: world.save, deleteTemplate: world.remove,
++  putReviewedTemplate: world.guardedSave, deleteReviewedTemplate: world.guardedRemove,
+ }));
+ vi.mock("./kitx", async (orig) => ({
+   ...(await orig<typeof import("./kitx")>()), confirmDialog: world.confirm, toast: world.toast,
+@@ -18,8 +19,8 @@ const root = document.createElement("div");
+ document.body.append(root);
+ afterEach(async () => { await act(() => render(null, root)); vi.resetAllMocks(); });
+ const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
+-const paint = (target = "org") => {
+-  const existing = { id: `template-${target}`, items: [{ packageId: "dev.fixture.notes", required: true }] } as Template;
++const paint = (target = "org", updatedAt: number | null = 17) => {
++  const existing = { id: `template-${target}`, updatedAt: updatedAt ?? undefined, items: [{ packageId: "dev.fixture.notes", required: true }] } as Template;
+   return act(() => render(h(TemplateEditor, {
+     target, targetName: target === "org" ? "Fixture (everyone)" : "Pilot",
+     existing, catalog: [{ id: "dev.fixture.notes", name: "Notes" }], onSaved: async () => {},
+@@ -42,7 +43,8 @@ it("does not start a Save while the exact Catalog template Delete is being revie
+     await act(async () => { answer(false); await review; });
+     expect(button("Save template").disabled).toBe(false);
+     await act(async () => { button("Save template").click(); });
+-    expect(world.save).toHaveBeenCalledExactlyOnceWith("template-org", expect.objectContaining({ items: [] }));
++    expect(world.guardedSave).toHaveBeenCalledExactlyOnceWith("fixture", "template-org", 17, expect.objectContaining({ items: [] }));
++    expect(world.save).not.toHaveBeenCalled();
+     expect(world.remove).not.toHaveBeenCalled();
+   } finally { answer(false); }
+ });
+@@ -57,7 +59,40 @@ it("drops a queued Delete confirmation after switching Catalog template targets"
+     await paint("ws-pilot");
+     await act(async () => { answer(true); await review; });
+     expect(world.remove).not.toHaveBeenCalled();
++    expect(world.guardedRemove).not.toHaveBeenCalled();
+     expect(world.toast).not.toHaveBeenCalled();
+     expect(button("Delete").disabled).toBe(false);
+   } finally { answer(false); }
+ });
++
++it("uses the reviewed revision for a Catalog template Delete", async () => {
++  world.confirm.mockResolvedValue(true);
++  await paint();
++  await act(async () => { button("Delete").click(); });
++  expect(world.guardedRemove).toHaveBeenCalledExactlyOnceWith("fixture", "template-org", 17);
++  expect(world.remove).not.toHaveBeenCalled();
++});
++
++it("keeps the editor usable but never writes an existing template without a review revision", async () => {
++  await paint("org", null);
++  await act(() => button("Remove").click());
++  expect(button("Save template").disabled).toBe(true);
++  expect(button("Delete").disabled).toBe(true);
++  expect(root.textContent).toContain("does not expose a review revision");
++  expect(world.save).not.toHaveBeenCalled();
++  expect(world.guardedSave).not.toHaveBeenCalled();
++});
++
++it.each(["conflict", "not_found"] as const)("keeps an edited template and never falls back after %s", async code => {
++  const message = code === "conflict" ? "Review its current apps before trying again." : "This Portal does not support guarded template changes.";
++  world.guardedSave.mockRejectedValueOnce(Object.assign(new Error(message), { code }));
++  await paint();
++  await act(() => button("Remove").click());
++  await act(async () => { button("Save template").click(); });
++  expect(world.toast).toHaveBeenCalledExactlyOnceWith(message, "error");
++  expect(root.textContent).toContain("This template has no apps.");
++  expect(button("Save template").disabled).toBe(false);
++  expect(world.guardedSave).toHaveBeenCalledTimes(1);
++  expect(world.save).not.toHaveBeenCalled();
++  expect(world.remove).not.toHaveBeenCalled();
++});

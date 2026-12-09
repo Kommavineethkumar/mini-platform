@@ -1,0 +1,60 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/reviewed-edit.test.ts (10 tests | 3 failed | 7 skipped) 12ms
+   ↓ stores the edited turn and replacement user item together before calling the model
+   ↓ keeps a competing transcript when it changes between preparation and the first atomic write
+   ↓ recognizes a committed edit with a lost write reply and refuses a replay of the old review
+   ↓ stops a waiting reviewed edit without turning it into an ordinary queued message
+   ↓ commits a bot's reviewed edit only under its claim, without replaying it through its outbox
+   ↓ returns the bot claim without writing a cut when navigation interrupts prepared admission
+   ↓ refuses a bot's old review after its allowed actions changed
+   × keeps the linked workOf identity and caps the edited run at Ask 6ms
+     → This turn cannot replace an existing conversation.
+   × keeps the linked mailOf identity and caps the edited run at Ask 1ms
+     → This turn cannot replace an existing conversation.
+   × does not apply a reviewed edit to a work thread after its linked source changes 5ms
+     → expected [Function] to throw error including 'This chat changed in the meantime.' but got 'This turn cannot replace an existing …'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/reviewed-edit.test.ts > keeps the linked workOf identity and caps the edited run at Ask
+ FAIL  test/reviewed-edit.test.ts > keeps the linked mailOf identity and caps the edited run at Ask
+Error: This turn cannot replace an existing conversation.
+ ❯ dispatchTurn src/core/loop.ts:466:11
+    464|   if (input.reviewedEdit && (!existing || existing.workOf || existing.…
+    465|       input.resume || input.admission || input.journalId || input.opti…
+    466|     throw new Error("This turn cannot replace an existing conversation…
+       |           ^
+    467|   }
+    468|   // A task's or a mail thread's chat holds work: whatever started thi…
+ ❯ runTurn src/core/loop.ts:448:18
+ ❯ test/reviewed-edit.test.ts:172:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/reviewed-edit.test.ts > does not apply a reviewed edit to a work thread after its linked source changes
+AssertionError: expected [Function] to throw error including 'This chat changed in the meantime.' but got 'This turn cannot replace an existing …'
+
+Expected: "This chat changed in the meantime."
+Received: "This turn cannot replace an existing conversation."
+
+ ❯ test/reviewed-edit.test.ts:184:3
+    182|   const { p, store, original, turn } = await fixture(true, { workOf: "…
+    183|   await store.saveConversation({ ...original, workOf: "different-task"…
+    184|   await expect(turn()).rejects.toThrow("This chat changed in the meant…
+       |   ^
+    185|   expect((await store.getConversation(original.id))?.workOf).toBe("dif…
+    186|   expect((await store.getConversation(original.id))?.items).toEqual(or…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 7 skipped (10)
+   Start at  21:00:47
+   Duration  626ms (transform 332ms, setup 0ms, collect 431ms, tests 12ms, environment 0ms, prepare 37ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/reviewed-edit.test.ts -t linked

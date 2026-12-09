@@ -1,0 +1,42 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/agent-plan-comparison.ui.test.tsx (2 tests | 2 failed) 7ms
+   × retries the same plan pair without showing any partial comparison 6ms
+     → expected undefined to be defined
+   × does not show a late comparison if you close while retrying 1ms
+     → Missing Retry comparison button
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/agent-plan-comparison.ui.test.tsx > retries the same plan pair without showing any partial comparison
+AssertionError: expected undefined to be defined
+ ❯ test/agent-plan-comparison.ui.test.tsx:27:38
+     25|   expect(root.textContent).not.toContain("New owner");
+     26| 
+     27|   expect(button("Retry comparison")).toBeDefined();
+       |                                      ^
+     28|   await click("Retry comparison");
+     29|   await vi.waitFor(() => expect(root.querySelector('[aria-label="Added…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/agent-plan-comparison.ui.test.tsx > does not show a late comparison if you close while retrying
+Error: Missing Retry comparison button
+ ❯ click test/agent-plan-comparison.ui.test.tsx:13:17
+     11| async function click(label: string) {
+     12|   const b = button(label);
+     13|   if (!b) throw new Error(`Missing ${label} button`);
+       |                 ^
+     14|   await act(() => { b.click(); });
+     15| }
+ ❯ test/agent-plan-comparison.ui.test.tsx:43:9
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  00:56:03
+   Duration  960ms (transform 361ms, setup 0ms, collect 481ms, tests 7ms, environment 244ms, prepare 52ms)
+

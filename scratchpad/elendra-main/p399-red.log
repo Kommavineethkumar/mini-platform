@@ -1,0 +1,64 @@
+$ vitest run --passWithNoTests src/pages/tests/library.publish.ui.test.ts -t unconfirmed
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ❯ src/pages/tests/library.publish.ui.test.ts (15 tests | 2 failed | 13 skipped) 33ms
+   ↓ publish flow > asks to connect a portal when there is no account
+   ↓ publish flow > blocks Continue on a bad package path
+   ↓ publish flow > walks forward and back
+   ↓ publish flow > submits and shows the status
+   ↓ publish flow > submits one reviewed listing and stays open until its confirmation
+   × publish flow > treats a response without a listing status as unconfirmed 25ms
+     → expected 'PublishPublishedPublished. The portal…' to contain 'Publication not confirmed'
+   ↓ publish flow > shows the error on the last step and stays there
+   ↓ publish flow > offers the scopes as option cards and moves with the arrow keys
+   ↓ publish flow > shows what the package can use and names the submit after it
+   ↓ publish flow > carries on when the package cannot be read
+   ↓ publish flow > hands over to My listings after a submit
+   ↓ my listings > keeps only the caller's rows, newest first, and counts them by status
+   ↓ my listings > shows chips with counts and rows, and filters by chip
+   × my listings > checks listings without implying an unconfirmed publication succeeded or failed 7ms
+     → expected 'My listingsWhat you have sent to a po…' to contain 'Publication not confirmed'
+   ↓ my listings > says so when nothing was published, and when the portal fails
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/pages/tests/library.publish.ui.test.ts > publish flow > treats a response without a listing status as unconfirmed
+AssertionError: expected 'PublishPublishedPublished. The portal…' to contain 'Publication not confirmed'
+
+Expected: "Publication not confirmed"
+Received: "PublishPublishedPublished. The portal did not report a status.Scope: Just me (private). Done"
+
+ ❯ src/pages/tests/library.publish.ui.test.ts:90:20
+     88|     await click("Continue"); await click("Continue"); await click("Loo…
+     89|     await click("Publish");
+     90|     expect(text()).toContain("Publication not confirmed");
+       |                    ^
+     91|     expect(text()).not.toContain("Published.");
+     92|     expect(btn("Publish")).toBeUndefined();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/pages/tests/library.publish.ui.test.ts > my listings > checks listings without implying an unconfirmed publication succeeded or failed
+AssertionError: expected 'My listingsWhat you have sent to a po…' to contain 'Publication not confirmed'
+
+Expected: "Publication not confirmed"
+Received: "My listingsWhat you have sent to a portal, and what came of it.Warning: PublishedPortal did not confirm the status.Nothing published yetApps you publish to a project, workspace or organisation wait here for an approver.Done"
+
+ ❯ src/pages/tests/library.publish.ui.test.ts:199:20
+    197|     }), root));
+    198|     await flush();
+    199|     expect(text()).toContain("Publication not confirmed");
+       |                    ^
+    200|     expect(text()).toContain("No listing was returned");
+    201|     expect(text()).not.toContain("Nothing published yet");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 13 skipped (15)
+   Start at  12:06:05
+   Duration  921ms (transform 356ms, setup 0ms, collect 489ms, tests 33ms, environment 147ms, prepare 39ms)
+
+error: script "test" exited with code 1

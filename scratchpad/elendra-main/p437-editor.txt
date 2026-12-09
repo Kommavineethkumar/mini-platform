@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/quick-open.test.tsx test/refresh.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ✓ test/quick-open.test.tsx (4 tests) 20ms
+ ✓ test/refresh.test.tsx (14 tests) 1990ms
+
+ Test Files  2 passed (2)
+      Tests  18 passed (18)
+   Start at  14:41:10
+   Duration  3.46s (transform 350ms, setup 0ms, collect 2.06s, tests 2.01s, environment 265ms, prepare 90ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,21 @@
+$ vitest run --passWithNoTests
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/form.test.ts (17 tests) 4ms
+ ✓ test/model.test.ts (26 tests) 4ms
+ ✓ test/series.test.ts (26 tests) 5ms
+ ✓ test/overlays.test.ts (21 tests) 6ms
+ ✓ test/live.test.ts (9 tests) 5ms
+ ✓ test/widgets.test.ts (11 tests) 9ms
+ ↓ test/reviewed-event-portal.test.tsx (1 test | 1 skipped)
+ ✓ test/event-dialog.ui.test.tsx (7 tests) 52ms
+ ✓ test/workspace-editor.ui.test.tsx (1 test) 131ms
+ ✓ test/reviewed-event.ui.test.tsx (6 tests) 527ms
+
+ Test Files  9 passed | 1 skipped (10)
+      Tests  124 passed | 1 skipped (125)
+   Start at  12:15:46
+   Duration  1.38s (transform 641ms, setup 0ms, collect 2.40s, tests 743ms, environment 494ms, prepare 460ms)
+
+$ tsc -p tsconfig.json --noEmit

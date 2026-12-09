@@ -1,0 +1,157 @@
+diff --git a/apps/browser/src/ui/Identity.test.tsx b/apps/browser/src/ui/Identity.test.tsx
+index 1ed654242..a55b64c8d 100644
+--- a/apps/browser/src/ui/Identity.test.tsx
++++ b/apps/browser/src/ui/Identity.test.tsx
+@@ -4,23 +4,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { h, render } from "preact";
+ import { act } from "preact/test-utils";
+ 
++import type { ProjectChoice } from "../portalShare";
++
++const context: { account?: string } = {};
++const projectChoices = vi.fn(async (): Promise<ProjectChoice[]> => []);
+ const ensureProfile = vi.fn(async (p: { id: string; name: string }) => ({ key: "prj-new", projectId: p.id, name: p.name, createdAt: 1 }));
+ const clearProfile = vi.fn(async (_key: string, _opts: { remove: boolean }) => ({ closed: 0, engines: [] as string[] }));
+ const openIn = vi.fn(async () => "t9");
+ vi.mock("../profiles", () => ({ chooseNewTabIdentity: vi.fn(), clearProfile, ensureProfile, openIn }));
+ vi.mock("../live", () => ({ quietToast: vi.fn() }));
+ vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
+-vi.mock("../mini", () => ({ standalone: false, mini: { context: {}, portal: { request: vi.fn() } } }));
+-vi.mock("../portalShare", () => ({ projectChoices: vi.fn(async () => []) }));
++vi.mock("../mini", () => ({ standalone: false, mini: { context, portal: { request: vi.fn() } } }));
++vi.mock("../portalShare", () => ({ projectChoices }));
+ const PS = await import("../profileState");
+-const { ClearProfileDialog, IdentityChip, LinkAskDialog, ProfilePicker } = await import("./Identity");
++const { AddProfileDialog, ClearProfileDialog, IdentityChip, LinkAskDialog, ProfilePicker } = await import("./Identity");
+ 
+ let root: HTMLDivElement;
+ beforeEach(() => {
+   root = document.createElement("div"); document.body.appendChild(root);
+   PS.profiles.value = [{ key: "prj-acme", projectId: "prj_acme", name: "Acme launch", createdAt: 1 }, { key: "prj-beta", projectId: "prj_beta", name: "Beta", createdAt: 2 }];
+   PS.newTabIdentity.value = { kind: "personal" };
+-  ensureProfile.mockClear(); openIn.mockClear(); clearProfile.mockClear();
++  ensureProfile.mockClear(); openIn.mockClear(); clearProfile.mockClear(); projectChoices.mockReset(); delete context.account;
+ });
+ afterEach(() => { render(null, root); root.remove(); });
+ const show = async (v: any) => { await act(async () => render(v, root)); };
+@@ -160,3 +164,49 @@ describe("clear a project profile", () => {
+     expect(onClose).toHaveBeenCalledTimes(1);
+   });
+ });
++
++describe("adding a project profile", () => {
++  const choice = (id: string, name: string): ProjectChoice => ({
++    orgId: "org", orgName: "Example", workspaceId: "workspace", workspaceName: "Test",
++    projectId: id, projectName: name,
++  });
++  const button = (row: string) => [...root.querySelectorAll('[role="listitem"]')]
++    .find(el => el.textContent?.includes(row))!.querySelector("button")!;
++
++  it("claims one Add and leaves the next account's project list open after a late reply", async () => {
++    context.account = "first";
++    projectChoices.mockResolvedValueOnce([choice("one", "First project"), choice("two", "Second project")]);
++    let finish!: (profile: Awaited<ReturnType<typeof ensureProfile>>) => void;
++    const pending = new Promise<Awaited<ReturnType<typeof ensureProfile>>>(resolve => { finish = resolve; });
++    ensureProfile.mockReturnValueOnce(pending);
++    const onClose = vi.fn(), onMade = vi.fn();
++    const view = () => h(AddProfileDialog, { onClose, onMade });
++    await show(view());
++    const first = button("First project"), second = button("Second project");
++    try {
++      await act(() => { first.click(); first.click(); second.click(); });
++      expect(ensureProfile).toHaveBeenCalledExactlyOnceWith({ id: "one", name: "First project", orgName: "Example" });
++      context.account = "next";
++      projectChoices.mockResolvedValueOnce([choice("three", "Next account")]);
++      await show(view());
++      expect(root.textContent).not.toContain("First project");
++    } finally {
++      await act(async () => { finish({ key: "prj-one", projectId: "one", name: "First project", createdAt: 1 }); await pending; });
++    }
++    expect(onClose).not.toHaveBeenCalled();
++    expect(onMade).not.toHaveBeenCalled();
++    await act(async () => button("Next account").click());
++    expect(ensureProfile).toHaveBeenLastCalledWith({ id: "three", name: "Next account", orgName: "Example" });
++    expect(onClose).toHaveBeenCalledTimes(1);
++  });
++
++  it("does not create a profile from old choices before the new account paints", async () => {
++    context.account = "first";
++    projectChoices.mockResolvedValueOnce([choice("old", "Old project")]);
++    await show(h(AddProfileDialog, { onClose: vi.fn() }));
++    const add = button("Old project");
++    context.account = "next";
++    await act(() => add.click());
++    expect(ensureProfile).not.toHaveBeenCalled();
++  });
++});
+diff --git a/apps/browser/src/ui/Identity.tsx b/apps/browser/src/ui/Identity.tsx
+index 98a353ca6..849123c2e 100644
+--- a/apps/browser/src/ui/Identity.tsx
++++ b/apps/browser/src/ui/Identity.tsx
+@@ -75,27 +75,56 @@ export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab
+ export function AddProfileDialog({ onClose, onMade }: { onClose: () => void; onMade?: (key: string) => void }) {
+   useOcclusion(true, "profile");
+   const account = mini.context?.account;
++  return <AddProfileReview key={account} account={account} onClose={onClose} onMade={onMade} />;
++}
++
++function AddProfileReview({ account, onClose, onMade }: { account?: string; onClose: () => void; onMade?: (key: string) => void }) {
+   const [choices, setChoices] = useState<ProjectChoice[] | null>(null);
+   const [error, setError] = useState<string | null>(null);
++  const [busy, setBusy] = useState(false);
++  const live = useRef(false);
++  const pending = useRef(false);
++  useLayoutEffect(() => {
++    live.current = true;
++    return () => { live.current = false; };
++  }, []);
++  const current = () => live.current && mini.context?.account === account;
+   useEffect(() => {
+-    if (!account) { setChoices([]); return; }
+-    let live = true;
+-    projectChoices(mini.portal, account).then((c) => { if (live) setChoices(c); }, (e) => { if (live) { setChoices([]); setError((e as Error).message); } });
+-    return () => { live = false; };
++    if (!account) return;
++    projectChoices(mini.portal, account).then((c) => {
++      if (current()) setChoices(c);
++    }, (e) => {
++      if (current()) { setChoices([]); setError(e instanceof Error ? e.message : String(e)); }
++    });
+   }, [account]);
+   const open = (choices ?? []).filter((c) => !profiles.value.some((p) => p.projectId === c.projectId));
++  const close = () => { if (!pending.current) onClose(); };
+   const make = async (c: ProjectChoice) => {
+-    try { const p = await ensureProfile({ id: c.projectId, name: c.projectName, orgName: c.orgName }); onMade?.(p.key); onClose(); quietToast(`${p.name} has its own profile now.`); }
+-    catch (e) { setError((e as Error).message); }
++    if (!current() || pending.current || profiles.value.some(p => p.projectId === c.projectId)) return;
++    pending.current = true;
++    setBusy(true);
++    setError(null);
++    try {
++      const p = await ensureProfile({ id: c.projectId, name: c.projectName, orgName: c.orgName });
++      if (!current()) return;
++      onMade?.(p.key);
++      onClose();
++      quietToast(`${p.name} has its own profile now.`);
++    } catch (e) {
++      if (current()) setError(e instanceof Error ? e.message : String(e));
++    } finally {
++      pending.current = false;
++      if (live.current) setBusy(false);
++    }
+   };
+   return (
+-    <Dialog title="Add a project profile" sub="A project profile keeps its own sign-ins, site data and history, apart from your personal profile." width={460} onClose={onClose}
+-      footer={<Button onClick={onClose}>Close</Button>}>
++    <Dialog title="Add a project profile" sub="A project profile keeps its own sign-ins, site data and history, apart from your personal profile." width={460} onClose={close}
++      footer={<Button disabled={busy} onClick={close}>Close</Button>}>
+       {!account && <p class="muted">Sign in to a Portal to make profiles for its projects.</p>}
+       {account && choices === null && <p class="muted">Loading your projects…</p>}
+-      {choices && account && !open.length && !error && <p class="muted">Every project you belong to already has a profile here.</p>}
++      {choices && account && !open.length && !error && !busy && <p class="muted">Every project you belong to already has a profile here.</p>}
+       {error && <p class="err" role="alert">{error}</p>}
+-      <div role="list">{open.map((c) => <div role="listitem" class="id-row" key={c.projectId}><span>{c.projectName} <span class="muted">· {c.orgName}</span></span><Button size="sm" onClick={() => void make(c)}>Add</Button></div>)}</div>
++      <div role="list">{open.map((c) => <div role="listitem" class="id-row" key={c.projectId}><span>{c.projectName} <span class="muted">· {c.orgName}</span></span><Button disabled={busy} size="sm" onClick={() => void make(c)}>Add</Button></div>)}</div>
+     </Dialog>
+   );
+ }

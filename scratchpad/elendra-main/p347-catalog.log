@@ -1,0 +1,91 @@
+$ vitest run --passWithNoTests src/template-actions.test.tsx src/template-creation-api.test.ts src/templatepreview.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/templatepreview.test.tsx (3 tests | 2 failed) 15ms
+   ✓ template preview > says required apps are installed and suggested ones only offered 2ms
+   × template preview > shows the preview in the editor and follows the Required / Suggested choice 11ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+   × template preview > shows no preview for an empty template 1ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+ ❯ src/template-actions.test.tsx (9 tests | 9 failed) 28ms
+   × does not start a Save while the exact Catalog template Delete is being reviewed 20ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+   × drops a queued Delete confirmation after switching Catalog template targets 1ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+   × uses the reviewed revision for a Catalog template Delete 1ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+   × keeps the editor usable but never writes an existing template without a review revision 0ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+   × keeps an edited template and never falls back after conflict 2ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+   × keeps an edited template and never falls back after not_found 1ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+   × keeps the draft through a newer Catalog revision and requires a fresh review 0ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+   × does not submit a Delete held across a newer revision arriving in the same target 1ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+   × refreshes a conflicting Catalog template without retrying the write 1ms
+     → mini is not ready yet: `await mini.ready()` before using it.
+ ✓ src/template-creation-api.test.ts (6 tests) 15ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 11 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/template-actions.test.tsx > does not start a Save while the exact Catalog template Delete is being reviewed
+ FAIL  src/template-actions.test.tsx > drops a queued Delete confirmation after switching Catalog template targets
+ FAIL  src/template-actions.test.tsx > uses the reviewed revision for a Catalog template Delete
+ FAIL  src/template-actions.test.tsx > keeps the editor usable but never writes an existing template without a review revision
+ FAIL  src/template-actions.test.tsx > keeps an edited template and never falls back after conflict
+ FAIL  src/template-actions.test.tsx > keeps an edited template and never falls back after not_found
+ FAIL  src/template-actions.test.tsx > keeps the draft through a newer Catalog revision and requires a fresh review
+ FAIL  src/template-actions.test.tsx > does not submit a Delete held across a newer revision arriving in the same target
+ FAIL  src/template-actions.test.tsx > refreshes a conflicting Catalog template without retrying the write
+MiniApiError: mini is not ready yet: `await mini.ready()` before using it.
+ ❯ notReady ../../sdk/js/src/mini.ts:188:26
+    186|   let initParams: unknown;
+    187| 
+    188|   const notReady = () => new MiniApiError("not_ready", "mini is not re…
+       |                          ^
+    189|   const need = (): InitInfo => { if (!state) throw notReady(); return …
+    190|   const http = (): HostClient => { if (!client) throw notReady(); retu…
+ ❯ need ../../sdk/js/src/mini.ts:189:52
+ ❯ Object.get context [as context] ../../sdk/js/src/mini.ts:762:37
+ ❯ C.constructor src/sections/Catalog.tsx:297:59
+ ❯ C.render ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/index.js:692:14
+ ❯ diff ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/index.js:241:14
+ ❯ diffChildren ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:94:16
+ ❯ diff ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/index.js:264:13
+ ❯ Module.R ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/render.js:42:2
+ ❯ show src/template-actions.test.tsx:24:3
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/11]⎯
+
+ FAIL  src/templatepreview.test.tsx > template preview > shows the preview in the editor and follows the Required / Suggested choice
+ FAIL  src/templatepreview.test.tsx > template preview > shows no preview for an empty template
+MiniApiError: mini is not ready yet: `await mini.ready()` before using it.
+ ❯ notReady ../../sdk/js/src/mini.ts:188:26
+    186|   let initParams: unknown;
+    187| 
+    188|   const notReady = () => new MiniApiError("not_ready", "mini is not re…
+       |                          ^
+    189|   const need = (): InitInfo => { if (!state) throw notReady(); return …
+    190|   const http = (): HostClient => { if (!client) throw notReady(); retu…
+ ❯ need ../../sdk/js/src/mini.ts:189:52
+ ❯ Object.get context [as context] ../../sdk/js/src/mini.ts:762:37
+ ❯ C.constructor src/sections/Catalog.tsx:297:59
+ ❯ C.render ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/index.js:692:14
+ ❯ diff ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/index.js:241:14
+ ❯ diffChildren ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:94:16
+ ❯ diff ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/index.js:264:13
+ ❯ diffChildren ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:94:16
+ ❯ q ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/index.js:264:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/11]⎯
+
+
+ Test Files  2 failed | 1 passed (3)
+      Tests  11 failed | 7 passed (18)
+   Start at  09:16:20
+   Duration  14.56s (transform 3.40s, setup 0ms, collect 5.07s, tests 58ms, environment 3.78s, prepare 1.99s)
+
+error: script "test" exited with code 1

@@ -1,0 +1,315 @@
+--- a/apps/agent/src/core/session.ts
++++ b/apps/agent/src/core/session.ts
+@@ -2,6 +2,7 @@
+ // opening the app to read a chat does not load the engine: the engine is imported the first time a turn runs.
+ import { Control, type RunSlots, type Steer } from "./control";
+ import type { ContextReview } from "./context-review";
++import type { ReviewedEdit } from "./reviewed-edit";
+ import { stricterMode } from "./guard";
+ import { roleFromBot } from "./roles";
+ import { AgentStore } from "./store";
+@@ -453,9 +454,23 @@
+       : o;
+   }
+ 
+-  private async drain() {
+-    while (this.state.queue.length) {
+-      const [next, ...rest] = this.state.queue;
++  /** A one-shot reviewed edit is never entered into the replayable message queue. */
++  startReviewedEdit(text: string, attachments: ContextAttachment[], edit: ReviewedEdit): Promise<boolean> {
++    if (this.drainP || this.state.running || this.state.queue.length || this.state.conversationId !== edit.conversationId || !edit.stillHere()) return Promise.resolve(false);
++    const options = this.options();
++    const message: Queued = { id: `edit_${globalThis.crypto.randomUUID()}`, text, attachments, interactionMode: options.interactionMode };
++    this.failed = false;
++    return new Promise(resolve => {
++      this.drainP = this.drain({ message, edit, options, finish: resolve }).finally(() => (this.drainP = undefined));
++    });
++  }
++
++  private async drain(first?: { message: Queued; edit: ReviewedEdit; options: RunOptions; finish: (saved: boolean) => void }) {
++    while (first || this.state.queue.length) {
++      const editing = first;
++      first = undefined;
++      const next = editing?.message ?? this.state.queue[0]!;
++      const rest = editing ? this.state.queue : this.state.queue.slice(1);
+       this.runningInteractionMode = next.interactionMode;
+       this.controller = new AbortController();
+       const signal = this.controller.signal;
+@@ -468,7 +483,10 @@
+         // message is its journal's to keep (`onFailed`).
+         this.controller = undefined;
+         this.halt = false;
+-        if (next.id.startsWith("out_")) {
++        if (editing) {
++          this.set({ running: false, waiting: false });
++          editing.finish(false);
++        } else if (next.id.startsWith("out_")) {
+           this.admits.delete(next.id);
+           await this.onFailed(next, this.state.conversationId);
+           this.set({ running: false, waiting: false });
+@@ -486,7 +504,8 @@
+         this.controller = undefined;
+         this.halt = false;
+         if (admitted && admit) this.admits.set(next.id, admit);
+-        this.set({ running: false, waiting: false, ...(admitted ? { queue: [next, ...this.state.queue] } : {}) });
++        this.set({ running: false, waiting: false, ...(!editing && admitted ? { queue: [next, ...this.state.queue] } : {}) });
++        editing?.finish(false);
+         break;
+       }
+       if (!admitted) {
+@@ -515,36 +534,41 @@
+           conversationId: this.state.conversationId,
+           mustExist: !!this.state.conversationId,
+           journalId: next.id.startsWith("out_") ? next.id : undefined,
+-          options: { ...(await this.optionsFor(next)), control: ctl },
++          options: { ...(editing?.options ?? await this.optionsFor(next)), control: ctl },
++          ...(editing ? { reviewedEdit: { ...editing.edit, stillHere: () => !signal.aborted && editing.edit.stillHere() } } : {}),
+           signal,
+           // The chat's identity is known from its first save: a new chat's session is that chat's from here on, so a
+           // run save that fails next never leaves its message looking like one of no chat.
+-          onSaved: (conv) => { inChat = true; if (this.state.conversationId !== conv.id) this.set({ conversationId: conv.id }); },
++          onSaved: (conv) => { inChat = true; editing?.finish(true); if (this.state.conversationId !== conv.id) this.set({ conversationId: conv.id }); },
+           // The session is not bound to a chat that may not exist: a chat that did get the record is listed by its
+           // repair marker, and the message is kept as possibly sent (`uncertain`) for the person to check.
+           onUncertain: () => { maybeInChat = true; },
+           onRun: (run, conv) => { started = true; this.set({ runId: run.id, conversationId: conv.id }); },
+         });
+         saved = result.run.status !== "error";
+-        if (result.run.status === "done" && result.botAcknowledged !== false) await this.onDone(next, this.state.conversationId, result.run.id);
+-        else await this.onFailed(next, this.state.conversationId);
++        if (!editing) {
++          if (result.run.status === "done" && result.botAcknowledged !== false) await this.onDone(next, this.state.conversationId, result.run.id);
++          else await this.onFailed(next, this.state.conversationId);
++        }
+       } catch (e) {
+         // In the chat already (its first save landed), though its run was never saved: never handed back as unsent (that
+         // would invite sending it twice). It is reported uncertain, under the chat it is in, for its sender to keep as
+         // possibly sent. A bot's journaled message stays its journal's to settle, as before.
+         partial = !started && (inChat || maybeInChat) && !next.id.startsWith("out_");
+-        if (partial && !inChat) this.set({ error: `${errMessage(e)} It is not known whether the message was saved in the chat, so it was kept as possibly sent: check the chat before sending it again.` });
++        if (editing && maybeInChat) this.set({ error: "Storage did not confirm the edit. Open the original chat and check before trying again." });
++        else if (partial && !inChat) this.set({ error: `${errMessage(e)} It is not known whether the message was saved in the chat, so it was kept as possibly sent: check the chat before sending it again.` });
+         else if (partial) this.set({ error: `${errMessage(e)} The message was saved in the chat, but its run could not be recorded, so it may not have been answered.` });
+-        else if (!started || next.id.startsWith("out_")) {
++        else if (!editing && (!started || next.id.startsWith("out_"))) {
+           try { await this.onFailed(next, this.state.conversationId); }
+           catch (saveError) { this.set({ queue: [next, ...this.state.queue], error: `Could not save unsent message: ${errMessage(saveError)}` }); }
+         }
+         this.set({ error: this.state.error || errMessage(e) });
+         this.halt = true;
+         // (A message kept as possibly sent leaves nothing to replay: the chat takes new messages unless some are queued.)
+-        this.failed = !partial || this.state.queue.length > 0;
++        this.failed = !editing && (!partial || this.state.queue.length > 0);
+       } finally {
+         release();
++        editing?.finish(inChat);
+       }
+       // Steering messages that arrived as the run ended go out as ordinary messages, first in line, under their own ids
+       // (already admitted). Those it took are saved with the chat if it ended well; otherwise it is not known.
+--- a/apps/agent/src/ui/controller.ts
++++ b/apps/agent/src/ui/controller.ts
+@@ -43,6 +43,7 @@
+ import { parseSlash, skillAttachment } from "../core/skills";
+ import { matchesRunSkillRead } from "../core/skillUse";
+ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
++import { editTranscript } from "../core/reviewed-edit";
+ import { parseGoalCommand } from "../core/templates";
+ import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
+ import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
+@@ -2517,10 +2518,14 @@
+     }
+     const nav = this.navSeq;
+     const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
+-    const transcript = (chat: Conversation) => JSON.stringify([chat.items, chat.history, chat.lastRunId, chat.lastStatus, chat.executionOwner]);
+-    const reviewed = transcript(conv);
++    const reviewed = editTranscript(conv);
++    if (!conv.bot && !conv.mailOf && !conv.workOf && !text.startsWith("team:") && (literal || !text.startsWith("/"))) {
++      return this.session.startReviewedEdit(text, first.rewind.attachments, {
++        conversationId: conv.id, transcript: reviewed, prefix: first.rewind.patch, stillHere: () => !left(),
++      });
++    }
+     const check = (current: Conversation | undefined) => {
+-      if (!current || transcript(current) !== reviewed) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
++      if (!current || editTranscript(current) !== reviewed) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
+     };
+     let attachments: ContextAttachment[];
+     try {
+--- a/apps/agent/src/ui/Chat.tsx
++++ b/apps/agent/src/ui/Chat.tsx
+@@ -136,7 +136,7 @@
+       el.setSelectionRange(el.value.length, el.value.length);
+     }
+   }, [editing]);
+-  useEffect(() => { if (!canEdit) setEditing(false); }, [canEdit]);
++  useEffect(() => { if (!canEdit && !busy) setEditing(false); }, [canEdit, busy]);
+   const all = it.attachments ?? [];
+   const images = all.filter((a) => !!imageSrc(a));
+   const others = all.filter((a) => !imageSrc(a));
+--- a/apps/agent/test/ui-wave2.test.tsx
++++ b/apps/agent/test/ui-wave2.test.tsx
+@@ -841,11 +841,19 @@
+       [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+     await seed(c, other);
+     await seed(c, original, [run("r1", { prompt: "Original" })]);
+-    const actual = c.store.getConversation.bind(c.store);
++    const actual = AgentStore.prototype.getConversation;
+     let entered!: () => void, release!: () => void;
+     const loading = new Promise<void>(resolve => { entered = resolve; });
+     const hold = new Promise<void>(resolve => { release = resolve; });
+-    vi.spyOn(c.store, "getConversation").mockImplementationOnce(async id => { entered(); await hold; return actual(id); });
++    let first = true;
++    vi.spyOn(AgentStore.prototype, "getConversation").mockImplementation(async function (this: AgentStore, id) {
++      if (first && this !== c.store && id === original.id) {
++        first = false;
++        entered();
++        await hold;
++      }
++      return actual.call(this, id);
++    });
+     const sent = vi.spyOn(c, "send");
+     const editing = c.editAndResend("m1", "Attempted revised text");
+     await loading;
+@@ -867,21 +875,25 @@
+       [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+     await seed(c, other);
+     await seed(c, original, [run("r1", { prompt: "Original" })]);
+-    const actual = c.store.saveConversation.bind(c.store);
++    const actual = AgentStore.prototype.saveConversation;
+     let entered!: () => void, release!: () => void;
+     const aboutToSave = new Promise<void>(resolve => { entered = resolve; });
+     const hold = new Promise<void>(resolve => { release = resolve; });
+-    vi.spyOn(c.store, "saveConversation").mockImplementationOnce(async (value, opts) => {
+-      entered();
+-      await hold;
+-      return actual(value, opts);
++    let first = true;
++    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, value, opts) {
++      if (first && value.id === original.id && value.items.some(item => item.kind === "user" && item.text === "Attempted revised text")) {
++        first = false;
++        entered();
++        await hold;
++      }
++      return actual.call(this, value, opts);
+     });
+     const sent = vi.spyOn(c, "send");
+     const editing = c.editAndResend("m1", "Attempted revised text");
+     await aboutToSave;
+     const newerHistory = [original.history[0]!, assistant("Another view compacted this reply.")];
+     if (change === "switch") expect(await c.open(other.id)).toBe(true);
+-    else await actual({ ...original, history: newerHistory });
++    else await actual.call(c.store, { ...original, history: newerHistory });
+     release();
+     expect(await editing).toBe(false);
+     expect(c.state.conv?.id).toBe(change === "switch" ? other.id : original.id);
+@@ -890,6 +902,67 @@
+     expect(stored.items).toEqual(original.items);
+     expect(stored.history).toEqual(change === "switch" ? original.history : newerHistory);
+     expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
++  });
++
++  it("keeps the newly opened chat selected while an accepted Edit & resend reply is delayed", async () => {
++    const { c, data } = await setup();
++    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
++      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
++    const other = chat([user("other-message", "Second chat")],
++      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
++    await seed(c, other);
++    await seed(c, original, [run("r1", { prompt: "Original" })]);
++    const originalSession = c.session;
++    const actual = AgentStore.prototype.saveConversation;
++    let entered!: () => void, release!: () => void;
++    const written = new Promise<void>(resolve => { entered = resolve; });
++    const hold = new Promise<void>(resolve => { release = resolve; });
++    let first = true;
++    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv, opts) {
++      const saved = await actual.call(this, conv, opts);
++      if (first && conv.id === original.id && conv.items.some(item => item.kind === "user" && item.text === "Accepted replacement")) {
++        first = false;
++        entered();
++        await hold;
++      }
++      return saved;
++    });
++    const editing = c.editAndResend("m1", "Accepted replacement");
++    await Promise.race([written, editing]);
++    try {
++      expect((data.get("conv:conv_1") as Conversation).items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["Accepted replacement"]);
++      expect(await c.open(other.id)).toBe(true);
++    } finally { release(); }
++    expect(await editing).toBe(true);
++    await originalSession.idle();
++    expect(c.state.conv?.id).toBe(other.id);
++    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
++    const saved = data.get("conv:conv_1") as Conversation;
++    expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["Accepted replacement"]);
++    expect(saved.items.filter(i => i.kind === "run")).toHaveLength(1);
++  });
++
++  it("retains the ordinary Edit & resend draft after storage refuses the write", async () => {
++    const { c, data } = await setup();
++    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
++      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
++    await seed(c, original, [run("r1", { prompt: "Original" })]);
++    await show(c);
++    const actual = AgentStore.prototype.saveConversation;
++    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, value, options) {
++      if (value.id === original.id && value.items.some(item => item.kind === "user" && item.text === "Keep this edit")) {
++        throw new Error("Fixture refused the first write");
++      }
++      return actual.call(this, value, options);
++    });
++    await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')!.click(); });
++    await type(root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!, "Keep this edit");
++    await act(() => { btn("Save & resend")!.click(); });
++    await idle(c);
++    expect(root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")?.value).toBe("Keep this edit");
++    expect(btn("Save & resend")).toBeDefined();
++    expect((data.get("conv:conv_1") as Conversation).items).toEqual(original.items);
++    expect(c.state.failedSend).toBeUndefined();
+   });
+ 
+   it("Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind", async () => {
+--- a/apps/agent/test/reviewed-edit.test.ts
++++ b/apps/agent/test/reviewed-edit.test.ts
+@@ -1,5 +1,6 @@
+ import { expect, it, vi } from "vitest";
+-import { runTurn } from "../src/core/loop";
++import { AgentSession, runTurn } from "../src/core/loop";
++import { RunSlots } from "../src/core/control";
+ import { editTranscript, type ReviewedEdit } from "../src/core/reviewed-edit";
+ import { AgentStore, K } from "../src/core/store";
+ import type { Conversation } from "../src/core/types";
+@@ -25,7 +26,7 @@
+     text: "Reviewed replacement", conversationId: original.id, mustExist: true,
+     reviewedEdit: edit, options: opts(),
+   });
+-  return { p, store, original, other, active, turn };
++  return { p, store, original, other, active, edit, turn };
+ }
+ 
+ it("stores the edited turn and replacement user item together before calling the model", async () => {
+@@ -95,3 +96,24 @@
+   expect((await store.getConversation(original.id))?.items.filter(item => item.kind === "user").map(item => item.text)).toEqual(["Reviewed replacement"]);
+   expect(p.requests).toHaveLength(1);
+ });
++
++it("stops a waiting reviewed edit without turning it into an ordinary queued message", async () => {
++  const { p, store, original, edit } = await fixture();
++  const slots = new RunSlots(() => 1);
++  const release = await slots.acquire("other-run");
++  const failed = vi.fn(async () => {});
++  const session = new AgentSession(p, () => opts(), original.id, undefined, slots, undefined, failed);
++  const editing = session.startReviewedEdit("Reviewed replacement", [], edit);
++  expect(session.snapshot.waiting).toBe(true);
++  expect(session.queuedItems()).toEqual([]);
++  expect(session.stop({ returnQueued: true })).toEqual([]);
++  expect(await editing).toBe(false);
++  release!();
++  await session.idle();
++  session.resume();
++  expect(session.queuedItems()).toEqual([]);
++  expect(session.snapshot.running).toBe(false);
++  expect(failed).not.toHaveBeenCalled();
++  expect(p.requests).toHaveLength(0);
++  expect((await store.getConversation(original.id))?.items).toEqual(original.items);
++});

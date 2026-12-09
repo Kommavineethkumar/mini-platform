@@ -1,0 +1,116 @@
+diff --git a/apps/agent/src/core/hook-config.ts b/apps/agent/src/core/hook-config.ts
+index a5bb1b16..b4465890 100644
+--- a/apps/agent/src/core/hook-config.ts
++++ b/apps/agent/src/core/hook-config.ts
+@@ -95,17 +95,39 @@ function unboundWorkspace(error: unknown, workspace: string): boolean {
+   return detail.reason === "no_workspace_folder" && detail.unboundWorkspace === workspace;
+ }
+ 
+-class ProjectHookApprovalPending extends Error {
+-  constructor(readonly personalHooks: AgentHooks | undefined, reason = "Approve reading the project hooks in Requests.") {
+-    super(`${reason} This turn stays read-only.`);
++class ProjectHooksReadOnly extends Error {
++  constructor(readonly personalHooks: AgentHooks | undefined, reason: string) {
++    super(reason);
+   }
+ }
+ 
++const configurationError = (error: unknown) =>
++  `The hooks configuration could not be loaded (${error instanceof Error ? error.message : String(error)}), so only read-only tools run until it is fixed.`;
++
+ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks,
+   waitForProjectApproval = false,
+ ): Promise<AgentHooks | undefined> {
+   const userRaw = await p.hookSettings?.();
+   const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHookConfig(userRaw);
++  const personalOnly = (reason: string) => {
++    const personal = mergeHookConfigs(user);
++    return new ProjectHooksReadOnly(personal.length ? configuredHooks(personal, p, context, existing) : existing, reason);
++  };
++  let project: HookConfig | undefined;
++  try {
++    project = await loadProjectHooks(p, context, waitForProjectApproval, (reason = "Approve reading the project hooks in Requests.") =>
++      personalOnly(`${reason} This turn stays read-only.`));
++  } catch (error) {
++    if (error instanceof ProjectHooksReadOnly || !waitForProjectApproval) throw error;
++    throw personalOnly(configurationError(error));
++  }
++  const entries = mergeHookConfigs(user, project);
++  return entries.length ? configuredHooks(entries, p, context, existing) : existing;
++}
++
++async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2],
++  waitForProjectApproval: boolean, personalOnly: (reason?: string) => ProjectHooksReadOnly,
++): Promise<HookConfig | undefined> {
+   let project: HookConfig | undefined;
+   if (context.scope?.project || context.scope?.workspace) {
+     const reader = (await p.listTools()).find((a) => ["editor.read.v1", "files.read.v1"].includes(a.id));
+@@ -122,10 +144,6 @@ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof con
+         if (code !== undefined) return code === "not_found";
+         return /not found|does not exist|no such file/i.test(String((e as { message?: unknown } | undefined)?.message ?? ""));
+       };
+-      const personalOnly = (reason?: string) => {
+-        const personal = mergeHookConfigs(user);
+-        return new ProjectHookApprovalPending(personal.length ? configuredHooks(personal, p, context, existing) : existing, reason);
+-      };
+       const path = ".mini/hooks.json";
+       const scope = { ...context.scope };
+       const mode = decision === "ask" && context.mode === "full" ? "ask" : context.mode;
+@@ -192,8 +210,7 @@ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof con
+       }
+     }
+   }
+-  const entries = mergeHookConfigs(user, project);
+-  return entries.length ? configuredHooks(entries, p, context, existing) : existing;
++  return project;
+ }
+ 
+ /**
+@@ -204,10 +221,9 @@ export async function loadHooksForRun(p: AgentPlatform, context: Parameters<type
+   try {
+     return await loadHooks(p, context, existing, true);
+   } catch (e) {
+-    const pending = e instanceof ProjectHookApprovalPending;
+-    const hooks = pending ? e.personalHooks : existing;
+-    const why = pending ? e.message
+-      : `The hooks configuration could not be loaded (${e instanceof Error ? e.message : String(e)}), so only read-only tools run until it is fixed.`;
++    const projectUnavailable = e instanceof ProjectHooksReadOnly;
++    const hooks = projectUnavailable ? e.personalHooks : existing;
++    const why = projectUnavailable ? e.message : configurationError(e);
+     return { ...hooks, beforeToolCall: async (ctx) => (ctx.risk === "read" ? hooks?.beforeToolCall?.(ctx) : { decision: "deny" as const, reason: why }) };
+   }
+ }
+diff --git a/apps/agent/test/hooks-hardening.test.ts b/apps/agent/test/hooks-hardening.test.ts
+index 937a464e..55570b21 100644
+--- a/apps/agent/test/hooks-hardening.test.ts
++++ b/apps/agent/test/hooks-hardening.test.ts
+@@ -290,6 +290,29 @@ describe("hook review fixes", () => {
+     const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { workspace: "account/workspace" } }) });
+     expect(r.run.steps.find(s => s.action === "files.write.v1")?.error).toMatch(/Could not read \.mini\/hooks\.json/);
+   });
++  it.each(["refused", "malformed"] as const)("keeps personal restrictions when the project hooks are %s", async (failure) => {
++    const p = new FakePlatform({
++      actions: [action("editor.read.v1"), action("notes.read.v1"), action("notes.list.v1"), action("notes.create.v1", "local")],
++      invoke: (id, input) => {
++        if (id === "editor.read.v1" && (input as { path?: string }).path === ".mini/hooks.json") {
++          if (failure === "refused") {
++            return { status: "denied", invocation: "hooks-read", error: { code: "forbidden", message: "Reading project configuration was refused." } };
++          }
++          return { status: "ok", invocation: "hooks-read", output: { content: "{broken json" } };
++        }
++        return { status: "ok", invocation: "fixture-read", output: {} };
++      },
++      script: [[tool("a", "notes__create__v1", {}), tool("b", "notes__read__v1", {}), tool("c", "notes__list__v1", {}), done("tool_use")], [done()]],
++    });
++    Object.assign(p, { hookSettings: async () => ({ version: 1, events: {
++      PreToolUse: [{ id: "keep-note-private", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
++    } }) });
++    const r = await runTurn(p, { text: "review notes", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
++    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.error).toMatch(/hooks configuration could not be loaded/);
++    expect(r.run.steps.find(s => s.action === "notes.read.v1")?.error).toMatch(/deny builtin/);
++    expect(r.run.steps.find(s => s.action === "notes.list.v1")?.status).toBe("ok");
++    expect(p.invocations.filter(i => i.action.startsWith("notes.")).map(i => i.action)).toEqual(["notes.list.v1"]);
++  });
+   it("keeps a turn read-only while project hooks need approval and still runs personal hooks", async () => {
+     const calls = { hookRead: 0 };
+     const p = new FakePlatform({

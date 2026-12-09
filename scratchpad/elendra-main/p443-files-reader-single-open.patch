@@ -1,0 +1,90 @@
+diff --git a/apps/files/src/App.tsx b/apps/files/src/App.tsx
+index 21985ab36..466a3c8b8 100644
+--- a/apps/files/src/App.tsx
++++ b/apps/files/src/App.tsx
+@@ -122,6 +122,9 @@ export function App() {
+   const checkpointAction = useRef<() => Promise<void>>(async () => {});
+   const folderRequest = useRef(0);
+   const previewRequest = useRef(0);
++  const readerFlights = useRef(new Set<string>());
++  const [readerOpening, setReaderOpening] = useState<ReadonlySet<string>>(new Set());
++  const readerKey = (file: string) => JSON.stringify([mini.context?.workspace, file]);
+   const diffRequest = useRef(0);
+   const checkpointListRequest = useRef(0);
+   const narrow = isNarrowWidth || mini.view.slot === "sidebar-panel";
+@@ -423,15 +426,28 @@ export function App() {
+ 
+   /** Hand a PDF to whichever app opens PDFs (`open.file`, then `open.pdf`): the Reader. Files never names or requires it. */
+   const openInReader = async (file: string) => {
+-    const outcome = await handOffPdf((req) => mini.intents.send(req).catch(() => null), `${WORKSPACE}/${file}`);
+-    if (outcome === "unavailable") mini.ui.toast("Install Reader to read PDFs in Mini");
++    const key = readerKey(file);
++    const request = previewRequest.current;
++    const inOriginalWorkspace = () => readerKey(file) === key;
++    if (readerFlights.current.has(key)) return;
++    readerFlights.current.add(key);
++    setReaderOpening(new Set(readerFlights.current));
++    try {
++      const outcome = await handOffPdf((req) => inOriginalWorkspace()
++        ? mini.intents.send(req).catch(() => null)
++        : Promise.resolve({ ok: false, handler: null, status: "cancelled" }), `${WORKSPACE}/${file}`);
++      if (outcome === "unavailable" && inOriginalWorkspace() && previewRequest.current === request) mini.ui.toast("Install Reader to read PDFs in Mini");
++    } finally {
++      readerFlights.current.delete(key);
++      setReaderOpening(new Set(readerFlights.current));
++    }
+   };
+ 
+   const renderPreview = () => {
+     if (!selection) return <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
+     if (!preview) return <EmptyPanel fill kind="loading" title={`Reading ${basename(selection)}`} />;
+     if (preview.kind === "pdf") return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} attrs={{ role: "group", "aria-label": "PDF document" }}
+-      action={{ label: "Open in Reader", icon: "reader", onClick: () => void openInReader(selection) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
++      action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
+     if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
+     if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
+     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
+diff --git a/apps/files/test/ui.test.tsx b/apps/files/test/ui.test.tsx
+index b0a7f6384..bfc7ee7a0 100644
+--- a/apps/files/test/ui.test.tsx
++++ b/apps/files/test/ui.test.tsx
+@@ -578,3 +578,39 @@ it("restores a checkpoint once on repeated confirmation before repaint", async (
+   await vi.waitFor(() => expect(host.textContent).not.toContain("Restore this checkpoint?"));
+   await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenLastCalledWith("Checkpoint restored"));
+ });
++
++it("opens a PDF once while Reader is busy and allows a new explicit open afterward", async () => {
++  sdkMocks.send.mockClear();
++  let finish!: (value: { ok: boolean; handler: string | null }) => void;
++  sdkMocks.send.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
++  apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document", size: 1 } });
++  await mount();
++  const open = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader"))!;
++  await act(() => { const button = open(); button.click(); button.click(); });
++  expect(sdkMocks.send).toHaveBeenCalledTimes(1);
++  expect(open().disabled).toBe(true);
++  await act(async () => { finish({ ok: true, handler: "dev.mini.reader" }); });
++  await vi.waitFor(() => expect(open().disabled).toBe(false));
++  await act(async () => { open().click(); });
++  expect(sdkMocks.send).toHaveBeenCalledTimes(2);
++});
++
++it("does not try the legacy PDF handler after the workspace changes", async () => {
++  sdkMocks.send.mockClear();
++  sdkMocks.toast.mockClear();
++  let finish!: (value: { ok: boolean; handler: string | null; status: string }) => void;
++  sdkMocks.send.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
++  apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document", size: 1 } });
++  const originalWorkspace = sdkMocks.currentWorkspace;
++  try {
++    await mount();
++    const open = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader"))!;
++    await act(() => { open().click(); });
++    sdkMocks.currentWorkspace = "another-workspace";
++    await act(async () => { finish({ ok: false, handler: null, status: "none" }); await new Promise(resolve => setTimeout(resolve, 0)); });
++    expect(sdkMocks.send).toHaveBeenCalledTimes(1);
++    expect(sdkMocks.toast).not.toHaveBeenCalled();
++  } finally {
++    sdkMocks.currentWorkspace = originalWorkspace;
++  }
++});

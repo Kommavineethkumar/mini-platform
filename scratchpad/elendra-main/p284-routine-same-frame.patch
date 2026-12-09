@@ -1,0 +1,97 @@
+diff --git a/apps/recipes/src/ui/RoutineSheet.tsx b/apps/recipes/src/ui/RoutineSheet.tsx
+index f9738df50..2dbd1401d 100644
+--- a/apps/recipes/src/ui/RoutineSheet.tsx
++++ b/apps/recipes/src/ui/RoutineSheet.tsx
+@@ -1,7 +1,7 @@
+ // A6 "Edit routine": name, days and time (or an interval), time zone, when done, what it may do, next runs.
+ import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet } from "@mini/kit";
+ import { mini } from "@mini/sdk";
+-import { useMemo, useState } from "preact/hooks";
++import { useMemo, useRef, useState } from "preact/hooks";
+ import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, setAllowedAction, validateSchedule, validZone, zoneOffsetAt } from "../core";
+ import { type ActionInfo, type RoutineRow, api, explain } from "./api";
+ import { BotPicker } from "./BotPicker";
+@@ -39,6 +39,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
+   const [allow, setAllow] = useState<string[]>(routine?.allow?.length ? routine.allow : recipe.actions);
+   const [values, setValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
+   const [busy, setBusy] = useState(false);
++  const saving = useRef(false);
+   const [error, setError] = useState<string | null>(null);
+   const [saved, setSaved] = useState<Routine | undefined>(routine);
+   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
+@@ -61,6 +62,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
+   }, [actions, recipe]);
+ 
+   const save = async (andRun = false) => {
++    if (saving.current) return;
+     setError(null);
+     if (!label.trim()) { setError("Give the routine a name."); return; }
+     if (formError) { setError(formError); return; }
+@@ -94,6 +96,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
+       createdAt: saved?.createdAt ?? now,
+       updatedAt: now,
+     };
++    saving.current = true;
+     setBusy(true);
+     try {
+       await api.saveRoutine(r);
+@@ -102,7 +105,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
+       mini.ui.toast(`Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now(), form.timeZone) : "scheduled"}`);
+       onSaved();
+       onClose();
+-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
++    } catch (e) { setError(explain(e)); } finally { saving.current = false; setBusy(false); }
+   };
+ 
+   const last = routine?.host?.lastAt ?? routine?.history[0]?.at;
+diff --git a/apps/recipes/test/launch.test.tsx b/apps/recipes/test/launch.test.tsx
+index c58c6c9bf..876642066 100644
+--- a/apps/recipes/test/launch.test.tsx
++++ b/apps/recipes/test/launch.test.tsx
+@@ -7,6 +7,7 @@ import { BUILTIN } from "../src/core";
+ import { api } from "../src/ui/api";
+ import { App } from "../src/ui/App";
+ import { Sidebar } from "../src/ui/Sidebar";
++import { RoutineSheet } from "../src/ui/RoutineSheet";
+ 
+ const refresh = vi.hoisted(() => vi.fn(async () => {}));
+ vi.mock("../src/ui/parts", async (load) => {
+@@ -152,3 +153,38 @@ it("lets the user retry a failed recipe without retrying it automatically", asyn
+     await v.close();
+   }
+ });
++
++
++it("claims one routine save before a same-turn Run now click", async () => {
++  let reject!: (cause: Error) => void;
++  const pending = new Promise<never>((_, no) => { reject = no; });
++  void pending.catch(() => {});
++  vi.spyOn(mini, "settings", "get").mockReturnValue({});
++  const save = vi.spyOn(api, "saveRoutine").mockReturnValue(pending);
++  const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("Fixture only; no routine ran"));
++  vi.spyOn(api, "bots").mockResolvedValue([]);
++  const onClose = vi.fn(), onSaved = vi.fn();
++  const root = document.createElement("div");
++  document.body.append(root);
++  const recipe = BUILTIN.find((r) => r.id === "summarise-page")!;
++  const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!;
++  try {
++    await act(() => render(<RoutineSheet recipe={recipe} presetInputs={{ url: "https://example.org/fixture" }}
++      actions={[]} installed={new Set()} onClose={onClose} onSaved={onSaved} />, root));
++    const name = root.querySelector<HTMLInputElement>('input[type="text"]')!;
++    await act(() => { name.value = "Fixture review"; name.dispatchEvent(new Event("input", { bubbles: true })); });
++    await act(() => { button("Save").click(); button("Run now").click(); });
++    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: "Fixture review" }));
++    expect(fire).not.toHaveBeenCalled();
++    await act(async () => { reject(new Error("Fixture refused the save")); });
++    expect(fire).not.toHaveBeenCalled();
++    expect(onClose).not.toHaveBeenCalled();
++    expect(onSaved).not.toHaveBeenCalled();
++    expect(name.value).toBe("Fixture review");
++    expect(root.textContent).toContain("Fixture refused the save");
++    expect(button("Save").disabled).toBe(false);
++  } finally {
++    await act(async () => { render(null, root); reject(new Error("Fixture cleanup")); });
++    root.remove();
++  }
++});

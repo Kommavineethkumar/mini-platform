@@ -1,0 +1,44 @@
+diff --git a/apps/files/test/ui.test.tsx b/apps/files/test/ui.test.tsx
+index 8590ac227..6ccd003bd 100644
+--- a/apps/files/test/ui.test.tsx
++++ b/apps/files/test/ui.test.tsx
+@@ -237,6 +237,39 @@ describe("Checkpoints rewind", () => {
+     apiMocks.write.mockClear();
+   });
+ 
++  it.each(["success", "refusal"])("keeps an earlier file's late save %s out of the newly opened file", async outcome => {
++    apiMocks.write.mockClear();
++    let finish!: () => void;
++    apiMocks.write.mockImplementationOnce(() => new Promise((resolve, reject) => {
++      finish = () => {
++        if (outcome === "success") resolve({ path: "README.md", bytes: 21 });
++        else reject(new Error("Old file save refused"));
++      };
++    }));
++    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
++      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
++      { path: "next.md", name: "next.md", kind: "file", size: 6, mtime: 1, hidden: false, blocked: false },
++    ] });
++    await mount();
++    await click(byText("Edit"));
++    await type(host.querySelector("textarea")!, "# Original submission");
++    await click(byText("Save file"));
++    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "markdown", content: "# Next", size: 6 } });
++    await click([...host.querySelectorAll(".file-row")].find(row => row.textContent?.includes("next.md")));
++    expect(host.textContent).toContain("Discard unsaved changes?");
++    await click(byText("Discard changes"));
++    await vi.waitFor(() => expect(host.textContent).toContain("# Next"));
++    await click(byText("Edit"));
++    const later = host.querySelector<HTMLTextAreaElement>("textarea")!;
++    await type(later, "# Next private draft");
++    await act(async () => { finish(); await Promise.resolve(); });
++    expect(host.querySelector("textarea")).toBe(later);
++    expect(later.value).toBe("# Next private draft");
++    expect(host.textContent).not.toContain("Old file save refused");
++    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Original submission");
++    apiMocks.write.mockClear();
++  });
++
+   it("renames the open file without losing the unsaved text or the dirty state", async () => {
+     await mount();
+     await click(byText("Edit"));

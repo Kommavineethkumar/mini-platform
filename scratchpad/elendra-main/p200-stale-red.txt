@@ -1,0 +1,49 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ❯ src/pages/tests/library.grid.ui.test.ts (16 tests | 1 failed | 15 skipped) 1025ms
+   ↓ the Library's catalogue grid > is a list of cards, each opened by a button that names the app and says it opens its details
+   ↓ the Library's catalogue grid > takes one Tab stop: the first card and its own Get button
+   ↓ the Library's catalogue grid > moves in two dimensions with the arrows, Home and End, and the Tab stop follows
+   ↓ the Library's catalogue grid > opens the focused card with its own button, which Enter and Space press
+   ↓ the Library's catalogue grid > gets an app without opening its card, and arrows on from the Get button
+   ↓ the Library's catalogue grid > reflows: with two columns, ArrowDown goes two cards on
+   ↓ the Library's catalogue grid > keeps its Tab stop on a card that is still shown when a search narrows the list
+   ↓ Library update accuracy > does not tell a person they are up to date when their installed app's Portal could not be checked
+   × Library update accuracy > hides a cached update after a failed refresh and does not bring it back once withdrawn 1025ms
+     → expected 'LibraryApps you can add to MiniInstal…' to contain 'Mini couldn’t check for updates'
+   ↓ Library update accuracy > keeps a confirmed update usable when another installed app cannot be checked
+   ↓ Library update accuracy > sends only the version, origin and checksum of the update the card showed
+   ↓ Library update accuracy > keeps the selected scoped update pinned when the Library action needs a retry
+   ↓ Library update accuracy > returns a withdrawn permission review to the Library without choosing its replacement
+   ↓ Library update accuracy > uses a neutral empty state when an older host reports offers without check coverage
+   ↓ Library update accuracy > shows the real stopped-Portal response and recovers the offer after Portal restarts
+   ↓ keeps installed inventory visible independently of a failed catalogue read
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/pages/tests/library.grid.ui.test.ts > Library update accuracy > hides a cached update after a failed refresh and does not bring it back once withdrawn
+AssertionError: expected 'LibraryApps you can add to MiniInstal…' to contain 'Mini couldn’t check for updates'
+
+Expected: "Mini couldn’t check for updates"
+Received: "LibraryApps you can add to MiniInstall from file...Publish...DeveloperAppsInstalled · 0Updates · 1Scope: EverywhereScope: GlobalAll 1Apps 1Add-ons 0Services 0Packs 0Extensions 0CalendarTest · first partyUpdateCalendar does one thingApp"
+
+ ❯ src/pages/tests/library.grid.ui.test.ts:153:53
+    151|     await act(async () => { catalogVersion.value += 1; });
+    152|     expect(read).toHaveBeenCalledTimes(2);
+    153|     await vi.waitFor(() => expect(root.textContent).toContain("Mini co…
+       |                                                     ^
+    154|     expect(root.querySelector('[aria-label="Update Calendar"]')).toBeN…
+    155|     expect(root.textContent).not.toContain("Everything is up to date");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 15 skipped (16)
+   Start at  11:40:23
+   Duration  2.30s (transform 543ms, setup 0ms, collect 757ms, tests 1.02s, environment 175ms, prepare 45ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/pages/tests/library.grid.ui.test.ts -t hides a cached update

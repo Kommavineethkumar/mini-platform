@@ -1,0 +1,25 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.83s
+     Running tests/agent_answer_share.rs (target/debug/deps/agent_answer_share-670ec0ad9c6d229b)
+
+running 4 tests
+test an_old_missing_attempt_cannot_recreate_an_answer ... ok
+test answer_share_does_not_accept_extra_transcript_fields_or_unscoped_visibility ... ok
+test reviewed_answer_recovers_the_exact_saved_snapshot_without_writing_again ... ok
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+stderr | test/chat-answer-share.test.tsx > shares one rendered Agent chat answer on a real Portal
+GET http://127.0.0.1:55591/portal/v1/snapshots/snap_5a1a7154b4bb674409b21bd50bd11b40555e20d569f0514f99fbe184f8376508 404 (Not Found)
+
+ ✓ test/chat-answer-share.test.tsx (4 tests | 3 skipped) 298ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 3 skipped (4)
+   Start at  14:03:12
+   Duration  1.55s (transform 593ms, setup 0ms, collect 802ms, tests 298ms, environment 185ms, prepare 52ms)
+
+test rendered_agent_chat_shares_one_answer_with_the_project ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.32s
+

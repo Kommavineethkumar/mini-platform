@@ -1,0 +1,12 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/my-tasks-quick-add.test.tsx (3 tests | 1 skipped) 113ms
+ ✓ test/planning-ui.test.ts (44 tests) 1926ms
+   ✓ milestones > filters by milestone, by no milestone, and shows done out of total  530ms
+
+ Test Files  2 passed (2)
+      Tests  46 passed | 1 skipped (47)
+   Start at  02:31:52
+   Duration  2.35s (transform 718ms, setup 0ms, collect 420ms, tests 2.04s, environment 294ms, prepare 71ms)
+

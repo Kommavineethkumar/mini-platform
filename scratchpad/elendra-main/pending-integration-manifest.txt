@@ -1,0 +1,2 @@
+Remote baseline: 6eecac0277de9980ef03c02d4c2ecf38f63f4e36
+P486 verified and pushed. No pending authored candidate. Installed/native evidence remains separate.

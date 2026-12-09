@@ -1,0 +1,42 @@
+
+> @mini-app/recipes@1.3.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes
+
+ ✓ test/core.test.ts (15 tests) 5ms
+stdout | test/kv-reads.test.ts > recipes worker: bulk KV reads > recipes.list.v1 reads the recipes in one getPrefix, with the same result as list + get
+kv calls: bulk 2 (all 2), list+get 13 (all 13) [get,getPrefix]
+
+stdout | test/kv-reads.test.ts > recipes worker: bulk KV reads > recipes.routines.list.v1 reads routines in one getPrefix and their histories in one getMany
+kv calls: bulk 2 (all 3), list+get 13 (all 14) [getPrefix,list,getMany]
+
+ ✓ test/loading.test.ts (2 tests) 6ms
+ ✓ test/schedule-preset.test.ts (7 tests) 4ms
+stdout | test/kv-reads.test.ts > recipes worker: bulk KV reads > recipes.widget.next.v1 costs 5 capability calls instead of 24 with 10 recipes and 5 routines
+kv calls: bulk 4 (all 5), list+get 26 (all 27) [getPrefix,list,get,getPrefix,getMany]
+
+stdout | test/kv-reads.test.ts > recipes worker: bulk KV reads > recipes.trigger.event.v1 lists routines in one getPrefix
+kv calls: bulk 1 (all 1), list+get 7 (all 7) [getPrefix]
+
+ ✓ test/worker.test.ts (8 tests) 8ms
+ ✓ test/kv-reads.test.ts (5 tests) 12ms
+ ✓ test/zones-focus-bots.test.ts (17 tests) 18ms
+ ✓ test/zones-focus-bots-edge.test.ts (21 tests) 18ms
+ ✓ test/routines.test.ts (37 tests) 17ms
+ ✓ test/routine-choices.test.ts (1 test) 1ms
+ ✓ test/alerts.test.ts (4 tests) 2ms
+ ✓ test/save-routine.test.ts (5 tests) 4ms
+ ✓ test/delete-recipe.test.tsx (3 tests) 3ms
+ ✓ test/widgets.test.ts (3 tests) 3ms
+ ✓ test/refresh-coalesce.test.tsx (3 tests) 4ms
+ ✓ test/bot-picker-avatar.test.tsx (12 tests) 43ms
+ ✓ test/bot-heartbeat.test.tsx (9 tests) 56ms
+ ✓ test/launch.test.tsx (8 tests) 90ms
+
+ Test Files  17 passed (17)
+      Tests  160 passed (160)
+   Start at  15:05:48
+   Duration  1.26s (transform 1.22s, setup 0ms, collect 5.86s, tests 295ms, environment 944ms, prepare 1.40s)
+

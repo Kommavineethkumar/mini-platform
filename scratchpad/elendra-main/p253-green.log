@@ -1,0 +1,16 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stdout | src/ui/Omnibox.test.tsx > Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed
+[measure] suggest() runs for 7 keys typed 15 ms apart: 3
+
+ ✓ src/ui/Omnibox.test.tsx (6 tests) 25ms
+ ✓ src/ui/TabStrip.test.tsx (7 tests) 17ms
+ ✓ src/ui/Main.shortcuts.test.ts (3 tests) 468ms
+   ✓ closes the currently selected tab after tabs change  336ms
+
+ Test Files  3 passed (3)
+      Tests  16 passed (16)
+   Start at  00:36:02
+   Duration  1.39s (transform 649ms, setup 0ms, collect 1.27s, tests 510ms, environment 286ms, prepare 97ms)
+

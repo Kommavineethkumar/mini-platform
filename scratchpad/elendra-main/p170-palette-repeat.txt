@@ -1,0 +1,2 @@
+PASS: packaged shell and three native page occlusion cycles in a hidden window
+PASS: packaged shell and three native page occlusion cycles in a hidden window

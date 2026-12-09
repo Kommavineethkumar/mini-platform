@@ -1,0 +1,9 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 34.32s
+     Running tests/collab.rs (target/debug/deps/collab-050405a3e2d964cd)
+
+running 1 test
+test canvas_frozen_vote_receipts_report_only_the_callers_exact_counted_revision ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.18s
+

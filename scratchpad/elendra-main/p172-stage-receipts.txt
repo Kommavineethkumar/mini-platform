@@ -1,0 +1,2 @@
+{"sourceCommit":"3343d261dd5809510313b76ad623a86132ed57fc","appId":"dev.mini.agent","version":"1.10.0","archive":"dev.mini.agent.minipkg","sha256":"ebe0f14f382468ca566f4a747a500e7edc92d6f719509c0284efd5fff7cf9ade","bytes":838292}
+{"sourceCommit":"3343d261dd5809510313b76ad623a86132ed57fc","appId":"dev.mini.theme-dusk","version":"0.1.0","archive":"dev.mini.theme-dusk.minipkg","sha256":"48b604f89eaa9d6e4a41d935b2be1cca4e662dc2ab5005b37889f42389167f32","bytes":927}

@@ -1,0 +1,55 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/audit-export-scope.test.ts (1 test | 1 failed) 67ms
+   × never downloads or copies an old account's export after switching accounts on the same organization ID 66ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "audit-fixture-workspace-2026-12-08.csv",
+      "action
+    fixture.account.first",
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/audit-export-scope.test.ts > never downloads or copies an old account's export after switching accounts on the same organization ID
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "audit-fixture-workspace-2026-12-08.csv",
+      "action
+    fixture.account.first",
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/audit-export-scope.test.ts:38:32
+     36|   await paint();
+     37|   await act(async () => { finish("action\nfixture.account.first"); });
+     38|   expect(fixture.download).not.toHaveBeenCalled();
+       |                                ^
+     39|   expect(fixture.copy).not.toHaveBeenCalled();
+     40|   expect(fixture.toast).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  05:15:45
+   Duration  947ms (transform 418ms, setup 0ms, collect 553ms, tests 67ms, environment 130ms, prepare 57ms)
+

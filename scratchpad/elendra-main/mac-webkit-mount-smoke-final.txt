@@ -1,0 +1,10 @@
+2026-12-08 01:52:24.095 swift-frontend[99320:103234324] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 01:52:24.095 swift-frontend[99320:103234324] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_mach failed for com.apple.coreservices.launchservicesd: 1 (Operation not permitted)
+Could not create a 'com.apple.coreservices.launchservicesd' sandbox extension
+sandbox_extension_issue_file failed for /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin: 1 (Operation not permitted)
+2026-12-08 01:52:24.113 swift-frontend[99320:103234324] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+sandbox_extension_issue_mach failed for com.apple.coreservices.launchservicesd: 1 (Operation not permitted)
+Could not create a 'com.apple.coreservices.launchservicesd' sandbox extension
+30 hidden AppKit/WKWebView mount, resize, hide and detach cycles passed.
+JavaScript execution returned a result of an unsupported type

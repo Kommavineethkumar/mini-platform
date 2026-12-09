@@ -1,0 +1,78 @@
+$ vitest run --passWithNoTests src/ui/EngineControl.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/EngineControl.test.tsx (3 tests | 2 failed) 17ms
+   × reopens only the exact tab reviewed when the rule save completes (new page) 13ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "a",
+      Object {
+        "engine": null,
+      },
+    ]
+
+
+Number of calls: 1
+
+   × reopens only the exact tab reviewed when the rule save completes (new workspace) 2ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "a",
+      Object {
+        "engine": null,
+      },
+    ]
+
+
+Number of calls: 1
+
+   ✓ reopens only the exact tab reviewed when the rule save completes (same page) 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/EngineControl.test.tsx > reopens only the exact tab reviewed when the rule save completes (new page)
+ FAIL  src/ui/EngineControl.test.tsx > reopens only the exact tab reviewed when the rule save completes (new workspace)
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "a",
+      Object {
+        "engine": null,
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/ui/EngineControl.test.tsx:45:30
+     43|   await act(async () => { saved(); });
+     44|   if (change === "same page") expect(reopenTab).toHaveBeenCalledExactl…
+     45|   else expect(reopenTab).not.toHaveBeenCalled();
+       |                              ^
+     46| });
+     47| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  09:40:53
+   Duration  698ms (transform 222ms, setup 0ms, collect 307ms, tests 17ms, environment 177ms, prepare 51ms)
+
+error: script "test" exited with code 1

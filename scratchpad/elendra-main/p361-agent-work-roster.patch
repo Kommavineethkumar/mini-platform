@@ -1,0 +1,165 @@
+diff --git a/apps/agent/src/ui/WorkView.tsx b/apps/agent/src/ui/WorkView.tsx
+index 3ceadd402..6874e881d 100644
+--- a/apps/agent/src/ui/WorkView.tsx
++++ b/apps/agent/src/ui/WorkView.tsx
+@@ -350,16 +350,19 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number })
+ }
+ 
+ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
+-  useEffect(() => { void c.loadWork().catch(() => undefined); }, [s.convs.filter((x) => x.bot).length]);
++  const roster = s.convs.filter(x => x.bot);
++  const botIds = roster.map(x => x.id).sort();
++  const rosterKey = JSON.stringify(roster.map(b => [b.id, b.title]).sort());
++  useEffect(() => { void c.loadWork().catch(() => undefined); }, [c, rosterKey]);
+   const work = s.work;
+-  const botIds = s.convs.filter(x => x.bot).map(x => x.id).sort();
++  const rows = work?.bots.filter(b => botIds.includes(b.id)) ?? [];
+   const scheduled = <ScheduledRunsList key={JSON.stringify(botIds)} c={c} bots={botIds.length} />;
+   // Making a bot is offered wherever the page is empty for want of one.
+   const make = onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>;
+   const noBots = !s.convs.some((x) => x.bot);
+-  if (!work || (work.loading && !work.bots.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
++  if (!work || (work.loading && !rows.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
+   if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Team board." action={noBots ? make : undefined} /></div>;
+-  if (!work.bots.length) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
++  if (!rows.length) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
+   return (
+     <div class="ag-scroll">
+       <div class="ag-mail">
+@@ -369,7 +372,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
+           <Button size="sm" icon="refresh" disabled={work.loading} onClick={() => void c.loadWork().catch(() => undefined)}>{work.loading ? "Checking…" : "Check now"}</Button>
+         </div>
+         {work.error && <div class="hint" role="alert">{work.error}</div>}
+-        {work.bots.map((b) => {
++        {rows.map((b) => {
+           const waiting = b.tasks.filter((t) => t.work?.state === "waiting_owner").length;
+           return (
+             <section class="ag-mail-bot" key={b.id} aria-label={`${b.title}: work`}>
+diff --git a/apps/agent/src/ui/controllerWork.ts b/apps/agent/src/ui/controllerWork.ts
+index 365befcaf..1f7272b36 100644
+--- a/apps/agent/src/ui/controllerWork.ts
++++ b/apps/agent/src/ui/controllerWork.ts
+@@ -5,7 +5,7 @@ import type { Mini } from "@mini/sdk";
+ import { botAddress, type BotAddress } from "@mini/types";
+ import { loadEngine } from "../core/session";
+ import type { AgentStore } from "../core/store";
+-import type { AgentPlatform, BotMemberInfo, Conversation, RunOptions } from "../core/types";
++import type { AgentPlatform, BotMemberInfo, Conversation, ConversationSummary, RunOptions } from "../core/types";
+ import { resolveRules, syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
+ import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type HeldReportReview, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
+ import { assignPort, membersOf, mirrorColleagues, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
+@@ -28,7 +28,9 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+ const newHostId = () => `vw_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+ 
+ export class ControllerWork {
+-  private loading: Promise<void> | undefined;
++  private loading: { key: string; request: Promise<void> } | undefined;
++  private loadRevision = 0;
++  private displayedKey: string | undefined;
+   private offs: (() => void)[] = [];
+ 
+   constructor(private readonly h: WorkUiHost) {}
+@@ -89,27 +91,43 @@ export class ControllerWork {
+     for (const off of this.offs.splice(0)) { try { off(); } catch { /* gone */ } }
+   }
+ 
+-  /** The Work page: the owner's bots' queue, by bot. One load at a time. */
++  private loadKey(scope: TeamScope | undefined, bots: readonly ConversationSummary[]): string {
++    return JSON.stringify([scope ?? null, bots.map(b => [b.id, b.title]).sort((a, b) => a[0]!.localeCompare(b[0]!))]);
++  }
++
++  /** Coalesce reads for the same team and roster, not for a replaced set of bots. */
+   load(): Promise<void> {
+-    if (this.loading) return this.loading;
+-    this.loading = this.loadOnce().finally(() => { this.loading = undefined; });
+-    return this.loading;
++    const sc = this.scope();
++    const bots = this.h.state.convs.filter(c => c.bot);
++    const key = this.loadKey(sc, bots);
++    if (this.loading?.key === key) return this.loading.request;
++    const revision = ++this.loadRevision;
++    const current = () => !this.h.disposed && revision === this.loadRevision
++      && key === this.loadKey(this.scope(), this.h.state.convs.filter(c => c.bot));
++    const keepRows = this.displayedKey === key;
++    this.displayedKey = key;
++    const request = this.loadOnce(sc, bots, current, keepRows).finally(() => {
++      if (revision === this.loadRevision) this.loading = undefined;
++    });
++    this.loading = { key, request };
++    return request;
+   }
+ 
+-  private async loadOnce() {
++  private async loadOnce(sc: TeamScope | undefined, bots: ConversationSummary[], current: () => boolean, keepRows: boolean) {
+     const { h } = this;
+-    const sc = this.scope();
+-    const bots = h.state.convs.filter((c) => c.bot);
++    if (!current()) return;
+     if (!sc) {
+       h.set({ work: { loading: false, team: false, bots: bots.map((b) => ({ id: b.id, title: b.title, tasks: [] })) } });
+       return;
+     }
+-    h.set({ work: { ...(h.state.work ?? { bots: [] }), loading: true, team: true } as WorkViewState });
++    h.set({ work: { ...(keepRows ? h.state.work ?? { bots: [] } : { bots: [] }), loading: true, team: true } as WorkViewState });
+     try {
+       const [queue, members] = await Promise.all([workPortal(this.call(sc), sc.org).queue(), this.members(sc).catch(() => [] as BotMemberInfo[])]);
++      if (!current()) return;
+       const held: Record<string, string> = {};
+       const details: Record<string, string> = {};
+       for (const t of queue) {
++        if (!current()) return;
+         // a copy of a report another device turned down, or another run replaced, is dropped here
+         const report = await heldReport(h.platform.store, t);
+         if (report) held[t.id] = report.text;
+@@ -124,9 +142,9 @@ export class ControllerWork {
+         const member = members.find((m) => m.address === address);
+         return { id: b.id, title: b.title, ...(address ? { address } : {}), registered: !!member, ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
+       });
+-      if (!h.disposed) h.set({ work: { loading: false, team: true, bots: rows } });
++      if (current()) h.set({ work: { loading: false, team: true, bots: rows } });
+     } catch (e) {
+-      if (!h.disposed) h.set({ work: { loading: false, team: true, bots: h.state.work?.bots ?? [], error: errText(e) } });
++      if (current()) h.set({ work: { loading: false, team: true, bots: h.state.work?.bots ?? [], error: errText(e) } });
+     }
+   }
+ 
+diff --git a/apps/agent/test/controller.test.ts b/apps/agent/test/controller.test.ts
+index 036b40fa9..6004053e7 100644
+--- a/apps/agent/test/controller.test.ts
++++ b/apps/agent/test/controller.test.ts
+@@ -389,6 +389,35 @@ describe("bots' mail and work load apart from the view", () => {
+     } finally { await m.done(); }
+   });
+ 
++  it("loads Team Board work for the current bot roster without reusing an older in-flight request", async () => {
++    const m = await make();
++    let finish!: (value: unknown) => void;
++    const delayed = new Promise(resolve => { finish = resolve; });
++    try {
++      await m.c.createBot("Scout", "Researcher");
++      const before = m.c.state.convs.find(bot => bot.bot)!;
++      inScope(m, () => TEAM);
++      let queries = 0;
++      (m.mini as { portal?: unknown }).portal = { request: async (_account: string, _method: string, path: string) => {
++        if (!path.includes("/work?")) return { bots: [] };
++        queries++;
++        return queries === 2 ? delayed : { tasks: [] };
++      } };
++      await m.c.loadWork();
++      expect(m.c.state.work?.bots.map(bot => bot.id)).toEqual([before.id]);
++      const old = m.c.loadWork();
++      await vi.waitFor(() => expect(queries).toBe(2));
++      m.c.state.convs = [{ ...before, id: "replacement-bot", title: "Replacement" }];
++      const current = m.c.loadWork();
++      await vi.waitFor(() => expect(queries).toBe(3), { timeout: 400 });
++      await current;
++      expect(m.c.state.work?.bots.map(bot => bot.id)).toEqual(["replacement-bot"]);
++      finish({ tasks: [] });
++      await old;
++      expect(m.c.state.work?.bots.map(bot => bot.id)).toEqual(["replacement-bot"]);
++    } finally { finish({ tasks: [] }); await m.done(); }
++  });
++
+   it("gives a view closed while the work controller loaded nothing: no watchers, no Work page", async () => {
+     const m = await make();
+     const load = m.c.loadWork();

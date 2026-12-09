@@ -1,0 +1,15 @@
+$ vitest run --passWithNoTests test/snapshot-portal.test.tsx -t "shares one reviewed board snapshot"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+stderr | test/snapshot-portal.test.tsx > shares one reviewed board snapshot on a disposable Portal
+GET http://127.0.0.1:54487/portal/v1/snapshots/snap_01a25a4ed5aa72799aaad8f8848dfd5d 404 (Not Found)
+
+ ✓ test/snapshot-portal.test.tsx (1 test) 128ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  15:47:24
+   Duration  1.22s (transform 407ms, setup 0ms, collect 784ms, tests 128ms, environment 132ms, prepare 35ms)
+
+PASS: teamboard-snapshot rehearsal

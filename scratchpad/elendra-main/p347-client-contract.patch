@@ -1,0 +1,101 @@
+diff --git a/apps/portal/src/portal.ts b/apps/portal/src/portal.ts
+index 2a465f7bd..4cf17f497 100644
+--- a/apps/portal/src/portal.ts
++++ b/apps/portal/src/portal.ts
+@@ -1195,6 +1195,49 @@ export async function templates(o: string): Promise<Template[]> {
+   return asList(await req("GET", `/orgs/${enc(o)}/templates`), "templates").map(normTemplate);
+ }
+ export const createTemplate = (o: string, body: { scopeKind: string; scopeId: string; name: string; items: TemplateItem[] }) => req("POST", `/orgs/${enc(o)}/templates`, body);
++export type TemplateCreationScope = {
++  account: string;
++  actor: string;
++  org: string;
++  operation: string;
++  scopeKind: "org" | "workspace";
++  scopeId: string;
++};
++export type TemplateCreationReceipt =
++  | { state: "not_recorded" | "removed" }
++  | { state: "recorded" | "changed"; templateId: string; createdAt: number };
++
++async function templateCreation(scope: TemplateCreationScope, input?: { name: string; items: TemplateItem[] }): Promise<TemplateCreationReceipt> {
++  const { account, actor, org, operation, scopeKind, scopeId } = scope;
++  const path = `/orgs/${enc(org)}/templates/operations/${enc(operation)}`;
++  let reply: Record<string, unknown> | null;
++  try {
++    reply = await req(input ? "POST" : "GET", path, input && {
++      expectedActorId: actor, expectedOrgId: org, scopeKind, scopeId, ...input,
++    }, account);
++  } catch (e) {
++    const err = toPortalError(e);
++    if (err.code === "not_found" && err.message === "No such endpoint.") {
++      throw toPortalError({ code: "not_found", message: "This Portal does not support verified template creation. Update Portal before creating a template." });
++    }
++    throw err;
++  }
++  if (reply?.operationId === operation && reply.orgId === org) {
++    const { state, templateId, createdAt } = reply;
++    if (state === "not_recorded" || state === "removed") return { state };
++    if ((state === "recorded" || state === "changed") && reply.scopeKind === scopeKind && reply.scopeId === scopeId &&
++        typeof templateId === "string" && /^tpl_[A-Za-z0-9_-]+$/.test(templateId) &&
++        typeof createdAt === "number" && Number.isSafeInteger(createdAt) && createdAt > 0) {
++      return { state, templateId, createdAt };
++    }
++  }
++  throw toPortalError({ code: "invalid_input", message: "Portal did not confirm this exact template operation." });
++}
++
++export const createReviewedTemplate = (scope: TemplateCreationScope, input: { name: string; items: TemplateItem[] }) =>
++  templateCreation(scope, input);
++export const readTemplateCreation = (scope: TemplateCreationScope) => templateCreation(scope);
++
+ /** The server only lets a template's name and items change. */
+ export const putTemplate = (id: string, body: { name: string; items: TemplateItem[] }) => req("PUT", `/templates/${enc(id)}`, body);
+ export const deleteTemplate = (id: string) => req("DELETE", `/templates/${enc(id)}`);
+diff --git a/apps/portal/src/template-creation-api.test.ts b/apps/portal/src/template-creation-api.test.ts
+new file mode 100644
+index 000000000..d39a44052
+--- /dev/null
++++ b/apps/portal/src/template-creation-api.test.ts
+@@ -0,0 +1,41 @@
++import { afterEach, expect, it, vi } from "vitest";
++import { createReviewedTemplate, readTemplateCreation, type TemplateCreationScope } from "./portal";
++
++const request = vi.hoisted(() => vi.fn());
++vi.mock("./host", async (original) => ({
++  ...(await original<typeof import("./host")>()),
++  mini: { portal: { request } },
++}));
++afterEach(() => request.mockReset());
++
++const scope: TemplateCreationScope = {
++  account: "portal-first", actor: "usr_first", org: "org_one", operation: "operation-123456789",
++  scopeKind: "workspace", scopeId: "ws_one",
++};
++const path = "/orgs/org_one/templates/operations/operation-123456789";
++const receipt = { operationId: scope.operation, orgId: scope.org, scopeKind: scope.scopeKind, scopeId: scope.scopeId, state: "recorded", templateId: "tpl_1", createdAt: 123 };
++
++it("uses the captured account and exact operation, with no mutation on Check", async () => {
++  request.mockResolvedValue(receipt);
++  const input = { name: "Fixture", items: [] };
++  await expect(createReviewedTemplate(scope, input)).resolves.toEqual({ state: "recorded", templateId: "tpl_1", createdAt: 123 });
++  await expect(readTemplateCreation(scope)).resolves.toEqual({ state: "recorded", templateId: "tpl_1", createdAt: 123 });
++  expect(request.mock.calls).toEqual([
++    [scope.account, "POST", path, { expectedActorId: scope.actor, expectedOrgId: scope.org, scopeKind: scope.scopeKind, scopeId: scope.scopeId, ...input }],
++    [scope.account, "GET", path, undefined],
++  ]);
++});
++
++it.each([{ scopeId: "ws_other" }, { operationId: "elsewhere" }, { orgId: "org_two" }, { createdAt: 0 }])(
++  "rejects a mismatched receipt %o without retrying", async wrong => {
++    request.mockResolvedValue({ ...receipt, ...wrong });
++    await expect(readTemplateCreation(scope)).rejects.toThrow("did not confirm this exact template operation");
++    expect(request).toHaveBeenCalledExactlyOnceWith(scope.account, "GET", path, undefined);
++  },
++);
++
++it("reports an unsupported Portal without falling back to legacy creation", async () => {
++  request.mockRejectedValue({ code: "not_found", message: "No such endpoint." });
++  await expect(createReviewedTemplate(scope, { name: "Fixture", items: [] })).rejects.toThrow("does not support verified template creation");
++  expect(request).toHaveBeenCalledTimes(1);
++});

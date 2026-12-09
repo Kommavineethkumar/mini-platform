@@ -1,0 +1,68 @@
+
+> @mini-app/agent@1.5.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> vitest run test/composer.test.tsx test/composer-handoff.test.tsx test/ui-v2-workspace.test.tsx test/ui-wave2.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/composer.test.tsx (20 tests | 1 failed) 57ms
+   ✓ composer drafts > appends a hand-off to the current draft and saves both 10ms
+   ✓ composer drafts > preserves a stored draft when a hand-off arrives before the draft loads 2ms
+   ✓ composer drafts > does not restore a stale draft after the user clears text while it loads 1ms
+   ✓ composer drafts > restores an unsent new-chat draft after visiting another chat and clears it on send 5ms
+   ✓ composer drafts > keeps slash completion after switching chats (Tab) 4ms
+   ✓ composer drafts > keeps slash completion after switching chats (Enter) 3ms
+   ✓ composer drafts > keeps slash completion after switching chats (mouse) 3ms
+   ✓ hero starters go through the composer's own submission > opts Agent’s prompt field out of native autocorrection 2ms
+   ✓ hero starters go through the composer's own submission > sends a starter with Ensemble, turns Ensemble off after, and leaves an unsent draft alone 3ms
+   ✓ hero starters go through the composer's own submission > marks a typed message as the composer's own draft, and a starter as not 2ms
+   ✓ hero starters go through the composer's own submission > keeps the same words retyped while the send was still going: only the text that was sent is cleared 2ms
+   ✓ hero starters go through the composer's own submission > clears the typed text once its send goes through when nothing was typed meanwhile 1ms
+   ✓ hero starters go through the composer's own submission > clears only the draft used for a delayed slash command (same words) 2ms
+   ✓ hero starters go through the composer's own submission > clears only the draft used for a delayed slash command (reopened chat) 3ms
+   × hero starters go through the composer's own submission > clears only the draft used for a delayed slash command (unchanged) 3ms
+     → expected '/goal show' to be '' // Object.is equality
+   ✓ hero starters go through the composer's own submission > queues a starter behind a running turn instead of bypassing the follow-up choice 5ms
+   ✓ hero starters go through the composer's own submission > does not send a starter while a failed send is held for the person to resolve 1ms
+   ✓ hero starters go through the composer's own submission > puts a starter to finish in front of an unsent draft, not over it 2ms
+   ✓ an unsent message whose outcome is unknown > left by a view that let it go: the person resolves it with a plain choice 1ms
+   ✓ an unsent message whose outcome is unknown > still held by a view that stopped responding: both choices come only under an explicit warning 1ms
+ ✓ test/composer-handoff.test.tsx (3 tests) 146ms
+ ✓ test/ui-v2-workspace.test.tsx (33 tests) 1141ms
+ ✓ test/ui-wave2.test.tsx (137 tests) 7603ms
+   ✓ 1 · Tasks: loaded when it opens, refreshed by events, no timer while idle > a run started here shows up in the open Tasks view without any polling interval  452ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a restored message stays saved, held by its view, until it is sent; a reload before that still has it  533ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a claimed or discarded message leaves every other view's Unsent messages at once, and a crashed view's lease is noticed when it lapses  568ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > stores a bound chat's words and the edits after them in order, even when the first write is slow  783ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a failed read of the chat its new chat became keeps the composer on that chat: edits and sends go to it, then it shows  360ms
+   ✓ the Night Shift backdrop behind a new chat and an open thread > hero: the full, opaque scene in many dithered moss and olive tones  335ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/composer.test.tsx > hero starters go through the composer's own submission > clears only the draft used for a delayed slash command (unchanged)
+AssertionError: expected '/goal show' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ /goal show
+
+ ❯ test/composer.test.tsx:227:51
+    225|     await act(async () => { finish(true); });
+    226|     const expected = scenario === "same words" ? "/goal show" : scenar…
+    227|     expect(root.querySelector("textarea")!.value).toBe(expected);
+       |                                                   ^
+    228|     expect(t.drafts.get("a")).toBe(expected);
+    229|     if (scenario === "reopened chat") expect(t.drafts.get("b")).toBe("…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 3 passed (4)
+      Tests  1 failed | 192 passed (193)
+   Start at  08:00:50
+   Duration  8.91s (transform 2.75s, setup 0ms, collect 3.51s, tests 8.95s, environment 376ms, prepare 114ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/agent@1.5.0 test: `vitest run test/composer.test.tsx test/composer-handoff.test.tsx test/ui-v2-workspace.test.tsx test/ui-wave2.test.tsx`
+Exit status 1

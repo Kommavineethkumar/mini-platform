@@ -1,0 +1,82 @@
+diff --git a/apps/browser/src/ui/Offscreen.test.tsx b/apps/browser/src/ui/Offscreen.test.tsx
+index 73ba4c263..0ca64e74a 100644
+--- a/apps/browser/src/ui/Offscreen.test.tsx
++++ b/apps/browser/src/ui/Offscreen.test.tsx
+@@ -113,3 +113,18 @@ it("accepts one direct action per page menu, then accepts an action on a newly o
+   expect(close).toHaveBeenCalledTimes(2);
+   expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
+ });
++
++it("shares the context menu action lock with its Agent and Notes items", async () => {
++  const menu = vi.fn(), close = vi.fn();
++  hitTest.mockResolvedValue({ linkUrl: "https://link.example/", selectionText: "Reviewed selection" });
++  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
++  await act(async () => dispatchMenu(root));
++  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
++  await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: close }), root));
++  const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
++  await act(async () => { item("Ask Agent about Selection").click(); item("Save Selection to Notes").click(); item("Open Link in New Tab").click(); });
++  expect(send).toHaveBeenCalledTimes(1);
++  expect(send.mock.calls[0][0]).toMatchObject({ intent: "ask.agent" });
++  expect(openTab).not.toHaveBeenCalled();
++  expect(close).toHaveBeenCalledOnce();
++});
+diff --git a/apps/browser/src/ui/PageActions.tsx b/apps/browser/src/ui/PageActions.tsx
+index 1d3c880e6..7a39a0df8 100644
+--- a/apps/browser/src/ui/PageActions.tsx
++++ b/apps/browser/src/ui/PageActions.tsx
+@@ -5,7 +5,7 @@ import { siteKey, tabGetsLayout } from "../siteLayout";
+ import { revertSite, siteEditCount } from "../siteLayoutLive";
+ 
+ /** "Page layout": the person's saved layout edits for this site (layout editor, phase 3), and the way back to the site's own. */
+-export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): void }) {
++export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): boolean | void }) {
+   const tab = tabs.value.tabs.find((t) => t.id === tabId);
+   const site = tab && tabGetsLayout(tab) ? siteKey(tab.url) : null;
+   const n = site ? siteEditCount(tab!.url) : 0;
+@@ -13,12 +13,12 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): vo
+   return <>
+     <MenuSep />
+     <MenuItem disabled>{`Page layout: ${n} ${n === 1 ? "edit" : "edits"} on ${site}`}</MenuItem>
+-    <MenuItem onClick={() => { onDone(); revertSite(site); }}>Revert This Site's Layout</MenuItem>
++    <MenuItem onClick={() => { if (onDone() !== false) revertSite(site); }}>Revert This Site's Layout</MenuItem>
+   </>;
+ }
+ 
+-export function PageActions({ tabId, selection, source, onDone }: { tabId: string; selection?: string; source?: PageActionSource; onDone(): void }) {
+-  const run = (action: PageAction) => { onDone(); void sharePageAction(tabId, action, selection, source); };
++export function PageActions({ tabId, selection, source, onDone }: { tabId: string; selection?: string; source?: PageActionSource; onDone(): boolean | void }) {
++  const run = (action: PageAction) => { if (onDone() !== false) void sharePageAction(tabId, action, selection, source); };
+   return <>
+     <MenuItem icon="agent" onClick={() => run("askPage")}>Ask Agent about Page</MenuItem>
+     <MenuItem icon="file" onClick={() => run("notePage")}>Save Page to Notes</MenuItem>
+diff --git a/apps/browser/src/ui/PageContextMenu.tsx b/apps/browser/src/ui/PageContextMenu.tsx
+index c564bee5a..d95a3141b 100644
+--- a/apps/browser/src/ui/PageContextMenu.tsx
++++ b/apps/browser/src/ui/PageContextMenu.tsx
+@@ -15,10 +15,14 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose():
+   const { tabId, hit } = menu, info = pages.value[tabId];
+   const privateTab = tabs.value.tabs.find((t) => t.id === tabId)?.private ?? false;
+   const handled = useRef<PageMenu>();
+-  const run = (fn: () => unknown) => {
+-    if (handled.current === menu) return;
++  const claim = () => {
++    if (handled.current === menu) return false;
+     handled.current = menu;
+     onClose();
++    return true;
++  };
++  const run = (fn: () => unknown) => {
++    if (!claim()) return;
+     void Promise.resolve().then(() => {
+       if (!isCurrentPageActionSource(menu.source)) { quietToast(pageActionChanged); return; }
+       return fn();
+@@ -40,7 +44,7 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose():
+     </>}
+     {!!hit.selectionText && <MenuItem onClick={() => run(() => copyText(hit.selectionText!))}>Copy</MenuItem>}
+     <MenuSep />
+-    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} onDone={onClose} />
++    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} onDone={claim} />
+     <MenuSep />
+     <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in (WebKit)</MenuItem>
+     <MenuItem shortcut="⌥⌘I" onClick={() => run(() => inspectTab(tabId))}>Developer Tools</MenuItem>

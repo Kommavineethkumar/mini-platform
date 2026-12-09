@@ -1,0 +1,51 @@
+
+> @mini-app/teamboard@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/live-refresh-parked.test.ts (3 tests) 4ms
+ ✓ test/core.test.ts (19 tests) 20ms
+ ✓ test/decision-panel.test.tsx (9 tests) 178ms
+ ✓ test/my-tasks-quick-add.test.tsx (2 tests) 127ms
+ ✓ test/plan.test.ts (27 tests) 14ms
+ ✓ test/collab.test.ts (35 tests) 16ms
+ ✓ test/fields.test.ts (20 tests) 19ms
+ ✓ test/board-settings-review.test.tsx (4 tests) 64ms
+ ✓ test/widgets.test.ts (5 tests) 24ms
+ ✓ test/planning-api.test.ts (21 tests) 28ms
+ ✓ test/portfolio.test.ts (12 tests) 1098ms
+   ✓ portfolio lead view > shows both projects on the timeline and, beside it, a table with changes, the risk's reason and who decides  741ms
+ ✓ test/task-refresh.test.tsx (15 tests | 1 skipped) 205ms
+ ✓ test/bot-work.test.tsx (21 tests) 214ms
+ ✓ test/worker.test.ts (20 tests) 11ms
+ ✓ test/completion-pending.test.ts (5 tests) 4ms
+ ✓ test/personal-board.test.ts (20 tests) 370ms
+ ✓ test/installed.test.ts (2 tests) 2ms
+ ✓ test/reviewed-task-edits.test.tsx (10 tests) 343ms
+ ✓ test/live-refresh.test.ts (2 tests) 3ms
+ ✓ test/merge.test.ts (2 tests) 2ms
+ ↓ test/p90-pending-host-optin.test.ts (1 test | 1 skipped)
+ ✓ test/decisions-bots.test.ts (19 tests) 813ms
+   ✓ board > Decisions filter composes with search and the Decision marker shows on the card  485ms
+ ✓ test/agent-plan-comparison.test.ts (3 tests) 2ms
+ ✓ test/review-coverage.test.tsx (11 tests | 2 skipped) 1734ms
+   ✓ P104 dismisses only a verified missing local check and never repeats the send  359ms
+ ✓ test/planning-ui.test.ts (43 tests) 3877ms
+   ✓ milestones > filters by milestone, by no milestone, and shows done out of total  2159ms
+ ✓ test/collab-ui.test.ts (30 tests | 2 skipped) 3617ms
+   ✓ organisation board > searches an organisation board by title, notes, label and assignee, with an n of m count and a clear button  401ms
+   ✓ organisation board > reloads when a teammate changes a task, and polls slowly while live  831ms
+   ✓ organisation board > a live change that arrives during a write is applied after it, not on top of it  422ms
+   ✓ organisation board > announces the filter count to screen readers  667ms
+
+ Test Files  25 passed | 1 skipped (26)
+      Tests  355 passed | 6 skipped (361)
+   Start at  20:05:52
+   Duration  6.46s (transform 4.96s, setup 0ms, collect 30.36s, tests 12.79s, environment 4.27s, prepare 1.59s)
+
+
+> @mini-app/teamboard@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> tsc -p tsconfig.json --noEmit
+

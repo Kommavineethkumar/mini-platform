@@ -1,0 +1,16 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/projects-search-debounce.test.ts src/name-dialog.test.ts src/projects.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/projects.test.ts (21 tests) 18ms
+ ✓ src/name-dialog.test.ts (2 tests) 73ms
+ ✓ src/projects-search-debounce.test.ts (3 tests) 60ms
+
+ Test Files  3 passed (3)
+      Tests  26 passed (26)
+   Start at  10:48:12
+   Duration  1.66s (transform 868ms, setup 0ms, collect 1.44s, tests 151ms, environment 520ms, prepare 184ms)
+

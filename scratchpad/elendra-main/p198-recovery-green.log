@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests src/myrequests.test.tsx src/workspace-access-ui.test.ts src/workspaces-home-ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/myrequests.test.tsx (9 tests) 638ms
+ ✓ src/workspace-access-ui.test.ts (11 tests) 891ms
+ ✓ src/workspaces-home-ui.test.ts (13 tests) 939ms
+
+ Test Files  3 passed (3)
+      Tests  33 passed (33)
+   Start at  06:26:09
+   Duration  2.48s (transform 1.02s, setup 0ms, collect 2.59s, tests 2.47s, environment 601ms, prepare 125ms)
+
+$ tsc -p tsconfig.json --noEmit

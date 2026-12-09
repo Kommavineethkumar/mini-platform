@@ -1,0 +1,8 @@
+base=f468f4f778ff5398cdc04fd4fccef46388d8dd68
+paths=apps/agent/src/ui/run/OutputViewer.tsx,apps/agent/test/ui-v3-workspace.test.tsx
+red=HARNESS_EVAL_LIVE=0 STELLAR_EVAL=0 bun run test test/ui-v3-workspace.test.tsx -t "distinguishes a failed output search" failed against origin/main: expected error banner, got No matches
+green=HARNESS_EVAL_LIVE=0 STELLAR_EVAL=0 bun run test test/ui-v3-workspace.test.tsx -t "distinguishes a failed output search" passed
+suite=HARNESS_EVAL_LIVE=0 STELLAR_EVAL=0 bun run test test/ui-v3-workspace.test.tsx passed 26/26
+typecheck=bun run typecheck passed
+diff_check=git diff --check passed
+patch_sha256=b705ded111d048bc480da32ba6c7f12205b9dd65ad4eeb94705bf48f2c6e99cb

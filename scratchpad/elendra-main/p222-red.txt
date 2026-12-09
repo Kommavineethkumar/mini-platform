@@ -1,0 +1,52 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/name-dialog.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/name-dialog.test.ts (1 test | 1 failed) 17ms
+   × keeps the exact workspace name pending and dispatches only once 17ms
+     → expected [ …(2) ] to deeply equal [ [ { name: 'Design team', …(1) } ] ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/name-dialog.test.ts > keeps the exact workspace name pending and dispatches only once
+AssertionError: expected [ …(2) ] to deeply equal [ [ { name: 'Design team', …(1) } ] ]
+
+- Expected
++ Received
+
+@@ -3,6 +3,12 @@
+      {
+        "name": "Design team",
+        "slug": "design-team",
+      },
+    ],
++   [
++     {
++       "name": "Design team",
++       "slug": "design-team",
++     },
++   ],
+  ]
+
+ ❯ src/name-dialog.test.ts:29:31
+     27|       button("Create workspace").click();
+     28|     });
+     29|     expect(submit.mock.calls).toEqual([[{ name:"Design team", slug:"de…
+       |                               ^
+     30|     expect(name.disabled).toBe(true);
+     31|     expect(button("Cancel").disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  10:46:00
+   Duration  717ms (transform 186ms, setup 0ms, collect 251ms, tests 17ms, environment 187ms, prepare 45ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/portal@0.1.0 test: `vitest run --passWithNoTests src/name-dialog.test.ts`
+Exit status 1

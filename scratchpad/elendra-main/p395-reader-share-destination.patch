@@ -1,0 +1,91 @@
+diff --git a/apps/reader/src/ReviewPanel.tsx b/apps/reader/src/ReviewPanel.tsx
+index 9a5413209..68976d37d 100644
+--- a/apps/reader/src/ReviewPanel.tsx
++++ b/apps/reader/src/ReviewPanel.tsx
+@@ -503,6 +503,9 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
+   const reviews = currentList?.reviews ?? [];
+   const [target, setTarget] = useState("new");
+   const [title, setTitle] = useState(p.local.title);
++  const currentTitle = useRef(title);
++  const destinationRevision = useRef(0);
++  const reviewedDestination = destinationRevision.current;
+   useEffect(() => {
+     let current = true;
+     void p.projects().then((c) => {
+@@ -521,6 +524,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
+   }, [project, listAttempt]);
+   const changeProject = (next: string) => {
+     if (next === project) return;
++    destinationRevision.current++;
+     setTarget("new");
+     setListing(null);
+     setProject(next);
+@@ -532,8 +536,10 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
+   const existing = reviews.find((r) => r.id === target);
+   const canShare = !p.busy && !plan.tooBig && !!project && !!currentList?.reviews && (target === "new" ? !!title.trim() : !!existing);
+   const send = () => p.run(async () => {
++    const reviewedTitle = currentTitle.current.trim();
++    if (reviewedDestination !== destinationRevision.current || (!existing && !reviewedTitle)) return;
+     const body = uploadBody(plan, bytes, p.local.texts);
+-    const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, title.trim(), body);
++    const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, reviewedTitle, body);
+     p.onChanged(view);
+   });
+   return (
+@@ -551,7 +557,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
+       </div> : projects === null ? <p role="status">Checking projects…</p>
+         : projects.length === 0 ? <p role="status">No projects available for sharing.</p> : null}
+       <label for="share-target">Share as</label>
+-      <select id="share-target" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => setTarget((e.currentTarget as HTMLSelectElement).value)}>
++      <select id="share-target" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => { destinationRevision.current++; setTarget(e.currentTarget.value); }}>
+         <option value="new">A new review</option>
+         {reviews.map((r) => <option key={r.id} value={r.id}>Revision {r.latestRevision + 1} of “{r.title}”</option>)}
+       </select>
+@@ -560,7 +566,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
+         <p role="alert">Could not verify reviews in this project.</p>
+         <LinkButton size="inline" disabled={p.busy} onClick={() => { setListing(null); setListAttempt(value => value + 1); }}>Retry reviews</LinkButton>
+       </div>}
+-      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} /></>}
++      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => { currentTitle.current = e.currentTarget.value; setTitle(currentTitle.current); }} /></>}
+       <section class="leaves" aria-label="What leaves this device">
+         <h3 class="notes-h">What leaves this device</h3>
+         <ul>
+diff --git a/apps/reader/test/review-panel.test.tsx b/apps/reader/test/review-panel.test.tsx
+index ef2e99177..c39acba1a 100644
+--- a/apps/reader/test/review-panel.test.tsx
++++ b/apps/reader/test/review-panel.test.tsx
+@@ -496,17 +496,30 @@ describe("share a review to the selected project", () => {
+     try {
+       await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
+       await choose("share-target", "review_alpha");
+-      await choose("share-project", "beta");
++      const form = must(host.querySelector<HTMLFormElement>("form.share"), "element");
++      await act(() => {
++        const project = select("share-project");
++        project.value = "beta";
++        project.dispatchEvent(new Event("change", { bubbles: true }));
++        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
++      });
++      expect(request.mock.calls.filter(c => c[1] === "POST")).toEqual([]);
+       expect(select("share-target").value).toBe("new");
+       expect(select("share-target").textContent).not.toContain("alpha existing review");
+-      const form = must(host.querySelector<HTMLFormElement>("form.share"), "element");
+       expect(host.textContent).toContain("Checking reviews in this project");
+       await submit(form);
+       expect(request.mock.calls.filter((c) => c[1] === "POST")).toEqual([]);
+       await act(async () => { resolveBeta(list("beta")); });
+       await vi.waitFor(() => expect(select("share-target").textContent).toContain("beta existing review"));
+-      await submit(form);
+-      expect(request.mock.calls.filter((c) => c[1] === "POST").map((c) => c[2])).toEqual(["/projects/beta/document-reviews"]);
++      const title = must(form.querySelector<HTMLInputElement>("#share-title"));
++      await act(() => {
++        title.value = "Exact title";
++        title.dispatchEvent(new Event("input", { bubbles: true }));
++        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
++      });
++      expect(request.mock.calls.filter(c => c[1] === "POST")).toEqual([
++        ["fixture", "POST", "/projects/beta/document-reviews", expect.objectContaining({ title: "Exact title" })],
++      ]);
+     } finally { resolveBeta(list("beta")); }
+   });
+ 

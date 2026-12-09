@@ -1,0 +1,18 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests test/notes2.ui.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/notes2.ui.test.tsx (14 tests) 160ms
+
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+   Start at  17:25:52
+   Duration  1.07s (transform 300ms, setup 0ms, collect 372ms, tests 160ms, environment 198ms, prepare 92ms)
+
+
+> @mini-app/notes@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,56 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/server-health-ui.test.ts (26 tests | 1 failed | 23 skipped) 31ms
+   ↓ polls after 30 seconds, expires an old healthy report during a held refresh, and never overlaps
+   ↓ does not show the previous account's late report or keep data after operator access is refused
+   ↓ does not poll a hidden view and refreshes promptly when it becomes visible
+   ↓ keeps no poll timer while the shell has the frame parked (document.hidden stays false), and reads once when it is shown
+   ↓ does not query server endpoints for a non-operator
+   ↓ reflects changing backup evidence on the same screen against a real Portal
+   ↓ distinguishes a stopped subscriber from an outage and recovers on the same screen
+   ↓ does not count an older verified backup or a timestamp-only report as restore evidence
+   ↓ does not attach a passing rehearsal to different contents with the same backup ID
+   ↓ distinguishes stale diagnostics, expired verification and a failed rehearsal
+   ↓ shows a real Portal restore receipt, then the same screen shows a newer unrehearsed backup
+   ↓ discards a held diagnostic export when the account changes
+   ↓ discards a held diagnostic export when the operator role changes
+   ↓ does not save an unmarked report or claim that a refused download was saved
+   ↓ shows an expired health response as history and does not renew it when refreshed
+   ↓ does not replace a newer health report with one that arrived out of order
+   ↓ flags a report too far in the future and never extends the deadline of a repeated report
+   ↓ refuses a reviewed receipt when the report elapsed while its expiry timer was delayed
+   ↓ requires a fresh backup check after Portal does not confirm recording a receipt
+   × recognizes only an exact current restore receipt in a fresh report (exact) 22ms
+     → expected 'Last report: Dec 8, 04:51 AMRefresh h…' to contain 'Portal reports this exact restore rec…'
+   ✓ recognizes only an exact current restore receipt in a fresh report (different binary) 5ms
+   ✓ recognizes only an exact current restore receipt in a fresh report (historical) 4ms
+   ↓ reviews locally, rejects extra fields, and discards a confirmation on account switch
+   ↓ waits for refreshed backup id before letting the operator record a receipt
+   ↓ waits for refreshed backup contents before letting the operator record a receipt
+   ↓ records an actual restore receipt only after review and explicit confirmation
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server-health-ui.test.ts > recognizes only an exact current restore receipt in a fresh report (exact)
+AssertionError: expected 'Last report: Dec 8, 04:51 AMRefresh h…' to contain 'Portal reports this exact restore rec…'
+
+Expected: "Portal reports this exact restore receipt was recorded."
+Received: "Last report: Dec 8, 04:51 AMRefresh healthServiceStateObservedWhat we knowNext checkRechecked backupServicehealthyDec 8, 04:51 AMTest component is healthy.—Restore rehearsalA recent backup does not mean it has been restored and tested. A rehearsal checks the listed steps only; it does not verify every team’s work after a restore.Restore verifiedCurrent backup: ccccccccccccccccccccccccccccccccLatest rehearsal: Passed on 1/15/2027, 1:30:00 PM.What the rehearsal checkedTested Portal binary (SHA-256): bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbBackup contents matchedPortal started in isolationThe saved task version was restoredTeammate session still workedPortal did not confirm recording this receipt. Refresh health before trying again.Paste a receipt from an isolated restore rehearsal. Recording it does not start a restore.Restore receipt JSONPreview receiptCancel receiptPassed on 1/15/2027, 1:30:00 PMBackup: ccccccccccccccccccccccccccccccccBackup digest: ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccTested Portal binary: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbBackup contents matchedPortal started in isolationTeammate session still workedThe saved task version was restoredRecord reviewed receipt"
+
+ ❯ src/server-health-ui.test.ts:513:35
+    511|   const confirmed = "Portal reports this exact restore receipt was rec…
+    512|   if (variant === "exact") {
+    513|     expect(health()?.textContent).toContain(confirmed);
+       |                                   ^
+    514|     expect(health()?.textContent).not.toContain("did not confirm recor…
+    515|     expect(healthButton("Record reviewed receipt")?.disabled).toBe(tru…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed | 23 skipped (26)
+   Start at  04:50:59
+   Duration  908ms (transform 403ms, setup 0ms, collect 545ms, tests 31ms, environment 145ms, prepare 36ms)
+

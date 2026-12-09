@@ -1,0 +1,58 @@
+diff --git a/apps/reader/test/share-destination-portal.integration.test.tsx b/apps/reader/test/share-destination-portal.integration.test.tsx
+index 4c99e665c..3e5faafec 100644
+--- a/apps/reader/test/share-destination-portal.integration.test.tsx
++++ b/apps/reader/test/share-destination-portal.integration.test.tsx
+@@ -15,7 +15,8 @@ import { ReviewClient, type PortalApi, type ReviewView } from "../src/review";
+ const binary = process.env.MINI_READER_SHARE_PORTAL;
+ const binarySha = "1011be63f6f5fbe2a0b604ce05b14a6b41749751f9ae9c16d614525a6dad3272";
+ 
+-it.skipIf(!binary)("shares the rendered Reader draft only to the new project in a disposable Portal", async () => {
++it.skipIf(!binary).each(["switch to Beta", "switch back to Alpha"] as const)("shares the rendered Reader draft only to the last project: %s", async scenario => {
++  const returning = scenario === "switch back to Alpha";
+   const bin = resolve(binary!);
+   expect(createHash("sha256").update(await readFile(bin)).digest("hex")).toBe(binarySha);
+   const lease = createServer().listen(0, "127.0.0.1");
+@@ -71,7 +72,12 @@ it.skipIf(!binary)("shares the rendered Reader draft only to the new project in
+     const bytes = new TextEncoder().encode("%PDF-1.4\n% synthetic exact audience fixture\n%%EOF\n");
+     const old = await post<ReviewView>(alphaPath, { title: "Alpha original", fileName: "alpha.pdf", pdf: Buffer.from(bytes).toString("base64"), pages: [{ text: "Original fixture." }] }, author.token);
+     const writes: string[] = [];
++    let alphaReads = 0;
+     const api: PortalApi = { request: async <T,>(_: string, method: string, path: string, body?: unknown) => {
++      if (method === "GET" && path === alphaPath) {
++        alphaReads++;
++        if (returning && alphaReads > 1) await held;
++      }
+       if (method === "GET" && path === betaPath) await held;
+       if (method === "POST") writes.push(path);
+       return request<T>(method, path, author.token, body);
+@@ -92,17 +98,26 @@ it.skipIf(!binary)("shares the rendered Reader draft only to the new project in
+     };
+     await viWait(() => (target.textContent ?? "").includes("Alpha original"));
+     await act(() => change(target, old.review.id));
+-    await act(() => { change(project, beta.id); submit(); });
++    await act(() => {
++      change(project, beta.id);
++      if (returning) change(project, alpha.id);
++      submit();
++    });
+     expect(writes).toEqual([]);
++    expect(project.value).toBe(returning ? alpha.id : beta.id);
++    if (returning) await viWait(() => alphaReads === 2);
++    expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+     expect(await request("GET", `/document-reviews/${old.review.id}`, operator.token)).toMatchObject({ review: { latestRevision: 1 } });
+     allowBeta();
+     await viWait(() => !form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled);
+     await act(() => { submit(); });
+     await viWait(() => !!confirmed);
+-    expect(writes).toEqual([betaPath]);
+-    expect(confirmed?.review).toMatchObject({ projectId: beta.id, title: "Beta review" });
++    expect(writes).toEqual([returning ? alphaPath : betaPath]);
++    expect(confirmed?.review).toMatchObject({ projectId: returning ? alpha.id : beta.id, title: "Beta review" });
+     const betaList = await request<{ reviews: { id: string }[] }>("GET", betaPath, operator.token);
+-    expect(betaList.reviews.map(row => row.id)).toEqual([confirmed?.review.id]);
++    expect(betaList.reviews.map(row => row.id)).toEqual(returning ? [] : [confirmed?.review.id]);
++    const alphaList = await request<{ reviews: { id: string }[] }>("GET", alphaPath, operator.token);
++    expect(alphaList.reviews.map(row => row.id).sort()).toEqual((returning ? [old.review.id, confirmed!.review.id] : [old.review.id]).sort());
+     expect(await request("GET", `/document-reviews/${old.review.id}`, operator.token)).toMatchObject({ review: { latestRevision: 1 } });
+   } finally {
+     allowBeta();

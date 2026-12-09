@@ -1,0 +1,369 @@
+// In-app sections: start page, history, bookmarks manager.
+import { identityOf, labelOf } from "../core/identity";
+import { profiles } from "../profileState";
+import { signal } from "@preact/signals";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Badge, Button, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
+import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml } from "../core/bookmarkImport";
+import { groupByDay, searchHistory } from "../core/history";
+import type { HistoryEntry, SearchEngine } from "../core/types";
+import { hostOf, parseInput, urlKey } from "../core/url";
+import { mini } from "../mini";
+import { allHistory, bm, bookmarks, clearHistory, history, loadHostHistory, mutateBookmarks, settings, uid } from "../state";
+import { SiteBadge, SiteTile } from "./common";
+
+// ---------------------------------------------------------------- start page
+
+export type SearchScope = "web" | "github" | "mdn" | "wikipedia";
+export const SEARCH_SCOPES: { value: SearchScope; label: string; url?: string }[] = [
+  { value: "web", label: "Web" },
+  { value: "github", label: "GitHub", url: "https://github.com/search?type=repositories&q=" },
+  { value: "mdn", label: "MDN", url: "https://developer.mozilla.org/en-US/search?q=" },
+  { value: "wikipedia", label: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search=" },
+];
+
+/**
+ * What to open for what was typed on the start page: an address opens as is (the omnibox's rules); anything else is a
+ * search, with the person's engine for Web or on the chosen site. Null when there is nothing to open.
+ */
+export function resolveStartInput(text: string, scope: SearchScope = "web", engine: SearchEngine = settings.value.searchEngine): string | null {
+  const p = parseInput(text, engine);
+  if (p.kind === "empty") return null;
+  if (p.kind !== "search") return p.url;
+  const site = SEARCH_SCOPES.find((x) => x.value === scope)?.url;
+  return site ? site + encodeURIComponent(p.query) : p.url;
+}
+
+/** A few well-known places so a fresh install opens onto somewhere to go, not an empty page. */
+export const STARTERS: { url: string; title: string; sub: string }[] = [
+  { url: "https://en.wikipedia.org/", title: "Wikipedia", sub: "Encyclopedia" },
+  { url: "https://github.com/", title: "GitHub", sub: "Code" },
+  { url: "https://developer.mozilla.org/", title: "MDN Web Docs", sub: "Web reference" },
+  { url: "https://news.ycombinator.com/", title: "Hacker News", sub: "Tech news" },
+  { url: "https://www.youtube.com/", title: "YouTube", sub: "Video" },
+  { url: "https://www.openstreetmap.org/", title: "OpenStreetMap", sub: "Maps" },
+  { url: "https://stackoverflow.com/", title: "Stack Overflow", sub: "Q&A" },
+  { url: "https://arxiv.org/", title: "arXiv", sub: "Papers" },
+];
+
+/** Stored per person: the start page's suggestions were hidden. */
+export const HIDE_STARTERS_KEY = "browser.startHideSuggestions";
+export const startersHidden = signal<boolean | null>(null);
+async function loadStartersHidden() {
+  if (startersHidden.value !== null) return;
+  try { startersHidden.value = (await mini.kv.get<boolean>(HIDE_STARTERS_KEY)) === true; } catch { startersHidden.value = false; }
+}
+function setStartersHidden(v: boolean) {
+  startersHidden.value = v;
+  void mini.kv.set(HIDE_STARTERS_KEY, v).catch(() => { /* still hidden for this session */ });
+}
+
+function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privateTab: boolean }) {
+  const [text, setText] = useState("");
+  const [scope, setScope] = useState<SearchScope>("web");
+  const pills = useRef<HTMLDivElement>(null);
+  const label = SEARCH_SCOPES.find((x) => x.value === scope)!.label;
+  const submit = (e: Event) => {
+    e.preventDefault();
+    const url = resolveStartInput(text, scope);
+    if (url) onOpen(url);
+  };
+  const stepScope = (e: KeyboardEvent) => {
+    const i = SEARCH_SCOPES.findIndex((x) => x.value === scope);
+    const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % SEARCH_SCOPES.length : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + SEARCH_SCOPES.length) % SEARCH_SCOPES.length : -1;
+    if (n < 0) return;
+    e.preventDefault();
+    setScope(SEARCH_SCOPES[n]!.value);
+    requestAnimationFrame(() => pills.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
+  };
+  return (
+    <div class="start-search-wrap">
+      <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit}>
+        <span class="start-search-ic" aria-hidden="true"><Icon name={privateTab ? "eyeoff" : "search"} size={16} /></span>
+        <input type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
+          placeholder={scope === "web" ? "Search or enter address" : `Search ${label} or enter address`}
+          onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+        {text.trim() && <span class="start-kbd" aria-hidden="true">↵</span>}
+        <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={!text.trim()}><Icon name="right" size={14} /></button>
+      </form>
+      <div ref={pills} role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
+        {SEARCH_SCOPES.map((x) => (
+          <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope" onClick={() => setScope(x.value)}>{x.label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PrivateShield() {
+  const rows: [string, string, string][] = [
+    ["history", "No history", "Pages you open here aren't saved to history or suggestions."],
+    ["trash", "Cookies cleared on close", "Sign-ins and site data from this tab are deleted when it closes."],
+    ["shield", "Kept from the agent", "The agent never reads, drives or remembers a private page."],
+  ];
+  return (
+    <section class="start-shield" aria-label="Private browsing">
+      <div class="start-shield-head">
+        <span class="start-shield-ic" aria-hidden="true"><Icon name="shield" size={18} /></span>
+        <div><div class="t">You're browsing privately</div><div class="s">Downloads and bookmarks you make here are still kept.</div></div>
+      </div>
+      <ul>{rows.map(([icon, t, d]) => <li><Icon name={icon} size={14} /><span><b>{t}</b><span class="muted">{d}</span></span></li>)}</ul>
+    </section>
+  );
+}
+
+/** "Import bookmarks…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox) and merge it in. */
+export function ImportBookmarksButton({ size = "sm", kind }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary" }) {
+  const input = useRef<HTMLInputElement>(null);
+  const importing = useRef(false);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const onFile = async (e: Event) => {
+    const el = e.currentTarget as HTMLInputElement;
+    const file = el.files?.[0];
+    if (!file || importing.current) return;
+    importing.current = true;
+    setBusy(true);
+    try {
+      const html = await file.text();
+      const imp = parseBookmarkHtml(html, { existing: bookmarks.value.items.map((b) => b.url) });
+      if (!imp.recognized) { setStatus("No bookmarks found in that file"); return; }
+      let added = 0, foldersAdded = 0;
+      if (imp.items.length) {
+        await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
+      }
+      setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate, imp.skipped.overCap));
+    } catch {
+      setStatus("Couldn't import that file");
+    } finally {
+      importing.current = false;
+      setBusy(false);
+      el.value = "";
+    }
+  };
+  return (
+    <span class="imp">
+      <Button size={size} kind={kind} icon="upload" disabled={busy} onClick={() => input.current?.click()}>Import bookmarks…</Button>
+      <input ref={input} type="file" accept=".html,.htm,text/html" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
+      <span class="imp-status" role="status" aria-live="polite">{busy ? "Importing bookmarks…" : status}</span>
+    </span>
+  );
+}
+
+export function importSummary(added: number, folders: number, duplicates: number, overCap: number): string {
+  const n = (k: number, w: string) => `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}`;
+  if (!added) return duplicates ? "Those bookmarks are already here" : "No new bookmarks found in that file";
+  let s = `Imported ${n(added, "bookmark")}`;
+  if (folders) s += ` into ${n(folders, "new folder")}`;
+  if (overCap) s += ` · ${overCap.toLocaleString()} more skipped (limit ${IMPORT_MAX.toLocaleString()})`;
+  return s;
+}
+
+function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: string): void }) {
+  const saved = bookmarks.value.items.find((b) => urlKey(b.url) === urlKey(s.url));
+  const toggle = () => void mutateBookmarks((st) => (saved ? bm.remove(st, saved.id) : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() })));
+  return (
+    <div class="qtile starter">
+      <button type="button" class="starter-open" onClick={() => onOpen(s.url)} title={s.url} aria-label={`Open ${s.title}`}>
+        <SiteBadge url={s.url} title={s.title} /><span class="tx"><span class="n">{s.title}</span><span class="d">{hostOf(s.url)}</span></span>
+      </button>
+      <button type="button" class={`starter-pin${saved ? " on" : ""}`} aria-pressed={!!saved} aria-label={saved ? `Remove ${s.title} from bookmarks` : `Add ${s.title} to bookmarks`} title={saved ? "In bookmarks" : "Add to bookmarks"} onClick={toggle}>
+        <span class="starter-pin-ic" data-on={saved ? "0" : "1"}><Icon name="plus" size={12} /></span>
+        <span class="starter-pin-ic" data-on={saved ? "1" : "0"}><Icon name="check" size={12} /></span>
+      </button>
+    </div>
+  );
+}
+
+export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; privateTab: boolean }) {
+  useEffect(() => { void loadStartersHidden(); }, []);
+  const recent = useMemo(() => {
+    const seen = new Set<string>(); const out = [];
+    for (let i = history.value.length - 1; i >= 0 && out.length < 6; i--) { const h = history.value[i]!; const k = hostOf(h.url); if (seen.has(k)) continue; seen.add(k); out.push(h); }
+    return out;
+  }, [history.value]);
+  const marks = bookmarks.value.items;
+  // A fresh start: nothing visited yet. Suggestions stay until there is history, or the person hides them.
+  const fresh = !privateTab && !recent.length;
+  const showStarters = fresh && startersHidden.value === false;
+  const starterKeys = new Set(STARTERS.map((x) => urlKey(x.url)));
+  const quick = (showStarters ? marks.filter((b) => !starterKeys.has(urlKey(b.url))) : marks).slice(0, 8);
+  return (
+    <div class="int int-start"><div class={`int-in start${privateTab ? " private" : ""}`}>
+      <div class="start-hero">
+        {/* Inside Mini the shell already titles this tab; the heading is kept for standalone use only. */}
+        {!inShell() && <h1 class="start-title">{privateTab ? "Private tab" : "New tab"}</h1>}
+        <StartSearch onOpen={onOpen} privateTab={privateTab} />
+      </div>
+      {privateTab && <PrivateShield />}
+      {quick.length > 0 && (
+        <section aria-label="Bookmarks"><div class="start-sec" style={{ marginBottom: 8 }}>Bookmarks</div>
+          <div class="qgrid">{quick.map((b) => <button type="button" class="qtile" onClick={() => onOpen(b.url)} title={b.url}><SiteBadge url={b.url} title={b.title} /><span class="tx"><span class="n">{b.title || hostOf(b.url)}</span><span class="d">{hostOf(b.url) || b.url}</span></span></button>)}</div>
+        </section>
+      )}
+      {!privateTab && recent.length > 0 && (
+        <section aria-label="Recently visited"><div class="start-sec" style={{ marginBottom: 8 }}>Recently visited</div>
+          <div class="qgrid">{recent.map((h) => <button type="button" class="qtile" onClick={() => onOpen(h.url)} title={h.url}><SiteBadge url={h.url} title={h.title} /><span class="tx"><span class="n">{h.title || hostOf(h.url)}</span><span class="d">{hostOf(h.url) || h.url}</span></span></button>)}</div>
+        </section>
+      )}
+      {showStarters && (
+        <section aria-labelledby="starter-cap" class="starters">
+          <div class="start-row">
+            <div class="start-sec" id="starter-cap">Suggested sites</div>
+            <span style={{ flex: 1 }} />
+            <Button size="sm" kind="ghost" onClick={() => setStartersHidden(true)}>Hide suggestions</Button>
+          </div>
+          <div class="qgrid">{STARTERS.map((s) => <StarterTile s={s} onOpen={onOpen} />)}</div>
+        </section>
+      )}
+      {fresh && (
+        <section class="start-import" aria-label="Bring your bookmarks">
+          <span class="start-import-ic" aria-hidden="true"><Icon name="bookmark" size={15} /></span>
+          <div class="start-import-t">
+            <div class="t">{marks.length ? "Bring the rest of your bookmarks" : "Bring your bookmarks"}</div>
+            <div class="muted">Export them from Safari, Chrome, Arc, Edge or Firefox as an HTML file, then import it here.</div>
+          </div>
+          <ImportBookmarksButton />
+          {startersHidden.value === true && <Button size="sm" kind="ghost" onClick={() => setStartersHidden(false)}>Show suggestions</Button>}
+        </section>
+      )}
+    </div></div>
+  );
+}
+
+/** The marker on an agent visit: "Agent", and the run's name when the host has one. */
+export const agentMarker = (h: { runName?: string }) => (h.runName ? `Agent · ${h.runName.length > 40 ? h.runName.slice(0, 39) + "…" : h.runName}` : "Agent");
+
+/** History rows say which profile a visit was in, and open again in that profile (Prompt 33). */
+export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string): void }) {
+  const [q, setQ] = useState("");
+  const [by, setBy] = useState<"all" | "you" | "agent">("all");
+  const [confirm, setConfirm] = useState(false);
+  const deleting = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [deleteProblem, setDeleteProblem] = useState(false);
+  const remove = async (pred?: (entry: HistoryEntry) => boolean) => {
+    if (deleting.current) return;
+    deleting.current = true;
+    setBusy(true);
+    setDeleteProblem(false);
+    try { setDeleteProblem(!await clearHistory(pred)); }
+    catch { setDeleteProblem(true); }
+    finally { deleting.current = false; setBusy(false); setConfirm(false); }
+  };
+  // The host keeps who opened each page (and for the agent, which run): read it again whenever the page is opened.
+  useEffect(() => { void loadHostHistory(); }, []);
+  const rows = useMemo(() => searchHistory(allHistory.value, q, 400, by === "all" ? undefined : by), [allHistory.value, q, by]);
+  const groups = useMemo(() => groupByDay(rows), [rows]);
+  const time = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  return (
+    <div class="int"><div class="int-in">
+      <PageHead icon="history" title="History" sub={`mini://history · ${allHistory.value.length.toLocaleString()} pages`}
+        right={confirm ? <span style={{ display: "flex", gap: 6, alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" disabled={busy} onClick={() => void remove()}>Delete</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => setConfirm(true)} disabled={busy || !allHistory.value.length}>Clear history</Button>} />
+      {busy && <p role="status">Deleting history…</p>}
+      {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
+      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <div style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
+        <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />
+      </div>
+      {!rows.length && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."} />}
+      {groups.map((g) => (
+        <section key={g.label} aria-label={g.label}>
+          <div class="start-sec" style={{ margin: "6px 0" }}>{g.label}</div>
+          {g.entries.map((h) => (
+            <div class="hist-row" key={h.id ?? h.url + h.visitedAt}>
+              <span class="time num">{time(h.visitedAt)}</span>
+              <SiteTile url={h.url} title={h.title} />
+              <button type="button" class="lnk" onClick={() => onOpen(h.url, h.by === "you" ? h.profile : undefined)} title={h.url}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span></button>
+              {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
+              {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
+              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => void remove(x => x.url === h.url && x.visitedAt === h.visitedAt)} />
+            </div>
+          ))}
+        </section>
+      ))}
+    </div></div>
+  );
+}
+
+export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
+  const [selectedFolder, setFolder] = useState("all");
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [folderProblem, setFolderProblem] = useState("");
+  const [deletingFolder, setDeletingFolder] = useState(false);
+  const folderWrite = useRef(false);
+  const b = bookmarks.value;
+  const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
+  const items = b.items.filter((x) => folder === "all" || (folder === "none" ? !x.folder : x.folder === folder));
+  const nav = (id: string | "all" | "none", label: string, count: number) => (
+    <button type="button" class="row" aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)} style={{ border: 0, textAlign: "left", width: "100%", background: folder === id ? "var(--sel)" : "transparent", fontWeight: folder === id ? 600 : 400 }}>
+      <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span><span class="muted" style={{ fontSize: 11.5 }}>{count}</span>
+    </button>
+  );
+  const addFolder = async () => {
+    if (folderWrite.current || !name.trim()) return;
+    folderWrite.current = true;
+    setCreating(true);
+    setFolderProblem("");
+    const id = uid("f");
+    try {
+      const next = await mutateBookmarks(s => bm.addFolder(s, id, name));
+      if (next.folders.some(f => f.id === id)) setName("");
+      else setFolderProblem("A folder with that name already exists.");
+    } catch {
+      setFolderProblem("Couldn’t save the folder. The name is still in the field.");
+    } finally {
+      folderWrite.current = false;
+      setCreating(false);
+    }
+  };
+  const removeFolder = async (id: string) => {
+    if (folderWrite.current) return;
+    folderWrite.current = true;
+    setDeletingFolder(true);
+    setFolderProblem("");
+    try { await mutateBookmarks(s => bm.removeFolder(s, id)); }
+    catch { setFolderProblem("Couldn’t delete the folder. Check that it’s still there before retrying."); }
+    finally { folderWrite.current = false; setDeletingFolder(false); }
+  };
+  return (
+    <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
+      <PageHead icon="bookmark" title="Bookmarks" count={b.items.length} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
+      <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
+        <nav aria-label="Folders" style={{ width: 200, flex: "none", display: "flex", flexDirection: "column", gap: 2 }}>
+          {nav("all", "All bookmarks", b.items.length)}
+          {nav("none", "Unfiled", b.items.filter((x) => !x.folder).length)}
+          {b.folders.map((f) => (
+            <div style={{ display: "flex", alignItems: "center" }} key={f.id}>
+              <div style={{ flex: 1, minWidth: 0 }}>{nav(f.id, f.name, b.items.filter((x) => x.folder === f.id).length)}</div>
+              <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f.id)} />
+            </div>
+          ))}
+          <div style={{ marginTop: 8 }}>
+            <Field value={name} onInput={setName} placeholder="New folder" disabled={creating}
+              onEnter={() => void addFolder()} trailing={<IconButton icon="plus" label="Add folder" disabled={creating || deletingFolder || !name.trim()} onClick={() => void addFolder()} />} />
+            {creating && <p role="status">Saving folder…</p>}
+            {deletingFolder && <p role="status">Deleting folder…</p>}
+            {folderProblem && <p role="alert">{folderProblem}</p>}
+          </div>
+        </nav>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {!items.length && <Empty icon="bookmark" title="No bookmarks here" sub="Use the star in the address bar to bookmark the page you're on." />}
+          {items.map((x) => (
+            <div class="hist-row" key={x.id}>
+              <SiteTile url={x.url} title={x.title} />
+              <button type="button" class="lnk" onClick={() => onOpen(x.url)} title={x.url}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span></button>
+              {b.folders.length > 0 && (
+                <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void mutateBookmarks((s) => bm.move(s, x.id, v || null))} options={[{ value: "", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>
+              )}
+              <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} onClick={() => void mutateBookmarks((s) => bm.remove(s, x.id))} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div></div>
+  );
+}
+
+void Badge;

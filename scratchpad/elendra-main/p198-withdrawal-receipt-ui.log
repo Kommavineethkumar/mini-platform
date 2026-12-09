@@ -1,0 +1,12 @@
+$ vitest run --passWithNoTests src/myrequests.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/myrequests.test.tsx (15 tests) 1583ms
+
+ Test Files  1 passed (1)
+      Tests  15 passed (15)
+   Start at  07:13:13
+   Duration  2.88s (transform 539ms, setup 0ms, collect 749ms, tests 1.58s, environment 247ms, prepare 85ms)
+
+$ tsc -p tsconfig.json --noEmit

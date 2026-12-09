@@ -1,0 +1,1321 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini, type MiniCollab } from "@mini/sdk";
+import type { CollabScope } from "@mini/types";
+import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
+import { api, explain } from "./api";
+import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
+import { CURRENT_REVISION, Note, NoteView, type PlaceState, RevisionView, SearchHit, backlinksFor, sidebarEntries, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
+import { ConflictBanner, type ConflictView } from "./ConflictBanner";
+import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
+import { Markdown } from "./markdown";
+import { isSpot, resolveSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
+import { readSpotPosition, showSpot } from "./placeView";
+import { NoteRow } from "./NoteRow";
+import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine } from "./cables";
+import type { BriefArrangement, BriefRoom, Section } from "./brief";
+import type { BriefEdit } from "./BriefPanel";
+
+const loadBriefPanel = () => import("./BriefPanel");
+let cachedBriefMod: Awaited<ReturnType<typeof loadBriefPanel>> | null = null;
+let inflightBriefMod: ReturnType<typeof loadBriefPanel> | null = null;
+
+function useBriefPanel(open: boolean) {
+  const [mod, setMod] = useState(() => cachedBriefMod);
+  useEffect(() => {
+    if (!open || mod) return;
+    if (cachedBriefMod) { setMod(() => cachedBriefMod); return; }
+    let cancelled = false;
+    inflightBriefMod ??= loadBriefPanel().then((m) => { cachedBriefMod = m; inflightBriefMod = null; return m; });
+    const p = inflightBriefMod;
+    void p.then((m) => { if (!cancelled) setMod(() => m); });
+    return () => { cancelled = true; };
+  }, [open, mod]);
+  return cachedBriefMod ?? mod;
+}
+
+/** `trash` is a note in Trash, shown read-only until it is restored. */
+type PurgeChoice = { kind: "all"; reviewed: Pick<NoteView, "id" | "trashedAt">[] } | ({ kind: "one"; title: string } & Pick<NoteView, "id" | "trashedAt">);
+type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: string } | { kind: "trash"; id: string };
+type Mode = "write" | "split" | "preview";
+const MODES: { value: Mode; label: string }[] = [{ value: "write", label: "Write" }, { value: "split", label: "Split" }, { value: "preview", label: "Preview" }];
+const UNDO = "Undo";
+const WS_CHANGED = "Workspace changed; return to the original workspace to save.";
+type SaveState = "idle" | "saving" | "saved" | "error";
+
+const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? "title" : "recent");
+/** `mini.collab`, when this Mini has it (an older shell, a headless test and a mock may not). */
+const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
+const ROOM_OPTS = { validate: validNote, maxEntryBytes: NOTE_ENTRY_BYTES };
+const UNICODE_WS = /\s/;
+function wordCount(t: string): number {
+  let count = 0;
+  let inWord = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]!));
+    if (ws) inWord = false;
+    else if (!inWord) { inWord = true; count++; }
+  }
+  return count;
+}
+export const APP_NAME = "Notes";
+/** Starters offered by the empty editor: each opens a new note already holding the template (saved like any typing). */
+const STARTERS = [
+  { label: "Meeting notes", icon: "users", text: "# Meeting notes\n\nAttendees: \n\n## Agenda\n- \n\n## Action items\n- [ ] " },
+  { label: "To-do list", icon: "check", text: "# To-do\n\n- [ ] \n- [ ] \n- [ ] " },
+  { label: "Daily journal", icon: "edit", text: `# Journal · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}\n\n` },
+] as const;
+
+/** The shell title band: the open note (the app name as its subtitle), or the app and its note count when nothing is open. */
+export function notesTitle(sel: Sel["kind"], draft: string, count: number | undefined): [title: string, subtitle: string | undefined] {
+  if (sel === "none") return [APP_NAME, count === undefined ? undefined : `${count} ${count === 1 ? "note" : "notes"}`];
+  return [sel === "new" && !draft.trim() ? "New note" : titleOf(draft), APP_NAME];
+}
+
+function copyText(text: string, ta: HTMLTextAreaElement | null): Promise<void> {
+  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).catch(() => legacyCopy(ta));
+  return legacyCopy(ta);
+}
+function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
+  if (!ta) return Promise.reject(new Error("nothing to copy"));
+  ta.select();
+  return document.execCommand("copy") ? Promise.resolve() : Promise.reject(new Error("copy blocked"));
+}
+
+export function App() {
+  const [notes, setNotes] = useState<NoteView[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [ctx, setCtx] = useState(mini.context);
+  const [error, setError] = useState<string | null>(null);
+  const [sel, setSel] = useState<Sel>({ kind: "none" });
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  /** The answer to a search, with the exact query it answers: it is shown only while the box still holds that query. */
+  const [hits, setHits] = useState<{ query: string; list: SearchHit[]; error?: string } | null>(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const [save, setSave] = useState<SaveState>("idle");
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [width, setWidth] = useState(9999);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyRequest = useRef(0);
+  const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
+  const [revSel, setRevSel] = useState(CURRENT_REVISION);
+  const [restoring, setRestoring] = useState(false);
+  const restoringRevision = useRef(false);
+  const [mode, setMode] = useState<Mode>("write");
+  const [tag, setTag] = useState<string | null>(null);
+  const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
+  const [trash, setTrash] = useState<NoteView[] | null>(null);
+  const [trashError, setTrashError] = useState<string | null>(null);
+  const [confirmPurge, setConfirmPurge] = useState<PurgeChoice | null>(null);
+  const [purging, setPurging] = useState(false);
+  const purgeFlight = useRef(false);
+  const [createLink, setCreateLink] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
+  const placeActs = useRef<(id: string, action: string) => Promise<unknown>>(async () => ({ done: false }));
+  const compact = width < 560 || mini.view.slot === "sidebar-panel";
+
+  // Refs mirror state so the serialized save queue always sees the latest values.
+  const selRef = useRef(sel); selRef.current = sel;
+  /** The note the last render drew (selRef runs ahead of it while a note opens). */
+  const shownSel = useRef(sel); shownSel.current = sel;
+  const pending = useRef<string | null>(null);
+  const timer = useRef<number>();
+  const chain = useRef<Promise<boolean>>(Promise.resolve(true));
+  const workspace = useRef(mini.context?.workspace);
+  const saving = useRef(false);
+  const navigation = useRef(0);
+  const listVersion = useRef(0);
+  const listRequest = useRef(0);
+  const trashRequest = useRef(0);
+  const restoringTrash = useRef(new Set<string>());
+  /** A return to the app (focus, visibility) is already reading the list; its twin signal joins it instead of reading again. */
+  const returning = useRef<symbol | null>(null);
+  const deletingRef = useRef<{ id: string; ws: string | undefined } | null>(null);
+  const draftRef = useRef(draft); draftRef.current = draft;
+  /** The note the "Undo" in the last delete toast brings back. */
+  const lastTrashed = useRef<{ id: string; ws: string | undefined } | null>(null);
+
+  // ---- collaboration: in a team workspace or project the notes live in the room "notes"; a personal workspace keeps the worker actions
+  const [scope, setScope] = useState<CollabScope | null>(null);
+  const [room, setRoom] = useState<NotesRoom | null>(null);
+  const [personalCopy, setPersonalCopy] = useState(false);
+  const [noteHidden, setNoteHidden] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pillOpen, setPillOpen] = useState(false);
+  /** The project brief replaces the notes view while open; `briefShare` is a personal note waiting for the share confirmation. */
+  const briefIdentity = JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project, scope?.key]);
+  const [briefOwner, setBriefOwner] = useState<string | null>(null);
+  const briefOpen = briefOwner === briefIdentity;
+  const briefEdits = useRef(new Map<string, BriefEdit>());
+  const rememberBriefEdit = (previous: BriefEdit, next: BriefEdit | null) => {
+    if (next && (next.heading !== next.base?.heading || next.body !== next.base?.body)) {
+      briefEdits.current.set(briefIdentity, next);
+    } else if (briefEdits.current.get(briefIdentity) === previous) {
+      briefEdits.current.delete(briefIdentity);
+    }
+  };
+  const [briefShare, setBriefShare] = useState<{ title: string; text: string } | null>(null);
+  const closeBrief = () => { setBriefOwner(null); setBriefShare(null); };
+  useEffect(() => {
+    if (briefOwner !== null && !briefOpen) closeBrief();
+  }, [briefOwner, briefOpen]);
+  const openBrief = useCallback(async () => {
+    const c = collabApi();
+    if (!c) throw new Error("The project brief needs a team workspace or project.");
+    const { BRIEF_ENTRY_BYTES, BRIEF_ROOM, validSection } = await import("./brief");
+    return c.room<Section, BriefArrangement>(BRIEF_ROOM, { validate: validSection, maxEntryBytes: BRIEF_ENTRY_BYTES }) as Promise<BriefRoom>;
+  }, []);
+  const [switching, setSwitching] = useState(false);
+  const [said, setSaid] = useState({ polite: "", assertive: "" });
+  /** Two versions of the open note disagree: both texts are held here until a button settles it. */
+  const [conflict, setConflict] = useState<(ConflictView & { mine: string; theirsSeq?: number }) | null>(null);
+  const [conflictErr, setConflictErr] = useState<string | null>(null);
+  const conflictRef = useRef(conflict); conflictRef.current = conflict;
+  /** What the open note looked like when this person last saw it in sync (see conflict.ts). */
+  const baseRef = useRef<(Base & { id: string }) | null>(null);
+  const lastBy = useRef<string | undefined>(undefined);
+  const store = useRef<NotesStore>(api);
+  const roomRef = useRef<NotesRoom | null>(null);
+  const teamRoom = useRef<NotesRoom | null>(null);
+  const scopeRef = useRef<CollabScope | null>(null);
+  const copyRef = useRef(false);
+  const connecting = useRef(false);
+  const connectGen = useRef(0);
+  const deniedAt = useRef(0);
+  const rs = useCollabRoom<Note, NotesArrangement, NotesRoom>(room);
+  const team = !!scope && scope.kind !== "personal";
+  const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope!.capabilities.canWrite);
+  const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
+
+  const announce = useCallback((text: string, assertive = false) => setSaid((c) => (assertive ? { ...c, assertive: text } : { ...c, polite: text })), []);
+  /** A blocked write says why once, and nothing else; the same sentence is not repeated for 10 s (design § 7.2). */
+  const denied = () => {
+    const s = scopeRef.current;
+    if (!s || Date.now() - deniedAt.current < 10_000) return;
+    deniedAt.current = Date.now();
+    announce(deniedSentence(s));
+  };
+  const sortBy = (): "recent" | "title" => { const s = roomRef.current?.view().arrangement.sort; return s === "title" || s === "recent" ? s : sortSetting(); };
+  const order = <T extends Note>(list: T[]): T[] => arrangeNotes(list, roomRef.current?.view().arrangement.pinned, sortBy());
+  const remoteOf = (id: string): Remote | null => {
+    const e = roomRef.current?.get(id);
+    return e ? { seq: e.seq, text: e.value.text, ...(e.pending ? { pending: true } : {}), ...(e.by ? { by: lastBy.current } : {}) } : null;
+  };
+  const baseFor = (id: string): Base | undefined => (baseRef.current?.id === id ? baseRef.current : undefined);
+  /** The open note now matches the room: later teammate edits are measured from here. */
+  const rebase = (id: string, text: string, saved?: string) => {
+    const e = roomRef.current?.get(id);
+    const prev = baseFor(id);
+    // A write still queued offline keeps the version it was made on; only an accepted one moves it forward.
+    baseRef.current = { id, text: e?.pending && prev ? prev.text : text, ...(e && !e.pending ? { seq: e.seq } : prev?.seq !== undefined ? { seq: prev.seq } : {}), ...(saved !== undefined ? { saved } : {}) };
+  };
+  /** The version an edit of `id` is made on: the room refuses it if a newer one has landed meanwhile. */
+  const ifSeqFor = (id: string): number | undefined => { const e = roomRef.current?.get(id); return !e ? undefined : e.pending ? baseFor(id)?.seq : e.seq; };
+  const use = (r: NotesRoom | null) => { roomRef.current = r; store.current = r ? roomStore(r, ifSeqFor) : api; setRoom(r); };
+  const unsynced = (id: string) => pending.current !== null || saving.current || !!roomRef.current?.get(id)?.pending;
+  const showConflict = (c: ConflictView & { mine: string; theirsSeq?: number }) => {
+    if (conflictRef.current?.id === c.id) return;
+    conflictRef.current = c; setConflict(c); setConflictErr(null);
+    window.clearTimeout(timer.current);
+    announce(c.sentence);
+  };
+  const clearConflict = () => { conflictRef.current = null; setConflict(null); setConflictErr(null); };
+  const resetView = () => {
+    navigation.current++; listVersion.current++;
+    window.clearTimeout(timer.current); pending.current = null;
+    setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
+    setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+    selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false);
+  };
+
+  const upsert = useCallback((n: NoteView) => { listVersion.current++; setNotes((cur) => order([...(cur ?? []).filter((x) => x.id !== n.id), n])); }, []);
+
+  const load = useCallback(async function reload() {
+    // A room that is still opening, or one that closed because the scope changed, has nothing to show yet.
+    if (connecting.current || roomRef.current?.status === "closed") return;
+    const ws = mini.context?.workspace;
+    const request = ++listRequest.current, version = listVersion.current;
+    try {
+      const result = await store.current.list();
+      if (request !== listRequest.current || ws !== mini.context?.workspace || ws !== workspace.current) return;
+      if (version !== listVersion.current) { void reload(); return; }
+      listVersion.current++; setNotes(order(result)); setListError(null); setError(null);
+    } catch (e) {
+      if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) setListError(explain(e));
+    }
+  }, []);
+
+  /** Read Trash separately from notes; a failed read is not an empty list. */
+  const loadTrash = useCallback(async () => {
+    if (roomRef.current || connecting.current || typeof api.trash !== "function") return;
+    const request = ++trashRequest.current;
+    const ws = workspace.current;
+    try {
+      const list = await api.trash();
+      if (request !== trashRequest.current || ws !== workspace.current || ws !== mini.context?.workspace || roomRef.current) return;
+      if (!Array.isArray(list)) throw new Error("Trash could not be read.");
+      setTrash(list); setTrashError(null);
+    } catch (e) {
+      if (request === trashRequest.current && ws === workspace.current && ws === mini.context?.workspace && !roomRef.current) setTrashError(explain(e));
+    }
+  }, []);
+
+  /** The app is back in front: read the list and Trash, once however many signals announce it. A later return reads again (nothing is cached). */
+  const refreshOnReturn = useCallback(() => {
+    if (returning.current) return;
+    const request = Symbol();
+    returning.current = request;
+    void Promise.allSettled([load(), loadTrash()]).then(() => { if (returning.current === request) returning.current = null; });
+  }, [load, loadTrash]);
+
+  /** Open the room for the current scope (or go back to the worker actions), then list. */
+  const connect = useCallback(async () => {
+    const c = collabApi();
+    if (!c) return load();
+    const gen = ++connectGen.current;
+    teamRoom.current?.close(); teamRoom.current = null;
+    if (copyRef.current) { roomRef.current?.close(); copyRef.current = false; setPersonalCopy(false); }
+    use(null);
+    let s: CollabScope;
+    try { s = c.scope(); } catch { connecting.current = false; return load(); }
+    scopeRef.current = s; setScope(s);
+    if (s.kind === "personal") { connecting.current = false; void loadTrash(); return load(); }
+    connecting.current = true;
+    try {
+      const r = await c.room<Note, NotesArrangement>(NOTES_ROOM, ROOM_OPTS);
+      if (gen !== connectGen.current) { r.close(); return; }
+      scopeRef.current = r.scope; setScope(r.scope);
+      if (r.scope.kind === "personal") { r.close(); void loadTrash(); }
+      else { teamRoom.current = r; use(r); }
+    } catch (e) {
+      if (gen !== connectGen.current) return;
+      setError(explain(e));
+    }
+    connecting.current = false;
+    await load();
+  }, [load, loadTrash]);
+
+  // ---- saving: one serialized queue; the first keystroke of a new note creates it
+  const runSave = useCallback(() => {
+    chain.current = chain.current.then(async () => {
+      if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
+      // While two versions disagree nothing is sent: the person's text stays in the editor until they choose.
+      if (conflictRef.current) { setSave("error"); setSaveErr("Choose which version to keep first (see the notice above the note)."); return false; }
+      const text = pending.current;
+      if (text === null) { setSave("saved"); setSaveErr(null); return true; }
+      pending.current = null;
+      saving.current = true;
+      setSave("saving");
+      try {
+        const s = selRef.current;
+        if (s.kind === "note" && roomRef.current) {
+          // A teammate's newer version (or a delete) must not be overwritten by a save that never saw it.
+          const v = detect({ base: baseFor(s.id), remote: remoteOf(s.id), mine: text, unsynced: true });
+          if (v.kind === "conflict") {
+            pending.current ??= text;
+            showConflict({ id: s.id, mine: v.mine, theirs: v.theirs, deleted: v.deleted, sentence: conflictSentence(v.by, v.deleted, roomRef.current.status !== "live"), theirsSeq: roomRef.current.get(s.id)?.seq });
+            setSave("error"); setSaveErr("Choose which version to keep first (see the notice above the note)."); return false;
+          }
+        }
+        if (s.kind === "note") {
+          upsert(await store.current.update(s.id, { text }, workspace.current));
+          if (roomRef.current) rebase(s.id, text, text);
+        }
+        else if (s.kind === "new") {
+          if (!text.trim()) { setSave("idle"); return true; }
+          const r = await store.current.create(text, false, workspace.current);
+          upsert(r.note);
+          const next: Sel = { kind: "note", id: r.id };
+          selRef.current = next; setSel(next);
+        }
+        if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
+        setSave("saved"); setSaveErr(null); return true;
+      } catch (e) { pending.current ??= text; setSave("error"); setSaveErr(conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e)); return false; }
+      finally { saving.current = false; }
+    });
+    return chain.current;
+  }, [upsert]);
+
+  const flush = useCallback(async () => {
+    window.clearTimeout(timer.current);
+    do { if (!await runSave()) return false; } while (pending.current !== null);
+    return true;
+  }, [runSave]);
+  const onInput = (text: string) => {
+    navigation.current++;
+    setDraft(text); pending.current = text; setSave("idle");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(runSave, 700);
+  };
+
+  /** Settle an edit conflict: the chosen text becomes the note and is saved on top of the version that was refused. */
+  const settle = async (choice: Choice) => {
+    const c = conflictRef.current;
+    if (!c) return;
+    const open = selRef.current;
+    if (c.deleted) {
+      // Their delete: "Keep mine" brings the text back as a new note; accepting the deletion closes this one.
+      clearConflict();
+      if (choice === "mine") {
+        setDraft(c.mine); pending.current = c.mine; baseRef.current = null;
+        const next: Sel = { kind: "new" }; selRef.current = next; setSel(next);
+        if (await flush()) announce("Your version was kept as a new note.");
+      } else {
+        pending.current = null; window.clearTimeout(timer.current);
+        selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setSave("idle"); setSaveErr(null); baseRef.current = null;
+        announce("The deletion was accepted.");
+      }
+      return;
+    }
+    const r = resolve(choice, c.mine, c.theirs);
+    if (!r.ok) { setConflictErr(r.reason); return; }
+    clearConflict();
+    // From here the note is measured against their version, so the chosen text is saved on top of it.
+    baseRef.current = open.kind === "note" ? { id: open.id, text: c.theirs, ...(c.theirsSeq !== undefined ? { seq: c.theirsSeq } : {}) } : null;
+    setDraft(r.text);
+    pending.current = r.text === c.theirs ? null : r.text;
+    if (pending.current === null) { setSave("saved"); setSaveErr(null); } else await flush();
+    announce(choice === "mine" ? "Kept your version." : choice === "theirs" ? "Kept their version." : "Kept both versions.");
+  };
+
+  // ---- boot + external changes
+  useEffect(() => {
+    if (collabApi()) {
+      void connect().then(() => { void loadTrash(); applyParams(mini.view.params); });
+    } else {
+      void load(); void loadTrash();
+      applyParams(mini.view.params);
+    }
+    const offCtx = mini.on("context", (context) => {
+      setCtx(context);
+      if (workspace.current === mini.context?.workspace) return;
+      navigation.current++;
+      window.clearTimeout(timer.current);
+      if (pending.current !== null || saving.current) { setSave("error"); setSaveErr(WS_CHANGED); return; }
+      workspace.current = mini.context?.workspace;
+      setNotes(null); setListError(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+      selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false); void load(); void loadTrash();
+    });
+    const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
+    const onFocus = refreshOnReturn;
+    const onBlur = () => { returning.current = null; };
+    const onHide = () => { void flush(); };
+    window.addEventListener("focus", onFocus); window.addEventListener("pagehide", onHide);
+    window.addEventListener("blur", onBlur);
+    const offSet = mini.on("settings", () => setNotes((c) => (c ? order(c) : c)));
+    // A later hand-off (a Dashboard widget, the sidebar) to the open view: `command view.params {noteId}`.
+    // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
+    const offParams = mini.on("command", ({ name, args }) => {
+      if (name === "view.params") applyParams(args);
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) void acts.current.undoDelete();
+    });
+    // Pinned notes in Mini's sidebar: clicking one opens it here; "Unpin" from its menu unpins it.
+    const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await openNote(id) })) ?? (() => {});
+    const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
+      if (action === "place" || action === "spot" || action === "forgetSpot") return placeActs.current(id, action);
+      if (action !== "unpin") return { done: false };
+      if (readOnlyRef.current) { denied(); return { done: false }; }
+      try { upsert(await store.current.update(id, { pinned: false }, mini.context?.workspace)); } catch (e) { setError(explain(e)); return { done: false }; }
+      return { done: true };
+    }) ?? (() => {});
+    const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
+    if (rootRef.current) ro.observe(rootRef.current);
+    return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
+  }, []);
+
+  /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ query }` searches, `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview. */
+  function applyParams(p: unknown) {
+    if (!p || typeof p !== "object") return;
+    const a = p as { noteId?: unknown; tag?: unknown; query?: unknown; trash?: unknown; mode?: unknown };
+    if (a.mode === "write" || a.mode === "split" || a.mode === "preview") setMode(a.mode);
+    if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
+    if (typeof a.query === "string") { setViewScope("notes"); setQuery(a.query.slice(0, 200)); }
+    if (a.trash === true) void acts.current.openTrash();
+    if (typeof a.noteId === "string") void openNote(a.noteId);
+  }
+
+  const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
+  const [docTitle, docSubtitle] = notesTitle(sel.kind, sel.kind === "trash" ? (trashedForTitle?.text ?? "Deleted note") : draft, notes?.length);
+  useEffect(() => { try { mini.ui?.setTitle?.(docTitle, docSubtitle); } catch { /* not hosted */ } }, [docTitle, docSubtitle]);
+
+  // ---- search (through notes.search.v1)
+  useEffect(() => {
+    if (!query.trim()) { setHits(null); return; }
+    // This query's own earlier answer stays up while a save re-runs it; any other query's answer goes.
+    setHits((cur) => (cur?.query === query && !cur.error ? cur : null));
+    let live = true;
+    const from = store.current, ws = workspace.current;
+    const stillHere = () => live && from === store.current && ws === workspace.current && ws === mini.context?.workspace;
+    const t = setTimeout(() => {
+      from.search(query).then((list) => { if (stillHere()) setHits({ query, list }); })
+        .catch((e) => { if (stillHere()) setHits({ query, list: [], error: explain(e) }); });
+    }, 160);
+    return () => { live = false; clearTimeout(t); };
+  }, [query, notes, searchAttempt]);
+
+  // ---- navigation
+  const openNote = useCallback(async (id: string) => {
+    const ws = workspace.current;
+    if (deletingRef.current?.id === id && deletingRef.current.ws === ws) return false;
+    const nav = ++navigation.current;
+    if (!await flush()) return false;
+    if (nav !== navigation.current) return false;
+    let n: NoteView | undefined;
+    let version: number;
+    do {
+      version = listVersion.current;
+      try { n = (await store.current.list()).find((x) => x.id === id); }
+      catch (e) {
+        if (nav === navigation.current && ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
+        return false;
+      }
+      if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
+    } while (version !== listVersion.current);
+    if (!n) { setError("That note no longer exists."); return false; }
+    upsert(n);
+    pending.current = null; setSave("idle"); setSaveErr(null);
+    setViewScope("notes");
+    clearConflict();
+    if (roomRef.current) rebase(id, n.text);
+    setDraft(n.text); const s: Sel = { kind: "note", id }; selRef.current = s; setSel(s); return true;
+  }, [flush, upsert]);
+
+  const renderedWorkspace = workspace.current;
+  const select = async (n: NoteView) => {
+    if (renderedWorkspace !== workspace.current || renderedWorkspace !== mini.context?.workspace) return;
+    if (deletingRef.current?.id === n.id && deletingRef.current.ws === renderedWorkspace) return;
+    if (sel.kind === "note" && sel.id === n.id) return;
+    await openNote(n.id);
+  };
+  const startNew = async () => {
+    if (readOnlyRef.current) { denied(); return false; }
+    const ws = workspace.current;
+    const nav = ++navigation.current;
+    if (!await flush()) return false;
+    if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
+    pending.current = null; setSave("idle"); setSaveErr(null); setQuery(""); setHits(null);
+    setDraft(""); const s: Sel = { kind: "new" }; selRef.current = s; setSel(s);
+    setViewScope("notes"); setMode((m) => (m === "preview" ? "write" : m));
+    setTimeout(() => taRef.current?.focus(), 0);
+    return true;
+  };
+  const startFrom = async (text: string) => {
+    if (!await startNew()) return;
+    onInput(text);
+    setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(text.length, text.length); } }, 0);
+  };
+  const focusSearch = () => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input"); f?.focus(); f?.select(); };
+  const back = async () => { const ws = workspace.current; const nav = ++navigation.current; if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false; setSel({ kind: "none" }); selRef.current = { kind: "none" }; return true; };
+
+  // Top-bar actions (AK17): "New note" and "Search" in the strip run these through the UI-handled actions below.
+  const acts = useRef({ startNew, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
+  useEffect(() => {
+    const offNew = mini.handle("notes.new.v1", async () => ({ started: await acts.current.startNew() }));
+    const offFind = mini.handle("notes.search.open.v1", async () => {
+      if (selRef.current.kind !== "none" && !await acts.current.back()) return { focused: false };
+      setViewScope("notes");
+      setTimeout(() => acts.current.focusSearch(), 0);
+      return { focused: true };
+    });
+    return () => { offNew(); offFind(); };
+  }, []);
+
+  const notesRef = useRef(notes); notesRef.current = notes;
+  const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
+  const togglePin = async () => {
+    if (!current) return;
+    if (readOnlyRef.current) { denied(); return; }
+    const ws = workspace.current;
+    if (!await flush()) return;
+    if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+    // A pin is a place: pinning keeps where the person is in the note, quietly, before the sidebar entry is published.
+    if (!current.pinned) await keepSpot(current.id);
+    try { const note = await store.current.update(current.id, { pinned: !current.pinned }, ws); if (ws === workspace.current && ws === mini.context?.workspace) upsert(note); } catch (e) { setError(explain(e)); }
+  };
+
+  // ---- Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.
+  const keepsSpots = () => store.current === api;
+  /** Keep where the person is in the open note `id` as its place's spot. Answers the spot, or null when none was kept. */
+  async function keepSpot(id: string): Promise<NoteSpot | null> {
+    if (!keepsSpots() || selRef.current.kind !== "note" || selRef.current.id !== id) return null;
+    const text = draftRef.current;
+    const at = readSpotPosition(text, taRef.current, previewRef.current);
+    const spot = spotAt(text, at.pos, at.end);
+    try { await mini.kv.set(spotKey(id), spot, workspace.current); return spot; } catch { return null; }
+  }
+  /** Show the sidebar entry's new place state without waiting for the next save (the worker republishes on every change). */
+  async function republishPlace(id: string, state: PlaceState) {
+    try {
+      const n = notesRef.current?.find((x) => x.id === id);
+      const cur = n && (await mini.sidebar.list()).find((e) => e.id === id);
+      if (!n || !cur) return;
+      const fresh = sidebarEntries([{ ...n, text: selRef.current.kind === "note" && selRef.current.id === id ? draftRef.current : n.text }], () => state)[0];
+      if (!fresh) return;
+      const { subtitle: _old, ...rest } = cur;
+      await mini.sidebar.upsert([{ ...rest, ...(fresh.subtitle ? { subtitle: fresh.subtitle } : {}), actions: fresh.actions }]);
+    } catch { /* the sidebar is a view: the next save republishes it */ }
+  }
+  placeActs.current = async (id, action) => {
+    const ws = workspace.current;
+    if (action === "place") {
+      if (!(selRef.current.kind === "note" && selRef.current.id === id) && !await openNote(id)) return { done: false };
+      let spot: unknown = null;
+      try { spot = keepsSpots() ? await mini.kv.get(spotKey(id), ws) : null; } catch { spot = null; }
+      // Let the opened note's text reach the text box and the preview first (a render, usually the next task).
+      const drawn = () => shownSel.current.kind === "note" && shownSel.current.id === id;
+      for (let i = 0; i < 40 && !drawn(); i++) await new Promise((r) => setTimeout(r, 25));
+      if (ws !== workspace.current || selRef.current.kind !== "note" || selRef.current.id !== id || !drawn()) return { done: false };
+      if (!isSpot(spot)) return { done: true, found: "none" };
+      const text = draftRef.current;
+      const r = resolveSpot(text, spot);
+      showSpot(text, r.pos, r.end, taRef.current, previewRef.current);
+      const note = spotNote(r, spot);
+      if (note) { mini.ui.toast(note); announce(note); }
+      if (r.found === "moved") void republishPlace(id, "moved");
+      return { done: true, found: r.found };
+    }
+    if (!keepsSpots()) throw new Error("Notes keeps places only for notes in your own workspace.");
+    if (action === "spot") {
+      if (selRef.current.kind !== "note" || selRef.current.id !== id) throw new Error("Open this note first, then remember a spot in it.");
+      if (!notesRef.current?.find((x) => x.id === id)?.pinned) throw new Error("Pin this note first: a pin is a place.");
+      const spot = await keepSpot(id);
+      if (!spot) throw new Error("Couldn't keep a spot in this note. Try again.");
+      const title = titleOf(draftRef.current);
+      mini.ui.toast(spot.sel ? `Mini will bring you back to this passage in ${title}` : `Mini will bring you back here in ${title}`);
+      void republishPlace(id, "kept");
+      return { done: true };
+    }
+    // forgetSpot
+    try { await mini.kv.delete(spotKey(id), ws); } catch (e) { throw new Error(explain(e)); }
+    void republishPlace(id, null);
+    return { done: true };
+  };
+  const remove = async () => {
+    if (sel.kind !== "note" || deletingRef.current) return;
+    if (readOnlyRef.current) { setConfirmDelete(false); denied(); return; }
+    if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return; }
+    const ws = workspace.current;
+    const id = sel.id;
+    const inRoom = !!roomRef.current;
+    deletingRef.current = { id, ws }; setDeleting(id);
+    navigation.current++;
+    setConfirmDelete(false);
+    try {
+      if (!await flush()) return;
+      const gone = !inRoom ? notesRef.current?.find((n) => n.id === id) : undefined;
+      await store.current.remove(id, ws);
+      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      listVersion.current++;
+      setNotes((c) => (c ?? []).filter((n) => n.id !== id));
+      if (!inRoom) {
+        trashRequest.current++;
+        // It is in Trash now, not gone: show it there and let the toast take the delete back.
+        if (gone) setTrash((c) => [{ ...gone, trashedAt: Date.now() }, ...(c ?? []).filter((n) => n.id !== id)]);
+        lastTrashed.current = { id, ws };
+      }
+      if (selRef.current.kind === "note" && selRef.current.id === id) {
+        pending.current = null;
+        setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
+      }
+      mini.ui.toast(inRoom ? "Note deleted" : "Note moved to Trash", inRoom ? undefined : UNDO);
+    } catch (e) { setError(explain(e)); if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); } }
+    finally { deletingRef.current = null; setDeleting(null); }
+  };
+
+  // ---- trash: deleted notes wait here until they are restored or deleted for good
+  const openTrash = useCallback(async () => { if (roomRef.current) return; setViewScope("trash"); setTag(null); await loadTrash(); }, [loadTrash]);
+  const closeTrash = () => {
+    setViewScope("notes");
+    if (selRef.current.kind === "trash") { selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); }
+  };
+  const openTrashed = async (n: NoteView) => {
+    const ws = workspace.current;
+    const nav = ++navigation.current;
+    if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return;
+    pending.current = null; setSave("idle"); setSaveErr(null); setDraft("");
+    const s: Sel = { kind: "trash", id: n.id }; selRef.current = s; setSel(s);
+  };
+  const restoreNote = async (id: string) => {
+    const ws = workspace.current;
+    if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
+    const key = JSON.stringify([ws, id]);
+    if (restoringTrash.current.has(key)) return;
+    restoringTrash.current.add(key);
+    try {
+      const note = await api.restore(id, ws);
+      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      upsert(note);
+      trashRequest.current++;
+      setTrash((c) => (c ? c.filter((n) => n.id !== id) : c));
+      if (lastTrashed.current?.id === id) lastTrashed.current = null;
+      // Show it again when nothing else is open (or it was being looked at in Trash); never over a note being written.
+      const s = selRef.current;
+      if (s.kind === "none" || (s.kind === "trash" && s.id === id)) {
+        navigation.current++;
+        pending.current = null; setSave("idle"); setSaveErr(null); setDraft(note.text);
+        const next: Sel = { kind: "note", id }; selRef.current = next; setSel(next); setViewScope("notes");
+      }
+      mini.ui.toast("Note restored");
+    } catch (e) {
+      if (ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
+    } finally { restoringTrash.current.delete(key); }
+  };
+  const undoDelete = async () => {
+    const last = lastTrashed.current;
+    if (!last || last.ws !== workspace.current || last.ws !== mini.context?.workspace) return;
+    lastTrashed.current = null;
+    await restoreNote(last.id);
+  };
+  const purge = async (target: PurgeChoice) => {
+    if (purgeFlight.current) return;
+    const ws = workspace.current;
+    setConfirmPurge(null);
+    if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
+    if (target.kind === "all") {
+      const current = new Map((trash ?? []).map(note => [note.id, note.trashedAt]));
+      if (trashError !== null || !target.reviewed.length || current.size !== target.reviewed.length ||
+          target.reviewed.some(note => !current.has(note.id) || current.get(note.id) !== note.trashedAt)) {
+        setError("Trash changed. Review the updated list before emptying it.");
+        return;
+      }
+    }
+    const reviewed = target.kind === "all" ? target.reviewed : [target];
+    const gone: string[] = [];
+    purgeFlight.current = true;
+    setError(null);
+    setPurging(true);
+    try {
+      for (const { id, trashedAt } of reviewed) {
+        if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+        if (typeof trashedAt !== "number" || !Number.isSafeInteger(trashedAt) || trashedAt < 0) {
+          throw new Error("Retry Trash to reload the reviewed timestamp.");
+        }
+        const deleted = await api.remove(id, ws, true, trashedAt);
+        if (deleted !== true) throw new Error("Check Trash before trying again.");
+        gone.push(id);
+      }
+      if (ws === workspace.current && ws === mini.context?.workspace) {
+        mini.ui.toast(target.kind === "all"
+          ? `${gone.length} reviewed ${gone.length === 1 ? "note" : "notes"} deleted permanently`
+          : "Note deleted permanently");
+      }
+    } catch (e) {
+      if (ws === workspace.current && ws === mini.context?.workspace) {
+        trashRequest.current++;
+        setTrashError(`Confirmed ${gone.length} of ${reviewed.length} permanent deletions. ${explain(e)}`);
+      }
+    }
+    finally {
+      purgeFlight.current = false;
+      setPurging(false);
+      if (gone.length && ws === workspace.current && ws === mini.context?.workspace) {
+        trashRequest.current++;
+        setTrash((c) => (c ? c.filter((n) => !gone.includes(n.id)) : c));
+        if (lastTrashed.current && gone.includes(lastTrashed.current.id)) lastTrashed.current = null;
+        const s = selRef.current;
+        if (s.kind === "trash" && gone.includes(s.id)) { selRef.current = { kind: "none" }; setSel({ kind: "none" }); }
+      }
+    }
+  };
+  acts.current = { startNew, back, focusSearch, select, openTrashed, openTrash, undoDelete };
+
+  // Patch cables (labs; src/cables.ts): a cable the person plugged into this pane adds a line to the open note, through the
+  // same path as typing; Undo takes that line back out while it is still there. Only the shell sends these commands.
+  const cableNow = (): string | null => {
+    const open = selRef.current;
+    return cableRefusal({
+      team: team && !personalCopy, readOnly: readOnlyRef.current, conflict: !!conflictRef.current,
+      trash: open.kind === "trash" || (open.kind === "none" && viewScope === "trash"),
+      locked: open.kind === "note" && deletingRef.current?.id === open.id,
+    });
+  };
+  const cableActs = useRef({ in: async (_i: unknown): Promise<{ ok: boolean; reason?: string }> => ({ ok: false }), undo: async (_i: unknown): Promise<{ ok: boolean; reason?: string }> => ({ ok: false }) });
+  cableActs.current = {
+    in: async (input) => {
+      const line = cableText(input);
+      if (!line) return { ok: false, reason: "Nothing to add." };
+      const no = cableNow();
+      if (no) return { ok: false, reason: no };
+      if (selRef.current.kind === "none") {
+        if (!await startNew()) return { ok: false, reason: "Notes could not open a new note for it." };
+        onInput(line);
+      } else onInput(appendLine(draftRef.current, line));
+      const from = (input as { from?: unknown } | null)?.from;
+      announce(`Added a line${typeof from === "string" && from ? ` from ${from.slice(0, 40)}` : ""}.`);
+      return { ok: true };
+    },
+    undo: async (input) => {
+      const no = cableNow();
+      if (no) return { ok: false, reason: no };
+      const next = removeLine(draftRef.current, cableText(input));
+      if (next === null) return { ok: false, reason: "That line is no longer in the note open in Notes." };
+      onInput(next);
+      announce("Took the line back out.");
+      return { ok: true };
+    },
+  };
+  useEffect(() => {
+    const offIn = mini.handle(CABLE_IN, (input: unknown) => cableActs.current.in(input));
+    const offUndo = mini.handle(CABLE_UNDO, (input: unknown) => cableActs.current.undo(input));
+    return () => { offIn(); offUndo(); };
+  }, []);
+  /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
+  const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);
+
+  // ---- preview: ticking a box rewrites exactly that line and saves; [[links]] open (or offer to create) a note
+  const mdActs = useRef({ toggleTask: (_line: number, _checked: boolean) => {}, followLink: (_title: string) => {}, pickTag: (_t: string) => {} });
+  mdActs.current = {
+    toggleTask: (line: number, checked: boolean) => {
+      if (readOnlyRef.current) { denied(); return; }
+      const next = toggleTaskLine(draftRef.current, line, checked);
+      if (next === draftRef.current) return;
+      draftRef.current = next;
+      onInput(next);
+      void flush();
+    },
+    followLink: (title: string) => {
+      const target = findNoteByTitle(notesRef.current ?? [], title);
+      if (target) void openNote(target.id); else if (!readOnlyRef.current) setCreateLink(title); else denied();
+    },
+    pickTag: (t: string) => { setViewScope("notes"); setTag((cur) => (cur === t ? null : t)); if (compact && selRef.current.kind !== "none") void back(); },
+  };
+  const toggleTask = useCallback((line: number, checked: boolean) => mdActs.current.toggleTask(line, checked), []);
+  const hasNote = useCallback((title: string) => !!findNoteByTitle(notesRef.current ?? [], title), []);
+  const followLink = useCallback((title: string) => mdActs.current.followLink(title), []);
+  const createLinked = async () => {
+    const title = createLink;
+    setCreateLink(null);
+    if (!title) return;
+    if (readOnlyRef.current) { denied(); return; }
+    const ws = workspace.current;
+    const nav = ++navigation.current;
+    if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return;
+    try {
+      const r = await store.current.create(`${title}\n\n`, false, ws);
+      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      upsert(r.note);
+      if (nav !== navigation.current) return;
+      pending.current = null; setSave("idle"); setSaveErr(null); setDraft(r.note.text);
+      const s: Sel = { kind: "note", id: r.id }; selRef.current = s; setSel(s);
+      setMode((m) => (m === "preview" ? "write" : m));
+      setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 0);
+    } catch (e) { setError(explain(e)); }
+  };
+  const pickTag = useCallback((t: string) => mdActs.current.pickTag(t), []);
+
+  const copy = async () => {
+    try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toast("Could not copy"); return false; }
+  };
+
+  // ---- history: earlier versions of the open note (kept by the worker on save), stepped through with the RewindScrubber
+  const selId = sel.kind === "note" ? sel.id : null;
+
+  // ---- collaboration: follow the scope, the room and the people in it
+  useEffect(() => {
+    const c = collabApi();
+    if (!c) return;
+    return c.onScope((s) => {
+      const cur = scopeRef.current;
+      // My personal copy stays open while the shell shows this workspace as personal; only the team's access may change under it.
+      if (copyRef.current && cur && s.workspaceId === cur.workspaceId && (s.kind === "personal" || s.key === cur.key)) {
+        if (s.kind !== "personal") { scopeRef.current = s; setScope(s); }
+        return;
+      }
+      // Same scope: only the access changed, and the room says so itself.
+      if (cur && s.key === cur.key) {
+        scopeRef.current = s; setScope(s);
+        // Back in the scope whose room closed while typing was held: open it again so the held text can be saved.
+        if (s.kind !== "personal" && (!teamRoom.current || teamRoom.current.status === "closed")) void connect();
+        return;
+      }
+      // Unsaved typing is being held for the workspace it belongs to (see the context listener).
+      if (workspace.current !== mini.context?.workspace && (pending.current !== null || saving.current)) return;
+      const go = () => {
+        // The scope and the context change together; whichever arrives first, the list follows the new workspace.
+        workspace.current = mini.context?.workspace;
+        resetView();
+        void connect().then(() => { if (scopeRef.current) announce(modeSentence(scopeRef.current)); });
+      };
+      // Another workspace with nothing unsaved: there is nothing to flush (a save there would be refused anyway).
+      if (workspace.current !== mini.context?.workspace) go();
+      else void flush().then((ok) => { if (ok) go(); });
+    });
+  }, [connect]);
+
+  useEffect(() => {
+    if (!room) return;
+    let wasOffline = room.status === "offline";
+    const offs = [
+      room.subscribe("change", (e) => {
+        if (e.origin === "local") return;
+        void load();
+        const s = selRef.current;
+        const open = s.kind === "note" ? s.id : null;
+        if (e.by?.name) lastBy.current = e.by.name;
+        if (open && e.removed.includes(open) && unsynced(open)) {
+          showConflict({ id: open, mine: draftRef.current, theirs: "", deleted: true, sentence: conflictSentence(lastBy.current, true, false) });
+          return;
+        }
+        if (open && e.removed.includes(open)) {
+          pending.current = null; window.clearTimeout(timer.current);
+          selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setSave("idle"); setSaveErr(null);
+          announce(e.by ? `${e.by.name} deleted the note you had open.` : "The note you had open was deleted.");
+          return;
+        }
+        const mine = open ? e.entries.find((x) => x.id === open) : undefined;
+        // What a teammate typed replaces the text only while nothing of mine is waiting to be saved.
+        if (mine) {
+          const remote: Remote = { seq: mine.seq, text: mine.value.text, ...(mine.pending ? { pending: true } : {}), ...(lastBy.current ? { by: lastBy.current } : {}) };
+          const v = detect({ base: baseFor(mine.id), remote, mine: draftRef.current, unsynced: unsynced(mine.id) });
+          if (v.kind === "adopt") { setDraft(v.text); rebase(mine.id, v.text); }
+          else if (v.kind === "conflict") showConflict({ id: mine.id, mine: v.mine, theirs: v.theirs, deleted: false, sentence: conflictSentence(v.by, false, wasOffline), theirsSeq: mine.seq });
+          else if (!unsynced(mine.id) && !conflictRef.current) rebase(mine.id, mine.value.text);
+          return;
+        }
+        const n = e.entries.length + e.removed.length;
+        if (e.by && n) announce(`${e.by.name} changed ${n} ${n === 1 ? "note" : "notes"}.`);
+      }),
+      // The room refused a write made on an older version (a queued offline edit that reconnect found outdated).
+      room.subscribe("conflict", (c) => {
+        const theirs = c.theirs.value?.text;
+        if (selRef.current.kind !== "note" || selRef.current.id !== c.id || conflictRef.current) return;
+        if (theirs === undefined) { if (unsynced(c.id) || draftRef.current === c.mine.text) showConflict({ id: c.id, mine: draftRef.current, theirs: "", deleted: true, sentence: conflictSentence(lastBy.current, true, false) }); return; }
+        const v = detect({ base: baseFor(c.id), remote: { seq: c.theirs.seq, text: theirs }, mine: draftRef.current, unsynced: true });
+        if (v.kind === "conflict") showConflict({ id: c.id, mine: v.mine, theirs: v.theirs, deleted: false, sentence: conflictSentence(lastBy.current, false, true), theirsSeq: c.theirs.seq });
+      }),
+      room.subscribe("arrange", () => { listVersion.current++; setNotes((c) => (c ? order(c) : c)); }),
+      room.subscribe("access", (e) => {
+        if (copyRef.current) return;
+        scopeRef.current = room.scope; setScope(room.scope);
+        if (e.readOnly) setNoteHidden(false);
+        // Assertive only when edit access is lost while the editor has focus (design § 6.3).
+        announce(e.readOnly ? "Your access changed to view only." : `Your access changed. You can edit as ${e.role}.`, e.readOnly && !!taRef.current && document.activeElement === taRef.current);
+      }),
+      room.subscribe("status", (e) => {
+        if (e.status === "offline") { wasOffline = true; announce("Offline. Changes will sync when you reconnect."); }
+        else if (e.status === "live" && wasOffline) { wasOffline = false; announce("Back online."); }
+      }),
+    ];
+    return () => { for (const off of offs) off(); };
+  }, [room, load]);
+
+  // Which note I have open, and whether I am typing in it, for teammates to see.
+  useEffect(() => {
+    if (!room || room.status === "closed") return;
+    room.setPresence({ selection: selId ? [selId] : [], editing: focused && selId && !readOnly ? selId : null });
+  }, [room, selId, focused, readOnly]);
+
+  useEffect(() => () => { connectGen.current++; teamRoom.current?.close(); if (roomRef.current !== teamRoom.current) roomRef.current?.close(); }, []);
+
+  /** Work in my personal copy of the team's notes: the one kept from last time, or (`fresh`) a new copy of what the team has now. */
+  const openCopy = async (fresh: boolean) => {
+    const c = collabApi(), from = teamRoom.current, s = scopeRef.current;
+    if (!c || !from || !s || switching) return;
+    setSwitching(true);
+    try {
+      if (!await flush()) return;
+      let copy: NotesRoom | null = null;
+      if (!fresh) {
+        const kept = await c.room<Note, NotesArrangement>(COPY_ROOM, { ...ROOM_OPTS, scope: "personal" });
+        if (kept.origin?.scopeKey === s.key && kept.origin.room === NOTES_ROOM) copy = kept; else kept.close();
+      }
+      copy ??= await from.fork(COPY_ROOM);
+      copyRef.current = true; setPersonalCopy(true);
+      resetView(); use(copy);
+      try { c.setMode("personal"); } catch { /* an older shell: the copy still works */ }
+      await load();
+      announce(modeSentence(s, true));
+    } catch (e) { setError(explain(e)); }
+    finally { setSwitching(false); }
+  };
+  const backToTeam = async () => {
+    const c = collabApi();
+    if (!c || !copyRef.current || switching) return;
+    setSwitching(true);
+    try {
+      if (!await flush()) return;
+      roomRef.current?.close();
+      copyRef.current = false; setPersonalCopy(false);
+      resetView();
+      try { c.setMode("team"); } catch { /* an older shell */ }
+      const t = teamRoom.current;
+      if (t && t.status !== "closed") { use(t); await load(); } else await connect();
+      if (scopeRef.current) announce(modeSentence(scopeRef.current));
+    } finally { setSwitching(false); }
+  };
+  /** My own sort of the list: kept in `room.personal`, so it works for every role and is never shared. */
+  const toggleSort = async () => {
+    const r = roomRef.current;
+    if (!r) return;
+    const next = sortBy() === "title" ? "recent" : "title";
+    try { await r.personal.arrange({ sort: next }); announce(next === "title" ? "Sorted by title, for you only." : "Sorted by most recent, for you only."); } catch (e) { setError(explain(e)); }
+  };
+  const { peerByNote, editingByNote } = useMemo(() => {
+    const byNote = new Map<string, (typeof rs.peers)[number]>();
+    const editing = new Map<string, (typeof rs.peers)[number]>();
+    if (team && !personalCopy) {
+      for (const p of rs.peers) {
+        if (p.selection) {
+          for (const id of p.selection) if (!byNote.has(id)) byNote.set(id, p);
+        }
+      }
+      for (const p of rs.peers) {
+        if (p.editing) {
+          if (!editing.has(p.editing)) editing.set(p.editing, p);
+          // Editing peer takes priority over mere selection, matching the earlier scan order.
+          if (editing.get(p.editing) === p) byNote.set(p.editing, p);
+        }
+      }
+    }
+    return { peerByNote: byNote, editingByNote: editing };
+  }, [team, personalCopy, rs.peers]);
+  const peerEditing = selId ? editingByNote.get(selId) : undefined;
+  const loadRevisions = useCallback(async (id: string) => {
+    const ws = workspace.current;
+    if (ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
+    const request = ++historyRequest.current;
+    const currentRequest = () => request === historyRequest.current && ws === workspace.current &&
+      ws === mini.context?.workspace && selRef.current.kind === "note" && selRef.current.id === id;
+    try {
+      const list = await api.revisions(id);
+      if (currentRequest()) setRevisions(list);
+    } catch (e) { if (currentRequest()) { setRevisions((c) => c ?? []); setError(explain(e)); } }
+  }, []);
+  useEffect(() => {
+    setHistoryOpen(false); setRevisions(null); setRevSel(CURRENT_REVISION);
+    return () => { historyRequest.current++; };
+  }, [selId, sel.kind]);
+  // a save while the panel is open may have set a version aside: show it
+  useEffect(() => { if (historyOpen && save === "saved" && selId) void loadRevisions(selId); }, [save, historyOpen, selId]);
+  const toggleHistory = async () => {
+    const request = ++historyRequest.current;
+    if (historyOpen) { setHistoryOpen(false); setRevSel(CURRENT_REVISION); return; }
+    if (!selId) return;
+    const ws = workspace.current;
+    setHistoryOpen(true); setRevSel(CURRENT_REVISION);
+    if (!await flush() || request !== historyRequest.current || ws !== workspace.current) return;
+    await loadRevisions(selId);
+  };
+  const restoreRevision = async (revisionId: string) => {
+    if (!current || revisionId === CURRENT_REVISION || restoringRevision.current) return;
+    const ws = workspace.current;
+    const nav = navigation.current;
+    const id = current.id;
+    const sameWorkspace = () => ws === workspace.current && ws === mini.context?.workspace;
+    const sameNote = () => sameWorkspace() && nav === navigation.current && selRef.current.kind === "note" && selRef.current.id === id;
+    restoringRevision.current = true;
+    setRestoring(true);
+    setError(null);
+    try {
+      // unsaved typing is saved first, so it becomes a version that can be brought back too
+      if (!await flush() || !sameNote()) return;
+      const note = await api.restoreRevision(id, revisionId, ws);
+      if (!sameWorkspace()) return;
+      upsert(note);
+      if (!sameNote()) return;
+      if (pending.current === null) {
+        setDraft(note.text); setSave("saved"); setSaveErr(null);
+      }
+      setRevSel((selected) => selected === revisionId ? CURRENT_REVISION : selected);
+      await loadRevisions(id);
+      if (sameNote()) mini.ui.toast("Earlier version restored");
+    } catch (e) { if (sameNote()) setError(explain(e)); }
+    finally { restoringRevision.current = false; setRestoring(false); }
+  };
+  const timeline = useMemo(() => revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }), [revisions, draft, current?.updatedAt]);
+  const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
+
+  const keyActs = useRef({ startNew, flush, setMode });
+  keyActs.current = { startNew, flush, setMode };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") { e.preventDefault(); void keyActs.current.startNew(); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void keyActs.current.flush(); }
+      const k = selRef.current.kind;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && (k === "note" || k === "new")) { e.preventDefault(); keyActs.current.setMode((m) => (m === "write" ? "preview" : "write")); }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+
+  const inTrash = !room && viewScope === "trash";
+  const tags = useMemo(() => {
+    const all = tagCounts(notes ?? []);
+    return tag && !all.some((t) => t.tag === tag) ? [{ tag, count: 0 }, ...all] : all;
+  }, [notes, tag]);
+  const shown: (NoteView & { snippet?: string })[] | null = useMemo(() => {
+    const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query ? hits.list : null) : notes;
+    return base && tag && !inTrash ? base.filter((n) => hasTag(n, tag)) : base;
+  }, [inTrash, trash, query, hits, notes, tag]);
+  const sections = useMemo(() => {
+    const list = shown ?? [];
+    if (query.trim() || inTrash) return [{ label: "", items: list }];
+    const pinned = list.filter((n) => n.pinned);
+    const rest = list.filter((n) => !n.pinned);
+    return [{ label: pinned.length && rest.length ? "Pinned" : "", items: pinned }, { label: pinned.length ? "Notes" : "", items: rest }].filter((s) => s.items.length);
+  }, [shown, query, inTrash]);
+
+  const trashed = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
+  const draftTitle = titleOf(draft);
+  const backlinks = useMemo(() => (selId && notes ? backlinksFor({ id: selId, text: draftTitle }, notes) : []), [selId, notes, draftTitle]);
+  const locked = sel.kind === "note" && sel.id === deleting && deletingRef.current?.ws === workspace.current;
+
+  const [deferredDraft, setDeferredDraft] = useState(draft);
+  const lastSelKey = useRef(`${sel.kind}:${selId ?? ""}`);
+  useEffect(() => {
+    const selKey = `${sel.kind}:${selId ?? ""}`;
+    if (selKey !== lastSelKey.current || mode === "preview") {
+      lastSelKey.current = selKey;
+      setDeferredDraft(draft);
+      return;
+    }
+    const t = setTimeout(() => setDeferredDraft(draft), 120);
+    return () => clearTimeout(t);
+  }, [draft, sel.kind, selId, mode]);
+  const previewDraft = mode === "preview" ? draft : deferredDraft;
+  const actionItems = useMemo(() => extractActionItems(deferredDraft), [deferredDraft]);
+  const wordsCount = useMemo(() => wordCount(deferredDraft), [deferredDraft]);
+  const handOff = () => {
+    const latestItems = extractActionItems(draft);
+    mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: buildAgentActionPrompt(titleOf(draft), latestItems, ctx), send: false, source: "notes" } });
+    mini.ui.toast("Sent action items to the Agent. Review the prompt, then send it.");
+  };
+  const briefMod = useBriefPanel(team && briefOpen);
+
+  const editing = sel.kind !== "none";
+  // Hosted, the shell's title band already names the open note, so the editor bar keeps only its actions.
+  const shell = inShell();
+  const showList = !compact || !editing;
+  const showEditor = !compact || editing;
+  const writable = sel.kind === "note" || sel.kind === "new";
+  const showWrite = mode !== "preview";
+  const showPreview = mode !== "write";
+  const trashCount = trash?.length ?? 0;
+
+  return (
+    <div ref={rootRef} class={`notes mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`} data-collab-readonly={readOnly ? "" : undefined}>
+      {scope && (
+        <header class="notes-head" data-mini-region="collab-bar" data-mini-region-label="Collaboration bar">
+          <CollabStatusPill scope={scope} peers={rs.peers} status={room ? rs.status : undefined} compact={width < 360} personalCopy={personalCopy}
+            onPersonalCopy={team && (personalCopy || teamRoom.current) ? (on) => void (on ? openCopy(false) : backToTeam()) : undefined}
+            onFork={team && !personalCopy && teamRoom.current ? () => void openCopy(true) : undefined}
+            askWhom={readOnly ? askWhom(scope) : undefined}
+            editingLabel={(id) => notes?.find((n) => n.id === id)?.title}
+            open={pillOpen} onOpenChange={setPillOpen} />
+          {team && !personalCopy && rs.peers.length > 0 && <PresenceStack peers={rs.peers} onOverflow={() => setPillOpen(true)} />}
+          {team && <Button size="sm" kind="ghost" icon="note" pressed={briefOpen} onClick={() => { setBriefShare(null); setBriefOwner(briefOpen ? null : briefIdentity); }}>Project brief</Button>}
+          <div class="sr-only" role="status" aria-live="polite">{said.polite}</div>
+          <div class="sr-only" role="alert" aria-live="assertive">{said.assertive}</div>
+        </header>
+      )}
+      {readOnly && !noteHidden && (
+        <Banner class="view-only" layout="bleed" role="note" dismissLabel="Dismiss the view-only note" onDismiss={() => setNoteHidden(true)}>View only. You can still arrange your own view.</Banner>
+      )}
+      {team && briefOpen && briefMod && (
+        <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
+          initialEdit={briefEdits.current.get(briefIdentity)} onEditChange={rememberBriefEdit}
+          onShareDone={(outcome) => {
+            setBriefShare(current => current === briefShare ? null : current);
+            if (outcome === "cancelled") announce("Not shared. The note is still personal.");
+          }}
+          onClose={closeBrief} />
+      )}
+      <div class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
+      {showList && (
+        <section class="list" aria-label="Notes list" data-mini-region="note-list" data-mini-region-label="Notes list">
+          {inTrash ? (
+            <div class="list-head trash-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">
+              <IconButton icon="left" label="Show all notes" onClick={closeTrash} />
+              <span class="grow trash-title"><Icon name="trash" size={13} /> Trash</span>
+              <Button size="sm" kind="danger" onClick={() => setConfirmPurge({ kind: "all", reviewed: (trash ?? []).map(({ id, trashedAt }) => ({ id, trashedAt })) })} disabled={!trashCount || purging || !!trashError}>Empty Trash</Button>
+            </div>
+          ) : (
+            <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">
+              <div class="grow">
+                <Field value={query} onInput={setQuery} placeholder="Search notes" icon="search" />
+              </div>
+              {room && <IconButton icon="filter" label={sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title"} onClick={() => void toggleSort()} />}
+              <IconButton icon={readOnly ? "lock" : "plus"} label="New note" title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly} />
+            </div>
+          )}
+          {!inTrash && tags.length > 0 && (
+            <div class="tags" role="group" aria-label="Filter by tag" data-mini-region="note-list/tags" data-mini-region-label="Tag filters">
+              {tags.map((t) => (
+                <Chip key={t.tag} pressed={tag === t.tag} count={t.count > 0 ? t.count : undefined} onClick={() => pickTag(t.tag)}>#{t.tag}</Chip>
+              ))}
+              {tag && <Chip icon="x" onClick={() => setTag(null)}>Clear filter</Chip>}
+            </div>
+          )}
+          {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(); }}>Try again</Button></div></div>}
+          {!inTrash && listError && <div class="pad">
+            <ErrorNote error={notes === null ? listError : `${listError} Showing your last confirmed notes.`} />
+            <Button size="sm" icon="refresh" onClick={() => { setListError(null); void load(); }}>Retry notes</Button>
+          </div>}
+          {!inTrash && hits?.query === query && hits.error && <div class="pad">
+            <ErrorNote error={hits.error} />
+            <Button size="sm" icon="refresh" onClick={() => { setHits(null); setSearchAttempt(n => n + 1); }}>Retry search</Button>
+          </div>}
+          {inTrash && trashError !== null && <div class="pad">
+            <ErrorNote error={`Could not verify Trash: ${trashError}`} />
+            <Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Retry Trash</Button>
+          </div>}
+          <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">
+            {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
+              <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
+            ) : inTrash && shown.length === 0 ? (
+              <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
+            ) : !inTrash && notes?.length === 0 && !error && !listError ? (
+              <Empty icon="note" title="No notes yet" sub={team && !personalCopy ? `Notes here are shared with everyone in ${scopeName(scope!)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
+            ) : shown.length === 0 && query.trim() && !error && !listError ? (
+              <Empty icon="search" title="No matches" sub={tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
+            ) : shown.length === 0 && tag && !error && !listError ? (
+              <Empty icon="tag" title={`No notes tagged #${tag}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
+            ) : (
+              sections.map((s) => (
+                <div key={s.label || "all"}>
+                  {s.label && <div class="sec">{s.label}</div>}
+                  {s.items.map((n) => (
+                    <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} />
+                  ))}
+                </div>
+              ))
+            )}
+          </div>
+          {!inTrash && !room && (
+            <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">
+              <button type="button" class="btn sm ghost trash-open" onClick={() => void openTrash()}>
+                <Icon name="trash" size={13} />Trash{trashCount > 0 && <Badge>{trashCount}</Badge>}
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {showEditor && (
+        <section class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
+          {sel.kind === "trash" ? (
+            <>
+              <div class="bar" data-mini-region="editor/toolbar" data-mini-region-label="Editor toolbar">
+                {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
+                <span class="grow">{trashed?.title ?? "Deleted note"}</span>
+                <Button size="sm" icon="history" onClick={() => void restoreNote(sel.id)} disabled={!trashed || purging}>Restore</Button>
+                <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title, trashedAt: trashed.trashedAt })} disabled={!trashed || purging}>Delete permanently</Button>
+              </div>
+              {trashed ? (
+                <div class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown text={trashed.text} readOnly /></div>
+              ) : <div class="center"><span class="muted">This note is no longer in Trash.</span></div>}
+              <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar"><Icon name="trash" size={11} /> In Trash{trashed?.trashedAt ? ` · deleted ${ago(trashed.trashedAt)}` : ""} · read only</div>
+            </>
+          ) : !editing ? (
+            <div class="center">
+              {inTrash ? (
+                <span class="muted">Pick a deleted note to look at it, restore it, or delete it for good.</span>
+              ) : (
+                <EmptyPanel fill icon="note" level={2}
+                  title={readOnly ? (notes?.length ? "Pick a note to read" : "No notes here yet") : "Capture a thought"}
+                  body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the sidebar, or start from a template." : "Write in Markdown, or start from a template."}
+                  actions={!readOnly && (<>
+                    <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>⌘N</Kbd></Button>
+                    {STARTERS.map((t) => <Button key={t.label} icon={t.icon} onClick={() => void startFrom(t.text)}>{t.label}</Button>)}
+                  </>)}>
+                  {!!notes?.length && <Button kind="ghost" size="sm" icon="search" onClick={focusSearch}>Search {notes.length} {notes.length === 1 ? "note" : "notes"}</Button>}
+                </EmptyPanel>
+              )}
+            </div>
+          ) : (
+            <>
+              {compact && error && <div class="pad"><ErrorNote error={error} /><Button size="sm" onClick={() => setError(null)}>Dismiss</Button></div>}
+              <div class="bar" data-mini-region="editor/toolbar" data-mini-region-label="Editor toolbar">
+                {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
+                <span class="grow">{!shell && draftTitle}</span>
+                {peerEditing && <span class="peer-editing">Editing: {peerEditing.name}</span>}
+                <Segmented items={MODES} value={mode} onChange={setMode} label="Editor mode" />
+                <div class="editor-actions">
+                  <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} title={readOnly ? "View only: you can't pin notes here" : undefined} active={!!current?.pinned} color={current?.pinned ? "var(--ink)" : undefined} onClick={togglePin} disabled={!current || readOnly || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
+                  <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-label="History" aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current || !!room} title={room ? "History is kept for notes in a personal workspace" : "History"}>
+                    <Icon name="history" size={13} /><span class="hist-label">History</span>
+                  </button>
+                  <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
+                  {team && personalCopy && current && (
+                    <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}>Share as project brief…</Button>
+                  )}
+                  {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />}
+                </div>
+              </div>
+              {(actionItems.length > 0 || ctx?.account) && (
+                <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
+                  {actionItems.length > 0 && <><span class="num">{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>Hand off items</Button></>}
+                  <Button size="sm" onClick={() => mini.ui.openView({ app: "dev.mini.teamboard", view: "main" })}>Open board</Button>
+                </div>
+              )}
+              {historyOpen && (
+                <div class="history" id="note-history" aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
+                  {revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
+                    : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body="Notes keeps one each time you come back and change this note, up to 10." />
+                    : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
+                </div>
+              )}
+              {previewing ? (
+                <div class="body rev-preview" role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{previewing.text}</div>
+              ) : (
+                <>
+                {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c)} error={conflictErr} />}
+                <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
+                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) onInput((e.target as HTMLTextAreaElement).value); }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); void flush(); }} />}
+                  {showPreview && (
+                    <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
+                      <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} readOnly={locked || readOnly} />
+                    </div>
+                  )}
+                </div>
+                </>
+              )}
+              {!previewing && backlinks.length > 0 && (
+                <nav class="backlinks" aria-label="Linked from" data-mini-region="editor/backlinks" data-mini-region-label="Backlinks">
+                  <span class="backlinks-label"><Icon name="link" size={11} /> Linked from</span>
+                  {backlinks.map((n) => <Chip key={n.id} class="backlink" title={`Open “${n.title}”`} onClick={() => void openNote(n.id)}>{n.title}</Chip>)}
+                </nav>
+              )}
+              <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
+                {save === "saving" && <><Spinner /> Saving…</>}
+                {save === "saved" && <><Icon name="check" size={11} /> Saved</>}
+                {save === "error" && <span class="err">Not saved: {saveErr} <button type="button" class="btn sm" onClick={() => void flush()}>Retry</button></span>}
+                {previewing && <><Icon name="history" size={11} /> Previewing a version from {ago(previewing.at)} · read only</>}
+                {!previewing && save === "idle" && current && <>Last edited · {ago(current.updatedAt)}</>}
+                <span style={{ flex: 1 }} />
+                <span class="num">{wordsCount} words</span>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      </div>
+
+      {confirmDelete && current && !readOnly && (
+        <Dialog title="Delete this note?" sub={current.title} width={380} onClose={() => setConfirmDelete(false)}
+          footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove}>Delete</Button></>}>
+          <span class="muted">{room ? (team && !personalCopy ? `It will be removed for everyone in ${scopeName(scope!)} and cannot be recovered.` : "It will be removed from this device and cannot be recovered.") : "It moves to Trash, where you can restore it or delete it for good."}</span>
+        </Dialog>
+      )}
+      {confirmPurge && (
+        <Dialog title={confirmPurge.kind === "all" ? "Empty Trash?" : "Delete permanently?"} sub={confirmPurge.kind === "all" ? `${confirmPurge.reviewed.length} ${confirmPurge.reviewed.length === 1 ? "note" : "notes"}` : confirmPurge.title} width={380} onClose={() => setConfirmPurge(null)}
+          footer={<><Button onClick={() => setConfirmPurge(null)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void purge(confirmPurge)}>{confirmPurge.kind === "all" ? "Empty Trash" : "Delete permanently"}</Button></>}>
+          <span class="muted">{confirmPurge.kind === "all" ? "The reviewed notes and their history" : "This note and its history"} will be removed from this device and cannot be recovered.</span>
+        </Dialog>
+      )}
+      {createLink && (
+        <Dialog title="Create this note?" sub={createLink} width={380} onClose={() => setCreateLink(null)}
+          footer={<><Button onClick={() => setCreateLink(null)}>Cancel</Button><Button kind="primary" icon="plus" onClick={() => void createLinked()}>Create note</Button></>}>
+          <span class="muted">No note is titled “{createLink}” yet.</span>
+        </Dialog>
+      )}
+    </div>
+  );
+}

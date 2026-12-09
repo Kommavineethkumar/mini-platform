@@ -1,0 +1,82 @@
+diff --git a/apps/editor/src/App.tsx b/apps/editor/src/App.tsx
+index f9219f35f..a6e2836c4 100644
+--- a/apps/editor/src/App.tsx
++++ b/apps/editor/src/App.tsx
+@@ -287,7 +287,7 @@ export function App() {
+   }, [loadDir]);
+ 
+   /** List the folder and every expanded one again. `fresh`: a change just happened here, so a listing already running is not enough. */
+-  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; walked.current = null; }, [loadDir]);
++  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; }, [loadDir]);
+   const refreshTree = useCallback(() => reloadTree(true), [reloadTree]);
+   const expandedRef = useRef(expanded); expandedRef.current = expanded;
+ 
+@@ -565,9 +565,10 @@ export function App() {
+     setFind(null); setQuick(true);
+     if (indexed.current) return;
+     indexed.current = true;
++    const seq = contextSeq.current;
+     setIndex((i) => ({ ...i, loading: true }));
+-    const r = await indexFiles();
+-    setIndex({ ...r, loading: false });
++    const r = await indexFiles(() => live(seq));
++    if (live(seq)) setIndex({ ...r, loading: false });
+   }, []);
+ 
+   const createFile = async () => {
+@@ -754,7 +755,7 @@ export function App() {
+       askSeq.current++;
+       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
+       flights.clear(); // work of the workspace being left must not be shared with the new one
+-      setDirs({}); setExpanded(new Set()); indexed.current = false; walked.current = null; lastQuery.current = "";
++      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
+       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
+       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
+       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
+diff --git a/apps/editor/src/files.ts b/apps/editor/src/files.ts
+index ca9b2b953..8999c55d3 100644
+--- a/apps/editor/src/files.ts
++++ b/apps/editor/src/files.ts
+@@ -16,14 +16,15 @@ export function sortEntries(entries: FsEntry[]): FsEntry[] {
+ }
+ 
+ /** Walk the workspace for quick open. Bounded: depth, file count and ignored folders. */
+-export async function indexFiles(limit = 8000, maxDepth = 10): Promise<{ files: string[]; truncated: boolean }> {
++export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDepth = 10): Promise<{ files: string[]; truncated: boolean }> {
+   const files: string[] = [];
+   let truncated = false;
+   const queue: [string, number][] = [["", 0]];
+-  while (queue.length) {
++  while (queue.length && isCurrent()) {
+     const [dir, depth] = queue.shift()!;
+     let entries: FsEntry[];
+     try { entries = await fsx.list(dir); } catch { continue; }
++    if (!isCurrent()) break;
+     for (const e of entries) {
+       if (files.length >= limit) { truncated = true; return { files, truncated }; }
+       if (e.kind === "dir") { if (!IGNORE_DIRS.has(e.name) && depth < maxDepth) queue.push([join(dir, e.name), depth + 1]); }
+diff --git a/apps/editor/test/refresh.test.tsx b/apps/editor/test/refresh.test.tsx
+index 6d1e64d86..c62972390 100644
+--- a/apps/editor/test/refresh.test.tsx
++++ b/apps/editor/test/refresh.test.tsx
+@@ -263,3 +263,20 @@ it("ignores a late disk comparison after switching away and returning to the sam
+   await act(async () => btn("Compare versions").click());
+   expect(root.querySelector('[aria-label="Disk version"] pre')?.textContent).toBe("different disk version");
+ });
++
++it("keeps Quick Open on the new workspace when a previous index arrives late", async () => {
++  const old = deferred<unknown[]>();
++  mocks.list.mockImplementationOnce(() => old.promise);
++  const open = () => click('[aria-label^="Quick open"]');
++  await open();
++  await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(1));
++  mocks.list.mockImplementation(async () => [{ name: "current.txt", kind: "file" }]);
++  await emit("context", { workspace: "ws-b" });
++  await open();
++  const results = () => [...root.querySelectorAll('[role="listbox"] [role="option"]')].map(row => row.textContent);
++  await vi.waitFor(() => expect(results()).toEqual(["current.txt"]));
++  await act(async () => { old.resolve([{ name: "abandoned.txt", kind: "file" }, { name: "old-only", kind: "dir" }]); });
++  await flush();
++  expect(results()).toEqual(["current.txt"]);
++  expect(mocks.list.mock.calls.some(([path]) => String(path).endsWith("old-only"))).toBe(false);
++});

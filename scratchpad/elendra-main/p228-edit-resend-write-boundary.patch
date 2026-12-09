@@ -1,0 +1,84 @@
+--- a/apps/agent/src/ui/controller.ts
++++ b/apps/agent/src/ui/controller.ts
+@@ -2517,19 +2517,27 @@
+     }
+     const nav = this.navSeq;
+     const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
++    const transcript = (chat: Conversation) => JSON.stringify([chat.items, chat.history, chat.lastRunId, chat.lastStatus, chat.executionOwner]);
++    const reviewed = transcript(conv);
++    const check = (current: Conversation | undefined) => {
++      if (!current || transcript(current) !== reviewed) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
++    };
+     let attachments: ContextAttachment[];
+     try {
+       // Cut the stored copy (under the bot's claim for a bot), and only if it is still the thread the person sees.
+       const saved = await this.store.withBotLock(conv.id, async () => {
+         const cur = await this.store.getConversation(conv.id);
+         if (left()) return undefined;
+-        if (!cur || cur.items.length !== conv.items.length || cur.items[cur.items.length - 1]?.id !== conv.items[conv.items.length - 1]?.id) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
++        if (!cur) throw new Error("This chat is no longer available.");
++        check(cur);
+         const r = rewindTo(cur, itemId, this.state.runs);
+         if (!r.ok) throw new Error(r.reason);
+         attachments = r.rewind.attachments;
+         const next: Conversation = { ...cur, ...r.rewind.patch, updatedAt: Date.now() };
+-        await this.store.saveConversation(next);
+-        return next;
++        return this.store.saveConversation(next, { admit: async current => {
++          if (left()) throw new Error("The chat changed before the edit was saved. Nothing was replaced or sent.");
++          check(current);
++        } });
+       }, true);
+       if (!saved) {
+         if (!this.disposed) this.note("The chat changed before the edit was saved. Nothing was replaced or sent.");
+@@ -2539,7 +2547,7 @@
+       for (const it of conv.items) if (it.kind === "run" && !saved.items.some((x) => x.kind === "run" && x.runId === it.runId)) delete runs[it.runId];
+       this.set({ conv: saved, runs, convs: this.state.convs.map((x) => (x.id === saved.id ? { ...x, ...convSummary(saved) } : x)), error: undefined });
+     } catch (e) {
+-      this.set({ error: errMessage(e) });
++      if (!this.disposed) this.set({ error: errMessage(e) });
+       return false;
+     }
+     return (await this.send(text, { literal, attachments: attachments! })) === true;
+--- a/apps/agent/test/ui-wave2.test.tsx
++++ b/apps/agent/test/ui-wave2.test.tsx
+@@ -859,6 +859,39 @@
+     expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+   });
+ 
++  it.each(["switch", "changed history"])("does not replace chat history at the Edit & resend write boundary (%s)", async change => {
++    const { c, data } = await setup();
++    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
++      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
++    const other = chat([user("other-message", "Second chat")],
++      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
++    await seed(c, other);
++    await seed(c, original, [run("r1", { prompt: "Original" })]);
++    const actual = c.store.saveConversation.bind(c.store);
++    let entered!: () => void, release!: () => void;
++    const aboutToSave = new Promise<void>(resolve => { entered = resolve; });
++    const hold = new Promise<void>(resolve => { release = resolve; });
++    vi.spyOn(c.store, "saveConversation").mockImplementationOnce(async (value, opts) => {
++      entered();
++      await hold;
++      return actual(value, opts);
++    });
++    const sent = vi.spyOn(c, "send");
++    const editing = c.editAndResend("m1", "Attempted revised text");
++    await aboutToSave;
++    const newerHistory = [original.history[0]!, assistant("Another view compacted this reply.")];
++    if (change === "switch") expect(await c.open(other.id)).toBe(true);
++    else await actual({ ...original, history: newerHistory });
++    release();
++    expect(await editing).toBe(false);
++    expect(c.state.conv?.id).toBe(change === "switch" ? other.id : original.id);
++    expect(sent).not.toHaveBeenCalled();
++    const stored = data.get("conv:conv_1") as Conversation;
++    expect(stored.items).toEqual(original.items);
++    expect(stored.history).toEqual(change === "switch" ? original.history : newerHistory);
++    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
++  });
++
+   it("Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind", async () => {
+     const { c, data } = await setup();
+     await seed(c, chat([user("m1", "Look at this", [{ kind: "image", label: "shot.png" }]), runItem("i1", "r1"), user("m2", "And now?"), runItem("i2", "r2")], [

@@ -1,0 +1,19 @@
+$ vitest run test/clipboard-copy.test.ts "test/ui-v3-workspace.test.tsx"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/clipboard-copy.test.ts (4 tests) 14ms
+ ✓ test/ui-v3-workspace.test.tsx (30 tests) 3657ms
+   ✓ 3 · Full output viewer > loads the spilled output, searches all of it, and says honestly what was cut  613ms
+   ✓ shares one in-flight page read between Load more and a concurrent search jump  351ms
+   ✓ distinguishes a failed output search from no matches and ignores an older query failure  695ms
+   ✓ retries the same failed output search without retyping or running anything  413ms
+   ✓ keeps the latest search when an earlier output jump finishes late  466ms
+   ✓ keeps saved-output matches and offers an exact retry when a jump cannot load its page  313ms
+
+ Test Files  2 passed (2)
+      Tests  34 passed (34)
+   Start at  07:57:47
+   Duration  7.62s (transform 5.01s, setup 0ms, collect 2.88s, tests 3.67s, environment 910ms, prepare 417ms)
+
+$ tsc -p tsconfig.json --noEmit

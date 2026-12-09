@@ -1,0 +1,41 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ❯ test/event-dialog.ui.test.tsx (6 tests | 1 failed) 42ms
+   ✓ submits one event for Enter and a quick button click without unlocking the audience 16ms
+   ✓ does not repeat an occurrence delete or close a replacement dialog after a late reply 7ms
+   ✓ keeps the original event and audience when its reply cannot be confirmed 4ms
+   ✓ does not save an edited event while deciding whether to delete it 5ms
+   ✓ Escape leaves delete review instead of dropping the draft, and returns focus to editing 4ms
+   × does not create an event while Enter confirms composed text or is held 6ms
+     → expected false to be true // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/event-dialog.ui.test.tsx > does not create an event while Enter confirms composed text or is held
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ cb test/event-dialog.ui.test.tsx:146:54
+    144|     input.dispatchEvent(new CompositionEvent("compositionend", { bubbl…
+    145|     expect(enter({}, true).defaultPrevented).toBe(false);
+    146|     expect(enter({ repeat: true }).defaultPrevented).toBe(true);
+       |                                                      ^
+    147|   });
+    148|   expect(onSave).not.toHaveBeenCalled();
+ ❯ u ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12
+ ❯ test/event-dialog.ui.test.tsx:138:9
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 passed (6)
+   Start at  03:55:50
+   Duration  973ms (transform 433ms, setup 0ms, collect 595ms, tests 42ms, environment 148ms, prepare 35ms)
+

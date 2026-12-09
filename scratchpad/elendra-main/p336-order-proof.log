@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/collab.ui.test.tsx -t "Canvas chat|refused message"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (68 tests | 48 skipped) 3698ms
+   ✓ Canvas chat > restores an explicitly saved chat draft for its author and conversation without sending  319ms
+
+ Test Files  1 passed (1)
+      Tests  20 passed | 48 skipped (68)
+   Start at  08:13:29
+   Duration  5.25s (transform 742ms, setup 0ms, collect 995ms, tests 3.70s, environment 283ms, prepare 61ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,16 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/csv.test.ts (11 tests) 4ms
+ ✓ src/audit-export-scope.test.ts (2 tests) 501ms
+   ✓ does not export the previous audit rows while a changed filter is waiting to load  422ms
+
+ Test Files  2 passed (2)
+      Tests  13 passed (13)
+   Start at  05:17:01
+   Duration  2.15s (transform 663ms, setup 0ms, collect 1.28s, tests 505ms, environment 155ms, prepare 98ms)
+
+
+> @mini-app/portal@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> tsc -p tsconfig.json --noEmit
+

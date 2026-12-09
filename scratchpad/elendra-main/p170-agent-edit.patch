@@ -1,0 +1,25 @@
+diff --git a/apps/agent/src/ui/Chat.tsx b/apps/agent/src/ui/Chat.tsx
+index 1cbd26f4..a103afe3 100644
+--- a/apps/agent/src/ui/Chat.tsx
++++ b/apps/agent/src/ui/Chat.tsx
+@@ -150,7 +150,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy:
+   if (editing) {
+     return (
+       <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+-        <textarea ref={ta} class="inp" aria-label="Edit your message" rows={3} value={text} disabled={busy}
++        <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" rows={3} value={text} disabled={busy}
+           onInput={(e) => setText(e.currentTarget.value)}
+           onKeyDown={(e) => {
+             if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
+diff --git a/apps/agent/test/ui-wave2.test.tsx b/apps/agent/test/ui-wave2.test.tsx
+index afc2facd..4fdda5e0 100644
+--- a/apps/agent/test/ui-wave2.test.tsx
++++ b/apps/agent/test/ui-wave2.test.tsx
+@@ -789,6 +789,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
+     await act(() => { edits[0]!.click(); });
+     const box = byLabel<HTMLTextAreaElement>("Edit your message")!.querySelector?.("textarea") ?? root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!;
+     expect(box.value).toBe("first");
++    expect(box.getAttribute("autocorrect")).toBe("off");
+     await act(() => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+     expect(root.querySelector(".msg-user-edit")).toBeNull();
+     await act(() => { root.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')[0]!.click(); });

@@ -1,0 +1,183 @@
+diff --git a/crates/mini-portal/src/service/workspace_access.rs b/crates/mini-portal/src/service/workspace_access.rs
+index c1823955b..fdc9b1125 100644
+--- a/crates/mini-portal/src/service/workspace_access.rs
++++ b/crates/mini-portal/src/service/workspace_access.rs
+@@ -181,9 +181,12 @@ pub fn decide(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, input: DecisionI
+ pub fn read_own_request(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
+     let w = super::orgs::find_ws(tx, ws)?;
+     perm::require(tx, user, Perm::ReadOrg, &Target::Org(w.org_id.clone()))?;
+-    let r = tx
+-        .access_request_by_id(id)?
+-        .filter(|r| r.workspace_id == w.id && r.user_id == user.id)
++    let retained = match tx.access_request_by_id(id)? {
++        Some(request) => Some(request),
++        None => tx.access_withdrawal_receipt(id)?,
++    };
++    let r = retained
++        .filter(|r| r.org_id == w.org_id && r.workspace_id == w.id && r.user_id == user.id)
+         .ok_or_else(|| MiniError::not_found("Access request not found."))?;
+     Ok(json!({"request": request_json(&r)}))
+ }
+@@ -200,7 +203,7 @@ pub fn withdraw(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<
+     if r.status != "pending" {
+         return Err(conflict(format!("This request was already {}.", r.status)));
+     }
+-    if !tx.access_request_withdraw(&r.id, &user.id)? {
++    if !tx.access_request_withdraw(&r.id, &user.id, now_ms())? {
+         return Err(conflict("This request was already decided."));
+     }
+     audit(tx, Some(&w.org_id), Some(user), "workspace.access_request.withdraw", "workspace", &w.id,
+diff --git a/crates/mini-portal/src/store/sqlite.rs b/crates/mini-portal/src/store/sqlite.rs
+index 211d48248..ec20d5371 100644
+--- a/crates/mini-portal/src/store/sqlite.rs
++++ b/crates/mini-portal/src/store/sqlite.rs
+@@ -1502,6 +1502,7 @@ CREATE TABLE IF NOT EXISTS project_checkin_operations(
+   PRIMARY KEY(org_id, project_id, author_id, operation_id));
+ CREATE INDEX IF NOT EXISTS project_checkin_operations_project ON project_checkin_operations(project_id);
+ "# },
++    Migration { name: "workspace_access_withdrawal_receipts", hooks: &[], sql: workspace_access::WITHDRAWAL_RECEIPTS },
+ ];
+ 
+ fn rehearsal_decision_feedback_column(c: &Connection) -> MiniResult<()> {
+diff --git a/crates/mini-portal/src/store/sqlite/workspace_access.rs b/crates/mini-portal/src/store/sqlite/workspace_access.rs
+index 37d2c6f4d..a8fdbede5 100644
+--- a/crates/mini-portal/src/store/sqlite/workspace_access.rs
++++ b/crates/mini-portal/src/store/sqlite/workspace_access.rs
+@@ -19,6 +19,16 @@ ON workspace_access_requests(workspace_id, user_id) WHERE status='pending';
+ CREATE INDEX IF NOT EXISTS workspace_access_requests_user ON workspace_access_requests(org_id, user_id, created_at);
+ "#;
+ 
++pub(super) const WITHDRAWAL_RECEIPTS: &str = r#"
++CREATE TABLE IF NOT EXISTS workspace_access_withdrawal_receipts(
++  id TEXT PRIMARY KEY NOT NULL,
++  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
++  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
++  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
++  created_at INTEGER NOT NULL,
++  withdrawn_at INTEGER NOT NULL);
++"#;
++
+ const COLS: &str = "id, org_id, workspace_id, user_id, status, created_at, decided_by, decided_at";
+ 
+ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceAccessRequest> {
+@@ -46,6 +56,13 @@ impl WorkspaceAccessTx for SqliteTx<'_> {
+     fn access_request_by_id(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
+         self.one(&format!("SELECT {COLS} FROM workspace_access_requests WHERE id = ?1"), [id], row)
+     }
++    fn access_withdrawal_receipt(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
++        self.one(
++            "SELECT id, org_id, workspace_id, user_id, 'withdrawn', created_at, NULL, withdrawn_at FROM workspace_access_withdrawal_receipts WHERE id = ?1",
++            [id],
++            row,
++        )
++    }
+     fn access_request_pending(&mut self, workspace_id: &str, user_id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
+         self.one(
+             &format!("SELECT {COLS} FROM workspace_access_requests WHERE workspace_id = ?1 AND user_id = ?2 AND status = 'pending'"),
+@@ -80,7 +97,15 @@ impl WorkspaceAccessTx for SqliteTx<'_> {
+             params![id, status, by, at],
+         )? > 0)
+     }
+-    fn access_request_withdraw(&mut self, id: &str, user_id: &str) -> MiniResult<bool> {
++    fn access_request_withdraw(&mut self, id: &str, user_id: &str, at: i64) -> MiniResult<bool> {
++        if self.exec(
++            "INSERT INTO workspace_access_withdrawal_receipts(id,org_id,workspace_id,user_id,created_at,withdrawn_at)
++             SELECT id,org_id,workspace_id,user_id,created_at,?3 FROM workspace_access_requests
++             WHERE id = ?1 AND user_id = ?2 AND status = 'pending'",
++            params![id, user_id, at],
++        )? == 0 {
++            return Ok(false);
++        }
+         Ok(self.exec(
+             "DELETE FROM workspace_access_requests WHERE id = ?1 AND user_id = ?2 AND status = 'pending'",
+             params![id, user_id],
+diff --git a/crates/mini-portal/src/store/workspace_access.rs b/crates/mini-portal/src/store/workspace_access.rs
+index 8bc6996fd..459f5e719 100644
+--- a/crates/mini-portal/src/store/workspace_access.rs
++++ b/crates/mini-portal/src/store/workspace_access.rs
+@@ -12,7 +12,7 @@ pub struct WorkspaceAccessRequest {
+     pub org_id: String,
+     pub workspace_id: String,
+     pub user_id: String,
+-    /// `pending`, `approved` or `denied`.
++    /// `pending`, `approved`, `denied`, or `withdrawn` for an exact withdrawal receipt.
+     pub status: String,
+     pub created_at: i64,
+     pub decided_by: Option<String>,
+@@ -22,6 +22,8 @@ pub struct WorkspaceAccessRequest {
+ pub trait WorkspaceAccessTx {
+     fn access_request_insert(&mut self, r: &WorkspaceAccessRequest) -> MiniResult<()>;
+     fn access_request_by_id(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
++    /// The exact minimal receipt for a removed request, never included in an overview.
++    fn access_withdrawal_receipt(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
+     /// The person's pending request for this workspace, if any.
+     fn access_request_pending(&mut self, workspace_id: &str, user_id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
+     /// Pending requests for one workspace, oldest first.
+@@ -33,6 +35,6 @@ pub trait WorkspaceAccessTx {
+     /// Records the decision on a request that is still pending; `false` when it already had one.
+     fn access_request_decide(&mut self, id: &str, status: &str, by: &str, at: i64) -> MiniResult<bool>;
+     /// Removes the person's own request while it is still pending; `false` when it is not theirs or was decided.
+-    /// The audit log keeps the record that it was asked and withdrawn.
+-    fn access_request_withdraw(&mut self, id: &str, user_id: &str) -> MiniResult<bool>;
++    /// Records a receipt atomically with removal; the audit log holds the audit event separately.
++    fn access_request_withdraw(&mut self, id: &str, user_id: &str, at: i64) -> MiniResult<bool>;
+ }
+diff --git a/crates/mini-portal/tests/workspace_access.rs b/crates/mini-portal/tests/workspace_access.rs
+index 281cdc5a2..83f7ea686 100644
+--- a/crates/mini-portal/tests/workspace_access.rs
++++ b/crates/mini-portal/tests/workspace_access.rs
+@@ -289,6 +289,37 @@ fn requester_reads_the_exact_workspace_request_without_replaying_a_decision() {
+ 
+     let newer = again["request"]["id"].as_str().unwrap();
+     p.ok(p.post(&withdraw(&c.w.eng, newer), &c.outsider, json!({})));
+-    assert_eq!(p.get(&format!("{}/{newer}", ask(&c.w.eng)), &c.outsider).0, 404);
++    assert_eq!(p.ok(p.get(&format!("{}/{newer}", ask(&c.w.eng)), &c.outsider))["request"]["status"], "withdrawn");
+     assert_eq!(p.ok(p.get(&path, &c.outsider)), read);
+ }
++
++#[test]
++fn a_requester_can_read_their_withdrawal_receipt_after_portal_restart() {
++    let data = tempfile::tempdir().unwrap();
++    let p = start_at(data.path(), false, vec![]);
++    let c = crew(&p);
++    let requested = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
++    let id = requested["request"]["id"].as_str().unwrap();
++    assert_eq!(p.post(&withdraw(&c.w.eng, id), &c.outsider, json!({})).0, 200);
++    let again = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
++    assert_ne!(again["request"]["id"], id);
++    drop(p);
++
++    let p = start_at(data.path(), false, vec![]);
++    let path = format!("{}/{id}", ask(&c.w.eng));
++    let receipt = p.ok(p.get(&path, &c.outsider));
++    assert_eq!(receipt["request"]["id"], id);
++    assert_eq!(receipt["request"]["workspaceId"], c.w.eng);
++    assert_eq!(receipt["request"]["status"], "withdrawn");
++    assert!(receipt["request"]["decidedAt"].as_i64().is_some());
++    assert_eq!(p.ok(p.get(&path, &c.outsider)), receipt);
++    assert_eq!(p.get(&path, &c.priya).0, 404);
++    assert_eq!(p.get(&format!("{}/{id}", ask(&c.w.support)), &c.outsider).0, 404);
++    let listed = overview(&p, &c.w.org, &c.outsider);
++    let mine = listed["mine"].as_array().unwrap();
++    assert_eq!(mine.len(), 1);
++    assert_eq!(mine[0]["id"], again["request"]["id"]);
++    assert_eq!(mine[0]["status"], "pending");
++    let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.withdraw&limit=10", c.w.org), &c.w.op));
++    assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
++}
+diff --git a/docs/PORTAL_API.md b/docs/PORTAL_API.md
+index 1a7c6d6a6..b8ab9f9de 100644
+--- a/docs/PORTAL_API.md
++++ b/docs/PORTAL_API.md
+@@ -1103,9 +1103,9 @@ workspace's admins or, with none, the org's admins. Counts, projects and members
+ | `GET /orgs/{org}/workspace-access` | any org member | `{available:[{workspaceId,name,slug,approvers,request}], mine:[…own requests, newest first], toDecide:[…pending ones for workspaces the caller manages]}`; `available` is empty for guests and org admins |
+ | `POST /workspaces/{ws}/access-requests` | active non-guest org member | `{request, approvers}`. 409 when already a member or an org admin; asking again while one is pending returns it (idempotent); 403 for a guest; 404 outside the org |
+ | `GET /workspaces/{ws}/access-requests` | workspace admin, org admin | `{requests:[…pending, each with requester {userId,name,email}]}`; 403 for members, 404 for non-members |
+-| `GET /workspaces/{ws}/access-requests/{id}` | the requester with current access to the organisation | Read-only `{request:{id,workspaceId,status,createdAt,decidedAt}}`. Does not include the approver. 404 for a wrong workspace, another person's request, or an absent row; absence does not prove withdrawal. |
++| `GET /workspaces/{ws}/access-requests/{id}` | the requester with current access to the organisation | Read-only `{request:{id,workspaceId,status,createdAt,decidedAt}}`. Does not include the approver. A withdrawal recorded by a current Portal returns `status:"withdrawn"`. 404 for a wrong workspace, another person's request, or an absent row; absence alone does not prove withdrawal (older withdrawals may have no receipt). |
+ | `POST /workspaces/{ws}/access-requests/{id}/decision` `{decision:"approve"\|"deny"}` | workspace admin, org admin | approve adds the person as a workspace `member`; audit `workspace.access_request.decide`; 409 once decided or if the requester left the org |
+-| `POST /workspaces/{ws}/access-requests/{id}/withdraw` | the requester only | `{withdrawn:true, id}`; removes the pending request from every queue; audit `workspace.access_request.withdraw`. Anyone else's request (workspace and org admins included; they deny instead), or a wrong workspace in the path, is 404; a decided request is 409 and its outcome stays |
++| `POST /workspaces/{ws}/access-requests/{id}/withdraw` | the requester only | `{withdrawn:true, id}`; removes the pending request from every queue and retains a requester-only receipt for exact reads; audit `workspace.access_request.withdraw`. Anyone else's request (workspace and org admins included; they deny instead), or a wrong workspace in the path, is 404; a decided request is 409 and its outcome stays |
+ 
+ A request is audited as `workspace.access_request`. A denied person may ask again, and so may one who withdrew. The
+ requester's own list (`mine`) never says who decided: `decidedBy` is kept for the audit log only.

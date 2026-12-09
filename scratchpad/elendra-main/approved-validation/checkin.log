@@ -1,0 +1,26 @@
+
+> @mini-app/checkin@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/checkin
+> tsc -p tsconfig.json --noEmit
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/checkin
+
+ ↓ test/portal-snapshot.integration.test.tsx (1 test | 1 skipped)
+ ✓ test/ui.test.tsx (14 tests) 1112ms
+ ✓ test/receipt-recovery.ui.test.tsx (8 tests | 2 skipped) 814ms
+ ✓ test/ui.picker.test.tsx (3 tests) 133ms
+ ✓ test/ui.board-missing.test.tsx (2 tests) 28ms
+ ✓ test/projectcheck.test.ts (32 tests) 55ms
+ ✓ test/ui.check.test.tsx (3 tests) 33ms
+ ✓ test/checkin-journal.test.ts (4 tests) 19ms
+ ✓ test/service.test.ts (4 tests) 8ms
+ ✓ test/checkin-receipt.test.ts (12 tests) 5ms
+ ✓ test/core.test.ts (9 tests) 4ms
+ ✓ test/worker.test.ts (6 tests) 5ms
+ ✓ test/guarded-invoke.test.ts (2 tests) 3ms
+
+ Test Files  12 passed | 1 skipped (13)
+      Tests  97 passed | 3 skipped (100)
+   Start at  23:30:45
+   Duration  4.46s (transform 728ms, setup 0ms, collect 2.28s, tests 2.22s, environment 1.49s, prepare 565ms)
+

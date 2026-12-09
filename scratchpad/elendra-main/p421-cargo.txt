@@ -1,0 +1,10 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 45.38s
+     Running tests/agent_answer_share.rs (target/debug/deps/agent_answer_share-670ec0ad9c6d229b)
+
+running 2 tests
+test answer_share_does_not_accept_extra_transcript_fields_or_unscoped_visibility ... ok
+test reviewed_answer_recovers_the_exact_saved_snapshot_without_writing_again ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+

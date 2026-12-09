@@ -1,0 +1,74 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.test.tsx (19 tests | 1 failed | 18 skipped) 71ms
+   ↓ drafts and hands the live text to the Agent
+   ↓ standalone keeps the Check-ins heading
+   ↓ in the shell hides the duplicate heading and retitles when switching to release gates
+   ↓ protects saved release sign-offs when the checklist read is pending
+   ↓ protects saved release sign-offs when the checklist read is failed
+   ↓ does not paint a completed sign-off save onto a different release checklist
+   ↓ keeps newer typing when a requested task draft arrives late
+   ↓ ignores task draft success from the previous workspace
+   ↓ ignores task draft failure from the previous workspace
+   ↓ ignores pulled draft sources that arrive after a workspace switch
+   ↓ keeps an explicitly chosen health when a task draft arrives late
+   ↓ keeps a newer draft after the previous check-in is posted
+   ↓ keeps a late post confirmation out of the next workspace
+   ↓ keeps the posted check-in and newer draft when the snapshot is refused
+   ↓ requires choosing the snapshot audience again after switching projects
+   ↓ does not share a release report without a confirmed board
+   × captures one release snapshot for two rapid clicks 71ms
+     → expected [ [ 'fixture', 'POST', …(2) ], …(1) ] to deeply equal [ [ 'fixture', 'POST', …(2) ] ]
+   ↓ hides the old check-in feed immediately after switching project
+   ↓ hides the old check-in feed immediately after switching account
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > captures one release snapshot for two rapid clicks
+AssertionError: expected [ [ 'fixture', 'POST', …(2) ], …(1) ] to deeply equal [ [ 'fixture', 'POST', …(2) ] ]
+
+- Expected
++ Received
+
+@@ -6,6 +6,23 @@
+      ObjectContaining {
+        "projectId": "release",
+        "title": "Release · Fixture release",
+      },
+    ],
++   [
++     "fixture",
++     "POST",
++     "orgs/org/snapshots",
++     {
++       "content": "Not ready
++ 0 / 0 tasks complete
++ 0 blocked tasks
++ 0 overdue tasks
++ 0 unapproved high-risk tasks",
++       "kind": "report",
++       "projectId": "release",
++       "title": "Release · Fixture release",
++       "visibility": "org",
++       "workspaceId": "workspace",
++     },
++   ],
+  ]
+
+ ❯ test/ui.test.tsx:376:21
+    374|   await act(() => { capture().click(); capture().click(); });
+    375|   try {
+    376|     expect(posts()).toEqual([["fixture", "POST", "orgs/org/snapshots",…
+       |                     ^
+    377|     expect(capture().disabled).toBe(true);
+    378|   } finally { await act(() => release()); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  00:10:52
+   Duration  765ms (transform 192ms, setup 0ms, collect 239ms, tests 71ms, environment 174ms, prepare 40ms)
+

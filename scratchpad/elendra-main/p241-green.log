@@ -1,0 +1,46 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/core.test.ts (15 tests) 13ms
+ ✓ test/worker.test.ts (6 tests) 13ms
+ ✓ test/notes2.test.ts (15 tests) 14ms
+ ✓ test/revisions.test.ts (12 tests) 16ms
+ ✓ test/sidebar.test.ts (3 tests) 14ms
+ ✓ test/workspace.test.ts (1 test) 3ms
+ ✓ test/conflict.test.ts (12 tests) 2ms
+ ✓ test/flush.test.ts (1 test) 1ms
+ ✓ test/chrome-shell.ui.test.tsx (3 tests) 26ms
+ ✓ test/history.ui.test.tsx (5 tests) 70ms
+ ✓ test/list-render.ui.test.tsx (12 tests) 150ms
+ ✓ test/handoff.ui.test.tsx (2 tests) 183ms
+ ✓ test/notes2.ui.test.tsx (15 tests) 172ms
+ ✓ test/widgets.test.ts (4 tests) 9ms
+ ✓ test/indexed-list.test.ts (29 tests) 888ms
+   ✓ indexed recency gives the same answers as reading the whole library > list, pinned and recent widgets match the scan path for every limit, cutoff ties included  322ms
+ ✓ test/brief.test.ts (16 tests) 524ms
+ ✓ test/brief.ui.test.tsx (18 tests | 3 skipped) 751ms
+ ✓ test/collab.ui.test.tsx (9 tests) 1070ms
+   ✓ Notes in a team workspace > shows who is here and who is editing, and tells teammates what I have open  482ms
+ ✓ test/large-library.test.ts (32 tests) 11970ms
+   ✓ a library larger than one getPrefix page > reads every note through getMany batches and keeps list, search, widgets, trash and the sidebar exact  644ms
+   ✓ a library larger than one getPrefix page > a host without getMany falls back to bounded one-by-one reads  1695ms
+   ✓ a library larger than one getPrefix page > a host with neither getPrefix nor getMany still reads the whole library  1790ms
+   ✓ a library larger than one getPrefix page > a getMany reply that names nothing is not read as 'all deleted'  2165ms
+   ✓ search reads a large library in bounded windows > a broad query over tied notes keeps the whole-library order, key order within a tie, on every host  2456ms
+   ✓ widgets and the sidebar while the index cannot answer > 1,200 mixed notes: both widgets and the sidebar match one whole-library sort, with replies out of order  1257ms
+   ✓ widgets and the sidebar while the index cannot answer > older hosts: without getPrefix, without getMany, with neither, and one that ignores limit  369ms
+   ✓ a list ranks a library it does not hold, then reads only what it lists > lists, sorts by title and lists Trash exactly as sorting the whole library would  472ms
+
+ Test Files  19 passed (19)
+      Tests  207 passed | 3 skipped (210)
+   Start at  23:05:44
+   Duration  12.30s (transform 1.61s, setup 0ms, collect 5.76s, tests 15.89s, environment 1.36s, prepare 1.05s)
+
+
+> @mini-app/notes@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> tsc -p tsconfig.json --noEmit
+

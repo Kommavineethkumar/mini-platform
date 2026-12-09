@@ -1,0 +1,187 @@
+Base: d20461a609a6f3ea929ed80251cac5cc7815cff8
+c7a8d6d3c08f5aa0c2faaa5261ad57a0d7b5938fb0ce6ac0574f9e2dfbb43d0b  scratchpad/elendra-main/p226.patch
+651892523470800a81eca08e6dd02111bd74e3d2d7ff21c756c016a1b2928b46  scratchpad/elendra-main/p200-full.patch
+13d87c40e86aad20bbca8fd510651b65488dcb2d1a547a0b35a556e39a2148b7  scratchpad/elendra-main/p201-final.patch
+8434d497f7e371e9d0347cc9bb108e9f997d440a7db46b2ecdfb0b9b1a044a8f  scratchpad/elendra-main/p202.patch
+fff902b134ed3b6939ce25d8d06909f076276c9e5c07d47493474b3df9a4086c  scratchpad/elendra-main/p202-scope.patch
+c86c5c5921ac7e8c16a071f6ba2402a866247a4b95545453cb5d5f278d4a89d2  scratchpad/elendra-main/p203-final.patch
+dc05ed2941d72961e9a190dce3a972cef7a20e27be2a2947d1750e853d80826e  scratchpad/elendra-main/p204-upstream-review-switch.patch
+7b295752a7d66d20e1f6771a3b81b4e81b15689008673c6c11fc82db006a82af  scratchpad/elendra-main/p205-draft-health.patch
+d468f9ade5cde4e4b6686e135f9e2f28fc41393acd8892f043b4672b50b83f2c  scratchpad/elendra-main/p206-post-snapshot.patch
+1e74c12957f8608f3c902a4dd46fbce86be06f42ffc0a3d5de019125c9b5a5dd  scratchpad/elendra-main/p207-checkin-snapshot-final.patch
+46412cb8a9d13c769e5b1a75d6a13b1da67b6856964c94abcf371a1fe84e1ba3  scratchpad/elendra-main/p208-upstream-recipe-run-retry.patch
+db8358515109b8b1157c268cec041ff6a1105a8a47fb4da186a1c2b10c0b3d4e  scratchpad/elendra-main/p209-upstream-files-compare-list.patch
+e5987c0a83424c031e30f3b69bba976bc15a3af3146354a8e6177a5f0c4c8628  scratchpad/elendra-main/p210-upstream-reviewed-restore-missing.patch
+3e1faef7fdc9a89ea65b77d69fe072f2fe7a5a62bb6e297b9eb2d0ddd4c9e3cb  scratchpad/elendra-main/p211-held-report-final.patch
+5b4592578359046454a1d0a9c3f6f1f730184b355b8acaa8cf06372a8cbbf5e3  scratchpad/elendra-main/p211-headless-report.patch
+d20dbbb7b4b9af3d2677e2e0c82505dc3f95174823b35804ac18e8fc8ddbd51f  scratchpad/elendra-main/p212-upstream-omnibox-final.patch
+8d98f53a796a92c5ac8d743429d8e9168d1110a33033f3fab14c3b4590ccc49c  scratchpad/elendra-main/p211-joined-portal-proof.patch
+5448aedfe510fa23a5f889897e0120b7cd1c4aaf87b31cf3502ad2a7c61fe17b  scratchpad/elendra-main/p213-omnibox-ime.patch
+2ce21b3b0c57c05eae923af0d43fa42da62909d117239b6f527ee5cd54c5c026  scratchpad/elendra-main/p214-upstream-find-final.patch
+be7dad9427b3646364345b508aa2471fb6cc528f7dca5f69b555bac52956aa41  scratchpad/elendra-main/p215-upstream-notes-restore-joined.patch
+5ca8383b5e8672796b3d00c38109b8f1257dab16923ff731c6dabde412f4e6f8  scratchpad/elendra-main/p216-upstream-reader-shell-status.patch
+a65333032d7b31f1c075b3a6c044fb895c8ba796efd8b44e3bf682c3b9748be3  scratchpad/elendra-main/p217-upstream-reader-ask-agent.patch
+d4e796e244b1d3b12b79ba6a77259d063daeac106ca488171c3026019b524f2a  scratchpad/elendra-main/p123-upstream-canvas-discard-once.patch
+a5908f508ae04403d25531810e033ecab57f9ecd61f9f601bce69449e9350d68  scratchpad/elendra-main/p218-upstream-member-removal-final.patch
+0452c86a5199d04ce2ccd076411e8063ce0668ffaa5469d4bcbb8eea6770f086  scratchpad/elendra-main/p219-upstream-invite-revoke.patch
+45c335cd4268d4f87ea94a0335f517a54e8a902c43462c4b94a29d9c9513bcc3  scratchpad/elendra-main/p220-upstream-owner-role-review.patch
+aad013d96e2d0e9ff8d4233197a853a1cc8411fb3942efbfca2db8fd0fda91f3  scratchpad/elendra-main/p221-upstream-member-accessible-target.patch
+3e6b397f78bca9ad05bb5cda77477e2b408fc79e38c0332bbb8549edf1a2dfa5  scratchpad/elendra-main/p218-221-joined-real-portal-test.patch
+b99e778bd94f67058ca552c9620bf5fd55c9081aa0c6a139f7b8cb5c1a316727  scratchpad/elendra-main/p222-upstream-terminal-paste-final.patch
+0846edd8204865f09469d59fe0bdb07e677548fe91e9ac53b3c2ce3b3543d549  scratchpad/elendra-main/p222-terminal-paste-dialog-ui-proof.patch
+3272bf5e2f9f5c53e109098849c6002404127f672686a22371b4abb8bd319b8f  scratchpad/elendra-main/p197-upstream-server-joined.patch
+2be77efddc54e61da3d9b30ac852e4265eb4898010322ab3fe67a3cb9125912e  scratchpad/elendra-main/p197-upstream-client-joined.patch
+89cce86412cb7f4fe77d7dc9f1faea0bcac906727a8ee30590779b2b79faadb2  scratchpad/elendra-main/p197-modern-snapshot-proof.patch
+13b13d1c39278b114f5366fca0948f0114f0d2d46066256657a45819114737ad  scratchpad/elendra-main/p197-earlier-portal-proof.patch
+6f0dfe57b43412fcfa660b82ce0bea825d6a2729b658af489d08ab49c0a39f26  scratchpad/elendra-main/p223-checkin-feed-context.patch
+b22f29d60bf745aba7b001123afa0961cfaa11a81882356bfdd73546be41d17b  scratchpad/elendra-main/p224-quick-add-once.patch
+bc8436d8340bf4f5b6c57b8e115d874c2e3a07aa27c4c54abc0f30ac616812eb  scratchpad/elendra-main/p225-my-tasks-refresh.patch
+b2ab7088e2e31b02f6a0b3e5fe6cb7186eea7a01139dc1dee014784c429d8ea1  scratchpad/elendra-main/p225-task-sheet-fixture.patch
+e9cea3df22e76d274d8d2023e5c7f265179253acca3987b81ddfc6adb235adf7  scratchpad/elendra-main/p226-task-sheet-save-once.patch
+6f2d46173cefa785c501beee40bab5d994ee0ae515dc3456e9eeb4955c9137e5  scratchpad/elendra-main/p226-task-sheet-portal-proof.patch
+0725a208eba7bdc1bd70f080dc062c5a40f5b017559af219281bdeef1784e92a  scratchpad/elendra-main/p227-agent-composition.patch
+d899f52978c23198a2e8ec530c5386d61928cc526ea80c1ca76d0e4d8b45c8c4  scratchpad/elendra-main/p228-edit-resend-precut.patch
+fe0d40c9cc3693c2fc83935297d1bad5faf56b518ec100ff406bca4bd87c86e4  scratchpad/elendra-main/p227-ordered-ime-proof.patch
+84e08f6bbdcbcf8e5486bb016d71182e24c939315799b1f53b8908a545143ebe  scratchpad/elendra-main/p228-edit-resend-write-boundary.patch
+e14d79e8dc85efb6c294f7fb606b3755786a5776f369936011927b31a3ebdda1  scratchpad/elendra-main/p228-engine-atomic-reviewed-edit.patch
+c3adfdbb36e3e9bc85091f8dc0453c441a4140a51c8cf1443eca85e4cc6a522f  scratchpad/elendra-main/p228-ordinary-screen-resend.patch
+7f5bca2babe9899b402c27f4eaef818f329362e96e61d9fc177817e3a8bac556  scratchpad/elendra-main/p228-bot-plain-resend.patch
+ed4aaeb81904c267319d147db69eb2c6999de4b5ae729c639c1763b5bbd0a9dd  scratchpad/elendra-main/p228-linked-plain-resend.patch
+37bb9eea38eb38c88ca300561884d45b7e1f971a5bd322fec48ae8b66908f14e  scratchpad/elendra-main/p228-skill-resend-preflight.patch
+5815f30077a52d97f85cc903925d063caf78b932b89fcb1aab77ea7522c6afd4  scratchpad/elendra-main/p228-template-team-resend.patch
+23fdf163dc7d2e7ce75dc19e00ebe50a0dc7f81cecdda562ead47b9bc77b16dc  scratchpad/elendra-main/p228-team-entry-compatible.patch
+7c40ff60ad3e1a6b79e0dfe357a610ee33b7ce91f2a297688ea8f3a379d17f04  scratchpad/elendra-main/p229-schedule-reviewed-revision.patch
+f2f2fbe7aaf9f5c1f41ceeb7a3e8a9b84d4ee5ff00d9b0c03761447b73f26d8d  scratchpad/elendra-main/p229-schedule-portal-dialog-proof.patch
+6e4bbb4c80a39f331d305274296a0ecce610dbac0b02e8591a018d184886aea9  scratchpad/elendra-main/p230-schedule-delete-review-keys.patch
+8b9f282748a6cbaca8144f528c8c62521eb6e0b02887425f2258641dbbb5aa10  scratchpad/elendra-main/p230-schedule-delete-review-focus.patch
+7fa085a44808557bd1edac005d8880e21450da569a9c8db3dab12ced8a0a847e  scratchpad/elendra-main/p230-schedule-joined-focus-proof.patch
+a2d4227e63a3e83feaa025a2268102dc2a7f39f4bfd1e4f9a01825c31deaee20  scratchpad/elendra-main/p231-reader-late-share-ack.patch
+cd50b1193d63b11d9757da9c5b895e23f3d42e08159fb574851a7b910a58c210  scratchpad/elendra-main/p231-reader-share-visit.patch
+a43f85d2e5647ed4bb34c8f5b07ecd2f361832547cb3d35c1d52ca19a47686f9  scratchpad/elendra-main/p231-reader-explicit-review-link.patch
+2f9eb6d897d133145d7d2f733012bbdae165f4631b234e2b3e2935bfdb8c07bc  scratchpad/elendra-main/p232-canvas-workshop-title-recovery.patch
+447c00e070208ccc071cfa28cd0137d747186844d5b121da605b3355134c4777  scratchpad/elendra-main/p232-canvas-workshop-start-scope.patch
+c9faab49900432311ac49908a053c5d714d54492674bd59f0dc709d59411f5c1  scratchpad/elendra-main/p232-canvas-workshop-await-start.patch
+41670503e4b940c9444eb6742fbb513c98d3dc83fec7fc6b7a380455e2c69a89  scratchpad/elendra-main/p233-focus-confirmation-keys.patch
+9e703386534cb3026669310cefdc22432097723ec27c1f14f8532e545630a9ae  scratchpad/elendra-main/p233-focus-start-once.patch
+f518551c6dc2349f902ac9ec44b726f637f51962c275e9df281fc499b69d591c  scratchpad/elendra-main/p234-focus-worker-claim-once.patch
+54ef0b439c97e8ad46251c4197859f1d28bf92988e77078492401214c33ea38c  scratchpad/elendra-main/p235-focus-timer-transition-guard.patch
+90f069f3ca4f67cad3c5b1dfa61ba2c09304dfcb2146341a87aa0e8e739260ac  scratchpad/elendra-main/p235-focus-displayed-timer-guard.patch
+2b0354314166be9c717bb0acd4cbc9a3276a792470eb2edd5fa5883a5e275c57  scratchpad/elendra-main/p236-browser-walkthrough-connect-once.patch
+0c2d43d01826eda2a8fe59d4e6f6100764b4a987c4d2580fd77bdb90367cf205  scratchpad/elendra-main/p236-browser-joined-room-proof.patch
+119a3d6ab67bbb914380299e3388fe528322d0ec091cda8252f2c38c59b6afc4  scratchpad/elendra-main/p237-browser-bookmark-import-once.patch
+75e31be4f9bb8a3669ceb5c3a1d2c6154f9c3a49ac4b0371b8535f17364db674  scratchpad/elendra-main/p238-browser-bookmarks-require-storage-read.patch
+cb3c35c17160f3673d2c4413dbe3fd83578c2f50eeeca0f5d9f31321704bad9f  scratchpad/elendra-main/p239-browser-bookmarks-atomic-update.patch
+b01790c7dc1595e521abc4c0ce18cf301082681de3cc09468233ee6d55159a9d  scratchpad/elendra-main/p240-browser-bookmark-move-live-folder.patch
+ee31eae06efa4b02b187cc0f83e2cfe0e1c8c15bc113f5c03aaa68d1cc8107fa  scratchpad/elendra-main/p241-notes-brief-add-once.patch
+03cc9cb1cf4c597dda391676f6236f992eecf4c8f11a8b4c00d54b9e3cb4b2d2  scratchpad/elendra-main/p241-notes-brief-real-portal-add-proof.patch
+e601ae58e60ee70e4c47ead61d180e5805be3937745f53263bbfe42b2586c564  scratchpad/elendra-main/p242-notes-brief-scope-close.patch
+76bd808970a59c44ecccfff1b83864fb12225eb6b3e9aa0c5e2166b8ab9773aa  scratchpad/elendra-main/p242-notes-brief-private-session-draft.patch
+51eaea521703cdd13f6854f45ee362f47a68a5ae05516e4651f8ad5a25dc309b  scratchpad/elendra-main/p243-notes-brief-save-pending-guard.patch
+
+ apps/agent/manifest.json                               |   3 +-
+ apps/agent/src/core/loop.ts                            |  19 ++++++-
+ apps/agent/src/core/reviewed-edit.ts                   |  24 ++++++++
+ apps/agent/src/core/session.ts                         |  60 +++++++++++++++-----
+ apps/agent/src/core/team-turn.ts                       |   8 ++-
+ apps/agent/src/core/work-run.ts                        |   6 +-
+ apps/agent/src/ui/Chat.tsx                             |   5 +-
+ apps/agent/src/ui/Composer.tsx                         |   9 ++-
+ apps/agent/src/ui/Inspector.tsx                        |  33 +++++++++--
+ apps/agent/src/ui/WorkView.tsx                         |  36 +++++++++---
+ apps/agent/src/ui/controller.ts                        | 202 ++++++++++++++++++++++++++++++++++++++++++++++++++++++------------
+ apps/agent/src/ui/controllerWork.ts                    |   8 +--
+ apps/agent/src/worker.ts                               |  13 +++--
+ apps/agent/test/bot-work.test.ts                       |  21 ++++++-
+ apps/agent/test/composer.test.tsx                      |  31 +++++++++++
+ apps/agent/test/goal-model-route.test.ts               | 189 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ apps/agent/test/held-report-portal.test.tsx            | 108 ++++++++++++++++++++++++++++++++++++
+ apps/agent/test/reviewed-edit.test.ts                  | 189 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ apps/agent/test/ui-v2-workspace.test.tsx               |   5 +-
+ apps/agent/test/ui-wave2.test.tsx                      | 289 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ apps/agent/test/work-view.test.tsx                     |  39 ++++++++++++-
+ apps/browser/src/state.ts                              |  16 ++++--
+ apps/browser/src/ui/Main.toolbar.test.ts               |  62 +++++++++++++++++++++
+ apps/browser/src/ui/Main.tsx                           |  46 ++++++++++++---
+ apps/browser/src/ui/Omnibox.test.tsx                   |  49 ++++++++++++++++
+ apps/browser/src/ui/Omnibox.tsx                        |  10 +++-
+ apps/browser/src/ui/Pages.test.tsx                     | 112 ++++++++++++++++++++++++++++++++++++-
+ apps/browser/src/ui/Pages.tsx                          |  22 +++++++-
+ apps/browser/src/ui/Walkthrough.test.tsx               |  73 +++++++++++++++++++++++-
+ apps/browser/src/ui/Walkthrough.tsx                    |  10 +++-
+ apps/browser/src/worker.test.ts                        |  12 ++++
+ apps/browser/src/worker.ts                             |  33 ++++++-----
+ apps/canvas/src/WorkshopPanel.tsx                      |  46 +++++++++++----
+ apps/canvas/test/workshop.ui.test.tsx                  |  71 +++++++++++++++++++++++-
+ apps/checkin/src/App.tsx                               | 205 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-----
+ apps/checkin/src/checkinJournal.ts                     |  57 +++++++++++++++++++
+ apps/checkin/src/checkinReceipt.ts                     |  60 ++++++++++++++++++++
+ apps/checkin/src/service.ts                            |  10 +++-
+ apps/checkin/test/checkin-journal.test.ts              |  70 +++++++++++++++++++++++
+ apps/checkin/test/checkin-receipt.test.ts              |  66 ++++++++++++++++++++++
+ apps/checkin/test/portal-snapshot.integration.test.tsx | 138 +++++++++++++++++++++++++++++++++++++++++++++
+ apps/checkin/test/receipt-recovery.ui.test.tsx         | 269 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ apps/checkin/test/service.test.ts                      |  11 +++-
+ apps/checkin/test/ui.test.tsx                          | 235 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ apps/editor/src/App.tsx                                |  72 +++++++++++++++++++++---
+ apps/editor/test/refresh.test.tsx                      | 136 ++++++++++++++++++++++++++++++++++++++++++++-
+ apps/files/manifest.json                               |   2 +-
+ apps/files/src/App.tsx                                 |  82 ++++++++++++++++++++++-----
+ apps/files/src/api.ts                                  |   3 +-
+ apps/files/src/core.ts                                 |   2 +
+ apps/files/src/worker.ts                               |  25 +++++++--
+ apps/files/test/restore-disk.test.tsx                  |  99 +++++++++++++++++++++++++++++++++
+ apps/files/test/ui.test.tsx                            |  83 ++++++++++++++++++++++++++--
+ apps/files/test/worker.test.ts                         |  20 +++++++
+ apps/focus/src/App.tsx                                 |  77 +++++++++++++++++++-------
+ apps/focus/src/worker.ts                               |  39 +++++++++++--
+ apps/focus/test/ui.test.tsx                            | 146 +++++++++++++++++++++++++++++++++++++++++++++++-
+ apps/focus/test/worker.test.ts                         |  58 ++++++++++++++++++-
+ apps/notes/src/App.tsx                                 |  32 +++++++++--
+ apps/notes/src/BriefPanel.tsx                          |  44 +++++++++++----
+ apps/notes/test/brief.ui.test.tsx                      |  79 +++++++++++++++++++++++++-
+ apps/notes/test/collab.ui.test.tsx                     |  37 +++++++++++++
+ apps/notes/test/notes2.ui.test.tsx                     |  94 +++++++++++++++++++++++++++++++
+ apps/portal/src/member-paging-ui.test.ts               | 295 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ apps/portal/src/projects-search-debounce.test.ts       |  43 ++++++++++++++
+ apps/portal/src/sections/Members.tsx                   |  72 ++++++++++++++++++++----
+ apps/portal/src/sections/ProjectSheet.tsx              |  38 +++++++++++--
+ apps/reader/src/App.tsx                                |  60 +++++++++++++++++---
+ apps/reader/test/app-keys.test.tsx                     | 110 +++++++++++++++++++++++++++++++++++-
+ apps/reader/test/review-open-race.test.tsx             |  69 ++++++++++++++++++++++-
+ apps/recipes/src/ui/Detail.tsx                         |   7 ++-
+ apps/recipes/src/ui/Sidebar.tsx                        |  13 +++--
+ apps/recipes/test/launch.test.tsx                      |  73 +++++++++++++++++++++++-
+ apps/schedule/src/App.tsx                              |  62 ++++++++++++++++-----
+ apps/schedule/src/EventDialog.tsx                      | 152 +++++++++++++++++++++++++++++++-------------------
+ apps/schedule/test/event-dialog.ui.test.tsx            | 126 ++++++++++++++++++++++++++++++++++++++++++
+ apps/schedule/test/reviewed-event-portal.test.tsx      | 134 ++++++++++++++++++++++++++++++++++++++++++++
+ apps/schedule/test/reviewed-event.ui.test.tsx          |  74 +++++++++++++++++++++++++
+ apps/schedule/test/workspace-editor.ui.test.tsx        |  72 ++++++++++++++++++++++++
+ apps/teamboard/src/MyTasks.tsx                         |  51 +++++++++++++----
+ apps/teamboard/src/TaskSheet.tsx                       |  12 ++--
+ apps/teamboard/test/my-tasks-quick-add.test.tsx        | 110 ++++++++++++++++++++++++++++++++++++
+ apps/teamboard/test/my-tasks-refresh.test.tsx          |  70 +++++++++++++++++++++++
+ apps/teamboard/test/personal-board.test.ts             |  44 +++++++++------
+ apps/teamboard/test/task-sheet-save.test.tsx           | 133 ++++++++++++++++++++++++++++++++++++++++++++
+ apps/terminal/src/App.tsx                              |  52 ++++++++++++++---
+ apps/terminal/src/live.ts                              |  22 ++++++--
+ apps/terminal/test/live.test.ts                        |  59 +++++++++++++++++++-
+ apps/terminal/test/paste-scope.ui.test.tsx             |  87 +++++++++++++++++++++++++++++
+ crates/mini-portal/src/http.rs                         |  25 +++++++++
+ crates/mini-portal/src/service/project_management.rs   |  85 +++++++++++++++++++++++++++-
+ crates/mini-portal/src/store/mod.rs                    |   3 +
+ crates/mini-portal/src/store/sqlite.rs                 |  19 +++++++
+ crates/mini-portal/tests/bot_work.rs                   |  34 ++++++++++++
+ crates/mini-portal/tests/checkin_snapshot_client.rs    |  86 ++++++++++++++++++++++++++++
+ crates/mini-portal/tests/my_tasks_quick_add.rs         |  30 ++++++++++
+ crates/mini-portal/tests/project_management.rs         | 132 +++++++++++++++++++++++++++++++++++++++++++
+ crates/mini-portal/tests/schedule_reviewed_event.rs    |  43 ++++++++++++++
+ crates/mini-portal/tests/task_sheet_save.rs            |  48 ++++++++++++++++
+ ui/shell/src/pages/library/index.tsx                   |  14 ++++-
+ ui/shell/src/pages/tests/library.grid.ui.test.ts       |  63 ++++++++++++++++++++-
+ 101 files changed, 6332 insertions(+), 400 deletions(-)
+
+Test-only adaptation added after exact joined-source validation:
+2f76bc4a4a3d9889143d3f1334a7213e329bfeb5d4800872b73dd6dee83dbac2  /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/p204-editor-current-banner-test.patch
+
+Verified shipped tip: e34e75c1df011706c900c7f8d6592212ab8fdedd

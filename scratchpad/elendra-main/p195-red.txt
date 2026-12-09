@@ -1,0 +1,73 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests test/review-panel.test.tsx -t 'separate from a failed review refresh'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/review-panel.test.tsx (19 tests | 2 failed | 17 skipped) 42ms
+   ↓ review panel > quotes the passage picked in the document, tied to the revision and hash on screen
+   ↓ review panel > P105 keeps an unsent comment on its original page and passage
+   ↓ review panel > P105 does not show a private draft after switching Portal accounts
+   ↓ review panel > P105 keeps a private draft across reopen without replacing newer text or auto-sending
+   × review panel > keeps a confirmed comment separate from a failed review refresh 32ms
+     → expected 'PlanRevision 1 of 2 · plan.pdfA newer…' to contain 'Comment sent.'
+   × review panel > keeps a confirmed reply separate from a failed review refresh 8ms
+     → expected 'PlanRevision 1 of 2 · plan.pdfA newer…' to contain 'Reply sent.'
+   ↓ review panel > sends one review comment while its first submission is still pending
+   ↓ review panel > keeps a reply with its original thread across revision and review changes without posting
+   ↓ review panel > keeps an unsent reply privately and restores it only to the original review and comment
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)
+   ↓ review panel > a selection that is not on the page's text becomes a page note and says so
+   ↓ review panel > a page without a text layer shows the text fallback in place of a passage
+   ↓ review panel > waits for the text before sharing, then lists exactly what leaves
+   ↓ review panel > without a Portal, explains that reading still works
+   ↓ share a review to the selected project > clears the selected revision immediately when the project changes
+   ↓ share a review to the selected project > ignores a late project response and revises only the matching selected review
+   ↓ P105 real Portal keeps a draft on the reviewed passage while two people change revisions
+   ↓ P164 real Portal confirms a lost reply on its original thread after Reader reopens
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-panel.test.tsx > review panel > keeps a confirmed comment separate from a failed review refresh
+AssertionError: expected 'PlanRevision 1 of 2 · plan.pdfA newer…' to contain 'Comment sent.'
+
+Expected: "Comment sent."
+Received: "PlanRevision 1 of 2 · plan.pdfA newer revision exists. Notes stay on the revision they were written on.Open revision 2Comment on page 2Add commentOn this revision (1)Revision 1, page 2Written on revision 1, page 2. Revision 2 still has it on page 2.Rahul: Original figuresFixture cannot reload the review"
+
+ ❯ test/review-panel.test.tsx:184:30
+    182|     expect(request.mock.calls.map(call => call[1])).toEqual(["POST", "…
+    183|     expect(field.value).toBe("");
+    184|     expect(host.textContent).toContain(kind === "comment" ? "Comment s…
+       |                              ^
+    185|     expect(host.textContent).toContain("Reopen the review to refresh i…
+    186|     expect(host.querySelector('[role="alert"]')).toBeNull();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/review-panel.test.tsx > review panel > keeps a confirmed reply separate from a failed review refresh
+AssertionError: expected 'PlanRevision 1 of 2 · plan.pdfA newer…' to contain 'Reply sent.'
+
+Expected: "Reply sent."
+Received: "PlanRevision 1 of 2 · plan.pdfA newer revision exists. Notes stay on the revision they were written on.Open revision 2Comment on page 2Add commentOn this revision (1)Revision 1, page 2Written on revision 1, page 2. Revision 2 still has it on page 2.Rahul: Original figuresFixture cannot reload the review"
+
+ ❯ test/review-panel.test.tsx:184:30
+    182|     expect(request.mock.calls.map(call => call[1])).toEqual(["POST", "…
+    183|     expect(field.value).toBe("");
+    184|     expect(host.textContent).toContain(kind === "comment" ? "Comment s…
+       |                              ^
+    185|     expect(host.textContent).toContain("Reopen the review to refresh i…
+    186|     expect(host.querySelector('[role="alert"]')).toBeNull();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 17 skipped (19)
+   Start at  10:01:49
+   Duration  1.79s (transform 703ms, setup 0ms, collect 958ms, tests 42ms, environment 249ms, prepare 72ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/reader@1.0.0 test: `vitest run --passWithNoTests test/review-panel.test.tsx -t 'separate from a failed review refresh'`
+Exit status 1

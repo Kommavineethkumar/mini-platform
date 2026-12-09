@@ -1,0 +1,464 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ❯ test/workspace-editor.ui.test.tsx (1 test | 1 failed) 72ms
+   × closes the old schedule editor before the replacement workspace is ready 71ms
+     → expected <form class="event-form">…(1)</form> to be null
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/workspace-editor.ui.test.tsx > closes the old schedule editor before the replacement workspace is ready
+AssertionError: expected <form class="event-form">…(1)</form> to be null
+
+- Expected: 
+null
+
++ Received: 
+<form
+  class="event-form"
+>
+  <fieldset
+    disabled=""
+    style="display: contents;"
+  >
+    <div>
+      <label
+        class="lbl"
+        for="f3"
+      >
+        Title
+      </label>
+      <div
+        style="position: relative;"
+      >
+        <input
+          class="inp"
+          id="f3"
+          placeholder="What is it?"
+          style="opacity: 1;"
+          type="text"
+        />
+      </div>
+    </div>
+    <div
+      class="kind-row"
+    >
+      <span
+        class="lbl"
+        id="schedule-kind"
+      >
+        Kind
+      </span>
+      <div
+        aria-label="Kind"
+        class="mini-seg"
+        role="tablist"
+      >
+        <span
+          aria-hidden="true"
+          class="thumb"
+          style="width: 0px; transform: translateX(0px);"
+        />
+        <button
+          aria-selected="true"
+          role="tab"
+          tabindex="0"
+          type="button"
+        >
+          <span
+            class="kind-item"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="12"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.4"
+              style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+              viewBox="0 0 16 16"
+              width="12"
+            >
+              <circle
+                cx="6"
+                cy="5.8"
+                r="2.3"
+              />
+              <path
+                d="M1.8 13.4c.6-2.1 2.2-3.2 4.2-3.2s3.6 1.1 4.2 3.2"
+              />
+              <path
+                d="M10.4 3.6a2.3 2.3 0 0 1 0 4.4M11.6 10.4c1.3.4 2.2 1.4 2.6 3"
+              />
+            </svg>
+            Meeting
+          </span>
+        </button>
+        <button
+          aria-selected="false"
+          role="tab"
+          tabindex="-1"
+          type="button"
+        >
+          <span
+            class="kind-item"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="12"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.4"
+              style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+              viewBox="0 0 16 16"
+              width="12"
+            >
+              <path
+                d="M8.8 1.8L3.4 9h4l-.8 5.2L12 7H8z"
+              />
+            </svg>
+            Brainstorm
+          </span>
+        </button>
+        <button
+          aria-selected="false"
+          role="tab"
+          tabindex="-1"
+          type="button"
+        >
+          <span
+            class="kind-item"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="12"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.4"
+              style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+              viewBox="0 0 16 16"
+              width="12"
+            >
+              <path
+                d="M5.6 4.6L2.4 8l3.2 3.4M10.4 4.6L13.6 8l-3.2 3.4M9 3.4l-2 9.2"
+              />
+            </svg>
+            Build session
+          </span>
+        </button>
+        <button
+          aria-selected="false"
+          role="tab"
+          tabindex="-1"
+          type="button"
+        >
+          <span
+            class="kind-item"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="12"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.4"
+              style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+              viewBox="0 0 16 16"
+              width="12"
+            >
+              <path
+                d="M1.6 8s2.4-4.4 6.4-4.4S14.4 8 14.4 8 12 12.4 8 12.4 1.6 8 1.6 8z"
+              />
+              <circle
+                cx="8"
+                cy="8"
+                r="1.9"
+              />
+            </svg>
+            Review
+          </span>
+        </button>
+      </div>
+    </div>
+    <div
+      class="when-row"
+    >
+      <div>
+        <label
+          class="lbl"
+          for="f4"
+        >
+          Date
+        </label>
+        <div
+          style="position: relative;"
+        >
+          <input
+            class="inp"
+            id="f4"
+            style="opacity: 1;"
+            type="date"
+          />
+        </div>
+      </div>
+      <div>
+        <label
+          class="lbl"
+          for="f5"
+        >
+          Starts
+        </label>
+        <div
+          style="position: relative;"
+        >
+          <input
+            class="inp"
+            id="f5"
+            style="opacity: 1;"
+            type="time"
+          />
+        </div>
+      </div>
+      <div>
+        <label
+          class="lbl"
+          for="f6"
+        >
+          Ends
+        </label>
+        <div
+          style="position: relative;"
+        >
+          <input
+            class="inp"
+            id="f6"
+            style="opacity: 1;"
+            type="time"
+          />
+        </div>
+      </div>
+    </div>
+    <p
+      aria-live="polite"
+      class="when-said"
+    >
+      12:30 – 1:30 PM
+    </p>
+    <div
+      class="repeat-row"
+    >
+      <div>
+        <label
+          class="lbl"
+          for="f7"
+        >
+          Repeat
+        </label>
+        <div
+          style="position: relative;"
+        >
+          <select
+            class="inp"
+            id="f7"
+            style="appearance: none; padding-right: 28px;"
+          >
+            <option
+              value="none"
+            >
+              Does not repeat
+            </option>
+            <option
+              value="daily"
+            >
+              Every day
+            </option>
+            <option
+              value="weekdays"
+            >
+              Every weekday
+            </option>
+            <option
+              value="weekly"
+            >
+              Every week
+            </option>
+          </select>
+          <span
+            style="position: absolute; right: 9px; top: 0px; bottom: 0px; display: flex; align-items: center; color: var(--muted); pointer-events: none;"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="13"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.4"
+              style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+              viewBox="0 0 16 16"
+              width="13"
+            >
+              <path
+                d="M3.8 6l4.2 4.2L12.2 6"
+              />
+            </svg>
+          </span>
+        </div>
+      </div>
+    </div>
+    <div>
+      <label
+        class="lbl"
+        for="f8"
+      >
+        People
+      </label>
+      <div
+        style="position: relative;"
+      >
+        <input
+          aria-describedby="f8-d"
+          class="inp"
+          id="f8"
+          placeholder="Names, separated by commas"
+          style="opacity: 1;"
+          type="text"
+        />
+      </div>
+      <div
+        class="hint"
+        id="f8-d"
+      >
+        Hosted by You
+      </div>
+    </div>
+    <div>
+      <label
+        class="lbl"
+        for="f9"
+      >
+        Join link
+      </label>
+      <div
+        style="position: relative;"
+      >
+        <span
+          style="position: absolute; left: 9px; top: 0px; bottom: 0px; display: flex; align-items: center; color: var(--faint); pointer-events: none;"
+        >
+          <svg
+            aria-hidden="true"
+            fill="none"
+            height="15"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.4"
+            style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+            viewBox="0 0 16 16"
+            width="15"
+          >
+            <path
+              d="M6.6 9.4l2.8-2.8M5.4 7.4L4 8.8a2.6 2.6 0 0 0 3.7 3.7l1.4-1.4M10.6 8.6L12 7.2a2.6 2.6 0 0 0-3.7-3.7L6.9 4.9"
+            />
+          </svg>
+        </span>
+        <input
+          class="inp"
+          id="f9"
+          placeholder="https://"
+          style="padding-left: 30px; opacity: 1;"
+          type="text"
+        />
+      </div>
+    </div>
+    <div
+      class="live-row"
+    >
+      <label
+        class="mini-check"
+        style="display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-body); opacity: 1; position: relative;"
+      >
+        <input
+          style="position: absolute; opacity: 0; width: 1px; height: 1px;"
+          type="checkbox"
+        />
+        <span
+          aria-hidden="true"
+          class="box"
+          style="width: 16px; height: 16px; border-radius: 4px; margin-top: 1px; display: inline-flex; align-items: center; justify-content: center; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); box-shadow: inset 0 0 0 1.5px var(--hair3); flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+        />
+        <span>
+          <span
+            class="kind-item"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="12"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.4"
+              style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+              viewBox="0 0 16 16"
+              width="12"
+            >
+              <path
+                d="M5 3.2l7.4 4.8L5 12.8z"
+              />
+            </svg>
+            Live in Mini
+          </span>
+          <span
+            class="muted"
+            style="display: block; font-size: var(--fs-sm);"
+          >
+            Held as a live session in the Creative app. People join from here with one button; it needs Creative installed.
+          </span>
+        </span>
+      </label>
+    </div>
+    <div>
+      <label
+        class="lbl"
+        for="f10"
+      >
+        Notes
+      </label>
+      <textarea
+        class="inp"
+        id="f10"
+        maxlength="2000"
+        placeholder="Agenda, what to bring, what to read first"
+        rows="3"
+        style="height: auto; padding: 8px 10px; resize: vertical;"
+      />
+    </div>
+  </fieldset>
+</form>
+
+ ❯ test/workspace-editor.ui.test.tsx:57:47
+     55|     switched = true;
+     56|     await act(() => mock.change?.({ key:"two", kind:"workspace" }));
+     57|     expect(root.querySelector(".event-form")).toBeNull();
+       |                                               ^
+     58|     expect(root.textContent).toContain("Opening the schedule");
+     59|     await act(async () => { openNext(next); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  12:20:33
+   Duration  884ms (transform 339ms, setup 0ms, collect 453ms, tests 72ms, environment 150ms, prepare 44ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/workspace-editor.ui.test.tsx

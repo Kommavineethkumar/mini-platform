@@ -1,0 +1,59 @@
+$ vitest run --passWithNoTests src/document-reviews-ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/document-reviews-ui.test.ts (4 tests | 2 failed) 1039ms
+   ✓ a review with no notes yet > opens in Reader at the latest revision, page 1  657ms
+   ✓ a review with no notes yet > with no Reader installed, shows the latest revision's page 1 text 156ms
+   × opens a document review once and does not fetch text while Reader is waiting for approval 113ms
+     → expected [ …(2) ] to have a length of 1 but got 2
+   × does not read fallback text after the document review is closed 111ms
+     → expected 1 to be +0 // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/document-reviews-ui.test.ts > opens a document review once and does not fetch text while Reader is waiting for approval
+AssertionError: expected [ …(2) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ src/document-reviews-ui.test.ts:63:24
+     61|   try {
+     62|     act(() => { button.click(); button.click(); });
+     63|     expect(world.sent).toHaveLength(1);
+       |                        ^
+     64|     expect(button.disabled).toBe(true);
+     65|     await act(async () => finish({ ok: false, status: "pending" }));
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/document-reviews-ui.test.ts > does not read fallback text after the document review is closed
+AssertionError: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ src/document-reviews-ui.test.ts:82:33
+     80|     await act(() => row.click());
+     81|     await act(async () => { finish({ ok: false, status: "none" }); awa…
+     82|     expect(world.fallbackReads).toBe(0);
+       |                                 ^
+     83|   } finally { finish({ ok: false, status: "cancelled" }); }
+     84| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 2 passed (4)
+   Start at  16:36:06
+   Duration  1.41s (transform 412ms, setup 0ms, collect 23ms, tests 1.04s, environment 142ms, prepare 46ms)
+
+error: script "test" exited with code 1

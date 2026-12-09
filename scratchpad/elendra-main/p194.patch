@@ -1,0 +1,184 @@
+diff --git a/apps/notes/src/App.tsx b/apps/notes/src/App.tsx
+index 448900150716780e9eba3279a23f787dc3e35b7f..949517ddaa750612fbe41d4f98954a59f43bf7a4 100644
+--- a/apps/notes/src/App.tsx
++++ b/apps/notes/src/App.tsx
+@@ -949,7 +949,10 @@ export function App() {
+       )}
+       {team && briefOpen && briefMod && (
+         <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
+-          onShareDone={(shared) => { setBriefShare(null); if (!shared) announce("Not shared. The note is still personal."); }}
++          onShareDone={(outcome) => {
++            setBriefShare(current => current === briefShare ? null : current);
++            if (outcome === "cancelled") announce("Not shared. The note is still personal.");
++          }}
+           onClose={() => { setBriefOpen(false); setBriefShare(null); }} />
+       )}
+       <div class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
+diff --git a/apps/notes/src/BriefPanel.tsx b/apps/notes/src/BriefPanel.tsx
+index 08d1968620e9e48dec2a26f3fe42214ec99df4a8..f2c7025451dffc0699306df2325a2f61a284acab 100644
+--- a/apps/notes/src/BriefPanel.tsx
++++ b/apps/notes/src/BriefPanel.tsx
+@@ -12,7 +12,7 @@ export interface BriefPanelProps {
+   kv: DraftKv;
+   /** A personal note the person asked to share as the brief: the panel asks them to confirm before anything is sent. */
+   share?: { title: string; text: string } | null;
+-  onShareDone?: (shared: boolean) => void;
++  onShareDone?: (outcome: "cancelled" | "shared" | "pending" | "unconfirmed") => void;
+   onClose?: () => void;
+ }
+ 
+@@ -31,6 +31,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+   const [edit, setEdit] = useState<Editing | null>(null);
+   const [busy, setBusy] = useState(false);
+   const sharing = useRef(false);
++  const [sharePending, setSharePending] = useState(false);
+   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
+   const [comparing, setComparing] = useState<string | null>(null);
+   const [said, setSaid] = useState("");
+@@ -40,6 +41,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+ 
+   useEffect(() => {
+     setDeletion(null);
++    setSharePending(false);
+     let r: BriefRoom | null = null, s: BriefSession | null = null, gone = false, off = () => {};
+     open().then((opened) => {
+       if (gone) { opened.close(); return; }
+@@ -146,13 +148,23 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+     } catch (e) { setError(msg(e)); } finally { setBusy(false); }
+   }
+ 
+-  const keepPersonal = () => { if (!sharing.current) onShareDone?.(false); };
++  const keepPersonal = () => { if (!sharing.current) onShareDone?.("cancelled"); };
+   async function confirmShare() {
+     if (!room || !share || busy || sharing.current) return;
+     sharing.current = true;
+     setBusy(true);
+-    try { const n = await shareAsBrief(room, share.text); announce(`Shared as the project brief: ${n} section${n === 1 ? "" : "s"}.`); onShareDone?.(true); }
+-    catch (e) { setError(msg(e)); onShareDone?.(false); }
++    setError(null);
++    setSharePending(false);
++    announce("");
++    try {
++      const { count, confirmed } = await shareAsBrief(room, share.text);
++      if (confirmed) announce(`Shared as the project brief: ${count} section${count === 1 ? "" : "s"}.`);
++      else setSharePending(true);
++      onShareDone?.(confirmed ? "shared" : "pending");
++    } catch (e) {
++      setError(`Could not confirm sharing. Check the project brief before trying again. ${msg(e)}`);
++      onShareDone?.("unconfirmed");
++    }
+     finally { sharing.current = false; setBusy(false); }
+   }
+ 
+@@ -195,6 +207,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+       </header>
+       <div class="sr-only" role="status" aria-live="polite">{said}</div>
+       <ErrorNote error={error} />
++      {sharePending && <p class="brief-note" role="status">Sharing is not confirmed yet. Check the project brief before trying again.</p>}
+       {room && readOnly ? <p class="brief-note" role="note">You can read this brief but not edit it ({room.scope.role}).</p> : null}
+ 
+       {drafts.length ? (
+diff --git a/apps/notes/src/brief.ts b/apps/notes/src/brief.ts
+index a5f89b239be58cea4becceeba8e4e1747d66b396..968ae1588e311928db1f02aaa1c94ace7db98a33 100644
+--- a/apps/notes/src/brief.ts
++++ b/apps/notes/src/brief.ts
+@@ -298,7 +298,7 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
+ export type BriefSession = ReturnType<typeof briefSession>;
+ 
+ /** Make a personal note's text the project brief. Only on an empty brief: sharing never overwrites shared text. */
+-export async function shareAsBrief(room: BriefRoom, text: string, now = () => Date.now()): Promise<number> {
++export async function shareAsBrief(room: BriefRoom, text: string, now = () => Date.now()): Promise<{ count: number; confirmed: boolean }> {
+   if (!room.capabilities.canWrite) throw new Error("You cannot write to this project's brief.");
+   if (room.entries().length) throw new Error("This project already has a brief. Open it and add your text there.");
+   const parts = splitSections(text).slice(0, MAX_SECTIONS);
+@@ -309,5 +309,10 @@ export async function shareAsBrief(room: BriefRoom, text: string, now = () => Da
+     ...parts.map((p, i) => ({ op: "set" as const, id: ids[i]!, value: { id: ids[i]!, heading: p.heading, body: p.body }, ifSeq: 0 })),
+     ...(room.capabilities.canArrange ? [{ op: "arr" as const, key: "order", value: ids }] : []),
+   ]);
+-  return parts.length;
++  // The collaboration room can resolve a batch after queuing it locally, before the project can see it.
++  const confirmed = ids.every((id, i) => {
++    const entry = room.get(id);
++    return entry && !entry.pending && sameText(entry.value, parts[i]!);
++  });
++  return { count: parts.length, confirmed };
+ }
+diff --git a/apps/notes/test/brief.ui.test.tsx b/apps/notes/test/brief.ui.test.tsx
+index 7cb9a3ac3d1cbdd2b5dc8f784a115642824e1be5..79ed8a64c421850626c4492dacf49775a3853e8a 100644
+--- a/apps/notes/test/brief.ui.test.tsx
++++ b/apps/notes/test/brief.ui.test.tsx
+@@ -338,10 +338,57 @@ describe("brief screen", () => {
+       expect(orderedSections(peer.room())).toEqual([]);
+     } finally { release(); }
+     await settle();
+-    expect(done).toHaveBeenCalledExactlyOnceWith(true);
++    expect(done).toHaveBeenCalledExactlyOnceWith("shared");
+     expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Share once."]);
+   });
+ 
++  it("does not say an offline brief share reached the project", async () => {
++    const portal = briefPortal();
++    const ada = portal.user("usr_ada", "Ada", "member");
++    const ben = portal.user("usr_ben", "Ben", "member");
++    const done = vi.fn();
++    const author = await mount(ada, { share: { title: "Plan", text: "# Goal\nQueued share." }, onShareDone: done });
++    const peer = await mount(ben);
++    ada.offline();
++    await settle();
++    const dialog = must(author.host.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
++    await act(() => { button(dialog, "Share with Launch").click(); });
++    await settle();
++    expect(orderedSections(peer.room())).toEqual([]);
++    expect(portal.log).toHaveLength(0);
++    expect(done).toHaveBeenCalledExactlyOnceWith("pending");
++    expect(author.host.textContent).toContain("Sharing is not confirmed yet");
++    expect(author.host.textContent).not.toContain("Shared as the project brief");
++    await ada.online();
++    await settle();
++    expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Queued share."]);
++    expect(portal.log.filter(op => op.op === "set")).toHaveLength(1);
++  });
++
++  it("does not report cancellation if the brief was stored but the response failed", async () => {
++    const portal = briefPortal();
++    const ada = portal.user("usr_ada", "Ada", "member");
++    const ben = portal.user("usr_ben", "Ben", "member");
++    const done = vi.fn();
++    const author = await mount({ kv: ada.kv, open: async () => {
++      const room = await ada.open();
++      const batch = room.batch.bind(room);
++      room.batch = async (ops) => {
++        await batch(ops);
++        throw new Error("Connection closed before confirmation.");
++      };
++      return room;
++    } }, { share: { title: "Plan", text: "# Goal\nStored before the reply." }, onShareDone: done });
++    const peer = await mount(ben);
++    const dialog = must(author.host.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
++    await act(() => { button(dialog, "Share with Launch").click(); });
++    await settle();
++    expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Stored before the reply."]);
++    expect(portal.log.filter(op => op.op === "set")).toHaveLength(1);
++    expect(done).toHaveBeenCalledExactlyOnceWith("unconfirmed");
++    expect(author.host.textContent).toContain("Could not confirm sharing");
++  });
++
+   it("shares a personal note only after the person confirms", async () => {
+     const portal = briefPortal();
+     const ada = portal.user("usr_ada", "Ada", "member");
+@@ -351,13 +398,13 @@ describe("brief screen", () => {
+     const dialog = need(document.querySelector<HTMLElement>('[role="dialog"]'), "document.querySelector<HTMLElement>('[role='dialog");
+     expect(dialog.textContent).toContain("“Plan” is a personal note: only you can see it.");
+     await act(async () => { button(dialog, "Keep it personal").click(); });
+-    expect(done).toHaveBeenCalledWith(false);
++    expect(done).toHaveBeenCalledWith("cancelled");
+     expect(orderedSections(first.room())).toEqual([]);
+     expect(portal.log.length).toBe(0);
+ 
+     await act(async () => { button(dialog, "Share with Launch").click(); });
+     await settle();
+-    expect(done).toHaveBeenLastCalledWith(true);
++    expect(done).toHaveBeenLastCalledWith("shared");
+     expect(orderedSections(first.room()).map((s) => s.heading)).toEqual(["Goal"]);
+   });
+ });

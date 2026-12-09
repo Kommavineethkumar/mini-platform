@@ -1,0 +1,71 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.29s
+     Running tests/agent_answer_share.rs (target/debug/deps/agent_answer_share-670ec0ad9c6d229b)
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/composer-handoff.test.tsx (5 tests | 1 failed | 4 skipped) 221ms
+   ↓ a hand-off draft in a new chat and a starter > keeps the hand-off text and chips visible when the starter creates the chat, and sends them later
+   ↓ a hand-off draft in a new chat and a starter > does not show a typed first message again once its chat exists
+   ↓ can remove just one of two same-URL excerpts before sending the draft
+   ↓ takes one current Browser selection into the real Agent composer and one explicit scripted turn
+   × joins Browser selection, scripted Agent turn and real Portal share 221ms
+     → expected undefined to deeply equal { …(2) }
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/composer-handoff.test.tsx > joins Browser selection, scripted Agent turn and real Portal share
+AssertionError: expected undefined to deeply equal { …(2) }
+
+- Expected: 
+{
+  "project": "fixture/prj_01a259f240d2734d8a9ef752afc44bf7",
+  "workspace": "fixture/ws_01a259f240d1761eade68d23201c5dfb",
+}
+
++ Received: 
+undefined
+
+ ❯ test/composer-handoff.test.tsx:301:48
+    299|     if (!runId) throw new Error("The actual Agent run did not finish."…
+    300|     expect(c.state.runs[runId]?.status).toBe("done");
+    301|     expect(c.state.runs[runId]?.skillsContext).toEqual({ workspace: ct…
+       |                                                ^
+    302|     expect(c.state.conv?.items.some(item => item.kind === "run" && ite…
+    303|     const draw = () => act(async () => render(<LiveRunBody runId={runI…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  14:06:19
+   Duration  1.63s (transform 921ms, setup 0ms, collect 996ms, tests 221ms, environment 170ms, prepare 42ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/composer-handoff.test.tsx -t joins Browser selection
+test browser_selection_reaches_a_teammate_through_agent_chat ... FAILED
+
+failures:
+
+---- browser_selection_reaches_a_teammate_through_agent_chat stdout ----
+
+This portal has no operator yet.
+  Setup code: 2CPSL-ND398-G9SYW-6J234-2KA85
+  Open http://127.0.0.1:50060 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+thread 'browser_selection_reaches_a_teammate_through_agent_chat' (8829530) panicked at crates/mini-portal/tests/agent_answer_share.rs:100:5:
+assertion failed: status.success()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    browser_selection_reaches_a_teammate_through_agent_chat
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 2.80s
+
+error: test failed, to rerun pass `-p mini-portal --test agent_answer_share`

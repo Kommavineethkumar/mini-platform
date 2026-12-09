@@ -1,0 +1,19 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/ui/DownloadsAudio.test.tsx src/ui/Main.toolbar.test.ts src/ui/Offscreen.test.tsx src/integrations.test.ts src/integrations.private.test.ts src/ui/Main.reader.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/integrations.private.test.ts (10 tests) 5ms
+ ✓ src/integrations.test.ts (11 tests) 6ms
+ ✓ src/ui/Offscreen.test.tsx (7 tests) 502ms
+ ✓ src/ui/DownloadsAudio.test.tsx (9 tests | 1 skipped) 138ms
+ ✓ src/ui/Main.reader.test.ts (7 tests) 148ms
+ ✓ src/ui/Main.toolbar.test.ts (8 tests) 1014ms
+
+ Test Files  6 passed (6)
+      Tests  51 passed | 1 skipped (52)
+   Start at  09:51:49
+   Duration  2.64s (transform 1.48s, setup 0ms, collect 3.77s, tests 1.81s, environment 1.78s, prepare 368ms)
+

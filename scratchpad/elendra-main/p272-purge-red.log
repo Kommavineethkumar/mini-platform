@@ -1,0 +1,62 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/notes2.ui.test.tsx (19 tests | 1 failed | 18 skipped) 21ms
+   ↓ Write / Split / Preview > renders Markdown as elements, with only safe links, and no editor in Preview
+   ↓ Write / Split / Preview > ticking a box rewrites exactly that line of the note and saves it
+   ↓ tags and backlinks > lists tag pills that filter the list
+   ↓ tags and backlinks > a [[link]] opens the matching note, which shows what links to it
+   ↓ tags and backlinks > a [[link]] to a note that does not exist offers to create it
+   ↓ tags and backlinks > view params open a tag filter and a mode
+   ↓ Trash > does not call Trash empty when its read failed and retries only that list
+   ↓ Trash > keeps last confirmed Trash rows but blocks Empty Trash after a failed refresh
+   ↓ Trash > delete moves the note to Trash and the toast's Undo restores it
+   ↓ Trash > the Trash view shows deleted notes read-only, with Restore and Delete permanently
+   ↓ Trash > does not resurrect a Trash row from a read that predates restore
+   ↓ Trash > does not resurrect a Trash row from a read that predates permanent delete
+   ↓ Trash > sends one restore while a double click waits for confirmation
+   ↓ Trash > restores one exact note through the worker while the reply is held
+   ↓ Trash > lets the user retry a refused restore without retrying automatically
+   ↓ Trash > lets a second note restore while the first waits, without replacing the editor
+   ↓ Trash > requires a fresh Empty Trash review if another note arrives before confirmation
+   × Trash > stops Empty Trash at an unconfirmed delete and rechecks without removing anything else 20ms
+     → expected [ [ 'n_9', 'local:ws_1', true ], …(2) ] to deeply equal [ [ 'n_9', 'local:ws_1', true ], …(1) ]
+   ↓ Trash > restores from Trash, and Empty Trash deletes everything in it for good
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/notes2.ui.test.tsx > Trash > stops Empty Trash at an unconfirmed delete and rechecks without removing anything else
+AssertionError: expected [ [ 'n_9', 'local:ws_1', true ], …(2) ] to deeply equal [ [ 'n_9', 'local:ws_1', true ], …(1) ]
+
+- Expected
++ Received
+
+@@ -7,6 +7,11 @@
+    [
+      "n_8",
+      "local:ws_1",
+      true,
+    ],
++   [
++     "n_7",
++     "local:ws_1",
++     true,
++   ],
+  ]
+
+ ❯ test/notes2.ui.test.tsx:367:40
+    365|     await click(buttons(/^Empty Trash$/)[0]);
+    366|     await click(buttons(/^Empty Trash$/).pop());
+    367|     expect(apiMocks.remove.mock.calls).toEqual([[GONE.id, "local:ws_1"…
+       |                                        ^
+    368|     expect([...host.querySelectorAll(".item .title")].map(row => row.t…
+    369|     expect(host.textContent).toContain("Confirmed 1 of 3 permanent del…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  02:55:35
+   Duration  907ms (transform 308ms, setup 0ms, collect 413ms, tests 21ms, environment 194ms, prepare 52ms)
+

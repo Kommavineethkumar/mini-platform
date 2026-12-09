@@ -1,0 +1,83 @@
+diff --git a/apps/browser/src/history.host.test.ts b/apps/browser/src/history.host.test.ts
+index 4b4cf822cc00160e60b74fe53478533e0e27cec0..ec8c18dd8b372ef6e21b084562907809452fa7ba 100644
+--- a/apps/browser/src/history.host.test.ts
++++ b/apps/browser/src/history.host.test.ts
+@@ -143,6 +143,33 @@ describe("the History page", () => {
+     expect(text()).toContain("No history yet");
+   });
+ 
++  it.each(["all history", "one entry"] as const)("does not bring back %s from a read started before confirmed deletion", async (kind) => {
++    await seed();
++    const before = [...hostRows];
++    let release!: () => void;
++    request.mockImplementationOnce(async (method, path) => {
++      expect([method, path]).toEqual(["GET", "/api/v1/history?limit=400"]);
++      await new Promise<void>(resolve => { release = resolve; });
++      return { entries:before };
++    });
++    const stale = S.loadHostHistory();
++    if (kind === "all history") {
++      await act(() => { buttons().find(b => /Clear history/.test(b.textContent ?? ""))?.click(); });
++      await act(() => { buttons().find(b => b.textContent === "Delete")?.click(); });
++    } else {
++      await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Remove Fares from history"]')!.click(); });
++    }
++    await settle();
++    expect(text()).not.toContain("Fares");
++    await act(async () => { release(); await stale; });
++    expect(text()).not.toContain("Fares");
++    expect(text().includes("Mine")).toBe(kind === "one entry");
++    hostRows.push({ id:"new_after_clear", url:"https://new.example/", title:"New after deletion", visitedAt:Date.now(), actor:{ kind:"person" } });
++    await act(async () => { await S.loadHostHistory(); });
++    expect(text()).toContain("New after deletion");
++    expect(text()).not.toContain("Fares");
++  });
++
+   it("removing one row deletes that row on the host too", async () => {
+     await seed();
+     await act(() => { (root.querySelector('button[aria-label="Remove Fares from history"]') as HTMLButtonElement).click(); });
+diff --git a/apps/browser/src/state.ts b/apps/browser/src/state.ts
+index 86acc7ac5e449280528f18796a9529e426db57e4..3b92398be27be8946629279f2607715c312717c4 100644
+--- a/apps/browser/src/state.ts
++++ b/apps/browser/src/state.ts
+@@ -254,10 +254,14 @@ export async function loadHistory() {
+   await loadHostHistory();
+ }
+ 
++let hostHistoryRead = 0;
++
+ /** The host's list, newest 400 (what the page can list). Left as it was when the host cannot answer. */
+ export async function loadHostHistory() {
++  const read = ++hostHistoryRead;
+   try {
+     const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", "/api/v1/history?limit=400");
++    if (read !== hostHistoryRead) return;
+     hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt);
+   } catch { /* standalone, locked or an older host */ }
+ }
+@@ -273,15 +277,22 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
+     history.value = next;
+     await mini.kv.set(KV.history, next);
+     if (!pred) {
+-      try { await mini.request("POST", "/api/v1/data/clear-browsing", {}); hostHistory.value = []; } catch { /* the host list stays; the page still shows it */ }
++      try {
++        await mini.request("POST", "/api/v1/data/clear-browsing", {});
++        hostHistoryRead++;
++        hostHistory.value = [];
++      } catch { /* the host list stays; the page still shows it */ }
+       return;
+     }
+     const gone = hostHistory.value.filter(pred);
+     for (const g of gone) {
+       if (!g.id) continue;
+-      try { await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`); } catch { return; }
++      try {
++        await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`);
++        hostHistoryRead++;
++        hostHistory.value = hostHistory.value.filter(h => h.id !== g.id);
++      } catch { return; }
+     }
+-    if (gone.length) { const ids = new Set(gone.map((g) => g.id)); hostHistory.value = hostHistory.value.filter((h) => !ids.has(h.id)); }
+   });
+ }
+ 

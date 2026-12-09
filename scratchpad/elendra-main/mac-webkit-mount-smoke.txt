@@ -1,0 +1,31 @@
+2026-12-08 01:52:12.121 swift-frontend[98565:103231711] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 01:52:12.121 swift-frontend[98565:103231711] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_mach failed for com.apple.coreservices.launchservicesd: 1 (Operation not permitted)
+Could not create a 'com.apple.coreservices.launchservicesd' sandbox extension
+sandbox_extension_issue_file failed for /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin: 1 (Operation not permitted)
+2026-12-08 01:52:12.232 swift-frontend[98565:103231711] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+sandbox_extension_issue_mach failed for com.apple.coreservices.launchservicesd: 1 (Operation not permitted)
+Could not create a 'com.apple.coreservices.launchservicesd' sandbox extension
+main/mac-webkit-mount-smoke.swift:45: Precondition failed: JavaScript execution returned a result of an unsupported type
+Stack dump:
+0.	Program arguments: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend -frontend -interpret scratchpad/elendra-main/mac-webkit-mount-smoke.swift -Xllvm -aarch64-use-tbi -enable-objc-interop -stack-check -sdk /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -no-color-diagnostics -Xcc -fno-color-diagnostics -new-driver-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-driver -empty-abi-descriptor -no-auto-bridging-header-chaining -module-name main -disable-clang-spi -target-sdk-version 27.2 -target-sdk-name macosx27.2 -external-plugin-path /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins#/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server -external-plugin-path /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/local/lib/swift/host/plugins#/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server -in-process-plugin-server-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/libSwiftInProcPluginServer.dylib -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/local/lib/swift/host/plugins
+1.	Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)
+2.	Compiling with effective version 5.10
+3.	While running user code "scratchpad/elendra-main/mac-webkit-mount-smoke.swift"
+Stack dump without symbol names (ensure you have llvm-symbolizer in your PATH or set the environment var `LLVM_SYMBOLIZER_PATH` to point to it):
+0  swift-frontend           0x0000000106ef6bb8 llvm::sys::PrintStackTrace(llvm::raw_ostream&, int) + 56
+1  swift-frontend           0x0000000106ef4714 llvm::sys::RunSignalHandlers() + 172
+2  swift-frontend           0x0000000106ef7190 SignalHandler(int, __siginfo*, void*) + 356
+3  libsystem_platform.dylib 0x00000001a4116144 _sigtramp + 56
+4  libswiftCore.dylib       0x000000019f349604 $ss17_assertionFailure__4file4line5flagss5NeverOs12StaticStringV_SSAHSus6UInt32VtF + 180
+5  (error)                  0x00000001181d04ec
+6  swift-frontend           0x0000000100f34ccc llvm::orc::runAsMain(int (*)(int, char**), llvm::ArrayRef<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>>, std::__1::optional<llvm::StringRef>) + 668
+7  swift-frontend           0x0000000100e39cbc swift::SwiftJIT::runMain(llvm::ArrayRef<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>>) + 636
+8  swift-frontend           0x0000000100e44fac swift::RunImmediately(swift::CompilerInstance&, std::__1::vector<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>, std::__1::allocator<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>>> const&, swift::IRGenOptions const&, swift::SILOptions const&, std::__1::unique_ptr<swift::SILModule, std::__1::default_delete<swift::SILModule>>&&) + 964
+9  swift-frontend           0x0000000100dbae08 processCommandLineAndRunImmediately(swift::CompilerInstance&, std::__1::unique_ptr<swift::SILModule, std::__1::default_delete<swift::SILModule>>&&, llvm::PointerUnion<swift::ModuleDecl*, swift::SourceFile*>, swift::FrontendObserver*, int&) + 484
+10 swift-frontend           0x0000000100db41f8 performCompileStepsPostSILGen(swift::CompilerInstance&, std::__1::unique_ptr<swift::SILModule, std::__1::default_delete<swift::SILModule>>, llvm::PointerUnion<swift::ModuleDecl*, swift::SourceFile*>, swift::PrimarySpecificPaths const&, int&, swift::FrontendObserver*, llvm::ArrayRef<char const*>, llvm::ArrayRef<swift::PrimarySpecificPaths>) + 2388
+11 swift-frontend           0x0000000100db328c swift::performCompileStepsPostSema(swift::CompilerInstance&, int&, swift::FrontendObserver*, llvm::ArrayRef<char const*>) + 2680
+12 swift-frontend           0x0000000100db8c74 performCompile(swift::CompilerInstance&, int&, swift::FrontendObserver*, llvm::ArrayRef<char const*>) + 4208
+13 swift-frontend           0x0000000100db52d4 swift::performFrontend(llvm::ArrayRef<char const*>, char const*, void*, swift::FrontendObserver*) + 3460
+14 swift-frontend           0x0000000100b1eb64 swift::mainEntry(int, char const**) + 5156
+15 dyld                     0x000000019f078d7c start + 6652

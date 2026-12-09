@@ -1,0 +1,39 @@
+$ vitest run --passWithNoTests test/collab.ui.test.tsx -t "conflict choice was kept"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/collab.ui.test.tsx (11 tests | 1 failed | 10 skipped) 59ms
+   × Notes in a team workspace > does not announce that a conflict choice was kept when its save was refused 59ms
+     → expected 'Kept your version.' not to contain 'Kept your version.'
+   ↓ Notes in a team workspace > syncs notes and the pinned order between teammates
+   ↓ Notes in a team workspace > shows who is here and who is editing, and tells teammates what I have open
+   ↓ Notes for a view-only role > viewer: shows the note, marks the editor read-only and sends nothing
+   ↓ Notes for a view-only role > guest: shows the note, marks the editor read-only and sends nothing
+   ↓ Notes for a view-only role > announces a change of access politely and unlocks the editor
+   ↓ Personal isolation > my personal copy starts from the team's notes and stays apart from them
+   ↓ Personal isolation > a viewer can write in their personal copy
+   ↓ Personal isolation > a personal workspace keeps its notes in local storage and opens no room
+   ↓ Personal isolation > moving from a team workspace to a personal one closes the room and announces it
+   ↓ closes a project brief and its open editor when Notes changes project
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/collab.ui.test.tsx > Notes in a team workspace > does not announce that a conflict choice was kept when its save was refused
+AssertionError: expected 'Kept your version.' not to contain 'Kept your version.'
+ ❯ test/collab.ui.test.tsx:160:26
+    158|     expect(asha.get("n_a")?.value.text).toBe("Teammate edit");
+    159|     expect(textarea().value).toBe("My private edit");
+    160|     expect(polite()).not.toContain("Kept your version.");
+       |                          ^
+    161|   });
+    162| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  14:56:10
+   Duration  1.28s (transform 467ms, setup 0ms, collect 737ms, tests 59ms, environment 242ms, prepare 49ms)
+
+error: script "test" exited with code 1

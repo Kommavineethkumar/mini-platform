@@ -1,0 +1,60 @@
+
+> @mini-app/focus@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+> vitest run --passWithNoTests ui -t 'rapid Enter and click'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ❯ test/ui.test.tsx (20 tests | 1 failed | 19 skipped) 15ms
+   ↓ Focus chrome > standalone keeps the Focus masthead
+   ↓ Focus chrome > in the shell omits the duplicate masthead and titles the timer session
+   ↓ Focus chrome > idle setup previews the chosen preset on the dial and in the start CTA
+   ↓ Focus chrome > names paused and completed sessions
+   ↓ Focus chrome > shows a designed refusal as its plain message
+   ↓ counts down locally and settles at the deadline without per-second host calls
+   ↓ skips hidden countdown redraws while still settling the deadline
+   ↓ reconciles remote session changes, later digests and reconnect gaps
+   ↓ reads nothing for a storage change while parked, and catches up when shown again
+   ↓ reloads on workspace switch and filters old workspace events
+   ↓ discards an old workspace response and serializes the replacement read
+   ↓ uses a slow idle fallback and counts down an old status without endsAt
+   ↓ counts down correctly when the host clock differs by -3600000 milliseconds
+   ↓ counts down correctly when the host clock differs by 3600000 milliseconds
+   ↓ keeps unsent setup and preset drafts with their original workspace
+   ↓ keeps a chosen preset when the list order changes
+   ↓ does not announce an old workspace's delayed completion
+   ↓ does not start a Focus block on IME confirmation or a repeated Enter
+   ↓ does not keep toggling a Focus timer when Space is held
+   × submits one Focus start for rapid Enter and click, keeping the intention if refused 15ms
+     → expected [ { …(2) }, { …(2) } ] to have a length of 1 but got 2
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > submits one Focus start for rapid Enter and click, keeping the intention if refused
+AssertionError: expected [ { …(2) }, { …(2) } ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ test/ui.test.tsx:313:21
+    311|       start.click();
+    312|     });
+    313|     expect(count()).toHaveLength(1);
+       |                     ^
+    314|     expect(start.disabled).toBe(true);
+    315|     expect(title.readOnly).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 19 skipped (20)
+   Start at  22:15:33
+   Duration  1.81s (transform 427ms, setup 0ms, collect 1.22s, tests 15ms, environment 246ms, prepare 77ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/focus@0.1.0 test: `vitest run --passWithNoTests ui -t 'rapid Enter and click'`
+Exit status 1

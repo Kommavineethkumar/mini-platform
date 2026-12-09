@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ✓ test/worker.test.ts (13 tests) 16ms
+ ✓ test/ui.test.tsx (14 tests) 88ms
+
+ Test Files  2 passed (2)
+      Tests  27 passed (27)
+   Start at  11:50:28
+   Duration  879ms (transform 337ms, setup 0ms, collect 429ms, tests 104ms, environment 165ms, prepare 84ms)
+

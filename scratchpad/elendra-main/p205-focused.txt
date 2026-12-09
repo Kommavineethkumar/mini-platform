@@ -1,0 +1,17 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/history.host.test.ts src/profiles.test.ts src/core/hostHistory.test.ts src/state.persistence.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/core/hostHistory.test.ts (7 tests) 2ms
+ ✓ src/profiles.test.ts (7 tests) 5ms
+ ✓ src/state.persistence.test.ts (11 tests) 178ms
+ ✓ src/history.host.test.ts (15 tests) 294ms
+
+ Test Files  4 passed (4)
+      Tests  40 passed (40)
+   Start at  10:16:38
+   Duration  1.16s (transform 517ms, setup 0ms, collect 800ms, tests 479ms, environment 393ms, prepare 123ms)
+

@@ -1,0 +1,52 @@
+
+> @mini-app/schedule@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/model.test.ts (26 tests) 5ms
+ ✓ test/series.test.ts (26 tests) 5ms
+ ✓ test/form.test.ts (17 tests) 5ms
+ ✓ test/overlays.test.ts (21 tests) 6ms
+ ✓ test/live.test.ts (9 tests) 5ms
+ ✓ test/widgets.test.ts (11 tests) 9ms
+ ✓ test/event-dialog.ui.test.tsx (3 tests) 33ms
+ ✓ test/workspace-editor.ui.test.tsx (1 test) 125ms
+ ❯ test/reviewed-event.ui.test.tsx (3 tests | 3 failed) 193ms
+   × requires a fresh review after a teammate changes the event before save 75ms
+     → expected 'TodayDec 6 – 12, 2026WeekDayAgendaNew…' to contain 'Look at it again'
+   × requires a fresh review after a teammate changes the event before skip 59ms
+     → expected 'TodayDec 6 – 12, 2026WeekDayAgendaNew…' to contain 'Look at it again'
+   × requires a fresh review after a teammate changes the event before remove 59ms
+     → expected 'TodayDec 6 – 12, 2026WeekDayAgendaNew…' to contain 'Look at it again'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/reviewed-event.ui.test.tsx > requires a fresh review after a teammate changes the event before save
+ FAIL  test/reviewed-event.ui.test.tsx > requires a fresh review after a teammate changes the event before skip
+ FAIL  test/reviewed-event.ui.test.tsx > requires a fresh review after a teammate changes the event before remove
+AssertionError: expected 'TodayDec 6 – 12, 2026WeekDayAgendaNew…' to contain 'Look at it again'
+
+Expected: "Look at it again"
+Received: "TodayDec 6 – 12, 2026WeekDayAgendaNew eventTeammate changed itTomorrow · 11 AM – 12 PMRepeats every dayMeetingTeammate changed itThu, Dec 10 · 11 AM – 12 PMRepeats every dayMeetingTeammate changed itFri, Dec 11 · 11 AM – 12 PMRepeats every dayMeetingSun6Mon7Tue8Wed9Thu10Fri11Sat121 AM2 AM3 AM4 AM5 AM6 AM7 AM8 AM9 AM10 AM11 AM12 PM1 PM2 PM3 PM4 PM5 PM6 PM7 PM8 PM9 PM10 PM11 PMTeammate changed it11 AM – 12 PMTeammate changed it11 AM – 12 PMTeammate changed it11 AM – 12 PMTeammate changed it11 AM – 12 PMTeammate changed it11 AM – 12 PMEdit repeating event Everyone in FixtureTitleKindMeetingBrainstormBuild sessionReviewDateStartsEnds11 AM – 12 PMRepeatDoes not repeatEvery dayEvery weekdayEvery weekUntilLeave empty to repeat for everThis repeats, so a change here applies to the whole series. The date is its first day.Who can see itEveryone hereOnly meEveryone in Fixture can see it.PeopleHosted by AuthorJoin linkLive in MiniHeld as a live session in the Creative app. People join from here with one button; it needs Creative installed.NotesDeleteCancelSaving…"
+
+ ❯ test/reviewed-event.ui.test.tsx:65:28
+     63|   expect(update).not.toHaveBeenCalled();
+     64|   expect(remove).not.toHaveBeenCalled();
+     65|   expect(root.textContent).toContain("Look at it again");
+       |                            ^
+     66|   if (action === "save") expect(selected().value).toBe("Original revie…
+     67|   await choose("Cancel");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+
+ Test Files  1 failed | 8 passed (9)
+      Tests  3 failed | 114 passed (117)
+   Start at  21:16:12
+   Duration  930ms (transform 651ms, setup 0ms, collect 1.31s, tests 388ms, environment 454ms, prepare 383ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/schedule@0.1.0 test: `vitest run --passWithNoTests`
+Exit status 1

@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/task-refresh.test.tsx (18 tests | 1 skipped) 75ms
+ ✓ test/task-sheet-save.test.tsx (3 tests | 1 skipped) 78ms
+
+ Test Files  2 passed (2)
+      Tests  19 passed | 2 skipped (21)
+   Start at  01:11:04
+   Duration  989ms (transform 538ms, setup 0ms, collect 1.21s, tests 153ms, environment 225ms, prepare 64ms)
+

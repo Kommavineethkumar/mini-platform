@@ -1,0 +1,50 @@
+diff --git a/apps/browser/src/ui/Downloads.tsx b/apps/browser/src/ui/Downloads.tsx
+index e568e62b..878baba6 100644
+--- a/apps/browser/src/ui/Downloads.tsx
++++ b/apps/browser/src/ui/Downloads.tsx
+@@ -8,7 +8,7 @@ import { Popup } from "./common";
+ 
+ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
+   const list = downloads.value;
+-  useEffect(() => { downloadsUnseen.value = 0; void loadDownloads().then(() => { downloadsUnseen.value = 0; }); }, []);
++  useEffect(() => { downloadsUnseen.value = 0; void loadDownloads(); }, []);
+   const now = Date.now();
+   return (
+     <Popup label="Downloads" x={x} y={y} width={340} onClose={onClose}>
+diff --git a/apps/browser/src/ui/DownloadsAudio.test.tsx b/apps/browser/src/ui/DownloadsAudio.test.tsx
+index 889319a3..cb817251 100644
+--- a/apps/browser/src/ui/DownloadsAudio.test.tsx
++++ b/apps/browser/src/ui/DownloadsAudio.test.tsx
+@@ -23,7 +23,7 @@ const { TabStrip } = await import("./TabStrip");
+ const { handleSidebarCommand } = await import("../sidebar");
+ let root: HTMLElement;
+ beforeEach(() => {
+-  storage.clear(); cap.mockClear(); live.downloads.value = []; pages.pages.value = {}; pages.audible.value = new Set();
++  storage.clear(); cap.mockClear(); live.downloads.value = []; live.downloadsUnseen.value = 0; pages.pages.value = {}; pages.audible.value = new Set();
+   state.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
+   root = document.createElement("div"); document.body.append(root);
+ });
+@@ -92,6 +92,23 @@ it("waits for a dismissal already saving when Downloads reopens", async () => {
+   expect(storage.get("browser.downloads")).toEqual([]);
+ });
+ 
++it("counts a new download after the closed popover's old history read finishes", async () => {
++  let finish!: (rows: Download[]) => void;
++  const delayed = new Promise<Download[]>(resolve => { finish = resolve; });
++  const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(() => delayed);
++  live.downloadsUnseen.value = 2;
++  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
++  expect(read).toHaveBeenCalledWith("browser.downloads");
++  expect(live.downloadsUnseen.value).toBe(0);
++  await act(() => render(null, root));
++  await act(() => { live.noteDownload({ downloadId: "fresh", state: "completed", suggestedFilename: "new.pdf" }, { private: true }); });
++  expect(live.downloadsUnseen.value).toBe(1);
++  await act(async () => { finish([]); await delayed; await Promise.resolve(); });
++  expect(live.downloadsUnseen.value).toBe(1);
++  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
++  expect(live.downloadsUnseen.value).toBe(0);
++});
++
+ it("toggles tab-strip audio, persists state, and exposes mute through the shared context/sidebar commands", async () => {
+   const mute = vi.spyOn(wv, "setMuted").mockImplementation(async (_id, muted) => ({ ok: true, muted }));
+   await state.dispatch({ type: "open", id: "tab", url: "https://example.com", now: Date.now() });

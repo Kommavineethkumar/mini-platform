@@ -1,0 +1,49 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests review-open-race
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/review-open-race.test.tsx (9 tests | 1 failed) 1370ms
+   ✓ keeps the last requested revision open when the first download arrives late  378ms
+   ✓ does not report an error for a review link superseded by a later one 58ms
+   ✓ keeps a newly opened local PDF when a previous review fetch completes 137ms
+   ✓ handles an acknowledged PDF share after document 172ms
+   ✓ handles an acknowledged PDF share after account 113ms
+   ✓ handles an acknowledged PDF share after workspace 114ms
+   ✓ handles an acknowledged PDF share after closed panel 116ms
+   × handles an acknowledged PDF share after newer review link 119ms
+     → expected [ [ 'fixture', 'GET', …(1) ], …(1) ] to have a length of 1 but got 2
+   ✓ handles an acknowledged PDF share after unchanged 162ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-open-race.test.tsx > handles an acknowledged PDF share after newer review link
+AssertionError: expected [ [ 'fixture', 'GET', …(1) ], …(1) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ test/review-open-race.test.tsx:162:19
+    160|     await act(async () => { finish(view); await held; });
+    161|     const reads = fx.request.mock.calls.filter(c => c[2] === "/documen…
+    162|     expect(reads).toHaveLength(changed === "unchanged" || changed === …
+       |                   ^
+    163|     if (changed === "unchanged") {
+    164|       expect(reads[0]?.[0]).toBe("fixture");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 passed (9)
+   Start at  21:51:00
+   Duration  2.69s (transform 637ms, setup 0ms, collect 614ms, tests 1.37s, environment 321ms, prepare 74ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/reader@1.0.0 test: `vitest run --passWithNoTests review-open-race`
+Exit status 1

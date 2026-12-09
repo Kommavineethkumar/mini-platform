@@ -1,0 +1,13 @@
+$ vitest run test/work-view.test.tsx test/controller.test.ts "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/work-view.test.tsx (19 tests) 719ms
+ ✓ test/controller.test.ts (115 tests) 1818ms
+
+ Test Files  2 passed (2)
+      Tests  134 passed (134)
+   Start at  09:05:44
+   Duration  5.98s (transform 2.08s, setup 0ms, collect 2.79s, tests 2.54s, environment 137ms, prepare 108ms)
+
+$ tsc -p tsconfig.json --noEmit

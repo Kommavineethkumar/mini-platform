@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/bookmark-flight.test.tsx test/ui.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ✓ test/bookmark-flight.test.tsx (1 test) 68ms
+ ✓ test/ui.test.tsx (38 tests) 330ms
+
+ Test Files  2 passed (2)
+      Tests  39 passed (39)
+   Start at  15:26:40
+   Duration  963ms (transform 241ms, setup 0ms, collect 591ms, tests 398ms, environment 229ms, prepare 70ms)
+
+$ tsc -p tsconfig.json --noEmit

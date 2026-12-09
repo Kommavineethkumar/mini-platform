@@ -1,0 +1,12 @@
+
+running 1 test
+test api::tests::collab_is_proxied_with_the_app_id_of_the_token ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 946 filtered out; finished in 0.53s
+
+
+running 1 test
+test api::tests::a_passed_through_answer_keeps_the_portals_retry_after ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 946 filtered out; finished in 0.01s
+

@@ -1,0 +1,15 @@
+$ vitest run test/work-view.test.tsx test/bot-work.test.ts test/work-rules.test.ts test/controller.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/work-rules.test.ts (19 tests) 7ms
+ ✓ test/bot-work.test.ts (42 tests) 170ms
+ ✓ test/work-view.test.tsx (22 tests) 837ms
+ ✓ test/controller.test.ts (117 tests) 1414ms
+
+ Test Files  4 passed (4)
+      Tests  200 passed (200)
+   Start at  10:21:02
+   Duration  3.03s (transform 1.89s, setup 0ms, collect 3.36s, tests 2.43s, environment 203ms, prepare 171ms)
+
+$ tsc -p tsconfig.json --noEmit

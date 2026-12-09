@@ -1,0 +1,180 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/ui-wave2.test.tsx (142 tests | 2 failed | 140 skipped) 26ms
+   ↓ interrupted runs in the chat > detects an interrupted run on startup and resumes it from the card
+   ↓ interrupted runs in the chat > discards an interrupted run from the card
+   ↓ interrupted runs in the chat > routes the /resume command to the interrupted run
+   ↓ 1 · Tasks: loaded when it opens, refreshed by events, no timer while idle > refreshes once per burst of run events and leaves no timer behind; closed, it does nothing
+   ↓ 1 · Tasks: loaded when it opens, refreshed by events, no timer while idle > a run started here shows up in the open Tasks view without any polling interval
+   ↓ 2 · Bot Studio: a suggested schedule turns on in one click > scheduleArgsFromHint reads the plain schedules blueprints and bots suggest
+   ↓ 2 · Bot Studio: a suggested schedule turns on in one click > scheduleSuggestion: the blueprint's at creation, then the bot's own hint, then its unchanged blueprint
+   ↓ 2 · Bot Studio: a suggested schedule turns on in one click > a blueprint bot gets Turn on schedule: one click makes the Recipes routine, reloads the list and says so
+   ↓ 2 · Bot Studio: a suggested schedule turns on in one click > the bot's own botScheduleHint is offered too; Customize… hands everything to Recipes; Not now puts it off
+   ↓ 2 · Bot Studio: a suggested schedule turns on in one click > a schedule in words Mini cannot set up alone offers only Customize…; a refusal is said in plain words
+   ↓ 3 · Save as recipe goes to Recipes > saves with recipes.save.v1 (title, prompt, apps, mode) and offers Open in Recipes
+   ↓ 3 · Save as recipe goes to Recipes > keeps it in the Agent's own list only when Recipes is not installed
+   ↓ 3 · Save as recipe goes to Recipes > does not fall back when Recipes refuses, and waits for an OK when Recipes asks
+   ↓ 4 · Images in the composer and in the thread > a pasted picture becomes a thumbnail chip with ×; two get different names; text pastes still paste
+   ↓ 4 · Images in the composer and in the thread > dropping images on the composer shows the drop target and attaches them; other files are refused in words
+   ↓ 4 · Images in the composer and in the thread > an image over 4 MB that cannot be made smaller is refused with a clear error; the limit on images holds
+   ↓ 4 · Images in the composer and in the thread > the + menu picks images from disk and takes a Browser screenshot
+   ↓ 4 · Images in the composer and in the thread > images on your messages show as thumbnails, other attachments as chips
+   ↓ 4 · Images in the composer and in the thread > readImage keeps small images as they are, and scales big ones down until they are light
+   ↓ 4 · Images in the composer and in the thread > reads images out of data URLs and action outputs, and nothing else
+   ↓ 5 · Questions answered inline; requests reviewed over the pane > choices are chips: one click answers through the shell, and the card says it was answered
+   ↓ 5 · Questions answered inline; requests reviewed over the pane > a typed answer goes with Send, a choice can carry it; Cancel sends deny; a refusal shows in the card
+   ↓ 5 · Questions answered inline; requests reviewed over the pane > a question without choices takes text; a hand-off (sign in) is answered with Done
+   ↓ 5 · Questions answered inline; requests reviewed over the pane > offers a text box only when the question takes text (the shell refuses typed answers otherwise)
+   ↓ 5 · Questions answered inline; requests reviewed over the pane > warns, without blocking, when a typed answer looks like a key or password
+   ↓ 5 · Questions answered inline; requests reviewed over the pane > outside the shell the card offers Requests; with no word from an older shell it points there too
+   ↓ 5 · Questions answered inline; requests reviewed over the pane > Review on a request card opens the shell's review dialog over the pane (Requests outside the shell)
+   ↓ 6 · Continue, Retry and Edit & resend > rewindTo > cuts the items and the model's history back to just before a message
+   ↓ 6 · Continue, Retry and Edit & resend > rewindTo > counts steering, skips a bot's quiet checks, and keeps tool results a message was merged into
+   ↓ 6 · Continue, Retry and Edit & resend > rewindTo > refuses when the history no longer ends the way the chat shows (summarized away, or changed)
+   ↓ 6 · Continue, Retry and Edit & resend > rewindTo > (a) a message whose own image storage let go of: the placeholder goes with it, and only images still kept are sent again
+   ↓ 6 · Continue, Retry and Edit & resend > rewindTo > (b) an earlier message before a turn whose image was let go of can still be edited
+   ↓ 6 · Continue, Retry and Edit & resend > rewindTo > a skill message goes again through its /name; other '/' text stays plain; context comes back from what the model saw
+   ↓ 6 · Continue, Retry and Edit & resend > Retry on a failed last turn takes it out and asks again: the thread stays clean
+   ↓ 6 · Continue, Retry and Edit & resend > Retry on an earlier stopped turn asks it again at the end; the last finished reply has a Retry action
+   ↓ 6 · Continue, Retry and Edit & resend > Edit & resend replaces the message and everything after it, then sends the new words
+   ↓ 6 · Continue, Retry and Edit & resend > does not close or resend an edited message while the input method is composing
+   ↓ 6 · Continue, Retry and Edit & resend > leaves both transcripts intact after navigation during Edit & resend (return: false)
+   ↓ 6 · Continue, Retry and Edit & resend > leaves both transcripts intact after navigation during Edit & resend (return: true)
+   × 6 · Continue, Retry and Edit & resend > does not replace chat history at the Edit & resend write boundary (switch) 23ms
+     → expected true to be false // Object.is equality
+   × 6 · Continue, Retry and Edit & resend > does not replace chat history at the Edit & resend write boundary (changed history) 2ms
+     → expected true to be false // Object.is equality
+   ↓ 6 · Continue, Retry and Edit & resend > Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind
+   ↓ 6 · Continue, Retry and Edit & resend > Edit is offered only while the chat is idle, and a bad command is refused before anything is taken out
+   ↓ 6 · Continue, Retry and Edit & resend > a run that reached its step limit offers Continue, which carries on in the same chat
+   ↓ 7 · Check-in model, app scopes and the bot's working state > availableBotScopes names known apps kindly, lists the other installed apps, keeps old picks, never offers the Agent's own
+   ↓ 7 · Check-in model, app scopes and the bot's working state > New bot and Bot settings save a check-in model; installed apps are scopes; the working state shows and clears
+   ↓ 7 · Check-in model, app scopes and the bot's working state > the working state cannot be cleared while the bot runs
+   ↓ 7a · A bot message a failed run already admitted > is shown as possibly sent, never as an ordinary unsent message to restore
+   ↓ 7a · A bot message a failed run already admitted > restores only after the person checks it was not sent, taking it out of the journal
+   ↓ 7a · A bot message a failed run already admitted > clears it when the person says it was sent
+   ↓ 7a · A bot message a failed run already admitted > offers neither answer while an earlier run still holds the bot
+   ↓ 7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they were given > the Studio keeps every pattern the Portal and the worker accept, up to 64 of 100 characters
+   ↓ 7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they were given > saving Bot settings of a Portal bot keeps its * and : scopes and its whole role
+   ↓ 7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they were given > botActivity: a run here that is not queued, paused or waiting is going, and so is a run elsewhere the chat says is going
+   ↓ 7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they were given > a bot made by another app shows up when it is opened, when a hand-off names it, and when the view comes back
+   ↓ 7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they were given > settings saved here are not undone by a run's older copy of the chat; the newest quiet-check count is kept
+   ↓ 7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they were given > clearing the check-in model or the schedule hint removes them from the saved chat
+   ↓ 7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they were given > a bot message with large images is sent with them; its unsent copy keeps them only while it is small
+   ↓ 8 · Side panel: switch between bots and chats > lists bots (pinned first) and recent chats, opens one, and shows the bot it talks to
+   ↓ accessibility of the new pieces > every button in a chat with images, an inline question and edit actions is named
+   ↓ a view drawn before its controller has loaded > draws what loaded between the first render and the subscription
+   ↓ the hero card of a new chat > offers the skills a slash would list, then starters for the workspace, all as /name chips
+   ↓ the hero card of a new chat > shows starter chips in a workspace with no skills and no apps, and never more than eight
+   ↓ the hero card of a new chat > puts a starter that needs finishing in the composer, and does not send it
+   ↓ the hero card of a new chat > sends a complete starter as it is, and the thread that follows is not a hero
+   ↓ the hero card of a new chat > sends a starter without taking a cross-app hand-off's draft: its text and its attachment stay for the person to send
+   ↓ the hero card of a new chat > keeps a hand-off's draft in the new chat even when its words are exactly the starter that went out
+   ↓ the hero card of a new chat > does not show a typed first message again once its new chat exists
+   ↓ the hero card of a new chat > drops a typed message the chat claims before its composer clears, but keeps an edit made while the chat was created
+   ↓ the hero card of a new chat > keeps the send button in place but marks it empty until something is typed
+   ↓ the hero card of a new chat > spells the model the same way on the hero card and in a thread
+   ↓ the hero card of a new chat > gives Tasks and the run inspector different icons where they sit side by side
+   ↓ the hero card of a new chat > reads a hyphenated model name as words and leaves ids alone
+   ↓ the hero card of a new chat > paints the orb as a dithered disc: clear corners, an opaque centre, a handful of ocean tones
+   ↓ the hero card of a new chat > keeps research and ensemble as pressed buttons with names above the card
+   ↓ the hero card of a new chat > is not shown without a model
+   ↓ the chat hosted in Mini's shell > standalone: the chat list is open and the header names the app and the view
+   ↓ the chat hosted in Mini's shell > starts with the chat list closed and no second title; the list still opens on request
+   ↓ the chat hosted in Mini's shell > tells the shell the title of a new chat, of Tasks, and of the chat that is open
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > gives each new chat its own session when their first saves finish out of order
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > does not apply or send a hand-off into another chat when the chat it names cannot be opened
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > does not send a hand-off into the chat the person moved to while its own chat was still opening
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > keeps a hand-off's chips with its chat when the person opens another chat
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > leaves a starter's held-back chips with its new chat, not with the next chat opened
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > keeps a slash skill pinned to the composer’s project and version: changed
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > keeps a slash skill pinned to the composer’s project and version: missing
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > keeps a slash skill pinned to the composer’s project and version: unchanged
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > keeps a team slash draft unsent if its chat moves projects during the skill read
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > ignores a late starter skill list from the project the composer left
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > sends to the chat it was sent from when the person opens another while a skill is still being read
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > starts the new chat it was sent from, and its sent chips stay gone, when the person opens another chat meanwhile
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > opens a new chat's first save from the list without a second session: it waits for the session running it
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > keeps a started new chat's unsent draft and chips for its own chat, not for the next new chat started before it saves
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > clears a typed message's saved draft once its delayed send goes through after the person left the chat, but keeps a newer edit
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > starts an empty new chat when New is pressed in a started new chat that has not saved yet, and keeps its draft and chips for it
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > clears a /skill follow-up's draft and chips from the chat its new chat became while the skill was read, without re-queueing the session
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > treats a new chat whose first /skill message is still loading as started when New is pressed, and gives its draft back if it never goes
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > keeps a held draft and its chips together, apart from a newer new chat's draft, when its delayed /skill send fails
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > does not let a draft reset erase what was typed between the controller's check and the composer applying it
+   ↓ new chats, hand-offs and chips stay with the chat they belong to > does not bind a pending new chat's session to an existing chat's conversation event
+   ↓ unsent messages of new chats that never became chats are kept, durably, and stay with what they belong to > puts a new chat's failed first message back in its composer with its chip, and the next send starts a fresh session
+   ↓ unsent messages of new chats that never became chats are kept, durably, and stay with what they belong to > keeps a held draft and a failed first message, each with its own chips, in storage across a reload, to restore or discard
+   ↓ unsent messages of new chats that never became chats are kept, durably, and stay with what they belong to > keeps a held draft and its chip, and the first message on its way, when the view is closed before its new chat is saved
+   ↓ unsent messages of new chats that never became chats are kept, durably, and stay with what they belong to > sends and keeps edits made while a listed new chat is still being read to be shown in that chat, not in an empty new-chat slot
+   ↓ unsent messages of new chats that never became chats are kept, durably, and stay with what they belong to > takes the bound chat's edits and chips with it when the person leaves before it is shown
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a restored message stays saved, held by its view, until it is sent; a reload before that still has it
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a bound chat's chips stay saved after its new chat's record moves to it, and come back with the chat after a reload
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a held draft is neither offered to nor restorable by a second view while the first lives; once its lease lapses it is
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a stale owner whose message was taken over and sent elsewhere never brings it back
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a stale owner never writes over a newer draft the new owner made of its message
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a stale owner never brings back a message another view discarded once its lease lapsed
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > edits a stale owner made after it last saved are kept as a copy of their own, beside the new owner's
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a claimed or discarded message leaves every other view's Unsent messages at once, and a crashed view's lease is noticed when it lapses
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a stale owner never sends a message another view took over while the send was being prepared: it is fenced at send time
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a send that cannot confirm its hold (storage unreachable) does not go out, and the draft stays
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a new chat's first message stays saved from the moment it leaves the composer until its chat is saved with it; a crash meanwhile leaves it to restore
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a message queued behind a new chat's first one stays saved until its own turn saves it with the chat
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a record left with only its notice of images to attach again is kept, across a reload, until the notice is dismissed
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > views in sandboxed frames (no shared BroadcastChannel) still drop a claimed message at once, through the host's app event
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > restores a draft without the image chips storage could not keep, and says so until dismissed, across a reload
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > stores a bound chat's words and the edits after them in order, even when the first write is slow
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > two views restoring the same kept message at once: exactly one gets it
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > discarding a message whose newer copy only this view has also removes the older saved copy, and it never comes back
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > without atomic storage nothing is written to the shared list, the person is told, and kept messages are not handed over
+   ↓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a failed read of the chat its new chat became keeps the composer on that chat: edits and sends go to it, then it shows
+   ↓ the production view's lifecycle: unsent work is written when hidden, let go of when the page goes, and read again when it is back > a page going away disposes the controller: pending drafts are stored and its unsent records let go of at once
+   ↓ the production view's lifecycle: unsent work is written when hidden, let go of when the page goes, and read again when it is back > a page kept for back/forward is only flushed, and is read again when it comes back
+   ↓ the production view's lifecycle: unsent work is written when hidden, let go of when the page goes, and read again when it is back > hidden, the new chat's words are saved without waiting for the debounce; shown or focused, the shared list is read again
+   ↓ the unsent list's bounded refresh (no announcement reaches the view) > reads again while other views' records are listed, soon after a change and backing off while nothing changes; none listed, no timer
+   ↓ the unsent list's bounded refresh (no announcement reaches the view) > a burst of announcements costs at most two reads
+   ↓ the Night Shift backdrop behind a new chat and an open thread > hero: the full, opaque scene in many dithered moss and olive tones
+   ↓ the Night Shift backdrop behind a new chat and an open thread > thread: as rich in tone as the hero, not crushed into the darkest moss
+   ↓ the Night Shift backdrop behind a new chat and an open thread > thread: clear at the canopy, the sunbeam's entry, the undergrowth and the margins, quiet behind the reading lane
+   ↓ the Night Shift backdrop behind a new chat and an open thread > thread: the mask has no hard edge and stays within its two opacities
+   ↓ the Night Shift backdrop behind a new chat and an open thread > marks an open thread for its reading cushions; a new chat stays the hero
+   ↓ the Night Shift backdrop behind a new chat and an open thread > loads the painters once a 2D canvas exists and paints only canvases still mounted, in the variant shown by then
+   ↓ other views hosted in Mini's shell repeat none of its chrome > side panel: standalone names the app; hosted leaves that to the shell and titles the pane
+   ↓ other views hosted in Mini's shell repeat none of its chrome > Tasks: hosted, the heading stays for screen readers but is not drawn a second time
+   ↓ other views hosted in Mini's shell repeat none of its chrome > run inspector: titles the pane with the run, without the app's name
+   ↓ other views hosted in Mini's shell repeat none of its chrome > run inspector: a change set decided in this window shows on the open, finished run without a reload (Prompt 27)
+   ↓ Prompt 18 · a run shows the skills that governed it, at the version it used > lists name, scope, version and how it was used, and flags superseded and retracted ones
+   ↓ Prompt 18 · a run shows the skills that governed it, at the version it used > shows nothing when the run used no skills
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui-wave2.test.tsx > 6 · Continue, Retry and Edit & resend > does not replace chat history at the Edit & resend write boundary (switch)
+ FAIL  test/ui-wave2.test.tsx > 6 · Continue, Retry and Edit & resend > does not replace chat history at the Edit & resend write boundary (changed history)
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/ui-wave2.test.tsx:886:27
+    884|     else await actual({ ...original, history: newerHistory });
+    885|     release();
+    886|     expect(await editing).toBe(false);
+       |                           ^
+    887|     expect(c.state.conv?.id).toBe(change === "switch" ? other.id : ori…
+    888|     expect(sent).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 140 skipped (142)
+   Start at  20:41:09
+   Duration  1.64s (transform 3.15s, setup 0ms, collect 1.25s, tests 26ms, environment 146ms, prepare 38ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/ui-wave2.test.tsx -t write boundary

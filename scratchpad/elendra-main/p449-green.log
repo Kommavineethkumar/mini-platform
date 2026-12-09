@@ -1,0 +1,16 @@
+$ vitest run --passWithNoTests test/collab-ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/collab-ui.test.ts (31 tests | 2 skipped) 3362ms
+   ✓ organisation board > searches an organisation board by title, notes, label and assignee, with an n of m count and a clear button  369ms
+   ✓ organisation board > reloads when a teammate changes a task, and polls slowly while live  826ms
+   ✓ organisation board > a live change that arrives during a write is applied after it, not on top of it  432ms
+   ✓ organisation board > announces the filter count to screen readers  669ms
+
+ Test Files  1 passed (1)
+      Tests  29 passed | 2 skipped (31)
+   Start at  15:41:04
+   Duration  3.94s (transform 569ms, setup 0ms, collect 303ms, tests 3.36s, environment 83ms, prepare 30ms)
+
+$ tsc -p tsconfig.json --noEmit

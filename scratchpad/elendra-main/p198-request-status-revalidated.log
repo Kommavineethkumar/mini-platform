@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.95s
+     Running tests/workspace_access.rs (target/debug/deps/workspace_access-e1fc2f2d3eef5bb0)
+
+running 13 tests
+test a_member_sees_what_they_can_ask_for_and_who_decides ... ok
+test requesting_is_recorded_and_repeating_it_changes_nothing ... ok
+test with_no_workspace_admin_the_org_admins_are_named ... ok
+test competing_managers_and_requester_leave_one_workspace_access_outcome ... ok
+test the_requester_never_learns_who_decided_their_workspace_request ... ok
+test the_requester_withdraws_their_own_pending_request_and_can_ask_again ... ok
+test requester_reads_the_exact_workspace_request_without_replaying_a_decision ... ok
+test only_org_members_who_are_not_in_yet_can_ask ... ok
+test nobody_else_can_withdraw_a_request_and_a_decided_one_stays ... ok
+test denying_adds_nobody_and_the_person_can_ask_again ... ok
+test workspace_and_org_admins_list_pending_requests_and_nobody_else_does ... ok
+test only_that_workspaces_managers_can_decide ... ok
+test approving_adds_the_person_as_a_member_and_is_audited ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.35s
+

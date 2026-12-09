@@ -1,0 +1,8 @@
+file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/tools/e2e/onboarding-template-first-use.e2e.mjs:213
+  throw new Error(`Onboarding fixture stopped: ${stage}`);
+        ^
+
+Error: Onboarding fixture stopped: Launch fixture-only headless Chrome
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/tools/e2e/onboarding-template-first-use.e2e.mjs:213:9
+
+Node.js v24.16.0

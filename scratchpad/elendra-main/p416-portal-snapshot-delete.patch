@@ -1,0 +1,116 @@
+diff --git a/apps/portal/src/packet-history-ui.test.ts b/apps/portal/src/packet-history-ui.test.ts
+index ea574e6e9..c0a336a5f 100644
+--- a/apps/portal/src/packet-history-ui.test.ts
++++ b/apps/portal/src/packet-history-ui.test.ts
+@@ -4,6 +4,7 @@ import { useState } from "preact/hooks";
+ import { act } from "preact/test-utils";
+ import { afterEach, beforeEach, expect, it, vi } from "vitest";
+ import { Shared, SnapshotSheet } from "./sections/Shared";
++import { ConfirmHost } from "./kitx";
+ import { setAccount } from "./portal";
+ import { comparePacketEntries } from "./packetComparison";
+ import { packetOf } from "./collab";
+@@ -688,3 +689,33 @@ it("keeps older snapshots and pending pages out of a different filter", async ()
+   expect(root.textContent).not.toContain("Late Alpha page");
+   expect(fx.request.mock.calls.filter(call => call[2].includes("before="))).toHaveLength(1);
+ });
++
++it("dismisses an old snapshot delete review when the account changes", async () => {
++  const own = { id: "before", title: "First account snapshot", kind: "report", createdAt: 1_760_000_000_000, createdBy: { id: "reader", name: "Reader" } };
++  const next = { ...own, id: "next", title: "Second account snapshot" };
++  fx.request.mockImplementation(async (account: string, method: string) =>
++    method === "GET" ? { snapshots: [account === "reader-account" ? own : next] } : {});
++  const show = () => act(async () => {
++    render(h("div", {}, h(Shared, {}), h(ConfirmHost, {})), root);
++  });
++  const openDelete = async (title: string) => {
++    const label = `Delete ${title}`;
++    await vi.waitFor(() => expect(root.querySelector(`button[aria-label="${label}"]`)).toBeTruthy());
++    await act(() => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)?.click());
++    await vi.waitFor(() => expect(button("Delete snapshot")).toBeTruthy());
++  };
++  await show();
++  await openDelete(own.title);
++  const oldConfirm = button("Delete snapshot")!;
++  fx.account = "next-account";
++  setAccount(fx.account);
++  await show();
++  await waitText(next.title);
++  await act(async () => oldConfirm.click());
++  expect(button("Delete snapshot")).toBeUndefined();
++  expect(fx.request.mock.calls.filter(call => call[1] === "DELETE")).toHaveLength(0);
++  await openDelete(next.title);
++  await click("Delete snapshot");
++  expect(fx.request.mock.calls.filter(call => call[1] === "DELETE").map(call => call.slice(0, 3)))
++    .toEqual([["next-account", "DELETE", "/snapshots/next"]]);
++});
+diff --git a/apps/portal/src/sections/Shared.tsx b/apps/portal/src/sections/Shared.tsx
+index 33050b21b..b99e2cdd5 100644
+--- a/apps/portal/src/sections/Shared.tsx
++++ b/apps/portal/src/sections/Shared.tsx
+@@ -78,7 +78,18 @@ function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string;
+   const [openId, setOpenId] = useState<string | null>(s.nav.params.snapshot ?? null);
+   const [busy, setBusy] = useState(false);
+   const pending = useRef<object>();
+-  useLayoutEffect(() => () => { pending.current = undefined; }, []);
++  const deletion = useRef<AbortController>();
++  const mounted = useRef(false);
++  const closeDeleteReview = () => { deletion.current?.abort(); deletion.current = undefined; };
++  const openSnapshot = (id: string | null) => { closeDeleteReview(); setOpenId(id); };
++  useLayoutEffect(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++      pending.current = undefined;
++      closeDeleteReview();
++    };
++  }, []);
+   const filter = useMemo(() => ({
+     kind: kind || undefined,
+     workspace: where.startsWith("ws:") ? where.slice(3) : undefined,
+@@ -114,8 +125,25 @@ function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string;
+     }
+   };
+   const remove = async (m: SnapshotMeta) => {
+-    if (!(await confirmDialog({ title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" }))) return false;
+-    return run({ done: `Deleted “${m.title}”` }, () => api.deleteSnapshot(m.id), async () => { setOlder((x) => x.filter((i) => i.id !== m.id)); if (openId === m.id) setOpenId(null); await res.reload(); });
++    if (!mounted.current || deletion.current || api.getAccount() !== s.account) return false;
++    const review = new AbortController();
++    deletion.current = review;
++    const current = () => !review.signal.aborted && api.getAccount() === s.account;
++    try {
++      if (!(await confirmDialog({ signal: review.signal, title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" })) || !current()) return false;
++      await api.deleteSnapshot(m.id);
++      if (!current()) return true;
++      setOlder(x => x.filter(i => i.id !== m.id));
++      setOpenId(id => id === m.id ? null : id);
++      await res.reload();
++      if (current()) toast(`Deleted “${m.title}”`, "ok");
++      return true;
++    } catch (e) {
++      if (current()) toast((e as Error).message, "error");
++      return false;
++    } finally {
++      if (deletion.current === review) deletion.current = undefined;
++    }
+   };
+ 
+   return (
+@@ -127,7 +155,7 @@ function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string;
+             <ul class="portal-list" aria-label="Shared snapshots">
+               {items.map((m) => (
+                 <li key={m.id} class="portal-row">
+-                  <button type="button" class="portal-rowbtn" onClick={() => setOpenId(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
++                  <button type="button" class="portal-rowbtn" onClick={() => openSnapshot(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
+                     <Tile icon={snapshotIcon(m.kind)} size={28} />
+                     <span style={{ flex: 1, minWidth: 0 }}>
+                       <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{m.title}</span>
+@@ -143,7 +171,7 @@ function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string;
+           </>
+         )}
+       </Async>
+-      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onDelete={remove} />}
++      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} onOpen={openSnapshot} onClose={() => openSnapshot(null)} onDelete={remove} />}
+     </>
+   );
+ }

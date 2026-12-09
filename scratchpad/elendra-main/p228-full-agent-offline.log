@@ -1,0 +1,293 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ↓ test/harness-eval/host-live.test.ts (1 test | 1 skipped)
+ ✓ test/task-graph.test.ts (18 tests) 4001ms
+   ✓ task graph on a disposable repository > cancellation: stopping the parent leaves a running child stopped and retryable, finished work kept  1061ms
+   ✓ task graph on a disposable repository > child jobs: each node that ran is a Prompt 12 child job of the proposing run, with the same run and status  1041ms
+   ✓ task graph on a disposable repository > does not offer a retry when a stopped apply worker may already have changed the file  1046ms
+ ✓ test/parent-workers.test.ts (7 tests) 2973ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > surfaces both reports, sends the worktree patch to Editor review, and leaves the original repo untouched  410ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > reports a worker failure as failure, and retries only the failed worker  346ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > reports a timed-out wait as still running (uncertain), then cancels the active worker without leftovers  863ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > does not widen permissions: a child cannot use an action outside the parent's allowed actions  369ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > bounds children at four, and cancelling the parent stops active workers and removes their worktrees  593ms
+ ✓ test/bot-safety.test.ts (24 tests) 2216ms
+   ✓ ends in the usual refusal when a metadata claim never clears  2005ms
+ ✓ test/worker.test.ts (57 tests) 2105ms
+   ✓ a bot's mode caps every caller > does not write trigger metadata over a concurrent locked save  2013ms
+ ✓ test/bot-schedules.test.ts (32 tests) 2085ms
+   ✓ a personal board's run and its driver's claim > stops at once when its driver lost the claim (personal_stop), not at the end of its time  2004ms
+ ✓ test/harness-eval/live-gating.test.ts (9 tests) 15976ms
+   ✓ live eval opt-in > skips without live opt-in and never calls fetch or spawns codex  961ms
+   ✓ live eval opt-in > skips when no backend is approved, even with an API key present  960ms
+   ✓ live eval opt-in > skips without a budget (anthropic) and makes no call  966ms
+   ✓ live eval opt-in > skips without a budget (codex) and makes no call  1103ms
+   ✓ live eval opt-in > rejects an invalid budget  1195ms
+   ✓ live eval opt-in > runs every live shared scenario against a scripted streaming endpoint and records model, effort, commit and skips  1257ms
+   ✓ live eval opt-in > skips remaining scenarios once the budget is exhausted  1260ms
+   ✓ live eval opt-in > keeps the host backend off, with no host or network call, unless every gate is set  8261ms
+ ✓ test/child-jobs.test.ts (24 tests) 2083ms
+   ✓ linked child controls > honors child pause/resume and inherited parent pause  501ms
+   ✓ cancels a live async child and records its stopped state before parent done  505ms
+   ✓ cancels outstanding children when the run's limit expires  1005ms
+ ✓ test/admission-fencing.test.ts (48 tests) 1464ms
+   ✓ dead-letter retention fails closed: no fence or unresolved entry is ever forgotten > an evicted dead letter whose eviction fence was moved out still reads as landed to a held key's recovery  722ms
+ ✓ test/bot-transfer.test.ts (23 tests) 1703ms
+   ✓ moving a bot's journaled message into Unsent messages > a marked entry is no run's to admit and no view's to clear or cancel  507ms
+ ✓ test/lane-f5.test.ts (15 tests) 1563ms
+   ✓ headless control > a headless run holds at its next step when paused through agent.run.pause.v1, reports pausing then paused, and carries on when resumed  1507ms
+ ✓ test/change-set.test.ts (18 tests) 1127ms
+ ✓ test/controller.test.ts (115 tests) 1303ms
+ ✓ test/harness-eval/harness-eval.test.ts (92 tests) 808ms
+   ✓ agent harness eval > children / cancellation stops named child  505ms
+ ✓ test/harness-v2-bots-branches.test.ts (57 tests) 751ms
+ ✓ test/harness-eval/shadow-comparison.test.ts (4 tests) 87ms
+ ✓ test/hooks-hardening.test.ts (51 tests) 465ms
+ ✓ test/chats.test.ts (14 tests) 815ms
+   ✓ Controller: chat list > starts several chats and keeps their sessions apart while they run; deletes one chat completely  710ms
+ ✓ test/harness-eval/codex-model.test.ts (7 tests) 61ms
+ ✓ test/dlq-storage-boundary.test.ts (11 tests) 369ms
+ ✓ test/harness-v2-core.test.ts (65 tests) 153ms
+ ✓ test/harness-eval/host-backend.test.ts (13 tests) 54ms
+ ✓ test/resume.test.ts (36 tests) 168ms
+ ✓ test/harness-v3-core.test.ts (29 tests) 98ms
+ ✓ test/search-loading.test.ts (28 tests) 95ms
+ ✓ test/bot-engine-v3.test.ts (30 tests) 110ms
+ ✓ test/wave2-remediation.test.ts (9 tests) 106ms
+ ✓ test/playbook-run.test.ts (12 tests) 85ms
+ ✓ test/store-interleavings.test.ts (35 tests) 100ms
+ ✓ test/memory.test.ts (45 tests) 156ms
+ ✓ test/bot-picture.test.ts (18 tests) 126ms
+ ✓ test/memory-dream-run.test.ts (12 tests) 183ms
+ ✓ test/session.test.ts (18 tests) 190ms
+ ✓ test/scheduler.test.ts (10 tests) 66ms
+ ✓ test/virtual.test.ts (24 tests) 84ms
+ ✓ test/bot-work.test.ts (39 tests) 166ms
+ ✓ test/prompts.test.ts (11 tests) 66ms
+ ✓ test/vision-and-ensemble.test.ts (9 tests) 60ms
+ ✓ test/unsent-fences.test.ts (9 tests) 51ms
+ ✓ test/harness-upgrades.test.ts (17 tests) 76ms
+ ❯ test/team-entry.test.ts (11 tests | 2 failed) 50ms
+   ✓ team-sum product entry > selects the shortest passing actual response after all teams overlap and share private forums 18ms
+   ✓ team-sum product entry > reports no winner rather than returning a failed candidate 4ms
+   ✓ team-sum product entry > discloses a member failure and ranks only completed responses 5ms
+   ✓ team-sum product entry > cancels verified execution without selecting a partial winner 3ms
+   × team-sum product entry > rejects malformed or unconstrained verifier requests before calling a model 5ms
+     → Verification request must be valid JSON.
+   ✓ team-sum product entry > runs overlapping isolated members via the real loop, verifies every member, and never invokes host tools 3ms
+   ✓ team-sum product entry > cancels the real entry while member streams are blocked 4ms
+   ✓ team-sum product entry > rejects allocations below the four-member minimum 1ms
+   × team-sum product entry > rejects empty tasks without host actions or model calls 0ms
+     → Enter a task of 1–4096 characters after team:.
+   ✓ team-sum product entry > caps low allocations even if usage is missing and fails closed before another call 3ms
+   ✓ team-sum product entry > uses real line breaks and tells members forum data is untrusted 3ms
+ ✓ test/memory-files.test.ts (26 tests) 33ms
+ ✓ test/review-fixes.test.ts (7 tests) 52ms
+ ✓ test/memory-eval/memory-eval.test.ts (5 tests) 71ms
+ ✓ test/cost-observability.test.ts (27 tests) 65ms
+ ✓ test/guard.test.ts (17 tests) 68ms
+ ✓ test/dispatch-claims.test.ts (9 tests) 43ms
+ ✓ test/thinking.test.ts (12 tests) 45ms
+ ✓ test/unresolved.test.ts (20 tests) 43ms
+ ✓ test/goal.test.ts (27 tests) 79ms
+ ✓ test/compact.test.ts (21 tests) 61ms
+ ✓ test/memory-dream.test.ts (21 tests) 28ms
+ ✓ test/loop.test.ts (26 tests) 90ms
+ ✓ test/memory-digest.test.ts (29 tests) 16ms
+ ✓ test/bot-mail.test.ts (17 tests) 51ms
+ ✓ test/ui-platform-wait.test.ts (20 tests) 26ms
+ ✓ test/memory-kv-runtime.test.ts (1 test) 19ms
+ ✓ test/file-agents.test.ts (26 tests) 40ms
+ ✓ test/async-children-review.test.ts (13 tests) 25ms
+ ✓ test/skill-versions.test.ts (21 tests | 1 skipped) 43ms
+ ✓ test/stop-pending-approval.test.ts (10 tests) 51ms
+ ✓ test/bot-started-load.test.ts (7 tests) 24ms
+ ✓ test/deletion-hardening.test.ts (20 tests) 34ms
+ ✓ test/context-review-run.test.ts (7 tests) 23ms
+ ✓ test/team-search.test.ts (7 tests) 65ms
+ ✓ test/bot-draft-call.test.ts (6 tests) 17ms
+ ✓ test/context-preview.test.ts (10 tests) 28ms
+ ✓ test/harness-eval/not-exercised.test.ts (7 tests) 38ms
+ ✓ test/honest-finish.test.ts (14 tests) 32ms
+ ✓ test/bot-duplicate.test.ts (13 tests) 24ms
+ ✓ test/host-key-order.test.ts (3 tests) 30ms
+ ✓ test/bot-identity-save.test.ts (16 tests) 25ms
+ ✓ test/launch-source-identity.test.ts (4 tests) 19ms
+ ✓ test/deletion-manifest.test.ts (6 tests) 8ms
+ ✓ test/memory-history.test.ts (20 tests) 23ms
+ ✓ test/bg-tasks.test.ts (7 tests) 28ms
+ ✓ test/skills.test.ts (14 tests) 24ms
+ ✓ test/bot-mail-watch.test.ts (15 tests) 7ms
+ ✓ test/local-agent-activity.test.ts (10 tests) 23ms
+ ✓ test/cache-tail.test.ts (1 test) 21ms
+ ✓ test/write-outcome.test.ts (8 tests) 22ms
+ ✓ test/bot-chat-words.test.ts (12 tests) 2ms
+ ✓ test/bot-draft.test.ts (34 tests) 15ms
+ ✓ test/reviewed-edit.test.ts (10 tests) 31ms
+ ✓ test/diff-review.test.ts (3 tests) 4ms
+ ✓ test/memory-reads.test.ts (4 tests) 15ms
+ ✓ test/bot-fresh.test.ts (27 tests) 21ms
+ ✓ test/chat-durability.test.ts (24 tests) 20ms
+ ✓ test/bot-history.test.ts (23 tests) 10ms
+ ✓ test/bot-roster.test.ts (28 tests) 8ms
+ ✓ test/context-review.test.ts (8 tests) 6ms
+ ✓ test/deletion-adapter.test.ts (4 tests) 8ms
+ ✓ test/widgets.test.ts (15 tests) 14ms
+ ✓ test/playbooks.test.ts (16 tests) 15ms
+ ✓ test/bot-identity.test.ts (14 tests) 8ms
+ ✓ test/bot-drafting.test.ts (27 tests) 13ms
+ ✓ test/memory-onepager.test.ts (16 tests) 13ms
+ ✓ test/bot-identity-pack.test.ts (19 tests) 12ms
+ ✓ test/bot-identity-defaults.test.ts (7 tests) 7ms
+ ✓ test/harness-eval/anthropic-stream.test.ts (6 tests) 15ms
+ ✓ test/dlq-mixed-version-deletion.test.ts (7 tests) 10ms
+ ✓ test/federation-gate.test.ts (9 tests) 9ms
+ ✓ test/tool-names.test.ts (5 tests) 7ms
+ ✓ test/threads-changes.test.ts (14 tests) 6ms
+ ✓ test/bot-styles.test.ts (8 tests) 7ms
+ ✓ test/playbook-method-publication.test.ts (4 tests) 6ms
+ ✓ test/work-rules.test.ts (19 tests) 6ms
+ ✓ test/editor-review.test.ts (16 tests) 4ms
+ ✓ test/model-providers.test.ts (6 tests) 5ms
+ ✓ test/file-commands.test.ts (4 tests) 4ms
+ ✓ test/launch.test.ts (13 tests) 4ms
+ ✓ test/bot-import-atomic.test.ts (6 tests) 4ms
+ ✓ test/bot-activity.test.ts (17 tests) 3ms
+ ✓ test/task-graph-owner.test.ts (5 tests) 3ms
+ ✓ test/bot-profile.test.ts (17 tests) 5ms
+ ✓ test/bot-started.test.ts (23 tests) 3ms
+ ✓ test/subagent-outcome.test.ts (8 tests) 3ms
+ ✓ test/kv-batch-adapter.test.ts (3 tests) 3ms
+ ✓ test/stall.test.ts (11 tests) 3ms
+ ✓ test/redact.test.ts (3 tests) 2ms
+ ✓ test/compact-facts.test.ts (3 tests) 3ms
+ ✓ test/bot-fleet.test.ts (6 tests) 2ms
+ ✓ test/sidebar.test.ts (6 tests) 2ms
+ ✓ test/bot-fields.test.ts (6 tests) 2ms
+ ✓ test/launch-image.test.ts (4 tests) 2ms
+ ✓ test/restore-selection.test.ts (6 tests) 2ms
+ ✓ test/project-context-denied.test.ts (2 tests) 1ms
+ ✓ test/shared-action-fixture.test.ts (5 tests) 2ms
+ ✓ test/ui-platform-island.test.ts (3 tests) 1ms
+ ↓ test/project-hooks-host.test.ts (2 tests | 2 skipped)
+ ↓ test/task-graph-crash-child.test.ts (1 test | 1 skipped)
+ ↓ test/task-graph-park-host.test.ts (1 test | 1 skipped)
+ ↓ test/harness-eval/live.test.ts (9 tests | 9 skipped)
+ ↓ test/harness-eval/stellar-live.test.ts (10 tests | 10 skipped)
+ ✓ test/task-graph-app.test.tsx (29 tests) 5646ms
+   ✓ task graph in the Agent app > an already-open Plan follows another pane from idle through ownership to review  3053ms
+   ✓ task graph in the Agent app > recovers an unconfirmed progress send after reopening without submitting it again  482ms
+   ✓ task graph in the Agent app > clears only a confirmed revoked progress send without sending again  371ms
+   ✓ task graph in the Agent app > clears only a confirmed expired progress send without sending again  370ms
+   ✓ task graph in the Agent app > can inspect both lost-result snapshots without dispatching an apply again  343ms
+ ✓ test/ui-wave2.test.tsx (154 tests) 7573ms
+   ✓ 1 · Tasks: loaded when it opens, refreshed by events, no timer while idle > a run started here shows up in the open Tasks view without any polling interval  452ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a restored message stays saved, held by its view, until it is sent; a reload before that still has it  531ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a claimed or discarded message leaves every other view's Unsent messages at once, and a crashed view's lease is noticed when it lapses  567ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > stores a bound chat's words and the edits after them in order, even when the first write is slow  782ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a failed read of the chat its new chat became keeps the composer on that chat: edits and sends go to it, then it shows  357ms
+   ✓ the Night Shift backdrop behind a new chat and an open thread > hero: the full, opaque scene in many dithered moss and olive tones  334ms
+ ✓ test/ui-v3-bot-studio.test.tsx (14 tests) 4014ms
+   ✓ Bot Studio 2.0: Fleet Home > adds a ready-made bot through the create flow, with its triggers, test cases and starter memory  348ms
+   ✓ Bot Studio 2.0: packs > previews an import (new and updated bots, scopes gained) and changes nothing until it is applied  306ms
+   ✓ Bot Studio 2.0: packs > imports a pack whole or not at all: a busy bot is named, no new bot stays, and the same pack goes in once it is idle  364ms
+   ✓ Bot Studio 2.0: sandbox Test Bench > says why a filtered payload is skipped, then shows the match, prompt, simulated writes, memory diff and handoff  464ms
+   ✓ Bot Studio 2.0: sandbox Test Bench > saves the bench as a regression test case and runs it against its expectations  725ms
+   ✓ Bot Studio 2.0: working memory inspector > adds, edits and deletes keys of bot-mem:<id>  324ms
+   ✓ Bot Studio 2.0: workflow > adds a handoff with whenContains, whenJson and a prompt template  429ms
+ ✓ test/bot-create.test.tsx (27 tests) 3063ms
+ ✓ test/playbooks-ui.test.tsx (41 tests | 2 skipped) 2292ms
+ ✓ test/bot-studio-saving.test.tsx (24 tests) 2075ms
+ ✓ test/bot-studio-truth.test.tsx (24 tests) 1863ms
+ ✓ test/ui-v2-bot-studio.test.tsx (23 tests) 1709ms
+   ✓ Bot Studio v2: Triggers & Handoffs > adds webhook and event triggers with a filter, stop condition and policies; toggles and deletes them  329ms
+ ✓ test/bot-studio-profile.test.tsx (11 tests) 1470ms
+   ✓ Bot Studio's Profile tab > shows a chosen picture in the preview, keeps it on Save, and takes it away again  377ms
+ ✓ test/bot-home.test.tsx (11 tests) 1563ms
+ ✓ test/bot-history-studio.test.tsx (17 tests) 1160ms
+ ✓ test/bot-studio-words.test.tsx (16 tests) 1073ms
+   ✓ the Studio's words > shows a bot that has everything set without a single engine word on any of its five tabs  312ms
+ ✓ test/ui-v2-workspace.test.tsx (33 tests) 1141ms
+ ✓ test/bot-thread.test.tsx (10 tests) 993ms
+ ✓ test/ui-threads.test.tsx (18 tests) 862ms
+ ✓ test/bot-profile-open.test.tsx (7 tests) 909ms
+ ✓ test/bot-hero.test.tsx (7 tests) 849ms
+ ✓ test/ui-v3-workspace.test.tsx (22 tests) 817ms
+   ✓ 3 · Full output viewer > loads the spilled output, searches all of it, and says honestly what was cut  581ms
+ ✓ test/bot-header.test.tsx (17 tests) 494ms
+ ✓ test/bot-entry.test.tsx (6 tests) 658ms
+ ✓ test/ui-dlq-recovery.test.tsx (7 tests) 649ms
+ ✓ test/handoff-preview.test.tsx (8 tests) 583ms
+ ✓ test/bot-past-chats.test.tsx (18 tests) 582ms
+ ✓ test/bot-run-header.test.tsx (10 tests) 508ms
+ ✓ test/bot-panels-confirm.test.tsx (7 tests) 478ms
+ ✓ test/ui-polish.test.tsx (28 tests) 443ms
+ ✓ test/bot-mail-ui.test.tsx (7 tests) 454ms
+ ✓ test/bot-studio-tabs.test.tsx (7 tests) 406ms
+ ✓ test/bot-working.test.tsx (14 tests) 442ms
+ ✓ test/bot-profile-sheet.test.tsx (10 tests) 431ms
+ ✓ test/goal-model-route.test.ts (3 tests) 314ms
+ ✓ test/task-proposal-draft.test.tsx (4 tests) 378ms
+ ✓ test/bot-panels-truth.test.tsx (7 tests) 372ms
+ ✓ test/restore-reopen.test.tsx (4 tests | 1 skipped) 169ms
+ ✓ test/assigned-task-plan.test.tsx (3 tests) 271ms
+ ✓ test/composer-handoff.test.tsx (3 tests) 102ms
+ ↓ test/held-report-portal.test.tsx (1 test | 1 skipped)
+ ✓ test/context-review-ui.test.tsx (8 tests) 138ms
+ ✓ test/reserve-close-index.test.tsx (4 tests) 113ms
+ ✓ test/graph-handoff-offer.test.tsx (6 tests | 1 skipped) 111ms
+ ✓ test/effort.test.tsx (13 tests) 73ms
+ ✓ test/bot-ui.test.tsx (1 test) 78ms
+ ✓ test/composer.test.tsx (22 tests) 59ms
+ ✓ test/stream-render.test.tsx (1 test) 50ms
+ ✓ test/bot-face-sites.test.tsx (7 tests) 39ms
+ ✓ test/work-view.test.tsx (8 tests) 36ms
+ ✓ test/memory-sheet.test.tsx (6 tests) 34ms
+ ✓ test/bg-tasks-ui.test.tsx (1 test) 13ms
+ ✓ test/child-jobs-ui.test.tsx (1 test) 14ms
+ ✓ test/change-set-ui.test.tsx (5 tests) 14ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/team-entry.test.ts > team-sum product entry > rejects malformed or unconstrained verifier requests before calling a model
+Error: Verification request must be valid JSON.
+ ❯ parseTask src/core/team-turn.ts:22:51
+     20|   if (json.length > 8192) throw new Error("Verification request exceed…
+     21|   let value: unknown;
+     22|   try { value = JSON.parse(json); } catch { throw new Error("Verificat…
+       |                                                   ^
+     23|   if (!value || typeof value !== "object" || Array.isArray(value)) thr…
+     24|   const v = value as Record<string, unknown>;
+ ❯ teamTurn src/core/team-turn.ts:37:33
+ ❯ dispatchTurn src/core/loop.ts:481:19
+ ❯ runTurn src/core/loop.ts:448:18
+ ❯ test/team-entry.test.ts:83:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/team-entry.test.ts > team-sum product entry > rejects empty tasks without host actions or model calls
+Error: Enter a task of 1–4096 characters after team:.
+ ❯ parseTask src/core/team-turn.ts:16:44
+     14|   const body = text.startsWith("team-verify:") ? `verify:${text.slice(…
+     15|   if (!body.startsWith("verify:")) {
+     16|     if (!body || body.length > 4096) throw new Error("Enter a task of …
+       |                                            ^
+     17|     return { task: body };
+     18|   }
+ ❯ teamTurn src/core/team-turn.ts:37:33
+ ❯ dispatchTurn src/core/loop.ts:481:19
+ ❯ runTurn src/core/loop.ts:448:18
+ ❯ test/team-entry.test.ts:127:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed | 176 passed | 7 skipped (184)
+      Tests  2 failed | 2919 passed | 30 skipped (2951)
+   Start at  21:10:31
+   Duration  70.70s (transform 4.25s, setup 0ms, collect 18.07s, tests 93.59s, environment 4.55s, prepare 4.53s)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run --maxWorkers 2

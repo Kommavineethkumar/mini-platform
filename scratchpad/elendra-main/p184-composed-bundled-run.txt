@@ -1,0 +1,17 @@
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/ui/Walkthrough.test.tsx (38 tests | 37 skipped) 2013ms
+   ✓ teammate > reopens the installed Browser profiles for read-only presenter checks and latest-only follower rejoin  2013ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 37 skipped (38)
+   Start at  07:13:03
+   Duration  3.19s (transform 467ms, setup 0ms, collect 636ms, tests 2.01s, environment 229ms, prepare 50ms)
+
+test rendered_browser_recovers_walkthrough_share_after_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 4.05s
+

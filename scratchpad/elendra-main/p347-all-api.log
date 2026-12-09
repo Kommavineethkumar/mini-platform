@@ -1,0 +1,45 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running tests/api.rs (target/debug/deps/api-39257c2efb8fd26a)
+
+running 38 tests
+test a_removed_member_cannot_replay_their_invite ... ok
+test a_misaddressed_attempt_leaves_the_invite_for_the_right_person ... ok
+test a_used_revoked_or_misaddressed_invite_is_refused_with_its_reason ... ok
+test admin_cannot_remove_or_offboard_owner_and_last_owner_stays ... ok
+test an_expired_invite_is_refused_in_plain_words ... ok
+test audit_overview_policies_devices_and_agent_requests ... ok
+test catalog_entry_names_the_operator_blocked_versions_without_who_or_why ... ok
+test closes_an_exact_reviewed_rollout_attempt_without_changing_the_offer ... ok
+test demo_seed_is_complete_and_idempotent ... ok
+test invite_operation_concurrent_retries_issue_one_link ... ok
+test invite_operation_recovers_discarded_reply_after_restart ... ok
+test invite_preview_accept_memberships ... ok
+test invite_replacement_and_enrollment_are_serialized ... ok
+test invite_replacement_retires_only_the_reviewed_invite_and_recovers_without_a_code ... ok
+test offboarding_revokes_tokens_and_devices ... ok
+test org_required_listing_and_effective_template ... ok
+test orgs_workspaces_projects_and_permissions ... ok
+test package_ids_cannot_be_taken_over_but_org_members_may_continue_org_packages ... ok
+test pending_device_token_is_limited_until_approved_and_revoked_is_dead ... ok
+test public_listing_goes_to_operator ... ok
+test project_listing_needs_manager_approval_and_stays_in_project ... ok
+test rendered_catalog_pauses_and_resumes_one_disposable_pilot ... ignored, requires Corepack and Portal JS dependencies
+test rendered_catalog_reconciles_two_admin_template_conflict ... ignored, requires offline Portal JS test dependencies
+test rendered_invite_batch_after_private_host_restart ... ignored, requires a pinned provider-disabled Mini fixture and offline-installed Portal app dependencies
+test rendered_portal_invite_recovery ... ignored, requires offline-installed Portal app dependencies and corepack
+test rendered_portal_workflow_rollout ... ignored, requires Corepack and Portal JS dependencies
+test register_login_operator_and_sessions ... ok
+test reviewed_template_mutations_reject_stale_administrators ... ok
+test scan_blocks_unsafe_zip_and_duplicate_versions_conflict ... ok
+test scoped_block_affects_only_its_listing_and_global_block_is_operator_only ... ok
+test staged_rollout_approver_needs_org_policy_and_deleted_pilot_blocks_promotion ... ok
+test staged_rollout_holds_retired_versions_and_hides_itself_from_outsiders ... ok
+test staged_rollout_offers_a_new_version_to_pilots_first_and_can_pause_stop_and_roll_back ... ok
+test staged_rollout_requires_the_named_portal_workflow_observation_before_promotion ... ok
+test template_creation_receipt_survives_restart_without_recreating ... ok
+test upload_checks_an_existing_blob_before_recording_the_version ... ok
+test the_first_party_namespace_is_published_by_the_operator_only ... ok
+test user_scope_publish_is_private_and_downloads_are_gated ... ok
+
+test result: ok. 33 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 8.58s
+

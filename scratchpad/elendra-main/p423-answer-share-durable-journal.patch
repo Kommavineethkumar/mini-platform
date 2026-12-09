@@ -1,0 +1,137 @@
+diff --git a/apps/agent/src/core/answer-share-journal.ts b/apps/agent/src/core/answer-share-journal.ts
+new file mode 100644
+index 000000000..03e21c6fe
+--- /dev/null
++++ b/apps/agent/src/core/answer-share-journal.ts
+@@ -0,0 +1,66 @@
++import { answerShareSupport, newAnswerShareAttempt, postReviewedAnswer, readAnswerShareReceipt,
++  type AnswerShareAttempt, type AnswerSharePortal, type AnswerShareReceipt, type AnswerShareTarget } from "./answer-share";
++import { sha256Hex } from "./store";
++import type { KvStore } from "./types";
++
++type Review = { runId: string; title: string; content: string };
++type Entry = { attempt: AnswerShareAttempt; receipt?: AnswerShareReceipt };
++export type AnswerShareOutcome =
++  | { state: "shared" | "unavailable"; receipt: AnswerShareReceipt }
++  | { state: "not-started" | "unconfirmed" | "stale" };
++
++const marker = (target: AnswerShareTarget, runId: string) =>
++  "answer-share/v1/" + sha256Hex(JSON.stringify([target.account, target.org, target.workspace, target.project, target.author, runId]));
++const sameTarget = (attempt: AnswerShareAttempt, target: AnswerShareTarget) =>
++  attempt.account === target.account && attempt.org === target.org && attempt.workspace === target.workspace &&
++  attempt.project === target.project && attempt.author === target.author;
++const unconfirmed = (): AnswerShareOutcome => ({ state: "unconfirmed" });
++const stale = (): AnswerShareOutcome => ({ state: "stale" });
++const confirmed = (receipt: AnswerShareReceipt): AnswerShareOutcome => ({ state: receipt.state, receipt });
++
++/** Bind this to one open review. current() must confirm the same view, project and run revision right before dispatch. */
++export function answerShareJournal(portal: AnswerSharePortal, kv: KvStore, reviewedTarget: AnswerShareTarget, current: () => boolean) {
++  const target = { ...reviewedTarget };
++  async function stillEligible() {
++    if (!current()) return false;
++    const support = await answerShareSupport(portal, target);
++    return current() && support.state === "supported" &&
++      support.target.author === target.author && support.target.projectName === target.projectName;
++  }
++  async function settle(key: string, entry: Entry, receipt: AnswerShareReceipt | undefined): Promise<AnswerShareOutcome> {
++    if (!current()) return stale();
++    if (!receipt) return unconfirmed();
++    try { await kv.compareExchange?.(key, entry, { attempt: entry.attempt, receipt }); }
++    catch { /* the validated receipt is still real; an explicit check can read it again */ }
++    return current() ? confirmed(receipt) : stale();
++  }
++
++  return {
++    async submit({ runId, title, content }: Review): Promise<AnswerShareOutcome> {
++      if (!kv.compareExchange) throw new Error("This Mini cannot save the share safely. Nothing was sent.");
++      if (!runId || !content.trim() || !title.trim() || !(await stillEligible())) return stale();
++      const key = marker(target, runId);
++      const entry: Entry = { attempt: newAnswerShareAttempt(target, content) };
++      if (!(await kv.compareExchange(key, undefined, entry))) return unconfirmed();
++      if (!current()) {
++        await kv.compareExchange(key, entry, undefined);
++        return stale();
++      }
++      let receipt: AnswerShareReceipt | undefined;
++      try { receipt = await postReviewedAnswer(portal, entry.attempt, title, content); }
++      catch { return current() ? unconfirmed() : stale(); }
++      return settle(key, entry, receipt);
++    },
++
++    async check(runId: string): Promise<AnswerShareOutcome> {
++      if (!current()) return stale();
++      const key = marker(target, runId);
++      const entry = await kv.get<Entry>(key);
++      if (!current()) return stale();
++      if (!entry) return { state: "not-started" };
++      if (!sameTarget(entry.attempt, target) || !(await stillEligible())) return stale();
++      try { return await settle(key, entry, await readAnswerShareReceipt(portal, entry.attempt)); }
++      catch { return current() ? unconfirmed() : stale(); }
++    },
++  };
++}
+diff --git a/apps/agent/test/answer-share-journal.test.ts b/apps/agent/test/answer-share-journal.test.ts
+new file mode 100644
+index 000000000..6443aa956
+--- /dev/null
++++ b/apps/agent/test/answer-share-journal.test.ts
+@@ -0,0 +1,59 @@
++import { describe, expect, it, vi } from "vitest";
++import { answerShareJournal } from "../src/core/answer-share-journal";
++import { sha256Hex } from "../src/core/store";
++import type { KvStore } from "../src/core/types";
++
++const target = { account: "account", org: "org", workspace: "workspace", project: "project", projectName: "Brief review", author: "author" };
++const identity = { projectAnswerSharing: 1, user: { id: "author" }, orgs: [{ id: "org", workspaces: [{ id: "workspace",
++  projects: [{ id: "project", name: "Brief review" }] }] }] };
++const review = { runId: "run", title: "Agent answer", content: "Exact approved answer with private-source-independent text" };
++function fixtures() {
++  const saved = new Map<string, unknown>();
++  const kv: KvStore = {
++    get: async <T,>(key: string) => saved.get(key) as T | undefined,
++    set: async () => { throw new Error("Blind writes not allowed"); },
++    compareExchange: async (key, before, after) => {
++      if (JSON.stringify(saved.get(key)) !== JSON.stringify(before)) return false;
++      if (after === undefined) saved.delete(key); else saved.set(key, structuredClone(after));
++      return true;
++    },
++  };
++  const request = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {
++    if (path === "/me") return identity;
++    if (method === "POST") throw new Error("Confirmation lost");
++    const key = path.split("/").at(-1);
++    return { state: "shared", snapshotId: "snap_" + sha256Hex(`agent-answer-v1\0author\0${key}`),
++      projectId: "project", contentSha256: sha256Hex(review.content) };
++  });
++  return { kv, saved, request, journal: (current = () => true) => answerShareJournal({ request }, kv, target, current) };
++}
++
++describe("one durable reviewed answer", () => {
++  it("two views claim once, then reopen and confirm with GET without keeping answer text", async () => {
++    const { request, saved, journal } = fixtures();
++    const results = await Promise.all([journal().submit(review), journal().submit(review)]);
++    expect(results).toEqual([{ state: "unconfirmed" }, { state: "unconfirmed" }]);
++    const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
++    expect(posts()).toHaveLength(1);
++    expect(posts()[0][3]).toEqual({ title: review.title, content: review.content });
++    expect(JSON.stringify([...saved.values()])).not.toContain(review.content);
++    const confirmed = await journal().check(review.runId);
++    expect(confirmed).toMatchObject({ state: "shared" });
++    expect(posts()).toHaveLength(1);
++    expect(request.mock.calls.some(([account, method, path]) => account === target.account && method === "GET" && path === posts()[0][2])).toBe(true);
++  });
++
++  it("makes no write after leaving the review while storage reserves it", async () => {
++    const { kv, request, saved, journal } = fixtures();
++    let active = true;
++    const swap = kv.compareExchange!;
++    kv.compareExchange = async (...args) => {
++      const acquired = await swap(...args);
++      if (args[2]) active = false;
++      return acquired;
++    };
++    await expect(journal(() => active).submit(review)).resolves.toEqual({ state: "stale" });
++    expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
++    expect(saved.size).toBe(0);
++  });
++});

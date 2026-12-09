@@ -1,0 +1,36 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes
+
+ ❯ test/launch.test.tsx (7 tests | 1 failed) 94ms
+   ✓ opens the blueprint from initial view parameters 28ms
+   ✓ starts the sheet in the bot's own mode, so an Ask bot is not quietly made Read only 8ms
+   ✓ an Open in Recipes for a recipe this view has not loaded yet reads the list again 5ms
+   ✓ prefills Browser inputs on cold launch and waits for Run 11ms
+   ✓ updates Browser inputs on a direct warm handoff, including the same recipe 8ms
+   ✓ updates Browser inputs on a wrapped warm handoff, including the same recipe 7ms
+   × starts a recipe only once when Run is clicked twice before repaint 27ms
+     → expected "run" to be called 1 times, but got 2 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/launch.test.tsx > starts a recipe only once when Run is clicked twice before repaint
+AssertionError: expected "run" to be called 1 times, but got 2 times
+ ❯ test/launch.test.tsx:95:17
+     93|     const button = [...v.root.querySelectorAll("button")].find(b => b.…
+     94|     await act(() => { button.click(); button.click(); });
+     95|     expect(run).toHaveBeenCalledTimes(1);
+       |                 ^
+     96|     expect(run).toHaveBeenCalledWith("summarise-page", { url: "https:/…
+     97|     expect(v.root.querySelector('button[disabled]')?.textContent).toBe…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 passed (7)
+   Start at  15:00:40
+   Duration  1.15s (transform 495ms, setup 0ms, collect 680ms, tests 94ms, environment 158ms, prepare 37ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/launch.test.tsx

@@ -1,0 +1,54 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/member-paging-ui.test.ts -t 'invitation revocation.*switch org'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/member-paging-ui.test.ts (8 tests | 1 failed | 7 skipped) 134ms
+   ↓ does not fetch a roster at boot, pages Members, and loads complete options only on a picker view
+   ↓ never displays late results from an old search or org, and accepts an older unpaged server
+   ↓ can go back to the previous member page while the next page is slow or unavailable
+   ↓ dismisses a member removal when the organization changes, and requires a fresh review
+   ↓ does not submit a removal after role refresh
+   ↓ does not submit a removal after leaving Members
+   × discards an invitation revocation review after switch org 133ms
+     → expected [ { …(3) } ] to deeply equal []
+   ↓ discards an invitation revocation review after invite accepted
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/member-paging-ui.test.ts > discards an invitation revocation review after switch org
+AssertionError: expected [ { …(3) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "body": undefined,
++     "method": "DELETE",
++     "path": "/orgs/alpha/invites/alpha-invite",
++   },
++ ]
+
+ ❯ src/member-paging-ui.test.ts:231:61
+    229|   await act(async () => { old.click(); });
+    230|   expect(confirm()).toBeUndefined();
+    231|   expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]…
+       |                                                             ^
+    232|   if (transition === "switch org") {
+    233|     await click("Revoke");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  18:16:06
+   Duration  2.71s (transform 583ms, setup 0ms, collect 1.93s, tests 134ms, environment 297ms, prepare 87ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/portal@0.1.0 test: `vitest run --passWithNoTests src/member-paging-ui.test.ts -t 'invitation revocation.*switch org'`
+Exit status 1

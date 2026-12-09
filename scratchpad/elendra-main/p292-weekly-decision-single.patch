@@ -1,0 +1,55 @@
+diff --git a/apps/checkin/src/CheckPanel.tsx b/apps/checkin/src/CheckPanel.tsx
+index cecfccb42..449ca2ee8 100644
+--- a/apps/checkin/src/CheckPanel.tsx
++++ b/apps/checkin/src/CheckPanel.tsx
+@@ -51,8 +51,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
+     } catch (e) { if (active.current) setError(explain(e)); }
+   }, []);
+   useEffect(() => { void reload(); }, [reload]);
++  const inFlight = useRef(false);
+   const run = async (fn: () => Promise<unknown>, done?: string) => {
+-    if (!active.current) return;
++    if (!active.current || inFlight.current) return;
++    inFlight.current = true;
+     setBusy(true); setError(null); setNotice("");
+     try {
+       const said = await fn();
+@@ -61,7 +63,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
+       if (text) setNotice(text);
+       await reload();
+     } catch (e) { if (active.current) setError(explain(e)); }
+-    finally { if (active.current) setBusy(false); }
++    finally { inFlight.current = false; if (active.current) setBusy(false); }
+   };
+   const renderedRevision = edits.current;
+   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
+diff --git a/apps/checkin/test/ui.check.test.tsx b/apps/checkin/test/ui.check.test.tsx
+index f4e141099..6e9a1ff06 100644
+--- a/apps/checkin/test/ui.check.test.tsx
++++ b/apps/checkin/test/ui.check.test.tsx
+@@ -137,3 +137,25 @@ it("does not carry a Weekly Check or a late approval into another signed-in acco
+   expect(host.textContent).not.toContain("Published to the project.");
+   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.list.v1")).toHaveLength(2);
+ });
++
++it("accepts one Weekly Check decision when Approve and Remove arrive before repaint", async () => {
++  let finish!: (value: unknown) => void;
++  mocks.call.mockImplementation(async (action: string) => {
++    if (action === "checkin.check.list.v1") return listed;
++    if (action === "checkin.check.approve.v1") return new Promise(resolve => { finish = resolve; });
++    return {};
++  });
++  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
++  await flush();
++  const actions = () => mocks.call.mock.calls.filter(([action]) => action !== "checkin.check.list.v1");
++  try {
++    await act(() => { button("Approve and publish").click(); button("Approve and publish").click(); button("Remove").click(); });
++    expect(actions()).toEqual([["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48" }]]);
++    expect(button("Remove").disabled).toBe(true);
++    await act(async () => { finish({ run: { period: "2026-W48", status: "publishing" } }); });
++    await flush();
++    expect(host.textContent).toContain("Publication is not confirmed yet.");
++    expect(button("Remove").disabled).toBe(false);
++    expect(actions()).toHaveLength(1);
++  } finally { await act(async () => { finish?.({}); }); }
++});

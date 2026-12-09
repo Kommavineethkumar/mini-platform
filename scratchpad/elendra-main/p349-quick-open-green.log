@@ -1,0 +1,12 @@
+$ vitest run --passWithNoTests test/quick-open.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ✓ test/quick-open.test.tsx (3 tests) 24ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  09:31:42
+   Duration  735ms (transform 241ms, setup 0ms, collect 319ms, tests 24ms, environment 117ms, prepare 60ms)
+
+$ tsc -p tsconfig.json --noEmit

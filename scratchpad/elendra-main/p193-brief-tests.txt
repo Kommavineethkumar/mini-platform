@@ -1,0 +1,15 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests test/brief.ui.test.tsx test/brief.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/brief.test.ts (16 tests) 517ms
+ ✓ test/brief.ui.test.tsx (15 tests | 3 skipped) 664ms
+
+ Test Files  2 passed (2)
+      Tests  28 passed | 3 skipped (31)
+   Start at  09:57:40
+   Duration  1.61s (transform 621ms, setup 0ms, collect 846ms, tests 1.18s, environment 207ms, prepare 112ms)
+

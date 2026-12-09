@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/review.test.tsx test/refresh.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ✓ test/review.test.tsx (9 tests) 167ms
+ ✓ test/refresh.test.tsx (14 tests) 2198ms
+
+ Test Files  2 passed (2)
+      Tests  23 passed (23)
+   Start at  09:37:10
+   Duration  5.77s (transform 1.11s, setup 0ms, collect 1.37s, tests 2.37s, environment 826ms, prepare 215ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ✓ src/pages/tests/library.test.ts (17 tests) 11ms
+ ✓ src/pages/tests/library.grid.ui.test.ts (15 tests | 1 skipped) 94ms
+
+ Test Files  2 passed (2)
+      Tests  31 passed | 1 skipped (32)
+   Start at  11:36:02
+   Duration  1.13s (transform 611ms, setup 0ms, collect 872ms, tests 105ms, environment 103ms, prepare 73ms)
+

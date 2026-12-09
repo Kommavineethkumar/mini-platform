@@ -1,0 +1,36 @@
+$ vitest run --passWithNoTests src/ui/Identity.test.tsx -t "claims one link destination"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Identity.test.tsx (8 tests | 1 failed | 7 skipped) 12ms
+   ↓ the identity chip > a new tab with nothing typed already says which profile it will sign in with
+   ↓ the identity chip > an open tab shows its own profile, whatever new tabs use
+   ↓ the identity chip > a tab whose profile is gone says so instead of naming another profile
+   ↓ picking the profile for new tabs with the keyboard > the list takes focus; arrows and Enter choose
+   ↓ picking the profile for new tabs with the keyboard > a digit picks directly
+   ↓ a project link with no profile here > asks, and opens only where the person says
+   × a project link with no profile here > claims one link destination and never opens a replaced link after setup 11ms
+     → expected "spy" to be called 1 times, but got 2 times
+   ↓ a project link with no profile here > where profiles cannot be kept apart it offers Personal, said plainly, and no profile
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Identity.test.tsx > a project link with no profile here > claims one link destination and never opens a replaced link after setup
+AssertionError: expected "spy" to be called 1 times, but got 2 times
+ ❯ src/ui/Identity.test.tsx:97:29
+     95|     await act(() => { make.click(); make.click(); personal.click(); ca…
+     96|     try {
+     97|       expect(ensureProfile).toHaveBeenCalledTimes(1);
+       |                             ^
+     98|       expect(openIn).not.toHaveBeenCalled();
+     99|       expect(onClose).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  13:05:59
+   Duration  609ms (transform 172ms, setup 0ms, collect 224ms, tests 12ms, environment 184ms, prepare 45ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,20 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ✓ test/policy.test.ts (4 tests) 3ms
+ ✓ test/handoff.test.ts (4 tests) 3ms
+ ✓ test/core.test.ts (7 tests) 3ms
+ ✓ test/worker.test.ts (27 tests) 45ms
+ ✓ test/search-flight.test.tsx (3 tests) 32ms
+ ✓ test/ui.test.tsx (34 tests) 220ms
+ ✓ test/restore-disk.test.tsx (3 tests) 767ms
+
+ Test Files  7 passed (7)
+      Tests  82 passed (82)
+   Start at  05:36:02
+   Duration  1.39s (transform 359ms, setup 0ms, collect 1.04s, tests 1.07s, environment 372ms, prepare 260ms)
+
+
+> @mini-app/files@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+> tsc -p tsconfig.json --noEmit
+

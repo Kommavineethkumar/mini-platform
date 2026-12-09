@@ -1,0 +1,299 @@
+diff --git a/crates/mini-portal/src/http.rs b/crates/mini-portal/src/http.rs
+index b635f398..181856e3 100644
+--- a/crates/mini-portal/src/http.rs
++++ b/crates/mini-portal/src/http.rs
+@@ -649,6 +649,10 @@ pub fn router(state: PortalState) -> Router {
+             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-share",
+             post(collab_walkthrough_share).layer(DefaultBodyLimit::max(16 * 1024)),
+         )
++        .route(
++            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-share-receipt",
++            get(collab_walkthrough_share_receipt),
++        )
+         .route(
+             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-remove-guest",
+             post(collab_walkthrough_remove_guest).layer(DefaultBodyLimit::max(4 * 1024)),
+@@ -4263,6 +4267,16 @@ async fn collab_walkthrough_share(
+     Ok(Json(answer))
+ }
+ 
++async fn collab_walkthrough_share_receipt(
++    State(s): State<PortalState>,
++    Auth(c): Auth,
++    Path(p): Path<collab::RoomPath>,
++    Query(q): Query<collab::WalkthroughShareReceiptQuery>,
++) -> Response {
++    private_json_response(s.store.read(move |tx|
++        collab::read_walkthrough_share_receipt(tx, &c.user, &p, &q.operation_id)).await)
++}
++
+ async fn collab_walkthrough_remove_guest(
+     State(s): State<PortalState>,
+     Auth(c): Auth,
+diff --git a/crates/mini-portal/src/service/collab.rs b/crates/mini-portal/src/service/collab.rs
+index 823d94fe..fea25d47 100644
+--- a/crates/mini-portal/src/service/collab.rs
++++ b/crates/mini-portal/src/service/collab.rs
+@@ -18,7 +18,7 @@ use super::{audit, find_org};
+ use crate::events::CollabDraft;
+ use crate::model::*;
+ use crate::perm::{self, Perm, Target};
+-use crate::store::Tx;
++use crate::store::{Tx, WalkthroughShareReceipt};
+ use mini_contract::{now_ms, MiniError, MiniResult};
+ use serde::Deserialize;
+ use serde_json::{json, Map, Value};
+@@ -95,6 +95,14 @@ pub struct WalkthroughShareIn {
+     pub highlight: Option<String>,
+     #[serde(default)]
+     pub session: Option<String>,
++    #[serde(default)]
++    pub operation_id: Option<String>,
++}
++
++#[derive(Debug, Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++pub struct WalkthroughShareReceiptQuery {
++    pub operation_id: String,
+ }
+ 
+ /// Remove one recorded guest, never replace the audience with a client-supplied list.
+@@ -495,6 +503,41 @@ fn verify_walkthrough_share(input: &WalkthroughShareIn) -> MiniResult<()> {
+     Ok(())
+ }
+ 
++const WALKTHROUGH_SHARE_RECEIPT_MS: i64 = 86_400_000;
++
++fn valid_walkthrough_share_operation(operation: &str) -> bool {
++    (16..=80).contains(&operation.len())
++        && operation.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
++}
++
++fn walkthrough_share_receipt_json(operation: &str, r: &WalkthroughShareReceipt) -> Value {
++    json!({"operationId": operation, "started": r.started, "expectedEpoch": r.epoch,
++        "head": r.revision, "stepSeq": r.step, "expiresAt": r.expires_at})
++}
++
++/// Check a historical acknowledgement without opening a writable room or exposing shared page data.
++pub fn read_walkthrough_share_receipt(
++    tx: &mut dyn Tx, user: &User, p: &RoomPath, operation: &str,
++) -> MiniResult<Value> {
++    let missing = || MiniError::not_found("Walkthrough share receipt not found.");
++    if !is_browser_walkthrough(p) || !valid_walkthrough_share_operation(operation) {
++        return Err(missing());
++    }
++    let (room, roles) = open(tx, user, p)?;
++    if !perm::allowed(&roles, Perm::WriteCollab) {
++        return Err(missing());
++    }
++    let meta = tx.collab_entry(&room.key, "e", "meta")?
++        .filter(|meta| !meta.tomb && meta.by_user == user.id).ok_or_else(missing)?;
++    let receipt = tx.walkthrough_share_receipt(&room.key, &user.id, operation)?
++        .filter(|r| r.expires_at > now_ms() && meta.value.get("started").and_then(Value::as_i64) == Some(r.started))
++        .ok_or_else(missing)?;
++    if tx.collab_room_head(&room.key)?.is_none_or(|head| head < receipt.revision) {
++        return Err(missing());
++    }
++    Ok(walkthrough_share_receipt_json(operation, &receipt))
++}
++
+ /// Publish the next explicitly reviewed page. The server computes its sequence, and never creates or reopens a room.
+ pub fn share_walkthrough(
+     tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughShareIn, epoch: i64,
+@@ -503,6 +546,16 @@ pub fn share_walkthrough(
+         expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
+     }, epoch)?;
+     verify_walkthrough_share(&input)?;
++    let decided_at = now_ms();
++    let operation = input.operation_id.as_deref();
++    if let Some(id) = operation {
++        if !valid_walkthrough_share_operation(id) {
++            return Err(MiniError::invalid("Enter a valid walkthrough share operation id."));
++        }
++        if tx.walkthrough_share_receipt(&room.key, &user.id, id)?.is_some_and(|r| r.expires_at > decided_at) {
++            return Err(super::conflict("This share operation was already recorded. Check its receipt."));
++        }
++    }
+     let (previous_revision, seq) = match tx.collab_entry(&room.key, "e", "step")? {
+         None => (0, 1),
+         Some(previous) if !previous.tomb && previous.by_user == user.id => {
+@@ -523,6 +576,12 @@ pub fn share_walkthrough(
+     })?;
+     if event.is_some() {
+         answer["stepSeq"] = json!(seq);
++        if let Some(id) = operation {
++            let receipt = WalkthroughShareReceipt { started: input.started, epoch, revision: input.expected_head + 1,
++                step: seq, expires_at: decided_at + WALKTHROUGH_SHARE_RECEIPT_MS };
++            tx.insert_walkthrough_share_receipt(&room.key, &user.id, id, &receipt, decided_at)?;
++            answer["shareReceipt"] = walkthrough_share_receipt_json(id, &receipt);
++        }
+     }
+     Ok((answer, event))
+ }
+diff --git a/crates/mini-portal/src/store/mod.rs b/crates/mini-portal/src/store/mod.rs
+index 433831b5..e3147212 100644
+--- a/crates/mini-portal/src/store/mod.rs
++++ b/crates/mini-portal/src/store/mod.rs
+@@ -149,6 +149,15 @@ pub struct OrgTaskQuery {
+ }
+ 
+ 
++/// Private metadata proving a single saved-presenter page share. No page content is kept here.
++pub struct WalkthroughShareReceipt {
++    pub started: i64,
++    pub epoch: i64,
++    pub revision: i64,
++    pub step: i64,
++    pub expires_at: i64,
++}
++
+ /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
+ /// on the blocking thread pool so the async runtime is never blocked.
+ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx + knowledge::KnowledgeTx + review_coverage::ReviewCoverageTx {
+@@ -940,6 +949,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
+     /// Drops every room of a deleted workspace or project (all apps).
+     fn collab_delete_scope(&mut self, scope_kind: &str, scope_id: &str) -> MiniResult<()>;
+ 
++    fn walkthrough_share_receipt(&mut self, room: &CollabRoomKey, actor: &str, operation: &str) -> MiniResult<Option<WalkthroughShareReceipt>>;
++    fn insert_walkthrough_share_receipt(&mut self, room: &CollabRoomKey, actor: &str, operation: &str, receipt: &WalkthroughShareReceipt, now: i64) -> MiniResult<()>;
++
+     // Portal-owned workshop close proofs are never generic collab entries.
+     fn canvas_workshop_live_entries(&mut self, room: &CollabRoomKey) -> MiniResult<Vec<CollabEntryRow>>;
+     fn canvas_close_receipt(&mut self, room: &CollabRoomKey, workshop: &str) -> MiniResult<Option<(String, String)>>;
+diff --git a/crates/mini-portal/src/store/sqlite.rs b/crates/mini-portal/src/store/sqlite.rs
+index 4d936e1b..fb80572e 100644
+--- a/crates/mini-portal/src/store/sqlite.rs
++++ b/crates/mini-portal/src/store/sqlite.rs
+@@ -10,7 +10,7 @@ mod p93_review_coverage;
+ mod p106_service_rehearsals;
+ mod p59_escalation;
+ 
+-use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx};
++use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx, WalkthroughShareReceipt};
+ use crate::model::*;
+ use super::review_coverage::{CoverageScope, ReviewCoverageTx};
+ use crate::tasks::{Board, Column, TaskComment, TaskRow};
+@@ -1476,6 +1476,16 @@ ON rollout_promotion_attempt_outcomes(rollout_id) WHERE recorded=1;
+ CREATE TRIGGER IF NOT EXISTS rollout_promotion_attempt_outcome_immutable
+ BEFORE UPDATE ON rollout_promotion_attempt_outcomes
+ BEGIN SELECT RAISE(ABORT, 'rollout promotion attempt outcome is immutable'); END;
++"# },
++    Migration { name: "walkthrough_share_receipts", hooks: &[], sql: r#"
++CREATE TABLE IF NOT EXISTS walkthrough_share_receipts(
++  org_id TEXT NOT NULL, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, app_id TEXT NOT NULL, room TEXT NOT NULL,
++  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, operation_id TEXT NOT NULL,
++  started INTEGER NOT NULL, portal_epoch INTEGER NOT NULL, revision INTEGER NOT NULL, step INTEGER NOT NULL, expires_at INTEGER NOT NULL,
++  PRIMARY KEY(org_id, scope_kind, scope_id, app_id, room, actor_id, operation_id),
++  FOREIGN KEY(org_id, scope_kind, scope_id, app_id, room)
++    REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
++CREATE INDEX IF NOT EXISTS walkthrough_share_receipt_expiry ON walkthrough_share_receipts(expires_at);
+ "# },
+ ];
+ 
+@@ -7015,6 +7025,24 @@ impl Tx for SqliteTx<'_> {
+         Ok(())
+     }
+ 
++    fn walkthrough_share_receipt(&mut self, k: &CollabRoomKey, actor: &str, operation: &str) -> MiniResult<Option<WalkthroughShareReceipt>> {
++        self.one(
++            &format!("SELECT started, portal_epoch, revision, step, expires_at FROM walkthrough_share_receipts WHERE {COLLAB_ROOM_WHERE} AND actor_id = ?6 AND operation_id = ?7"),
++            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, actor, operation],
++            |r| Ok(WalkthroughShareReceipt { started: r.get(0)?, epoch: r.get(1)?, revision: r.get(2)?, step: r.get(3)?, expires_at: r.get(4)? }),
++        )
++    }
++
++    fn insert_walkthrough_share_receipt(&mut self, k: &CollabRoomKey, actor: &str, operation: &str, r: &WalkthroughShareReceipt, now: i64) -> MiniResult<()> {
++        self.exec("DELETE FROM walkthrough_share_receipts WHERE expires_at <= ?1", params![now])?;
++        self.exec(
++            "INSERT INTO walkthrough_share_receipts(org_id, scope_kind, scope_id, app_id, room, actor_id, operation_id, started, portal_epoch, revision, step, expires_at)
++             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
++            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, actor, operation, r.started, r.epoch, r.revision, r.step, r.expires_at],
++        )?;
++        Ok(())
++    }
++
+     fn canvas_workshop_live_entries(&mut self, k: &CollabRoomKey) -> MiniResult<Vec<CollabEntryRow>> {
+         self.many(
+             &format!("SELECT {COLLAB_ENTRY_COLS} FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND ns = 'e' AND tomb = 0 ORDER BY seq LIMIT 2001"),
+diff --git a/crates/mini-portal/tests/collab.rs b/crates/mini-portal/tests/collab.rs
+index dd73b87e..4f54137d 100644
+--- a/crates/mini-portal/tests/collab.rs
++++ b/crates/mini-portal/tests/collab.rs
+@@ -540,6 +540,77 @@ fn walkthrough_end_requires_a_fresh_portal_run_after_restart() {
+     assert_eq!(receipts(&accepted["applied"]), json!([{"i":0,"seq":2}]));
+ }
+ 
++#[test]
++fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
++    let dir = tempfile::tempdir().unwrap();
++    let p = start_at(dir.path(), false, vec![]);
++    let c = crew(&p);
++    let room = project_room(&c, "walkthrough-share-receipts").replace(APP, "dev.mini.browser");
++    let action = format!("{room}/walkthrough-share");
++    let receipt_path = |id: &str| format!("{room}/walkthrough-share-receipt?operationId={id}");
++    let original_id = "test-walkthrough-first";
++    let later_id = "test-walkthrough-later";
++    let missing = "test-walkthrough-missing";
++    p.ok(ops(&p, &room, &c.rahul, json!([
++        {"op":"set","id":"meta","value":{"title":"Review","started":12}},
++        {"op":"set","id":"access","value":{"guests":[]}},
++    ])));
++    let snapshot = tempfile::tempdir().unwrap();
++    rusqlite::Connection::open(dir.path().join("portal.db")).unwrap()
++        .execute("VACUUM INTO ?1", [snapshot.path().join("portal.db").to_str().unwrap()]).unwrap();
++    let before = p.ok(p.get(&room, &c.rahul));
++    let epoch = before["walkthroughEpoch"].as_i64().unwrap();
++    let share = |head: i64, id: &str, url: &str| json!({"expectedEpoch":epoch,"expectedHead":head,
++        "started":12,"url":url,"title":"Page text is not a receipt","highlight":"Selection is not a receipt","operationId":id});
++    assert_eq!(p.get(&receipt_path(original_id), &c.rahul).0, 404);
++    let first = p.ok(p.post(&action, &c.rahul, share(2, original_id, "https://example.test/first")));
++    let second_token = p.ok(p.call("POST", "/auth/login", None,
++        Some(json!({"email":"rahul@acme.test","password":"correct horse"}))))["token"].as_str().unwrap().to_owned();
++    assert_ne!(c.rahul, second_token);
++    // The same presenter in a second window cannot publish again under the first operation.
++    assert_eq!(p.post(&action, &second_token, share(3, original_id, "https://example.test/other")).0, 409);
++    assert_eq!(p.post(&action, &second_token, share(2, missing, "https://example.test/stale")).0, 409);
++    let last = p.ok(p.post(&action, &second_token, share(3, later_id, "https://example.test/later")));
++    assert_eq!(last["stepSeq"], 2);
++    let exact = p.ok(p.get(&receipt_path(original_id), &c.rahul));
++    assert_eq!(first["shareReceipt"], exact);
++    assert_eq!(exact, json!({"operationId":original_id,"started":12,"expectedEpoch":epoch,
++        "head":3,"stepSeq":1,"expiresAt":exact["expiresAt"]}));
++    assert!(exact["expiresAt"].as_i64().is_some_and(|n| n > 0));
++    assert_eq!(p.get(&receipt_path(original_id), &c.priya).0, 404);
++    assert_eq!(p.get(&receipt_path(missing), &c.rahul).0, 404);
++    let peer = p.ok(p.get(&room, &c.priya));
++    assert_eq!(peer["head"], 4);
++    assert_eq!(peer["entries"]["step"]["value"]["url"], "https://example.test/later");
++    assert!(!peer.to_string().contains(original_id));
++    drop(p);
++
++    let p = start_at(dir.path(), false, vec![]);
++    let reopened = p.ok(p.get(&room, &c.rahul));
++    assert_ne!(reopened["walkthroughEpoch"], epoch);
++    assert_eq!(p.ok(p.get(&receipt_path(original_id), &c.rahul)), exact);
++    assert_eq!(p.ok(p.get(&receipt_path(later_id), &c.rahul))["stepSeq"], 2);
++    assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 4);
++    // Only the exact historical acknowledgement expires; checking it does not touch the room.
++    rusqlite::Connection::open(dir.path().join("portal.db")).unwrap()
++        .execute("UPDATE walkthrough_share_receipts SET expires_at = 0 WHERE operation_id = ?1", [original_id]).unwrap();
++    assert_eq!(p.get(&receipt_path(original_id), &c.rahul).0, 404);
++    assert_eq!(p.ok(p.get(&receipt_path(later_id), &c.rahul))["stepSeq"], 2);
++    assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 4);
++    p.ok(ops(&p, &room, &c.rahul, json!([
++        {"op":"set","id":"meta","value":{"title":"Replacement","started":42}},
++    ])));
++    assert_eq!(p.get(&receipt_path(later_id), &c.rahul).0, 404);
++
++    // A restored copy taken before the share cannot claim the operation or publish anything.
++    let restored = start_at(snapshot.path(), false, vec![]);
++    assert_eq!(restored.get(&receipt_path(original_id), &c.rahul).0, 404);
++    assert_eq!(restored.get(&receipt_path(later_id), &c.rahul).0, 404);
++    let before_share = restored.ok(restored.get(&room, &c.priya));
++    assert_eq!(before_share["head"], 2);
++    assert!(before_share["entries"].get("step").is_none());
++}
++
+ #[test]
+ fn walkthrough_share_fences_competing_windows_and_numbers_only_confirmed_steps() {
+     let p = start();

@@ -1,0 +1,15 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (65 tests | 62 skipped) 475ms
+   ✓ Canvas chat > holds a saved Canvas send after interruption and checks the exact receipt without resending  303ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed | 62 skipped (65)
+   Start at  05:10:50
+   Duration  1.28s (transform 415ms, setup 0ms, collect 552ms, tests 475ms, environment 78ms, prepare 27ms)
+
+
+> @mini-app/canvas@0.2.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,77 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.test.tsx (14 tests | 2 failed | 12 skipped) 131ms
+   ↓ drafts and hands the live text to the Agent
+   ↓ standalone keeps the Check-ins heading
+   ↓ in the shell hides the duplicate heading and retitles when switching to release gates
+   ↓ keeps newer typing when a requested task draft arrives late
+   ↓ ignores task draft success from the previous workspace
+   ↓ ignores task draft failure from the previous workspace
+   ↓ keeps an explicitly chosen health when a task draft arrives late
+   ↓ keeps a newer draft after the previous check-in is posted
+   ↓ keeps a late post confirmation out of the next workspace
+   ↓ keeps the posted check-in and newer draft when the snapshot is refused
+   ↓ requires choosing the snapshot audience again after switching projects
+   ↓ does not share a release report without a confirmed board
+   × hides the old check-in feed immediately after a project switch 74ms
+     → expected <article class="entry">…(3)</article> to be null
+   × hides the old check-in feed immediately after a account switch 57ms
+     → expected <article class="entry">…(3)</article> to be null
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > hides the old check-in feed immediately after a project switch
+ FAIL  test/ui.test.tsx > hides the old check-in feed immediately after a account switch
+AssertionError: expected <article class="entry">…(3)</article> to be null
+
+- Expected: 
+null
+
++ Received: 
+<article
+  class="entry"
+>
+  <div
+    class="entry-head"
+  >
+    <strong>
+      first-author
+    </strong>
+    <span
+      style="display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale, 1)); line-height: 1; padding: 4px 8px; border-radius: 999px; background: var(--ok-wash); color: var(--ok-ink); white-space: nowrap; font-weight: 500; flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+    >
+      On track
+    </span>
+  </div>
+  <time
+    class="muted num"
+  >
+    1/1/1970, 5:30:00 AM
+  </time>
+  <p
+    class="body"
+  >
+    Seen only in the first view
+  </p>
+</article>
+
+ ❯ test/ui.test.tsx:264:41
+    262|   await act(async () => { listeners.get("context")?.(second); });
+    263|   await vi.waitFor(() => expect(rejectNew).toBeTypeOf("function"));
+    264|   expect(host.querySelector("article")).toBeNull();
+       |                                         ^
+    265|   await act(async () => { answerOld(old); rejectNew(new Error("Current…
+    266|   await vi.waitFor(() => expect(host.textContent).toContain("Current p…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 12 skipped (14)
+   Start at  20:00:47
+   Duration  811ms (transform 206ms, setup 0ms, collect 257ms, tests 131ms, environment 203ms, prepare 43ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/ui.test.tsx -t hides the old check-in

@@ -1,0 +1,58 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/projectmove-ui.test.tsx (4 tests | 1 failed | 3 skipped) 29ms
+   ↓ keeps the newest chosen project file after late success
+   ↓ keeps the newest chosen project file after late failure
+   ↓ reports when the chosen file could not be read, without offering Import
+   × submits the reviewed import once and preserves its terms until Portal replies 28ms
+     → expected "spy" to be called once with arguments: [ 'target-ws', …(1) ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/projectmove-ui.test.tsx > submits the reviewed import once and preserves its terms until Portal replies
+AssertionError: expected "spy" to be called once with arguments: [ 'target-ws', …(1) ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ src/projectmove-ui.test.tsx:88:30
+     86|   const cancel = button("Cancel")!;
+     87|   await act(() => { send.click(); send.click(); cancel.click(); });
+     88|   expect(mock.importProject).toHaveBeenCalledExactlyOnceWith("target-w…
+       |                              ^
+     89|     bundle: JSON.parse(bundle("Reviewed project", identities)), identi…
+     90|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  03:25:42
+   Duration  3.14s (transform 599ms, setup 0ms, collect 2.48s, tests 29ms, environment 258ms, prepare 92ms)
+

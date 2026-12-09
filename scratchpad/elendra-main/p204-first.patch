@@ -1,0 +1,49 @@
+diff --git a/apps/editor/src/App.tsx b/apps/editor/src/App.tsx
+index d238b4aa09a449abe336bfc177e38bece32d8c5c..c15cd052746b37e0865e09025ca1d298311b4ef3 100644
+--- a/apps/editor/src/App.tsx
++++ b/apps/editor/src/App.tsx
+@@ -451,6 +451,12 @@ export function App() {
+     pending = (async () => {
+       if (previous) await previous;
+       if (seq !== contextSeq.current) return false;
++      const currentTab = tabsRef.current.find(tab => tab.path === p);
++      if (!currentTab) return false;
++      if (currentTab.external) {
++        setError("The file changed on disk. Your draft is still open and has not overwritten it.");
++        return false;
++      }
+       try {
+         await fsx.write(p, doc.toString());
+         if (seq !== contextSeq.current || !tabsRef.current.some((tab) => tab.path === p)) return false;
+@@ -839,7 +845,7 @@ export function App() {
+         {tab?.sourceUrl && <div class="ext"><Icon name="link" size={14} /><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>Source: <bdi>{tab.sourceUrl}</bdi></span></div>}
+         {tab?.external && (
+           <div class="ext" role="alert"><Icon name="warn" size={14} /><span style={{ flex: 1 }}>{tab.name} changed on disk while you have unsaved edits.</span>
+-            <Button size="sm" onClick={() => void reload(tab.path)}>Load disk version</Button><Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { external: false })}>Keep mine</Button></div>
++            <Button size="sm" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></div>
+         )}
+         {tab?.restored !== undefined && tab.dirty && !tab.external && (
+           <div class="ext draft" role="status"><Icon name="history" size={14} /><span style={{ flex: 1 }}>Restored unsaved draft from {clock(tab.restored)}. The file on disk is unchanged until you save.</span>
+diff --git a/apps/editor/test/refresh.test.tsx b/apps/editor/test/refresh.test.tsx
+index c2195e533d546e29da1a8a6001d13c7082f9b248..b508fcf10ec1575af54745f5aae7f6520082794e 100644
+--- a/apps/editor/test/refresh.test.tsx
++++ b/apps/editor/test/refresh.test.tsx
+@@ -131,3 +131,18 @@ it("drops a listing that finishes after the workspace changed", async () => {
+   await comeBack(); // the new workspace is not stuck behind the old one's work
+   await vi.waitFor(() => expect(calls(mocks.list)).toBeGreaterThan(listed));
+ });
++
++it("keeps the draft and disk contents when saving after an external edit", async () => {
++  await click('.trow[title="a.txt"]');
++  act(() => { view().dispatch({ changes:{ from:1, insert:" local draft" } }); });
++  await flush();
++  disk["a.txt"] = { text:"newer disk version", mtime:2 };
++  await comeBack();
++  await vi.waitFor(() => expect(root.querySelector(".ext[role=alert]")?.textContent).toContain("changed on disk"));
++  const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
++  await act(async () => save.click());
++  await flush();
++  expect(mocks.write).not.toHaveBeenCalled();
++  expect(view().state.doc.toString()).toBe("a local draft");
++  expect(disk["a.txt"]?.text).toBe("newer disk version");
++});

@@ -1,0 +1,62 @@
+$ vitest run --passWithNoTests test/history.ui.test.tsx -t "restores an earlier version only once"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/history.ui.test.tsx (6 tests | 1 failed | 5 skipped) 27ms
+   ↓ Notes history > toggles a RewindScrubber, previews an earlier version read-only, and restores it
+   × Notes history > restores an earlier version only once and requires a fresh click after refusal 27ms
+     → expected "spy" to be called once with arguments: [ 'n_1', 'r_a', 'local:ws_1' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+   ↓ Notes history > saves unsaved typing before restoring, so it is never lost
+   ↓ Notes history > does not replace a newer revision list after History reopens (older result)
+   ↓ Notes history > does not replace a newer revision list after History reopens (older error)
+   ↓ Notes history > says so when a note has no earlier versions
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/history.ui.test.tsx > Notes history > restores an earlier version only once and requires a fresh click after refusal
+AssertionError: expected "spy" to be called once with arguments: [ 'n_1', 'r_a', 'local:ws_1' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ test/history.ui.test.tsx:89:40
+     87|       await act(async () => { const press = restore(); press.click(); …
+     88|       await tick();
+     89|       expect(apiMocks.restoreRevision).toHaveBeenCalledExactlyOnceWith…
+       |                                        ^
+     90|       await act(async () => { refuse(new Error("Fixture restore failed…
+     91|       await tick();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  10:27:40
+   Duration  857ms (transform 270ms, setup 0ms, collect 361ms, tests 27ms, environment 207ms, prepare 45ms)
+
+error: script "test" exited with code 1

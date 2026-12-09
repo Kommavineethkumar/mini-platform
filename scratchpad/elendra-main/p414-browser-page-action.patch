@@ -1,0 +1,70 @@
+diff --git a/apps/browser/src/ui/Offscreen.test.tsx b/apps/browser/src/ui/Offscreen.test.tsx
+index 0ca64e74a..7d489d3bc 100644
+--- a/apps/browser/src/ui/Offscreen.test.tsx
++++ b/apps/browser/src/ui/Offscreen.test.tsx
+@@ -18,6 +18,7 @@ vi.mock("../mini", () => ({ mini: { context: scope, intents: { send } } }));
+ vi.mock("../live", () => ({ quietToast }));
+ vi.mock("../tabActions", () => ({ copyText, openTab, splitTab: vi.fn() }));
+ vi.mock("../siteLayoutLive", () => ({ revertSite: vi.fn(), siteEditCount: () => 0 }));
++const { PageActions } = await import("./PageActions");
+ const { PageContextMenu } = await import("./PageContextMenu");
+ const { OffscreenPages } = await import("./Offscreen");
+ let root: HTMLDivElement;
+@@ -128,3 +129,25 @@ it("shares the context menu action lock with its Agent and Notes items", async (
+   expect(openTab).not.toHaveBeenCalled();
+   expect(close).toHaveBeenCalledOnce();
+ });
++
++it("accepts one toolbar page action before closing, and one after an explicit reopen", async () => {
++  const close = vi.fn();
++  const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
++  const show = (key: string) => act(async () => render(h(PageActions, { key, tabId: "a", selection: "Reviewed selection", onDone: close }), root));
++  await show("first-opening");
++  await act(async () => {
++    item("Ask Agent about Selection").click();
++    item("Ask Agent about Selection").click();
++    item("Save Selection to Notes").click();
++  });
++  expect(close).toHaveBeenCalledOnce();
++  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
++    prompt: "Explain this selection from A",
++    attachments: [{ kind: "page", title: "A", url: "https://a.example/", text: "Reviewed selection" }],
++  } });
++  await show("second-opening");
++  await act(async () => item("Save Selection to Notes").click());
++  expect(close).toHaveBeenCalledTimes(2);
++  expect(send).toHaveBeenCalledTimes(2);
++  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ intent: "create.note" }));
++});
+diff --git a/apps/browser/src/ui/PageActions.tsx b/apps/browser/src/ui/PageActions.tsx
+index 7a39a0df8..fddc56228 100644
+--- a/apps/browser/src/ui/PageActions.tsx
++++ b/apps/browser/src/ui/PageActions.tsx
+@@ -1,3 +1,4 @@
++import { useRef } from "preact/hooks";
+ import { MenuItem, MenuSep } from "@mini/kit";
+ import { sharePageAction, type PageAction, type PageActionSource } from "../integrations";
+ import { tabs } from "../state";
+@@ -18,7 +19,13 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
+ }
+ 
+ export function PageActions({ tabId, selection, source, onDone }: { tabId: string; selection?: string; source?: PageActionSource; onDone(): boolean | void }) {
+-  const run = (action: PageAction) => { if (onDone() !== false) void sharePageAction(tabId, action, selection, source); };
++  const used = useRef(false);
++  const claim = () => {
++    if (used.current) return false;
++    used.current = true;
++    return onDone() !== false;
++  };
++  const run = (action: PageAction) => { if (claim()) void sharePageAction(tabId, action, selection, source); };
+   return <>
+     <MenuItem icon="agent" onClick={() => run("askPage")}>Ask Agent about Page</MenuItem>
+     <MenuItem icon="file" onClick={() => run("notePage")}>Save Page to Notes</MenuItem>
+@@ -29,6 +36,6 @@ export function PageActions({ tabId, selection, source, onDone }: { tabId: strin
+       <MenuItem icon="code" onClick={() => run("editor")}>Open Selection in Editor</MenuItem>
+       {(!selection || selection.length <= 2000) && <MenuItem icon="play" onClick={() => run("speak")}>Read Selection Aloud</MenuItem>}
+     </>}
+-    <PageLayoutItems tabId={tabId} onDone={onDone} />
++    <PageLayoutItems tabId={tabId} onDone={claim} />
+   </>;
+ }

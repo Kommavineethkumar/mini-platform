@@ -1,0 +1,15 @@
+$ vitest run --passWithNoTests test/find-in-files.ui.test.tsx test/search.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ✓ test/search.test.ts (12 tests) 12ms
+ ✓ test/find-in-files.ui.test.tsx (3 tests) 1317ms
+   ✓ disables old Editor Find results immediately when query changes  533ms
+   ✓ disables old Editor Find results immediately when case changes  523ms
+
+ Test Files  2 passed (2)
+      Tests  15 passed (15)
+   Start at  07:36:45
+   Duration  2.11s (transform 302ms, setup 0ms, collect 400ms, tests 1.33s, environment 164ms, prepare 113ms)
+
+$ tsc -p tsconfig.json --noEmit

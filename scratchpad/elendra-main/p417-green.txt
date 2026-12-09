@@ -1,0 +1,42 @@
+$ vitest run --passWithNoTests src/packet-history-ui.test.ts -t "revoke one exact snapshot on a disposable Portal"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+stderr | src/packet-history-ui.test.ts > can revoke one exact snapshot on a disposable Portal
+GET http://127.0.0.1:64696/portal/v1/snapshots/snap_01a259d23676725ea9387741b4ab87a3 404 (Not Found)
+
+ ✓ src/packet-history-ui.test.ts (17 tests | 16 skipped) 194ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 16 skipped (17)
+   Start at  13:31:17
+   Duration  1.24s (transform 497ms, setup 0ms, collect 664ms, tests 194ms, environment 148ms, prepare 40ms)
+
+PASS: snapshot-delete rehearsal
+$ vitest run --passWithNoTests src/messages-ui.test.ts -t "real disposable Portal"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/messages-ui.test.ts (22 tests | 21 skipped) 688ms
+   ✓ creates the exact project channel once on a real disposable Portal  688ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 21 skipped (22)
+   Start at  13:31:19
+   Duration  1.01s (transform 449ms, setup 0ms, collect 40ms, tests 688ms, environment 90ms, prepare 31ms)
+
+PASS: channel rehearsal
+$ vitest run --passWithNoTests src/packet-history-ui.test.ts src/messages-ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/messages-ui.test.ts (22 tests | 1 skipped) 1303ms
+   ✓ the list > lists channels, DMs and mail with unread counts and last lines, aimed at the org Portal shows  545ms
+ ✓ src/packet-history-ui.test.ts (17 tests | 4 skipped) 1461ms
+
+ Test Files  2 passed (2)
+      Tests  34 passed | 5 skipped (39)
+   Start at  13:31:20
+   Duration  2.29s (transform 631ms, setup 0ms, collect 608ms, tests 2.76s, environment 197ms, prepare 60ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,28 @@
+
+running 23 tests
+test assigned_agent_preflight_requires_current_owner_and_their_exact_review ... ok
+test assigned_agent_preflight_preserves_task_risk_approval ... ok
+test my_tasks_across_boards_only_shows_what_the_caller_can_read ... ok
+test rendered_assigned_agent_plan_after_model_has_started ... ignored, requires offline-installed Agent app dependencies and corepack
+test rendered_assigned_agent_plan_after_reassignment ... ignored, requires offline-installed Agent app dependencies and corepack
+test rendered_reviewed_task_deletion_on_disposable_portal ... ignored, requires offline-installed Team Board app dependencies and Corepack
+test rendered_task_reply_live_refresh_on_disposable_portal ... ignored, requires offline-installed Team Board app dependencies and Corepack
+test assigned_agent_admission_serializes_two_sessions ... ok
+test empty_board_has_default_columns_and_tasks_flow_through_columns ... ok
+test assigned_agent_private_plan_stops_when_the_assignment_changes ... ok
+test every_change_writes_an_audit_row ... ok
+test columns_can_be_renamed_added_and_removed_by_admins_only ... ok
+test assignees_are_addresses_of_people_and_bots ... ok
+test assigned_agent_review_preview_binds_current_reviewer_result_and_destination ... ok
+test assigned_agent_admission_recovers_a_discarded_response_after_restart ... ok
+test assigned_agent_private_plan_recovers_exact_output_after_restart ... ok
+test demo_seed_creates_realistic_tasks_once ... ok
+test assigned_agent_review_commits_exact_destination_and_recovers_after_restart ... ok
+test permissions_member_guest_outsider_and_delete_rules ... ok
+test assigned_plan_changes_are_exact_private_and_exclusive_with_signoff ... ok
+test project_boards_are_separate_and_follow_project_access ... ok
+test reviewed_deletion_refuses_changed_comments_links_or_card_and_never_reuses_another_members_preview ... ok
+test reviewed_task_delete_keeps_decisions_with_recorded_versions_protected ... ok
+
+test result: ok. 19 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 4.04s
+

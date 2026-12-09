@@ -1,0 +1,86 @@
+$ vitest run test/work-view.test.tsx -t "turns down only the reviewed report"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/work-view.test.tsx (22 tests | 1 failed | 21 skipped) 17ms
+   ↓ Bot Studio work settings > keeps the saved audience after a refusal and uses it for the next action
+   ↓ Bot Studio work settings > does not change delegation while registration is pending or show its result on another bot
+   ↓ the Work page's scheduled runs > loads the replacement bot's queue even when the bot count is unchanged
+   ↓ the Work page's scheduled runs > ignores the old scheduled action's failure and does not reload after its list was replaced
+   ↓ the Work page's scheduled runs > does not dismiss a scheduled run while its Start action is pending
+   ↓ the Work page's scheduled runs > explains an unconfirmed Start even if the run leaves the waiting list
+   ↓ the Work page's scheduled runs > explains an unconfirmed Dismiss even if the run leaves the waiting list
+   ↓ the Work page's scheduled runs > offers a read-only retry when the scheduled queue could not be loaded
+   ↓ the Work page's scheduled runs > can find a newly waiting run without closing an initially empty Work page
+   ↓ the Work page's scheduled runs > lists a bot's schedules that wait for the owner, and starts or drops each from there
+   ↓ the Work page's held report > shows the whole report as it will be posted, and posts exactly what the box holds
+   ↓ the Work page's held report > does not put an earlier posting refusal under a newer report
+   × the Work page's held report > turns down only the reviewed report and keeps its refusal off a replacement 16ms
+     → expected "spy" to be called once with arguments: [ Array(4) ]
+
+Received: 
+
+  1st spy call:
+
+  [
+    "decline",
+    "t1",
+    undefined,
+-   {
+-     "hash": "x",
+-     "run": "run_1",
+-   },
+  ]
+
+
+Number of calls: 1
+
+   ↓ the Work page's held report > shows a posting refusal when the reviewed report is still current
+   ↓ the Work page's held report > offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)
+   ↓ Bot Studio's work rules > shows every row with today's defaults, and notices as never
+   ↓ Bot Studio's work rules > saves a row as it is changed, and an app's own row
+   ↓ Bot Studio's work rules > accepts one reviewed Agent work rules confirmation before repaint
+   ↓ Bot Studio's work rules > does not offer an earlier bot's work rule confirmation on a replacement bot
+   ↓ Bot Studio's work rules > asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway
+   ↓ keeps edited held report text private when a same-text replacement run arrives
+   ↓ sends one reviewed report when Post is clicked twice before repaint
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/work-view.test.tsx > the Work page's held report > turns down only the reviewed report and keeps its refusal off a replacement
+AssertionError: expected "spy" to be called once with arguments: [ Array(4) ]
+
+Received: 
+
+  1st spy call:
+
+  [
+    "decline",
+    "t1",
+    undefined,
+-   {
+-     "hash": "x",
+-     "run": "run_1",
+-   },
+  ]
+
+
+Number of calls: 1
+
+ ❯ test/work-view.test.tsx:291:21
+    289|     workAct.mockReturnValueOnce(pending);
+    290|     await act(async () => { button(root, "Turn down")!.click(); });
+    291|     expect(workAct).toHaveBeenCalledExactlyOnceWith("decline", "t1", u…
+       |                     ^
+    292|     recover(task({ work: { ...initial.work!, held: { run: "run_2", has…
+    293|     await act(async () => { refuse(new Error("The original decline cou…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  10:19:10
+   Duration  2.18s (transform 458ms, setup 0ms, collect 1.59s, tests 17ms, environment 247ms, prepare 62ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,120 @@
+diff --git a/apps/reader/src/ReviewPanel.tsx b/apps/reader/src/ReviewPanel.tsx
+index f04e1eedd..2c33af914 100644
+--- a/apps/reader/src/ReviewPanel.tsx
++++ b/apps/reader/src/ReviewPanel.tsx
+@@ -367,7 +367,7 @@ function ReviewPane(p: ReviewPanelProps) {
+             checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
+             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
+             busy={busy} />
+-          : p.local ? <Share {...p} local={p.local} client={p.client} busy={busy} run={run} />
++          : p.local ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} client={p.client} busy={busy} run={run} />
+           : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
+         {saved && <section aria-label="Saved review draft">
+           {saved.state === "pending"
+@@ -495,20 +495,28 @@ export function Fallback({ page, text, reason }: { page: number; text?: { text:
+ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
+   const [projects, setProjects] = useState<ProjectChoice[] | null>(null);
+   const [project, setProject] = useState("");
+-  const [listing, setListing] = useState<{ project: string; reviews: { id: string; title: string; latestRevision: number }[] } | null>(null);
+-  const reviews = listing?.project === project ? listing.reviews : [];
++  const [listing, setListing] = useState<{ project: string; reviews: { id: string; title: string; latestRevision: number }[] | null } | null>(null);
++  const [listAttempt, setListAttempt] = useState(0);
++  const currentList = listing?.project === project ? listing : null;
++  const reviews = currentList?.reviews ?? [];
+   const [target, setTarget] = useState("new");
+   const [title, setTitle] = useState(p.local.title);
+-  useEffect(() => { void p.projects().then((c) => { setProjects(c); setProject(c[0]?.projectId ?? ""); }, () => setProjects([])); }, []);
++  useEffect(() => {
++    let current = true;
++    void p.projects().then((c) => {
++      if (current) { setProjects(c); setProject(c[0]?.projectId ?? ""); }
++    }, () => { if (current) setProjects([]); });
++    return () => { current = false; };
++  }, []);
+   useEffect(() => {
+     if (!project) return;
+     let current = true;
+     void p.client.list(project).then(
+       ({ reviews }) => { if (current) setListing({ project, reviews }); },
+-      () => { if (current) setListing(null); },
++      () => { if (current) setListing({ project, reviews: null }); },
+     );
+     return () => { current = false; };
+-  }, [project]);
++  }, [project, listAttempt]);
+   const changeProject = (next: string) => {
+     if (next === project) return;
+     setTarget("new");
+@@ -520,7 +528,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
+   const bytes = p.local.bytes;
+   const plan = sharePlan(p.local.name, bytes.length, p.local.texts);
+   const existing = reviews.find((r) => r.id === target);
+-  const canShare = !p.busy && !plan.tooBig && !!project && (target === "new" ? !!title.trim() : !!existing);
++  const canShare = !p.busy && !plan.tooBig && !!project && !!currentList?.reviews && (target === "new" ? !!title.trim() : !!existing);
+   const send = () => p.run(async () => {
+     const body = uploadBody(plan, bytes, p.local.texts);
+     const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, title.trim(), body);
+@@ -533,10 +541,15 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
+         {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
+       </select>
+       <label for="share-target">Share as</label>
+-      <select id="share-target" value={target} disabled={p.busy} onChange={(e) => setTarget((e.currentTarget as HTMLSelectElement).value)}>
++      <select id="share-target" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => setTarget((e.currentTarget as HTMLSelectElement).value)}>
+         <option value="new">A new review</option>
+         {reviews.map((r) => <option key={r.id} value={r.id}>Revision {r.latestRevision + 1} of “{r.title}”</option>)}
+       </select>
++      {project && !currentList && <p role="status">Checking reviews in this project…</p>}
++      {currentList?.reviews === null && <div>
++        <p role="alert">Could not verify reviews in this project.</p>
++        <LinkButton size="inline" disabled={p.busy} onClick={() => { setListing(null); setListAttempt(value => value + 1); }}>Retry reviews</LinkButton>
++      </div>}
+       {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} /></>}
+       <section class="leaves" aria-label="What leaves this device">
+         <h3 class="notes-h">What leaves this device</h3>
+diff --git a/apps/reader/test/review-panel.test.tsx b/apps/reader/test/review-panel.test.tsx
+index 13d88abfa..1aeb57b85 100644
+--- a/apps/reader/test/review-panel.test.tsx
++++ b/apps/reader/test/review-panel.test.tsx
+@@ -499,11 +499,41 @@ describe("share a review to the selected project", () => {
+       await choose("share-project", "beta");
+       expect(select("share-target").value).toBe("new");
+       expect(select("share-target").textContent).not.toContain("alpha existing review");
+-      await submit(must(host.querySelector<HTMLFormElement>("form.share"), "element"));
++      const form = must(host.querySelector<HTMLFormElement>("form.share"), "element");
++      expect(host.textContent).toContain("Checking reviews in this project");
++      await submit(form);
++      expect(request.mock.calls.filter((c) => c[1] === "POST")).toEqual([]);
++      await act(async () => { resolveBeta(list("beta")); });
++      await vi.waitFor(() => expect(select("share-target").textContent).toContain("beta existing review"));
++      await submit(form);
+       expect(request.mock.calls.filter((c) => c[1] === "POST").map((c) => c[2])).toEqual(["/projects/beta/document-reviews"]);
+     } finally { resolveBeta(list("beta")); }
+   });
+ 
++  it("retries the exact project after a failed review list before allowing publication", async () => {
++    let checks = 0;
++    const request = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {
++      if (method === "POST") return view;
++      expect(path).toBe("/projects/alpha/document-reviews");
++      if (++checks === 1) throw new Error("Fixture list unavailable");
++      return list("alpha");
++    });
++    await mount(request as unknown as PortalApi["request"]);
++    const form = must(host.querySelector<HTMLFormElement>("form.share"), "element");
++    await vi.waitFor(() => expect(host.textContent).toContain("Could not verify reviews in this project"));
++    expect(form.querySelector<HTMLButtonElement>('[type="submit"]')?.disabled).toBe(true);
++    await submit(form);
++    expect(request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
++    const retry = must([...form.querySelectorAll("button")].find(button => button.textContent === "Retry reviews"), "Retry reviews");
++    await act(async () => { retry.click(); });
++    await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
++    expect(checks).toBe(2);
++    expect(request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
++    await choose("share-target", "review_alpha");
++    await submit(form);
++    expect(request.mock.calls.filter(call => call[1] === "POST").map(call => call[2])).toEqual(["/document-reviews/review_alpha/revisions"]);
++  });
++
+   it("ignores a late project response and revises only the matching selected review", async () => {
+     let resolveAlpha = (value: unknown) => { void value; };
+     const alpha = new Promise((resolve) => { resolveAlpha = resolve; });

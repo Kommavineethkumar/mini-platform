@@ -1,0 +1,12 @@
+$ vitest run --passWithNoTests src/pages/tests/library.uninstall.ui.test.ts -t "real older Host"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ✓ src/pages/tests/library.uninstall.ui.test.ts (8 tests | 7 skipped) 240ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 7 skipped (8)
+   Start at  10:54:40
+   Duration  1.70s (transform 691ms, setup 0ms, collect 984ms, tests 240ms, environment 203ms, prepare 49ms)
+
+$ tsc -p tsconfig.json --noEmit

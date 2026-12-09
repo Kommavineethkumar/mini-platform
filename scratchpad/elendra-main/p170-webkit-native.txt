@@ -1,0 +1,99 @@
+2026-12-08 02:35:11.963 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:11.964 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_mach failed for com.apple.coreservices.launchservicesd: 1 (Operation not permitted)
+Could not create a 'com.apple.coreservices.launchservicesd' sandbox extension
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.078 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.086 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.086 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.088 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.089 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.089 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.090 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.091 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.091 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.092 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.093 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.093 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.094 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.095 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.095 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.096 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.096 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.096 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.097 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.098 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.098 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.099 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.100 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.100 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.101 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.101 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.101 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.103 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.103 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.103 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.105 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.105 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.105 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.106 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.107 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.107 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.108 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.109 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.109 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.110 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.111 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.111 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.112 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.112 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.112 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.114 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.114 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.114 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.116 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.116 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.116 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.117 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.118 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.118 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.119 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.120 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.120 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.121 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.121 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.122 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.123 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.123 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.123 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.125 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.125 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.125 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.126 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+2026-12-08 02:35:12.127 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 02:35:12.127 webkit_lifecycle[89625:103869592] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_file failed for /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples: 1 (Operation not permitted)
+2026-12-08 02:35:12.128 webkit_lifecycle[89625:103869592] NOT IMPLEMENTED - CopyPropertiesForAllFonts
+Verified 24 Mini + Wry native page lifecycles across two hidden AppKit windows.

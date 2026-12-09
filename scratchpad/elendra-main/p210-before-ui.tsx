@@ -1,0 +1,391 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { App, CURRENT_ID, filesTitle, rewindItems } from "../src/App";
+
+const apiMocks = vi.hoisted(() => ({
+  list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
+  recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
+  read: vi.fn(async (): Promise<{ preview: Record<string, unknown> }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 } })),
+  checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })), search: vi.fn(async () => ({ results: [] })),
+  diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true })),
+  restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
+  createCheckpoint: vi.fn(async () => ({})),
+  write: vi.fn(async (_path: string, content: string) => ({ path: "README.md", bytes: content.length })),
+  create: vi.fn(async (path: string) => ({ path, bytes: 0 })),
+  rename: vi.fn(async (path: string, name: string) => ({ path: name, from: path })),
+}));
+vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
+const sdkMocks = vi.hoisted(() => ({ setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
+vi.mock("@mini/sdk", () => ({ mini: { view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
+const host = document.createElement("div");
+document.body.append(host);
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+afterEach(() => render(null, host));
+
+async function mount() {
+  await act(async () => { render(<App />, host); });
+  await apiMocks.list.mock.results.at(-1)?.value;
+  await act(async () => { await Promise.resolve(); });
+}
+
+describe("Files view", () => {
+  it("opens with a populated workspace list and accessible preview controls", async () => {
+    await mount();
+    expect(apiMocks.list).toHaveBeenCalled();
+    expect(host.textContent).toContain("Active workspace");
+    expect(host.textContent).toContain("README.md");
+    expect(apiMocks.read).toHaveBeenCalledWith("README.md");
+    expect(host.textContent).toContain("Welcome");
+    expect(host.querySelector('[aria-label="Open checkpoints"]')).toBeTruthy();
+    expect(host.querySelector('[aria-label="Filter and search workspace files"]')).toBeTruthy();
+  });
+  it("selects a file and renders the inline preview", async () => {
+    await mount();
+    const row = [...host.querySelectorAll(".file-row")].find((el) => el.textContent?.includes("README.md")) as HTMLButtonElement;
+    await act(async () => { row.click(); await Promise.resolve(); });
+    expect(apiMocks.read).toHaveBeenCalledWith("README.md");
+    expect(host.textContent).toContain("Welcome");
+  });
+  it("keeps the latest preview when an earlier read finishes late", async () => {
+    let finish!: (value: Awaited<ReturnType<typeof apiMocks.read>>) => void;
+    apiMocks.read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await mount();
+    const row = host.querySelector<HTMLButtonElement>(".file-row");
+    expect(row).not.toBeNull();
+    await act(async () => { row?.click(); });
+    expect(host.textContent).toContain("Welcome");
+    await act(async () => { finish({ preview: { kind: "markdown", content: "Outdated preview", outline: [], size: 16 } }); });
+    expect(host.textContent).toContain("Welcome");
+    expect(host.textContent).not.toContain("Outdated preview");
+  });
+  it("renders line numbers for code and a collapsible JSON tree", async () => {
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "code", content: "first\nsecond", size: 12 } } as any);
+    await mount();
+    expect(host.querySelector(".line-numbers")?.textContent).toBe("1\n2");
+
+    render(null, host);
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "json", tree: { ok: true }, content: "{\"ok\":true}", size: 11 } } as any);
+    await mount();
+    expect(host.querySelector('[aria-label="JSON preview"]')).toBeTruthy();
+    expect(host.textContent).toContain("ok");
+    expect(host.textContent).toContain("true");
+  });
+});
+
+const CPS = [
+  { id: "cp_a", path: "README.md", hash: "h1", contentKey: "k1", size: 5, createdAt: 1_000, label: "Before write" },
+  { id: "cp_b", path: "README.md", hash: "h2", contentKey: "k2", size: 7, createdAt: 2_000, label: "Manual checkpoint" },
+];
+
+describe("Checkpoints rewind", () => {
+  it("maps checkpoints to a timeline that ends at the current file", () => {
+    const items = rewindItems([CPS[1]!, CPS[0]!], "README.md", 5_000);
+    expect(items.map((i) => i.id)).toEqual(["cp_a", "cp_b", CURRENT_ID]);
+    expect(items[0]).toMatchObject({ label: "Before write", ts: 1_000, summary: "5 B" });
+    expect(items.at(-1)).toMatchObject({ label: "Current file", ts: 5_000 });
+    expect(rewindItems([], "README.md")).toEqual([]);
+    expect(rewindItems(CPS, null, 5_000)[0]!.summary).toBe("README.md · 5 B");
+  });
+
+  it("steps through checkpoints with the scrubber, shows each diff, and restores the inspected one", async () => {
+    apiMocks.checkpoints.mockResolvedValue({ checkpoints: CPS });
+    await mount();
+    const openBtn = host.querySelector('[aria-label="Open checkpoints"]') as HTMLButtonElement;
+    await act(async () => { openBtn.click(); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const slider = host.querySelector('.mk-rewind [role="slider"]') as HTMLElement;
+    expect(slider).toBeTruthy();
+    expect(slider.getAttribute("aria-valuemax")).toBe("2");
+    expect(slider.getAttribute("aria-valuenow")).toBe("2");
+    const restoreBtn = () => [...host.querySelectorAll(".mk-rewind button")].find((b) => /Restore|Current/.test(b.textContent ?? "")) as HTMLButtonElement;
+    expect(restoreBtn().disabled).toBe(true);
+
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(apiMocks.diff).toHaveBeenLastCalledWith("cp_b");
+    expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b");
+    expect(slider.getAttribute("aria-valuenow")).toBe("1");
+
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(apiMocks.diff).toHaveBeenLastCalledWith("cp_a");
+    expect(host.querySelector(".checkpoint-card.inspected")?.textContent).toContain("Before write");
+
+    expect(restoreBtn().disabled).toBe(false);
+    await act(async () => { restoreBtn().click(); await Promise.resolve(); });
+    const confirm = [...host.querySelectorAll("button")].find((b) => b.textContent === "Restore file") as HTMLButtonElement;
+    expect(confirm).toBeTruthy();
+    await act(async () => { confirm.click(); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a");
+    expect(slider.isConnected ? slider.getAttribute("aria-valuenow") : host.querySelector('.mk-rewind [role="slider"]')?.getAttribute("aria-valuenow")).toBe("2");
+    apiMocks.checkpoints.mockResolvedValue({ checkpoints: [] });
+  });
+
+  const click = async (el: Element | null | undefined) => { await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); await act(async () => { await Promise.resolve(); }); };
+  const byText = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text) ?? null;
+  const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => { await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+
+  it("edits HTML as its raw markup, never the stripped text", async () => {
+    await mount();
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "html", content: "Hello World", source: "<h1>Hello</h1><p>World</p>", size: 40 } });
+    await click(host.querySelector(".file-row"));
+    expect(host.textContent).toContain("Hello World");
+    await click(byText("Edit"));
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("<h1>Hello</h1><p>World</p>");
+  });
+
+  it("edits JSON as the file's own text and saves it byte for byte", async () => {
+    await mount();
+    const raw = '{"a":1,\n  "b":[1,2]}';
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "json", tree: { a: 1, b: [1, 2] }, content: JSON.stringify({ a: 1, b: [1, 2] }, null, 2), source: raw, size: 20 } });
+    await click(host.querySelector(".file-row"));
+    await click(byText("Edit"));
+    const area = host.querySelector("textarea") as HTMLTextAreaElement;
+    expect(area.value).toBe(raw);
+    await type(area, `${raw} `);
+    await click(byText("Save file"));
+    expect(apiMocks.write).toHaveBeenCalledWith("README.md", `${raw} `);
+  });
+
+  it("asks before dropping unsaved edits when another file is opened, and keeps them on request", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+      { path: "b.txt", name: "b.txt", kind: "file", size: 1, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await mount();
+    await click(byText("Edit"));
+    await type(host.querySelector("textarea") as HTMLTextAreaElement, "# changed");
+    apiMocks.read.mockClear();
+    await click([...host.querySelectorAll(".file-row")][1]);
+    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(apiMocks.read).not.toHaveBeenCalled();
+    await click(byText("Keep editing"));
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# changed");
+    await click([...host.querySelectorAll(".file-row")][1]);
+    await click(byText("Discard changes"));
+    expect(apiMocks.read).toHaveBeenCalledWith("b.txt");
+    expect(host.querySelector("textarea")).toBeNull();
+  });
+
+  it("does not ask when nothing was changed", async () => {
+    await mount();
+    await click(byText("Edit"));
+    await click(byText("Cancel"));
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.querySelector("textarea")).toBeNull();
+  });
+
+  it("asks before Restore overwrites unsaved edits, and restores straight away when the editor is clean", async () => {
+    apiMocks.checkpoints.mockResolvedValue({ checkpoints: CPS });
+    const startRestore = async () => {
+      if (!host.querySelector(".mk-rewind")) { await click(host.querySelector('[aria-label="Open checkpoints"]')); await act(async () => { await Promise.resolve(); }); }
+      const slider = host.querySelector('.mk-rewind [role="slider"]') as HTMLElement;
+      await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); await Promise.resolve(); });
+      await click([...host.querySelectorAll(".mk-rewind button")].find((b) => /Restore/.test(b.textContent ?? "")));
+      await click(byText("Restore file"));
+    };
+    await mount();
+    await click(byText("Edit"));
+    await type(host.querySelector("textarea") as HTMLTextAreaElement, "# unsaved");
+    apiMocks.restore.mockClear();
+    await startRestore();
+    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(apiMocks.restore).not.toHaveBeenCalled();
+    await click(byText("Keep editing"));
+    expect(apiMocks.restore).not.toHaveBeenCalled();
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# unsaved");
+    await startRestore();
+    await click(byText("Discard changes"));
+    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a");
+  });
+
+  it("restores without a question when nothing is being edited", async () => {
+    apiMocks.checkpoints.mockResolvedValue({ checkpoints: CPS });
+    await mount();
+    await click(host.querySelector('[aria-label="Open checkpoints"]'));
+    await act(async () => { await Promise.resolve(); });
+    const slider = host.querySelector('.mk-rewind [role="slider"]') as HTMLElement;
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); await Promise.resolve(); });
+    apiMocks.restore.mockClear();
+    await click([...host.querySelectorAll(".mk-rewind button")].find((b) => /Restore/.test(b.textContent ?? "")));
+    await click(byText("Restore file"));
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a");
+  });
+
+  it("renames the open file without losing the unsaved text or the dirty state", async () => {
+    await mount();
+    await click(byText("Edit"));
+    await type(host.querySelector("textarea") as HTMLTextAreaElement, "# unsaved");
+    apiMocks.read.mockClear();
+    await click(host.querySelector('[aria-label="Rename file"]'));
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    await type(host.querySelector('input[aria-label="Name"]') as HTMLInputElement, "moved.md");
+    await click(byText("Rename"));
+    expect(apiMocks.rename).toHaveBeenLastCalledWith("README.md", "moved.md");
+    expect(apiMocks.read).not.toHaveBeenCalled();
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# unsaved");
+    await click([...host.querySelectorAll(".file-row")][0]);
+    expect(host.textContent).toContain("Discard unsaved changes?");
+  });
+
+  it("creates a new file from the dialog and shows the validation error for a bad name", async () => {
+    await mount();
+    await click(host.querySelector('[aria-label="New file"]'));
+    const input = host.querySelector('input[aria-label="Name"]') as HTMLInputElement;
+    await type(input, "a/b.txt");
+    await click(byText("Create file"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/cannot contain/);
+    expect(apiMocks.create).not.toHaveBeenCalled();
+    await type(input, "todo.txt");
+    await click(byText("Create file"));
+    expect(apiMocks.create).toHaveBeenCalledWith("todo.txt");
+  });
+
+  it("renames the selected file and surfaces a conflict from the worker", async () => {
+    await mount();
+    await click(host.querySelector('[aria-label="Rename file"]'));
+    const input = host.querySelector('input[aria-label="Name"]') as HTMLInputElement;
+    expect(input.value).toBe("README.md");
+    apiMocks.rename.mockRejectedValueOnce(new Error('"x.md" already exists in this folder.'));
+    await type(input, "x.md");
+    await click(byText("Rename"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("already exists");
+    await click(byText("Rename"));
+    expect(apiMocks.rename).toHaveBeenLastCalledWith("README.md", "x.md");
+  });
+
+  it("Escape in the filter box clears the filter", async () => {
+    await mount();
+    const input = host.querySelector('input[aria-label="Filter and search workspace files"]') as HTMLInputElement;
+    await act(async () => { input.value = "abc"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(input.value).toBe("abc");
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(input.value).toBe("");
+  });
+
+  it("copies the file path with an icon-swap button", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await mount();
+    const copy = host.querySelector('[aria-label="Copy path"]') as HTMLButtonElement;
+    expect(copy).toBeTruthy();
+    await act(async () => { copy.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledWith("README.md");
+    expect(host.querySelector('[aria-label="Copied path"]')).toBeTruthy();
+  });
+  it("offers Open in Reader for a PDF and hands it over as the standard open.file intent", async () => {
+    sdkMocks.toast.mockClear(); sdkMocks.send.mockClear();
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [{ path: "papers/a.pdf", name: "a.pdf", kind: "file", size: 90000, mtime: 1, hidden: false, blocked: false }] });
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document · 87.9 KB", size: 90000 } } as any);
+    await mount();
+    const button = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")) as HTMLButtonElement;
+    expect(button).toBeTruthy();
+    expect(host.querySelector('[aria-label="PDF document"]')?.textContent).toContain("PDF document · 87.9 KB");
+    await act(async () => { button.click(); await Promise.resolve(); });
+    expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+    expect(sdkMocks.send).toHaveBeenCalledWith({ intent: "open.file", data: { path: "${workspace}/papers/a.pdf", mime: "application/pdf" } });
+    expect(sdkMocks.toast).not.toHaveBeenCalled();
+  });
+  it("tells the person to install Reader when nothing handles open.file or open.pdf", async () => {
+    sdkMocks.toast.mockClear();
+    sdkMocks.send.mockClear();
+    sdkMocks.send.mockResolvedValueOnce({ ok: false, handler: null, status: "none" }).mockResolvedValueOnce({ ok: false, handler: null, status: "none" });
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document · 1.0 KB", size: 1000 } } as any);
+    await mount();
+    const button = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")) as HTMLButtonElement;
+    await act(async () => { button.click(); for (let i = 0; i < 6; i++) await Promise.resolve(); });
+    expect((sdkMocks.send.mock.calls as unknown as { intent: string }[][]).map((c) => c[0]!.intent)).toEqual(["open.file", "open.pdf"]); // the older intent is the fallback
+    expect(sdkMocks.toast).toHaveBeenCalledWith("Install Reader to read PDFs in Mini");
+  });
+});
+
+describe("Files chrome in and out of Mini's shell", () => {
+  const realParent = Object.getOwnPropertyDescriptor(window, "parent");
+  const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
+  afterEach(() => { if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+
+  it("titles the open file, with the app name and folder as the subtitle", () => {
+    expect(filesTitle("", null)).toEqual(["Workspace", "Files"]);
+    expect(filesTitle("docs/specs", null)).toEqual(["specs", "Files · docs/specs"]);
+    expect(filesTitle("docs", "docs/plan.md")).toEqual(["plan.md", "Files · docs"]);
+  });
+
+  it("standalone keeps the folder toolbar and breadcrumb rows", async () => {
+    hostInShell(false);
+    await mount();
+    expect(host.querySelector(".toolbar:not(.unified)")).toBeTruthy();
+    expect(host.querySelector(".location")).toBeTruthy();
+    expect(sdkMocks.setTitle).toHaveBeenLastCalledWith("README.md", "Files");
+  });
+
+  it("hosted merges navigation and actions into one slim bar", async () => {
+    hostInShell(true);
+    await mount();
+    expect(host.querySelectorAll("header").length).toBe(1);
+    const bar = host.querySelector(".toolbar.unified")!;
+    expect(bar).toBeTruthy();
+    expect(host.querySelector(".location")).toBeNull();
+    expect(bar.querySelector('nav[aria-label="Breadcrumbs"]')).toBeTruthy();
+    expect(bar.querySelector('[aria-label="Workspace folder"]')).toBeTruthy();
+    expect(bar.querySelector('[aria-label="Open checkpoints"]')).toBeTruthy();
+    expect(bar.textContent).toContain("1 items");
+  });
+});
+
+it("does not replace the selected checkpoint comparison with a slower one", async () => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  let release!: (result: Awaited<ReturnType<typeof apiMocks.diff>>) => void;
+  apiMocks.diff.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  await mount();
+  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
+  const card = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".checkpoint-main")].find(button => button.textContent?.includes(label))!;
+  await act(async () => { card("Before write").click(); });
+  await act(async () => { card("Manual checkpoint").click(); });
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b"));
+  await act(async () => { release({ diff: "Outdated older comparison", checkpoint: {}, currentExists: true }); });
+  expect(card("Manual checkpoint").getAttribute("aria-pressed")).toBe("true");
+  expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b");
+  expect(host.textContent).not.toContain("Outdated older comparison");
+});
+
+it.each(["Current file", "Close and reopen"])("discards an old checkpoint response after %s", async action => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  if (action === "Close and reopen") apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  let reject!: (reason: Error) => void;
+  apiMocks.diff.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  await mount();
+  const open = () => host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!;
+  await act(async () => { open().click(); });
+  await act(async () => { host.querySelector<HTMLButtonElement>(".checkpoint-main")!.click(); });
+  if (action === "Current file") {
+    const slider = host.querySelector('.mk-rewind [role="slider"]')!;
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
+  } else {
+    const close = host.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')!;
+    await act(async () => { close.click(); });
+    expect(host.querySelector(".mk-rewind")).toBeNull();
+    await act(async () => { open().click(); });
+  }
+  await act(async () => { reject(new Error("Outdated checkpoint error")); });
+  expect(host.querySelector('[aria-label="Checkpoint difference"]')).toBeNull();
+  expect(host.textContent).not.toContain("Outdated checkpoint error");
+});
+
+it("keeps the reopened checkpoint list when the previous list arrives late", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof apiMocks.checkpoints>>) => void;
+  apiMocks.checkpoints.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ checkpoints: [CPS[1]!] });
+  await mount();
+  const open = () => host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!;
+  await act(async () => { open().click(); });
+  await act(async () => { host.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')!.click(); });
+  await act(async () => { open().click(); });
+  await vi.waitFor(() => expect(host.querySelector(".checkpoint-main")?.textContent).toContain("Manual checkpoint"));
+  await act(async () => { finish({ checkpoints: [CPS[0]!] }); });
+  expect(host.querySelector(".checkpoint-main")?.textContent).toContain("Manual checkpoint");
+  expect(host.querySelector(".checkpoint-list")?.textContent).not.toContain("Before write");
+});

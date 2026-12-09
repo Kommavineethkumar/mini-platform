@@ -1,0 +1,52 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/member-paging-ui.test.ts -t 'does not submit a removal'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/member-paging-ui.test.ts (6 tests | 1 failed | 4 skipped) 347ms
+   ↓ does not fetch a roster at boot, pages Members, and loads complete options only on a picker view
+   ↓ never displays late results from an old search or org, and accepts an older unpaged server
+   ↓ can go back to the previous member page while the next page is slow or unavailable
+   ↓ dismisses a member removal when the organization changes, and requires a fresh review
+   × does not submit a removal after role refresh 184ms
+     → expected [ { …(3) } ] to deeply equal []
+   ✓ does not submit a removal after leaving Members 162ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/member-paging-ui.test.ts > does not submit a removal after role refresh
+AssertionError: expected [ { …(3) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "body": undefined,
++     "method": "DELETE",
++     "path": "/orgs/alpha/members/alpha-first",
++   },
++ ]
+
+ ❯ src/member-paging-ui.test.ts:197:61
+    195|   await act(async () => { old.click(); });
+    196|   expect(confirm()).toBeUndefined();
+    197|   expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]…
+       |                                                             ^
+    198| });
+    199| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed | 4 skipped (6)
+   Start at  18:10:43
+   Duration  2.26s (transform 853ms, setup 0ms, collect 1.17s, tests 347ms, environment 293ms, prepare 89ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/portal@0.1.0 test: `vitest run --passWithNoTests src/member-paging-ui.test.ts -t 'does not submit a removal'`
+Exit status 1

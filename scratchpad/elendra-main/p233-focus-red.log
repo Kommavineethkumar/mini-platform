@@ -1,0 +1,79 @@
+
+> @mini-app/focus@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+> vitest run --passWithNoTests ui -t 'IME confirmation|Space is held'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ❯ test/ui.test.tsx (19 tests | 2 failed | 17 skipped) 20ms
+   ↓ Focus chrome > standalone keeps the Focus masthead
+   ↓ Focus chrome > in the shell omits the duplicate masthead and titles the timer session
+   ↓ Focus chrome > idle setup previews the chosen preset on the dial and in the start CTA
+   ↓ Focus chrome > names paused and completed sessions
+   ↓ Focus chrome > shows a designed refusal as its plain message
+   ↓ counts down locally and settles at the deadline without per-second host calls
+   ↓ skips hidden countdown redraws while still settling the deadline
+   ↓ reconciles remote session changes, later digests and reconnect gaps
+   ↓ reads nothing for a storage change while parked, and catches up when shown again
+   ↓ reloads on workspace switch and filters old workspace events
+   ↓ discards an old workspace response and serializes the replacement read
+   ↓ uses a slow idle fallback and counts down an old status without endsAt
+   ↓ counts down correctly when the host clock differs by -3600000 milliseconds
+   ↓ counts down correctly when the host clock differs by 3600000 milliseconds
+   ↓ keeps unsent setup and preset drafts with their original workspace
+   ↓ keeps a chosen preset when the list order changes
+   ↓ does not announce an old workspace's delayed completion
+   × does not start a Focus block on IME confirmation or a repeated Enter 16ms
+     → expected [ { …(2) }, { …(2) } ] to have a length of +0 but got 2
+   × does not keep toggling a Focus timer when Space is held 4ms
+     → expected [ 'focus.session.pause.v1', …(1) ] to have a length of 1 but got 2
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > does not start a Focus block on IME confirmation or a repeated Enter
+AssertionError: expected [ { …(2) }, { …(2) } ] to have a length of +0 but got 2
+
+- Expected
++ Received
+
+- 0
++ 2
+
+ ❯ test/ui.test.tsx:280:19
+    278|     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", r…
+    279|   });
+    280|   expect(count()).toHaveLength(0);
+       |                   ^
+    281|   await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", {…
+    282|   expect(count()).toEqual([{ name: "focus.session.start.v1", input: { …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/ui.test.tsx > does not keep toggling a Focus timer when Space is held
+AssertionError: expected [ 'focus.session.pause.v1', …(1) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ test/ui.test.tsx:293:73
+    291|     timer.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", …
+    292|   });
+    293|   expect(mocks.calls.filter(name => name === "focus.session.pause.v1")…
+       |                                                                         ^
+    294| });
+    295| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 17 skipped (19)
+   Start at  22:11:26
+   Duration  956ms (transform 388ms, setup 0ms, collect 516ms, tests 20ms, environment 169ms, prepare 55ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/focus@0.1.0 test: `vitest run --passWithNoTests ui -t 'IME confirmation|Space is held'`
+Exit status 1

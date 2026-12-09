@@ -1,0 +1,113 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests Pages.test.tsx -t 'cached list when storage'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Pages.test.tsx (28 tests | 1 failed | 27 skipped) 74ms
+   ↓ safeBookmarkUrl > keeps http(s) and rejects every other scheme, including disguised ones
+   ↓ parseBookmarkHtml > reads a Chrome export: toolbar contents unfiled, the first real folder kept for nested ones, entities decoded
+   ↓ parseBookmarkHtml > reads a Safari export: Favorites unfiled, Reading List kept, quirky attributes, unsafe links dropped
+   ↓ parseBookmarkHtml > skips URLs already stored, ignoring www, scheme and trailing slash
+   ↓ parseBookmarkHtml > caps the import, 1000 by default
+   ↓ parseBookmarkHtml > does not recognise a file with no links, and survives unclosed tags
+   ↓ mergeBookmarkImport > reuses folders by name, creates the rest, and never adds a stored URL twice
+   ↓ mergeBookmarkImport > does not leave empty folders behind
+   ↓ resolveStartInput > opens addresses as they are and searches everything else with the scope
+   ↓ StartPage > has a labelled search form that opens an address on Return
+   ↓ StartPage > searches with the person's engine for Web, and on the site of the chosen scope pill
+   ↓ StartPage > moves between scope pills with arrow keys
+   ↓ StartPage > does nothing for an empty field
+   ↓ StartPage > never shows 'Nothing here yet' on a fresh install: starter tiles and an import instead
+   ↓ StartPage > pins a starter to bookmarks in one click, and unpins it again
+   ↓ StartPage > hides suggestions and remembers it
+   ↓ StartPage > shows recent pages instead of suggestions once there is history
+   ↓ StartPage > imports a bookmarks file and announces the count
+   ↓ StartPage > says so when the file holds no bookmarks
+   ↓ StartPage > in a private tab: a shield card and the address field, no suggestions or import
+   ↓ StartPage > keeps the new folder name in the field until one bookmark write is confirmed
+   ↓ StartPage > does not show a folder that failed to save and lets the user retry its name
+   ↓ StartPage > keeps the selected bookmark folder until deletion is saved
+   ↓ StartPage > does not leave a selected bookmark folder when deletion fails
+   ↓ StartPage > puts Import bookmarks… in the Bookmarks page header
+   ↓ importSummary > counts in words a person reads
+   ↓ finishes the selected bookmarks import before accepting another file
+   × does not overwrite saved bookmarks from the cached list when storage cannot be read 74ms
+     → expected { …(2) } to deeply equal { folders: [], items: [ { …(5) } ] }
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Pages.test.tsx > does not overwrite saved bookmarks from the cached list when storage cannot be read
+AssertionError: expected { …(2) } to deeply equal { folders: [], items: [ { …(5) } ] }
+
+- Expected
++ Received
+
+  {
+-   "folders": [],
++   "folders": [
++     {
++       "id": "f_mxeytiwghmn15",
++       "name": "Work",
++     },
++     {
++       "id": "f_mxeytiwgwwm5j",
++       "name": "Recipes",
++     },
++   ],
+    "items": [
+      {
+-       "addedAt": 1,
++       "addedAt": 1700000001000,
+        "folder": null,
+-       "id": "other-pane",
+-       "title": "Another pane saved this",
+-       "url": "https://fixture.test/keep",
++       "id": "b_mxeytiwg6qxxg",
++       "title": "GitHub",
++       "url": "https://github.com/",
++     },
++     {
++       "addedAt": 1700000003000,
++       "folder": "f_mxeytiwghmn15",
++       "id": "b_mxeytiwgg6hol",
++       "title": "Linear & Co",
++       "url": "https://linear.app/team",
++     },
++     {
++       "addedAt": 1796750438128,
++       "folder": "f_mxeytiwghmn15",
++       "id": "b_mxeytiwgjcuyz",
++       "title": "Deep link",
++       "url": "https://example.com/deep?a=1&b=2",
++     },
++     {
++       "addedAt": 1796750438128,
++       "folder": "f_mxeytiwgwwm5j",
++       "id": "b_mxeytiwggkayj",
++       "title": "Bread",
++       "url": "https://cooking.example/bread",
+      },
+    ],
+  }
+
+ ❯ src/ui/Pages.test.tsx:475:28
+    473|     await act(() => { input.dispatchEvent(new Event("change", { bubble…
+    474|     await vi.waitFor(() => expect(btn("Import bookmarks…")?.disabled).…
+    475|     expect(store.get(key)).toEqual(saved);
+       |                            ^
+    476|     expect(q(".imp-status")?.textContent).toBe("Couldn't import that f…
+    477|   } finally { spy.mockRestore(); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 27 skipped (28)
+   Start at  22:50:37
+   Duration  956ms (transform 271ms, setup 0ms, collect 397ms, tests 74ms, environment 213ms, prepare 54ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/browser@1.0.0 test: `vitest run --passWithNoTests Pages.test.tsx -t 'cached list when storage'`
+Exit status 1

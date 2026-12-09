@@ -1,0 +1,12 @@
+$ vitest run test/controller.test.ts -t "work controller|Team Board work for the current bot roster|previous team" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/controller.test.ts (117 tests | 112 skipped) 146ms
+
+ Test Files  1 passed (1)
+      Tests  5 passed | 112 skipped (117)
+   Start at  09:52:20
+   Duration  2.40s (transform 1.47s, setup 0ms, collect 1.99s, tests 146ms, environment 0ms, prepare 68ms)
+
+$ tsc -p tsconfig.json --noEmit

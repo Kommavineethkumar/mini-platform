@@ -1,0 +1,124 @@
+[
+  {
+    "name": "setup: disposable portal, org, Review workspace, project Atlas, three clean profiles",
+    "status": "ok",
+    "ms": 358,
+    "detail": {
+      "org": "org_01a252222e4f7344be9ffeee5d0aa167",
+      "workspace": "ws_01a252222e50705c9016488145c6135a",
+      "project": "prj_01a252222e5173dcb017f0d1c340012c"
+    }
+  },
+  {
+    "name": "before sending: Alice picks Atlas, sees what is sent and to whom, and what was left out",
+    "status": "ok",
+    "ms": 2,
+    "detail": {
+      "shown": [
+        "Sending: “Atlas research” — 2 pages, as links to the live pages, with a saved excerpt for 1.",
+        "To: everyone who can view the project “Atlas” in the Portal. They open it read-only; nobody else can.",
+        "The pages are not copied. Each person opens a page in their own browser, which may ask them to sign in.",
+        "Left out (3): bank.example.test (private page); docs.example.test (looks like it carries a password, key or token); Atlas overview again (already in the packet).",
+        "A snapshot cannot be edited. Sending a revised packet later makes a new snapshot; the earlier one stays until you revoke it."
+      ],
+      "excluded": [
+        {
+          "label": "bank.example.test",
+          "reason": "private"
+        },
+        {
+          "label": "docs.example.test",
+          "reason": "secret"
+        },
+        {
+          "label": "Atlas overview again",
+          "reason": "duplicate"
+        }
+      ]
+    }
+  },
+  {
+    "name": "send: Alice's profile saves one project-scoped snapshot",
+    "status": "ok",
+    "ms": 1,
+    "detail": {
+      "id": "snap_01a252222f337679b277d54f88d7052e",
+      "projectId": "prj_01a252222e5173dcb017f0d1c340012c"
+    }
+  },
+  {
+    "name": "project viewer: Carol opens exactly the packet, read-only, from her own profile",
+    "status": "ok",
+    "ms": 1,
+    "detail": {
+      "entries": [
+        "Atlas overview",
+        "Pricing study"
+      ]
+    }
+  },
+  {
+    "name": "non-project members cannot open it: Dana (org, no workspace), a stranger, nobody",
+    "status": "ok",
+    "ms": 15,
+    "detail": {
+      "dana": 404,
+      "stranger": 404,
+      "nobody": 404
+    }
+  },
+  {
+    "name": "revised packet: a new snapshot (version 2); the first one is unchanged",
+    "status": "ok",
+    "ms": 3,
+    "detail": {
+      "v1": "snap_01a252222f337679b277d54f88d7052e",
+      "v2": "snap_01a252222f4576628c811b7383105598"
+    }
+  },
+  {
+    "name": "revoke: Alice withdraws version 1; Carol loses it and still opens version 2",
+    "status": "ok",
+    "ms": 1,
+    "detail": {
+      "carolAfterRevoke": 404
+    }
+  },
+  {
+    "name": "versioned send: exact receipt recovers; two author devices cannot overwrite a newer review",
+    "status": "ok",
+    "ms": 153,
+    "detail": {
+      "revision": 1,
+      "writes": 1
+    }
+  },
+  {
+    "name": "installed Browser: private draft and exact send address survive host restart without publishing the draft",
+    "status": "ok",
+    "ms": 4654,
+    "detail": {
+      "revision": 1,
+      "writes": 2,
+      "privateDraftRestored": true,
+      "atomicHoldRecovered": true,
+      "unpostedCheckPreservedNewerDraft": true,
+      "connectedRollback": null,
+      "managedEvidence": {
+        "restartedPortal": true,
+        "restartedAuthor": true,
+        "closedWithoutPublishing": true,
+        "oneReceiptRead": true,
+        "newerDraftPreserved": true,
+        "committedFirstStillShared": true,
+        "readOnlyPreparationCheck": {
+          "reopenedAuthor": true,
+          "teammateHidden": true,
+          "exactReceipt": true,
+          "noWrites": true
+        },
+        "renderedComposerRecoverAfterRestart": true
+      }
+    }
+  }
+]

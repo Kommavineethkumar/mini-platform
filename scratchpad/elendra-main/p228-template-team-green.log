@@ -1,0 +1,22 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/team-search.test.ts (7 tests) 67ms
+ ✓ test/reviewed-edit.test.ts (10 tests) 25ms
+ ✓ test/ui-wave2.test.tsx (153 tests) 7817ms
+   ✓ 1 · Tasks: loaded when it opens, refreshed by events, no timer while idle > a run started here shows up in the open Tasks view without any polling interval  454ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a restored message stays saved, held by its view, until it is sent; a reload before that still has it  533ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a claimed or discarded message leaves every other view's Unsent messages at once, and a crashed view's lease is noticed when it lapses  563ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > stores a bound chat's words and the edits after them in order, even when the first write is slow  786ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a failed read of the chat its new chat became keeps the composer on that chat: edits and sends go to it, then it shows  357ms
+   ✓ the Night Shift backdrop behind a new chat and an open thread > hero: the full, opaque scene in many dithered moss and olive tones  352ms
+
+ Test Files  3 passed (3)
+      Tests  170 passed (170)
+   Start at  21:06:40
+   Duration  9.42s (transform 3.35s, setup 0ms, collect 1.91s, tests 7.91s, environment 91ms, prepare 89ms)
+
+
+> @mini-app/agent@1.5.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,13 @@
+$ vitest run "test/ui-v3-workspace.test.tsx"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/ui-v3-workspace.test.tsx (24 tests) 1288ms
+   ✓ 3 · Full output viewer > loads the spilled output, searches all of it, and says honestly what was cut  635ms
+
+ Test Files  1 passed (1)
+      Tests  24 passed (24)
+   Start at  06:32:07
+   Duration  6.01s (transform 3.17s, setup 0ms, collect 4.24s, tests 1.29s, environment 136ms, prepare 71ms)
+
+$ tsc -p tsconfig.json --noEmit

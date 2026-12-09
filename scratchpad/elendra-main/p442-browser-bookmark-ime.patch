@@ -1,0 +1,65 @@
+diff --git a/apps/browser/src/ui/BookmarkDialog.test.tsx b/apps/browser/src/ui/BookmarkDialog.test.tsx
+index cab778e73..58a9084ea 100644
+--- a/apps/browser/src/ui/BookmarkDialog.test.tsx
++++ b/apps/browser/src/ui/BookmarkDialog.test.tsx
+@@ -99,3 +99,29 @@ it("saves the live name and exact folder when input and Save happen before repai
+   });
+   expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Latest title", folder: "f1" });
+ });
++
++it("does not save a bookmark while its name is still being composed", async () => {
++  const onSave = vi.fn(), onClose = vi.fn();
++  await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose }), root); });
++  const input = root.querySelector("input")!;
++  const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
++  const key = (name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
++  await act(async () => {
++    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
++    input.value = "り";
++    input.dispatchEvent(new Event("input", { bubbles: true }));
++    key("Enter");
++    save.click();
++    key("Escape");
++  });
++  expect(onSave).not.toHaveBeenCalled();
++  expect(onClose).not.toHaveBeenCalled();
++  await act(async () => {
++    input.value = "旅行";
++    input.dispatchEvent(new Event("input", { bubbles: true }));
++    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
++    key("Enter");
++    save.click();
++  });
++  expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "旅行", folder: null });
++});
+diff --git a/apps/browser/src/ui/BookmarkDialog.tsx b/apps/browser/src/ui/BookmarkDialog.tsx
+index 4a3a66dd2..a64643097 100644
+--- a/apps/browser/src/ui/BookmarkDialog.tsx
++++ b/apps/browser/src/ui/BookmarkDialog.tsx
+@@ -23,12 +23,13 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
+   const [folder, setFolder] = useState<string>(NO_FOLDER);
+   const folderMissing = folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder);
+   const saving = useRef(false);
++  const composing = useRef(false);
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState("");
+-  const close = () => { if (!saving.current) props.onClose(); };
++  const close = () => { if (!saving.current && !composing.current) props.onClose(); };
+   const save = async () => {
+     const { name, folder } = draft.current;
+-    if (saving.current || (folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder))) return;
++    if (saving.current || composing.current || (folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder))) return;
+     saving.current = true;
+     setBusy(true);
+     setError("");
+@@ -46,7 +47,9 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
+   return (
+     <Dialog title="Add bookmark" width={360} onClose={close}
+       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
+-      <Field label="Name" value={name} onInput={(next) => { draft.current.name = next; setName(next); }} onEnter={save} disabled={busy} autoFocus />
++      <div onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}>
++        <Field label="Name" value={name} onInput={(next) => { draft.current.name = next; setName(next); }} onEnter={save} disabled={busy} autoFocus />
++      </div>
+       <Select label="Folder" value={folder} onChange={(next) => { draft.current.folder = next; setFolder(next); setError(""); }} disabled={busy}
+         options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
+       {error && <ErrorNote error={error} />}

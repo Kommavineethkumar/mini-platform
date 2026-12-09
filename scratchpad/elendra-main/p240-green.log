@@ -1,0 +1,18 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests Pages.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/ui/Pages.test.tsx (30 tests) 810ms
+
+ Test Files  1 passed (1)
+      Tests  30 passed (30)
+   Start at  23:00:51
+   Duration  1.44s (transform 211ms, setup 0ms, collect 290ms, tests 810ms, environment 107ms, prepare 42ms)
+
+
+> @mini-app/browser@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> tsc -p tsconfig.json --noEmit
+

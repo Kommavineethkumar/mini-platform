@@ -1,0 +1,50 @@
+diff --git a/apps/browser/src/ui/Omnibox.test.tsx b/apps/browser/src/ui/Omnibox.test.tsx
+index 9c1e973e43f249ade78c09565bc65857f6130039..fdd8dd16b96ef1a6d04c1b70f8ff4301ed1be6d4 100644
+--- a/apps/browser/src/ui/Omnibox.test.tsx
++++ b/apps/browser/src/ui/Omnibox.test.tsx
+@@ -72,3 +72,18 @@ describe("Omnibox typing", () => {
+     expect(onGo).toHaveBeenCalledWith("https://github.com/org/repo49");
+   });
+ });
++
++it("keeps typing after immediately returning focus to the address bar", async () => {
++  vi.useFakeTimers();
++  try {
++    await show("https://example.com/path");
++    await act(async () => { input().focus(); input().blur(); input().focus(); });
++    await type("A new search");
++    await act(async () => { vi.advanceTimersByTime(150); });
++    expect(document.activeElement).toBe(input());
++    expect(input().value).toBe("A new search");
++    expect(input().getAttribute("aria-expanded")).toBe("true");
++  } finally {
++    vi.useRealTimers();
++  }
++});
+diff --git a/apps/browser/src/ui/Omnibox.tsx b/apps/browser/src/ui/Omnibox.tsx
+index e741e2287ae3ab8d33be2bc99bf3ac8d302f601f..9b7af127a5bd1b0031945481460191e5880fe77e 100644
+--- a/apps/browser/src/ui/Omnibox.tsx
++++ b/apps/browser/src/ui/Omnibox.tsx
+@@ -59,6 +59,8 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
+   // Focus swaps the short display text for the full address. A select() made inside the focus handler runs against the old, shorter
+   // value and collapses to the caret once the new one renders, so typing would append to the URL. Select again after that render.
+   const selectAfterFocus = useRef(false);
++  const blurTimer = useRef<ReturnType<typeof setTimeout>>();
++  useEffect(() => () => clearTimeout(blurTimer.current), []);
+   useEffect(() => { if (focused && selectAfterFocus.current) { selectAfterFocus.current = false; input.current?.select(); } }, [focused, text]);
+ 
+   const sec = securityOf(url);
+@@ -105,8 +107,11 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
+           aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
+           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
+           class={focused ? "" : "idle"}
+-          onFocus={(e) => { selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
+-          onBlur={() => { setTimeout(() => { setFocused(false); setEdited(false); }, 120); }}
++          onFocus={(e) => { clearTimeout(blurTimer.current); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
++          onBlur={() => {
++            clearTimeout(blurTimer.current);
++            blurTimer.current = setTimeout(() => { setFocused(false); setEdited(false); }, 120);
++          }}
+           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
+           onKeyDown={onKey} />
+         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}

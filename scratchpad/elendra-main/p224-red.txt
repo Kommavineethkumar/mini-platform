@@ -1,0 +1,51 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/projects-search-debounce.test.ts -t 'fresh check-in'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/projects-search-debounce.test.ts (3 tests | 1 failed | 2 skipped) 38ms
+   ↓ filters once for a burst of keystrokes, after the pause
+   ↓ posts a project check-in only once and locks its reviewed contents until the reply
+   × requires a fresh check-in after the sheet switches to another project 38ms
+     → expected <textarea id="f4" …(4)></textarea> to be null
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/projects-search-debounce.test.ts > requires a fresh check-in after the sheet switches to another project
+AssertionError: expected <textarea id="f4" …(4)></textarea> to be null
+
+- Expected: 
+null
+
++ Received: 
+<textarea
+  class="inp"
+  id="f4"
+  placeholder="What moved this week
+What is next
+What is in the way"
+  rows="7"
+  style="height: auto; padding: 8px 10px; resize: vertical;"
+/>
+
+ ❯ src/projects-search-debounce.test.ts:100:42
+     98|   await draw("p2"); await advance(0);
+     99|   expect(root.textContent).not.toContain("Private draft for engineerin…
+    100|   expect(root.querySelector("textarea")).toBeNull();
+       |                                          ^
+    101|   expect(spy.postCheckIn).not.toHaveBeenCalled();
+    102|   await begin();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  10:48:03
+   Duration  1.38s (transform 640ms, setup 0ms, collect 861ms, tests 38ms, environment 212ms, prepare 58ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/portal@0.1.0 test: `vitest run --passWithNoTests src/projects-search-debounce.test.ts -t 'fresh check-in'`
+Exit status 1

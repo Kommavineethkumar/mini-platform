@@ -1,0 +1,197 @@
+diff --git a/crates/mini-host/src/api.rs b/crates/mini-host/src/api.rs
+index cefb4bf28..f7ac18f57 100644
+--- a/crates/mini-host/src/api.rs
++++ b/crates/mini-host/src/api.rs
+@@ -77,6 +77,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
+         .route("/apps/install", post(install))
+         .route("/apps/install/confirm", post(install_confirm))
+         .route("/apps/{id}", get(get_app).delete(uninstall))
++        .route("/apps/{id}/uninstall-reviewed", post(uninstall_reviewed))
+         .route("/apps/{id}/enable", post(enable_app))
+         .route("/apps/{id}/disable", post(disable_app))
+         .route("/apps/{id}/stop", post(stop_app))
+@@ -850,6 +851,9 @@ fn app_detail_json(s: &S, id: String) -> Result<Value, ApiError> {
+     v["settings"] = apps::app_settings(s, &app)?;
+     v["storage"] = json!({ "keys": keys, "bytes": bytes });
+     v["installs"] = Value::Array(installs);
++    if let Some(review) = apps::uninstall_review(s, &app)? {
++        v["uninstallReview"] = review;
++    }
+     // kind, listing (screenshots), update policy and history, any update error (AK5, AK6).
+     if let (Some(extra), Some(o)) = (updates::app_extras(s, &s.current_context()?, &app).as_object(), v.as_object_mut()) {
+         for (k, x) in extra {
+@@ -1009,6 +1013,24 @@ async fn uninstall(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
+     ok(json!({ "removed": id, "scope": scope, "purged": purge, "stillRunning": still_running }))
+ }
+ 
++#[derive(Deserialize)]
++struct ReviewedUninstall {
++    scope: String,
++    review: String,
++    purge: bool,
++}
++
++async fn uninstall_reviewed(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<ReviewedUninstall>) -> ApiResult<Json<Value>> {
++    c.need_sc()?;
++    let scope = apps::parse_scope_param(&s, Some(&b.scope))?;
++    if apps::scope_label(&scope) != b.scope {
++        return Err(err(ErrorCode::InvalidInput, "Name the exact install scope."));
++    }
++    let (s2, id2, scope2) = (s.clone(), id.clone(), scope.clone());
++    let still_running = blocking(move || apps::uninstall_reviewed(&s2, &id2, &scope2, b.purge, &b.review)).await?;
++    ok(json!({ "removed": id, "scope": scope, "purged": b.purge, "stillRunning": still_running }))
++}
++
+ async fn enable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
+     c.need_shell()?;
+     let scope = install_scope_param(&s, &id, &q)?;
+diff --git a/crates/mini-host/src/apps.rs b/crates/mini-host/src/apps.rs
+index 37707f116..47d699a77 100644
+--- a/crates/mini-host/src/apps.rs
++++ b/crates/mini-host/src/apps.rs
+@@ -1565,13 +1565,55 @@ fn remove_dir_if_unused(state: &HostState, dir: &Path) {
+     }
+ }
+ 
++fn uninstall_review_key(state: &HostState, app: &InstalledApp, revision: u64, context_revision: u64, purge: bool) -> String {
++    sha256_hex(json!([
++        "uninstall-review-v1", state.shell_token, revision, context_revision, app.id, app.scope,
++        app.version, app.source, app.sha256, app.installed_at, purge
++    ]).to_string().as_bytes())
++}
++
++/// The review is local to this Host session. Inventory or workspace changes require a fresh review,
++/// including an identical reinstall with the same file hash and timestamp.
++pub(crate) fn uninstall_review(state: &HostState, shown: &InstalledApp) -> MiniResult<Option<Value>> {
++    let lock = app_lock(&shown.id);
++    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
++    let revision = state.store.app_revision();
++    let context_revision = state.store.active_revision();
++    let Some(app) = state.store.app_get(&shown.id, &shown.scope)? else { return Ok(None) };
++    let keep = uninstall_review_key(state, &app, revision, context_revision, false);
++    if shown.required || app.required || keep != uninstall_review_key(state, shown, revision, context_revision, false) {
++        return Ok(None);
++    }
++    Ok(Some(json!({
++        "keep": keep,
++        "purge": uninstall_review_key(state, &app, revision, context_revision, true)
++    })))
++}
++
+ /// Returns how many of the app's terminals were still running after the final sweep (0 normally).
+ /// Blocks while it waits for the app's terminals to exit: call it off the async runtime.
+ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<usize> {
++    uninstall_inner(state, id, scope, purge, None)
++}
++
++pub(crate) fn uninstall_reviewed(state: &HostState, id: &str, scope: &Scope, purge: bool, review: &str) -> MiniResult<usize> {
++    uninstall_inner(state, id, scope, purge, Some(review))
++}
++
++fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, review: Option<&str>) -> MiniResult<usize> {
+     // A second uninstall of the same app waits here, then finds it gone.
+     let lock = app_lock(id);
+     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
++    if let Some(review) = review {
++        if app.required {
++            return Err(MiniError::forbidden("Your organisation requires this app."));
++        }
++        let expected = uninstall_review_key(state, &app, state.store.app_revision(), state.store.active_revision(), purge);
++        if review != expected {
++            return Err(MiniError::new(ErrorCode::Conflict, "The reviewed install changed. Open its settings and review removal again."));
++        }
++    }
+     // Removing the data while a migration moves it is refused before anything is stopped or removed (fix round 2,
+     // item 5). Every migration starts under this app's lock, which is held here, so none can begin after this check.
+     if purge {
+@@ -1843,6 +1885,8 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
+     }
+     check_host_range(&manifest, env!("CARGO_PKG_VERSION"))?;
+     check_action_ids(state, &manifest)?;
++    let lock = app_lock(&manifest.id);
++    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+     let scope = Scope { kind: ScopeKind::User, id: None };
+     state.store.grants_delete_for_app(&manifest.id, Some(&scope))?;
+     for c in &manifest.capabilities {
+diff --git a/crates/mini-host/tests/uninstall_owned_work.rs b/crates/mini-host/tests/uninstall_owned_work.rs
+index a0e96c31a..146905e63 100644
+--- a/crates/mini-host/tests/uninstall_owned_work.rs
++++ b/crates/mini-host/tests/uninstall_owned_work.rs
+@@ -305,6 +305,13 @@ async fn uninstall_of_one_scope_keeps_terminals_until_the_last_install_goes() {
+     install(&base, &shell, &pkgs, SCOPED_APP, json!({"kind": "user"})).await;
+     install(&base, &shell, &pkgs, SCOPED_APP, json!({"kind": "workspace", "id": ws})).await;
+     let (sid, pid) = spawn_with_pid(&base, &shell, SCOPED_APP, &dir.path().join("pid"), "").await;
++    let (st, reviewed) = call("GET", format!("{base}/api/v1/apps/{SCOPED_APP}"), shell.clone(), json!({})).await;
++    assert_eq!(st, 200);
++    assert_eq!(reviewed["scope"]["kind"], "user");
++    let (st, _) = call("POST", format!("{base}/api/v1/apps/{SCOPED_APP}/uninstall-reviewed"), shell.clone(), json!({
++        "scope": format!("workspace:{ws}"), "review": reviewed["uninstallReview"]["keep"], "purge": false,
++    })).await;
++    assert_eq!(st, 409, "an exact review cannot be used on the other scope");
+     // Removing one scope's install: the other install still owns the terminal, so it keeps running.
+     let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{SCOPED_APP}?scope=workspace:{ws}"), shell.clone(), json!({})).await;
+     assert_eq!(st, 200, "{r}");
+@@ -885,3 +892,62 @@ async fn a_refused_disconnect_keeps_the_account_and_its_token() {
+     assert!(!accounts.as_array().unwrap().iter().any(|x| x["id"] == t.acct.as_str()), "{accounts}");
+     t.finish(b).await;
+ }
++
++#[cfg(unix)]
++#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
++async fn a_reviewed_removal_will_not_touch_an_identical_reinstall() {
++    let dir = tempfile::tempdir().unwrap();
++    let (host, base, shell) = start_host(dir.path()).await;
++    let id = "dev.test.reviewed-removal";
++    let app = format!("{base}/api/v1/apps/{id}");
++    let pkgs = dir.path().join("pkgs");
++    std::fs::create_dir_all(&pkgs).unwrap();
++    let pkg = app_pkg(&pkgs, id);
++    let install_same_package = || async {
++        let (status, first) = call("POST", format!("{base}/api/v1/apps/install"), shell.clone(), json!({
++            "source": {"kind": "file", "path": pkg}, "scope": {"kind": "user"},
++        })).await;
++        assert_eq!(status, 200, "{first}");
++        if first["status"] == "review" {
++            let (status, confirmed) = call("POST", format!("{base}/api/v1/apps/install/confirm"), shell.clone(), json!({
++                "reviewId": first["review"]["id"], "grants": ["host.pty"],
++            })).await;
++            assert_eq!(status, 200, "{confirmed}");
++        }
++    };
++    install_same_package().await;
++    let (status, first) = call("GET", app.clone(), shell.clone(), json!({})).await;
++    assert_eq!(status, 200);
++    let original = first["uninstallReview"]["purge"].as_str().expect("the review names this exact install");
++    let (status, removed) = call("DELETE", format!("{app}?scope=user"), shell.clone(), json!({})).await;
++    assert_eq!(status, 200, "{removed}");
++    install_same_package().await;
++    let (_, second) = call("GET", app.clone(), shell.clone(), json!({})).await;
++    assert_eq!(first["sha256"], second["sha256"]);
++    let replacement = second["uninstallReview"]["purge"].as_str().unwrap();
++    assert_ne!(original, replacement);
++    let pty = spawn_in(&base, &shell, id, None, None).await;
++
++    let (_, token) = call("POST", format!("{app}/token"), shell.clone(), json!({"instance":"notes"})).await;
++    let app_token = token["token"].as_str().unwrap().to_string();
++    let (status, stored) = call("POST", format!("{base}/api/v1/cap/storage.kv/set"), app_token.clone(), json!({
++        "key":"synthetic-note", "value":"keep this replacement's data",
++    })).await;
++    assert_eq!(status, 200, "{stored}");
++
++    let decline = |token: &str, purge| call("POST", format!("{app}/uninstall-reviewed"), shell.clone(), json!({
++        "scope": "user", "review": token, "purge": purge,
++    }));
++    assert_eq!(decline(original, true).await.0, 409);
++    assert_eq!(decline(replacement, false).await.0, 409, "the review also binds the data choice");
++    assert!(running_ids(&base, &shell).await.contains(&pty));
++    let (status, stored) = call("POST", format!("{base}/api/v1/cap/storage.kv/get"), app_token, json!({"key":"synthetic-note"})).await;
++    assert_eq!(status, 200);
++    assert_eq!(stored["value"], "keep this replacement's data");
++    let (status, current) = call("GET", app.clone(), shell.clone(), json!({})).await;
++    assert_eq!(status, 200);
++    assert_eq!(current["uninstallReview"]["purge"], replacement);
++    assert_eq!(decline(replacement, true).await.0, 200);
++    assert!(!running_ids(&base, &shell).await.contains(&pty));
++    host.stop().await.unwrap();
++}

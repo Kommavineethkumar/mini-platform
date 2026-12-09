@@ -1,0 +1,107 @@
+$ vitest run --passWithNoTests test/save.test.tsx -t "creates one reviewed new file"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/save.test.tsx (11 tests | 1 failed | 10 skipped) 427ms
+   × creates one reviewed new file and keeps its name when the Host refuses 427ms
+     → expected "spy" to be called once with arguments: [ 'host.fs', 'create', …(1) ]
+
+Received: 
+
+  1st spy call:
+
+  [
+    "host.fs",
+    "create",
+-   ObjectContaining {
+-     "path": StringMatching /new-note\.txt$/,
++   {
++     "content": "",
++     "createDirs": true,
++     "path": "${workspace}/new-note.txt",
+    },
+  ]
+
+  2nd spy call:
+
+  [
+    "host.fs",
+    "create",
+-   ObjectContaining {
+-     "path": StringMatching /new-note\.txt$/,
++   {
++     "content": "",
++     "createDirs": true,
++     "path": "${workspace}/new-note.txt",
+    },
+  ]
+
+
+Number of calls: 2
+
+   ↓ asks before closing even when the last edit has not repainted the tab
+   ↓ closes cleanly if the buffer returned to the saved text before the tab repaints
+   ↓ keeps a dirty tab open when save fails, and after edits during save
+   ↓ opens a file the host refuses as non-UTF-8 text as a binary note, not an error
+   ↓ asks for no editor while no file is open
+   ↓ says why when the editor cannot be loaded, opens no tab, and loads it on the next try
+   ↓ loads the editor once for files opened together, and each gets one tab
+   ↓ leaves the tab picked meanwhile in front when a file's editor arrives late, and keeps the late file one click away
+   ↓ keeps the tab picked while the remembered tab is still restoring
+   ↓ builds nothing for a file whose editor was still loading when the Editor closed
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/save.test.tsx > creates one reviewed new file and keeps its name when the Host refuses
+AssertionError: expected "spy" to be called once with arguments: [ 'host.fs', 'create', …(1) ]
+
+Received: 
+
+  1st spy call:
+
+  [
+    "host.fs",
+    "create",
+-   ObjectContaining {
+-     "path": StringMatching /new-note\.txt$/,
++   {
++     "content": "",
++     "createDirs": true,
++     "path": "${workspace}/new-note.txt",
+    },
+  ]
+
+  2nd spy call:
+
+  [
+    "host.fs",
+    "create",
+-   ObjectContaining {
+-     "path": StringMatching /new-note\.txt$/,
++   {
++     "content": "",
++     "createDirs": true,
++     "path": "${workspace}/new-note.txt",
+    },
+  ]
+
+
+Number of calls: 2
+
+ ❯ test/save.test.tsx:68:23
+     66|   try {
+     67|     await act(() => { const create = button("Create")!; create.click()…
+     68|     expect(mocks.cap).toHaveBeenCalledExactlyOnceWith("host.fs", "crea…
+       |                       ^
+     69|     expect(file()?.value).toBe("new-note.txt");
+     70|     await act(async () => { refuse(new Error("File name already exists…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  11:02:40
+   Duration  958ms (transform 364ms, setup 0ms, collect 45ms, tests 427ms, environment 213ms, prepare 56ms)
+
+error: script "test" exited with code 1

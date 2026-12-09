@@ -1,0 +1,52 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/notes2.test.ts (17 tests | 1 failed | 16 skipped) 9ms
+   ↓ live checklists > toggles exactly the given line and nothing else
+   ↓ live checklists > forces a state, and leaves non-task, fenced and out-of-range lines alone
+   ↓ live checklists > keeps CRLF line endings and identical duplicate lines apart
+   ↓ #tags > finds inline tags, ignoring headings, code, URL fragments and entities
+   ↓ #tags > counts notes per tag, most used first then A–Z
+   ↓ [[backlinks]] > extracts wiki links once each, with aliases, outside code
+   ↓ [[backlinks]] > resolves a title to the newest live note and lists who links here
+   ↓ capture provenance > only lets http(s) and mailto links through
+   ↓ capture provenance > formats a citation line
+   ↓ capture provenance > moves the bare source URL into a footer and never cites twice
+   ↓ capture provenance > notes.create.v1 keeps the source of a capture and leaves a plain note alone
+   ↓ trash > splits live and trashed notes, newest deletion first
+   ↓ trash > delete moves a note to Trash, hiding it everywhere until notes.restore.v1
+   ↓ trash > permanent delete removes the note for good, from Trash or directly
+   × trash > binds a reviewed permanent delete to the exact trashed note even if it is restored during confirmation 9ms
+     → expected { deleted: true } to deeply equal { deleted: false }
+   ↓ trash > never falls back to an unconditional delete when guarded storage is unavailable
+   ↓ trash > the sidebar drops a pinned note when it is trashed and gets it back on restore
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/notes2.test.ts > trash > binds a reviewed permanent delete to the exact trashed note even if it is restored during confirmation
+AssertionError: expected { deleted: true } to deeply equal { deleted: false }
+
+- Expected
++ Received
+
+  {
+-   "deleted": false,
++   "deleted": true,
+  }
+
+ ❯ test/notes2.test.ts:152:106
+    150|     const expectedTrashedAt = review!.trashedAt!;
+    151|     const input = { id, permanent: true, expectedWorkspace: ws, expect…
+    152|     expect(await worker["notes.delete.v1"]({ ...input, expectedTrashed…
+       |                                                                                                          ^
+    153|     expect(calls.some(call => call.op === "compareExchangeMany")).toBe…
+    154|     const cap = ctx.cap;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 16 skipped (17)
+   Start at  03:01:33
+   Duration  284ms (transform 42ms, setup 0ms, collect 42ms, tests 9ms, environment 0ms, prepare 37ms)
+

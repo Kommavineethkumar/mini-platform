@@ -1,0 +1,51 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Main.toolbar.test.ts (11 tests | 1 failed) 1923ms
+   ✓ answers the band's commands 90ms
+   ✓ steps its own bar and tab strip aside while the shell carries them, and takes them back after 134ms
+   ✓ a press from the band does what the same button in the pane does 139ms
+   ✓ answers the address field with the same rows the in-pane field would show 133ms
+   ✓ Return in the band's field opens what was typed in the current tab 110ms
+   ✓ ⌘L opens the band's field while it carries the bar, the pane's own otherwise 172ms
+   ✓ Ctrl/⌘+Shift+L is the shell's Look panel, not the address field 194ms
+   ✓ publishes its state for the band once it is ready, and takes it back when it goes 65ms
+   ✓ does not find after the user closes Find during the debounce delay  356ms
+   ✓ ignores a late Find error and runs a new query once when Enter beats debounce  357ms
+   × closes Find when switching tabs and never carries the old search into the next tab 172ms
+     → expected <input …(3)></input> to be null
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Main.toolbar.test.ts > closes Find when switching tabs and never carries the old search into the next tab
+AssertionError: expected <input …(3)></input> to be null
+
+- Expected: 
+null
+
++ Received: 
+<input
+  aria-label="Find in page"
+  class="find-inp"
+  placeholder="Find in page"
+/>
+
+ ❯ src/ui/Main.toolbar.test.ts:145:66
+    143|   const [original] = findIn.mock.calls[0] as unknown[];
+    144|   await call("toolbar.item", { id: "menu:newTab" });
+    145|   expect(root.querySelector('input[aria-label="Find in page"]')).toBeN…
+       |                                                                  ^
+    146|   await act(async () => { finish({ count: 7, index: 1 }); });
+    147|   expect(root.querySelector(".find-count")).toBeNull();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 passed (11)
+   Start at  17:10:34
+   Duration  3.12s (transform 654ms, setup 0ms, collect 754ms, tests 1.92s, environment 181ms, prepare 49ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/ui/Main.toolbar.test.ts

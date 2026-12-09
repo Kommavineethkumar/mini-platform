@@ -1,0 +1,314 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/ranged.test.ts (11 tests) 719ms
+   ✓ openWorkspaceBytes (what the host can do decides) > an older host that refuses files over 10 MB keeps the familiar 'larger than 10 MB' error  310ms
+ ✓ test/pdf.test.ts (22 tests) 380ms
+ ✓ test/find.test.ts (73 tests) 277ms
+ ✓ test/progress.test.ts (5 tests) 285ms
+ ✓ test/range-transport.test.ts (5 tests) 178ms
+ ✓ test/review.test.ts (9 tests) 92ms
+ ✓ test/model.test.ts (10 tests) 95ms
+ ✓ test/worker.test.ts (59 tests) 19ms
+ ✓ test/follow.test.ts (37 tests) 15ms
+ ✓ test/layout.test.ts (66 tests) 22ms
+ ✓ test/queries.test.ts (21 tests) 8ms
+ ✓ test/handlers.test.ts (11 tests) 10ms
+ ✓ test/extract.test.ts (8 tests) 2121ms
+   ✓ page text items handed out while extracting > gives each page's items once, in reading order, before that page's progress, from the one text read of the page  1003ms
+   ✓ page text items handed out while extracting > gives no items for a page after extraction was cancelled  1002ms
+ ✓ test/renderQueue.test.ts (27 tests) 5ms
+ ✓ test/keys.test.ts (31 tests) 7ms
+ ✓ test/docinfo.test.ts (29 tests) 6ms
+ ✓ test/dest.test.ts (7 tests) 4ms
+ ✓ test/core.test.ts (10 tests) 3ms
+ ✓ test/viewState.test.ts (9 tests) 2ms
+ ✓ test/pan.test.ts (13 tests) 4ms
+stderr | test/session.test.ts > ReaderSession: what the Properties sheet reads > pageSize() is null for a page that cannot be read, and with no document open
+reader: text extraction failed Error: bad page
+    at Object.getPage (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/session.test.ts:521:69)
+    at readPage (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/src/reading/extract.ts:70:26)
+    at extractModel (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/src/reading/extract.ts:125:24)
+    at ReaderSession.extract (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/src/session.ts:305:21)
+
+stderr | test/session.test.ts > ReaderSession: what the Properties sheet reads > pageSize() rejects with an AbortError when another document opened before the answer
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > Close PDF saves a waiting page turn once, as the closed document's own place
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > several turns and scrolls before closing are one save, of the last place
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > a place the timer already saved is not saved again by closing
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > opening another document saves the one being left, with its turn, and its timer never sees the new one
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > a file picked from the computer is never saved: not when turned, closed, or replaced by a workspace PDF
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > reads and saves in the workspace the document was opened in, wherever the person is by then
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > the same path in another workspace is another document: the one left is saved where it was opened, the new one where it is
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > a harness that names no workspace is called as before: an action and its input, nothing beside them
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > keeps no position for a document read while the workspace changed: no resume, no save
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > a save still on its way is not overtaken by the one taken after it
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+stderr | test/session.test.ts > ReaderSession: the position is saved when a document is left > a save the host refuses is dropped: not sent again, not sent elsewhere, and the next document still saves
+reader: text extraction failed Error: 
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5937
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs:2:5966
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:10)
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:667:57)
+    at VitestExecutor.directRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:375:14)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at VitestExecutor.cachedRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:189:11)
+    at VitestExecutor.dependencyRequest (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:239:10)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/test/pdf-node.ts:5:1
+    at VitestExecutor.runModule (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vite-node@3.2.4_@types+node@26.6.6/node_modules/vite-node/dist/client.mjs:397:4) {
+  message: 'Pages tree contains circular reference.',
+  name: 'UnknownErrorException',
+  details: 'FormatError: Pages tree contains circular reference.'
+}
+
+ ✓ test/session.test.ts (57 tests) 5871ms
+   ✓ ReaderSession > goto clamps, observe does not ask the view to scroll, and a path-less file is never saved  1506ms
+   ✓ ReaderSession > remembers a rotation per document: restored on open, saved after the delay, reset by a different document  1505ms
+   ✓ ReaderSession > does not send a rotation it does not know: a failed library lookup leaves the stored one alone until the person rotates  1525ms
+ ✓ test/marksLayer.test.tsx (10 tests) 3199ms
+   ✓ marksFor > draws at most 2000 boxes, the first ones, and keeps the current match's even beyond them  3190ms
+ ❯ test/review-panel.test.tsx (16 tests | 1 failed | 2 skipped) 783ms
+   ✓ review panel > quotes the passage picked in the document, tied to the revision and hash on screen 10ms
+   ✓ review panel > P105 keeps an unsent comment on its original page and passage 6ms
+   ✓ review panel > P105 does not show a private draft after switching Portal accounts 2ms
+   ✓ review panel > P105 keeps a private draft across reopen without replacing newer text or auto-sending 163ms
+   ✓ review panel > sends one review comment while its first submission is still pending 5ms
+   ✓ review panel > keeps a reply with its original thread across revision and review changes without posting 8ms
+   × review panel > keeps an unsent reply privately and restores it only to the original review and comment 163ms
+     → expected '' to be 'Only my unsent reply' // Object.is equality
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again 263ms
+   ✓ review panel > a selection that is not on the page's text becomes a page note and says so 1ms
+   ✓ review panel > a page without a text layer shows the text fallback in place of a passage 0ms
+   ✓ review panel > waits for the text before sharing, then lists exactly what leaves 3ms
+   ✓ review panel > without a Portal, explains that reading still works 0ms
+   ✓ share a review to the selected project > clears the selected revision immediately when the project changes 53ms
+   ✓ share a review to the selected project > ignores a late project response and revises only the matching selected review 105ms
+   ↓ P105 real Portal keeps a draft on the reviewed passage while two people change revisions
+   ↓ P164 real Portal confirms a lost reply on its original thread after Reader reopens
+ ✓ test/pageView.test.tsx (31 tests) 3346ms
+   ✓ PageView find marks > draws at most 2000 marks and keeps the current match among them when it lies beyond  1584ms
+ ✓ test/review-open-race.test.tsx (3 tests) 515ms
+   ✓ keeps the last requested revision open when the first download arrives late  316ms
+ ✓ test/chrome-shell.test.tsx (34 tests) 71ms
+ ✓ test/print.test.ts (72 tests) 44ms
+ ✓ test/thumbnails.test.tsx (25 tests) 492ms
+ ✓ test/app-keys.test.tsx (19 tests) 4255ms
+   ✓ App keys act on the state the previous key left > N zoom-in presses apply N zoom steps  504ms
+   ✓ App keys act on the state the previous key left > a size key right after r acts on the view r switched to  507ms
+   ✓ the hand tool shortcut > Shift+H turns the hand tool on and off, and says so  1006ms
+   ✓ the hand tool shortcut > two presses with no render in between end in the starting tool  506ms
+   ✓ the hand tool shortcut > plain h does not touch the tool  504ms
+   ✓ switching views keeps the page > leaving the reading view lands on the page it was on, not where the pane was scrolled  506ms
+   ✓ switching views keeps the page > entering the reading view keeps the reported page  304ms
+ ✓ test/printDialog.test.tsx (29 tests) 67ms
+ ✓ test/reflowScroll.test.tsx (61 tests) 62ms
+ ✓ test/shortcuts.test.tsx (9 tests) 54ms
+ ✓ test/presentation.test.tsx (26 tests) 47ms
+ ✓ test/properties.test.tsx (9 tests) 27ms
+ ✓ test/links.test.ts (107 tests) 15ms
+ ✓ test/ui.test.tsx (11 tests) 33ms
+ ✓ test/save.test.ts (13 tests) 12ms
+ ✓ test/usePageFind.test.tsx (10 tests) 7ms
+ ✓ test/usePrint.test.tsx (19 tests) 5ms
+ ✓ test/useSaveCopy.test.tsx (10 tests) 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-panel.test.tsx > review panel > keeps an unsent reply privately and restores it only to the original review and comment
+AssertionError: expected '' to be 'Only my unsent reply' // Object.is equality
+
+- Expected
++ Received
+
+- Only my unsent reply
+
+ ❯ test/review-panel.test.tsx:296:27
+    294|     await type(field(), "");
+    295|     await press("Restore saved reply");
+    296|     expect(field().value).toBe("Only my unsent reply");
+       |                           ^
+    297|     await press("Remove saved reply");
+    298|     expect(field().value).toBe("Only my unsent reply");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 39 passed (40)
+      Tests  1 failed | 1031 passed | 2 skipped (1034)
+   Start at  05:01:10
+   Duration  9.37s (transform 2.20s, setup 0ms, collect 4.36s, tests 23.16s, environment 2.30s, prepare 1.50s)
+

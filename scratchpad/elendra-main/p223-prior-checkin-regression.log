@@ -1,0 +1,81 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.46s
+     Running tests/project_management.rs (target/debug/deps/project_management-ffd172e613adb09d)
+
+running 2 tests
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ✓ test/receipt-recovery.ui.test.tsx (8 tests | 7 skipped) 263ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 7 skipped (8)
+   Start at  20:01:45
+   Duration  1.92s (transform 622ms, setup 0ms, collect 925ms, tests 263ms, environment 308ms, prepare 100ms)
+
+test rendered_checkin_retries_before_delayed_original_without_duplicate_or_snapshot ... ok
+stderr | test/receipt-recovery.ui.test.tsx > shows a legacy post once after a lost reply against an earlier Portal
+GET http://127.0.0.1:61433/portal/v1/projects/prj_01a2561150f7755aa3fabfc9bc6a8e83/check-in-operations/164297d5-04e1-4337-8720-281780e80716 404 (Not Found)
+
+ ✓ test/receipt-recovery.ui.test.tsx (8 tests | 7 skipped) 143ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 7 skipped (8)
+   Start at  20:01:46
+   Duration  1.49s (transform 340ms, setup 0ms, collect 462ms, tests 143ms, environment 207ms, prepare 104ms)
+
+test rendered_checkin_uses_earlier_portal_without_automatically_reposting ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 3.65s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running tests/checkin_snapshot_client.rs (target/debug/deps/checkin_snapshot_client-0298a98b1840a79d)
+
+running 3 tests
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+GET http://127.0.0.1:61496/portal/v1/snapshots/iAVqte_9j9-egvrULGhWFep4cfaPmzCU5vgEu63crcE 404 (Not Found)
+
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+POST http://127.0.0.1:61495/portal/v1/orgs/org_01a256115e0471bfb8af716289a22de8/snapshots 400 (Bad Request)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 196ms
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+GET http://127.0.0.1:61497/portal/v1/snapshots/Y8TmIEg8hoqY7QuFZ8OWgaSv4efMNZ7RDokiwoCH2mk 404 (Not Found)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 141ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  20:01:49
+   Duration  2.04s (transform 467ms, setup 0ms, collect 678ms, tests 196ms, environment 241ms, prepare 152ms)
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  20:01:49
+   Duration  2.06s (transform 455ms, setup 0ms, collect 674ms, tests 141ms, environment 235ms, prepare 107ms)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 188ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  20:01:49
+   Duration  2.08s (transform 475ms, setup 0ms, collect 685ms, tests 188ms, environment 230ms, prepare 97ms)
+
+test check_in_snapshot_is_visible_only_in_its_project ... ok
+test check_in_stays_posted_when_snapshot_is_refused ... ok
+test release_report_uses_only_reviewed_readiness_and_exact_scope ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.73s
+

@@ -1,0 +1,42 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ❯ test/paste-scope.ui.test.tsx (3 tests | 1 failed | 2 skipped) 118ms
+   ↓ dismisses a paste approval when Terminal changes tab
+   ↓ dismisses a paste approval when Terminal changes hidden
+   × starts a fresh Find when switching panes and rejects late background pane counts 118ms
+     → expected <input class="inp findq" …(4)></input> to be null
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/paste-scope.ui.test.tsx > starts a fresh Find when switching panes and rejects late background pane counts
+AssertionError: expected <input class="inp findq" …(4)></input> to be null
+
+- Expected: 
+null
+
++ Received: 
+<input
+  aria-label="Find in terminal output"
+  autocomplete="off"
+  class="inp findq"
+  placeholder="Find"
+  type="text"
+/>
+
+ ❯ test/paste-scope.ui.test.tsx:119:19
+    117|   await act(() => { tab()!.click(); });
+    118|   await vi.waitFor(() => expect(fixture.panes.has("two")).toBe(true));
+    119|   expect(field()).toBeNull();
+       |                   ^
+    120|   await openFind();
+    121|   expect(field()?.value).toBe("");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  05:56:27
+   Duration  920ms (transform 265ms, setup 0ms, collect 406ms, tests 118ms, environment 162ms, prepare 49ms)
+

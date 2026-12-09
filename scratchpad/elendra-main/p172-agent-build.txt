@@ -1,0 +1,3 @@
+PASS: built and packed dev.mini.agent@1.10.0, 838292 bytes
+PASS: normal Agent dist fingerprint unchanged (63e39c70c3d475fc07064f21d921e4ab052c3fef57e179a0602ebf50145305e5)
+ebe0f14f382468ca566f4a747a500e7edc92d6f719509c0284efd5fff7cf9ade  scratchpad/elendra-main/p172-agent-local.minipkg

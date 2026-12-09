@@ -1,0 +1,67 @@
+$ vitest run --passWithNoTests src/ui/BookmarkDialog.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/BookmarkDialog.test.tsx (5 tests | 1 failed) 21ms
+   ✓ asks for a name and folder before saving (BRW-16) 10ms
+   ✓ falls back to the page title and no folder 2ms
+   ✓ names the folder in the toast 0ms
+   ✓ keeps the reviewed name and folder if a bookmark save cannot be confirmed 3ms
+   × saves the live name and exact folder when input and Save happen before repaint 5ms
+     → expected "spy" to be called once with arguments: [ { title: 'Latest title', …(1) } ]
+
+Received: 
+
+  1st spy call:
+
+  [
+    {
+-     "folder": "f1",
+-     "title": "Latest title",
++     "folder": null,
++     "title": "Docs",
+    },
+  ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/BookmarkDialog.test.tsx > saves the live name and exact folder when input and Save happen before repaint
+AssertionError: expected "spy" to be called once with arguments: [ { title: 'Latest title', …(1) } ]
+
+Received: 
+
+  1st spy call:
+
+  [
+    {
+-     "folder": "f1",
+-     "title": "Latest title",
++     "folder": null,
++     "title": "Docs",
+    },
+  ]
+
+
+Number of calls: 1
+
+ ❯ src/ui/BookmarkDialog.test.tsx:99:18
+     97|     save.click();
+     98|   });
+     99|   expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Latest titl…
+       |                  ^
+    100| });
+    101| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 passed (5)
+   Start at  11:15:49
+   Duration  611ms (transform 167ms, setup 0ms, collect 224ms, tests 21ms, environment 152ms, prepare 41ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,89 @@
+diff --git a/apps/canvas/src/ChatPanel.tsx b/apps/canvas/src/ChatPanel.tsx
+index 22ee45c22..e6dc507b3 100644
+--- a/apps/canvas/src/ChatPanel.tsx
++++ b/apps/canvas/src/ChatPanel.tsx
+@@ -49,7 +49,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+   const [problem, setProblem] = useState<string>();
+   const [busy, setBusy] = useState(false);
+   const [dismissing, setDismissing] = useState(false);
+-  const live = useRef(false), writing = useRef(false);
++  const live = useRef(false), writing = useRef(false), dismissal = useRef(false);
+   const { kv, workspace, key } = draftStorage ?? {};
+ 
+   const holdKey = key && `${key}:sending`;
+@@ -104,7 +104,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+   });
+   const close = () => { if (!writing.current) onClose(); };
+   const dismissRefusal = async (clientId: string) => {
+-    if (dismissing || !live.current) return;
++    if (dismissal.current || writing.current || !loaded || !live.current) return;
++    dismissal.current = true;
+     setDismissing(true); setProblem(undefined);
+     try {
+       if (!await chat.dismissRefusal(clientId)) {
+@@ -114,7 +115,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+       }
+     } catch {
+       if (live.current) setProblem("Mini couldn't dismiss this refusal. Reopen chat to check it.");
+-    } finally { if (live.current) setDismissing(false); }
++    } finally { dismissal.current = false; if (live.current) setDismissing(false); }
+   };
+   const editable = loaded && !busy;
+   const useSavedDraft = () => {
+@@ -284,7 +285,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+           <p>Not sent. Portal refused this message because the chat was read-only. Only you can copy this text on this device.</p>
+           <textarea class="inp" aria-label="Refused message text" rows={2} readOnly
+             value={segments(row.body).map(s => "mention" in s ? `@${chat.names[s.mention] ?? s.mention}` : s.text).join("")} />
+-          <Button type="button" size="sm" disabled={dismissing} onClick={() => void dismissRefusal(row.clientId)}>Dismiss refused message</Button>
++          <Button type="button" size="sm" disabled={dismissing || !editable} onClick={() => void dismissRefusal(row.clientId)}>Dismiss refused message</Button>
+         </div>)}
+       </section>}
+       {chat.status === "ready" && chat.canWrite && availableDraft && draft !== availableDraft.text &&
+diff --git a/apps/canvas/test/collab.ui.test.tsx b/apps/canvas/test/collab.ui.test.tsx
+index 910ecee39..c511527ba 100644
+--- a/apps/canvas/test/collab.ui.test.tsx
++++ b/apps/canvas/test/collab.ui.test.tsx
+@@ -188,6 +188,8 @@ function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
+   return { collab, kv, setScope(s: CollabScope) { cur = s; [...subs].forEach((cb) => cb(s)); } };
+ }
+ 
++import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
++
+ const host = document.createElement("div");
+ document.body.append(host);
+ const opened: { close(): void }[] = [];
+@@ -2629,3 +2631,34 @@ function need<T>(v: T | null | undefined, what: string): T {
+   if (v == null) throw new Error(`missing ${what}`);
+   return v;
+ }
++
++it("dismisses just one Canvas refused message before the panel repaint", async () => {
++  let finish!: (ok: boolean) => void;
++  const pending = new Promise<boolean>(resolve => { finish = resolve; });
++  const dismiss = vi.fn(() => pending);
++  const send = vi.fn(async () => undefined);
++  const chat: CanvasChat = {
++    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
++    items: [], failed: {}, refusals: [
++      { clientId: "original", from: "user:usr_me", conversation: "fixture", body: "First refused draft", at: 1 },
++      { clientId: "neighbor", from: "user:usr_me", conversation: "fixture", body: "Other refused draft", at: 2 },
++    ], dismissRefusal: dismiss, me: "user:usr_me", names: {}, unread: 0, send,
++    async readSendReceipt() { return undefined; }, markRead() {},
++  };
++  const paint = async (visible: CanvasChat) => {
++    await act(async () => { render(<ChatPanel chat={visible} peers={[]} onClose={() => {}} />, host); });
++  };
++  const buttons = () => [...host.querySelectorAll("button")].filter(b => b.textContent === "Dismiss refused message");
++  await paint(chat);
++  try {
++    const [one, two] = buttons();
++    await act(() => { one.click(); one.click(); two.click(); });
++    expect(dismiss.mock.calls).toEqual([["original"]]);
++    expect(buttons().every(b => b.disabled)).toBe(true);
++    await act(async () => { finish(true); });
++    await paint({ ...chat, refusals: chat.refusals.slice(1) });
++    expect((host.querySelector('textarea[aria-label="Refused message text"]') as HTMLTextAreaElement)?.value).toBe("Other refused draft");
++    expect(buttons()[0]?.disabled).toBe(false);
++    expect(send).not.toHaveBeenCalled();
++  } finally { await act(async () => { finish(true); }); }
++});

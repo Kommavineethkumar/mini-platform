@@ -1,0 +1,33 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.45s
+     Running tests/project_management.rs (target/debug/deps/project_management-ffd172e613adb09d)
+
+running 2 tests
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ✓ test/receipt-recovery.ui.test.tsx (8 tests | 7 skipped) 244ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 7 skipped (8)
+   Start at  19:56:48
+   Duration  1.16s (transform 292ms, setup 0ms, collect 391ms, tests 244ms, environment 188ms, prepare 62ms)
+
+stderr | test/receipt-recovery.ui.test.tsx > shows a legacy post once after a lost reply against an earlier Portal
+GET http://127.0.0.1:50340/portal/v1/projects/prj_01a2560cc88c7477bac7e748e95cd938/check-in-operations/9f91810f-860d-43ca-8666-174be003f552 404 (Not Found)
+
+test rendered_checkin_retries_before_delayed_original_without_duplicate_or_snapshot ... ok
+ ✓ test/receipt-recovery.ui.test.tsx (8 tests | 7 skipped) 131ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 7 skipped (8)
+   Start at  19:56:48
+   Duration  766ms (transform 210ms, setup 0ms, collect 272ms, tests 131ms, environment 106ms, prepare 48ms)
+
+test rendered_checkin_uses_earlier_portal_without_automatically_reposting ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 2.34s
+

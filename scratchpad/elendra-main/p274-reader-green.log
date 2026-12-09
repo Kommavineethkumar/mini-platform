@@ -1,0 +1,15 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/review-open-race.test.tsx (9 tests) 1351ms
+   ✓ keeps the last requested revision open when the first download arrives late  307ms
+ ✓ test/review-panel.test.tsx (21 tests | 2 skipped) 1688ms
+   ✓ review panel > keeps an unsent reply privately and restores it only to the original review and comment  314ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)  380ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)  417ms
+
+ Test Files  2 passed (2)
+      Tests  28 passed | 2 skipped (30)
+   Start at  03:11:06
+   Duration  2.46s (transform 768ms, setup 0ms, collect 1.02s, tests 3.04s, environment 181ms, prepare 62ms)
+

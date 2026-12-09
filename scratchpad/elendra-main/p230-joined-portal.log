@@ -1,0 +1,43 @@
+
+running 2 tests
+test delayed_schedule_save_refuses_newer_event ... 
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:49959 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 164ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  21:35:49
+   Duration  1.37s (transform 552ms, setup 0ms, collect 738ms, tests 164ms, environment 230ms, prepare 53ms)
+
+ok
+test delayed_schedule_series_deletion_refuses_newer_event ... 
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:50035 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 159ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  21:35:51
+   Duration  1.13s (transform 427ms, setup 0ms, collect 572ms, tests 159ms, environment 133ms, prepare 48ms)
+
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.59s
+
+
+> @mini-app/schedule@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+> tsc -p tsconfig.json --noEmit
+

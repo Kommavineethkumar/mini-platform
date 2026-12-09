@@ -1,0 +1,50 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests collab.ui -t 'brief and its open editor'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/collab.ui.test.tsx (10 tests | 1 failed | 9 skipped) 1207ms
+   ↓ Notes in a team workspace > syncs notes and the pinned order between teammates
+   ↓ Notes in a team workspace > shows who is here and who is editing, and tells teammates what I have open
+   ↓ Notes for a view-only role > viewer: shows the note, marks the editor read-only and sends nothing
+   ↓ Notes for a view-only role > guest: shows the note, marks the editor read-only and sends nothing
+   ↓ Notes for a view-only role > announces a change of access politely and unlocks the editor
+   ↓ Personal isolation > my personal copy starts from the team's notes and stays apart from them
+   ↓ Personal isolation > a viewer can write in their personal copy
+   ↓ Personal isolation > a personal workspace keeps its notes in local storage and opens no room
+   ↓ Personal isolation > moving from a team workspace to a personal one closes the room and announces it
+   × closes a project brief and its open editor when Notes changes project 1207ms
+     → expected undefined to be 'Private unsent text from the original…' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/collab.ui.test.tsx > closes a project brief and its open editor when Notes changes project
+AssertionError: expected undefined to be 'Private unsent text from the original…' // Object.is equality
+
+- Expected: 
+"Private unsent text from the original project."
+
++ Received: 
+undefined
+
+ ❯ test/collab.ui.test.tsx:370:107
+    368|   await vi.waitFor(() => expect(host.querySelector(".brief")).toBeNull…
+    369|   await click(byText("Project brief"));
+    370|   await vi.waitFor(() => expect(host.querySelector<HTMLTextAreaElement…
+       |                                                                                                           ^
+    371|   expect(net.log.some(op => JSON.stringify(op).includes(draft))).toBe(…
+    372|   await click(byText("Cancel"));
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 skipped (10)
+   Start at  23:20:56
+   Duration  2.10s (transform 400ms, setup 0ms, collect 503ms, tests 1.21s, environment 181ms, prepare 42ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/notes@1.0.0 test: `vitest run --passWithNoTests collab.ui -t 'brief and its open editor'`
+Exit status 1

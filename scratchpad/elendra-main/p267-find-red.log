@@ -1,0 +1,45 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Main.toolbar.test.ts (12 tests | 1 failed | 11 skipped) 156ms
+   ↓ answers the band's commands
+   ↓ steps its own bar and tab strip aside while the shell carries them, and takes them back after
+   ↓ a press from the band does what the same button in the pane does
+   ↓ answers the address field with the same rows the in-pane field would show
+   ↓ Return in the band's field opens what was typed in the current tab
+   ↓ ⌘L opens the band's field while it carries the bar, the pane's own otherwise
+   ↓ Ctrl/⌘+Shift+L is the shell's Look panel, not the address field
+   ↓ publishes its state for the band once it is ready, and takes it back when it goes
+   ↓ does not find after the user closes Find during the debounce delay
+   ↓ ignores a late Find error and runs a new query once when Enter beats debounce
+   ↓ closes Find when switching tabs and never carries the old search into the next tab
+   × waits for Find composition and ignores a held Enter before running one fresh search 156ms
+     → expected true to be false // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Main.toolbar.test.ts > waits for Find composition and ignores a held Enter before running one fresh search
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/ui/Main.toolbar.test.ts:172:58
+    170|     field.dispatchEvent(new InputEvent("input", { bubbles: true, isCom…
+    171|   });
+    172|   expect(await key({ key: "Enter", isComposing: true })).toBe(false);
+       |                                                          ^
+    173|   expect(await key({ key: "Escape" }, 229)).toBe(false);
+    174|   await act(async () => { await new Promise(resolve => setTimeout(reso…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 skipped (12)
+   Start at  02:20:52
+   Duration  1.26s (transform 650ms, setup 0ms, collect 727ms, tests 156ms, environment 147ms, prepare 34ms)
+

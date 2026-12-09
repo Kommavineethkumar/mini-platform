@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash,randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { readFile,mkdtemp,rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve,join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+const [bin,bun] = process.argv.slice(2);
+assert.equal(createHash('sha256').update(await readFile(bin)).digest('hex'),'1011be63f6f5fbe2a0b604ce05b14a6b41749751f9ae9c16d614525a6dad3272');
+const home=await mkdtemp(join(tmpdir(),'mini-portal-channel-'));
+const env={HOME:home,MINI_HOME:home,MINI_KEYSTORE:'keyfile',MINI_SHELL_ENV:'0',PATH:'/opt/homebrew/bin:/usr/bin:/bin'};
+let portal,stage='start fixture';
+try {
+  const socket=createServer().listen(0,'127.0.0.1');
+  await once(socket,'listening');
+  const listen='127.0.0.1:'+socket.address().port, base='http://'+listen;
+  await new Promise(close=>socket.close(close));
+  portal=spawn(resolve(bin), ['portal','--data',join(home,'portal'),'--closed','--listen',listen,'--public-url',base],{cwd:home,env,stdio:['ignore','pipe','pipe']});
+  let output='',error=false;
+  portal.on('error',()=>{error=true;});
+  for(const stream of [portal.stdout,portal.stderr]) stream.on('data',b=>{output+=b;});
+  let setup;
+  for(let i=0;i<100&&!setup&&!error;i++){
+    setup=output.includes('Mini portal running at '+base) && /Setup code:\s*([\w-]+)/.exec(output)?.[1];
+    if(!setup) await pause(50);
+  }
+  assert(setup);
+  async function post(path,body,token){
+    const r=await fetch(base+'/portal/v1'+path,{method:'POST',headers:{'Content-Type':'application/json',...(token ? {Authorization:'Bearer '+token} : {})},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(5000)});
+    assert(r.ok);
+    return r.json();
+  }
+  stage='enroll fixture members';
+  const owner=await post('/auth/register',{name:'Operator',email:'owner@fixture.test',password:randomUUID(),setupCode:setup});
+  const org=(await post('/orgs',{name:'Fixture messages',slug:'fixture-messages'},owner.token)).org.id;
+  const workspace=(await post('/orgs/'+org+'/workspaces',{name:'Shared area'},owner.token)).workspace.id;
+  const elsewhere=(await post('/orgs/'+org+'/workspaces',{name:'Control area'},owner.token)).workspace.id;
+  const project=(await post('/workspaces/'+workspace+'/projects',{name:'Project area',slug:'fixture-area'},owner.token)).project.id;
+  const member=async (name,ws)=>{
+    const email=name.toLowerCase()+'@fixture.test';
+    const invite=await post('/orgs/'+org+'/invites',{email,role:'member',workspaceIds:[ws]},owner.token);
+    const result=await post('/auth/register',{email,name,password:randomUUID(),inviteToken:invite.token});
+    return {id:result.user.id,token:result.token};
+  };
+  const author=await member('Author',workspace);
+  const peer=await member('Teammate',workspace);
+  const control=await member('Control',elsewhere);
+  stage='rendered project channel checks';
+  const test=spawn(resolve(bun),['run','test','src/messages-ui.test.ts','-t','real disposable Portal'],{cwd:resolve('apps/portal'),stdio:'inherit',env:{
+    ...env,MINI_CHANNEL_PORTAL_FIXTURE:JSON.stringify({base:base+'/portal/v1',org,workspace,project,author,peer,control}),
+  }});
+  const [status]=await once(test,'exit');
+  assert.equal(status,0);
+  console.log('PASS: exact project channel and excluded control');
+} catch { throw new Error('Disposable channel rehearsal stopped at '+stage); }
+finally {
+  if(portal?.pid && portal.exitCode===null && portal.signalCode===null){
+    const done=once(portal,'exit');portal.kill('SIGTERM');
+    if(!(await Promise.race([done.then(()=>true),pause(6000,false,{ref:false})]))){portal.kill('SIGKILL');await done;}
+  }
+  await rm(home,{force:true,recursive:true});
+}

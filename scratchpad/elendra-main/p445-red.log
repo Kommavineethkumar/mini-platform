@@ -1,0 +1,61 @@
+$ vitest run --passWithNoTests src/collaboration-inbox-scope.test.ts -t "once while the reply"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/collaboration-inbox-scope.test.ts (15 tests | 1 failed | 14 skipped) 23ms
+   ↓ clears the old organization inbox immediately on switch, with no false caught-up state
+   ↓ loads for the new account even when the organization ID matches, ignoring an old completion
+   ↓ ignores a superseded live refresh that would bring back unread rows
+   × opens an unread thread and marks it read once while the reply is pending 22ms
+     → expected [ [ 'alpha', 'POST', …(2) ], …(1) ] to deeply equal [ [ 'alpha', 'POST', …(2) ] ]
+   ↓ opens the exact task and marks it read in the inbox's displayed account
+   ↓ updates the open inbox from a burst of messages in the shown account and opens the exact mention
+   ↓ refreshes an open inbox from a real host message event and records the exact read
+   ↓ shows a scoped Agent change notice and marks it read without opening or changing a task
+   ↓ opens exact Agent feedback read-only and ignores mismatched and late replies
+   ↓ previews only the exact published revision without recording a review or marking it read
+   ↓ reads the version 2 signed-off decision without changing its task
+   ↓ reads the version 2 changes-requested decision without changing its task
+   ↓ refreshes and retires Agent review notices from bodyless events for the displayed account and org
+   ↓ opens only the version 3 preview matching the displayed notification
+   ↓ opens only the version 3 decision matching the displayed notification
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/collaboration-inbox-scope.test.ts > opens an unread thread and marks it read once while the reply is pending
+AssertionError: expected [ [ 'alpha', 'POST', …(2) ], …(1) ] to deeply equal [ [ 'alpha', 'POST', …(2) ] ]
+
+- Expected
++ Received
+
+@@ -3,6 +3,12 @@
+      "alpha",
+      "POST",
+      "/orgs/one/notifications/notice-Queued%20thread/read",
+      {},
+    ],
++   [
++     "alpha",
++     "POST",
++     "/orgs/one/notifications/notice-Queued%20thread/read",
++     {},
++   ],
+  ]
+
+ ❯ src/collaboration-inbox-scope.test.ts:122:22
+    120|     act(() => { open.click(); open.click(); });
+    121|     const writes = () => world.request.mock.calls.filter(([, method]) …
+    122|     expect(writes()).toEqual([["alpha", "POST", "/orgs/one/notificatio…
+       |                      ^
+    123|     expect(world.openBoard).toHaveBeenCalledTimes(1);
+    124|     expect(open.disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 14 skipped (15)
+   Start at  15:20:46
+   Duration  1.11s (transform 496ms, setup 0ms, collect 694ms, tests 23ms, environment 178ms, prepare 39ms)
+
+error: script "test" exited with code 1

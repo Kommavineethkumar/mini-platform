@@ -1,0 +1,48 @@
+--- a/apps/notes/src/BriefPanel.tsx
++++ b/apps/notes/src/BriefPanel.tsx
+@@ -31,6 +31,7 @@
+   const [edit, setEdit] = useState<Editing | null>(null);
+   const [busy, setBusy] = useState(false);
+   const sharing = useRef(false);
++  const adding = useRef(false);
+   const [sharePending, setSharePending] = useState(false);
+   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
+   const [comparing, setComparing] = useState<string | null>(null);
+@@ -106,10 +107,11 @@
+   }
+ 
+   async function add() {
+-    if (!session || readOnly || edit || busy) return;
++    if (!session || readOnly || edit || busy || adding.current) return;
++    adding.current = true;
+     setBusy(true);
+     try { const id = await session.add("New section", sel ?? undefined); setSel(id); const s = room?.get(id)?.value; if (s) startEdit(s); }
+-    catch (e) { setError(msg(e)); } finally { setBusy(false); }
++    catch (e) { setError(msg(e)); } finally { adding.current = false; setBusy(false); }
+   }
+ 
+   const review = deletion?.open === open && deletion.scopeKey === room?.scope.key ? deletion : null;
+--- a/apps/notes/test/brief.ui.test.tsx
++++ b/apps/notes/test/brief.ui.test.tsx
+@@ -609,3 +609,21 @@
+   if (v == null) throw new Error(`missing ${what}`);
+   return v;
+ }
++
++it("adds one shared brief section when Add section is clicked twice quickly", async () => {
++  const { ada, ben } = await team();
++  const a = await mount(ada);
++  const b = await mount(ben);
++  const before = orderedSections(b.room()).map(s => s.id);
++  const add = button(a.host, "Add section");
++  await act(() => { add.click(); add.click(); });
++  await vi.waitFor(() => expect(orderedSections(b.room()).length).toBeGreaterThan(before.length));
++  await settle();
++  const sent = orderedSections(b.room()).filter(s => !before.includes(s.id));
++  expect(sent).toHaveLength(1);
++  expect(sent[0]?.heading).toBe("New section");
++  const editor = a.host.querySelector('.brief-editor[aria-label="Editing New section"]');
++  expect(editor).not.toBeNull();
++  const mine = orderedSections(a.room()).filter(s => !before.includes(s.id));
++  expect(mine.map(s => s.id)).toEqual(sent.map(s => s.id));
++});

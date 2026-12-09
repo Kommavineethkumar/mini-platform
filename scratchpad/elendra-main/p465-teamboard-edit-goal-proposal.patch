@@ -1,0 +1,44 @@
+diff --git a/apps/teamboard/src/GoalChangeProposal.tsx b/apps/teamboard/src/GoalChangeProposal.tsx
+index ce37789eb..bba090906 100644
+--- a/apps/teamboard/src/GoalChangeProposal.tsx
++++ b/apps/teamboard/src/GoalChangeProposal.tsx
+@@ -28,7 +28,12 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
+   const [options, setOptions] = useState<Options>();
+   const [selected, setSelected] = useState<Choice[]>([]);
+   const [text, setText] = useState("");
+-  const [review, setReview] = useState<{ draft: Draft; preview: Preview }>();
++  const [review, showReview] = useState<{ draft: Draft; preview: Preview }>();
++  const activeReview = useRef<typeof review>();
++  const setReview = (next: typeof review) => {
++    activeReview.current = next;
++    showReview(next);
++  };
+   const [pending, setPending] = useState<Pending>();
+   const [result, setResult] = useState<Proposal>();
+   const [missing, setMissing] = useState(false);
+@@ -118,6 +123,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
+     setReview({ draft, preview: found });
+   });
+   const submit = (reviewed: NonNullable<typeof review>) => run(async () => {
++    if (activeReview.current !== reviewed) return;
+     const receipt: Pending = { requestId: crypto.randomUUID(), binding: reviewed.preview.reviewBinding, revision: reviewed.preview.latestProposalRevision + 1 };
+     if (await mini.kv.compareExchange?.(slot, undefined, receipt, ctx.workspace) !== true) {
+       setPending(await readPending());
+diff --git a/apps/teamboard/test/portfolio.test.ts b/apps/teamboard/test/portfolio.test.ts
+index f7f87ef02..9f5d6ffdf 100644
+--- a/apps/teamboard/test/portfolio.test.ts
++++ b/apps/teamboard/test/portfolio.test.ts
+@@ -315,6 +315,13 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
+   await click(need(button("Preview goal impact"), "Preview goal impact"));
+   expect(host.textContent).toContain("Needs fresh team confirmation");
+   expect(request.mock.calls.filter(x => x[2].endsWith("/goal-proposals"))).toHaveLength(0);
++  const oldRecord = need(button("Record reviewed proposal"), "old Record control");
++  const editProposal = need(button("Edit goal proposal"), "Edit goal proposal");
++  await act(() => { editProposal.click(); oldRecord.click(); });
++  await flush();
++  expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].endsWith("/goal-proposals"))).toHaveLength(0);
++  expect(sdk.saved.size).toBe(0);
++  await click(need(button("Preview goal impact"), "Preview proposal again"));
+   await click(need(button("Record reviewed proposal"), "Record reviewed proposal"));
+   expect(host.textContent).toContain("Lost goal proposal confirmation");
+   expect(JSON.stringify([...sdk.saved.values()])).not.toContain(proposalGoal);

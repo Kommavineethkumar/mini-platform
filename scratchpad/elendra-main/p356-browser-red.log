@@ -1,0 +1,37 @@
+$ vitest run --passWithNoTests src/ui/Offscreen.test.tsx -t "shares the context menu action lock" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Offscreen.test.tsx (9 tests | 1 failed | 8 skipped) 73ms
+   ↓ maps the context point to page pixels and includes the host hit result
+   ↓ opens a fallback menu within 250ms when the page is busy
+   ↓ blocks context interactions and keyboard binding while the agent drives
+   ↓ drops a delayed hit test after the same-address document reloads
+   ↓ keeps an open context menu's selection bound to its source (same-address reload)
+   ↓ keeps an open context menu's selection bound to its source (workspace change)
+   ↓ keeps an open context menu's selection bound to its source (current visit)
+   ↓ accepts one direct action per page menu, then accepts an action on a newly opened menu
+   × shares the context menu action lock with its Agent and Notes items 72ms
+     → expected "spy" to be called 1 times, but got 2 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Offscreen.test.tsx > shares the context menu action lock with its Agent and Notes items
+AssertionError: expected "spy" to be called 1 times, but got 2 times
+ ❯ src/ui/Offscreen.test.tsx:126:16
+    124|   const item = (text: string) => [...root.querySelectorAll("button")].…
+    125|   await act(async () => { item("Ask Agent about Selection").click(); i…
+    126|   expect(send).toHaveBeenCalledTimes(1);
+       |                ^
+    127|   expect(send.mock.calls[0][0]).toMatchObject({ intent: "ask.agent" });
+    128|   expect(openTab).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  09:41:39
+   Duration  1.08s (transform 328ms, setup 0ms, collect 464ms, tests 73ms, environment 280ms, prepare 64ms)
+
+error: script "test" exited with code 1

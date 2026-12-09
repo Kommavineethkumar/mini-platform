@@ -1,0 +1,48 @@
+diff --git a/apps/agent/src/ui/DeleteConfirm.tsx b/apps/agent/src/ui/DeleteConfirm.tsx
+index bbc7d51c7649c3d5799fda54a0b205fe433edfab..54cca7455898f5730e0a9d340f4cf0a7d0baaf2a 100644
+--- a/apps/agent/src/ui/DeleteConfirm.tsx
++++ b/apps/agent/src/ui/DeleteConfirm.tsx
+@@ -2,7 +2,7 @@
+ // person's (what only this chat taught, the files the agent made). A bot is asked about by name, because more goes
+ // with it than with a chat: its picture, its memory, its triggers and the record of its runs.
+ import { Button, Checkbox } from "@mini/kit";
+-import { useEffect, useState } from "preact/hooks";
++import { useEffect, useRef, useState } from "preact/hooks";
+ import { readSettings } from "../core/settings";
+ import type { ConversationSummary } from "../core/types";
+ import { toast } from "./common";
+@@ -48,7 +48,10 @@ export function DeleteConfirm({ c, cv, running, onClose, onLoaded, bare }: { c:
+     return () => { live = false; };
+   }, [cv.id]);
+   const w = deleteWords(cv);
++  const submitted = useRef(false);
+   const del = async () => {
++    if (submitted.current) return;
++    submitted.current = true;
+     onClose();
+     try {
+       const r = await c.remove(cv.id, { forgetMemory, deleteFiles });
+diff --git a/apps/agent/test/bot-header.test.tsx b/apps/agent/test/bot-header.test.tsx
+index 4c9cf5da5fdbd6cd78365881d64349e6c6887104..abdb461dafbfdf4e68c3a1f8344f51ef1b83fcc1 100644
+--- a/apps/agent/test/bot-header.test.tsx
++++ b/apps/agent/test/bot-header.test.tsx
+@@ -233,6 +233,19 @@ describe("Deleting from the chat list", () => {
+     expect([...(dialog?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim())).toEqual(["Delete chat", "Cancel"]);
+   });
+ 
++  it("runs one explicit chat deletion for two confirm clicks in the same tick", async () => {
++    const { c } = await setup();
++    const cv: ConversationSummary = { id:"conv_fixture", title:"Synthetic chat", updatedAt:1 };
++    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten:0, filesDeleted:0, filesAsked:0, filesKept:0 });
++    const close = vi.fn();
++    await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={close} />, root));
++    await settle();
++    const confirm = button("Delete chat")!;
++    await act(() => { confirm.click(); confirm.click(); });
++    expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, expect.any(Object));
++    expect(close).toHaveBeenCalledTimes(1);
++  });
++
+   it("says a run is stopped first while one is going", async () => {
+     const { c } = await setup();
+     const cv: ConversationSummary = { id: "conv_plain", title: "Notes", updatedAt: 1 };

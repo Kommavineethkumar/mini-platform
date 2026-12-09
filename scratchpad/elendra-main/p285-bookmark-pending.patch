@@ -1,0 +1,139 @@
+diff --git a/apps/browser/src/ui/BookmarkDialog.test.tsx b/apps/browser/src/ui/BookmarkDialog.test.tsx
+index 3ec1fd4f0..2d638a635 100644
+--- a/apps/browser/src/ui/BookmarkDialog.test.tsx
++++ b/apps/browser/src/ui/BookmarkDialog.test.tsx
+@@ -45,3 +45,41 @@ it("names the folder in the toast", () => {
+   expect(bookmarkedToast("Docs", null)).toBe("Bookmarked “Docs”");
+   expect(bookmarkedToast("A".repeat(40), null)).toBe(`Bookmarked “${"A".repeat(28)}…”`);
+ });
++
++it("keeps the reviewed name and folder if a bookmark save cannot be confirmed", async () => {
++  let reject!: (cause: Error) => void;
++  const pending = new Promise<void>((_, no) => { reject = no; });
++  // The original regression dispatches from a synchronous callback that did not observe the promise.
++  void pending.catch(() => {});
++  const onSave = vi.fn(() => pending);
++  const onClose = vi.fn();
++  await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose }), root); });
++  const input = root.querySelector("input")!;
++  const select = root.querySelector("select")!;
++  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
++  await act(() => {
++    input.value = "Travel docs";
++    input.dispatchEvent(new Event("input", { bubbles: true }));
++    select.value = "f1";
++    select.dispatchEvent(new Event("change", { bubbles: true }));
++  });
++  try {
++    await act(() => {
++      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
++      button("Save").click();
++      button("Cancel").click();
++    });
++    expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Travel docs", folder: "f1" });
++    expect(onClose).not.toHaveBeenCalled();
++    expect(input.disabled).toBe(true);
++    expect(select.disabled).toBe(true);
++    await act(async () => { reject(new Error("Fixture lost the reply")); });
++    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Check Bookmarks before trying again");
++    expect(input.value).toBe("Travel docs");
++    expect(select.value).toBe("f1");
++    expect(button("Save").disabled).toBe(false);
++    expect(onSave).toHaveBeenCalledTimes(1);
++  } finally {
++    await act(async () => { reject(new Error("Fixture cleanup")); });
++  }
++});
+diff --git a/apps/browser/src/ui/BookmarkDialog.tsx b/apps/browser/src/ui/BookmarkDialog.tsx
+index 30bf6a51f..d0953702d 100644
+--- a/apps/browser/src/ui/BookmarkDialog.tsx
++++ b/apps/browser/src/ui/BookmarkDialog.tsx
+@@ -1,7 +1,7 @@
+ // BRW-16: ⌘D (or the star) on a page that is not saved yet asks for a name and a folder before anything is saved.
+ // Enter saves, Escape cancels; the toast says where the bookmark went.
+-import { useState } from "preact/hooks";
+-import { Button, Dialog, Field, Select } from "@mini/kit";
++import { useRef, useState } from "preact/hooks";
++import { Button, Dialog, ErrorNote, Field, Select } from "@mini/kit";
+ import type { BookmarkFolder } from "../core/types";
+ import { useOcclusion } from "../tabActions";
+ 
+@@ -16,20 +16,36 @@ export function bookmarkedToast(title: string, folderName: string | null): strin
+   return folderName ? `Bookmarked “${name}” in ${folderName}` : `Bookmarked “${name}”`;
+ }
+ 
+-export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void; onClose: () => void }) {
++export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void>; onClose: () => void }) {
+   useOcclusion(true, "bookmark");
+   const [name, setName] = useState(props.title);
+   const [folder, setFolder] = useState<string>(NO_FOLDER);
+-  const save = () => {
++  const saving = useRef(false);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState("");
++  const close = () => { if (!saving.current) props.onClose(); };
++  const save = async () => {
++    if (saving.current) return;
++    saving.current = true;
++    setBusy(true);
++    setError("");
+     const title = name.trim() || props.title;
+-    props.onSave({ title, folder: folder === NO_FOLDER ? null : folder });
++    try {
++      await props.onSave({ title, folder: folder === NO_FOLDER ? null : folder });
++    } catch {
++      setError("Could not confirm this bookmark. Check Bookmarks before trying again.");
++    } finally {
++      saving.current = false;
++      setBusy(false);
++    }
+   };
+   return (
+-    <Dialog title="Add bookmark" width={360} onClose={props.onClose}
+-      footer={<><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" onClick={save}>Save</Button></>}>
+-      <Field label="Name" value={name} onInput={setName} onEnter={save} autoFocus />
+-      <Select label="Folder" value={folder} onChange={setFolder}
++    <Dialog title="Add bookmark" width={360} onClose={close}
++      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
++      <Field label="Name" value={name} onInput={setName} onEnter={save} disabled={busy} autoFocus />
++      <Select label="Folder" value={folder} onChange={setFolder} disabled={busy}
+         options={[{ value: NO_FOLDER, label: "No folder" }, ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
++      {error && <ErrorNote error={error} />}
+     </Dialog>
+   );
+ }
+diff --git a/apps/browser/src/ui/Main.tsx b/apps/browser/src/ui/Main.tsx
+index dfa24793c..b4b84cccc 100644
+--- a/apps/browser/src/ui/Main.tsx
++++ b/apps/browser/src/ui/Main.tsx
+@@ -367,6 +367,7 @@ export function Main() {
+   // --- page actions
+   const bookmarked = tab ? findBookmark(bookmarks.value, tab.url) : undefined;
+   async function toggleBookmark() {
++    if (bookmarkAsk) return;
+     const t = activeTab.value;
+     if (!t || !isWebUrl(t.url)) return;
+     const ex = findBookmark(bookmarks.value, t.url);
+@@ -374,10 +375,10 @@ export function Main() {
+     await mutateBookmarks((s) => bm.remove(s, ex.id));
+     mini.ui.toast("Bookmark removed");
+   }
+-  async function saveBookmark(url: string, choice: BookmarkChoice) {
+-    setBookmarkAsk(null);
+-    await mutateBookmarks((s) => bm.add(s, { id: uid("b"), url, title: choice.title, folder: choice.folder, at: Date.now() }));
++  async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
++    await mutateBookmarks((s) => bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now() }));
+     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
++    setBookmarkAsk((current) => current === ask ? null : current);
+     mini.ui.toast(bookmarkedToast(choice.title, folder));
+   }
+ 
+@@ -705,7 +706,7 @@ export function Main() {
+       {profileDialog?.kind === "clear" && <LazyClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
+       {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} onClose={() => setProfileDialog(null)} />}
+       {packetChecksOpen && !packetOpen && !packetRevision && <LazyPacketSendChecks onClose={() => setPacketChecksOpen(false)} />}
+-      {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} folders={bookmarks.value.folders} onSave={(c) => void saveBookmark(bookmarkAsk.url, c).catch(toastErr)} onClose={() => setBookmarkAsk(null)} />}
++      {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)} />}
+       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
+         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
+       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}

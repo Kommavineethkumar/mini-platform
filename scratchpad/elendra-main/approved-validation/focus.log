@@ -1,0 +1,16 @@
+
+> @mini-app/focus@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/focus
+> tsc -p tsconfig.json --noEmit
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/focus
+
+ ✓ test/worker.test.ts (21 tests) 29ms
+ ✓ test/ui.test.tsx (21 tests) 249ms
+ ✓ test/schedule.test.ts (11 tests) 16ms
+
+ Test Files  3 passed (3)
+      Tests  53 passed (53)
+   Start at  23:30:45
+   Duration  2.31s (transform 948ms, setup 0ms, collect 1.41s, tests 294ms, environment 234ms, prepare 180ms)
+

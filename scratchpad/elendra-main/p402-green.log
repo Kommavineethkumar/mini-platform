@@ -1,0 +1,49 @@
+$ vitest run --passWithNoTests test/reviewed-event-portal.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 148ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  12:20:56
+   Duration  1.18s (transform 460ms, setup 0ms, collect 635ms, tests 148ms, environment 166ms, prepare 38ms)
+
+PASS private real Portal scenario
+$ vitest run --passWithNoTests test/reviewed-event-portal.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 135ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  12:20:58
+   Duration  1.05s (transform 405ms, setup 0ms, collect 549ms, tests 135ms, environment 108ms, prepare 39ms)
+
+PASS grid real Portal scenario
+$ vitest run --passWithNoTests test/reviewed-event-portal.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 139ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  12:20:59
+   Duration  947ms (transform 395ms, setup 0ms, collect 535ms, tests 139ms, environment 87ms, prepare 30ms)
+
+PASS save real Portal scenario
+$ vitest run --passWithNoTests test/reviewed-event-portal.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 166ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  12:21:00
+   Duration  1.03s (transform 420ms, setup 0ms, collect 568ms, tests 166ms, environment 91ms, prepare 30ms)
+
+PASS delete real Portal scenario
+$ tsc -p tsconfig.json --noEmit

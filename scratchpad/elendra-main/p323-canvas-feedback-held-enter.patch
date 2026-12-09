@@ -1,0 +1,45 @@
+diff --git a/apps/canvas/src/FeedbackPanel.tsx b/apps/canvas/src/FeedbackPanel.tsx
+index d21ac6f76..512e7c142 100644
+--- a/apps/canvas/src/FeedbackPanel.tsx
++++ b/apps/canvas/src/FeedbackPanel.tsx
+@@ -368,7 +368,7 @@ function Composer(p: {
+           onInput={(e) => p.setDraft((e.currentTarget as HTMLTextAreaElement).value)}
+           onKeyDown={(e) => {
+             if (e.isComposing || e.keyCode === 229) return;
+-            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void go(); }
++            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void go(); }
+             else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); p.onCancel(); }
+           }} />
+       </div>
+diff --git a/apps/canvas/test/collab.ui.test.tsx b/apps/canvas/test/collab.ui.test.tsx
+index c511527ba..3ea6d5b31 100644
+--- a/apps/canvas/test/collab.ui.test.tsx
++++ b/apps/canvas/test/collab.ui.test.tsx
+@@ -1593,9 +1593,10 @@ describe("Comments on frames", () => {
+   };
+ 
+   it.each([
+-    { eventKey: "Escape", isComposing: true, keyCode: 0 },
+-    { eventKey: "Enter", isComposing: false, keyCode: 229 },
+-  ])("leaves reply composition $eventKey to the input method", async ({ eventKey, isComposing, keyCode }) => {
++    { detail: "composing Escape", eventKey: "Escape", isComposing: true, keyCode: 0, repeat: false },
++    { detail: "fallback composition Enter", eventKey: "Enter", isComposing: false, keyCode: 229, repeat: false },
++    { detail: "held Enter", eventKey: "Enter", isComposing: false, keyCode: 0, repeat: true },
++  ])("keeps the Canvas reply open and unsent on $detail", async ({ eventKey, isComposing, keyCode, repeat }) => {
+     const asha = await teammate();
+     await twoFrames(asha);
+     const notes = await notesOf();
+@@ -1617,11 +1618,11 @@ describe("Comments on frames", () => {
+       area.dispatchEvent(new Event("input", { bubbles: true }));
+     });
+ 
+-    const composing = new KeyboardEvent("keydown", { key: eventKey, isComposing, bubbles: true, cancelable: true });
++    const composing = new KeyboardEvent("keydown", { key: eventKey, isComposing, repeat, bubbles: true, cancelable: true });
+     Object.defineProperty(composing, "keyCode", { value: keyCode });
+     await act(() => { area.dispatchEvent(composing); });
+     await tick(40);
+-    expect(composing.defaultPrevented).toBe(false);
++    expect(composing.defaultPrevented).toBe(repeat);
+     expect(field("Reply to Asha")).toBe(area);
+     expect(area.value).toBe(text);
+     expect(document.activeElement).toBe(area);

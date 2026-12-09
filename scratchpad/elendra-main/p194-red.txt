@@ -1,0 +1,115 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests test/brief.ui.test.tsx -t 'does not say|response failed'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/brief.ui.test.tsx (17 tests | 2 failed | 15 skipped) 110ms
+   ↓ brief screen > is usable from the keyboard: choose a section, edit, save, cancel
+   ↓ brief screen > shows that an in-flight save cannot take more typing and opens fresh editing when it settles
+   ↓ brief screen > keeps the active edit until it is saved or cancelled before another section opens
+   ↓ brief screen > keeps a section editor open when a teammate deletes the section, then saves only a private draft
+   ↓ brief screen > requires a fresh delete confirmation after a teammate edits the section
+   ↓ brief screen > refuses a reviewed delete when an unseen teammate edit arrives at Portal first
+   ↓ brief screen > shows who is editing which section
+   ↓ brief screen > keeps a same-lines clash as a draft and recovers it with Keep both
+   ↓ brief screen > keeps a conflict draft when a teammate changes the shared text during comparison
+   ↓ brief screen > lets a read-only member read the brief and see editors but not write
+   ↓ brief screen > does not imply a dispatched personal-note share can still be cancelled
+   × brief screen > does not say an offline brief share reached the project 70ms
+     → expected "spy" to be called once with arguments: [ 'pending' ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "pending",
++   true,
+  ]
+
+
+Number of calls: 1
+
+   × brief screen > does not report cancellation if the brief was stored but the response failed 39ms
+     → expected "spy" to be called once with arguments: [ 'unconfirmed' ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "unconfirmed",
++   false,
+  ]
+
+
+Number of calls: 1
+
+   ↓ brief screen > shares a personal note only after the person confirms
+   ↓ P31 real Portal leaves a deleted section gone until the author explicitly restores it
+   ↓ P163 real Portal preserves the submitted text when a teammate wins the same-line edit
+   ↓ P183 real Portal keeps a teammate's latest brief section until fresh confirmation
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/brief.ui.test.tsx > brief screen > does not say an offline brief share reached the project
+AssertionError: expected "spy" to be called once with arguments: [ 'pending' ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "pending",
++   true,
+  ]
+
+
+Number of calls: 1
+
+ ❯ test/brief.ui.test.tsx:359:18
+    357|     expect(orderedSections(peer.room())).toEqual([]);
+    358|     expect(portal.log).toHaveLength(0);
+    359|     expect(done).toHaveBeenCalledExactlyOnceWith("pending");
+       |                  ^
+    360|     expect(author.host.textContent).toContain("Sharing is not confirme…
+    361|     expect(author.host.textContent).not.toContain("Shared as the proje…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/brief.ui.test.tsx > brief screen > does not report cancellation if the brief was stored but the response failed
+AssertionError: expected "spy" to be called once with arguments: [ 'unconfirmed' ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "unconfirmed",
++   false,
+  ]
+
+
+Number of calls: 1
+
+ ❯ test/brief.ui.test.tsx:388:18
+    386|     expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["St…
+    387|     expect(portal.log.filter(op => op.op === "set")).toHaveLength(1);
+    388|     expect(done).toHaveBeenCalledExactlyOnceWith("unconfirmed");
+       |                  ^
+    389|     expect(author.host.textContent).toContain("Could not confirm shari…
+    390|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 15 skipped (17)
+   Start at  10:00:42
+   Duration  1.69s (transform 615ms, setup 0ms, collect 824ms, tests 110ms, environment 329ms, prepare 99ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/notes@1.0.0 test: `vitest run --passWithNoTests test/brief.ui.test.tsx -t 'does not say|response failed'`
+Exit status 1

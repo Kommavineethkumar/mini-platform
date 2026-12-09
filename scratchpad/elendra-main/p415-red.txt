@@ -1,0 +1,50 @@
+$ vitest run --passWithNoTests src/packet-history-ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/packet-history-ui.test.ts (15 tests | 1 failed | 3 skipped) 1374ms
+   ✓ opens an exact older snapshot and never offers to open an unavailable one 168ms
+   ✓ does not infer a version history from lineage-shaped data embedded in a legacy body 53ms
+   ✓ does not offer stale open buttons after the history stops being available 104ms
+   ✓ lets only the author of the newest readable version open a Browser revision draft 110ms
+   ✓ compares two explicitly chosen revisions from different pages and clears a revoked comparison 215ms
+   ✓ rechecks the exact comparison on return even when the Portal event was missed 163ms
+   ✓ does not match ambiguous same-address excerpts and reports real order changes among matched entries 1ms
+   ✓ does not compare a readable response from a different project or packet 106ms
+   ✓ drops an in-flight comparison on account change and does not repeat it in the new account 110ms
+   ✓ stops showing both excerpts when the loaded revision expires without an event from Portal 108ms
+   ✓ shows each unpaired duplicate's saved evidence under its own revision 107ms
+   ↓ compares published packets, then drops an unavailable revision on a real Portal
+   ↓ recovers a private packet correction after reopening on a real Portal
+   ↓ opens one verified correction follow-up on a real Portal
+   × keeps older snapshots and pending pages out of a different filter 127ms
+     → expected [ …(2) ] to have a length of 1 but got 2
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/packet-history-ui.test.ts > keeps older snapshots and pending pages out of a different filter
+AssertionError: expected [ …(2) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ src/packet-history-ui.test.ts:689:77
+    687|   expect(root.textContent).not.toContain("Alpha snapshot");
+    688|   expect(root.textContent).not.toContain("Late Alpha page");
+    689|   expect(fx.request.mock.calls.filter(call => call[2].includes("before…
+       |                                                                             ^
+    690| });
+    691| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 passed | 3 skipped (15)
+   Start at  13:26:07
+   Duration  2.82s (transform 674ms, setup 0ms, collect 926ms, tests 1.37s, environment 213ms, prepare 53ms)
+
+error: script "test" exited with code 1

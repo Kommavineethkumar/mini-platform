@@ -1,0 +1,2 @@
+   Compiling mini-host v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-host)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 32.73s

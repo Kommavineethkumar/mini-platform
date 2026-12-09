@@ -1,0 +1,52 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/brief.ui.test.tsx (22 tests | 1 failed | 21 skipped) 57ms
+   ↓ brief screen > is usable from the keyboard: choose a section, edit, save, cancel
+   × brief screen > does not announce a boundary shortcut as a moved shared section 56ms
+     → expected 'Moved Goal up.' to be 'Section is already first.' // Object.is equality
+   ↓ brief screen > shows that an in-flight save cannot take more typing and opens fresh editing when it settles
+   ↓ brief screen > keeps the active edit until it is saved or cancelled before another section opens
+   ↓ brief screen > keeps a section editor open when a teammate deletes the section, then saves only a private draft
+   ↓ brief screen > requires a fresh delete confirmation after a teammate edits the section
+   ↓ brief screen > refuses a reviewed delete when an unseen teammate edit arrives at Portal first
+   ↓ brief screen > shows who is editing which section
+   ↓ brief screen > keeps a same-lines clash as a draft and recovers it with Keep both
+   ↓ brief screen > keeps a conflict draft when a teammate changes the shared text during comparison
+   ↓ brief screen > lets a read-only member read the brief and see editors but not write
+   ↓ brief screen > does not imply a dispatched personal-note share can still be cancelled
+   ↓ brief screen > does not say an offline brief share reached the project
+   ↓ brief screen > does not report cancellation if the brief was stored but the response failed
+   ↓ brief screen > shares a personal note only after the person confirms
+   ↓ P31 real Portal leaves a deleted section gone until the author explicitly restores it
+   ↓ P163 real Portal preserves the submitted text when a teammate wins the same-line edit
+   ↓ P183 real Portal keeps a teammate's latest brief section until fresh confirmation
+   ↓ adds one shared brief section when Add section is clicked twice quickly
+   ↓ P163 real Portal fixture: P241 double click adds just one section in the shared brief
+   ↓ keeps the brief editor open during a save followed by rapid Save
+   ↓ keeps the brief editor open during a save followed by rapid Escape
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/brief.ui.test.tsx > brief screen > does not announce a boundary shortcut as a moved shared section
+AssertionError: expected 'Moved Goal up.' to be 'Section is already first.' // Object.is equality
+
+Expected: "Section is already first."
+Received: "Moved Goal up."
+
+ ❯ test/brief.ui.test.tsx:94:32
+     92|     await key(selected, "ArrowUp", { altKey: true });
+     93|     await settle();
+     94|     expect(status.textContent).toBe("Section is already first.");
+       |                                ^
+     95|     expect(portal.log).toHaveLength(before);
+     96|     expect(orderedSections(b.room()).map((s) => s.heading)).toEqual(["…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  23:45:58
+   Duration  1.13s (transform 501ms, setup 0ms, collect 676ms, tests 57ms, environment 162ms, prepare 41ms)
+

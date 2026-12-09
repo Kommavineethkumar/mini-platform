@@ -1,0 +1,63 @@
+diff --git a/apps/reader/src/App.tsx b/apps/reader/src/App.tsx
+index dd0761130..39b8ec170 100644
+--- a/apps/reader/src/App.tsx
++++ b/apps/reader/src/App.tsx
+@@ -613,6 +613,7 @@ export function App() {
+   keyCommands.current = commands;
+   useEffect(() => {
+     const onKey = (e: KeyboardEvent) => {
++      if (e.isComposing || e.keyCode === 229) return;
+       // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
+       // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
+       if (layers.current.print) {
+@@ -718,7 +719,11 @@ export function App() {
+             <Icon name="search" size={14} />
+             <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
+               onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
+-              onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } }} />
++              onKeyDown={(e) => {
++                if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
++                e.preventDefault();
++                if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
++              }} />
+             {view === "page"
+               ? <span class="count" aria-live="polite" aria-busy={pf.searching ? "true" : undefined}>{pf.count}</span>
+               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>}
+diff --git a/apps/reader/test/app-keys.test.tsx b/apps/reader/test/app-keys.test.tsx
+index 5022bee8e..18c7fbe88 100644
+--- a/apps/reader/test/app-keys.test.tsx
++++ b/apps/reader/test/app-keys.test.tsx
+@@ -433,3 +433,33 @@ describe("a web link", () => {
+     write.mockRestore();
+   });
+ });
++
++it("keeps Reader Find open and on the same match for composition or held Enter", async () => {
++  const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockReturnValue({
++    hits: [{ page: 1, ordinal: 0, snippet: "fixture" }, { page: 2, ordinal: 0, snippet: "fixture" }],
++    searched: 300, total: 300, truncated: false,
++  });
++  try {
++    await act(() => { key("f", { ctrlKey: true }); });
++    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
++    await act(() => { input.value = "fixture"; input.dispatchEvent(new Event("input", { bubbles: true })); });
++    const count = () => host.querySelector(".findbar .count")?.textContent;
++    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
++    const typeKey = (pressed: string, init: KeyboardEventInit = {}, fallback = false) => {
++      const event = new KeyboardEvent("keydown", { key: pressed, bubbles: true, cancelable: true, ...init });
++      if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
++      input.dispatchEvent(event);
++      return event;
++    };
++    await act(() => { expect(typeKey("Enter", { isComposing: true }).defaultPrevented).toBe(false); });
++    await act(() => { expect(typeKey("Enter", {}, true).defaultPrevented).toBe(false); });
++    await act(() => { expect(typeKey("Enter", { repeat: true }).defaultPrevented).toBe(true); });
++    expect(count()).toBe("1 of 2");
++    await act(() => { expect(typeKey("Escape", {}, true).defaultPrevented).toBe(false); });
++    expect(host.contains(input)).toBe(true);
++    await act(() => { expect(typeKey("Enter").defaultPrevented).toBe(true); });
++    expect(count()).toBe("2 of 2");
++    await act(() => { typeKey("Escape"); });
++    expect(host.contains(input)).toBe(false);
++  } finally { search.mockRestore(); }
++});

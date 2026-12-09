@@ -1,0 +1,133 @@
+diff --git a/crates/mini-portal/src/http.rs b/crates/mini-portal/src/http.rs
+index 61a15be6f..a08b2f799 100644
+--- a/crates/mini-portal/src/http.rs
++++ b/crates/mini-portal/src/http.rs
+@@ -894,6 +894,7 @@ pub fn router(state: PortalState) -> Router {
+         .route("/tasks/{id}/review-coverage/{offer}/accept", post(accept_review_coverage))
+         .route("/tasks/{id}/work", get(get_task_work).post(post_task_work))
+         .route("/tasks/{id}/work/renew", post(renew_task_work))
++        .route("/tasks/{id}/work/decline-report", post(decline_task_report))
+         .route("/orgs/{org}/control-room", get(control_room))
+         .route("/tasks/{id}/control", get(get_task_control))
+         .route("/tasks/{id}/control/pause", post(pause_task_dispatch))
+@@ -3039,6 +3040,10 @@ async fn post_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): P
+     write!(s, c, |tx, u| tasks::work::transition(tx, u, &id, b))
+ }
+ 
++async fn decline_task_report(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::DeclineReportIn>) -> ApiResult {
++    write!(s, c, |tx, u| tasks::work::decline_report(tx, u, &id, b))
++}
++
+ async fn get_access(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+     read!(s, c, |tx, u| service::access::get(tx, u, &org))
+ }
+diff --git a/crates/mini-portal/src/task_work.rs b/crates/mini-portal/src/task_work.rs
+index 5b570beee..4ef59e1a8 100644
+--- a/crates/mini-portal/src/task_work.rs
++++ b/crates/mini-portal/src/task_work.rs
+@@ -409,6 +409,30 @@ pub struct RenewIn {
+     pub host: String,
+ }
+ 
++#[derive(Debug, Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub struct DeclineReportIn {
++    pub host: String,
++    pub run: String,
++    pub report_hash: String,
++}
++
++/// New clients use a separate route: an older Portal must not treat an exact decline as an unguarded one.
++pub fn decline_report(tx: &mut dyn Tx, user: &User, id: &str, input: DeclineReportIn) -> MiniResult<Value> {
++    transition(tx, user, id, WorkIn {
++        from: WaitingOwner,
++        to: Failed,
++        host: input.host,
++        wait: None,
++        code: Some(WorkError::Declined),
++        _error: None,
++        report: None,
++        run: Some(input.run),
++        report_hash: Some(input.report_hash),
++        defer_until: None,
++    })
++}
++
+ fn valid_host(host: &str) -> MiniResult<&str> {
+     let host = host.trim();
+     if host.is_empty() || host.len() > MAX_HOST || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')) {
+@@ -499,8 +523,10 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
+     }
+     let wait = (input.to == WaitingOwner).then(|| input.wait.unwrap_or(WorkWait::Start));
+     let named = held_of(&input)?;
+-    // A report waits under the run that wrote it, and is let go (done) only by naming it: a declined or replaced one never is.
++    // A report waits under the run that wrote it. A decision that names a report applies only to that revision.
+     let releasing = cur.wait == Some(WorkWait::Result) && input.to == Done;
++    let exact_decline = input.from == WaitingOwner && input.to == Failed && input.code == Some(WorkError::Declined) && named.is_some();
++    let decides_held = releasing || exact_decline;
+     if releasing && named.is_none() {
+         return Err(MiniError::invalid("A waiting report is let go by naming its run and reportHash."));
+     }
+@@ -526,7 +552,7 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
+         WorkFence::StaleBefore(now - RECLAIM_AFTER_MS)
+     } else if matches!(input.from, Claimed | Running) {
+         WorkFence::Host(host)
+-    } else if let (true, Some(n)) = (releasing, named.as_ref()) {
++    } else if let (true, Some(n)) = (decides_held, named.as_ref()) {
+         WorkFence::Held(n)
+     } else if input.from == Queued {
+         // deferred work is not claimed before its time, by any host
+@@ -553,7 +579,7 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
+         let fresh = find_task(tx, &t.id)?;
+         let why = if reclaim {
+             "Another host holds this work, and its claim is not stale yet."
+-        } else if releasing {
++        } else if decides_held {
+             "That is not the report waiting here: it was turned down, or another run's report replaced it."
+         } else if input.from == Queued && fresh.work.as_ref().and_then(|w| w.deferred_until).is_some_and(|t| t > now) {
+             "This work is deferred: no host takes it before its time."
+diff --git a/crates/mini-portal/tests/bot_work.rs b/crates/mini-portal/tests/bot_work.rs
+index b91d133ff..1bc1e5c72 100644
+--- a/crates/mini-portal/tests/bot_work.rs
++++ b/crates/mini-portal/tests/bot_work.rs
+@@ -275,6 +275,40 @@ fn only_the_report_waiting_now_can_be_let_go_and_a_declined_one_never() {
+     assert_eq!(post("run_2", &hash2).0, 409, "and once only");
+ }
+ 
++#[test]
++fn exact_report_decline_leaves_a_replacement_with_identical_text_waiting() {
++    let p = start();
++    let t = team(&p);
++    let c = &t.c;
++    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Review a report", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
++    let endpoint = format!("/tasks/{id}/work/decline-report");
++    let body = "Identical synthetic report text.";
++    let hash = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(body.as_bytes()));
++    let hold = |run: &str| {
++        p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h1"));
++        p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h1"));
++        p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({
++            "from": "running", "to": "waiting_owner", "host": "h1", "wait": "result",
++            "run": run, "reportHash": hash, "report": {"body": body, "via": "Triage"}
++        })));
++    };
++    let decline = |token: &str, run: &str, hash: &str| p.post(&endpoint, token, json!({"host": "h2", "run": run, "reportHash": hash}));
++    hold("run_a");
++    assert_eq!(state(&p.ok(decline(&c.rahul, "run_a", &hash))), "failed");
++    p.ok(work(&p, &c.rahul, &id, "failed", "queued", "h2"));
++    hold("run_b");
++    assert_eq!(decline(&c.rahul, "run_a", &hash).0, 409);
++    assert_eq!(decline(&c.rahul, "run_b", &"a".repeat(64)).0, 409);
++    assert!(matches!(decline(&c.priya, "run_b", &hash).0, 403 | 404));
++    let waiting = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul));
++    assert_eq!(waiting["task"]["work"]["held"], json!({"run": "run_b", "hash": hash, "body": body}));
++    let declined = p.ok(decline(&c.rahul, "run_b", &hash));
++    assert_eq!(declined["task"]["work"]["errorCode"], "declined");
++    assert!(declined["task"]["work"]["held"].is_null());
++    assert_eq!(decline(&c.rahul, "run_b", &hash).0, 409);
++    assert_eq!(p.ok(p.get(&format!("/tasks/{id}/comments"), &c.rahul))["comments"], json!([]));
++}
++
+ /// A report that waits for its owner is kept on the portal with its run and hash, so any of the owner's devices shows, edits and
+ /// posts it; only the owner's work view reads it: not the board's readers, not an org admin, not events or the audit. Turning
+ /// it down, letting it go or reassigning the task deletes it.

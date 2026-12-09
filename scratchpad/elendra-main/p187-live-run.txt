@@ -1,0 +1,23 @@
+
+running 1 test
+
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:50006 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/task-refresh.test.tsx (10 tests | 9 skipped) 557ms
+   ✓ keeps one reply on a real Portal when a teammate reacts before confirmation arrives  556ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 9 skipped (10)
+   Start at  08:31:27
+   Duration  1.27s (transform 338ms, setup 0ms, collect 446ms, tests 557ms, environment 79ms, prepare 26ms)
+
+test rendered_task_reply_live_refresh_on_disposable_portal ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 1.97s
+

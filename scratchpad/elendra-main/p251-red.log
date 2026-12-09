@@ -1,0 +1,10 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/workshop.ui.test.tsx (25 tests | 24 skipped) 244ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 24 skipped (25)
+   Start at  00:21:36
+   Duration  1.15s (transform 420ms, setup 0ms, collect 557ms, tests 244ms, environment 133ms, prepare 38ms)
+

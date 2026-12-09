@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running tests/workshop_publication.rs (target/debug/deps/workshop_publication-7b0dee423e34ea2b)
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/workshop.ui.test.tsx (31 tests | 30 skipped) 290ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 30 skipped (31)
+   Start at  10:32:38
+   Duration  1.14s (transform 416ms, setup 0ms, collect 570ms, tests 290ms, environment 92ms, prepare 33ms)
+
+test rendered_workshop_publication ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 2.00s
+

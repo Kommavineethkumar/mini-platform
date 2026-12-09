@@ -1,0 +1,55 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ❯ test/find-bar.ui.test.tsx (1 test | 1 failed) 11ms
+   × does not search unfinished composition or let its keypresses move or close Find 11ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "query": "設計",
+      },
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/find-bar.ui.test.tsx > does not search unfinished composition or let its keypresses move or close Find
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "query": "設計",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/find-bar.ui.test.tsx:32:22
+     30|     input.dispatchEvent(new Event("input", { bubbles: true }));
+     31|   });
+     32|   expect(change).not.toHaveBeenCalled();
+       |                      ^
+     33|   expect(input.value).toBe("設計");
+     34|   await act(() => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  05:55:34
+   Duration  681ms (transform 204ms, setup 0ms, collect 296ms, tests 11ms, environment 162ms, prepare 40ms)
+

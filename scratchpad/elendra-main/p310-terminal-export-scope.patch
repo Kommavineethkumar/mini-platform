@@ -1,0 +1,89 @@
+diff --git a/apps/terminal/src/App.tsx b/apps/terminal/src/App.tsx
+index 8ba2059b1..a30d267b3 100644
+--- a/apps/terminal/src/App.tsx
++++ b/apps/terminal/src/App.tsx
+@@ -510,15 +510,21 @@ export function App() {
+   const exportSession = async (id = activeRef.current) => {
+     const s = id ? live.current.get(id) : undefined;
+     const v = sessionsRef.current.find((x) => x.id === id);
+-    if (!s || !id) return;
++    if (!s || !id || !lookingRef.current) return;
++    const epoch = pasteScope.current;
++    const current = () => lookingRef.current && pasteScope.current === epoch && live.current.get(id) === s;
+     const now = new Date();
+     let text = s.fullText();
+     // The host keeps scrollback too (for a session this view attached late, it has more than xterm replayed).
+     if (!text.trim()) { try { text = (await mini.pty.snapshot(id)).text; } catch { /* keep the view's text */ } }
++    if (!current()) return;
+     const name = exportName(v?.title ?? "session", now);
+     const body = exportText(v?.title ?? "session", s.cwd || v?.cwd || "", text, now);
+     if (download(name, body)) mini.ui.toast(`Saved ${name}`);
+-    else mini.ui.toast((await copyToClipboard(body)) ? "Downloads are blocked here: copied the output instead" : "Could not export the output");
++    else {
++      const copied = await copyToClipboard(body);
++      if (current()) mini.ui.toast(copied ? "Downloads are blocked here: copied the output instead" : "Could not export the output");
++    }
+   };
+   const commitRename = async () => {
+     const r = renaming;
+diff --git a/apps/terminal/test/paste-scope.ui.test.tsx b/apps/terminal/test/paste-scope.ui.test.tsx
+index 6d68362c9..8244af7dc 100644
+--- a/apps/terminal/test/paste-scope.ui.test.tsx
++++ b/apps/terminal/test/paste-scope.ui.test.tsx
+@@ -7,6 +7,7 @@ import type { LiveHooks } from "../src/live";
+ const fixture = vi.hoisted(() => ({
+   panes: new Map<string, LiveHooks>(),
+   settings: vi.fn(async () => {}),
++  snapshot: vi.fn<(id: string) => Promise<{ text: string }>>(),
+   visible: null as null | ((value: boolean) => void),
+ }));
+ 
+@@ -20,7 +21,7 @@ vi.mock("@mini/sdk", () => ({
+       notify(true);
+       return () => { fixture.visible = null; };
+     },
+-    pty: { list: async () => [
++    pty: { snapshot: fixture.snapshot, list: async () => [
+       { id: "one", customName: "First terminal", status: "running" },
+       { id: "two", customName: "Second terminal", status: "running" },
+     ] },
+@@ -37,6 +38,7 @@ vi.mock("../src/live", async (actual) => {
+     constructor(_: HTMLElement, private o: { hooks: LiveHooks }) {}
+     bind(id: string) { this.id = id; fixture.panes.set(id, this.o.hooks); }
+     term = { getSelection: () => "" };
++    fullText() { return ""; }
+     preloadFind() {}
+     async find() { return true; }
+     clearFind() {}
+@@ -59,6 +61,7 @@ afterEach(async () => {
+   root.remove();
+   fixture.panes.clear();
+   fixture.settings.mockClear();
++  fixture.snapshot.mockReset();
+ });
+ const dialog = () => document.querySelector('[role="dialog"]');
+ const pasteButton = () => [...(dialog()?.querySelectorAll("button") ?? [])].find(el => el.textContent === "Paste");
+@@ -124,3 +127,23 @@ it("starts a fresh Find when switching panes and rejects late background pane co
+   await act(() => report("one", 99));
+   expect(root.querySelector(".findn")?.textContent).toBe("1 of 2");
+ });
++
++it.each(["switch", "hide"])("drops a delayed Terminal export after a pane %s", async (change) => {
++  document.body.append(root);
++  await act(async () => { render(<App />, root); });
++  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
++  let release!: (v: { text: string }) => void;
++  const pending = new Promise<{ text: string }>(resolve => { release = resolve; });
++  fixture.snapshot.mockReturnValueOnce(pending);
++  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
++  try {
++    await act(() => { fixture.panes.get("one")!.onShortcut?.("export"); });
++    expect(fixture.snapshot).toHaveBeenCalledExactlyOnceWith("one");
++    await act(() => {
++      if (change === "switch") tab()!.click();
++      else fixture.visible!(false);
++    });
++    await act(async () => { release({ text: "synthetic session output" }); await pending; });
++    expect(download).not.toHaveBeenCalled();
++  } finally { download.mockRestore(); }
++});

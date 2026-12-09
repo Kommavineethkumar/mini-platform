@@ -1,0 +1,14 @@
+
+> @mini-app/teamboard@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> vitest run --passWithNoTests test/task-refresh.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/task-refresh.test.tsx (14 tests | 1 skipped) 126ms
+
+ Test Files  1 passed (1)
+      Tests  13 passed | 1 skipped (14)
+   Start at  10:06:38
+   Duration  1.28s (transform 573ms, setup 0ms, collect 778ms, tests 126ms, environment 131ms, prepare 42ms)
+

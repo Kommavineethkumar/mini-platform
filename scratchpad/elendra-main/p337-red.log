@@ -1,0 +1,31 @@
+$ vitest run --passWithNoTests src/audit-export-scope.test.ts -t "starts one audit export"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/audit-export-scope.test.ts (3 tests | 1 failed | 2 skipped) 101ms
+   ↓ never downloads or copies an old account's export after switching accounts on the same organization ID
+   ↓ does not export the previous audit rows while a changed filter is waiting to load
+   × starts one audit export before repaint and waits through the clipboard fallback 101ms
+     → expected "spy" to be called 1 times, but got 2 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/audit-export-scope.test.ts > starts one audit export before repaint and waits through the clipboard fallback
+AssertionError: expected "spy" to be called 1 times, but got 2 times
+ ❯ src/audit-export-scope.test.ts:88:28
+     86|     const original = button("Export CSV");
+     87|     await act(() => { original.click(); original.click(); });
+     88|     expect(fixture.export).toHaveBeenCalledTimes(1);
+       |                            ^
+     89|     expect(button("Exporting…")?.disabled).toBe(true);
+     90|     await act(async () => { result(null); await waiting; });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  08:16:07
+   Duration  2.79s (transform 1.05s, setup 0ms, collect 1.49s, tests 101ms, environment 535ms, prepare 126ms)
+
+error: script "test" exited with code 1

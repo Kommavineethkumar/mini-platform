@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests src/version-block-ui.test.ts src/server-version-action.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/server-version-action.test.tsx (5 tests) 29ms
+ ✓ src/version-block-ui.test.ts (7 tests) 1924ms
+   ✓ a blocked version in the listing sheet > tells a member it is blocked and that only the operator can unblock it, with no Unblock control  1866ms
+
+ Test Files  2 passed (2)
+      Tests  12 passed (12)
+   Start at  08:26:07
+   Duration  3.18s (transform 1.57s, setup 0ms, collect 2.00s, tests 1.95s, environment 994ms, prepare 354ms)
+
+$ tsc -p tsconfig.json --noEmit

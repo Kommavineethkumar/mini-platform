@@ -1,0 +1,62 @@
+$ vitest run --passWithNoTests test/ui.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.test.tsx (21 tests | 2 failed) 2040ms
+   ✓ drafts and hands the live text to the Agent 28ms
+   ✓ standalone keeps the Check-ins heading 7ms
+   ✓ in the shell hides the duplicate heading and retitles when switching to release gates 9ms
+   ✓ protects saved release sign-offs when the checklist read is pending 111ms
+   × protects saved release sign-offs when the checklist read is failed 107ms
+     → expected undefined to be defined
+   ✓ does not paint a completed sign-off save onto a different release checklist 213ms
+   ✓ preserves another window’s sign-off when the checklist refreshes 115ms
+   × preserves another window’s sign-off when the checklist needs a read-only retry 108ms
+     → expected undefined to be defined
+   ✓ keeps newer typing when a requested task draft arrives late 108ms
+   ✓ ignores task draft success from the previous workspace 107ms
+   ✓ ignores task draft failure from the previous workspace 107ms
+   ✓ ignores pulled draft sources that arrive after a workspace switch 159ms
+   ✓ keeps an explicitly chosen health when a task draft arrives late 106ms
+   ✓ keeps a newer draft after the previous check-in is posted 105ms
+   ✓ keeps a late post confirmation out of the next workspace 106ms
+   ✓ keeps the posted check-in and newer draft when the snapshot is refused 59ms
+   ✓ requires choosing the snapshot audience again after switching projects 6ms
+   ✓ does not share a release report without a confirmed board 55ms
+   ✓ captures one release snapshot for two rapid clicks 105ms
+   ✓ hides the old check-in feed immediately after switching project 158ms
+   ✓ hides the old check-in feed immediately after switching account 161ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > protects saved release sign-offs when the checklist read is failed
+AssertionError: expected undefined to be defined
+ ❯ test/ui.test.tsx:98:19
+     96|     mocks.beforeGet.mockResolvedValue(undefined);
+     97|     const retry = [...host.querySelectorAll("button")].find(b => b.tex…
+     98|     expect(retry).toBeDefined();
+       |                   ^
+     99|     await act(() => { retry.click(); retry.click(); });
+    100|     expect(mocks.beforeGet.mock.calls.filter(([asked]) => asked === si…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/ui.test.tsx > preserves another window’s sign-off when the checklist needs a read-only retry
+AssertionError: expected undefined to be defined
+ ❯ test/ui.test.tsx:181:19
+    179|     expect(add().disabled).toBe(true);
+    180|     const retry = [...host.querySelectorAll("button")].find(b => b.tex…
+    181|     expect(retry).toBeDefined();
+       |                   ^
+    182|     await act(() => retry.click());
+    183|     await vi.waitFor(() => expect(host.textContent).not.toContain("Che…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 19 passed (21)
+   Start at  11:11:05
+   Duration  3.18s (transform 388ms, setup 0ms, collect 511ms, tests 2.04s, environment 263ms, prepare 99ms)
+
+error: script "test" exited with code 1

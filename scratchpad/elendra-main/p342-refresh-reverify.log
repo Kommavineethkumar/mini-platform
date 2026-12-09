@@ -1,0 +1,11 @@
+$ vitest run --passWithNoTests src/template-actions.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/template-actions.test.tsx (9 tests) 149ms
+
+ Test Files  1 passed (1)
+      Tests  9 passed (9)
+   Start at  08:51:14
+   Duration  3.04s (transform 1.32s, setup 0ms, collect 1.87s, tests 149ms, environment 549ms, prepare 116ms)
+

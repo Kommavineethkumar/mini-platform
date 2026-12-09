@@ -1,0 +1,279 @@
+diff --git a/crates/mini-portal/src/http.rs b/crates/mini-portal/src/http.rs
+index fa5371ba87b029aa7fcaf727fbbd8a029da719ab..da20bfe5d76fa8f803bef8feedd5b6fb913ec1e7 100644
+--- a/crates/mini-portal/src/http.rs
++++ b/crates/mini-portal/src/http.rs
+@@ -465,6 +465,10 @@ pub fn router(state: PortalState) -> Router {
+             "/projects/{p}/updates",
+             get(list_project_updates).post(create_project_update),
+         )
++        .route(
++            "/projects/{p}/check-in-operations/{operation}",
++            get(read_checkin_operation).post(write_checkin_operation),
++        )
+         .route(
+             "/orgs/{org}/portfolios",
+             get(list_portfolios).post(create_portfolio),
+@@ -1909,6 +1913,27 @@ async fn create_project_update(
+     Ok((StatusCode::CREATED, Json(result)))
+ }
+ 
++async fn read_checkin_operation(
++    State(s): State<PortalState>,
++    Auth(c): Auth,
++    Path((p, operation)): Path<(String, String)>,
++) -> ApiResult {
++    read!(s, c, |tx, u| {
++        service::project_management::read_checkin_operation(tx, u, &p, &operation)
++    })
++}
++
++async fn write_checkin_operation(
++    State(s): State<PortalState>,
++    Auth(c): Auth,
++    Path((p, operation)): Path<(String, String)>,
++    JsonIn(input): JsonIn<service::project_management::CheckinOperationIn>,
++) -> ApiResult {
++    write!(s, c, |tx, u| {
++        service::project_management::write_checkin_operation(tx, u, &p, &operation, input)
++    })
++}
++
+ async fn delete_project_update(
+     State(s): State<PortalState>,
+     Auth(c): Auth,
+diff --git a/crates/mini-portal/src/service/project_management.rs b/crates/mini-portal/src/service/project_management.rs
+index fa8e7b2340551e9cac8dcd6b959461ec321ecbd3..b21bec647cd3541c69de498e745d8a6db23a785b 100644
+--- a/crates/mini-portal/src/service/project_management.rs
++++ b/crates/mini-portal/src/service/project_management.rs
+@@ -401,6 +401,11 @@ pub fn create_project_update(
+         Perm::WriteTasks,
+         &Target::Project(project.id.clone()),
+     )?;
++    let update = insert_project_update(tx, user, project, input)?;
++    Ok(json!({"update": update_json(tx, &update)?}))
++}
++
++fn insert_project_update(tx: &mut dyn Tx, user: &User, project: Project, input: ProjectUpdateIn) -> MiniResult<ProjectUpdate> {
+     let health = ProjectHealth::parse(&input.health)?;
+     let title = input
+         .title
+@@ -454,7 +459,85 @@ pub fn create_project_update(
+         &update.id,
+         json!({"workspaceId": update.workspace_id, "projectId": update.project_id, "health": update.health, "title": update.title}),
+     )?;
+-    Ok(json!({"update": update_json(tx, &update)?}))
++    Ok(update)
++}
++
++#[derive(Debug, Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++pub struct CheckinOperationIn {
++    pub health: String,
++    pub body: String,
++    pub expected_author_id: String,
++    pub expected_org_id: String,
++    pub expected_workspace_id: String,
++}
++
++fn checkin_project(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str) -> MiniResult<Project> {
++    if !(16..=128).contains(&operation.len())
++        || !operation.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
++    {
++        return Err(MiniError::invalid("Invalid check-in operation ID."));
++    }
++    let project = find_project(tx, project_id)?;
++    let target = Target::Project(project.id.clone());
++    perm::require(tx, user, Perm::ViewProject, &target)?;
++    perm::require(tx, user, Perm::WriteTasks, &target)?;
++    Ok(project)
++}
++
++fn checkin_receipt(tx: &mut dyn Tx, project: &Project, operation: &str, state: &str, update: Option<&ProjectUpdate>) -> MiniResult<Value> {
++    let mut receipt = json!({
++        "state": state, "operationId": operation, "orgId": project.org_id, "workspaceId": project.workspace_id, "projectId": project.id
++    });
++    if let Some(update) = update {
++        receipt["update"] = update_json(tx, update)?;
++    }
++    Ok(receipt)
++}
++
++fn recorded_checkin(tx: &mut dyn Tx, project: &Project, author: &str, update_id: &str) -> MiniResult<ProjectUpdate> {
++    tx.project_update_by_id(update_id)?
++        .filter(|u| u.org_id == project.org_id && u.project_id == project.id && u.author_id == author)
++        .ok_or_else(|| MiniError::not_found("Recorded check-in is unavailable."))
++}
++
++pub fn read_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str) -> MiniResult<Value> {
++    let project = checkin_project(tx, user, project_id, operation)?;
++    match tx.checkin_operation(&project.org_id, &project.id, &user.id, operation)? {
++        None => checkin_receipt(tx, &project, operation, "not_recorded", None),
++        Some(None) => checkin_receipt(tx, &project, operation, "removed", None),
++        Some(Some(id)) => {
++            let update = recorded_checkin(tx, &project, &user.id, &id)?;
++            checkin_receipt(tx, &project, operation, "recorded", Some(&update))
++        }
++    }
++}
++
++pub fn write_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str, input: CheckinOperationIn) -> MiniResult<Value> {
++    let project = checkin_project(tx, user, project_id, operation)?;
++    if input.expected_author_id != user.id {
++        return Err(MiniError::forbidden("The signed-in author changed. Review the check-in again."));
++    }
++    if input.expected_org_id != project.org_id || input.expected_workspace_id != project.workspace_id {
++        return Err(crate::service::conflict("The check-in project moved. Review the destination again."));
++    }
++    match tx.checkin_operation(&project.org_id, &project.id, &user.id, operation)? {
++        Some(None) => checkin_receipt(tx, &project, operation, "removed", None),
++        Some(Some(id)) => {
++            let update = recorded_checkin(tx, &project, &user.id, &id)?;
++            if update.health.as_str() != ProjectHealth::parse(&input.health)?.as_str() || update.body != input.body.trim() {
++                return Err(crate::service::conflict("This check-in operation already has different details."));
++            }
++            checkin_receipt(tx, &project, operation, "recorded", Some(&update))
++        }
++        None => {
++            let update = insert_project_update(tx, user, project.clone(), ProjectUpdateIn {
++                health: input.health, title: None, body: input.body, sync_project_health: Some(false),
++            })?;
++            tx.insert_checkin_operation(&update, operation)?;
++            checkin_receipt(tx, &project, operation, "recorded", Some(&update))
++        }
++    }
+ }
+ 
+ pub fn delete_project_update(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+diff --git a/crates/mini-portal/src/store/mod.rs b/crates/mini-portal/src/store/mod.rs
+index dff7ed57a754394a79fcd409d98c9e7761deba84..13c3f62fd257574ef6bf2a029adad4fa537ab371 100644
+--- a/crates/mini-portal/src/store/mod.rs
++++ b/crates/mini-portal/src/store/mod.rs
+@@ -312,6 +312,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
+     fn insert_project_update(&mut self, update: &ProjectUpdate) -> MiniResult<()>;
+     fn project_update_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectUpdate>>;
+     fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>>;
++    /// Absent operation, recorded then removed, or recorded with the exact current update ID.
++    fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>>;
++    fn insert_checkin_operation(&mut self, update: &ProjectUpdate, operation: &str) -> MiniResult<()>;
+     fn delete_project_update(&mut self, id: &str) -> MiniResult<()>;
+     // Decision records (append-only versions on a "Decision" task, and the work reviewed under each; `service::decisions`).
+     fn insert_decision_version(&mut self, v: &DecisionVersion) -> MiniResult<()>;
+diff --git a/crates/mini-portal/src/store/sqlite.rs b/crates/mini-portal/src/store/sqlite.rs
+index d1e47c9da127c497e373fd86bd09b81c4d66bd3e..211d482483f8bf2c364c67193cc5c23b46467760 100644
+--- a/crates/mini-portal/src/store/sqlite.rs
++++ b/crates/mini-portal/src/store/sqlite.rs
+@@ -1492,6 +1492,16 @@ CREATE INDEX IF NOT EXISTS walkthrough_share_receipt_expiry ON walkthrough_share
+     Migration { name: "workspace_access_requests", hooks: &[], sql: workspace_access::SCHEMA },
+     // A removed teammate asking to be let back into a project, and the notices they have put away (service::project_access).
+     Migration { name: "project_access_requests", hooks: &[project_access_request::dismissed_column], sql: project_access_request::SCHEMA },
++    Migration { name: "manual_checkin_operations", hooks: &[], sql: r#"
++CREATE TABLE IF NOT EXISTS project_checkin_operations(
++  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
++  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
++  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
++  operation_id TEXT NOT NULL,
++  update_id TEXT UNIQUE REFERENCES project_updates(id) ON DELETE SET NULL,
++  PRIMARY KEY(org_id, project_id, author_id, operation_id));
++CREATE INDEX IF NOT EXISTS project_checkin_operations_project ON project_checkin_operations(project_id);
++"# },
+ ];
+ 
+ fn rehearsal_decision_feedback_column(c: &Connection) -> MiniResult<()> {
+@@ -3882,6 +3892,15 @@ impl Tx for SqliteTx<'_> {
+     fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
+         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2"), params![project_id, limit], project_update_row)
+     }
++    fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>> {
++        self.one("SELECT update_id FROM project_checkin_operations WHERE org_id=?1 AND project_id=?2 AND author_id=?3 AND operation_id=?4",
++            params![org, project, author, operation], |r| r.get(0))
++    }
++    fn insert_checkin_operation(&mut self, update: &ProjectUpdate, operation: &str) -> MiniResult<()> {
++        self.exec("INSERT INTO project_checkin_operations(org_id, project_id, author_id, operation_id, update_id) VALUES (?1,?2,?3,?4,?5)",
++            params![update.org_id, update.project_id, update.author_id, operation, update.id])?;
++        Ok(())
++    }
+     fn delete_project_update(&mut self, id: &str) -> MiniResult<()> {
+         self.exec("DELETE FROM project_updates WHERE id = ?1", [id])?;
+         Ok(())
+diff --git a/crates/mini-portal/tests/project_management.rs b/crates/mini-portal/tests/project_management.rs
+index 45102dc8efbff1c0aa417f0d187229e54ead4f61..9dd5b6cb749051a735bf3c62c8ac4bec22078151 100644
+--- a/crates/mini-portal/tests/project_management.rs
++++ b/crates/mini-portal/tests/project_management.rs
+@@ -640,3 +640,77 @@ fn rendered_workspace_and_check_in_each_post_once_to_a_disposable_portal() {
+     let neighbour = p.ok(p.get(&format!("/projects/{other_id}/updates"), &w.op));
+     assert!(neighbour["updates"].as_array().unwrap().is_empty());
+ }
++
++#[test]
++fn manual_checkin_operation_is_exact_and_removed_operation_cannot_recreate_update() {
++    let mut p = start();
++    let c = crew(&p);
++    let project = format!("/projects/{}", c.w.project);
++    let route = format!("{project}/check-in-operations/fixture-checkin-operation-1");
++    let body = json!({"health":"on_track","body":"Synthetic update", "expectedAuthorId": c.rahul_id,
++        "expectedOrgId": c.w.org, "expectedWorkspaceId": c.w.eng});
++    assert_eq!(p.ok(p.get(&route, &c.rahul))["state"], "not_recorded");
++    assert_eq!(p.post(&route, &c.w.op, body.clone()).0, 403);
++    let mut moved = body.clone();
++    moved["expectedWorkspaceId"] = json!(c.w.support);
++    assert_eq!(p.post(&route, &c.rahul, moved).0, 409);
++    assert_eq!(p.ok(p.get(&route, &c.rahul))["state"], "not_recorded");
++    let held_original = body.clone();
++    let recorded = p.ok(p.post(&route, &c.rahul, body.clone()));
++    assert_eq!(recorded["state"], "recorded");
++    let id = recorded["update"]["id"].as_str().unwrap();
++    assert_eq!(p.ok(p.get(&route, &c.rahul)), recorded);
++    // Deliver the held original after the explicit retry. Both share the same operation.
++    assert_eq!(p.ok(p.post(&route, &c.rahul, held_original)), recorded);
++    let mut changed = body.clone();
++    changed["body"] = json!("Newer draft");
++    assert_eq!(p.post(&route, &c.rahul, changed).0, 409);
++    assert_eq!(p.get(&route, &c.lena).0, 403);
++    assert_eq!(p.ok(p.get(&route, &c.w.op))["state"], "not_recorded");
++
++    // A POST is already recorded when the reply is no longer available to the recovering reader.
++    let previous = p.portal.take().unwrap();
++    p.rt.block_on(previous.shutdown());
++    let p = start_at(p._dir.as_ref().unwrap().path(), false, vec![]);
++    assert_eq!(p.ok(p.get(&route, &c.rahul)), recorded);
++    assert_eq!(p.ok(p.get(&format!("{project}/updates"), &c.rahul))["updates"].as_array().unwrap().len(), 1);
++    p.ok(p.delete(&format!("/project-updates/{id}"), &c.w.op));
++    let removed = p.ok(p.get(&route, &c.rahul));
++    assert_eq!(removed["state"], "removed");
++    assert!(removed.get("update").is_none());
++    assert_eq!(p.ok(p.post(&route, &c.rahul, body)), removed);
++    assert!(p.ok(p.get(&format!("{project}/updates"), &c.rahul))["updates"].as_array().unwrap().is_empty());
++    p.ok(p.delete(&format!("/orgs/{}/members/{}", c.w.org, c.rahul_id), &c.w.op));
++    let denied = p.get(&route, &c.rahul);
++    assert!(matches!(denied.0, 401 | 403 | 404));
++    assert!(denied.1.get("state").is_none());
++}
++
++#[test]
++#[ignore = "requires offline-installed Check-ins UI dependencies and Corepack"]
++fn rendered_checkin_retries_before_delayed_original_without_duplicate_or_snapshot() {
++    let portal = start();
++    let crew = crew(&portal);
++    let w = &crew.w;
++    let status = std::process::Command::new("corepack")
++        .args(["pnpm", "--filter", "@mini-app/checkin", "exec", "vitest", "run", "test/receipt-recovery.ui.test.tsx",
++            "-t", "joins a delayed original"])
++        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
++        .env("MINI_P197_LOOPBACK", &portal.base)
++        .env("MINI_P197_AUTHOR", &crew.rahul)
++        .env("MINI_P197_READER", &crew.priya)
++        .env("MINI_P197_ORG", &w.org)
++        .env("MINI_P197_WORKSPACE", &w.eng)
++        .env("MINI_P197_PROJECT", &w.project)
++        .status()
++        .unwrap();
++    assert!(status.success());
++
++    let updates = portal.ok(portal.get(&format!("/projects/{}/updates", w.project), &crew.priya));
++    let rows = updates["updates"].as_array().unwrap();
++    assert_eq!(rows.len(), 1);
++    assert!(rows[0]["body"].as_str().unwrap().contains("Reviewed pending check-in"));
++    assert!(!rows[0]["body"].as_str().unwrap().contains("Newer private typing"));
++    let snapshots = portal.ok(portal.get(&format!("/orgs/{}/snapshots", w.org), &w.op));
++    assert!(snapshots["snapshots"].as_array().unwrap().is_empty());
++}

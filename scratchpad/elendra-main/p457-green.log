@@ -1,0 +1,12 @@
+$ vitest run test/bot-header.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/bot-header.test.tsx (18 tests) 582ms
+
+ Test Files  1 passed (1)
+      Tests  18 passed (18)
+   Start at  16:21:10
+   Duration  2.26s (transform 2.26s, setup 0ms, collect 1.22s, tests 582ms, environment 189ms, prepare 53ms)
+
+$ tsc -p tsconfig.json --noEmit

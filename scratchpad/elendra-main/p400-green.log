@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests src/pages/tests/library.publish.ui.test.ts src/pages/tests/library.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ✓ src/pages/tests/library.test.ts (18 tests) 6ms
+ ✓ src/pages/tests/library.publish.ui.test.ts (16 tests) 221ms
+
+ Test Files  2 passed (2)
+      Tests  34 passed (34)
+   Start at  12:10:58
+   Duration  1.02s (transform 675ms, setup 0ms, collect 974ms, tests 226ms, environment 125ms, prepare 61ms)
+
+$ tsc -p tsconfig.json --noEmit

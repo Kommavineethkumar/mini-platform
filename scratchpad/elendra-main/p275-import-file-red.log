@@ -1,0 +1,109 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/projectmove-ui.test.tsx (5 tests | 1 failed | 4 skipped) 67ms
+   ↓ keeps the newest chosen project file after late success
+   ↓ keeps the newest chosen project file after late failure
+   ↓ reports when the chosen file could not be read, without offering Import
+   ↓ submits the reviewed import once and preserves its terms until Portal replies
+   × does not import a superseded project file even before the new selection renders 67ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "target-ws",
+      Object {
+        "bundle": Object {
+          "manifest": Object {
+            "counts": Object {
+              "tasks": 0,
+            },
+            "createdAt": 1,
+            "createdBy": "fixture",
+            "excluded": Array [],
+            "exportId": "pex-Previously reviewed file",
+            "format": "mini.project-export",
+            "identities": Array [],
+            "payloadSha256": "ab",
+            "source": Object {
+              "orgId": "org",
+              "projectId": "Previously reviewed file",
+              "projectName": "Previously reviewed file",
+              "workspaceId": "source",
+            },
+            "unavailableLinks": 0,
+            "version": 2,
+          },
+          "payload": Object {},
+        },
+        "identityMap": Object {},
+        "name": undefined,
+      },
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/projectmove-ui.test.tsx > does not import a superseded project file even before the new selection renders
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "target-ws",
+      Object {
+        "bundle": Object {
+          "manifest": Object {
+            "counts": Object {
+              "tasks": 0,
+            },
+            "createdAt": 1,
+            "createdBy": "fixture",
+            "excluded": Array [],
+            "exportId": "pex-Previously reviewed file",
+            "format": "mini.project-export",
+            "identities": Array [],
+            "payloadSha256": "ab",
+            "source": Object {
+              "orgId": "org",
+              "projectId": "Previously reviewed file",
+              "projectName": "Previously reviewed file",
+              "workspaceId": "source",
+            },
+            "unavailableLinks": 0,
+            "version": 2,
+          },
+          "payload": Object {},
+        },
+        "identityMap": Object {},
+        "name": undefined,
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/projectmove-ui.test.tsx:121:34
+    119|   const oldImport = button("Import")!;
+    120|   await act(() => { chooseFile(() => next); oldImport.click(); });
+    121|   expect(mock.importProject).not.toHaveBeenCalled();
+       |                                  ^
+    122|   await act(() => { finish(bundle("Newly selected file")); });
+    123|   await vi.waitFor(() => expect(document.body.textContent).toContain("…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  03:26:07
+   Duration  3.38s (transform 612ms, setup 0ms, collect 2.63s, tests 67ms, environment 338ms, prepare 92ms)
+

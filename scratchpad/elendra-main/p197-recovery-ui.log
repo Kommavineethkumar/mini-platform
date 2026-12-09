@@ -1,0 +1,18 @@
+
+> @mini-app/checkin@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+> vitest run --passWithNoTests test/receipt-recovery.ui.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ✓ test/receipt-recovery.ui.test.tsx (4 tests) 413ms
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  19:35:59
+   Duration  1.25s (transform 243ms, setup 0ms, collect 326ms, tests 413ms, environment 221ms, prepare 56ms)
+
+
+> @mini-app/checkin@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+> tsc -p tsconfig.json --noEmit
+

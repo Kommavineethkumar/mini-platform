@@ -1,0 +1,65 @@
+$ vitest run --passWithNoTests test/app-keys.test.tsx -t "keeps the reopened menu after clipboard refusal"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/app-keys.test.tsx (33 tests | 3 failed | 30 skipped) 36ms
+   ↓ flushes reading progress when the Shell parks the view or the document hides
+   ↓ App keys act on the state the previous key left > r pressed twice with no render in between ends in the starting view
+   ↓ App keys act on the state the previous key left > N next-page presses move N pages, and stop at the last page
+   ↓ App keys act on the state the previous key left > N zoom-in presses apply N zoom steps
+   ↓ App keys act on the state the previous key left > a size key right after r acts on the view r switched to
+   ↓ App keys act on the state the previous key left > Escape right after s closes the sidebar s opened
+   ↓ App keys act on the state the previous key left > Escape right after Ctrl+F closes the find bar Ctrl+F opened
+   ↓ App keys act on the state the previous key left > typing in a field still suppresses the shortcuts
+   ↓ App keys act on the state the previous key left > listens once while mounted and not at all after unmount
+   ↓ the hand tool shortcut > Shift+H turns the hand tool on and off, and says so
+   ↓ the hand tool shortcut > two presses with no render in between end in the starting tool
+   ↓ the hand tool shortcut > plain h does not touch the tool
+   ↓ switching views keeps the page > leaving the reading view lands on the page it was on, not where the pane was scrolled
+   ↓ switching views keeps the page > entering the reading view keeps the reported page
+   ↓ a link to a destination > goes to the page and reports it
+   ↓ a link to a destination > neither scrolls nor reports when it resolves after another document has opened
+   ↓ a link to a destination > is followed in the document open now, not the one a link was first followed in
+   ↓ a link to a destination > places the point for the rotation at each follow, not the rotation at the first
+   × keeps the reopened menu after clipboard refusal (same page) 22ms
+     → expected undefined to be defined
+   × keeps the reopened menu after clipboard refusal (next page) 9ms
+     → expected undefined to be defined
+   × keeps the reopened menu after clipboard refusal (different PDF) 4ms
+     → expected undefined to be defined
+   ↓ sends Save to Notes once and does not close a reopened menu when it finishes
+   ↓ does not claim a save or retry when its reply is lost (new document: false)
+   ↓ does not claim a save or retry when its reply is lost (new document: true)
+   ↓ uses the Shell's cancelled outcome without claiming that Notes saved
+   ↓ uses the Shell's pending outcome without claiming that Notes saved
+   ↓ uses the Shell's none outcome without claiming that Notes saved
+   ↓ uses the Shell's error outcome without claiming that Notes saved
+   ↓ hands the original PDF passage to Agent once (new PDF: false)
+   ↓ hands the original PDF passage to Agent once (new PDF: true)
+   ↓ a web link > whose send fails after another document has opened is neither copied nor toasted
+   ↓ keeps Reader Find open and on the same match for composition or held Enter
+   ↓ does not show or step through the previous Find results while newer text debounces
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/app-keys.test.tsx > keeps the reopened menu after clipboard refusal (same page)
+ FAIL  test/app-keys.test.tsx > keeps the reopened menu after clipboard refusal (next page)
+ FAIL  test/app-keys.test.tsx > keeps the reopened menu after clipboard refusal (different PDF)
+AssertionError: expected undefined to be defined
+ ❯ test/app-keys.test.tsx:348:24
+    346|     expect(copyItem()).toBeDefined();
+    347|     await act(async () => { refuse(new Error("Clipboard not available"…
+    348|     expect(copyItem()).toBeDefined();
+       |                        ^
+    349|     if (destination === "same page") expect(host.textContent).toContai…
+    350|     else expect(host.textContent).not.toContain("[Long, p. 1]");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 30 skipped (33)
+   Start at  10:25:53
+   Duration  870ms (transform 320ms, setup 0ms, collect 419ms, tests 36ms, environment 148ms, prepare 43ms)
+
+error: script "test" exited with code 1

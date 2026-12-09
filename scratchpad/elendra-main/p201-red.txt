@@ -1,0 +1,57 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ❯ test/ui.test.tsx (15 tests | 1 failed | 14 skipped) 12ms
+   ↓ Focus chrome > standalone keeps the Focus masthead
+   ↓ Focus chrome > in the shell omits the duplicate masthead and titles the timer session
+   ↓ Focus chrome > idle setup previews the chosen preset on the dial and in the start CTA
+   ↓ Focus chrome > names paused and completed sessions
+   ↓ Focus chrome > shows a designed refusal as its plain message
+   ↓ counts down locally and settles at the deadline without per-second host calls
+   ↓ skips hidden countdown redraws while still settling the deadline
+   ↓ reconciles remote session changes, later digests and reconnect gaps
+   ↓ reads nothing for a storage change while parked, and catches up when shown again
+   ↓ reloads on workspace switch and filters old workspace events
+   ↓ discards an old workspace response and serializes the replacement read
+   ↓ uses a slow idle fallback and counts down an old status without endsAt
+   ↓ counts down correctly when the host clock differs by -3600000 milliseconds
+   ↓ counts down correctly when the host clock differs by 3600000 milliseconds
+   × keeps unsent setup and preset drafts with their original workspace 11ms
+     → expected [ …(3) ] to deeply equal [ '', '', '25' ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > keeps unsent setup and preset drafts with their original workspace
+AssertionError: expected [ …(3) ] to deeply equal [ '', '', '25' ]
+
+- Expected
++ Received
+
+  [
+-   "",
+-   "",
+-   "25",
++   "Draft only for first workspace",
++   "Original preset draft",
++   "65",
+  ]
+
+ ❯ test/ui.test.tsx:220:60
+    218|   mocks.context.workspace = "local:two";
+    219|   await emit("context");
+    220|   expect([title().value, preset().value, minutes().value]).toEqual([""…
+       |                                                            ^
+    221|   await fill(title(), "Second workspace task");
+    222|   await act(async () => host.querySelector<HTMLButtonElement>(".cta")!…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 14 skipped (15)
+   Start at  11:55:28
+   Duration  706ms (transform 300ms, setup 0ms, collect 384ms, tests 12ms, environment 128ms, prepare 36ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/ui.test.tsx -t keeps unsent setup

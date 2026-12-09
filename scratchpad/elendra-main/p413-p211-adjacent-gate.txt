@@ -1,0 +1,7 @@
+
+running 2 tests
+test rendered_agent_reviews_the_exact_held_report_before_declining ... ignored, requires offline-installed Agent UI dependencies and Corepack
+test rendered_agent_reviews_the_exact_held_report_before_posting ... ignored, requires offline-installed Agent UI dependencies and Corepack
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 23 filtered out; finished in 0.00s
+

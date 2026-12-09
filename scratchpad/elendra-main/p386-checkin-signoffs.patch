@@ -1,0 +1,160 @@
+diff --git a/apps/checkin/src/App.tsx b/apps/checkin/src/App.tsx
+index f86f40d20..d71b13114 100644
+--- a/apps/checkin/src/App.tsx
++++ b/apps/checkin/src/App.tsx
+@@ -5,7 +5,7 @@ import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain
+ import { CheckPanel } from "./CheckPanel";
+ import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
+ import { checkinJournal, type PendingCheckin } from "./checkinJournal";
+-import { board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones, post, signs, snapshot, updates, type Client } from "./service";
++import { board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
+ 
+ function clientFor(account?: string): Client {
+   return {
+@@ -30,6 +30,8 @@ export function App() {
+   const [feed, setFeed] = useState<Update[] | null>(null), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
+   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
+   const [loadingSigns, setLoadingSigns] = useState(false);
++  const loadedSigns = useRef<{ key: string; snapshot: Signoff[] | null; entries: Signoff[] } | null>(null);
++  const writingSigns = useRef(false);
+   const [gatesLoaded, setGatesLoaded] = useState(false), [signsLoaded, setSignsLoaded] = useState(false);
+   const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
+   const [newItem, setNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
+@@ -88,12 +90,20 @@ export function App() {
+   }, [reload]);
+   useEffect(() => {
+     setSignsLoaded(false);
++    loadedSigns.current = null;
+     if (mode !== "gates" || !selected) { setChecklist([]); setLoadingSigns(false); return; }
+     let active = true;
+     setChecklist([]);
+     setLoadingSigns(true);
+-    void signs(client, ctx, selected)
+-      .then(s => { if (active) { setChecklist(s); setSignsLoaded(true); setLoadingSigns(false); } })
++    const k = key(ctx, `signoffs:${selected}`);
++    void client.get<Signoff[]>(k).then(snapshot => {
++      if (!active) return;
++      const entries = snapshot ?? [];
++      loadedSigns.current = { key: k, snapshot, entries };
++      setChecklist(entries);
++      setSignsLoaded(true);
++      setLoadingSigns(false);
++    })
+       .catch(e => { if (active) { setError(explain(e)); setLoadingSigns(false); } });
+     return () => { active = false; };
+   }, [client, mode, selected, ctx.workspace, ctx.project]);
+@@ -171,16 +181,42 @@ export function App() {
+   const signView = useRef({ mode, selected });
+   useLayoutEffect(() => { signView.current = { mode, selected }; }, [mode, selected]);
+   const signScope = contextRevision.current;
++  const runSigns = (fn: () => Promise<void>) => {
++    if (busy || writingSigns.current || !signsLoaded || loadingSigns) return;
++    writingSigns.current = true;
++    void run(async () => { try { await fn(); } finally { writingSigns.current = false; } });
++  };
+   const saveSigns = async (next: Signoff[], onSaved?: () => void) => {
+     const isCurrent = () => signScope === contextRevision.current && signView.current.mode === "gates" && signView.current.selected === selected;
+-    if (!isCurrent()) return;
++    const k = key(ctx, `signoffs:${selected}`);
++    const shown = loadedSigns.current;
++    if (!isCurrent() || shown?.key !== k || shown.entries !== checklist) return;
+     try {
+-      await client.set(key(ctx, `signoffs:${selected}`), next);
++      const result = await mini.cap<{ swapped: boolean }>("storage.kv", "compareExchange", {
++        key: k,
++        expectedWorkspace: ctx.workspace,
++        expected: shown.snapshot === null ? { present: false } : { present: true, value: shown.snapshot },
++        replacement: { present: true, value: next },
++      });
++      if (!isCurrent()) return;
++      if (result.swapped === false) {
++        setSignsLoaded(false);
++        const snapshot = await client.get<Signoff[]>(k);
++        if (!isCurrent()) return;
++        const entries = snapshot ?? [];
++        loadedSigns.current = { key: k, snapshot, entries };
++        setChecklist(entries);
++        setSignsLoaded(true);
++        setNotice("Checklist changed in another Mini window. Review the latest items before trying again.");
++        return;
++      }
++      if (result.swapped !== true) throw new Error("Mini could not confirm this sign-off. Reopen Release gates before trying again.");
+     } catch (error) {
+       if (isCurrent()) throw error;
+       return;
+     }
+     if (!isCurrent()) return;
++    loadedSigns.current = { key: k, snapshot: next, entries: next };
+     setChecklist(next);
+     onSaved?.();
+   };
+@@ -321,8 +357,8 @@ export function App() {
+         {personal(ctx) && <p class="muted">Local milestones use all tasks on your personal board.</p>}
+         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li><li><span class="num">{ready.blocked}</span> blocked tasks</li><li><span class="num">{ready.overdue}</span> overdue tasks</li><li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li></ul>
+         <p class="muted">High-risk tasks require human approval on the Team board before release.</p>
+-        <h2>Sign-offs</h2>{checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} onChange={v => void run(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy} onClick={() => void run(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
+-        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => void run(async () => { await saveSigns([...checklist, { id: crypto.randomUUID(), title: newItem.trim(), reviewedAt: null }], () => setNewItem(current => current === newItem ? "" : current)); })}>Add sign-off</Button></div>
++        <h2>Sign-offs</h2>{checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
++        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => runSigns(async () => { await saveSigns([...checklist, { id: crypto.randomUUID(), title: newItem.trim(), reviewedAt: null }], () => setNewItem(current => current === newItem ? "" : current)); })}>Add sign-off</Button></div>
+         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
+           if (capturingRelease.current) return;
+           capturingRelease.current = true;
+diff --git a/apps/checkin/test/ui.test.tsx b/apps/checkin/test/ui.test.tsx
+index 984efb5a1..dc097b6e9 100644
+--- a/apps/checkin/test/ui.test.tsx
++++ b/apps/checkin/test/ui.test.tsx
+@@ -4,11 +4,18 @@ import { render } from "preact";
+ import { act } from "preact/test-utils";
+ const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
+ const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), beforeSet: vi.fn<() => Promise<void>>(), beforeGet: vi.fn<(key: string) => Promise<void>>(), portalRequest: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
+-vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; value?: unknown }) => {
++vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; value?: unknown; expected?: { present: boolean; value?: unknown }; replacement?: { value?: unknown } }) => {
+   if (capability === "actions.invoke" && op === "list") return { actions: [{ id: "teamboard.tasks.list.v1" }] };
+   if (capability !== "storage.kv") throw new Error("Unexpected capability: " + capability);
+   if (op === "get") { await mocks.beforeGet(a.key); return { value: mocks.store.get(a.key) }; }
+   if (op === "set") { await mocks.beforeSet(); mocks.store.set(a.key, a.value); return {}; }
++  if (op === "compareExchange") {
++    await mocks.beforeSet();
++    const had = mocks.store.has(a.key);
++    const swapped = had === a.expected?.present && (!had || JSON.stringify(mocks.store.get(a.key)) === JSON.stringify(a.expected?.value));
++    if (swapped) mocks.store.set(a.key, a.replacement?.value);
++    return { swapped };
++  }
+   throw new Error("Unexpected storage operation: " + op);
+ }, call: mocks.call, portal: { request: mocks.portalRequest } } }));
+ import { App } from "../src/App";
+@@ -141,6 +148,34 @@ it("does not paint a completed sign-off save onto a different release checklist"
+   await vi.waitFor(() => expect(host.textContent).toContain("Saved for A"));
+ });
+ 
++it("preserves a sign-off saved in another window while keeping this window's new item", async () => {
++  const workspace = { workspace: "local:one" };
++  const k = key(workspace, "signoffs:release");
++  const initial = { id: "qa", title: "QA", reviewedAt: null };
++  const elsewhere = { ...initial, reviewedAt: 81, reviewer: "Other window" };
++  mocks.store.set(key(workspace, "milestones"), [{ id: "release", title: "Release" }]);
++  mocks.store.set(k, [initial]);
++  // A different window writes while our attempt is reaching local storage.
++  mocks.beforeSet.mockImplementationOnce(async () => { mocks.store.set(k, [elsewhere]); });
++  await act(async () => { render(<App />, host); });
++  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
++  await act(() => gates.click());
++  await vi.waitFor(() => expect(host.textContent).toContain("QA"));
++  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
++  await act(() => { field.value = "New gate"; field.dispatchEvent(new Event("input", { bubbles: true })); });
++  const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
++  await vi.waitFor(() => expect(add().disabled).toBe(false));
++  await act(() => { add().click(); add().click(); });
++  await vi.waitFor(() => expect(host.textContent).toContain("Checklist changed in another Mini window"));
++  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
++  expect(mocks.store.get(k)).toEqual([elsewhere]);
++  expect(field.value).toBe("New gate");
++  expect(host.textContent).toContain("Other window");
++  await vi.waitFor(() => expect(add().disabled).toBe(false));
++  await act(() => add().click());
++  await vi.waitFor(() => expect(mocks.store.get(k)).toEqual([elsewhere, expect.objectContaining({ title: "New gate", reviewedAt: null })]));
++});
++
+ it("keeps newer typing when a requested task draft arrives late", async () => {
+   await act(async () => { render(<App />, host); });
+   const board = await mocks.call();

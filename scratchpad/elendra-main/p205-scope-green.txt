@@ -1,0 +1,22 @@
+
+> @mini-app/checkin@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ✓ test/guarded-invoke.test.ts (2 tests) 2ms
+ ✓ test/core.test.ts (9 tests) 5ms
+ ✓ test/service.test.ts (3 tests) 5ms
+ ✓ test/worker.test.ts (6 tests) 5ms
+ ✓ test/projectcheck.test.ts (32 tests) 51ms
+ ✓ test/ui.check.test.tsx (3 tests) 19ms
+ ✓ test/ui.board-missing.test.tsx (2 tests) 19ms
+ ✓ test/ui.picker.test.tsx (3 tests) 31ms
+ ✓ test/ui.test.tsx (6 tests) 334ms
+
+ Test Files  9 passed (9)
+      Tests  66 passed (66)
+   Start at  14:01:12
+   Duration  972ms (transform 409ms, setup 0ms, collect 1.14s, tests 470ms, environment 778ms, prepare 480ms)
+

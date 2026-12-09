@@ -1,0 +1,69 @@
+$ vitest run --passWithNoTests src/pages/tests/library.publish.ui.test.ts -t "submits one reviewed listing"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ❯ src/pages/tests/library.publish.ui.test.ts (13 tests | 1 failed | 12 skipped) 21ms
+   ↓ publish flow > asks to connect a portal when there is no account
+   ↓ publish flow > blocks Continue on a bad package path
+   ↓ publish flow > walks forward and back
+   ↓ publish flow > submits and shows the status
+   × publish flow > submits one reviewed listing and stays open until its confirmation 20ms
+     → expected "publish" to be called once with arguments: [ { …(3) } ]
+
+Received: 
+
+  1st publish call:
+
+Compared values have no visual difference.
+
+  2nd publish call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+   ↓ publish flow > shows the error on the last step and stays there
+   ↓ publish flow > offers the scopes as option cards and moves with the arrow keys
+   ↓ publish flow > shows what the package can use and names the submit after it
+   ↓ publish flow > carries on when the package cannot be read
+   ↓ publish flow > hands over to My listings after a submit
+   ↓ my listings > keeps only the caller's rows, newest first, and counts them by status
+   ↓ my listings > shows chips with counts and rows, and filters by chip
+   ↓ my listings > says so when nothing was published, and when the portal fails
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/pages/tests/library.publish.ui.test.ts > publish flow > submits one reviewed listing and stays open until its confirmation
+AssertionError: expected "publish" to be called once with arguments: [ { …(3) } ]
+
+Received: 
+
+  1st publish call:
+
+Compared values have no visual difference.
+
+  2nd publish call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ src/pages/tests/library.publish.ui.test.ts:75:19
+     73|     await act(() => { publish.click(); publish.click(); back.click(); …
+     74|     try {
+     75|       expect(pub).toHaveBeenCalledExactlyOnceWith({ path: "/tmp/notes-…
+       |                   ^
+     76|       expect(close).not.toHaveBeenCalled();
+     77|       expect(text()).toContain("Step 4 of 4");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  12:00:56
+   Duration  881ms (transform 331ms, setup 0ms, collect 442ms, tests 21ms, environment 160ms, prepare 45ms)
+
+error: script "test" exited with code 1

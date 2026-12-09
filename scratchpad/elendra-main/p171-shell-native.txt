@@ -1,0 +1,2 @@
+PASS: packaged shell booted hidden on its disposable loopback Host with no script clipboard
+PASS: shutdown removed the disposable Host profile

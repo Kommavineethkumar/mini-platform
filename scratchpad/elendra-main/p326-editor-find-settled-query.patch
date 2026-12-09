@@ -1,0 +1,98 @@
+diff --git a/apps/editor/src/FindInFiles.tsx b/apps/editor/src/FindInFiles.tsx
+index 2218eb076..ed234c87c 100644
+--- a/apps/editor/src/FindInFiles.tsx
++++ b/apps/editor/src/FindInFiles.tsx
+@@ -23,6 +23,8 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
+   onClose(): void;
+ }) {
+   const [q, setQ] = useState(initial);
++  const [composition, setComposition] = useState<string | null>(null);
++  const composing = useRef(false);
+   const [caseSensitive, setCase] = useState(false);
+   const [answer, setAnswer] = useState<{ seq: number; result: SearchResult } | null>(null);
+   const [busy, setBusy] = useState(false);
+@@ -30,9 +32,10 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
+   const [i, setI] = useState(0);
+   const input = useRef<HTMLInputElement>(null);
+   const seq = useRef(0);
+-  const res = answer?.seq === seq.current ? answer.result : null;
++  const res = composition === null && answer?.seq === seq.current ? answer.result : null;
+   const invalidate = () => { seq.current++; setErr(null); };
+-  const pick = (target: ResultTarget) => { if (answer?.seq === seq.current) onPick(target); };
++  const changeQuery = (next: string) => { if (next !== q) { invalidate(); setQ(next); } };
++  const pick = (target: ResultTarget) => { if (!composing.current && answer?.seq === seq.current) onPick(target); };
+ 
+   useEffect(() => { input.current?.focus(); input.current?.select(); return () => { seq.current++; }; }, []);
+ 
+@@ -54,7 +57,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
+   useEffect(() => { document.getElementById(`fif-${i}`)?.scrollIntoView({ block: "nearest" }); }, [i, res]);
+ 
+   const key = (e: KeyboardEvent) => {
+-    if (e.isComposing || e.keyCode === 229) return;
++    if (composing.current || e.isComposing || e.keyCode === 229) return;
+     if (e.key === "Escape") { e.preventDefault(); onClose(); }
+     else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(targets.length - 1, x + 1)); }
+     else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
+@@ -62,7 +65,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
+   };
+ 
+   const short = q.trim().length < MIN_QUERY;
+-  const status = short ? `Type at least ${MIN_QUERY} characters.`
++  const status = composition !== null ? "" : short ? `Type at least ${MIN_QUERY} characters.`
+     : err ? err
+     : busy && !res ? "Searching…"
+     : !res ? ""
+@@ -76,7 +79,10 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
+       <div class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
+         <div class="qo-in">
+           {busy ? <Spinner /> : <Icon name="search" size={14} />}
+-          <input ref={input} role="combobox" aria-expanded="true" aria-controls="fif-list" aria-activedescendant={targets.length ? `fif-${i}` : undefined} aria-label="Find in files" placeholder="Find text in the workspace folder" value={q} spellcheck={false} autocomplete="off" onInput={(e) => { const next = e.currentTarget.value; if (next !== q) { invalidate(); setQ(next); } }} />
++          <input ref={input} role="combobox" aria-expanded="true" aria-controls="fif-list" aria-activedescendant={targets.length ? `fif-${i}` : undefined} aria-label="Find in files" placeholder="Find text in the workspace folder" value={composition ?? q} spellcheck={false} autocomplete="off"
++            onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
++            onCompositionEnd={(e) => { composing.current = false; setComposition(null); changeQuery(e.currentTarget.value); }}
++            onInput={(e) => { const next = e.currentTarget.value; if (composing.current) setComposition(next); else changeQuery(next); }} />
+           <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" onClick={() => { invalidate(); setCase((c) => !c); }}>Aa</Button>
+         </div>
+         <div class={`fif-status${err && !short ? " err" : ""}`} role="status" aria-live="polite">{status}</div>
+diff --git a/apps/editor/test/find-in-files.ui.test.tsx b/apps/editor/test/find-in-files.ui.test.tsx
+index cb1d3e899..1346d9b01 100644
+--- a/apps/editor/test/find-in-files.ui.test.tsx
++++ b/apps/editor/test/find-in-files.ui.test.tsx
+@@ -61,3 +61,37 @@ it("leaves composition keys alone and opens a result only on fresh Enter", async
+   expect(key("Enter").defaultPrevented).toBe(true);
+   expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/current.txt", line: 1, column: 1 });
+ });
++
++it("searches settled input once without searching or opening interim composition", async () => {
++  document.body.append(root);
++  const pick = vi.fn();
++  const onQuery = vi.fn();
++  const run = vi.fn().mockResolvedValueOnce(result("/fixture/old.txt")).mockResolvedValueOnce(result("/fixture/新しい.txt"));
++  await act(() => { render(<FindInFiles initial="needle" run={run} onQuery={onQuery} onPick={pick} onClose={() => {}} />, root); });
++  const input = root.querySelector<HTMLInputElement>("input")!;
++  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("old.txt"));
++  const old = root.querySelector<HTMLElement>('[role="option"]')!;
++  const fire = (type: string) => input.dispatchEvent(new Event(type, { bubbles: true }));
++  await act(() => {
++    fire("compositionstart");
++    input.value = "新し";
++    fire("input");
++    old.click();
++  });
++  expect(input.value).toBe("新し");
++  expect(root.querySelector('[role="option"]')).toBeNull();
++  expect(pick).not.toHaveBeenCalled();
++  await new Promise(resolve => setTimeout(resolve, 320));
++  expect(run).toHaveBeenCalledTimes(1);
++  expect(onQuery.mock.calls).toEqual([["needle"]]);
++  await act(() => {
++    input.value = "新しい";
++    fire("compositionend");
++    fire("input");
++  });
++  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("新しい.txt"));
++  expect(run.mock.calls.map(([query]) => query)).toEqual(["needle", "新しい"]);
++  expect(onQuery.mock.calls).toEqual([["needle"], ["新しい"]]);
++  await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
++  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/新しい.txt", line: 1, column: 1 });
++});

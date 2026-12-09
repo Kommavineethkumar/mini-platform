@@ -1,0 +1,12 @@
+$ vitest run --passWithNoTests test/ui.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/capital
+
+ ✓ test/ui.test.tsx (3 tests) 11ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  16:26:31
+   Duration  314ms (transform 44ms, setup 0ms, collect 53ms, tests 11ms, environment 80ms, prepare 26ms)
+
+$ tsc -p tsconfig.json --noEmit

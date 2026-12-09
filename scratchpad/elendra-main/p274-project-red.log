@@ -1,0 +1,52 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/review-panel.test.tsx (22 tests | 1 failed | 21 skipped) 1022ms
+   ↓ review panel > quotes the passage picked in the document, tied to the revision and hash on screen
+   ↓ review panel > P105 keeps an unsent comment on its original page and passage
+   ↓ review panel > P105 does not show a private draft after switching Portal accounts
+   ↓ review panel > P105 keeps a private draft across reopen without replacing newer text or auto-sending
+   ↓ review panel > keeps a confirmed comment separate from a failed review refresh
+   ↓ review panel > keeps a confirmed reply separate from a failed review refresh
+   ↓ review panel > keeps a delayed send error and its unsent text with the originating review
+   ↓ review panel > sends one review comment while its first submission is still pending
+   ↓ review panel > keeps a reply with its original thread across revision and review changes without posting
+   ↓ review panel > keeps an unsent reply privately and restores it only to the original review and comment
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)
+   ↓ review panel > a selection that is not on the page's text becomes a page note and says so
+   ↓ review panel > a page without a text layer shows the text fallback in place of a passage
+   ↓ review panel > waits for the text before sharing, then lists exactly what leaves
+   ↓ review panel > without a Portal, explains that reading still works
+   ↓ share a review to the selected project > clears the selected revision immediately when the project changes
+   × share a review to the selected project > distinguishes an unavailable project directory from a confirmed empty one 1022ms
+     → expected 'ReviewProjectShare asA new reviewTitl…' to contain 'Could not load projects from Portal.'
+   ↓ share a review to the selected project > retries the exact project after a failed review list before allowing publication
+   ↓ share a review to the selected project > ignores a late project response and revises only the matching selected review
+   ↓ P105 real Portal keeps a draft on the reviewed passage while two people change revisions
+   ↓ P164 real Portal confirms a lost reply on its original thread after Reader reopens
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-panel.test.tsx > share a review to the selected project > distinguishes an unavailable project directory from a confirmed empty one
+AssertionError: expected 'ReviewProjectShare asA new reviewTitl…' to contain 'Could not load projects from Portal.'
+
+Expected: "Could not load projects from Portal."
+Received: "ReviewProjectShare asA new reviewTitleWhat leaves this deviceThis one file, named fixture.pdf (1 KB). Not its folder, and no other file.The text of its 1 pages (12 characters on 1 pages), so teammates without Reader can read it.Only people who can see the chosen project can open it.Share for review"
+
+ ❯ test/review-panel.test.tsx:521:53
+    519|     await mount(request as unknown as PortalApi["request"], listProjec…
+    520|     const form = must(host.querySelector<HTMLFormElement>("form.share"…
+    521|     await vi.waitFor(() => expect(host.textContent).toContain("Could n…
+       |                                                     ^
+    522|     expect(host.textContent).not.toContain("No projects available for …
+    523|     const title = must(form.querySelector<HTMLInputElement>("#share-ti…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  03:15:39
+   Duration  3.23s (transform 506ms, setup 0ms, collect 1.71s, tests 1.02s, environment 209ms, prepare 67ms)
+

@@ -1,0 +1,100 @@
+diff --git a/apps/portal/src/appsettings.test.ts b/apps/portal/src/appsettings.test.ts
+index 93db4fb01f7e2dd23862cc95e3aba0178d418e2c..a0985a0d72d7e86c806ce90b290d40b1f5fd9969 100644
+--- a/apps/portal/src/appsettings.test.ts
++++ b/apps/portal/src/appsettings.test.ts
+@@ -5,10 +5,11 @@ import type { AppConfig, OrgSetting } from "./types";
+ import { h, render } from "preact";
+ import { act } from "preact/test-utils";
+ import { AppSettings } from "./sections/AppSettings";
++import { ConfirmHost } from "./kitx";
+ 
+-const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn() }));
++const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn(), org:"org_fixture" }));
+ vi.mock("./portal", () => ({ orgApps:ui.apps, appConfig:ui.config, putAppConfig:ui.put }));
+-vi.mock("./session", () => ({ useSession:() => ({ org:{ id:"org_fixture", name:"Fixture org", workspaces:[] }, nav:{ params:{} } }) }));
++vi.mock("./session", () => ({ useSession:() => ({ org:{ id:ui.org, name:"Fixture org", workspaces:[] }, nav:{ params:{} } }) }));
+ 
+ const def = (p: Partial<OrgSetting> & { key: string }): OrgSetting => ({ type: "string", title: p.key, ...p });
+ const cfg = (p: Partial<AppConfig> = {}): AppConfig => ({
+@@ -104,18 +105,32 @@ describe("template names", () => {
+ describe("Portal app settings form", () => {
+   const root = document.createElement("div");
+   document.body.append(root);
+-  afterEach(() => { render(null, root); ui.apps.mockReset(); ui.config.mockReset(); ui.put.mockReset(); });
++  afterEach(() => { render(null, root); ui.org = "org_fixture"; ui.apps.mockReset(); ui.config.mockReset(); ui.put.mockReset(); });
+   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+   const field = (rows: number) => root.querySelector<HTMLTextAreaElement>(`textarea[rows="${rows}"]`)!;
++  const draw = () => act(() => render(h("div", {}, h(AppSettings, {}), h(ConfirmHost, {})), root));
+   async function mount(writable: boolean) {
+     const schema = [def({ key:"message", title:"Notice", type:"text" }), def({ key:"rules", title:"Rules", type:"json" })];
+     ui.apps.mockResolvedValue([{ appId:"dev.example.app", name:"Example", version:"1", schema, configured:{ org:0, workspaces:0, projects:0 } }]);
+     ui.config.mockResolvedValue(cfg({ appId:"dev.example.app", orgId:"org_fixture", level:"org", schema, values:{ message:"Before", rules:[] },
+-      can:{ org:writable, workspace:false, project:null } }));
+-    await act(() => render(h(AppSettings, {}), root));
++      can:{ org:writable, workspace:false, project:null }, layers:{ org:{ message:"Before" }, workspace:{}, project:{} } }));
++    await draw();
+     await vi.waitFor(() => expect(field(3)?.value).toBe("Before"));
+   }
+ 
++  it("does not reset a setting after its confirmation moves to another organisation", async () => {
++    await mount(true);
++    ui.put.mockResolvedValue({});
++    await act(() => button("Reset to inherited").click());
++    await vi.waitFor(() => expect(button("Reset")).toBeTruthy());
++    ui.org = "org_other";
++    await draw();
++    await vi.waitFor(() => expect(ui.config).toHaveBeenCalledWith("org_other", "dev.example.app", {}));
++    await act(async () => { button("Reset").click(); });
++    expect(ui.put).not.toHaveBeenCalled();
++    expect(field(3).value).toBe("Before");
++  });
++
+   it("does not let a read-only user type a setting that cannot be saved", async () => {
+     await mount(false);
+     expect(field(3).disabled).toBe(true);
+diff --git a/apps/portal/src/sections/AppSettings.tsx b/apps/portal/src/sections/AppSettings.tsx
+index f6d19c1505d202ade697d0ac856463b41246135d..b4de77508661257ed9756fd295d741b12e67b263 100644
+--- a/apps/portal/src/sections/AppSettings.tsx
++++ b/apps/portal/src/sections/AppSettings.tsx
+@@ -1,6 +1,6 @@
+ // Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
+ // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
+-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
++import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+ import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
+ import * as api from "../portal";
+ import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+@@ -88,7 +88,7 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () =>
+       )}
+       {!ready ? <Note>Choose a project to see its settings.</Note> : (
+         // keyed by scope, so a scope never shows another scope's values while it loads
+-        <ScopedConfig key={`${app.appId}:${level}:${targetId}`} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId} onChanged={onChanged} />
++        <ScopedConfig key={JSON.stringify([s.account, org, app.appId, level, targetId, level === "project" ? wsId : null])} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId} onChanged={onChanged} />
+       )}
+     </div>
+   );
+@@ -114,8 +114,12 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
+   const [problems, setProblems] = useState<Record<string, string>>({});
+   const [busy, wrap] = useBusy();
+   const writing = useRef(false);
++  const active = useRef(false);
++  const canWrite = useRef(writable);
++  canWrite.current = writable;
++  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+   const commit = async (work: () => Promise<unknown>) => {
+-    if (!writable || writing.current) return;
++    if (!active.current || !canWrite.current || writing.current) return;
+     writing.current = true;
+     try { await wrap(work); } finally { writing.current = false; }
+   };
+@@ -142,6 +146,10 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
+     if (!writable || writing.current) return;
+     const ok = await confirmDialog({ title: `Reset "${def.title}" to inherited?`, body: `${scopeName ?? "This scope"} will use the value it inherits again. The value set here is removed.`, confirmLabel: "Reset", danger: false });
+     if (!ok) return;
++    if (!active.current || !canWrite.current) {
++      toast("The settings view or your access changed. Nothing was reset.", "error");
++      return;
++    }
+     await commit(() => run({ done: "Reset to inherited" }, () => api.putAppConfig(level, targetId, app.appId, { [def.key]: null }), async () => { dropEdit(def.key); await onSaved(); }));
+   };
+ 

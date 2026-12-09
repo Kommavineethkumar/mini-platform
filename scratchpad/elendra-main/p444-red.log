@@ -1,0 +1,47 @@
+$ vitest run test/context-review-ui.test.tsx -t "newest context review"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/context-review-ui.test.tsx (15 tests | 1 failed | 14 skipped) 61ms
+   ↓ context review panel (Prompt 35) > lists each item with why, revision, destination and redactions; refused items are shown as refused
+   ↓ context review panel (Prompt 35) > removes an item, shows it as removed and launches
+   ↓ context review panel (Prompt 35) > lets a reviewer identify captures with the same title and URL without leaking them to consumption history
+   ↓ context review panel (Prompt 35) > a reopened draft that changed is marked, cannot launch, and offers a fresh review
+   ↓ what this run received (Prompt 35) > shows what was sent and what was left out, from the consumed record
+   ↓ what this run received (Prompt 35) > a blocked run says why and offers to review it again
+   × controller review steps (Prompt 35) > keeps the newest context review when an earlier preview arrives late 60ms
+     → expected 'Earlier draft' to be 'Replacement draft' // Object.is equality
+   ↓ controller review steps (Prompt 35) > opens, removes an item, and launches with exactly the kept items; the draft is cleared
+   ↓ controller review steps (Prompt 35) > keeps a replacement saved review when the earlier Launch settles
+   ↓ controller review steps (Prompt 35) > does not delete a newer review saved by another view while Launch is pending
+   ↓ controller review steps (Prompt 35) > does not overwrite a pending review refresh after the person chooses to edit
+   ↓ controller review steps (Prompt 35) > does not overwrite a pending review refresh after the person chooses to close
+   ↓ controller review steps (Prompt 35) > does not put an old refresh error onto a newer context review
+   ↓ controller review steps (Prompt 35) > a reopened draft whose file changed is marked and cannot launch until reviewed again
+   ↓ context review sizes > says each size as measured, in bytes, KB or MB
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/context-review-ui.test.tsx > controller review steps (Prompt 35) > keeps the newest context review when an earlier preview arrives late
+AssertionError: expected 'Earlier draft' to be 'Replacement draft' // Object.is equality
+
+Expected: "Replacement draft"
+Received: "Earlier draft"
+
+ ❯ test/context-review-ui.test.tsx:209:41
+    207|       await pending;
+    208|     }
+    209|     expect(h.state.contextReview?.text).toBe("Replacement draft");
+       |                                         ^
+    210|     h.set({ contextReview: undefined });
+    211|     await reviews.restoreReview(h, "c1");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 14 skipped (15)
+   Start at  15:16:13
+   Duration  1.14s (transform 532ms, setup 0ms, collect 692ms, tests 61ms, environment 168ms, prepare 47ms)
+
+error: script "test" exited with code 1

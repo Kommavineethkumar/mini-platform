@@ -1,0 +1,64 @@
+diff --git a/apps/editor/src/App.tsx b/apps/editor/src/App.tsx
+index 0c4c38fb8..f10480ebd 100644
+--- a/apps/editor/src/App.tsx
++++ b/apps/editor/src/App.tsx
+@@ -501,7 +501,15 @@ export function App() {
+     if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
+   }, [activate, saver]);
+ 
+-  const closeTab = (path: string) => { if (saves.current.size > 0) return; const t = tabsRef.current.find((x) => x.path === path); if (t?.dirty) setConfirmClose(path); else doClose(path); };
++  const closeTab = (path: string) => {
++    if (saves.current.size > 0) return;
++    const t = tabsRef.current.find(x => x.path === path);
++    if (!t) return;
++    const buffer = stateOf(path), baseline = saved.current.get(path);
++    const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
++    if (dirty) setConfirmClose(path);
++    else doClose(path);
++  };
+ 
+   /** Whether the buffer of `path` differs from what was last saved or loaded, as of this instant (the tab's flag can lag a keystroke behind). */
+   const isEdited = (path: string): boolean => { const st = stateOf(path), base = saved.current.get(path); return !!st && !!base && !st.doc.eq(base); };
+diff --git a/apps/editor/test/save.test.tsx b/apps/editor/test/save.test.tsx
+index b1fd65e15..3e67ee24b 100644
+--- a/apps/editor/test/save.test.tsx
++++ b/apps/editor/test/save.test.tsx
+@@ -49,6 +49,38 @@ beforeEach(async () => {
+ });
+ afterEach(() => { act(() => render(null, root)); root.remove(); });
+ 
++it("asks before closing even when the last edit has not repainted the tab", async () => {
++  await click('.trow[title="a.txt"]');
++  const view = await editorView();
++  const close = root.querySelector<HTMLButtonElement>('[aria-label="Close a.txt"]')!;
++  await act(() => {
++    view.dispatch({ changes: { from: view.state.doc.length, insert: " unsaved line" } });
++    close.click();
++  });
++  expect(root.querySelector('[role="tab"]')).not.toBeNull();
++  const review = document.querySelector('[role="dialog"]');
++  expect(review?.textContent).toContain("Save changes to a.txt?");
++  expect(view.state.doc.toString()).toBe("a unsaved line");
++  expect(mocks.write).not.toHaveBeenCalled();
++  await act(() => { [...review!.querySelectorAll("button")].find(b => b.textContent === "Cancel")!.click(); });
++  expect(document.querySelector('[role="dialog"]')).toBeNull();
++  expect(view.state.doc.toString()).toBe("a unsaved line");
++});
++
++it("closes cleanly if the buffer returned to the saved text before the tab repaints", async () => {
++  await click('.trow[title="a.txt"]');
++  const view = await editorView();
++  await act(() => { view.dispatch({ changes: { from: 1, insert: "x" } }); });
++  await vi.waitFor(() => expect(root.textContent).toContain("Unsaved"));
++  await act(() => {
++    view.dispatch({ changes: { from: 1, to: 2 } });
++    root.querySelector<HTMLButtonElement>('[aria-label="Close a.txt"]')!.click();
++  });
++  expect(root.querySelector('[role="tab"]')).toBeNull();
++  expect(document.querySelector('[role="dialog"]')).toBeNull();
++  expect(mocks.write).not.toHaveBeenCalled();
++});
++
+ it("keeps a dirty tab open when save fails, and after edits during save", async () => {
+   await click('.trow[title="a.txt"]');
+   const view = await editorView();

@@ -1,0 +1,201 @@
+diff --git a/apps/agent/src/core/answer-share-journal.ts b/apps/agent/src/core/answer-share-journal.ts
+index 03e21c6fe..8c2bdf480 100644
+--- a/apps/agent/src/core/answer-share-journal.ts
++++ b/apps/agent/src/core/answer-share-journal.ts
+@@ -36,13 +36,17 @@ export function answerShareJournal(portal: AnswerSharePortal, kv: KvStore, revie
+   }
+ 
+   return {
+-    async submit({ runId, title, content }: Review): Promise<AnswerShareOutcome> {
++    async hasAttempt(runId: string) {
++      return current() && !!(await kv.get(marker(target, runId))) && current();
++    },
++
++    async submit({ runId, title, content }: Review, verify: () => Promise<boolean> = async () => true): Promise<AnswerShareOutcome> {
+       if (!kv.compareExchange) throw new Error("This Mini cannot save the share safely. Nothing was sent.");
+       if (!runId || !content.trim() || !title.trim() || !(await stillEligible())) return stale();
+       const key = marker(target, runId);
+       const entry: Entry = { attempt: newAnswerShareAttempt(target, content) };
+       if (!(await kv.compareExchange(key, undefined, entry))) return unconfirmed();
+-      if (!current()) {
++      if (!(await verify().catch(() => false)) || !current()) {
+         await kv.compareExchange(key, entry, undefined);
+         return stale();
+       }
+diff --git a/apps/agent/src/ui/AnswerShare.tsx b/apps/agent/src/ui/AnswerShare.tsx
+new file mode 100644
+index 000000000..8b7121dab
+--- /dev/null
++++ b/apps/agent/src/ui/AnswerShare.tsx
+@@ -0,0 +1,94 @@
++import { Button, Dialog, IconButton } from "@mini/kit";
++import { useLayoutEffect, useRef, useState } from "preact/hooks";
++import { answerShareSupport, type AnswerSharePortal, type AnswerShareScope } from "../core/answer-share";
++import { answerShareJournal, type AnswerShareOutcome } from "../core/answer-share-journal";
++import type { KvStore } from "../core/types";
++
++export interface ReviewedAnswer { runId: string; title: string; content: string }
++type Journal = ReturnType<typeof answerShareJournal>;
++type Review = { answer: ReviewedAnswer; project: string; journal: Journal; pending: boolean; result?: AnswerShareOutcome };
++
++const messages = {
++  unsupported: "This Portal does not support sharing Agent answers yet.",
++  "out-of-scope": "This answer’s original project is not available to this account.",
++  unconfirmed: "Could not check this Portal. Nothing was sent.",
++} as const;
++
++export function AnswerShare({ answer, scope, portal, kv, current, verify }: {
++  answer: ReviewedAnswer; scope: AnswerShareScope; portal: AnswerSharePortal; kv: KvStore;
++  current: () => boolean; verify: () => Promise<boolean>;
++}) {
++  const [review, setReview] = useState<Review>();
++  const [open, setOpen] = useState(false);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState("");
++  const view = useRef<object>();
++  const acting = useRef(false);
++  useLayoutEffect(() => () => { view.current = undefined; }, []);
++  const shown = () => current() && !!view.current;
++  const close = () => {
++    if (acting.current) return;
++    view.current = undefined;
++    setReview(undefined); setOpen(false); setError("");
++  };
++  const begin = async () => {
++    if (!current() || view.current) return;
++    const id = {};
++    view.current = id;
++    const currentReview = () => view.current === id && current();
++    const exactAnswer = { ...answer };
++    const exactScope = { ...scope };
++    setOpen(true);
++    setError("");
++    const support = await answerShareSupport(portal, exactScope);
++    if (!currentReview()) return;
++    if (support.state !== "supported") { setError(messages[support.state]); return; }
++    const journal = answerShareJournal(portal, kv, support.target, currentReview);
++    try {
++      const pending = await journal.hasAttempt(exactAnswer.runId);
++      if (currentReview()) setReview({ answer: exactAnswer, project: support.target.projectName, journal, pending });
++    } catch {
++      if (currentReview()) setError("Could not check saved share state. Nothing was sent.");
++    }
++  };
++  const act = async (check: boolean) => {
++    if (!review || acting.current || !shown()) return;
++    acting.current = true; setBusy(true); setError("");
++    const id = view.current;
++    try {
++      const result = check ? await review.journal.check(review.answer.runId) : await review.journal.submit(review.answer, verify);
++      if (view.current !== id || !shown()) return;
++      if (result.state === "stale") setError("The answer or project changed. Reopen the original review to check what Portal saved.");
++      else if (check && result.state === "not-started") setError("Could not find the saved attempt. Nothing was sent again.");
++      else setReview({ ...review, pending: result.state === "unconfirmed", result });
++    } catch (e) {
++      if (view.current === id && shown()) setError(e instanceof Error ? e.message : "Could not confirm the share.");
++    } finally {
++      acting.current = false;
++      if (view.current === id) setBusy(false);
++    }
++  };
++  const state = review?.result?.state;
++  const reviewable = !!review && state !== "shared" && state !== "unavailable";
++  return <>
++    <IconButton icon="send" label="Share answer" size={14} onClick={() => void begin()} />
++    {open && shown() && <Dialog title="Share answer with the project" width={540} onClose={close}
++      footer={<>
++        <Button disabled={busy} onClick={close}>{state === "shared" || state === "unavailable" ? "Close" : "Cancel"}</Button>
++        {reviewable && (review.pending
++          ? <Button disabled={busy} onClick={() => void act(true)}>Check Portal</Button>
++          : <Button kind="primary" disabled={busy || !!error} onClick={() => void act(false)}>Share this answer</Button>)}
++      </>}>
++      {!review && !error && <p role="status">Checking the project…</p>}
++      {review && <>
++        <p>Project: <strong>{review.project}</strong></p>
++        <p>Only the answer below is shared. The chat, sources and tool activity are not attached.</p>
++        <pre aria-label="Answer to share" style={{ whiteSpace: "pre-wrap", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
++      </>}
++      {state === "unconfirmed" && <p role="status">Portal did not confirm the share. Check Portal; Mini will not send it again.</p>}
++      {state === "shared" && <p role="status">Shared. Your teammates can open it under Shared snapshots.</p>}
++      {state === "unavailable" && <p role="status">This answer is no longer available in Portal.</p>}
++      {error && <p role="alert">{error}</p>}
++    </Dialog>}
++  </>;
++}
+diff --git a/apps/agent/test/answer-share-ui.test.tsx b/apps/agent/test/answer-share-ui.test.tsx
+new file mode 100644
+index 000000000..9c1c2b50b
+--- /dev/null
++++ b/apps/agent/test/answer-share-ui.test.tsx
+@@ -0,0 +1,71 @@
++// @vitest-environment happy-dom
++import { render } from "preact";
++import { act } from "preact/test-utils";
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++import { AnswerShare } from "../src/ui/AnswerShare";
++import { sha256Hex } from "../src/core/store";
++import type { KvStore } from "../src/core/types";
++
++let root: HTMLDivElement;
++const scope = { account: "account", org: "org", workspace: "workspace", project: "project" };
++const answer = { runId: "run", title: "Agent answer", content: "Exact reviewed answer." };
++const identity = { projectAnswerSharing: 1, user: { id: "author" }, orgs: [{ id: "org", workspaces: [{ id: "workspace",
++  projects: [{ id: "project", name: "Brief review" }] }] }] };
++const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.getAttribute("aria-label") === name || b.textContent?.trim() === name);
++const click = (name: string) => act(async () => button(name)?.click());
++const shown = (name: string) => vi.waitFor(() => expect(button(name)).toBeTruthy());
++const has = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
++
++beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
++afterEach(() => { render(null, root); root.remove(); });
++
++function fixtures() {
++  const saved = new Map<string, unknown>();
++  const kv: KvStore = {
++    get: async <T,>(key: string) => saved.get(key) as T | undefined,
++    set: async () => { throw new Error("No blind writes"); },
++    compareExchange: async (key, expected, value) => {
++      if (JSON.stringify(saved.get(key)) !== JSON.stringify(expected)) return false;
++      if (value === undefined) saved.delete(key); else saved.set(key, structuredClone(value));
++      return true;
++    },
++  };
++  const request = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {
++    if (path === "/me") return identity;
++    if (method === "POST") throw new Error("Reply lost");
++    const key = path.split("/").at(-1);
++    return { state: "shared", snapshotId: "snap_" + sha256Hex(`agent-answer-v1\0author\0${key}`),
++      projectId: scope.project, contentSha256: sha256Hex(answer.content) };
++  });
++  return { request, kv, saved,
++    draw: (verify = async () => true) => act(async () => render(<AnswerShare answer={answer} scope={scope} portal={{ request }} kv={kv} current={() => true} verify={verify} />, root)),
++  };
++}
++
++it("cancels without a share, then confirms once and reopens with read-only recovery", async () => {
++  const { request, draw } = fixtures();
++  const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
++  await draw(); await click("Share answer"); await shown("Share this answer");
++  await has("Brief review"); await has(answer.content);
++  await click("Cancel");
++  expect(posts()).toHaveLength(0);
++  await click("Share answer"); await shown("Share this answer");
++  await act(async () => { button("Share this answer")?.click(); button("Share this answer")?.click(); });
++  await has("Portal did not confirm the share.");
++  expect(posts()).toHaveLength(1);
++  expect(posts()[0][3]).toEqual({ title: answer.title, content: answer.content });
++  await click("Cancel");
++  await click("Share answer"); await shown("Check Portal");
++  expect(button("Share this answer")).toBeUndefined();
++  await click("Check Portal"); await has("Your teammates can open it");
++  expect(posts()).toHaveLength(1);
++});
++
++it("does not share if the saved answer no longer matches the review", async () => {
++  const { request, saved, draw } = fixtures();
++  await draw(async () => false);
++  await click("Share answer"); await shown("Share this answer");
++  await click("Share this answer"); await has("The answer or project changed");
++  expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
++  expect(saved.size).toBe(0);
++});

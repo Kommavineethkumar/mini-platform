@@ -1,0 +1,42 @@
+diff --git a/crates/mini-portal/tests/collab.rs b/crates/mini-portal/tests/collab.rs
+index 70b400fe4..06cba0049 100644
+--- a/crates/mini-portal/tests/collab.rs
++++ b/crates/mini-portal/tests/collab.rs
+@@ -870,10 +870,16 @@ fn canvas_frozen_vote_receipts_report_only_the_callers_exact_counted_revision()
+     let beta = format!("i:{workshop}:bbbbbbbbbbbb");
+     let own_ballot = format!("v:{workshop}:{}", c.rahul_id);
+     let lead_ballot = format!("v:{workshop}:{lead}");
+-    let session = json!({"kind":"workshop","id":workshop,"title":"Test workshop","stage":"vote",
+-        "facilitator":{"id":lead,"name":"Priya"},"opened":{"collect":1,"vote":2}});
++    let collecting = json!({"kind":"workshop","id":workshop,"title":"Test workshop","stage":"collect",
++        "facilitator":{"id":lead,"name":"Priya"},"opened":{"collect":1}});
++    let collected = p.ok(ops(&p, &r, &c.priya, json!([
++        {"op":"set","id":slot,"ifSeq":0,"value":collecting}
++    ])));
++    let mut session = collecting;
++    session["stage"] = json!("vote");
++    session["opened"]["vote"] = json!(2);
+     let initial = p.ok(ops(&p, &r, &c.priya, json!([
+-        {"op":"set","id":slot,"value":session},
++        {"op":"set","id":slot,"ifSeq":collected["applied"][0]["seq"],"value":session},
+         {"op":"set","id":alpha,"value":{"kind":"idea","session":workshop,"author":{"id":lead,"name":"Priya"},"text":"Before close"}},
+         {"op":"set","id":beta,"value":{"kind":"idea","session":workshop,"author":{"id":lead,"name":"Priya"},"text":"After close"}}
+     ])));
+@@ -909,6 +915,17 @@ fn canvas_frozen_vote_receipts_report_only_the_callers_exact_counted_revision()
+     assert_eq!(p.get(&format!("{receipt}wrong"), &c.rahul).0, 404);
+     assert_eq!(p.post(&route, &c.priya, close(&closed["head"])).0, 409);
+ 
++    // The facilitator's other pane is still on the collecting revision and submits Open review and vote.
++    let stale = p.ok(ops(&p, &r, &c.priya, json!([
++        {"op":"set","id":slot,"ifSeq":collected["applied"][0]["seq"],"value":session}
++    ])));
++    assert_eq!(stale["applied"], json!([]));
++    assert_eq!(stale["rejected"][0]["code"], "conflict");
++    let after_stale = p.ok(p.get(&r, &c.rahul));
++    assert_eq!(after_stale["head"], closed["head"]);
++    assert_eq!(after_stale["entries"][&slot]["value"], frozen);
++    assert_eq!(p.ok(p.get(&receipt, &c.rahul)), counted);
++
+     let mut changed = frozen.clone();
+     changed["results"][1]["votes"] = json!(1);
+     assert_eq!(p.ok(ops(&p, &r, &c.priya, json!([{"op":"set","id":slot,"value":changed}])))["applied"], json!([]));

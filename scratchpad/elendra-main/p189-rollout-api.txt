@@ -1,0 +1,9 @@
+
+running 4 tests
+test staged_rollout_approver_needs_org_policy_and_deleted_pilot_blocks_promotion ... ok
+test staged_rollout_offers_a_new_version_to_pilots_first_and_can_pause_stop_and_roll_back ... ok
+test staged_rollout_requires_the_named_portal_workflow_observation_before_promotion ... ok
+test staged_rollout_holds_retired_versions_and_hides_itself_from_outsiders ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 3.36s
+

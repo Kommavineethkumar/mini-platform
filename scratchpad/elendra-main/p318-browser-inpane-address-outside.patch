@@ -1,0 +1,72 @@
+diff --git a/apps/browser/src/ui/Omnibox.test.tsx b/apps/browser/src/ui/Omnibox.test.tsx
+index 2773d98d5..9aa802b15 100644
+--- a/apps/browser/src/ui/Omnibox.test.tsx
++++ b/apps/browser/src/ui/Omnibox.test.tsx
+@@ -121,3 +121,19 @@ it("does not navigate when Enter confirms a character combination", async () =>
+   await act(async () => { input().dispatchEvent(enter({})); });
+   expect(onGo.mock.calls).toEqual([["https://example.org/composed"]]);
+ });
++
++it("releases the in-pane address field on an outside pointer even when the surface does not transfer focus", async () => {
++  const onGo = vi.fn();
++  await show("https://example.com/current", onGo);
++  await act(() => { input().focus(); });
++  await type("unsent fixture draft");
++  expect(input().getAttribute("aria-expanded")).toBe("true");
++  const suggestion = root.querySelector('[role="option"]')!;
++  await act(() => { suggestion.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
++  expect(document.activeElement).toBe(input());
++  await act(() => { root.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true })); });
++  expect(document.activeElement).not.toBe(input());
++  expect(input().getAttribute("aria-expanded")).toBe("false");
++  expect(input().value).toBe("example.com");
++  expect(onGo).not.toHaveBeenCalled();
++});
+diff --git a/apps/browser/src/ui/Omnibox.tsx b/apps/browser/src/ui/Omnibox.tsx
+index 095a06790..d73367d01 100644
+--- a/apps/browser/src/ui/Omnibox.tsx
++++ b/apps/browser/src/ui/Omnibox.tsx
+@@ -32,6 +32,7 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
+   onGo(url: string): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string): void; onSite(el: HTMLElement): void;
+ }) {
+   const input = useRef<HTMLInputElement>(null);
++  const box = useRef<HTMLDivElement>(null);
+   const [focused, setFocused] = useState(false);
+   const [text, setText] = useState("");
+   const [edited, setEdited] = useState(false);
+@@ -60,7 +61,25 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
+   // value and collapses to the caret once the new one renders, so typing would append to the URL. Select again after that render.
+   const selectAfterFocus = useRef(false);
+   const blurTimer = useRef<ReturnType<typeof setTimeout>>();
+-  useEffect(() => () => clearTimeout(blurTimer.current), []);
++  useEffect(() => {
++    const dismiss = () => {
++      const el = input.current;
++      if (!el || document.activeElement !== el) return;
++      el.blur();
++      clearTimeout(blurTimer.current);
++      selectAfterFocus.current = false;
++      setFocused(false);
++      setEdited(false);
++    };
++    const outside = (event: PointerEvent) => {
++      if (box.current && !box.current.contains(event.target as Node)) dismiss();
++    };
++    document.addEventListener("pointerdown", outside, true);
++    return () => {
++      document.removeEventListener("pointerdown", outside, true);
++      clearTimeout(blurTimer.current);
++    };
++  }, []);
+   useEffect(() => { if (focused && selectAfterFocus.current) { selectAfterFocus.current = false; input.current?.select(); } }, [focused, text]);
+ 
+   const sec = securityOf(url);
+@@ -96,7 +115,7 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
+ 
+   const lockLabel = sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
+   return (
+-    <div class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
++    <div ref={box} class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
+       <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}`}>
+         {focused || sec === "none" || blank
+           ? <span class="omni-ind" aria-hidden="true"><Icon name={tab?.private && !focused ? "eyeoff" : "search"} size={13} /></span>

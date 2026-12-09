@@ -1,0 +1,10 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ✓ src/pages/tests/onboarding.join.ui.test.ts (37 tests | 35 skipped) 444ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed | 35 skipped (37)
+   Start at  07:41:45
+   Duration  1.24s (transform 404ms, setup 0ms, collect 535ms, tests 444ms, environment 78ms, prepare 27ms)
+

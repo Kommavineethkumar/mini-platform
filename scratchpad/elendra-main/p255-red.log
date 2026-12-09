@@ -1,0 +1,39 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/work-view.test.tsx (11 tests | 2 failed | 9 skipped) 2128ms
+   ↓ the Work page's scheduled runs > does not dismiss a scheduled run while its Start action is pending
+   × the Work page's scheduled runs > explains an unconfirmed Start even if the run leaves the waiting list 1072ms
+     → the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+   × the Work page's scheduled runs > explains an unconfirmed Dismiss even if the run leaves the waiting list 1055ms
+     → the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+   ↓ the Work page's scheduled runs > lists a bot's schedules that wait for the owner, and starts or drops each from there
+   ↓ the Work page's held report > shows the whole report as it will be posted, and posts exactly what the box holds
+   ↓ the Work page's held report > offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)
+   ↓ Bot Studio's work rules > shows every row with today's defaults, and notices as never
+   ↓ Bot Studio's work rules > saves a row as it is changed, and an app's own row
+   ↓ Bot Studio's work rules > asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway
+   ↓ keeps edited held report text private when a same-text replacement run arrives
+   ↓ sends one reviewed report when Post is clicked twice before repaint
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/work-view.test.tsx > the Work page's scheduled runs > explains an unconfirmed Start even if the run leaves the waiting list
+ FAIL  test/work-view.test.tsx > the Work page's scheduled runs > explains an unconfirmed Dismiss even if the run leaves the waiting list
+AssertionError: the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ test/work-view.test.tsx:85:86
+     83|     await vi.waitFor(() => expect(button(root, action)).toBeDefined());
+     84|     await act(() => { button(root, action)!.click(); });
+     85|     await vi.waitFor(() => expect(root.querySelector('[role="alert"]')…
+       |                                                                                      ^
+     86|     expect(button(root, "Start")).toBeUndefined();
+     87|     expect(button(root, "Dismiss")).toBeUndefined();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 9 skipped (11)
+   Start at  00:45:41
+   Duration  3.00s (transform 363ms, setup 0ms, collect 470ms, tests 2.13s, environment 176ms, prepare 40ms)
+

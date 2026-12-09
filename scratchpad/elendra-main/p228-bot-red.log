@@ -1,0 +1,57 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/reviewed-edit.test.ts (6 tests | 2 failed | 4 skipped) 13ms
+   ↓ stores the edited turn and replacement user item together before calling the model
+   ↓ keeps a competing transcript when it changes between preparation and the first atomic write
+   ↓ recognizes a committed edit with a lost write reply and refuses a replay of the old review
+   ↓ stops a waiting reviewed edit without turning it into an ordinary queued message
+   × commits a bot's reviewed edit only under its claim, without replaying it through its outbox 9ms
+     → promise rejected "Error: This turn cannot replace an existi…" instead of resolving
+   × returns the bot claim without writing a cut when navigation interrupts prepared admission 3ms
+     → expected [Function] to throw error including 'Nothing was replaced or sent.' but got 'This turn cannot replace an existing …'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/reviewed-edit.test.ts > commits a bot's reviewed edit only under its claim, without replaying it through its outbox
+AssertionError: promise rejected "Error: This turn cannot replace an existi…" instead of resolving
+ ❯ test/reviewed-edit.test.ts:133:22
+    131|     return actual(key, expected, replacement);
+    132|   });
+    133|   await expect(turn()).resolves.toMatchObject({ conversation: { id: or…
+       |                      ^
+    134|   expect(saw).toBe(true);
+    135|   expect(await p.store.get(K.lock(original.id))).toBeUndefined();
+
+Caused by: Error: This turn cannot replace an existing conversation.
+ ❯ dispatchTurn src/core/loop.ts:466:11
+ ❯ runTurn src/core/loop.ts:448:18
+ ❯ test/reviewed-edit.test.ts:133:3
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/reviewed-edit.test.ts > returns the bot claim without writing a cut when navigation interrupts prepared admission
+AssertionError: expected [Function] to throw error including 'Nothing was replaced or sent.' but got 'This turn cannot replace an existing …'
+
+Expected: "Nothing was replaced or sent."
+Received: "This turn cannot replace an existing conversation."
+
+ ❯ test/reviewed-edit.test.ts:152:3
+    150|     return actual(key, expected, replacement);
+    151|   });
+    152|   await expect(turn()).rejects.toThrow("Nothing was replaced or sent."…
+       |   ^
+    153|   expect(staged).toBe(true);
+    154|   expect(await p.store.get(K.lock(original.id))).toBeUndefined();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 4 skipped (6)
+   Start at  20:55:40
+   Duration  754ms (transform 373ms, setup 0ms, collect 496ms, tests 13ms, environment 0ms, prepare 47ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/reviewed-edit.test.ts -t bot

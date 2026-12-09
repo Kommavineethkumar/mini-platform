@@ -1,0 +1,26 @@
+$ vitest run --passWithNoTests src/ui/Walkthrough.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stdout | src/ui/Walkthrough.test.tsx > presenter > does not poll a queued End while the Browser is parked, and checks it at once on return
+[measure] queued-End checks over 1.6 s parked: 0
+
+ ✓ src/ui/Walkthrough.test.tsx (44 tests | 1 skipped) 7656ms
+   ✓ presenter > checks the original presenter's saved walkthrough without opening it or publishing anything  436ms
+   ✓ presenter > announces saved presenter presence only after an explicit exact check  716ms
+   ✓ presenter > requires a fresh deliberate confirmation to end the exact saved presentation and reads back a lost reply  338ms
+   ✓ presenter > reviews only the loaded public visit and checks the exact saved share after a lost reply and reopening Browser  561ms
+   ✓ presenter > reviews the exact saved guest when names match and reads back removal without retrying  337ms
+   ✓ presenter > blocks saved presenter commands when local recovery is pending at check or before confirmation  331ms
+   ✓ presenter > shows queued End until Portal confirms it, without closing or sharing again  626ms
+   ✓ presenter > does not poll a queued End while the Browser is parked, and checks it at once on return  1631ms
+   ✓ presenter > reports a refusal after an offline End without closing the walkthrough or sharing again  563ms
+   ✓ teammate > remembers one invited walkthrough locally and checks it without joining or opening a page  308ms
+   ✓ teammate > rechecks a saved invitation before explicitly resuming paused and opens only the latest step when asked  456ms
+
+ Test Files  1 passed (1)
+      Tests  43 passed | 1 skipped (44)
+   Start at  08:07:05
+   Duration  10.60s (transform 1.17s, setup 0ms, collect 1.72s, tests 7.66s, environment 271ms, prepare 82ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,67 @@
+$ vitest run test/clipboard-copy.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/clipboard-copy.test.ts (4 tests | 3 failed) 14ms
+   × cleans up the clipboard fallback after success 10ms
+     → expected <body><input></input>
+…(1)</body> to be <input></input> // Object.is equality
+   × cleans up the clipboard fallback after refused 2ms
+     → expected <body><input></input>
+…(1)</body> to be <input></input> // Object.is equality
+   × cleans up the clipboard fallback after throw 1ms
+     → expected <textarea readonly …(1)></textarea> to be null
+   ✓ cleans up the clipboard fallback after focus moved 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/clipboard-copy.test.ts > cleans up the clipboard fallback after success
+ FAIL  test/clipboard-copy.test.ts > cleans up the clipboard fallback after refused
+AssertionError: expected <body><input></input>
+…(1)</body> to be <input></input> // Object.is equality
+
+- Expected
++ Received
+
+- <input />
++ <body />
+
+ ❯ test/clipboard-copy.test.ts:28:36
+     26|     expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+     27|     expect(document.querySelector("textarea")).toBeNull();
+     28|     expect(document.activeElement).toBe(outcome === "focus moved" ? ot…
+       |                                    ^
+     29|   } finally {
+     30|     if (clipboard) Object.defineProperty(navigator, "clipboard", clipb…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/clipboard-copy.test.ts > cleans up the clipboard fallback after throw
+AssertionError: expected <textarea readonly …(1)></textarea> to be null
+
+- Expected: 
+null
+
++ Received: 
+<textarea
+  readonly=""
+  style="position: fixed; opacity: 0; left: -999px;"
+/>
+
+ ❯ test/clipboard-copy.test.ts:27:48
+     25|     expect(write).toHaveBeenCalledExactlyOnceWith("fixture output");
+     26|     expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+     27|     expect(document.querySelector("textarea")).toBeNull();
+       |                                                ^
+     28|     expect(document.activeElement).toBe(outcome === "focus moved" ? ot…
+     29|   } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 1 passed (4)
+   Start at  07:56:59
+   Duration  699ms (transform 26ms, setup 0ms, collect 20ms, tests 14ms, environment 267ms, prepare 64ms)
+
+error: script "test" exited with code 1

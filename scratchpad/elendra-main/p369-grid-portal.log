@@ -1,0 +1,36 @@
+$ vitest run --passWithNoTests test/reviewed-event-portal.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 192ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  10:13:04
+   Duration  1.78s (transform 718ms, setup 0ms, collect 1.00s, tests 192ms, environment 238ms, prepare 79ms)
+
+PASS grid real Portal scenario
+$ vitest run --passWithNoTests test/reviewed-event-portal.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 162ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  10:13:06
+   Duration  1.45s (transform 557ms, setup 0ms, collect 780ms, tests 162ms, environment 220ms, prepare 51ms)
+
+PASS save real Portal scenario
+$ vitest run --passWithNoTests test/reviewed-event-portal.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 155ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  10:13:08
+   Duration  1.28s (transform 546ms, setup 0ms, collect 746ms, tests 155ms, environment 145ms, prepare 39ms)
+
+PASS delete real Portal scenario

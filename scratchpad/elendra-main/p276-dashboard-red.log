@@ -1,0 +1,52 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+
+ ❯ test/send-checks.test.tsx (19 tests | 1 failed | 18 skipped) 13ms
+   ↓ opens only the requested app-owned check, and opens no pane on Dashboard load
+   ↓ does not fall back to opening the app's main view when checks are unavailable
+   ↓ drops an old response and hides navigation on switching to a personal workspace
+   ↓ only offers the Playbook shortcut in a Portal project and never falls back on an older Agent
+   ↓ drops a delayed Playbook response after another account takes over Dashboard
+   ↓ opens only the Portal invitation pane from an organisation workspace without fetching batch status
+   ↓ drops a delayed invitation navigation result after switching organisations
+   ↓ shows only the scoped saved Browser status before opening either app, and refreshes without opening
+   ↓ does not read while parked, and refreshes once each time Dashboard is shown
+   ↓ shows an older host as unsupported, not empty, and never falls back or polls
+   × can explicitly recheck an unsupported source after installing an update without polling it 13ms
+     → expected undefined to be false // Object.is equality
+   ↓ does not keep a delayed positive status when the project changes, or read without a project
+   ↓ refreshes a same-context sign-in notification without carrying the prior status forward
+   ↓ shows both pending statuses then leaves Agent pending when Browser is confirmed
+   ↓ does not hide Browser status when the host cannot report Agent
+   ↓ shows one projected Playbook status without any private data, navigation or false all-clear
+   ↓ an older host keeps the Playbook shortcut without hiding other saved check status
+   ↓ P168 distinguishes a private packet preparation from a send and discards a stale project reply
+   ↓ lets a stalled Browser status expire without hiding Agent or accepting an old result
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/send-checks.test.tsx > can explicitly recheck an unsupported source after installing an update without polling it
+AssertionError: expected undefined to be false // Object.is equality
+
+- Expected: 
+false
+
++ Received: 
+undefined
+
+ ❯ test/send-checks.test.tsx:186:52
+    184|   const { cap, open, shown } = await mounted({ read: result, readAgent…
+    185|   await vi.waitFor(() => expect(root.textContent).toContain("This vers…
+    186|   expect(button("Refresh check status")?.disabled).toBe(false);
+       |                                                    ^
+    187|   supported = true;
+    188|   await act(async () => shown(false));
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  03:30:48
+   Duration  1.59s (transform 581ms, setup 0ms, collect 913ms, tests 13ms, environment 291ms, prepare 75ms)
+

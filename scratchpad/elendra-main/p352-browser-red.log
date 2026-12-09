@@ -1,0 +1,71 @@
+$ vitest run --passWithNoTests src/engines/registry.test.ts "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stderr | src/engines/registry.test.ts > does not claim a site rule was saved when storage refuses, and allows a retry
+site rule not saved Error: Storage unavailable
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/engines/registry.test.ts:37:29
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+ ❯ src/engines/registry.test.ts (4 tests | 2 failed) 10ms
+   ✓ updates progress and the global engine immediately from host events 2ms
+   ✓ does not overwrite a newer progress event with a delayed engine list 0ms
+   × does not claim a site rule was saved when storage refuses, and allows a retry 6ms
+     → promise resolved "undefined" instead of rejecting
+   × merges queued site edits against persisted rules and ignores a stale load 2ms
+     → expected {} to deeply equal { 'existing.example': 'system', …(2) }
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/engines/registry.test.ts > does not claim a site rule was saved when storage refuses, and allows a retry
+AssertionError: promise resolved "undefined" instead of rejecting
+
+- Expected: 
+Error {
+  "message": "rejected promise",
+}
+
++ Received: 
+undefined
+
+ ❯ src/engines/registry.test.ts:38:56
+     36|   await R.loadRules();
+     37|   set.mockRejectedValueOnce(new Error("Storage unavailable"));
+     38|   await expect(R.saveRule("target.example", "chromium")).rejects.toThr…
+       |                                                        ^
+     39|   expect(R.siteRules.value).toEqual({ "other.example": "system" });
+     40|   await R.saveRule("target.example", "chromium");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/engines/registry.test.ts > merges queued site edits against persisted rules and ignores a stale load
+AssertionError: expected {} to deeply equal { 'existing.example': 'system', …(2) }
+
+- Expected
++ Received
+
+- {
+-   "existing.example": "system",
+-   "first.example": "chromium",
+-   "second.example": "firefox",
+- }
++ {}
+
+ ❯ src/engines/registry.test.ts:55:29
+     53|   finish({});
+     54|   await stale;
+     55|   expect(R.siteRules.value).toEqual({ "existing.example": "system", "f…
+       |                             ^
+     56|   expect(savedRules).toEqual(R.siteRules.value);
+     57| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 2 passed (4)
+   Start at  09:35:54
+   Duration  912ms (transform 67ms, setup 0ms, collect 65ms, tests 10ms, environment 297ms, prepare 83ms)
+
+error: script "test" exited with code 1

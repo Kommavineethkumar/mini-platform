@@ -1,0 +1,50 @@
+$ vitest run --passWithNoTests test/review.test.tsx -t "drops a review" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/review.test.tsx (9 tests | 1 failed | 8 skipped) 38ms
+   ↓ parseReview > keeps provenance and drops unsafe sources
+   ↓ parseReview > accepts an optional bounded step ID
+   ↓ parseReview > detects the wrong workspace or project
+   ↓ editor.open.v1 with a review > shows the change and its provenance read-only, writing nothing
+   ↓ editor.open.v1 with a review > shows only an explicitly supplied step ID
+   ↓ editor.open.v1 with a review > is idempotent for a duplicate submission
+   ↓ editor.open.v1 with a review > refuses a review for another project and changes nothing
+   × editor.open.v1 with a review > drops a review if its panel loads after switching workspaces 37ms
+     → expected { value: { opened: true, …(2) } } to deeply equal { error: StringContaining{…} }
+   ↓ editor.open.v1 with a review > closing the panel leaves the workspace unchanged
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review.test.tsx > editor.open.v1 with a review > drops a review if its panel loads after switching workspaces
+AssertionError: expected { value: { opened: true, …(2) } } to deeply equal { error: StringContaining{…} }
+
+- Expected
++ Received
+
+  {
+-   "error": StringContaining "workspace or project changed",
++   "value": {
++     "opened": true,
++     "path": "notes.md",
++     "review": "shown",
++   },
+  }
+
+ ❯ test/review.test.tsx:113:20
+    111|     let result: unknown;
+    112|     await act(async () => { release(); result = await pending; });
+    113|     expect(result).toEqual({ error: expect.stringContaining("workspace…
+       |                    ^
+    114|     expect(panels()).toHaveLength(0);
+    115|     expect(root.textContent).not.toContain("Review not shown");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  09:37:07
+   Duration  1.89s (transform 772ms, setup 0ms, collect 979ms, tests 38ms, environment 550ms, prepare 77ms)
+
+error: script "test" exited with code 1

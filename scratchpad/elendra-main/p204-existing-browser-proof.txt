@@ -1,0 +1,45 @@
+
+> @mini-app/editor@1.0.0 test:browser /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+> node ../editor/test/run-browser.mjs test/ui-smoke.mjs test/concurrent-save.browser.mjs test/workspace-races.browser.mjs
+
+Running test/ui-smoke.mjs
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+browserType.launch: Target page, context or browser has been closed
+Browser logs:
+
+<launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/sf/r41n2db118z7nsfv0xr3z9bh0000gp/T/playwright_chromiumdev_profile-ZT1US2 --remote-debugging-pipe --no-startup-window
+<launched> pid=7334
+Call log:
+[2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/sf/r41n2db118z7nsfv0xr3z9bh0000gp/T/playwright_chromiumdev_profile-ZT1US2 --remote-debugging-pipe --no-startup-window[22m
+[2m  - <launched> pid=7334[22m
+[2m  - [pid=7334] <gracefully close start>[22m
+[2m  - [pid=7334] <kill>[22m
+[2m  - [pid=7334] <will force kill>[22m
+[2m  - [pid=7334] exception while trying to kill process: Error: kill EPERM[22m
+[2m  - [pid=7334] <process did exit: exitCode=null, signal=SIGABRT>[22m
+[2m  - [pid=7334] starting temporary directories cleanup[22m
+[2m  - [pid=7334] finished temporary directories cleanup[22m
+[2m  - [pid=7334] <gracefully close end>[22m
+
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/test/ui-smoke.mjs:6:32 {
+  log: [
+    '  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/sf/r41n2db118z7nsfv0xr3z9bh0000gp/T/playwright_chromiumdev_profile-ZT1US2 --remote-debugging-pipe --no-startup-window',
+    '  - <launched> pid=7334',
+    '  - [pid=7334] <gracefully close start>',
+    '  - [pid=7334] <kill>',
+    '  - [pid=7334] <will force kill>',
+    '  - [pid=7334] exception while trying to kill process: Error: kill EPERM',
+    '  - [pid=7334] <process did exit: exitCode=null, signal=SIGABRT>',
+    '  - [pid=7334] starting temporary directories cleanup',
+    '  - [pid=7334] finished temporary directories cleanup',
+    '  - [pid=7334] <gracefully close end>'
+  ]
+}
+
+Node.js v24.16.0
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/editor@1.0.0 test:browser: `node ../editor/test/run-browser.mjs test/ui-smoke.mjs test/concurrent-save.browser.mjs test/workspace-races.browser.mjs`
+Exit status 1

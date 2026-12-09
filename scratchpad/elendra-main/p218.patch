@@ -1,0 +1,80 @@
+diff --git a/apps/dashboard/src/ui/Builder.tsx b/apps/dashboard/src/ui/Builder.tsx
+index a8ef810689f05100bac9104af37c32d7c6b0b875..21aaed13d990d65c4b459f5824bcbf178572979a 100644
+--- a/apps/dashboard/src/ui/Builder.tsx
++++ b/apps/dashboard/src/ui/Builder.tsx
+@@ -53,6 +53,8 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
+   const [ask, setAsk] = useState(false);
+   const [desc, setDesc] = useState("");
+   const [asked, setAsked] = useState<string | null>(null);
++  const [asking, setAsking] = useState(false);
++  const askingNow = useRef(false);
+ 
+   useEffect(() => { store.host.actions().then((a) => { setActions(a); const want = edit?.custom.source.action ?? seedAction; if (want) { const f = a.find((x) => x.id === want); if (f) pick(f, edit?.custom.source.input); } }).catch((e) => setLoadErr(asDashError(e).message)); }, []);
+ 
+@@ -109,12 +111,17 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
+     modal.value = null;
+   };
+   const sendAsk = async () => {
++    if (askingNow.current) return;
++    askingNow.current = true;
++    setAsking(true);
++    setAsked("Asking the Agent…");
+     const { prompt, actionsText } = buildWidgetRequest(desc, actions ?? []);
+     try {
+       const how = await store.host.askAgent(prompt, [{ kind: "text", title: "Actions a widget can read", label: "Actions a widget can read", text: actionsText }]);
+       if (how !== "cancelled") store.noteSetup("asked");
+       setAsked(how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : how === "intent" ? "Sent to the Agent. When it finishes, the widget appears on your dashboard." : "Opened the Agent with your request. When it finishes, the widget appears on your dashboard.");
+     } catch (e) { setAsked(asDashError(e).message); }
++    finally { askingNow.current = false; setAsking(false); }
+   };
+ 
+   const prevInst: Instance = { id: "preview", ref: { t: "custom", id: "preview" }, size };
+@@ -137,7 +144,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
+                 <div class="bd-ask-b">
+                   <TextArea label="What should it show?" rows={3} value={desc} onInput={setDesc} placeholder="e.g. my pinned notes, newest first, with when they changed" />
+                   <p class="muted">The Agent gets the list of read-only actions below and finishes by adding the widget to this dashboard (it asks you first, as it does for any change). Prefer to do it yourself? Use the steps here.</p>
+-                  <div class="row-r"><Button kind="primary" icon="send" onClick={sendAsk}>Ask the agent</Button></div>
++                  <div class="row-r"><Button kind="primary" icon="send" disabled={asking} onClick={sendAsk}>Ask the agent</Button></div>
+                   {asked && <p role="status" class="bd-asked">{asked}</p>}
+                 </div>
+               )}
+diff --git a/apps/dashboard/test/catalog.test.tsx b/apps/dashboard/test/catalog.test.tsx
+index 04ac5f6fbbbdd29f46695441d9ed753fb4e95fd5..1f447e3d65ca7dec384d19c63fce2fa13bb57d5a 100644
+--- a/apps/dashboard/test/catalog.test.tsx
++++ b/apps/dashboard/test/catalog.test.tsx
+@@ -293,8 +293,8 @@ describe("custom widget preview", () => {
+     const option = [...root.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(el => el.textContent?.includes(name))!;
+     option.click();
+   });
+-  const openBuilder = async (invokeRead: HostApi["invokeRead"]) => {
+-    const s = new Store({ host:host({ actions:async () => actions,
++  const openBuilder = async (invokeRead: HostApi["invokeRead"], askAgent?: HostApi["askAgent"]) => {
++    const s = new Store({ host:host({ actions:async () => actions, ...(askAgent ? { askAgent } : {}),
+       invokeRead:(id, value) => actions.some(action => action.id === id) ? invokeRead(id, value) : Promise.resolve({}) }),
+       kv:{ async get() { return null; }, async set() {} } });
+     await s.load();
+@@ -304,6 +304,24 @@ describe("custom widget preview", () => {
+   };
+   const read = () => act(() => btn("Run and see the output")!.click());
+ 
++  it("sends a widget-building request to the Agent only once while the chooser waits", async () => {
++    let finish!: (value: "pending") => void;
++    const ask = vi.fn((_prompt: string) => new Promise<"pending">(resolve => { finish = resolve; }));
++    const s = await openBuilder(async () => ({}), ask);
++    try {
++      await act(() => btn("Ask the agent to build this widget")!.click());
++      const input = root.querySelector("textarea")!;
++      await act(() => { input.value = "List the pinned notes"; input.dispatchEvent(new Event("input", { bubbles:true })); });
++      try {
++        await act(() => { const button = btn("Ask the agent")!; button.click(); button.click(); });
++        expect(ask).toHaveBeenCalledTimes(1);
++        expect(root.textContent).toContain("Asking the Agent");
++      } finally { await act(async () => { finish("pending"); await Promise.resolve(); }); }
++      expect(ask.mock.calls[0]?.[0]).toContain("List the pinned notes");
++      expect(root.textContent).toContain("Waiting for your approval in Requests");
++    } finally { s.dispose(); }
++  });
++
+   it("does not show a completed preview for a previously selected action", async () => {
+     let finish!: (value: unknown) => void;
+     const invoke = vi.fn(() => new Promise<unknown>(resolve => { finish = resolve; }));

@@ -1,0 +1,53 @@
+diff --git a/apps/dashboard/src/ui/SendChecks.tsx b/apps/dashboard/src/ui/SendChecks.tsx
+index 12e5b8f1b..479e36044 100644
+--- a/apps/dashboard/src/ui/SendChecks.tsx
++++ b/apps/dashboard/src/ui/SendChecks.tsx
+@@ -102,9 +102,12 @@ function CheckStatuses({ nav, ownerScope }: { nav: Navigation; ownerScope: strin
+       return <p key={kind} class="muted" role="status">{value === "preparation"
+         ? "A saved Browser packet preparation needs a check." : copy[value]}</p>;
+     })}
+-    {sources.some(({ kind }) => status[kind] !== "unsupported") && <Button size="sm"
+-      disabled={!active || sources.some(({ kind }) => status[kind] === "loading")}
+-      onClick={() => setRefresh(n => n + 1)}>Refresh check status</Button>}
++    <Button size="sm" disabled={!active || sources.some(({ kind }) => status[kind] === "loading")}
++      onClick={() => {
++        // Keep automatic reads quiet on older hosts, but let an explicit refresh discover an update.
++        unsupported.current.clear();
++        setRefresh(n => n + 1);
++      }}>Refresh check status</Button>
+   </div>;
+ }
+ 
+diff --git a/apps/dashboard/test/send-checks.test.tsx b/apps/dashboard/test/send-checks.test.tsx
+index fd9630451..36f80226a 100644
+--- a/apps/dashboard/test/send-checks.test.tsx
++++ b/apps/dashboard/test/send-checks.test.tsx
+@@ -178,6 +178,28 @@ it("shows an older host as unsupported, not empty, and never falls back or polls
+   expect(button("Open Browser checks")).toBeDefined();
+ });
+ 
++it("can explicitly recheck an unsupported source after installing an update without polling it", async () => {
++  let supported = false;
++  const result = () => supported ? ({ status: "pending" }) : Promise.reject({ code: "not_found" });
++  const { cap, open, shown } = await mounted({ read: result, readAgent: result, readPlaybooks: result });
++  await vi.waitFor(() => expect(root.textContent).toContain("This version of Mini can’t show saved playbook status"));
++  expect(button("Refresh check status")?.disabled).toBe(false);
++  supported = true;
++  await act(async () => shown(false));
++  await act(async () => shown(true));
++  expect(cap).toHaveBeenCalledTimes(3);
++  expect(root.textContent).not.toContain("A saved playbook check is pending.");
++  await click("Refresh check status");
++  await vi.waitFor(() => expect(root.textContent).toContain("A saved playbook check is pending."));
++  expect(root.textContent).toContain("A saved Browser packet needs a send check.");
++  expect(root.textContent).toContain("An Agent plan needs a send check.");
++  expect(cap.mock.calls.map(call => call[1])).toEqual([
++    "readPacketCheck", "readAgentCheck", "readPlaybookCheck",
++    "readPacketCheck", "readAgentCheck", "readPlaybookCheck",
++  ]);
++  expect(open).not.toHaveBeenCalled();
++});
++
+ it("does not keep a delayed positive status when the project changes, or read without a project", async () => {
+   let first = true, firstAgent = true;
+   let resolveOld!: (value: unknown) => void;

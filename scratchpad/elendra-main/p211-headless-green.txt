@@ -1,0 +1,14 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/work-view.test.tsx (8 tests) 64ms
+ ✓ test/bot-work.test.ts (39 tests) 191ms
+ ✓ test/controller.test.ts (115 tests) 1553ms
+ ✓ test/bot-schedules.test.ts (32 tests) 2147ms
+   ✓ a personal board's run and its driver's claim > stops at once when its driver lost the claim (personal_stop), not at the end of its time  2007ms
+
+ Test Files  4 passed (4)
+      Tests  194 passed (194)
+   Start at  16:16:05
+   Duration  3.78s (transform 2.56s, setup 0ms, collect 5.50s, tests 3.95s, environment 269ms, prepare 335ms)
+

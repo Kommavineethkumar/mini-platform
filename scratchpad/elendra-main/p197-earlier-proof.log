@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running tests/project_management.rs (target/debug/deps/project_management-ffd172e613adb09d)
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+stderr | test/receipt-recovery.ui.test.tsx > shows a legacy post once after a lost reply against an earlier Portal
+GET http://127.0.0.1:50153/portal/v1/projects/prj_01a2560c78bb75fc9d0170211cf69292/check-in-operations/799a49a5-585c-40f3-b19f-34768c8a0293 404 (Not Found)
+
+ ✓ test/receipt-recovery.ui.test.tsx (8 tests | 7 skipped) 130ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 7 skipped (8)
+   Start at  19:56:28
+   Duration  740ms (transform 180ms, setup 0ms, collect 233ms, tests 130ms, environment 150ms, prepare 40ms)
+
+test rendered_checkin_uses_earlier_portal_without_automatically_reposting ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.72s
+

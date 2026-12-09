@@ -1,0 +1,54 @@
+$ vitest run --passWithNoTests src/packet-history-ui.test.ts -t "dismissed snapshot launch"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/packet-history-ui.test.ts (19 tests | 1 failed | 18 skipped) 73ms
+   ↓ opens an exact older snapshot and never offers to open an unavailable one
+   ↓ does not infer a version history from lineage-shaped data embedded in a legacy body
+   ↓ does not offer stale open buttons after the history stops being available
+   ↓ lets only the author of the newest readable version open a Browser revision draft
+   ↓ compares two explicitly chosen revisions from different pages and clears a revoked comparison
+   ↓ rechecks the exact comparison on return even when the Portal event was missed
+   ↓ does not match ambiguous same-address excerpts and reports real order changes among matched entries
+   ↓ does not compare a readable response from a different project or packet
+   ↓ drops an in-flight comparison on account change and does not repeat it in the new account
+   ↓ stops showing both excerpts when the loaded revision expires without an event from Portal
+   ↓ shows each unpaired duplicate's saved evidence under its own revision
+   ↓ compares published packets, then drops an unavailable revision on a real Portal
+   ↓ recovers a private packet correction after reopening on a real Portal
+   ↓ opens one verified correction follow-up on a real Portal
+   ↓ keeps older snapshots and pending pages out of a different filter
+   ↓ dismisses an old snapshot delete review when the account changes
+   ↓ can revoke one exact snapshot on a disposable Portal
+   ↓ reads only the exact project Agent answer fixture
+   × does not reopen a dismissed snapshot launch when a list filter changes 73ms
+     → expected [ …(2) ] to have a length of 1 but got 2
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/packet-history-ui.test.ts > does not reopen a dismissed snapshot launch when a list filter changes
+AssertionError: expected [ …(2) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ src/packet-history-ui.test.ts:842:24
+    840|   });
+    841|   const exactReads = () => fx.request.mock.calls.filter(([, method, pa…
+    842|   expect(exactReads()).toHaveLength(1);
+       |                        ^
+    843|   expect(root.textContent).not.toContain("Exact excerpt number 2");
+    844|   fx.navParams = { tab: "snapshots", snapshot: "snap_1" };
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  15:36:40
+   Duration  1.07s (transform 502ms, setup 0ms, collect 698ms, tests 73ms, environment 106ms, prepare 31ms)
+
+error: script "test" exited with code 1

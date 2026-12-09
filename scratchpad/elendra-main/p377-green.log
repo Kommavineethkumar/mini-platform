@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests src/pages/tests/library.uninstall.ui.test.ts src/pages/tests/library.installFlow.ui.test.ts src/pages/tests/library.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ✓ src/pages/tests/library.test.ts (18 tests) 5ms
+ ✓ src/pages/tests/library.installFlow.ui.test.ts (2 tests) 16ms
+ ✓ src/pages/tests/library.uninstall.ui.test.ts (3 tests) 291ms
+
+ Test Files  3 passed (3)
+      Tests  23 passed (23)
+   Start at  10:36:53
+   Duration  1.69s (transform 1.05s, setup 0ms, collect 2.03s, tests 313ms, environment 426ms, prepare 176ms)
+
+$ tsc -p tsconfig.json --noEmit

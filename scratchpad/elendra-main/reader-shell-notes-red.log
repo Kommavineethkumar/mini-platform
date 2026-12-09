@@ -1,0 +1,97 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests test/app-keys.test.tsx -t Shell.s
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/app-keys.test.tsx (26 tests | 3 failed | 22 skipped) 36ms
+   ↓ flushes reading progress when the Shell parks the view or the document hides
+   ↓ App keys act on the state the previous key left > r pressed twice with no render in between ends in the starting view
+   ↓ App keys act on the state the previous key left > N next-page presses move N pages, and stop at the last page
+   ↓ App keys act on the state the previous key left > N zoom-in presses apply N zoom steps
+   ↓ App keys act on the state the previous key left > a size key right after r acts on the view r switched to
+   ↓ App keys act on the state the previous key left > Escape right after s closes the sidebar s opened
+   ↓ App keys act on the state the previous key left > Escape right after Ctrl+F closes the find bar Ctrl+F opened
+   ↓ App keys act on the state the previous key left > typing in a field still suppresses the shortcuts
+   ↓ App keys act on the state the previous key left > listens once while mounted and not at all after unmount
+   ↓ the hand tool shortcut > Shift+H turns the hand tool on and off, and says so
+   ↓ the hand tool shortcut > two presses with no render in between end in the starting tool
+   ↓ the hand tool shortcut > plain h does not touch the tool
+   ↓ switching views keeps the page > leaving the reading view lands on the page it was on, not where the pane was scrolled
+   ↓ switching views keeps the page > entering the reading view keeps the reported page
+   ↓ a link to a destination > goes to the page and reports it
+   ↓ a link to a destination > neither scrolls nor reports when it resolves after another document has opened
+   ↓ a link to a destination > is followed in the document open now, not the one a link was first followed in
+   ↓ a link to a destination > places the point for the rotation at each follow, not the rotation at the first
+   ↓ sends Save to Notes once and does not close a reopened menu when it finishes
+   ↓ does not claim a save or retry when its reply is lost (new document: false)
+   ↓ does not claim a save or retry when its reply is lost (new document: true)
+   ✓ uses the Shell's cancelled outcome without claiming that Notes saved 17ms
+   × uses the Shell's pending outcome without claiming that Notes saved 11ms
+     → expected 'Page number/ 300—ViewSwitch to the re…' to contain 'Saving to Notes is waiting for approv…'
+   × uses the Shell's none outcome without claiming that Notes saved 4ms
+     → expected 'Page number/ 300—ViewSwitch to the re…' to contain 'No Notes app is installed to save thi…'
+   × uses the Shell's error outcome without claiming that Notes saved 4ms
+     → expected 'Page number/ 300—ViewSwitch to the re…' to contain 'Could not confirm the save. Check Not…'
+   ↓ a web link > whose send fails after another document has opened is neither copied nor toasted
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/app-keys.test.tsx > uses the Shell's pending outcome without claiming that Notes saved
+AssertionError: expected 'Page number/ 300—ViewSwitch to the re…' to contain 'Saving to Notes is waiting for approv…'
+
+Expected: "Saving to Notes is waiting for approval in Requests."
+Received: "Page number/ 300—ViewSwitch to the reading view, which works with screen readersReading the text… 0 of 300 pages"
+
+ ❯ test/app-keys.test.tsx:383:41
+    381|   expect(send).toHaveBeenCalledTimes(1);
+    382|   expect(h.toasts).toEqual([]);
+    383|   if (message) expect(host.textContent).toContain(message);
+       |                                         ^
+    384|   if (status !== "none") expect(host.textContent).not.toContain("No No…
+    385|   if (status === "cancelled") expect(host.textContent).not.toContain("…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/app-keys.test.tsx > uses the Shell's none outcome without claiming that Notes saved
+AssertionError: expected 'Page number/ 300—ViewSwitch to the re…' to contain 'No Notes app is installed to save thi…'
+
+Expected: "No Notes app is installed to save this to."
+Received: "Page number/ 300—ViewSwitch to the reading view, which works with screen readersReading the text… 0 of 300 pages"
+
+ ❯ test/app-keys.test.tsx:383:41
+    381|   expect(send).toHaveBeenCalledTimes(1);
+    382|   expect(h.toasts).toEqual([]);
+    383|   if (message) expect(host.textContent).toContain(message);
+       |                                         ^
+    384|   if (status !== "none") expect(host.textContent).not.toContain("No No…
+    385|   if (status === "cancelled") expect(host.textContent).not.toContain("…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  test/app-keys.test.tsx > uses the Shell's error outcome without claiming that Notes saved
+AssertionError: expected 'Page number/ 300—ViewSwitch to the re…' to contain 'Could not confirm the save. Check Not…'
+
+Expected: "Could not confirm the save. Check Notes before trying again."
+Received: "Page number/ 300—ViewSwitch to the reading view, which works with screen readersReading the text… 0 of 300 pages"
+
+ ❯ test/app-keys.test.tsx:383:41
+    381|   expect(send).toHaveBeenCalledTimes(1);
+    382|   expect(h.toasts).toEqual([]);
+    383|   if (message) expect(host.textContent).toContain(message);
+       |                                         ^
+    384|   if (status !== "none") expect(host.textContent).not.toContain("No No…
+    385|   if (status === "cancelled") expect(host.textContent).not.toContain("…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 1 passed | 22 skipped (26)
+   Start at  17:45:48
+   Duration  790ms (transform 257ms, setup 0ms, collect 325ms, tests 36ms, environment 160ms, prepare 41ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/reader@1.0.0 test: `vitest run --passWithNoTests test/app-keys.test.tsx -t Shell.s`
+Exit status 1

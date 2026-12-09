@@ -1,0 +1,6 @@
+  const reviewed = input?.reviewed;
+  if (op === "post" && (typeof input?.text !== "string" || typeof reviewed?.run !== "string" || !reviewed.run.trim()
+    || typeof reviewed.hash !== "string" || !/^[a-f0-9]{64}$/.test(reviewed.hash))) {
+    throw invalid("Read the current held report and provide its reviewed identity with the text.");
+  }
+  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!, reviewed) : await declineWaiting(h, taskId, host);

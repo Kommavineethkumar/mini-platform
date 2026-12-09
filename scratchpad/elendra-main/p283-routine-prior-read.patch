@@ -1,0 +1,41 @@
+diff --git a/apps/recipes/src/ui/api.ts b/apps/recipes/src/ui/api.ts
+index e1fb94549..f8b8994e7 100644
+--- a/apps/recipes/src/ui/api.ts
++++ b/apps/recipes/src/ui/api.ts
+@@ -75,7 +75,9 @@ export const api = {
+     // Rows carry their history and host entry for display; only the routine itself is stored.
+     const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
+     if (r.enabled) delete r.pausedReason;
+-    const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => undefined);
++    const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => {
++      throw new Error("Could not check the saved routine. No schedule was changed.");
++    });
+     const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
+     if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
+     else delete r.nextSlot;
+diff --git a/apps/recipes/test/save-routine.test.ts b/apps/recipes/test/save-routine.test.ts
+index 168e9558c..423b13bb3 100644
+--- a/apps/recipes/test/save-routine.test.ts
++++ b/apps/recipes/test/save-routine.test.ts
+@@ -49,6 +49,21 @@ describe("api.saveRoutine", () => {
+     expect(h.log).toEqual(["schedule.set"]);
+   });
+ 
++  it("does not touch the existing routine or schedule if the saved routine cannot be checked", async () => {
++    const old = routine({ schedule: { kind: "weekdays", at: "08:00" } });
++    const next = routine({ schedule: { kind: "daily", at: "18:00" } });
++    const h = host({ stored: old });
++    vi.mocked(mini.kv.get).mockRejectedValueOnce(new Error("storage unavailable"));
++    await expect(api.saveRoutine(next)).rejects.toThrow("Could not check the saved routine. No schedule was changed.");
++    expect(h.log).toEqual([]);
++    expect(h.kv.get(KEY.routine + old.id)).toEqual(old);
++
++    // Only a separate request after storage recovers changes anything.
++    await api.saveRoutine(next);
++    expect(h.log).toEqual(["schedule.set", `kv.set ${KEY.routine}rt_1`]);
++    expect(h.caps[0]!.args.daily).toBe("18:00");
++  });
++
+   it("if keeping a new routine fails, its schedule is removed again", async () => {
+     const h = host({ kvFails: true });
+     await expect(api.saveRoutine(routine())).rejects.toThrow("storage is full");

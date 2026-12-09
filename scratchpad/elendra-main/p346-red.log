@@ -1,0 +1,51 @@
+$ vitest run test/work-view.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/work-view.test.tsx (19 tests | 1 failed) 722ms
+   ✓ Bot Studio work settings > keeps the saved audience after a refusal and uses it for the next action 62ms
+   ✓ Bot Studio work settings > does not change delegation while registration is pending or show its result on another bot 4ms
+   ✓ the Work page's scheduled runs > does not dismiss a scheduled run while its Start action is pending 114ms
+   ✓ the Work page's scheduled runs > explains an unconfirmed Start even if the run leaves the waiting list 108ms
+   ✓ the Work page's scheduled runs > explains an unconfirmed Dismiss even if the run leaves the waiting list 108ms
+   ✓ the Work page's scheduled runs > offers a read-only retry when the scheduled queue could not be loaded 105ms
+   ✓ the Work page's scheduled runs > can find a newly waiting run without closing an initially empty Work page 104ms
+   ✓ the Work page's scheduled runs > lists a bot's schedules that wait for the owner, and starts or drops each from there 8ms
+   ✓ the Work page's held report > shows the whole report as it will be posted, and posts exactly what the box holds 4ms
+   × the Work page's held report > does not put an earlier posting refusal under a newer report 7ms
+     → expected ' Scheduled runs waiting for you0Check…' not to contain 'Could not post the original report'
+   ✓ the Work page's held report > shows a posting refusal when the reviewed report is still current 55ms
+   ✓ the Work page's held report > offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting) 3ms
+   ✓ Bot Studio's work rules > shows every row with today's defaults, and notices as never 5ms
+   ✓ Bot Studio's work rules > saves a row as it is changed, and an app's own row 9ms
+   ✓ Bot Studio's work rules > accepts one reviewed Agent work rules confirmation before repaint 5ms
+   ✓ Bot Studio's work rules > does not offer an earlier bot's work rule confirmation on a replacement bot 7ms
+   ✓ Bot Studio's work rules > asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway 6ms
+   ✓ keeps edited held report text private when a same-text replacement run arrives 4ms
+   ✓ sends one reviewed report when Post is clicked twice before repaint 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/work-view.test.tsx > the Work page's held report > does not put an earlier posting refusal under a newer report
+AssertionError: expected ' Scheduled runs waiting for you0Check…' not to contain 'Could not post the original report'
+
+Expected: "Could not post the original report"
+Received: " Scheduled runs waiting for you0Check scheduled runsNo scheduled runs are waiting.Tasks your bots were given on the team's boards. They run in the background; a task from someone your bot does not start for, or a report to someone else, waits for you here.Check now TriageTakes work1 waiting for youCaraCheck the release notesJan 1Report waits for your yesThe report, as it will be posted on the task (you can edit it)Your unsent edits to an earlier reportReview current reportPost reportTurn downCould not post the original report"
+
+ ❯ test/work-view.test.tsx:235:34
+    233|     await act(async () => { fail(new Error("Could not post the origina…
+    234|     await vi.waitFor(() => expect(button(root, "Review current report"…
+    235|     expect(root.textContent).not.toContain("Could not post the origina…
+       |                                  ^
+    236|     expect([...root.querySelectorAll("textarea")].map(node => node.val…
+    237|     expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "My …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 passed (19)
+   Start at  09:05:41
+   Duration  2.17s (transform 595ms, setup 0ms, collect 817ms, tests 722ms, environment 328ms, prepare 83ms)
+
+error: script "test" exited with code 1

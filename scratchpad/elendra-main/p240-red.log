@@ -1,0 +1,81 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests Pages.test.tsx -t 'folder another view already deleted'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Pages.test.tsx (30 tests | 1 failed | 29 skipped) 28ms
+   ↓ safeBookmarkUrl > keeps http(s) and rejects every other scheme, including disguised ones
+   ↓ parseBookmarkHtml > reads a Chrome export: toolbar contents unfiled, the first real folder kept for nested ones, entities decoded
+   ↓ parseBookmarkHtml > reads a Safari export: Favorites unfiled, Reading List kept, quirky attributes, unsafe links dropped
+   ↓ parseBookmarkHtml > skips URLs already stored, ignoring www, scheme and trailing slash
+   ↓ parseBookmarkHtml > caps the import, 1000 by default
+   ↓ parseBookmarkHtml > does not recognise a file with no links, and survives unclosed tags
+   ↓ mergeBookmarkImport > reuses folders by name, creates the rest, and never adds a stored URL twice
+   ↓ mergeBookmarkImport > does not leave empty folders behind
+   ↓ resolveStartInput > opens addresses as they are and searches everything else with the scope
+   ↓ StartPage > has a labelled search form that opens an address on Return
+   ↓ StartPage > searches with the person's engine for Web, and on the site of the chosen scope pill
+   ↓ StartPage > moves between scope pills with arrow keys
+   ↓ StartPage > does nothing for an empty field
+   ↓ StartPage > never shows 'Nothing here yet' on a fresh install: starter tiles and an import instead
+   ↓ StartPage > pins a starter to bookmarks in one click, and unpins it again
+   ↓ StartPage > hides suggestions and remembers it
+   ↓ StartPage > shows recent pages instead of suggestions once there is history
+   ↓ StartPage > imports a bookmarks file and announces the count
+   ↓ StartPage > says so when the file holds no bookmarks
+   ↓ StartPage > in a private tab: a shield card and the address field, no suggestions or import
+   ↓ StartPage > keeps the new folder name in the field until one bookmark write is confirmed
+   ↓ StartPage > does not show a folder that failed to save and lets the user retry its name
+   ↓ StartPage > keeps the selected bookmark folder until deletion is saved
+   ↓ StartPage > does not leave a selected bookmark folder when deletion fails
+   ↓ StartPage > puts Import bookmarks… in the Bookmarks page header
+   ↓ importSummary > counts in words a person reads
+   ↓ finishes the selected bookmarks import before accepting another file
+   ↓ does not overwrite saved bookmarks from the cached list when storage cannot be read
+   ↓ merges an import with a bookmark saved after the first storage read
+   × does not move a bookmark into a folder another view already deleted 27ms
+     → expected { folders: [ { …(2) } ], …(1) } to deeply equal { folders: [ { …(2) } ], …(1) }
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Pages.test.tsx > does not move a bookmark into a folder another view already deleted
+AssertionError: expected { folders: [ { …(2) } ], …(1) } to deeply equal { folders: [ { …(2) } ], …(1) }
+
+- Expected
++ Received
+
+@@ -6,11 +6,11 @@
+      },
+    ],
+    "items": [
+      {
+        "addedAt": 1,
+-       "folder": null,
++       "folder": "removed-folder",
+        "id": "fixture-bookmark",
+        "title": "Keep me",
+        "url": "https://fixture.test/keep",
+      },
+    ],
+
+ ❯ src/ui/Pages.test.tsx:530:26
+    528|   await choose(folder.id);
+    529|   await flush();
+    530|   expect(store.get(key)).toEqual(current);
+       |                          ^
+    531|   await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toCo…
+    532|   expect([...select().options].map(o => o.value)).not.toContain(folder…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 29 skipped (30)
+   Start at  23:00:50
+   Duration  1.17s (transform 272ms, setup 0ms, collect 375ms, tests 28ms, environment 410ms, prepare 65ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/browser@1.0.0 test: `vitest run --passWithNoTests Pages.test.tsx -t 'folder another view already deleted'`
+Exit status 1

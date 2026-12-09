@@ -1,0 +1,8 @@
+base=7e316cbb08bfd39dd570d6c1d98115595cfff3d0
+paths=apps/agent/src/ui/run/OutputViewer.tsx,apps/agent/test/ui-v3-workspace.test.tsx
+red=HARNESS_EVAL_LIVE=0 STELLAR_EVAL=0 bun run test test/ui-v3-workspace.test.tsx -t "shares one in-flight page read" failed pre-fix as expected: duplicate read count 4, expected 3
+green=HARNESS_EVAL_LIVE=0 STELLAR_EVAL=0 bun run test test/ui-v3-workspace.test.tsx -t "shares one in-flight page read" passed
+suite=HARNESS_EVAL_LIVE=0 STELLAR_EVAL=0 bun run test test/ui-v3-workspace.test.tsx passed 25/25
+typecheck=bun run typecheck passed
+diff_check=git diff --check passed
+patch_sha256=37ab781b2b6cb1f5062372a2bc68b3be354c52f610c085f42b53897c7bb069ec

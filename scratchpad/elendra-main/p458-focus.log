@@ -1,0 +1,12 @@
+$ vitest run --passWithNoTests test/worker.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ✓ test/worker.test.ts (23 tests) 15ms
+
+ Test Files  1 passed (1)
+      Tests  23 passed (23)
+   Start at  16:26:33
+   Duration  204ms (transform 25ms, setup 0ms, collect 26ms, tests 15ms, environment 0ms, prepare 28ms)
+
+$ tsc -p tsconfig.json --noEmit

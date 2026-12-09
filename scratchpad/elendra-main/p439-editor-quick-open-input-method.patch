@@ -1,0 +1,75 @@
+diff --git a/apps/editor/src/QuickOpen.tsx b/apps/editor/src/QuickOpen.tsx
+index a3c139bf4..8580ce04e 100644
+--- a/apps/editor/src/QuickOpen.tsx
++++ b/apps/editor/src/QuickOpen.tsx
+@@ -17,6 +17,7 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }:
+   const [i, setI] = useState(0);
+   const input = useRef<HTMLInputElement>(null);
+   const picked = useRef(false);
++  const composing = useRef(false);
+   const list = useRef<HTMLDivElement>(null);
+   const listId = useId();
+   useEffect(() => { input.current?.focus(); }, []);
+@@ -32,12 +33,12 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }:
+ 
+   const pick = (path: string) => {
+     // If typing reached the input before the menu repainted, the old row is not a reviewed result.
+-    if (picked.current || input.current?.value !== q) return;
++    if (picked.current || composing.current || input.current?.value !== q) return;
+     picked.current = true;
+     onPick(path);
+   };
+   const key = (e: KeyboardEvent) => {
+-    if (e.isComposing || e.keyCode === 229) return;
++    if (composing.current || e.isComposing || e.keyCode === 229) return;
+     if (e.key === "Escape") { e.preventDefault(); onClose(); }
+     else if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, selected + 1))); }
+     else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, selected - 1)); }
+@@ -48,7 +49,7 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }:
+     <>
+       <div class="qo-scrim" onClick={onClose} />
+       <div class="qo" role="dialog" aria-label="Quick open" onKeyDown={key}>
+-        <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="Go to file by name" value={q} onInput={(e) => { setQ(e.currentTarget.value); setI(0); }} /></div>
++        <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="Go to file by name" value={q} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onInput={(e) => { setQ(e.currentTarget.value); setI(0); }} /></div>
+         <div ref={list} class="qo-list" id={listId} role="listbox">
+           {results.map((r, n) => {
+             const name = basename(r.path), dir = dirname(r.path), off = r.path.length - name.length;
+diff --git a/apps/editor/test/quick-open.test.tsx b/apps/editor/test/quick-open.test.tsx
+index 0df4083cd..977358496 100644
+--- a/apps/editor/test/quick-open.test.tsx
++++ b/apps/editor/test/quick-open.test.tsx
+@@ -105,3 +105,34 @@ it("never opens the old result when the query and the selection arrive before re
+     root.remove();
+   }
+ });
++
++it("will not open a Quick Open result while the input method owns the search", () => {
++  const root = document.createElement("div");
++  document.body.append(root);
++  const pick = vi.fn(), close = vi.fn();
++  act(() => render(<QuickOpen files={["first.txt", "second.txt"]} open={[]} loading={false}
++    truncated={false} onPick={pick} onClose={close} />, root));
++  try {
++    const input = root.querySelector("input")!;
++    const key = (name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
++    const option = () => root.querySelector<HTMLElement>('[role="option"]')!;
++    act(() => {
++      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
++      option().click();
++      key("Enter");
++      key("Escape");
++    });
++    expect(pick).not.toHaveBeenCalled();
++    expect(close).not.toHaveBeenCalled();
++    act(() => {
++      input.value = "second";
++      input.dispatchEvent(new Event("input", { bubbles: true }));
++      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
++    });
++    act(() => { key("Enter"); option().click(); });
++    expect(pick).toHaveBeenCalledExactlyOnceWith("second.txt");
++  } finally {
++    act(() => render(null, root));
++    root.remove();
++  }
++});

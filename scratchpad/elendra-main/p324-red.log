@@ -1,0 +1,110 @@
+$ vitest run --passWithNoTests test/find-in-files.ui.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/find-in-files.ui.test.tsx (2 tests | 2 failed) 540ms
+   × disables old Editor Find results immediately when query changes 278ms
+     → expected "spy" to not be called at all, but actually been called 2 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "column": 1,
+        "line": 1,
+        "path": "/fixture/old.txt",
+      },
+    ]
+
+  2nd spy call:
+
+    Array [
+      Object {
+        "column": 1,
+        "line": 1,
+        "path": "/fixture/old.txt",
+      },
+    ]
+
+
+Number of calls: 2
+
+   × disables old Editor Find results immediately when case changes 262ms
+     → expected "spy" to not be called at all, but actually been called 2 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "column": 1,
+        "line": 1,
+        "path": "/fixture/old.txt",
+      },
+    ]
+
+  2nd spy call:
+
+    Array [
+      Object {
+        "column": 1,
+        "line": 1,
+        "path": "/fixture/old.txt",
+      },
+    ]
+
+
+Number of calls: 2
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/find-in-files.ui.test.tsx > disables old Editor Find results immediately when query changes
+ FAIL  test/find-in-files.ui.test.tsx > disables old Editor Find results immediately when case changes
+AssertionError: expected "spy" to not be called at all, but actually been called 2 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "column": 1,
+        "line": 1,
+        "path": "/fixture/old.txt",
+      },
+    ]
+
+  2nd spy call:
+
+    Array [
+      Object {
+        "column": 1,
+        "line": 1,
+        "path": "/fixture/old.txt",
+      },
+    ]
+
+
+Number of calls: 2
+
+ ❯ test/find-in-files.ui.test.tsx:29:20
+     27|     old.click();
+     28|   });
+     29|   expect(pick).not.toHaveBeenCalled();
+       |                    ^
+     30|   expect(root.querySelector('[role="option"]')).toBeNull();
+     31|   expect(root.querySelector('[role="status"]')?.textContent).toBe("Sea…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  07:32:39
+   Duration  1.36s (transform 259ms, setup 0ms, collect 328ms, tests 540ms, environment 182ms, prepare 77ms)
+
+error: script "test" exited with code 1

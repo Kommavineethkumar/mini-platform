@@ -1,0 +1,108 @@
+diff --git a/apps/browser/src/live.ts b/apps/browser/src/live.ts
+index e2ba065d..80eff045 100644
+--- a/apps/browser/src/live.ts
++++ b/apps/browser/src/live.ts
+@@ -14,6 +14,15 @@ export const downloads = signal<Download[]>([]);
+ /** Set when something was downloaded since the popover was last opened (draws the dot on the toolbar button). */
+ export const downloadsUnseen = signal(0);
+ let saveTimer: ReturnType<typeof setTimeout> | null = null;
++let historyRevision = 0;
++let dismissalWrite: Promise<void> | undefined;
++
++function saveDismissedHistory() {
++  historyRevision++;
++  const write = mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
++  dismissalWrite = write;
++  void write.then(() => { if (dismissalWrite === write) dismissalWrite = undefined; });
++}
+ 
+ const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+ 
+@@ -25,7 +34,10 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
+   if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); }, 1500);
+   return next.find((d, i) => d !== before[i])!;
+ }
+-export const clearDownloads = () => { downloads.value = downloads.value.filter((d) => d.state === "started"); void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); };
++export const clearDownloads = () => {
++  downloads.value = downloads.value.filter(d => d.state === "started");
++  saveDismissedHistory();
++};
+ export async function cancelDownload(id: string) {
+   const d = downloads.value.find((d) => d.id === id);
+   if (!d || d.state !== "started") return;
+@@ -35,11 +47,19 @@ export async function cancelDownload(id: string) {
+   }
+   void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
+ }
+-export const removeDownload = (id: string) => { void cancelDownload(id); downloads.value = downloads.value.filter((d) => d.id !== id); void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); };
++export const removeDownload = (id: string) => {
++  void cancelDownload(id);
++  downloads.value = downloads.value.filter(d => d.id !== id);
++  saveDismissedHistory();
++};
+ export async function loadDownloads() {
++  const revision = historyRevision;
+   try {
++    // Reopening while a dismissal is saving must not read the old on-disk list.
++    if (dismissalWrite) await dismissalWrite;
++    if (revision !== historyRevision) return;
+     const saved = await mini.kv.get<Download[]>(KV.downloads);
+-    if (!Array.isArray(saved)) return;
++    if (revision !== historyRevision || !Array.isArray(saved)) return;
+     const live = downloads.value;
+     const older = saved.filter((d) => d && typeof d.name === "string" && !live.some((row) => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId));
+     downloads.value = [...live, ...older].slice(0, 30);
+diff --git a/apps/browser/src/ui/DownloadsAudio.test.tsx b/apps/browser/src/ui/DownloadsAudio.test.tsx
+index 64888a9c..51f488a5 100644
+--- a/apps/browser/src/ui/DownloadsAudio.test.tsx
++++ b/apps/browser/src/ui/DownloadsAudio.test.tsx
+@@ -1,6 +1,7 @@
+ import { afterEach, beforeEach, expect, it, vi } from "vitest";
+ import { render } from "preact";
+ import { act } from "preact/test-utils";
++import type { Download } from "../core/downloads";
+ 
+ const storage = new Map<string, unknown>();
+ const cap = vi.fn(async () => ({}));
+@@ -53,6 +54,41 @@ it("offers Reader for a completed PDF with a UUID path and handles unsupported c
+   expect(live.downloads.value.find((row) => row.id === d.id)?.state).toBe("cancelled");
+ });
+ 
++it.each(["Clear", "Remove old.pdf from the list"])("does not restore dismissed download history after a slow read (%s)", async (action) => {
++  const old = live.noteDownload({ downloadId: "old", state: "completed", suggestedFilename: "old.pdf" }, { wvId: "cr" });
++  const active = live.noteDownload({ downloadId: "running", state: "started", suggestedFilename: "ongoing.pdf" }, { wvId: "cr" });
++  const privateRow = live.noteDownload({ downloadId: "private", state: "started", suggestedFilename: "private.pdf" }, { wvId: "cr", private: true });
++  let finish!: (rows: Download[]) => void;
++  const slow = new Promise<Download[]>(resolve => { finish = resolve; });
++  const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(() => slow);
++  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
++  expect(read).toHaveBeenCalledWith("browser.downloads");
++  const control = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.getAttribute("aria-label") === action || b.textContent?.trim() === action)!;
++  await act(() => { control.click(); });
++  expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, active.id]);
++  await act(async () => { finish([old]); await Promise.resolve(); });
++  expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, active.id]);
++  expect(document.body.textContent).not.toContain("old.pdf");
++  const saved = storage.get("browser.downloads") as { id: string }[];
++  expect(saved.map(r => r.id)).toEqual([active.id]);
++});
++
++it("waits for a dismissal already saving when Downloads reopens", async () => {
++  const completed = live.noteDownload({ downloadId: "old", state: "completed", suggestedFilename: "old.pdf" }, {});
++  storage.set("browser.downloads", [completed]);
++  let finish!: () => void;
++  const delayed = new Promise<void>(resolve => { finish = resolve; });
++  vi.spyOn(mini.kv, "set").mockImplementationOnce(async (key, value) => { await delayed; storage.set(key, value); });
++  const read = vi.spyOn(mini.kv, "get");
++  live.removeDownload(completed.id);
++  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
++  expect(read).not.toHaveBeenCalledWith("browser.downloads");
++  await act(async () => { finish(); await delayed; });
++  await vi.waitFor(() => expect(read).toHaveBeenCalledWith("browser.downloads"));
++  expect(live.downloads.value).toEqual([]);
++  expect(storage.get("browser.downloads")).toEqual([]);
++});
++
+ it("toggles tab-strip audio, persists state, and exposes mute through the shared context/sidebar commands", async () => {
+   const mute = vi.spyOn(wv, "setMuted").mockImplementation(async (_id, muted) => ({ ok: true, muted }));
+   await state.dispatch({ type: "open", id: "tab", url: "https://example.com", now: Date.now() });

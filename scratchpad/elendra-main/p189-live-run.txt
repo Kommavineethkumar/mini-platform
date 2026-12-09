@@ -1,0 +1,23 @@
+
+running 1 test
+
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:58228 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/rollouts-ui.test.ts (19 tests | 18 skipped) 353ms
+   ✓ pauses and resumes an exact pilot through real Portal Catalog  352ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 18 skipped (19)
+   Start at  09:10:50
+   Duration  1.98s (transform 456ms, setup 0ms, collect 1.29s, tests 353ms, environment 94ms, prepare 50ms)
+
+test rendered_catalog_pauses_and_resumes_one_disposable_pilot ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 4.22s
+

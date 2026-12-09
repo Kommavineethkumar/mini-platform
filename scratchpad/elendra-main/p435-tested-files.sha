@@ -1,0 +1,4 @@
+fe099337c060a3e1ee13673c3822455936f1c594f9b778291de44fcabad2d269  apps/portal/src/app.tsx
+2193388ea5422e01f823f1cff1b8794bb48a3340a150954b622fdf0355407d65  apps/portal/src/main.tsx
+c508dd5784c7aaf7d3fa60d5f4811df59f64a0347a7d5817a65720ea126e0596  apps/portal/src/lazy-sections.test.ts
+bb448aaca95ea5293f8f33f397f946d28fca6cfdc1a0ac2517e55c564651b044  apps/portal/src/answerLaunch.ts

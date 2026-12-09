@@ -1,0 +1,4 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+cargo(16183) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 55.44s
+  Executable tests/collab.rs (target/debug/deps/collab-050405a3e2d964cd)

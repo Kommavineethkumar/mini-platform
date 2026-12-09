@@ -1,0 +1,294 @@
+diff --git a/apps/agent/src/core/answer-share-journal.ts b/apps/agent/src/core/answer-share-journal.ts
+index 8c2bdf480..47d7ce84a 100644
+--- a/apps/agent/src/core/answer-share-journal.ts
++++ b/apps/agent/src/core/answer-share-journal.ts
+@@ -25,7 +25,8 @@ export function answerShareJournal(portal: AnswerSharePortal, kv: KvStore, revie
+     if (!current()) return false;
+     const support = await answerShareSupport(portal, target);
+     return current() && support.state === "supported" &&
+-      support.target.author === target.author && support.target.projectName === target.projectName;
++      support.target.author === target.author && support.target.projectName === target.projectName &&
++      support.target.orgName === target.orgName && support.target.authorName === target.authorName;
+   }
+   async function settle(key: string, entry: Entry, receipt: AnswerShareReceipt | undefined): Promise<AnswerShareOutcome> {
+     if (!current()) return stale();
+diff --git a/apps/agent/src/core/answer-share.ts b/apps/agent/src/core/answer-share.ts
+index c76267ec8..953269fc5 100644
+--- a/apps/agent/src/core/answer-share.ts
++++ b/apps/agent/src/core/answer-share.ts
+@@ -1,7 +1,7 @@
+ import { sha256Hex } from "./store";
+ 
+ export interface AnswerShareScope { account: string; org: string; workspace: string; project: string }
+-export interface AnswerShareTarget extends AnswerShareScope { author: string; projectName: string }
++export interface AnswerShareTarget extends AnswerShareScope { author: string; projectName: string; orgName?: string; authorName?: string }
+ export interface AnswerSharePortal {
+   request(account: string, method: "GET" | "POST", path: string, body?: unknown): Promise<unknown>;
+ }
+@@ -16,8 +16,8 @@ export type AnswerShareSupport =
+   | { state: "unsupported" | "out-of-scope" | "unconfirmed" };
+ type PortalProject = { id?: string; name?: string };
+ type PortalWorkspace = { id?: string; projects?: PortalProject[] };
+-type PortalOrg = { id?: string; workspaces?: PortalWorkspace[] };
+-type PortalIdentity = { projectAnswerSharing?: unknown; user?: { id?: string }; orgs?: PortalOrg[] };
++type PortalOrg = { id?: string; name?: string; workspaces?: PortalWorkspace[] };
++type PortalIdentity = { projectAnswerSharing?: unknown; user?: { id?: string; name?: string }; orgs?: PortalOrg[] };
+ 
+ /** An older server is not a failed receipt lookup. Read the selected account and require its exact project. */
+ export async function answerShareSupport(portal: AnswerSharePortal, scope: AnswerShareScope): Promise<AnswerShareSupport> {
+@@ -30,7 +30,10 @@ export async function answerShareSupport(portal: AnswerSharePortal, scope: Answe
+     const ws = Array.isArray(org?.workspaces) ? org.workspaces.find(value => value?.id === scope.workspace) : undefined;
+     const project = Array.isArray(ws?.projects) ? ws.projects.find(value => value?.id === scope.project) : undefined;
+     if (typeof project?.name !== "string" || !project.name.trim()) return { state: "out-of-scope" };
+-    return { state: "supported", target: { ...scope, author: reply.user.id, projectName: project.name } };
++    return { state: "supported", target: { ...scope, author: reply.user.id, projectName: project.name,
++      ...(typeof org?.name === "string" && org.name.trim() ? { orgName: org.name } : {}),
++      ...(typeof reply.user.name === "string" && reply.user.name.trim() ? { authorName: reply.user.name } : {}),
++    } };
+   } catch {
+     return { state: "unconfirmed" };
+   }
+diff --git a/apps/agent/src/ui/AnswerShare.tsx b/apps/agent/src/ui/AnswerShare.tsx
+index 8b7121dab..7666ac4e1 100644
+--- a/apps/agent/src/ui/AnswerShare.tsx
++++ b/apps/agent/src/ui/AnswerShare.tsx
+@@ -6,7 +6,7 @@ import type { KvStore } from "../core/types";
+ 
+ export interface ReviewedAnswer { runId: string; title: string; content: string }
+ type Journal = ReturnType<typeof answerShareJournal>;
+-type Review = { answer: ReviewedAnswer; project: string; journal: Journal; pending: boolean; result?: AnswerShareOutcome };
++type Review = { answer: ReviewedAnswer; project: string; organisation: string; account: string; journal: Journal; pending: boolean; result?: AnswerShareOutcome };
+ 
+ const messages = {
+   unsupported: "This Portal does not support sharing Agent answers yet.",
+@@ -46,7 +46,8 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify }: {
+     const journal = answerShareJournal(portal, kv, support.target, currentReview);
+     try {
+       const pending = await journal.hasAttempt(exactAnswer.runId);
+-      if (currentReview()) setReview({ answer: exactAnswer, project: support.target.projectName, journal, pending });
++      if (currentReview()) setReview({ answer: exactAnswer, project: support.target.projectName, organisation: support.target.orgName ?? support.target.org,
++        account: support.target.authorName ?? support.target.account, journal, pending });
+     } catch {
+       if (currentReview()) setError("Could not check saved share state. Nothing was sent.");
+     }
+@@ -81,7 +82,8 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify }: {
+       </>}>
+       {!review && !error && <p role="status">Checking the project…</p>}
+       {review && <>
+-        <p>Project: <strong>{review.project}</strong></p>
++        <p>Project: <strong>{review.organisation} / {review.project}</strong></p>
++        <p>Portal account: <strong>{review.account}</strong></p>
+         <p>Only the answer below is shared. The chat, sources and tool activity are not attached.</p>
+         <pre aria-label="Answer to share" style={{ whiteSpace: "pre-wrap", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
+       </>}
+diff --git a/apps/agent/src/ui/Chat.tsx b/apps/agent/src/ui/Chat.tsx
+index f653ef75f..2d40ea22d 100644
+--- a/apps/agent/src/ui/Chat.tsx
++++ b/apps/agent/src/ui/Chat.tsx
+@@ -754,7 +754,7 @@ export function Chat({ c }: { c: Controller }) {
+                 ) : s.runs[it.runId] ? (
+                   <div key={it.id} data-item={it.id} {...later(i)}>
+                     {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
+-                    <LiveRunBody runId={it.runId} c={c} by={actor}
++                    <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
+                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
+                       onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
+                       onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
+diff --git a/apps/agent/src/ui/ChatAnswerShare.tsx b/apps/agent/src/ui/ChatAnswerShare.tsx
+new file mode 100644
+index 000000000..613254797
+--- /dev/null
++++ b/apps/agent/src/ui/ChatAnswerShare.tsx
+@@ -0,0 +1,55 @@
++import type { Context } from "@mini/types";
++import type { Conversation, KvStore, Run } from "../core/types";
++import { K } from "../core/store";
++import { AnswerShare } from "./AnswerShare";
++import type { Controller } from "./controller";
++import { activeHandoffScope } from "./handoffScope";
++
++const bare = (id: string | undefined) => id?.split("/").at(-1);
++
++/** Share only a finished visible answer bubble, never earlier narration, prompt, reasoning, or tool outputs. */
++export function finalAnswer(run: Pick<Run, "status" | "segments">) {
++  if (run.status !== "done") return undefined;
++  for (let i = run.segments.length - 1; i >= 0; i--) {
++    const segment = run.segments[i];
++    if (segment.type === "step" || segment.type === "steer") return undefined;
++    if (segment.type === "text" && segment.text.trim()) return segment.text.trim();
++  }
++}
++
++export function answerChatScope(context: Context | undefined, chat: Conversation | undefined, run: Run) {
++  const scope = activeHandoffScope(context);
++  if (!scope || !chat || chat.bot || chat.mailOf || run.origin !== "ui" || run.parentRunId || run.work || run.mail ||
++    chat.id !== run.conversationId || !chat.items.some(x => x.kind === "run" && x.runId === run.id) ||
++    run.skillsContext?.workspace !== scope.workspace || bare(run.skillsContext?.project) !== scope.project ||
++    (chat.projectId && bare(chat.projectId) !== scope.project) ||
++    (chat.projectWorkspace && chat.projectWorkspace !== scope.workspace)) return undefined;
++  return scope;
++}
++
++/** The view's copy and the durable run must still be the same original project reply at the send boundary. */
++export function ChatAnswerShare({ c, run }: { c: Controller; run: Run }) {
++  const scope = answerChatScope(c.mini.context, c.state.conv, run);
++  const content = finalAnswer(run);
++  if (!scope || !content || !c.mini.kv.compareExchange) return null;
++  const runId = run.id, conversationId = run.conversationId, endedAt = run.endedAt;
++  const contextKey = JSON.stringify(scope);
++  const matches = (candidate: Run | undefined) => !!candidate && candidate.id === runId && candidate.conversationId === conversationId &&
++    candidate.endedAt === endedAt && finalAnswer(candidate) === content &&
++    JSON.stringify(answerChatScope(c.mini.context, c.state.conv, candidate)) === contextKey;
++  const current = () => matches(c.state.runs[runId]);
++  const verify = async () =>
++    current() && matches(await c.mini.kv.get<Run>(K.run(runId), scope.workspace)) && current();
++  const sdk = c.mini.kv;
++  const kv: KvStore = {
++    get: (key) => sdk.get(key, scope.workspace),
++    set: async () => { throw new Error("Answer shares require atomic storage."); },
++    async compareExchange(key, expected, next) {
++      const result = await sdk.compareExchange?.(key, expected, next, scope.workspace);
++      if (result === undefined) throw new Error("This Mini cannot save the share safely. Nothing was sent.");
++      return result;
++    },
++  };
++  return <AnswerShare key={JSON.stringify([contextKey, runId, endedAt])} answer={{ runId, title: "Agent answer", content }}
++    scope={{ ...scope, workspace: bare(scope.workspace)! }} portal={c.mini.portal} kv={kv} current={current} verify={verify} />;
++}
+diff --git a/apps/agent/src/ui/parts.tsx b/apps/agent/src/ui/parts.tsx
+index 3ee50cbf2..beaeda39b 100644
+--- a/apps/agent/src/ui/parts.tsx
++++ b/apps/agent/src/ui/parts.tsx
+@@ -13,6 +13,7 @@ import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
+ import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
+ import type { Controller } from "./controller";
+ import { copyText, replyText } from "./copy";
++import { ChatAnswerShare } from "./ChatAnswerShare";
+ import { crewOn } from "../core/crew";
+ import { CrewCard } from "./CrewCard";
+ import { DiffView } from "./DiffView";
+@@ -622,6 +623,7 @@ function runActions(run: Run, c: Controller) {
+ 
+ /** What the thread can do with a run's plan and review, and with the run itself. Each is optional: without it, nothing is offered. */
+ export interface RunHooks {
++  shareAnswer?: boolean;
+   onApprovePlan?: (run: Run, mode?: Mode) => void;
+   onRevisePlan?: (run: Run, feedback: string) => void;
+   onApplyFix?: (run: Run, prompt: string) => void;
+@@ -665,7 +667,7 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
+   return run ? <RunBody run={run} c={c} {...rest} /> : null;
+ }
+ 
+-export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
++export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+   const groups = groupSegments(run);
+   const live = isLiveRun(run);
+   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
+@@ -731,6 +733,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
+       )}
+       {(reply || (acts.latest && run.status === "done")) && (
+         <div class="msg-actions">
++          {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
+           {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
+           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
+         </div>
+diff --git a/apps/agent/test/chat-answer-share.test.tsx b/apps/agent/test/chat-answer-share.test.tsx
+new file mode 100644
+index 000000000..c89cf9071
+--- /dev/null
++++ b/apps/agent/test/chat-answer-share.test.tsx
+@@ -0,0 +1,94 @@
++// @vitest-environment happy-dom
++import { render } from "preact";
++import { act } from "preact/test-utils";
++import { LiveRunBody } from "../src/ui/parts";
++import type { Controller } from "../src/ui/controller";
++import { K, sha256Hex } from "../src/core/store";
++import { expect, it, vi } from "vitest";
++import type { Conversation, Run } from "../src/core/types";
++import { answerChatScope, finalAnswer } from "../src/ui/ChatAnswerShare";
++
++const context = { account: "acct", org: "acct/org", workspace: "acct/ws", project: "acct/proj" };
++const chat = { id: "chat", items: [{ kind: "run", runId: "run" }] } as Conversation;
++const run = {
++  id: "run", conversationId: "chat", status: "done", origin: "ui",
++  skillsContext: { workspace: context.workspace, project: context.project },
++  segments: [{ type: "text", text: "Earlier narration" }, { type: "step", stepId: "tool" },
++    { type: "thinking", text: "Hidden reasoning" }, { type: "text", text: " Final displayed answer. " }],
++} as Run;
++
++it("selects only the final displayed answer and not a tool-only or in-flight run", () => {
++  expect(finalAnswer(run)).toBe("Final displayed answer.");
++  expect(finalAnswer({ ...run, status: "running" })).toBeUndefined();
++  expect(finalAnswer({ ...run, segments: [...run.segments, { type: "step", stepId: "late-tool" }] })).toBeUndefined();
++});
++
++it("only offers sharing for the exact original project of an ordinary visible chat run", () => {
++  expect(answerChatScope(context, chat, run)).toEqual({ account: "acct", org: "org", workspace: "acct/ws", project: "proj" });
++  expect(answerChatScope({ ...context, workspace: "other-account/ws" }, chat, run)).toBeUndefined();
++  expect(answerChatScope({ ...context, project: "acct/different" }, chat, run)).toBeUndefined();
++  expect(answerChatScope(context, { ...chat, items: [] }, run)).toBeUndefined();
++  expect(answerChatScope(context, { ...chat, bot: true }, run)).toBeUndefined();
++  expect(answerChatScope(context, chat, { ...run, parentRunId: "parent" })).toBeUndefined();
++});
++
++it("renders the normal chat run's action, rechecks the durable reply, and sends only its final bubble", async () => {
++  const root = document.createElement("div");
++  document.body.append(root);
++  const done = { ...run, steps: [], sources: [], tokens: { inputTokens: 0, outputTokens: 0 }, endedAt: 1 };
++  let durable: Run = done;
++  const saved = new Map<string, unknown>();
++  const requests = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {
++    if (path === "/me") return { projectAnswerSharing: 1, user: { id: "author", name: "Fixture Author" }, orgs: [{ id: "org", name: "Fixture Organisation",
++      workspaces: [{ id: "ws", projects: [{ id: "proj", name: "Brief review" }] }] }] };
++    expect(method).toBe("POST");
++    return { state: "shared", projectId: "proj", contentSha256: sha256Hex("Final displayed answer."),
++      snapshotId: "snap_" + sha256Hex(`agent-answer-v1\0author\0${path.split("/").at(-1)}`) };
++  });
++  const kv = {
++    get: vi.fn(async (key: string, workspace: string) => {
++      expect(workspace).toBe(context.workspace);
++      return key === K.run(done.id) ? durable : saved.get(key);
++    }),
++    compareExchange: vi.fn(async (key: string, expected: unknown, replacement: unknown, workspace: string) => {
++      expect(workspace).toBe(context.workspace);
++      if (JSON.stringify(saved.get(key)) !== JSON.stringify(expected)) return false;
++      if (replacement === undefined) saved.delete(key);
++      else saved.set(key, structuredClone(replacement));
++      return true;
++    }),
++  };
++  const mini = { context: { ...context }, portal: { request: requests }, kv };
++  const c = { mini, state: { conv: chat, runs: { run: done }, sessions: {} }, subscribeRun: () => () => {} } as unknown as Controller;
++  const show = (allowed: boolean) => act(async () => render(<LiveRunBody runId={done.id} c={c} shareAnswer={allowed} />, root));
++  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
++    .find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
++  const click = (label: string) => act(async () => button(label)?.click());
++  const has = (label: string) => vi.waitFor(() => expect(button(label)).toBeTruthy());
++  const writes = () => requests.mock.calls.filter(([, method]) => method === "POST");
++  try {
++    await show(false);
++    expect(button("Share answer")).toBeUndefined();
++    mini.context.workspace = "other/ws";
++    await show(true);
++    expect(button("Share answer")).toBeUndefined();
++    mini.context.workspace = context.workspace;
++    await show(true);
++    await has("Share answer"); await click("Share answer"); await has("Share this answer");
++    const preview = root.querySelector('[aria-label="Answer to share"]');
++    expect(preview?.textContent).toBe("Final displayed answer.");
++    expect(root.textContent).toContain("Fixture Organisation / Brief review");
++    expect(root.textContent).toContain("Portal account: Fixture Author");
++    durable = { ...done, endedAt: 2 };
++    await click("Share this answer");
++    await vi.waitFor(() => expect(root.textContent).toContain("The answer or project changed."));
++    expect(writes()).toHaveLength(0);
++    durable = done;
++    await click("Cancel");
++    await click("Share answer"); await has("Share this answer"); await click("Share this answer");
++    await vi.waitFor(() => expect(root.textContent).toContain("Your teammates can open it"));
++    expect(writes()).toHaveLength(1);
++    expect(writes()[0]).toMatchObject(["acct", "POST", expect.stringMatching(/^\/projects\/proj\/answer-shares\//),
++      { title: "Agent answer", content: "Final displayed answer." }]);
++  } finally { render(null, root); root.remove(); }
++});

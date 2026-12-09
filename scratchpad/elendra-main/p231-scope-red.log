@@ -1,0 +1,48 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests review-open-race
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/review-open-race.test.tsx (8 tests | 1 failed) 1258ms
+   ✓ keeps the last requested revision open when the first download arrives late  376ms
+   ✓ does not report an error for a review link superseded by a later one 60ms
+   ✓ keeps a newly opened local PDF when a previous review fetch completes 140ms
+   ✓ handles an acknowledged PDF share after document 171ms
+   ✓ handles an acknowledged PDF share after account 110ms
+   ✓ handles an acknowledged PDF share after workspace 117ms
+   × handles an acknowledged PDF share after closed panel 119ms
+     → expected [ [ 'fixture', 'GET', …(1) ] ] to have a length of +0 but got 1
+   ✓ handles an acknowledged PDF share after unchanged 163ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-open-race.test.tsx > handles an acknowledged PDF share after closed panel
+AssertionError: expected [ [ 'fixture', 'GET', …(1) ] ] to have a length of +0 but got 1
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ test/review-open-race.test.tsx:155:19
+    153|     await act(async () => { finish(view); await held; });
+    154|     const reads = fx.request.mock.calls.filter(c => c[2] === "/documen…
+    155|     expect(reads).toHaveLength(changed === "unchanged" ? 1 : 0);
+       |                   ^
+    156|     if (changed === "unchanged") {
+    157|       expect(reads[0]?.[0]).toBe("fixture");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 passed (8)
+   Start at  21:45:50
+   Duration  2.35s (transform 679ms, setup 0ms, collect 590ms, tests 1.26s, environment 184ms, prepare 65ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/reader@1.0.0 test: `vitest run --passWithNoTests review-open-race`
+Exit status 1

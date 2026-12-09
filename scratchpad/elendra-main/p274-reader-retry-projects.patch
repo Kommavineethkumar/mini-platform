@@ -1,0 +1,92 @@
+diff --git a/apps/reader/src/ReviewPanel.tsx b/apps/reader/src/ReviewPanel.tsx
+index 2c33af914..9a5413209 100644
+--- a/apps/reader/src/ReviewPanel.tsx
++++ b/apps/reader/src/ReviewPanel.tsx
+@@ -494,6 +494,8 @@ export function Fallback({ page, text, reason }: { page: number; text?: { text:
+ 
+ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
+   const [projects, setProjects] = useState<ProjectChoice[] | null>(null);
++  const [projectsFailed, setProjectsFailed] = useState(false);
++  const [projectsAttempt, setProjectsAttempt] = useState(0);
+   const [project, setProject] = useState("");
+   const [listing, setListing] = useState<{ project: string; reviews: { id: string; title: string; latestRevision: number }[] | null } | null>(null);
+   const [listAttempt, setListAttempt] = useState(0);
+@@ -505,9 +507,9 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
+     let current = true;
+     void p.projects().then((c) => {
+       if (current) { setProjects(c); setProject(c[0]?.projectId ?? ""); }
+-    }, () => { if (current) setProjects([]); });
++    }, () => { if (current) setProjectsFailed(true); });
+     return () => { current = false; };
+-  }, []);
++  }, [projectsAttempt]);
+   useEffect(() => {
+     if (!project) return;
+     let current = true;
+@@ -540,6 +542,14 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
+       <select id="share-project" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
+         {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
+       </select>
++      {projectsFailed ? <div>
++        <p role="alert">Could not load projects from Portal.</p>
++        <LinkButton size="inline" disabled={p.busy} onClick={() => {
++          setProjectsFailed(false);
++          setProjectsAttempt(value => value + 1);
++        }}>Retry projects</LinkButton>
++      </div> : projects === null ? <p role="status">Checking projects…</p>
++        : projects.length === 0 ? <p role="status">No projects available for sharing.</p> : null}
+       <label for="share-target">Share as</label>
+       <select id="share-target" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => setTarget((e.currentTarget as HTMLSelectElement).value)}>
+         <option value="new">A new review</option>
+diff --git a/apps/reader/test/review-panel.test.tsx b/apps/reader/test/review-panel.test.tsx
+index 1aeb57b85..ef2e99177 100644
+--- a/apps/reader/test/review-panel.test.tsx
++++ b/apps/reader/test/review-panel.test.tsx
+@@ -483,9 +483,9 @@ describe("share a review to the selected project", () => {
+     el.value = value;
+     el.dispatchEvent(new Event("change", { bubbles: true }));
+   });
+-  const mount = async (request: PortalApi["request"]) => {
++  const mount = async (request: PortalApi["request"], listProjects = projects) => {
+     const c = new ReviewClient({ request }, "fixture");
+-    await act(async () => { render(<ReviewPanel {...base} client={c} active={null} selection={() => ""} local={local} projects={projects} />, host); });
++    await act(async () => { render(<ReviewPanel {...base} client={c} active={null} selection={() => ""} local={local} projects={listProjects} />, host); });
+   };
+ 
+   it("clears the selected revision immediately when the project changes", async () => {
+@@ -510,6 +510,35 @@ describe("share a review to the selected project", () => {
+     } finally { resolveBeta(list("beta")); }
+   });
+ 
++  it("distinguishes an unavailable project directory from a confirmed empty one", async () => {
++    const request = vi.fn(async () => { throw new Error("No Portal reviews should be read without a project"); });
++    let finish!: (choices: Awaited<ReturnType<typeof projects>>) => void;
++    const listProjects = vi.fn<typeof projects>()
++      .mockRejectedValueOnce(new Error("Fixture directory unavailable"))
++      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++    await mount(request as unknown as PortalApi["request"], listProjects);
++    const form = must(host.querySelector<HTMLFormElement>("form.share"), "element");
++    await vi.waitFor(() => expect(host.textContent).toContain("Could not load projects from Portal."));
++    expect(host.textContent).not.toContain("No projects available for sharing.");
++    const title = must(form.querySelector<HTMLInputElement>("#share-title"), "review title");
++    await act(() => {
++      title.value = "A title worth keeping";
++      title.dispatchEvent(new Event("input", { bubbles: true }));
++    });
++    const retry = must([...form.querySelectorAll("button")].find(button => button.textContent === "Retry projects"), "Retry projects");
++    await submit(form);
++    await act(() => { retry.click(); });
++    expect(host.textContent).toContain("Checking projects");
++    expect(request).not.toHaveBeenCalled();
++    await act(() => { finish([]); });
++    await vi.waitFor(() => expect(host.textContent).toContain("No projects available for sharing."));
++    expect(host.textContent).not.toContain("Could not load projects");
++    expect(title.value).toBe("A title worth keeping");
++    expect(form.querySelector<HTMLButtonElement>('[type="submit"]')?.disabled).toBe(true);
++    expect(listProjects).toHaveBeenCalledTimes(2);
++    expect(request).not.toHaveBeenCalled();
++  });
++
+   it("retries the exact project after a failed review list before allowing publication", async () => {
+     let checks = 0;
+     const request = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {

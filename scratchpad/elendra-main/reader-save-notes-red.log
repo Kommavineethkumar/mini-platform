@@ -1,0 +1,53 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests test/app-keys.test.tsx -t 'sends Save to Notes'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/app-keys.test.tsx (20 tests | 1 failed | 19 skipped) 39ms
+   ↓ flushes reading progress when the Shell parks the view or the document hides
+   ↓ App keys act on the state the previous key left > r pressed twice with no render in between ends in the starting view
+   ↓ App keys act on the state the previous key left > N next-page presses move N pages, and stop at the last page
+   ↓ App keys act on the state the previous key left > N zoom-in presses apply N zoom steps
+   ↓ App keys act on the state the previous key left > a size key right after r acts on the view r switched to
+   ↓ App keys act on the state the previous key left > Escape right after s closes the sidebar s opened
+   ↓ App keys act on the state the previous key left > Escape right after Ctrl+F closes the find bar Ctrl+F opened
+   ↓ App keys act on the state the previous key left > typing in a field still suppresses the shortcuts
+   ↓ App keys act on the state the previous key left > listens once while mounted and not at all after unmount
+   ↓ the hand tool shortcut > Shift+H turns the hand tool on and off, and says so
+   ↓ the hand tool shortcut > two presses with no render in between end in the starting tool
+   ↓ the hand tool shortcut > plain h does not touch the tool
+   ↓ switching views keeps the page > leaving the reading view lands on the page it was on, not where the pane was scrolled
+   ↓ switching views keeps the page > entering the reading view keeps the reported page
+   ↓ a link to a destination > goes to the page and reports it
+   ↓ a link to a destination > neither scrolls nor reports when it resolves after another document has opened
+   ↓ a link to a destination > is followed in the document open now, not the one a link was first followed in
+   ↓ a link to a destination > places the point for the rotation at each follow, not the rotation at the first
+   × sends Save to Notes once and does not close a reopened menu when it finishes 38ms
+     → expected "spy" to be called 1 times, but got 2 times
+   ↓ a web link > whose send fails after another document has opened is neither copied nor toasted
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/app-keys.test.tsx > sends Save to Notes once and does not close a reopened menu when it finishes
+AssertionError: expected "spy" to be called 1 times, but got 2 times
+ ❯ test/app-keys.test.tsx:333:16
+    331|   expect(save().disabled).toBe(false);
+    332|   await act(() => { const item = save(); item.click(); item.click(); }…
+    333|   expect(send).toHaveBeenCalledTimes(1);
+       |                ^
+    334|   expect(save()).toBeUndefined();
+    335| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 19 skipped (20)
+   Start at  17:36:13
+   Duration  1.76s (transform 608ms, setup 0ms, collect 809ms, tests 39ms, environment 377ms, prepare 87ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/reader@1.0.0 test: `vitest run --passWithNoTests test/app-keys.test.tsx -t 'sends Save to Notes'`
+Exit status 1

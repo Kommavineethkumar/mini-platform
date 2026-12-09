@@ -1,0 +1,60 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/worker.test.ts (27 tests | 1 failed | 26 skipped) 5ms
+   ↓ worker and manifest > implements all and only the declared worker actions with accurate side effects
+   ↓ Files actions > lists, filters, and marks restricted paths without opening them
+   ↓ Files actions > searches file names and bounded text recursively
+   ↓ Files actions > does not follow workspace symlinks for reads or writes
+   ↓ Files actions > rechecks the path policy before reading a checkpoint diff
+   ↓ Files actions > routes Markdown, JSON and CSV through safe structured previews
+   ↓ Files actions > reports a PDF without reading its bytes as text, and still lists it as recent
+   ↓ Files actions > creates deduplicated snapshots, diffs, checkpoints writes, and restores safely
+   ↓ Files actions > checks stored content before treating a checkpoint hash as a duplicate
+   ↓ Files actions > keeps both checkpoints restorable when pruning runs between snapshot write and publication
+   ↓ Files actions > reclaims an abandoned snapshot and prevents its delayed publisher from committing
+   ↓ Files actions > reports the serialized size limit before replacing the pre-edit file
+   ↓ Files actions > accepts a snapshot at exactly 1 MiB of JSON-encoded UTF-8
+   ↓ Files actions > keeps the current file when a restore safety checkpoint is too large
+   ↓ Files actions > retains shared historical content until the last referencing checkpoint expires
+   ↓ Files actions > prunes least-recent checkpoints and their unreferenced snapshots at the count cap
+   ↓ Files actions > stores and removes safe workspace bookmarks
+   ↓ Files actions > shows an image whose bytes are not valid text as an image, and other unreadable files as binary
+   ↓ Files actions > keeps the file's raw text next to the JSON and HTML renderings, so the editor never saves a rewrite
+   ↓ Files actions > create and rename > creates a file in an existing folder and refuses duplicates, missing folders and bad names
+   ↓ Files actions > create and rename > renames in place, validates the new name, refuses to overwrite, and carries bookmarks along
+   ↓ Files actions > create and rename > moves checkpoints and Recent with a renamed file or folder, so a restore lands on the current name
+   ↓ Files actions > create and rename > handles rename edge cases: same name is a no-op, case-only works on a case-insensitive disk, clashes are refused
+   ↓ Files actions > create and rename > refuses to create inside a blocked folder with a plain message
+   ↓ does not restore over a file that appeared after reviewing it as missing
+   × refuses a reviewed Files save if the text has changed or the file is missing 4ms
+     → expected undefined to be 'd852423ca681e560' // Object.is equality
+   ↓ rechecks a reviewed Files save after the safety checkpoint
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/worker.test.ts > refuses a reviewed Files save if the text has changed or the file is missing
+AssertionError: expected undefined to be 'd852423ca681e560' // Object.is equality
+
+- Expected: 
+"d852423ca681e560"
+
++ Received: 
+undefined
+
+ ❯ test/worker.test.ts:302:25
+    300|   const { ctx, files, calls } = fakeCtx({ [path]: "version A" });
+    301|   const read = await worker["files.read.v1"]({ path }, ctx);
+    302|   expect(read.revision).toBe(contentHash("version A"));
+       |                         ^
+    303| 
+    304|   files.set(path, { kind: "file", mtime: 100, content: "version B" });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 26 skipped (27)
+   Start at  01:40:49
+   Duration  345ms (transform 70ms, setup 0ms, collect 75ms, tests 5ms, environment 0ms, prepare 58ms)
+

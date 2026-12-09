@@ -1,0 +1,84 @@
+diff --git a/apps/browser/src/ui/Offscreen.test.tsx b/apps/browser/src/ui/Offscreen.test.tsx
+index 7d489d3bc..5912b7df7 100644
+--- a/apps/browser/src/ui/Offscreen.test.tsx
++++ b/apps/browser/src/ui/Offscreen.test.tsx
+@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
+ import { signal } from "@preact/signals";
+ 
+ const pages = signal<any>({ a: { adapter: "offscreen", wvId: "wv1" } });
+-const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
++const tabs = signal<any>({ activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
+ const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(), openTab = vi.fn();
+ const scope = { workspace: "fixture/engineering" };
+ const surface = { viewport: { width: 800, height: 600 } };
+@@ -26,7 +26,7 @@ beforeEach(() => {
+   root = document.createElement("div"); document.body.append(root);
+   hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear(); copyText.mockClear(); openTab.mockClear();
+   pages.value = { a: { adapter: "offscreen", wvId: "wv1", loadCompletion: 1 } };
+-  tabs.value = { tabs: [{ id: "a", url: "https://a.example/", title: "A" }] };
++  tabs.value = { activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] };
+   scope.workspace = "fixture/engineering";
+ });
+ afterEach(() => { render(null, root); root.remove(); });
+@@ -151,3 +151,21 @@ it("accepts one toolbar page action before closing, and one after an explicit re
+   expect(send).toHaveBeenCalledTimes(2);
+   expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ intent: "create.note" }));
+ });
++
++it.each(["same-address reload", "workspace change", "tab change"])("refuses a stale toolbar menu after %s", async (changed) => {
++  const close = vi.fn();
++  const show = (key: string) => act(async () => render(h(PageActions, { key, tabId: "a", selection: "Reviewed selection", onDone: close }), root));
++  const ask = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Ask Agent about Selection")!;
++  await show("old");
++  if (changed === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
++  if (changed === "workspace change") scope.workspace = "fixture/design";
++  if (changed === "tab change") tabs.value = { ...tabs.value, activeId: "other" };
++  await act(async () => ask().click());
++  expect(close).toHaveBeenCalledOnce();
++  expect(send).not.toHaveBeenCalled();
++  expect(quietToast).toHaveBeenCalledWith("The page or workspace changed. Select the content again.");
++  tabs.value = { ...tabs.value, activeId: "a" };
++  await show("fresh");
++  await act(async () => ask().click());
++  expect(send).toHaveBeenCalledTimes(1);
++});
+diff --git a/apps/browser/src/ui/PageActions.tsx b/apps/browser/src/ui/PageActions.tsx
+index fddc56228..1e86660e4 100644
+--- a/apps/browser/src/ui/PageActions.tsx
++++ b/apps/browser/src/ui/PageActions.tsx
+@@ -1,6 +1,7 @@
+ import { useRef } from "preact/hooks";
+ import { MenuItem, MenuSep } from "@mini/kit";
+-import { sharePageAction, type PageAction, type PageActionSource } from "../integrations";
++import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
++import { quietToast } from "../live";
+ import { tabs } from "../state";
+ import { siteKey, tabGetsLayout } from "../siteLayout";
+ import { revertSite, siteEditCount } from "../siteLayoutLive";
+@@ -20,12 +21,22 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
+ 
+ export function PageActions({ tabId, selection, source, onDone }: { tabId: string; selection?: string; source?: PageActionSource; onDone(): boolean | void }) {
+   const used = useRef(false);
++  const toolbarSource = useRef(source ? undefined : capturePageActionSource(tabId));
++  const reviewed = source ?? toolbarSource.current;
+   const claim = () => {
+-    if (used.current) return false;
+-    used.current = true;
+-    return onDone() !== false;
++    // A right-click menu already owns the claim; it can be replaced without unmounting.
++    if (!source) {
++      if (used.current) return false;
++      used.current = true;
++    }
++    if (onDone() === false) return false;
++    if (!reviewed || reviewed.tabId !== tabId || (!source && tabs.value.activeId !== tabId) || !isCurrentPageActionSource(reviewed)) {
++      quietToast(pageActionChanged);
++      return false;
++    }
++    return true;
+   };
+-  const run = (action: PageAction) => { if (claim()) void sharePageAction(tabId, action, selection, source); };
++  const run = (action: PageAction) => { if (claim()) void sharePageAction(tabId, action, selection, reviewed); };
+   return <>
+     <MenuItem icon="agent" onClick={() => run("askPage")}>Ask Agent about Page</MenuItem>
+     <MenuItem icon="file" onClick={() => run("notePage")}>Save Page to Notes</MenuItem>

@@ -1,0 +1,48 @@
+$ vitest run --passWithNoTests test/snapshot-portal.test.tsx -t "shares one reviewed board snapshot"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+stderr | test/snapshot-portal.test.tsx > shares one reviewed board snapshot on a disposable Portal
+POST http://127.0.0.1:52444/portal/v1/orgs/org_01a25a4db50c70d0af0f6a4973cdaf44/snapshots 400 (Bad Request)
+
+ ❯ test/snapshot-portal.test.tsx (1 test | 1 failed) 1024ms
+   × shares one reviewed board snapshot on a disposable Portal 1024ms
+     → expected undefined to be truthy
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/snapshot-portal.test.tsx > shares one reviewed board snapshot on a disposable Portal
+AssertionError: expected undefined to be truthy
+
+[32m- Expected:[39m 
+true
+
+[31m+ Received:[39m 
+undefined
+
+ ❯ test/snapshot-portal.test.tsx:74:39
+     72|       button.click(); button.click();
+     73|     });
+     74|     await vi.waitFor(() => expect(id).toBeTruthy());
+       |                                       ^
+     75|     expect(writes).toHaveLength(1);
+     76|     expect(writes[0]).toMatchObject({ path: `/orgs/${f.org}/snapshots`…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  15:46:12
+   Duration  1.82s (transform 357ms, setup 0ms, collect 474ms, tests 1.02s, environment 138ms, prepare 36ms)
+
+error: script "test" exited with code 1
+file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/tools/e2e/portal-channel-scope.e2e.mjs:68
+} catch { throw new Error('Disposable Portal rehearsal stopped at '+stage); }
+                ^
+
+Error: Disposable Portal rehearsal stopped at rendered teamboard-snapshot checks
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/tools/e2e/portal-channel-scope.e2e.mjs:68:17
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+Node.js v24.16.0

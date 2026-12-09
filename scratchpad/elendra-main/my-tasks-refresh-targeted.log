@@ -1,0 +1,71 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/my-tasks-quick-add.test.tsx (3 tests | 1 skipped) 117ms
+ ✓ test/my-tasks-refresh.test.tsx (3 tests) 219ms
+ ❯ test/personal-board.test.ts (20 tests | 2 failed) 258ms
+   ✓ auto-seeded personal Kanban > seeds To Do, Doing, Done with three useful cards the first time, and saves it under the workspace's key 2ms
+   ✓ auto-seeded personal Kanban > never seeds twice: an emptied board stays empty 1ms
+   ✓ auto-seeded personal Kanban > re-seeds a corrupt value instead of failing 0ms
+   ✓ auto-seeded personal Kanban > keeps each local workspace's board apart 0ms
+   ✓ personal board CRUD and moves persist in storage.kv > creates, edits title/notes/priority, moves across columns, comments and deletes 1ms
+   ✓ personal board CRUD and moves persist in storage.kv > orders cards within a column and renumbers both columns on a move 0ms
+   ✓ personal board CRUD and moves persist in storage.kv > filters by words, label and assignee like the portal does 0ms
+   ✓ personal board CRUD and moves persist in storage.kv > explains bad input, and never loses a write when changes arrive together 1ms
+   ✓ worker actions in a local workspace > list, create, update, comment and delete work against storage.kv and never the portal 2ms
+   ✓ worker actions in a local workspace > widgets read the personal board too 1ms
+   ✓ worker actions in a local workspace > org boards are untouched: the portal is used, storage.kv never is, and deletes stay in the view 1ms
+   ✓ Run with Agent handoff > builds a clear, actionable prompt from the card 0ms
+   ✓ Run with Agent handoff > opens the Agent's sidebar panel with the prompt, unsent, from teamboard 0ms
+   ✓ Board view in a local workspace > shows the seeded personal board with its pill, and hands a card to the Agent 173ms
+   ✓ Board view in a local workspace > adds a task through the personal board and filters by words 30ms
+   × Board view in a local workspace > the task sheet offers Run with Agent too 20ms
+     → expected undefined to be truthy
+   × Board view in a local workspace > saves an external agent assignee cleanly without failing Bot dispatch, and coalesces BotRun lookups 20ms
+     → no assignee field
+   ✓ shares the run-list request when running badges poll together 3ms
+   ✓ does not poll the run list while the view is hidden, and refreshes once when it is shown 1ms
+   ✓ labels Bot run states and includes a card identifier in handoffs 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/personal-board.test.ts > Board view in a local workspace > the task sheet offers Run with Agent too
+AssertionError: expected undefined to be truthy
+
+- Expected: 
+true
+
++ Received: 
+undefined
+
+ ❯ test/personal-board.test.ts:343:17
+    341|     await flush(2);
+    342|     const run = [...document.querySelectorAll("button")].find((b) => b…
+    343|     expect(run).toBeTruthy();
+       |                 ^
+    344|     await act(async () => { run.click(); });
+    345|     expect(sdk.mini.ui.openView).toHaveBeenCalledWith(expect.objectCon…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/personal-board.test.ts > Board view in a local workspace > saves an external agent assignee cleanly without failing Bot dispatch, and coalesces BotRun lookups
+Error: no assignee field
+ ❯ whoField test/personal-board.test.ts:68:159
+
+ ❯ cb test/personal-board.test.ts:69:55
+ ❯ Module.u ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12
+ ❯ whoRows test/personal-board.test.ts:69:37
+ ❯ whoPick test/personal-board.test.ts:70:61
+ ❯ test/personal-board.test.ts:360:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed | 2 passed (3)
+      Tests  2 failed | 23 passed | 1 skipped (26)
+   Start at  20:11:28
+   Duration  1.13s (transform 763ms, setup 0ms, collect 1.15s, tests 594ms, environment 382ms, prepare 126ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/my-tasks-refresh.test.tsx test/my-tasks-quick-add.test.tsx test/personal-board.test.ts

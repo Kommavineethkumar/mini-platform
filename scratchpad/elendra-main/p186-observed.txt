@@ -1,0 +1,97 @@
+
+> @mini-app/agent@1.5.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> vitest run test/composer.test.tsx -t 'draft used for a delayed slash'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/composer.test.tsx (20 tests | 3 failed | 17 skipped) 21ms
+   ↓ composer drafts > appends a hand-off to the current draft and saves both
+   ↓ composer drafts > preserves a stored draft when a hand-off arrives before the draft loads
+   ↓ composer drafts > does not restore a stale draft after the user clears text while it loads
+   ↓ composer drafts > restores an unsent new-chat draft after visiting another chat and clears it on send
+   ↓ composer drafts > keeps slash completion after switching chats (Tab)
+   ↓ composer drafts > keeps slash completion after switching chats (Enter)
+   ↓ composer drafts > keeps slash completion after switching chats (mouse)
+   ↓ hero starters go through the composer's own submission > opts Agent’s prompt field out of native autocorrection
+   ↓ hero starters go through the composer's own submission > sends a starter with Ensemble, turns Ensemble off after, and leaves an unsent draft alone
+   ↓ hero starters go through the composer's own submission > marks a typed message as the composer's own draft, and a starter as not
+   ↓ hero starters go through the composer's own submission > keeps the same words retyped while the send was still going: only the text that was sent is cleared
+   ↓ hero starters go through the composer's own submission > clears the typed text once its send goes through when nothing was typed meanwhile
+   × hero starters go through the composer's own submission > clears only the draft used for a delayed slash command (same words) 14ms
+     → expected '' to be '/goal show' // Object.is equality
+   × hero starters go through the composer's own submission > clears only the draft used for a delayed slash command (reopened chat) 5ms
+     → expected '' to be 'Keep this newer draft' // Object.is equality
+   × hero starters go through the composer's own submission > clears only the draft used for a delayed slash command (unchanged) 1ms
+     → expected '/goal show' to be '' // Object.is equality
+   ↓ hero starters go through the composer's own submission > queues a starter behind a running turn instead of bypassing the follow-up choice
+   ↓ hero starters go through the composer's own submission > does not send a starter while a failed send is held for the person to resolve
+   ↓ hero starters go through the composer's own submission > puts a starter to finish in front of an unsent draft, not over it
+   ↓ an unsent message whose outcome is unknown > left by a view that let it go: the person resolves it with a plain choice
+   ↓ an unsent message whose outcome is unknown > still held by a view that stopped responding: both choices come only under an explicit warning
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/composer.test.tsx > hero starters go through the composer's own submission > clears only the draft used for a delayed slash command (same words)
+AssertionError: expected '' to be '/goal show' // Object.is equality
+
+- Expected
++ Received
+
+- /goal show
+
+ ❯ test/composer.test.tsx:228:31
+    226|     const expected = scenario === "same words" ? "/goal show" : scenar…
+    227|     expect(root.querySelector("textarea")!.value).toBe(expected);
+    228|     expect(t.drafts.get("a")).toBe(expected);
+       |                               ^
+    229|     if (scenario === "reopened chat") expect(t.drafts.get("b")).toBe("…
+    230|     expect(t.c.send).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/composer.test.tsx > hero starters go through the composer's own submission > clears only the draft used for a delayed slash command (reopened chat)
+AssertionError: expected '' to be 'Keep this newer draft' // Object.is equality
+
+- Expected
++ Received
+
+- Keep this newer draft
+
+ ❯ test/composer.test.tsx:228:31
+    226|     const expected = scenario === "same words" ? "/goal show" : scenar…
+    227|     expect(root.querySelector("textarea")!.value).toBe(expected);
+    228|     expect(t.drafts.get("a")).toBe(expected);
+       |                               ^
+    229|     if (scenario === "reopened chat") expect(t.drafts.get("b")).toBe("…
+    230|     expect(t.c.send).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  test/composer.test.tsx > hero starters go through the composer's own submission > clears only the draft used for a delayed slash command (unchanged)
+AssertionError: expected '/goal show' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ /goal show
+
+ ❯ test/composer.test.tsx:227:51
+    225|     await act(async () => { finish(true); });
+    226|     const expected = scenario === "same words" ? "/goal show" : scenar…
+    227|     expect(root.querySelector("textarea")!.value).toBe(expected);
+       |                                                   ^
+    228|     expect(t.drafts.get("a")).toBe(expected);
+    229|     if (scenario === "reopened chat") expect(t.drafts.get("b")).toBe("…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 17 skipped (20)
+   Start at  08:00:42
+   Duration  1.01s (transform 461ms, setup 0ms, collect 592ms, tests 21ms, environment 140ms, prepare 41ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/agent@1.5.0 test: `vitest run test/composer.test.tsx -t 'draft used for a delayed slash'`
+Exit status 1

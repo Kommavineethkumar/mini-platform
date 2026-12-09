@@ -1,0 +1,68 @@
+$ vitest run --passWithNoTests test/quick-open.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/quick-open.test.tsx (4 tests | 1 failed) 17ms
+   ✓ selects the first result when indexing finishes after Arrow Down 9ms
+   ✓ lets the input method handle its keys and opens a file only on fresh Enter 2ms
+   ✓ exposes the current keyboard result to assistive technology and removes stale references 2ms
+   × never opens the old result when the query and the selection arrive before repaint 4ms
+     → expected "spy" to not be called at all, but actually been called 2 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "first.txt",
+    ]
+
+  2nd spy call:
+
+    Array [
+      "first.txt",
+    ]
+
+
+Number of calls: 2
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/quick-open.test.tsx > never opens the old result when the query and the selection arrive before repaint
+AssertionError: expected "spy" to not be called at all, but actually been called 2 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "first.txt",
+    ]
+
+  2nd spy call:
+
+    Array [
+      "first.txt",
+    ]
+
+
+Number of calls: 2
+
+ ❯ test/quick-open.test.tsx:94:22
+     92|       old.click();
+     93|     });
+     94|     expect(pick).not.toHaveBeenCalled();
+       |                      ^
+     95|     const second = root.querySelector<HTMLElement>('[role="option"]')!;
+     96|     expect(second.textContent).toContain("second.txt");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  14:40:58
+   Duration  1.38s (transform 262ms, setup 0ms, collect 890ms, tests 17ms, environment 215ms, prepare 57ms)
+
+error: script "test" exited with code 1

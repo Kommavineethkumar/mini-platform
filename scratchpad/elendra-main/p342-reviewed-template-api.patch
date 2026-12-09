@@ -1,0 +1,162 @@
+diff --git a/crates/mini-portal/src/http.rs b/crates/mini-portal/src/http.rs
+index da20bfe5d..14e2cfbb3 100644
+--- a/crates/mini-portal/src/http.rs
++++ b/crates/mini-portal/src/http.rs
+@@ -546,6 +546,7 @@ pub fn router(state: PortalState) -> Router {
+             "/templates/{id}",
+             put(update_template).delete(delete_template),
+         )
++        .route("/templates/{id}/reviewed", put(update_reviewed_template).delete(delete_reviewed_template))
+         .route("/orgs/{org}/policy", get(effective_policy))
+         .route("/orgs/{org}/kits", get(list_kits).post(publish_kit))
+         .route("/orgs/{org}/kits/{name}", get(get_kit).delete(retract_kit))
+@@ -2587,6 +2588,39 @@ async fn delete_template(
+     write!(s, c, |tx, u| admin::delete_template(tx, u, &id))
+ }
+ 
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++struct ReviewedTemplatePatch {
++    expected_updated_at: i64,
++    #[serde(flatten)]
++    patch: admin::TemplatePatch,
++}
++
++async fn update_reviewed_template(
++    State(s): State<PortalState>,
++    Auth(c): Auth,
++    Path(id): Path<String>,
++    JsonIn(b): JsonIn<ReviewedTemplatePatch>,
++) -> ApiResult {
++    write!(s, c, |tx, u| admin::update_template_at(tx, u, &id, b.patch, Some(b.expected_updated_at))
++        .map(|t| json!({"template": t})))
++}
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++struct ReviewedTemplateDelete {
++    expected_updated_at: i64,
++}
++
++async fn delete_reviewed_template(
++    State(s): State<PortalState>,
++    Auth(c): Auth,
++    Path(id): Path<String>,
++    Q(q): Q<ReviewedTemplateDelete>,
++) -> ApiResult {
++    write!(s, c, |tx, u| admin::delete_template_at(tx, u, &id, Some(q.expected_updated_at)))
++}
++
+ #[derive(Deserialize, Default)]
+ struct EffectiveQ {
+     workspace: Option<String>,
+diff --git a/crates/mini-portal/src/service/admin.rs b/crates/mini-portal/src/service/admin.rs
+index 7a3473c85..47308474d 100644
+--- a/crates/mini-portal/src/service/admin.rs
++++ b/crates/mini-portal/src/service/admin.rs
+@@ -87,9 +87,21 @@ pub struct TemplatePatch {
+     pub items: Option<Vec<TemplateItem>>,
+ }
+ 
+-pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch) -> MiniResult<Template> {
+-    let mut t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
++fn template_for_edit(tx: &mut dyn Tx, user: &User, id: &str, expected: Option<i64>) -> MiniResult<Template> {
++    let t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
+     perm::require(tx, user, Perm::EditTemplates, &Target::Org(t.org_id.clone()))?;
++    if expected.is_some_and(|stamp| stamp != t.updated_at) {
++        return Err(MiniError::new(ErrorCode::Conflict, "This template changed. Review its current apps before trying again."));
++    }
++    Ok(t)
++}
++
++pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch) -> MiniResult<Template> {
++    update_template_at(tx, user, id, p, None)
++}
++
++pub fn update_template_at(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch, expected: Option<i64>) -> MiniResult<Template> {
++    let mut t = template_for_edit(tx, user, id, expected)?;
+     if let Some(n) = p.name {
+         t.name = clean_name(&n, "Template name")?;
+     }
+@@ -98,15 +110,19 @@ pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch)
+         t.items = items;
+     }
+     t.updated_by = user.id.clone();
+-    t.updated_at = now_ms();
++    let next = t.updated_at.checked_add(1).ok_or_else(|| MiniError::new(ErrorCode::Conflict, "This template cannot be advanced."))?;
++    t.updated_at = now_ms().max(next);
+     tx.update_template(&t)?;
+     audit(tx, Some(&t.org_id), Some(user), "template.update", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
+     Ok(t)
+ }
+ 
+ pub fn delete_template(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+-    let t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
+-    perm::require(tx, user, Perm::EditTemplates, &Target::Org(t.org_id.clone()))?;
++    delete_template_at(tx, user, id, None)
++}
++
++pub fn delete_template_at(tx: &mut dyn Tx, user: &User, id: &str, expected: Option<i64>) -> MiniResult<Value> {
++    let t = template_for_edit(tx, user, id, expected)?;
+     tx.delete_template(&t.id)?;
+     audit(tx, Some(&t.org_id), Some(user), "template.delete", "template", &t.id, json!({"name": t.name}))?;
+     Ok(json!({"ok": true}))
+diff --git a/crates/mini-portal/tests/api.rs b/crates/mini-portal/tests/api.rs
+index 21475e8fe..2763a34d9 100644
+--- a/crates/mini-portal/tests/api.rs
++++ b/crates/mini-portal/tests/api.rs
+@@ -843,6 +843,54 @@ fn org_required_listing_and_effective_template() {
+     assert!(ts["templates"].as_array().unwrap().iter().any(|t| t["name"] == "Default apps"));
+ }
+ 
++#[test]
++fn reviewed_template_mutations_reject_stale_administrators() {
++    let p = start();
++    let w = world(&p);
++    let (second, _) = p.join(&w.op, &w.org, "second@acme.test", "admin", &[]);
++    let (member, _) = p.join(&w.op, &w.org, "reader@acme.test", "member", &[&w.eng]);
++    p.ok(p.upload(&w.op, &package("dev.fixture.notes", "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
++    let create = |workspace: &str, name: &str| {
++        p.ok(p.post(&format!("/orgs/{}/templates", w.org), &w.op, json!({
++            "scopeKind": "workspace", "scopeId": workspace, "name": name,
++            "items": [{"packageId": "dev.fixture.notes", "required": false}]
++        })))["template"].clone()
++    };
++    let t = create(&w.eng, "Default apps");
++    let neighbor = create(&w.support, "Default apps");
++    let list = || p.ok(p.get(&format!("/orgs/{}/templates", w.org), &second));
++    let id = t["id"].as_str().unwrap();
++    let endpoint = format!("/templates/{id}/reviewed");
++    let reviewed = |name: &str, required: bool, stamp: i64| json!({
++        "name": name, "items": [{"packageId": "dev.fixture.notes", "required": required}],
++        "expectedUpdatedAt": stamp
++    });
++    let opened = list()["templates"].as_array().unwrap().iter().find(|row| row["id"] == id).unwrap().clone();
++    let stamp = opened["updatedAt"].as_i64().unwrap();
++    let changed = p.ok(p.put(&endpoint, &w.op, reviewed("Updated by first admin", true, stamp)));
++    let next = changed["template"]["updatedAt"].as_i64().unwrap();
++    assert!(next > stamp, "the reviewed revision must advance");
++    assert_eq!(p.put(&endpoint, &second, reviewed("Stale edit", false, stamp)).0, 409);
++    let stale_delete = format!("{endpoint}?expectedUpdatedAt={stamp}");
++    assert_eq!(p.call("DELETE", &stale_delete, Some(&second), None).0, 409);
++    assert_eq!(p.put(&endpoint, &member, reviewed("Not authorised", false, next)).0, 403);
++    assert_eq!(p.call("DELETE", &endpoint, Some(&second), None).0, 400, "a reviewed delete requires its revision");
++    let all = list();
++    let all = all["templates"].as_array().unwrap();
++    assert_eq!(all.iter().find(|row| row["id"] == id).unwrap(), &changed["template"]);
++    assert_eq!(all.iter().find(|row| row["id"] == neighbor["id"]).unwrap(), &neighbor);
++    let effective = p.ok(p.get(&format!("/orgs/{}/templates/effective?workspace={}", w.org, w.eng), &member));
++    let notes = effective["items"].as_array().unwrap().iter().find(|item| item["packageId"] == "dev.fixture.notes").unwrap();
++    assert_eq!(notes["required"], true);
++    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &second));
++    let actions = audit["audit"].as_array().unwrap();
++    assert_eq!(actions.iter().filter(|row| row["action"] == "template.update").count(), 1);
++    assert_eq!(actions.iter().filter(|row| row["action"] == "template.delete").count(), 0);
++    let fresh_delete = format!("{endpoint}?expectedUpdatedAt={next}");
++    p.ok(p.call("DELETE", &fresh_delete, Some(&second), None));
++    assert!(list()["templates"].as_array().unwrap().iter().all(|row| row["id"] != id));
++}
++
+ #[test]
+ fn scan_blocks_unsafe_zip_and_duplicate_versions_conflict() {
+     let p = start();

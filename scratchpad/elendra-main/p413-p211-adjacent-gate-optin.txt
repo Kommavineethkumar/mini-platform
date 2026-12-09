@@ -1,0 +1,30 @@
+
+running 2 tests
+test rendered_agent_reviews_the_exact_held_report_before_declining ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+stderr | test/held-report-portal.test.tsx > keeps an earlier report draft private and decides only the freshly reviewed report
+POST http://127.0.0.1:65326/portal/v1/tasks/tsk_01a259d6c59c74fcb3704333b7826000/work/decline-report 409 (Conflict)
+
+ ✓ test/held-report-portal.test.tsx (1 test) 202ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  13:36:17
+   Duration  1.46s (transform 666ms, setup 0ms, collect 881ms, tests 202ms, environment 155ms, prepare 44ms)
+
+ok
+test rendered_agent_reviews_the_exact_held_report_before_posting ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/held-report-portal.test.tsx (1 test) 147ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  13:36:20
+   Duration  1.23s (transform 575ms, setup 0ms, collect 787ms, tests 147ms, environment 92ms, prepare 33ms)
+
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 23 filtered out; finished in 4.32s
+

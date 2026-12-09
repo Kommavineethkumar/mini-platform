@@ -1,0 +1,24 @@
+   Compiling mini-host v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.13s
+     Running tests/uninstall_owned_work.rs (target/debug/deps/uninstall_owned_work-f38aa746ab3c3319)
+
+running 16 tests
+test a_reviewed_removal_will_not_touch_an_identical_reinstall ... ok
+test uninstall_of_one_scope_keeps_terminals_until_the_last_install_goes ... ok
+test disable_stops_the_apps_work ... ok
+test uninstall_does_not_touch_an_app_whose_id_starts_the_same ... ok
+test disconnecting_the_account_stops_its_apps_work ... ok
+test rollback_stops_the_failed_versions_work ... ok
+test upgrade_stops_the_old_versions_work ... ok
+test uninstall_stops_terminal_sessions_and_worker_calls ... ok
+test two_concurrent_uninstalls_remove_the_app_once ... ok
+test uninstall_waiting_for_a_terminal_does_not_hold_up_other_requests ... ok
+test uninstall_waits_for_a_shell_that_ignores_hangup ... ok
+test a_refused_upgrade_keeps_the_old_version_grants_and_files ... ok
+test a_refused_disconnect_keeps_the_account_and_its_token ... ok
+test a_refused_rollback_keeps_the_probation ... ok
+test a_refused_disable_leaves_the_app_on ... ok
+test disable_disconnect_and_workspace_delete_wait_off_the_runtime ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.35s
+

@@ -1,0 +1,259 @@
+diff --git a/apps/schedule/src/EventDialog.tsx b/apps/schedule/src/EventDialog.tsx
+index 68cda3a377ba0a5d5a865d79990dba1dab605512..162f8b579a445ced5ae2d15bcd7625aa5ccb5182 100644
+--- a/apps/schedule/src/EventDialog.tsx
++++ b/apps/schedule/src/EventDialog.tsx
+@@ -1,7 +1,7 @@
+ // One event, to read or to change. The dialog holds a draft of text fields; the event it would save is worked out
+ // from that draft on every keystroke, so what is wrong is said next to the field before anything is written.
+ import type { ComponentChildren } from "preact";
+-import { useState } from "preact/hooks";
++import { useLayoutEffect, useRef, useState } from "preact/hooks";
+ import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
+ import { endsNextDay, eventOf, untilProblem, type Draft, type Visibility } from "./form";
+ import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent } from "./model";
+@@ -45,7 +45,14 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
+   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
+   const [confirming, setConfirming] = useState(false);
+   const [failure, setFailure] = useState<string | null>(null);
+-  const patch = (p: Partial<Draft>) => { setDraft((d) => ({ ...d, ...p })); setFailure(null); };
++  const writing = useRef(false);
++  const active = useRef(true);
++  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
++  const patch = (p: Partial<Draft>) => {
++    if (writing.current) return;
++    setDraft((d) => ({ ...d, ...p })); setFailure(null);
++  };
++  const dismiss = () => { if (!writing.current) onClose(); };
+ 
+   const value = eventOf(draft, host, known, base);
+   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
+@@ -60,16 +67,30 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
+   // A missing title is the state of every new event: say so only once they have tried to save.
+   const titleProblem = tried && !draft.title.trim() ? "Give the event a title." : undefined;
+ 
+-  const save = async () => {
++  const submit = async (kind: "save" | "delete", write: () => Promise<void>) => {
++    if (readOnly || writing.current || !active.current) return;
++    writing.current = true;
++    setBusy(kind);
++    setFailure(null);
++    try {
++      await write();
++      if (active.current) onClose();
++    } catch (e) {
++      if (active.current) {
++        setFailure(`${explain(e)} Check the schedule before trying again.`);
++        setConfirming(false);
++      }
++    } finally {
++      writing.current = false;
++      if (active.current) setBusy(null);
++    }
++  };
++  const save = () => {
+     setTried(true);
+-    if (!value || problem || busy) return;
+-    setBusy("save");
+-    try { await onSave(value, draft.visibility); onClose(); } catch (e) { setFailure(explain(e)); setBusy(null); }
++    if (value && !problem) void submit("save", () => onSave(value, draft.visibility));
+   };
+-  const remove = async (which: "one" | "all") => {
+-    if (!onDelete || busy) return;
+-    setBusy("delete");
+-    try { await onDelete(which); onClose(); } catch (e) { setFailure(explain(e)); setBusy(null); setConfirming(false); }
++  const remove = (which: "one" | "all") => {
++    if (onDelete) void submit("delete", () => onDelete(which));
+   };
+ 
+   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
+@@ -80,7 +101,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
+       title={title}
+       sub={<span class="audience"><Icon name={audience.startsWith("Only") ? "lock" : "users"} size={12} /> {audience}</span>}
+       width={520}
+-      onClose={onClose}
++      onClose={dismiss}
+       footer={
+         readOnly ? <Button onClick={onClose}>Close</Button> : confirming ? (
+           <>
+@@ -96,58 +117,60 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
+           <>
+             {onDelete && <Button kind="ghost" icon="trash" onClick={() => setConfirming(true)} disabled={busy !== null}>Delete</Button>}
+             <span class="grow" />
+-            <Button onClick={onClose} disabled={busy !== null}>Cancel</Button>
++            <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
+             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
+           </>
+         )
+       }
+     >
+       <form class="event-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+-        {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
+-            inside an app's frame (it is cross-origin to the shell) with a console error. */}
+-        <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} onEnter={() => void save()} />
+-        <div class="kind-row">
+-          <span class="lbl" id="schedule-kind">Kind</span>
+-          {readOnly
+-            ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
+-            : <Segmented label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
+-        </div>
+-        <div class="when-row">
+-          <Field label="Date" type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
+-          <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} />
+-          <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endsNextDay(draft) ? "The next day" : undefined} />
+-        </div>
+-        {when && <p class="when-said" aria-live="polite">{when}</p>}
+-        <div class="repeat-row">
+-          <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
+-          {draft.repeat !== "none" && (
+-            <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem} hint={draft.until ? undefined : "Leave empty to repeat for ever"} />
+-          )}
+-        </div>
+-        {series && <p class="when-said">This repeats, so a change here applies to the whole series. The date is its first day.</p>}
+-        {chooseVisibility && (
++        <fieldset disabled={busy !== null} style={{ display: "contents" }}>
++          {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
++              inside an app's frame (it is cross-origin to the shell) with a console error. */}
++          <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} onEnter={() => void save()} />
+           <div class="kind-row">
+-            <span class="lbl">Who can see it</span>
++            <span class="lbl" id="schedule-kind">Kind</span>
+             {readOnly
+-              ? <span class="kind-item"><Icon name={draft.visibility === "me" ? "lock" : "users"} size={12} />{draft.visibility === "me" ? "Only me" : "Everyone here"}</span>
+-              : <Segmented label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
+-            <p class="when-said">{draft.visibility === "me" ? "Stays on this device. It is not shared and not synced to anyone." : `${audience} can see it.`}</p>
++              ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
++              : <Segmented label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
++          </div>
++          <div class="when-row">
++            <Field label="Date" type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
++            <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} />
++            <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endsNextDay(draft) ? "The next day" : undefined} />
++          </div>
++          {when && <p class="when-said" aria-live="polite">{when}</p>}
++          <div class="repeat-row">
++            <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
++            {draft.repeat !== "none" && (
++              <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem} hint={draft.until ? undefined : "Leave empty to repeat for ever"} />
++            )}
++          </div>
++          {series && <p class="when-said">This repeats, so a change here applies to the whole series. The date is its first day.</p>}
++          {chooseVisibility && (
++            <div class="kind-row">
++              <span class="lbl">Who can see it</span>
++              {readOnly
++                ? <span class="kind-item"><Icon name={draft.visibility === "me" ? "lock" : "users"} size={12} />{draft.visibility === "me" ? "Only me" : "Everyone here"}</span>
++                : <Segmented label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
++              <p class="when-said">{draft.visibility === "me" ? "Stays on this device. It is not shared and not synced to anyone." : `${audience} can see it.`}</p>
++            </div>
++          )}
++          <Field label="People" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
++          <Field label="Join link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
++          <div class="live-row">
++            <Checkbox
++              checked={draft.live && !liveBlocked}
++              onChange={(live) => patch({ live })}
++              disabled={readOnly || liveBlocked}
++              label={<span class="kind-item"><Icon name="play" size={12} />Live in Mini</span>}
++              sub={liveBlocked
++                ? "An Only me event cannot be live: nobody else could join it. Choose Everyone here to make it live."
++                : "Held as a live session in the Creative app. People join from here with one button; it needs Creative installed."}
++            />
+           </div>
+-        )}
+-        <Field label="People" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
+-        <Field label="Join link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
+-        <div class="live-row">
+-          <Checkbox
+-            checked={draft.live && !liveBlocked}
+-            onChange={(live) => patch({ live })}
+-            disabled={readOnly || liveBlocked}
+-            label={<span class="kind-item"><Icon name="play" size={12} />Live in Mini</span>}
+-            sub={liveBlocked
+-              ? "An Only me event cannot be live: nobody else could join it. Choose Everyone here to make it live."
+-              : "Held as a live session in the Creative app. People join from here with one button; it needs Creative installed."}
+-          />
+-        </div>
+-        <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={3} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />
++          <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={3} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />
++        </fieldset>
+         {/* The title, the link and the end of a repeat have their own messages; anything else the event is refused for is said here. */}
+         {tried && problem && !titleProblem && !linkProblem && !repeatProblem && <ErrorNote error={problem} />}
+         {failure && <ErrorNote error={failure} />}
+diff --git a/apps/schedule/test/event-dialog.ui.test.tsx b/apps/schedule/test/event-dialog.ui.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..5060ba58d2ac068aff20e9ba70a9ca466550dc62
+--- /dev/null
++++ b/apps/schedule/test/event-dialog.ui.test.tsx
+@@ -0,0 +1,72 @@
++// @vitest-environment happy-dom
++import { render } from "preact";
++import { act } from "preact/test-utils";
++import { afterEach, expect, it, vi } from "vitest";
++import { EventDialog, type EventDialogProps } from "../src/EventDialog";
++import { newDraft } from "../src/form";
++
++const root = document.createElement("div");
++document.body.append(root);
++afterEach(() => act(() => render(null, root)));
++const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
++const title = () => root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]')!;
++const gate = () => {
++  let resolve!: () => void, reject!: (error: Error) => void;
++  const pending = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
++  return { pending, resolve, reject };
++};
++const show = (props: Partial<EventDialogProps>, key = "test") => act(() => render(<EventDialog key={key}
++  mode="new" initial={{ ...newDraft(new Date(2026, 11, 8, 10).getTime()), title:"Fixture session" }}
++  host={{ id:"fixture", name:"Test host" }} known={[]} audienceOf={v => v === "me" ? "Only you" : "Everyone in fixture workspace"}
++  chooseVisibility readOnly={false} hour12={false} onSave={async () => {}} onClose={() => {}} {...props} />, root));
++
++it("submits one event for Enter and a quick button click without unlocking the audience", async () => {
++  const save = gate();
++  const onSave = vi.fn(() => save.pending);
++  const onClose = vi.fn();
++  await show({ onSave, onClose });
++  const submit = button("Create event");
++  try {
++    await act(() => {
++      title().dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
++      submit.click();
++    });
++    expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title:"Fixture session" }), "everyone");
++    expect(title().closest("fieldset")?.disabled).toBe(true);
++    expect(onClose).not.toHaveBeenCalled();
++  } finally { await act(async () => { save.resolve(); }); }
++  expect(onClose).toHaveBeenCalledTimes(1);
++});
++
++it("does not repeat an occurrence delete or close a replacement dialog after a late reply", async () => {
++  const deletion = gate();
++  const onDelete = vi.fn(() => deletion.pending);
++  const oldClose = vi.fn(), newClose = vi.fn();
++  await show({ mode:"edit", initial:{ ...newDraft(new Date(2026, 11, 8, 10).getTime()), title:"Weekly review", repeat:"weekly" },
++    onDelete, onClose:oldClose });
++  await act(() => button("Delete").click());
++  const remove = button("This one");
++  try {
++    await act(() => { remove.click(); remove.click(); });
++    expect(onDelete).toHaveBeenCalledExactlyOnceWith("one");
++    await show({ onClose:newClose }, "next");
++  } finally { await act(async () => { deletion.resolve(); }); }
++  expect(oldClose).not.toHaveBeenCalled();
++  expect(newClose).not.toHaveBeenCalled();
++  expect(button("Create event")).toBeTruthy();
++});
++
++it("keeps the original event and audience when its reply cannot be confirmed", async () => {
++  const save = gate();
++  const onSave = vi.fn(() => save.pending);
++  const onClose = vi.fn();
++  await show({ onSave, onClose });
++  await act(() => button("Only me").click());
++  await act(() => button("Create event").click());
++  await act(async () => { save.reject(new Error("Reply missing.")); });
++  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title:"Fixture session" }), "me");
++  expect(onClose).not.toHaveBeenCalled();
++  expect(title().value).toBe("Fixture session");
++  expect(root.textContent).toContain("Check the schedule before trying again.");
++  expect(title().closest("fieldset")?.disabled).toBe(false);
++});

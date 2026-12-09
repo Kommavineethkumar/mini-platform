@@ -1,0 +1,3 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.38s
+  Executable tests/appconfig.rs (target/debug/deps/appconfig-87e7db9809946b38)

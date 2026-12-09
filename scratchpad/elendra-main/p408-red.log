@@ -1,0 +1,69 @@
+$ vitest run --passWithNoTests src/messages-ui.test.ts -t "previous workspace"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/messages-ui.test.ts (21 tests | 1 failed | 20 skipped) 574ms
+   ↓ the list > lists channels, DMs and mail with unread counts and last lines, aimed at the org Portal shows
+   ↓ the list > filters by kind and searches by title or member, a remote one by its host
+   ↓ the list > moves a conversation up and shows its line when a message arrives live
+   ↓ the list > says which grant is missing when Portal may not use team messages, and tries again
+   ↓ a thread > shows the latest page with a bot's via, mentions, a send that waits, and marks it read
+   ↓ a thread > keeps unread until Portal acknowledges the read mark and retries only deliberately
+   ↓ a thread > pages back to the start of the thread
+   ↓ a thread > shows the portal's notice as its own line, never as a person, and a remote sender's host
+   ↓ a thread > shows mail only the reader's bot is in as read-only, and leaves the bot's read mark alone
+   ↓ a thread > adds a message that arrives live
+   ↓ the composer > suggests people after @, sends mentions by address on Enter, and keeps Shift+Enter for a new line
+   ↓ the composer > shows a send that waits offline as pending
+   ↓ new conversations > starts a DM with a person picked by name
+   ↓ new conversations > starts a channel in a workspace or project
+   × new conversations > does not create a channel in the previous workspace when changing its destination and clicking immediately 574ms
+     → expected [ [ 'create', …(1) ] ] to deeply equal []
+   ↓ new conversations > submits a new channel only once and keeps its form after a refusal
+   ↓ new conversations > refuses a remote address while the org does not exchange mail outside, and sends mail to it once it does
+   ↓ members and links > lets the channel's creator remove and add members
+   ↓ members and links > opens a thread at the message a notification links to, paging back to find it
+   ↓ members and links > pages back as far as it takes to reach an old message
+   ↓ sends the current Portal message only once and keeps text typed before confirmation
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/messages-ui.test.ts > new conversations > does not create a channel in the previous workspace when changing its destination and clicking immediately
+AssertionError: expected [ [ 'create', …(1) ] ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   [
++     "create",
++     {
++       "kind": "channel",
++       "members": [],
++       "scope": {
++         "id": "ws1",
++         "kind": "workspace",
++       },
++       "title": "project-only",
++     },
++   ],
++ ]
+
+ ❯ src/messages-ui.test.ts:383:21
+    381|       create.click();
+    382|     });
+    383|     expect(calls()).toEqual([]);
+       |                     ^
+    384|     expect(dialog()).toBeTruthy();
+    385|     await act(() => button(/^Create channel$/).click());
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 20 skipped (21)
+   Start at  12:55:40
+   Duration  985ms (transform 440ms, setup 0ms, collect 42ms, tests 574ms, environment 162ms, prepare 39ms)
+
+error: script "test" exited with code 1

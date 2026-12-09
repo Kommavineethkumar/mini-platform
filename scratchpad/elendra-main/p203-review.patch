@@ -1,0 +1,475 @@
+diff --git a/apps/agent/src/core/session.ts b/apps/agent/src/core/session.ts
+index c03dc97b62f4afbe72fe6903c64c3cd315fa3922..e99ad41de65c3416cc90c96ea17554f60c1e0ec2 100644
+--- a/apps/agent/src/core/session.ts
++++ b/apps/agent/src/core/session.ts
+@@ -72,6 +72,8 @@ export interface Queued {
+   targetBotId?: string;
+   /** The context the person reviewed for this message (Prompt 35): its run reads only that, or does not start. */
+   contextReview?: ContextReview;
++  /** Exact provider/model for one reviewed goal continuation. Never use a fallback. */
++  reviewedGoalRoute?: { provider?: string; model: string; readOnly?: boolean };
+   queuedAt?: number;
+ }
+ 
+@@ -85,6 +87,8 @@ export interface SendOptions {
+   targetBotId?: string;
+   /** The context the person reviewed before launching (Prompt 35). A reviewed message always starts a run of its own. */
+   contextReview?: ContextReview;
++  /** Exact provider/model for one reviewed goal continuation. Never use a fallback. */
++  reviewedGoalRoute?: { provider?: string; model: string; readOnly?: boolean };
+   /** Asked right before the message joins a run (`Admit`). */
+   admit?: Admit;
+ }
+@@ -213,10 +217,11 @@ export class AgentSession {
+       ...(o.interactionMode ? { explicitInteractionMode: true } : {}),
+       ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
+       ...(o.contextReview ? { contextReview: o.contextReview } : {}),
++      ...(o.reviewedGoalRoute ? { reviewedGoalRoute: o.reviewedGoalRoute } : {}),
+       queuedAt: this.p.now ? this.p.now() : Date.now(),
+     };
+     // A message for another mode or another bot is a turn of its own: it never steers the running one.
+-    if (how === "steer" && !o.interactionMode && !o.targetBotId && !o.contextReview && interactionMode === this.runningInteractionMode && this.canSteer()) {
++    if (how === "steer" && !o.interactionMode && !o.targetBotId && !o.contextReview && !o.reviewedGoalRoute && interactionMode === this.runningInteractionMode && this.canSteer()) {
+       if (admit) this.steerAdmitted(q, admit);
+       else this.steer(q);
+       return q;
+@@ -286,6 +291,7 @@ export class AgentSession {
+     const at = this.state.queue.findIndex((q) => q.id === id);
+     if (at < 0) return false;
+     const current = this.state.queue[at];
++    if (current.reviewedGoalRoute) return false;
+     const next: Queued = { ...current, ...(typeof patch.text === "string" && patch.text.trim() ? { text: patch.text } : {}), ...(patch.how ? { how: patch.how } : {}) };
+     if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && !next.contextReview && next.interactionMode === this.runningInteractionMode && this.canSteer()) {
+       const admit = this.admits.get(id);
+@@ -441,7 +447,10 @@ export class AgentSession {
+         ...(bot.botModel ? parseModelKey(bot.botModel) : {}),
+       };
+     }
+-    return o;
++    return q.reviewedGoalRoute
++      ? { ...o, provider: q.reviewedGoalRoute.provider, model: q.reviewedGoalRoute.model,
++          fallbackModel: undefined, ...(q.reviewedGoalRoute.readOnly ? { mode: "read" as const } : {}) }
++      : o;
+   }
+ 
+   private async drain() {
+diff --git a/apps/agent/src/ui/Inspector.tsx b/apps/agent/src/ui/Inspector.tsx
+index 1045ff497923c73e3f3d96da10c1daecfec11ef1..b561e2449e1f095dbd513a0a4c0cd66f361ad247 100644
+--- a/apps/agent/src/ui/Inspector.tsx
++++ b/apps/agent/src/ui/Inspector.tsx
+@@ -6,11 +6,11 @@ import { downloadText } from "./export";
+ import { ChildJobCards } from "./parts";
+ // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
+ // context and permission rules), and the open bot's health.
+-import { Button, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
+-import { useEffect, useState } from "preact/hooks";
++import { Button, Dialog, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
++import { useEffect, useRef, useState } from "preact/hooks";
+ import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
+ import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
+-import type { Controller, InspectorTab, UiState } from "./controller";
++import type { Controller, GoalModelReview, InspectorTab, UiState } from "./controller";
+ import { BotFace } from "./BotFace";
+ import { ChangesPane } from "./ChangesPane";
+ import { DiffView } from "./DiffView";
+@@ -104,6 +104,20 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
+ }
+ 
+ function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
++  const [review, setReview] = useState<GoalModelReview>();
++  const changePending = useRef(false);
++  const reviewChange = async () => {
++    if (changePending.current) return;
++    changePending.current = true;
++    try { setReview(await c.previewGoalModelChange()); } catch (e) { c.set({ error: errText(e) }); }
++    finally { changePending.current = false; }
++  };
++  const confirmChange = () => {
++    if (!review || changePending.current) return;
++    changePending.current = true;
++    setReview(undefined);
++    void c.goalCommand("resume", review).finally(() => { changePending.current = false; });
++  };
+   const kind = goal.status === "complete" ? "ok" : goal.status === "blocked" ? "danger" : goal.status === "active" ? "agent" : "neutral";
+   const reasons: Record<string, string> = { max_tokens: "Token limit reached", max_minutes: "Time limit reached", max_continuations: "Continuation limit reached", cancelled: "Run cancelled", stalled: "Repeated answer" };
+   const reason = goal.blockedReason || (goal.stopReason && !["complete", "paused", "blocked"].includes(goal.stopReason) ? reasons[goal.stopReason] ?? goal.stopReason : "");
+@@ -131,9 +145,18 @@ function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
+       {reason && <div class="muted" style={{ fontSize: "var(--fs-meta)", overflowWrap: "anywhere" }}>{reason}</div>}
+       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+         {goal.status === "active" && <Button size="sm" onClick={() => void c.goalCommand("pause")}>Pause</Button>}
+-        {(goal.status === "paused" || goal.status === "blocked") && <Button size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>}
++        {(goal.status === "paused" || goal.status === "blocked") && <>
++          <Button size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>
++          <Button size="sm" onClick={() => void reviewChange()}>Review model change</Button>
++        </>}
+         <Button size="sm" kind="ghost" onClick={() => void c.goalCommand("clear")}>Clear</Button>
+       </div>
++      {review && <Dialog title="Review goal model change" onClose={() => setReview(undefined)}
++        footer={<><Button onClick={() => setReview(undefined)}>Cancel</Button><Button kind="primary" onClick={confirmChange}>Resume with reviewed model</Button></>}>
++        <p>Previous: {review.fromLabel}</p>
++        <p>Next: {review.toLabel}</p>
++        <p>The first turn is read-only, keeps this goal's limits and won't fall back to another model. Billing isn't verified here.</p>
++      </Dialog>}
+     </section>
+   );
+ }
+@@ -200,7 +223,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
+   }
+   return (
+     <>
+-      {goal && <GoalCard goal={goal} c={c} />}
++      {goal && <GoalCard key={`${conv?.id}:${goal.id}`} goal={goal} c={c} />}
+       {unreadable && empty("Could not refresh this plan. It may have changed in another pane.")}
+       {graph && (
+         <TaskGraphCard
+diff --git a/apps/agent/src/ui/controller.ts b/apps/agent/src/ui/controller.ts
+index d956f0b1075f3e9f31c6730d3180235b4d8443f8..4bbbd032f291872e5aeffcff42e7b3568b7da3f9 100644
+--- a/apps/agent/src/ui/controller.ts
++++ b/apps/agent/src/ui/controller.ts
+@@ -127,6 +127,10 @@ type BotSettings = Partial<Pick<Conversation, (typeof BOT_STUDIO_FIELDS)[number]
+ type ChangeSetModule = typeof import("./changeSetActions");
+ type ReviewModule = typeof reviews;
+ type HeldDraft = { text: string; rev: number | undefined; chips: ContextAttachment[]; recId?: string };
++export type GoalModelReview = {
++  chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
++  from: string; to: string; fromLabel: string; toLabel: string; limits: string;
++};
+ type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview };
+ const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
+ 
+@@ -2791,8 +2795,45 @@ export class Controller {
+ 
+   // ---------------------------------------------------------------- v2: modes, plans and reviews
+ 
++  private goalWorkspaceScope() {
++    const c = this.mini.context;
++    return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
++  }
++
++  private async recordedGoalRoute(conv: Conversation) {
++    const goal = conv.goal;
++    if (!goal) throw new Error("There is no goal in this chat.");
++    const runs = Object.keys(goal.resumeTokens ?? {});
++    const runId = runs.at(-1) ?? conv.lastRunId;
++    const run = runId ? await this.store.getRun(runId) : undefined;
++    const options = run?.attempts?.at(-1) ?? run;
++    const associated = run?.conversationId === conv.id && (runs.includes(run.id) || run.resume?.goalState?.id === goal.id);
++    if (!associated || !options?.model) throw new Error("Could not verify the model this goal used. The goal has not resumed.");
++    return { model: options.model, provider: options.provider };
++  }
++
++  async previewGoalModelChange(): Promise<GoalModelReview> {
++    const chatId = this.state.conv?.id, scope = this.goalWorkspaceScope(), navigation = this.navSeq;
++    const conv = chatId ? await this.store.getConversation(chatId) : undefined;
++    if (!chatId || !conv?.goal || !["paused", "blocked"].includes(conv.goal.status)) throw new Error("Open a paused goal first.");
++    const prior = await this.recordedGoalRoute(conv);
++    if (this.disposed || this.state.conv?.id !== chatId || this.navSeq !== navigation || this.goalWorkspaceScope() !== scope) throw new Error("The goal changed before review.");
++    const selected = this.runOptions(chatId);
++    if (!selected.model) throw new Error("Select an eligible model first.");
++    const from = modelKey({ id: prior.model, provider: prior.provider });
++    const to = modelKey({ id: selected.model, provider: selected.provider });
++    if (from === to) throw new Error("The original model is selected. Use Resume.");
++    if (!this.state.models.some(m => modelKey(m) === to) || this.state.modelProviders?.some(p => p.id === selected.provider && !p.available)) {
++      throw new Error("The selected model is no longer available.");
++    }
++    const label = (key: string) => this.state.models.find(m => modelKey(m) === key)?.name
++      ? `${this.state.models.find(m => modelKey(m) === key)!.name} (${key})` : key;
++    return { chatId, goalId: conv.goal.id, revision: conv.goalRevision, scope, navigation, from, to,
++      fromLabel: label(from), toLabel: label(to), limits: JSON.stringify(conv.goal.limits) };
++  }
++
+   /** Set, inspect or control the goal belonging to the open chat. */
+-  async goalCommand(arg: string): Promise<boolean> {
++  async goalCommand(arg: string, replacement?: GoalModelReview): Promise<boolean> {
+     const command = parseGoalCommand(`/goal${arg ? ` ${arg}` : ""}`);
+     if (!command) return false;
+     try {
+@@ -2833,24 +2874,83 @@ export class Controller {
+         return true;
+       }
+       if (!id) throw new Error("There is no goal in this chat.");
++      if (command.kind === "resume") {
++        const nav = this.navSeq, chatId = id;
++        const reviewedScope = this.goalWorkspaceScope();
++        const current = () => !this.disposed && this.navSeq === nav && this.state.conv?.id === chatId && this.goalWorkspaceScope() === reviewedScope;
++        const conv = await this.store.getConversation(chatId);
++        const goal = conv?.goal;
++        if (!goal) throw new Error("There is no goal in this chat.");
++        if (goal.status === "complete") throw new Error("A completed goal cannot be resumed. Set a new goal instead.");
++        const original = await this.recordedGoalRoute(conv);
++        const from = modelKey({ id: original.model, provider: original.provider });
++        const selected = this.runOptions(chatId);
++        const proposed = selected.model ? modelKey({ id: selected.model, provider: selected.provider }) : undefined;
++        if (replacement && (replacement.chatId !== chatId || replacement.goalId !== goal.id || replacement.revision !== conv.goalRevision
++          || replacement.scope !== reviewedScope || replacement.navigation !== nav || replacement.from !== from || replacement.to !== proposed
++          || replacement.limits !== JSON.stringify(goal.limits) || !["paused", "blocked"].includes(goal.status))) {
++          throw new Error("The goal or selected model changed. Open a fresh review.");
++        }
++        const reviewed = replacement && selected.model
++          ? { model: selected.model, provider: selected.provider, readOnly: true as const }
++          : original;
++        const route = modelKey({ id: reviewed.model, provider: reviewed.provider });
++        const stillSelected = () => {
++          const selected = this.runOptions(chatId);
++          return !!selected.model
++            && modelKey({ id: selected.model, provider: selected.provider }) === route
++            && this.state.models.some(m => modelKey(m) === route)
++            && !this.state.modelProviders?.some(p => p.id === reviewed.provider && !p.available);
++        };
++        if (!current()) return false;
++        if (this.state.session.running) throw new Error("Wait for the current turn before resuming this goal.");
++        if (!stillSelected()) throw new Error("This goal is still paused. Select its original model and provider before resuming.");
++        this.session.send("Continue working toward the goal.", [], "queue", {
++          reviewedGoalRoute: reviewed,
++          admit: async () => {
++            if (!current()) return false;
++            const admittedRevision = globalThis.crypto.randomUUID();
++            const saved = await this.store.modifyConversation(chatId, latest => {
++              const g = latest.goal;
++              if (!current() || !stillSelected() || !g || g.id !== goal.id || latest.goalRevision !== conv.goalRevision || g.status === "complete"
++                || (replacement && replacement.limits !== JSON.stringify(g.limits))) return false;
++              const { blockedReason: _blockedReason, stopReason: _stopReason, ...rest } = g;
++              latest.goal = { ...rest, status: "active", updatedAt: Date.now() };
++              latest.goalRevision = admittedRevision;
++            });
++            if (!saved || saved.goalRevision !== admittedRevision) {
++              if (current()) this.set({ error: "The model or goal changed before it could resume. Review it again." });
++              return false;
++            }
++            if (!current() || !stillSelected()) {
++              await this.store.modifyConversation(chatId, latest => {
++                if (latest.goalRevision !== admittedRevision || latest.goal?.id !== goal.id) return false;
++                latest.goal = { ...goal, updatedAt: Date.now() };
++                latest.goalRevision = globalThis.crypto.randomUUID();
++              });
++              if (current()) this.set({ error: "The model changed before this goal could start. Review it again." });
++              return false;
++            }
++            this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: "Goal resumed." });
++            this.announce();
++            return true;
++          },
++        });
++        return true;
++      }
+       const saved = await this.store.modifyConversation(id, (conv) => {
+         const goal = conv.goal;
+         if (!goal) throw new Error("There is no goal in this chat.");
+         if (command.kind === "clear") delete conv.goal;
+-        else if (command.kind === "pause") {
++        else {
+           if (goal.status !== "active" && goal.status !== "paused") throw new Error(`A ${goal.status} goal cannot be paused.`);
+           conv.goal = { ...goal, status: "paused", updatedAt: Date.now(), stopReason: "paused" };
+-        } else {
+-          if (goal.status === "complete") throw new Error("A completed goal cannot be resumed. Set a new goal instead.");
+-          const { blockedReason: _blockedReason, stopReason: _stopReason, ...rest } = goal;
+-          conv.goal = { ...rest, status: "active", updatedAt: Date.now() };
+         }
+         conv.goalRevision = globalThis.crypto.randomUUID();
+       });
+       if (!saved) throw new Error("This chat no longer exists.");
+-      if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: `Goal ${command.kind === "clear" ? "cleared" : command.kind === "pause" ? "paused" : "resumed"}.` });
++      if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: `Goal ${command.kind === "clear" ? "cleared" : "paused"}.` });
+       this.announce();
+-      if (command.kind === "resume" && this.state.conv?.id === id && !this.state.session.running && this.state.models.length) await this.send("Continue working toward the goal.", { literal: true, attachments: [] });
+       return true;
+     } catch (e) {
+       this.set({ error: errMessage(e) });
+diff --git a/apps/agent/test/ui-v2-workspace.test.tsx b/apps/agent/test/ui-v2-workspace.test.tsx
+index 4eb4aa75bb928300acf5f2f5bcff623e1c63f71a..2348fcb46badecafb3ac2b2a38f3d63f1c47e3c1 100644
+--- a/apps/agent/test/ui-v2-workspace.test.tsx
++++ b/apps/agent/test/ui-v2-workspace.test.tsx
+@@ -742,7 +742,7 @@ describe("persistent goal controls", () => {
+     expect(byLabel("Goal", root)?.textContent).toContain("Continuations:");
+   });
+ 
+-  it("shows evidence and lets the person pause, resume and clear", async () => {
++  it("shows evidence and does not resume when the model cannot be verified", async () => {
+     const { c } = await setup();
+     await seed(c, chat({ goal: {
+       id: "goal_1", objective: "Ship the feature", status: "active", createdAt: 1, updatedAt: 1,
+@@ -762,7 +762,8 @@ describe("persistent goal controls", () => {
+     await draw();
+     expect(btn("Resume", root)).toBeTruthy();
+     await click(btn("Resume", root));
+-    await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("active"));
++    await vi.waitFor(() => expect(c.state.error).toContain("Could not verify the model"));
++    expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("paused");
+     await draw();
+     await click(btn("Clear", root));
+     await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal).toBeUndefined());
+diff --git a/apps/agent/test/goal-model-route.test.ts b/apps/agent/test/goal-model-route.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..019556c543bbcef327d2dda774e1ca9dd13106e5
+--- /dev/null
++++ b/apps/agent/test/goal-model-route.test.ts
+@@ -0,0 +1,169 @@
++// @vitest-environment happy-dom
++import { expect, it, vi } from "vitest";
++import { Controller } from "../src/ui/controller";
++
++function stub() {
++  const data = new Map<string, unknown>();
++  const listeners = new Map<string, Set<(v: any) => void>>();
++  const views: any[] = [];
++  const mini = {
++    context: { workspace: "test" }, settings: {},
++    on(ev: string, cb: (v: any) => void) {
++      if (!listeners.has(ev)) listeners.set(ev, new Set());
++      listeners.get(ev)!.add(cb);
++      return () => listeners.get(ev)!.delete(cb);
++    },
++    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
++    model: { models: async (): Promise<{ id: string; provider: string; name?: string; default?: boolean }[]> => [{ id: "fake", provider: "test", default: true }, { id: "deep", name: "Deep", provider: "test" }] },
++    cap: async (cap: string, op: string, arg: any) => {
++      if (cap === "storage.kv" && op === "compareExchange") {
++        const expected = arg.expected.present ? arg.expected.value : undefined;
++        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
++        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
++        return { swapped: true };
++      }
++      return { actions: [] };
++    },
++    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
++    actions: { list: async () => [] },
++    activity: { list: async () => [] },
++    ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
++    invoke: async () => ({ status: "ok", output: {} }),
++  };
++  return { mini, data, views };
++}
++
++const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
++
++
++it("keeps a goal paused when the available default has the same label but another provider", async () => {
++  const { mini } = stub();
++  const first = { id:"same-model", name:"Fixture Model", provider:"fixture_route_A", default:true };
++  const other = { ...first, provider:"fixture_route_B" };
++  let catalogue = [first];
++  mini.model.models = async () => catalogue;
++  let release!: () => void, started!: () => void;
++  const firstTurn = new Promise<void>(resolve => { release = resolve; });
++  const calling = new Promise<void>(resolve => { started = resolve; });
++  const scripted = mini.capStream;
++  const stream = vi.fn(async function* () {
++    started();
++    await firstTurn;
++    yield* scripted();
++  });
++  mini.capStream = stream;
++  const c = new Controller(mini as never, init);
++  try {
++    await c.load();
++    expect(c.state.model).toBe("fixture_route_A::same-model");
++    await c.send("/goal Review this synthetic report");
++    await calling;
++    expect(await c.send("/goal pause")).toBe(true);
++    release();
++    await c.session.idle();
++    expect(c.state.conv?.goal?.status).toBe("paused");
++    expect(stream).toHaveBeenCalledTimes(1);
++    catalogue = [other];
++    await c.loadModels();
++    expect(c.state.models[0]?.name).toBe("Fixture Model");
++    expect(stream).toHaveBeenCalledTimes(1);
++    await c.send("/goal resume");
++    await c.session.idle();
++    expect({ status:c.state.conv?.goal?.status, streams:stream.mock.calls.length }).toEqual({ status:"paused", streams:1 });
++    expect(c.state.error).toContain("Select its original model and provider");
++
++    catalogue = [first];
++    await c.loadModels();
++    await c.send("/goal resume");
++    await c.session.idle();
++    expect(c.state.conv?.goal?.status).toBe("active");
++    expect(stream.mock.calls.length).toBeGreaterThan(1);
++  } finally { release(); c.dispose(); }
++});
++
++it("does not dispatch a goal if the reviewed provider disappears while waiting for a slot", async () => {
++  const { mini } = stub();
++  const first = { id:"same-model", name:"Fixture Model", provider:"fixture_route_A", default:true };
++  const other = { ...first, provider:"fixture_route_B" };
++  let catalogue = [first];
++  mini.model.models = async () => catalogue;
++  let releaseFirst!: () => void, started!: () => void;
++  const firstTurn = new Promise<void>(resolve => { releaseFirst = resolve; });
++  const calling = new Promise<void>(resolve => { started = resolve; });
++  const scripted = mini.capStream;
++  const stream = vi.fn(async function* () {
++    started();
++    await firstTurn;
++    yield* scripted();
++  });
++  mini.capStream = stream;
++  const c = new Controller(mini as never, init);
++  const releaseSlots: (() => void)[] = [];
++  try {
++    await c.load();
++    await c.send("/goal Review this synthetic report");
++    await calling;
++    expect(await c.send("/goal pause")).toBe(true);
++    releaseFirst();
++    await c.session.idle();
++    expect(c.state.conv?.goal?.status).toBe("paused");
++    for (let i = 0; i < c.state.slots.limit; i++) releaseSlots.push((await c["slots"].acquire(`fixture-${i}`))!);
++    await c.send("/goal resume");
++    await vi.waitFor(() => expect(c.session.snapshot.waiting).toBe(true));
++    catalogue = [other];
++    await c.loadModels();
++    expect(c.state.model).toBe("fixture_route_B::same-model");
++    releaseSlots.splice(0).forEach(release => release());
++    await c.session.idle();
++    expect({ status:c.state.conv?.goal?.status, streams:stream.mock.calls.length }).toEqual({ status:"paused", streams:1 });
++  } finally {
++    releaseFirst();
++    releaseSlots.forEach(release => release());
++    c.dispose();
++  }
++});
++
++it("reviews a same-label replacement without sending and refuses a stale review", async () => {
++  const { mini } = stub();
++  const route = (provider:string) => ({ id:"same-model", name:"Fixture Model", provider, default:true });
++  const first = route("fixture_A"), other = route("fixture_B"), third = route("fixture_C");
++  let catalogue = [first];
++  mini.model.models = async () => catalogue;
++  let releaseFirst!: () => void, started!: () => void;
++  const firstTurn = new Promise<void>(resolve => { releaseFirst = resolve; });
++  const calling = new Promise<void>(resolve => { started = resolve; });
++  const scripted = mini.capStream;
++  const stream = vi.fn(async function* () { started(); await firstTurn; yield* scripted(); });
++  mini.capStream = stream;
++  const c = new Controller(mini as never, init);
++  try {
++    await c.load();
++    await c.send("/goal Review a synthetic report");
++    await calling;
++    await c.send("/goal pause");
++    releaseFirst();
++    await c.session.idle();
++    catalogue = [other];
++    await c.loadModels();
++    const review = await c.previewGoalModelChange();
++    expect(review.fromLabel).toContain("fixture_A");
++    expect(review.toLabel).toContain("fixture_B");
++    expect(c.state.conv?.goal?.status).toBe("paused");
++    expect(stream).toHaveBeenCalledTimes(1);
++
++    catalogue = [third];
++    await c.loadModels();
++    expect(await c.goalCommand("resume", review)).toBe(false);
++    expect(stream).toHaveBeenCalledTimes(1);
++    expect(c.state.conv?.goal?.status).toBe("paused");
++
++    catalogue = [other];
++    await c.loadModels();
++    expect(await c.goalCommand("resume", await c.previewGoalModelChange())).toBe(true);
++    await c.session.idle();
++    const saved = await c.store.getConversation(c.state.conv!.id);
++    const run = await c.store.getRun(saved!.lastRunId!);
++    expect(run).toMatchObject({ provider:"fixture_B", model:"same-model", mode:"read" });
++    expect(saved?.goal?.status).toBe("active");
++  } finally { releaseFirst(); c.dispose(); }
++});

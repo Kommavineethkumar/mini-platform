@@ -1,0 +1,37 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.74s
+     Running tests/task_sheet_save.rs (target/debug/deps/task_sheet_save-4f4ea15cf9bc76b7)
+
+running 2 tests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+stderr | test/task-sheet-save.test.tsx > keeps one exact shared edit pending against disposable Portal
+PATCH http://127.0.0.1:57787/portal/v1/tasks/tsk_01a25622d6c574e3b55d638cb26c374e 409 (Conflict)
+
+ ✓ test/task-sheet-save.test.tsx (3 tests | 2 skipped) 100ms
+ ✓ test/task-sheet-save.test.tsx (3 tests | 2 skipped) 101ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 2 skipped (3)
+   Start at  20:20:54
+   Duration  1.45s (transform 506ms, setup 0ms, collect 679ms, tests 100ms, environment 175ms, prepare 60ms)
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 2 skipped (3)
+   Start at  20:20:54
+   Duration  1.46s (transform 507ms, setup 0ms, collect 681ms, tests 101ms, environment 175ms, prepare 53ms)
+
+test one_shared_edit_is_visible_to_a_teammate ... ok
+test conflicting_shared_edit_keeps_the_teammates_title ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.63s
+
+
+> @mini-app/teamboard@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> tsc -p tsconfig.json --noEmit
+

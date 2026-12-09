@@ -1,0 +1,37 @@
+$ vitest run --passWithNoTests test/save.test.tsx -t "last edit has not repainted"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/save.test.tsx (9 tests | 1 failed | 8 skipped) 562ms
+   × asks before closing even when the last edit has not repainted the tab 561ms
+     → expected null not to be null
+   ↓ keeps a dirty tab open when save fails, and after edits during save
+   ↓ opens a file the host refuses as non-UTF-8 text as a binary note, not an error
+   ↓ asks for no editor while no file is open
+   ↓ says why when the editor cannot be loaded, opens no tab, and loads it on the next try
+   ↓ loads the editor once for files opened together, and each gets one tab
+   ↓ leaves the tab picked meanwhile in front when a file's editor arrives late, and keeps the late file one click away
+   ↓ keeps the tab picked while the remembered tab is still restoring
+   ↓ builds nothing for a file whose editor was still loading when the Editor closed
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/save.test.tsx > asks before closing even when the last edit has not repainted the tab
+AssertionError: expected null not to be null
+ ❯ test/save.test.tsx:60:50
+     58|     close.click();
+     59|   });
+     60|   expect(root.querySelector('[role="tab"]')).not.toBeNull();
+       |                                                  ^
+     61|   const review = document.querySelector('[role="dialog"]');
+     62|   expect(review?.textContent).toContain("Save changes to a.txt?");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  11:01:01
+   Duration  1.22s (transform 449ms, setup 0ms, collect 56ms, tests 562ms, environment 227ms, prepare 59ms)
+
+error: script "test" exited with code 1

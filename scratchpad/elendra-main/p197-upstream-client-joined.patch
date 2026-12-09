@@ -1,0 +1,684 @@
+diff --git a/apps/checkin/src/App.tsx b/apps/checkin/src/App.tsx
+index c2fe4aa53bb6376de2b12913b736239af23071ae..c21a1d2d54ce4d23b29d2cbdfbdb5d9d14986fe7 100644
+--- a/apps/checkin/src/App.tsx
++++ b/apps/checkin/src/App.tsx
+@@ -3,6 +3,8 @@ import { mini } from "@mini/sdk";
+ import { Button, Checkbox, ErrorNote, Field, inShell, Pill, Segmented, Select, TextArea } from "@mini/kit";
+ import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+ import { CheckPanel } from "./CheckPanel";
++import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
++import { checkinJournal, type PendingCheckin } from "./checkinJournal";
+ import { board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones, post, signs, snapshot, updates, type Client } from "./service";
+ 
+ function clientFor(account?: string): Client {
+@@ -32,6 +34,8 @@ export function App() {
+   const [newItem, setNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
+   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
+   const draftRevision = useRef(0), contextRevision = useRef(0);
++  const [heldCheckin, setHeldCheckin] = useState<{ scope: ReceiptScope; entry: PendingCheckin; canRetry?: boolean } | null>(null);
++  const posting = useRef(false);
+   const seenSent = useRef(new Set<string>()), generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
+   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
+   const reload = useCallback(async () => {
+@@ -63,7 +67,7 @@ export function App() {
+   }, [client, ctx.org, ctx.workspace, ctx.project, mode]);
+   useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
+   useEffect(() => {
+-    const a = mini.on("context", c => { contextRevision.current++; generation.current++; setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
++    const a = mini.on("context", c => { contextRevision.current++; generation.current++; setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
+     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
+     const d = mini.on("portal.invalidate", () => { if (visible.current) void reload(); });
+     return () => { a(); b(); d(); };
+@@ -80,6 +84,76 @@ export function App() {
+     return () => { active = false; };
+   }, [client, mode, selected, ctx.workspace, ctx.project]);
+   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
++  const sharedProject = !personal(ctx) && !!ctx.project && !!ctx.org;
++  const getScope = useCallback(async () => {
++    if (!sharedProject || !mini.kv) return undefined;
++    const me = await client.request<{ user?: { id?: string } }>("GET", "me");
++    const scope = receiptScope(ctx, me.user?.id ?? "");
++    if (!scope) throw new Error("Mini could not verify who is signed in to this Portal.");
++    return scope;
++  }, [client, sharedProject, ctx]);
++  useEffect(() => {
++    if (mode !== "checkins" || !sharedProject || !mini.kv) return;
++    let live = true;
++    const revision = contextRevision.current;
++    void getScope().then(async scope => {
++      if (!scope) return;
++      const entry = await checkinJournal(mini.kv, scope).read();
++      if (live && !posting.current && revision === contextRevision.current) setHeldCheckin(entry ? { scope, entry } : null);
++    }, () => {}).catch(() => {});
++    return () => { live = false; };
++  }, [getScope, mode, sharedProject]);
++
++  const checkSavedCheckin = (retry = false) => {
++    const pending = heldCheckin, revision = contextRevision.current;
++    if (!pending || posting.current || (retry && !pending.canRetry)) return;
++    if (retry) setHeldCheckin({ ...pending, canRetry: false });
++    posting.current = true;
++    void run(async () => {
++      try {
++        const scope = await getScope();
++        if (!scope || revision !== contextRevision.current) return;
++        if (scope.author !== pending.scope.author) {
++          setHeldCheckin(null);
++          throw new Error("The signed-in person changed. The earlier check-in was left untouched.");
++        }
++        const journal = checkinJournal(mini.kv, scope);
++        const entry = await journal.read();
++        if (revision !== contextRevision.current) return;
++        if (!entry || entry.operation !== pending.entry.operation) {
++          setHeldCheckin(entry ? { scope, entry } : null);
++          return;
++        }
++        let receipt = await checkReceipt(client, scope, entry.operation);
++        if (revision !== contextRevision.current) return;
++        let sent = false;
++        if (receipt.state === "not_recorded") {
++          if (!retry) {
++            setHeldCheckin({ scope, entry, canRetry: true });
++            setNotice("Portal has not recorded this check-in. No new post was sent.");
++            return;
++          }
++          if (entry.payload.body !== pending.entry.payload.body || entry.payload.health !== pending.entry.payload.health) {
++            setHeldCheckin({ scope, entry });
++            throw new Error("The saved check-in changed. Check it again before retrying.");
++          }
++          receipt = await postReceipt(client, scope, entry.operation, entry.payload);
++          sent = true;
++        }
++        if (revision !== contextRevision.current || receipt.state === "not_recorded") return;
++        if (!await journal.clear(entry) || revision !== contextRevision.current) return;
++        setHeldCheckin(null);
++        if (receipt.state === "recorded") {
++          const u = receipt.update;
++          setFeed(f => f.some(x => x.id === u.id) ? f : [u, ...f]);
++          setNotice(sent ? "The reviewed check-in is recorded." : "Portal confirmed the original check-in. Nothing was sent again.");
++        } else setNotice("Portal recorded this check-in, but it was removed. Nothing was posted again.");
++      } catch (e) {
++        if (revision === contextRevision.current) throw e;
++      } finally { posting.current = false; }
++    });
++  };
++
+   const saveSigns = async (next: Signoff[]) => { await client.set(key(ctx, `signoffs:${selected}`), next); setChecklist(next); };
+   const viewerName = async () => {
+     if (personal(ctx)) return "You";
+@@ -133,12 +207,57 @@ export function App() {
+       <TextArea label="Blockers" value={form.blockers} onInput={v => patch("blockers", v)} rows={3} />
+       <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; setHealthTouched(true); setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
+       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share as snapshot" />}
+-      <Button kind="primary" disabled={busy} onClick={() => {
++      {heldCheckin && <div class="stack">
++        <p class="muted">A check-in is waiting to be verified. Checking it will not post again.</p>
++        <Button disabled={busy} onClick={() => checkSavedCheckin()}>Check saved check-in</Button>
++        {heldCheckin.canRetry && <>
++          <p class="muted">Review the saved text before trying this same check-in again. Your new draft won't be used.</p>
++          <p class="body">{heldCheckin.entry.payload.body}</p>
++          <Button disabled={busy} onClick={() => checkSavedCheckin(true)}>Retry reviewed check-in</Button>
++        </>}
++      </div>}
++      <Button kind="primary" disabled={busy || !!heldCheckin} onClick={() => {
++        if (posting.current) return;
++        posting.current = true;
+         const revision = draftRevision.current, scope = contextRevision.current;
+         const isCurrent = () => scope === contextRevision.current;
+         void run(async () => {
+           try {
+-            const u = await post(client, ctx, { ...form, health });
++            const identity = await getScope();
++            if (!isCurrent()) return;
++            let u: Update;
++            if (!identity) {
++              u = await post(client, ctx, { ...form, health });
++            } else {
++              const journal = checkinJournal(mini.kv, identity);
++              const held = await journal.read();
++              if (!isCurrent()) return;
++              if (held) { setHeldCheckin({ scope: identity, entry: held }); return; }
++              const operation = crypto.randomUUID();
++              const capability = await probeReceipt(client, identity, operation);
++              if (!isCurrent()) return;
++              if (capability.state === "unsupported") {
++                try { u = await post(client, ctx, { ...form, health }); }
++                catch (e) { throw new Error(`Could not confirm the check-in. Review recent posts before trying again. ${explain(e)}`); }
++              } else {
++                if (capability.state !== "not_recorded") throw new Error("Portal has already seen this check-in operation.");
++                const payload = { body: markdown(form), health };
++                const saved = await journal.hold(operation, payload);
++                if (!isCurrent()) return;
++                if (!saved) {
++                  const winning = await journal.read();
++                  if (isCurrent() && winning) setHeldCheckin({ scope: identity, entry: winning });
++                  return;
++                }
++                setHeldCheckin({ scope: identity, entry: saved });
++                const activeIdentity = await getScope();
++                if (!isCurrent() || activeIdentity?.author !== identity.author) return;
++                const savedReceipt = await postReceipt(client, identity, operation, payload);
++                if (savedReceipt.state !== "recorded") throw new Error("Portal did not confirm the reviewed check-in.");
++                u = savedReceipt.update;
++                if (await journal.clear(saved) && isCurrent()) setHeldCheckin(null);
++              }
++            }
+             if (isCurrent()) {
+               setFeed(f => f.some(x => x.id === u.id) ? f : [u, ...f]);
+               if (revision === draftRevision.current) setForm(empty);
+@@ -150,7 +269,7 @@ export function App() {
+             if (isCurrent()) setNotice("Check-in posted.");
+           } catch (e) {
+             if (isCurrent()) throw e;
+-          }
++          } finally { posting.current = false; }
+         });
+       }}>Post check-in</Button>
+       </div>
+diff --git a/apps/checkin/src/checkinJournal.ts b/apps/checkin/src/checkinJournal.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0d51f09aa0b222a507662951b22944ccd89bfc3
+--- /dev/null
++++ b/apps/checkin/src/checkinJournal.ts
+@@ -0,0 +1,57 @@
++import type { Kv } from "@mini/sdk";
++import type { CheckinPayload, ReceiptScope } from "./checkinReceipt";
++
++type Storage = Pick<Kv, "get" | "compareExchange">;
++export type PendingCheckin = { v: 1; binding: string; operation: string; payload: CheckinPayload };
++const operationId = /^[a-zA-Z0-9_-]{16,128}$/;
++const invalid = () => new Error("Mini could not verify the saved check-in.");
++const record = (value: unknown): Record<string, unknown> | undefined =>
++  value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
++
++function inspect(value: unknown, binding: string): PendingCheckin | undefined {
++  if (value === undefined) return;
++  const row = record(value), payload = record(row?.payload);
++  if (!row || Object.keys(row).length !== 4 || row.v !== 1 || row.binding !== binding ||
++    typeof row.operation !== "string" || !operationId.test(row.operation) || !payload || Object.keys(payload).length !== 2 ||
++    typeof payload.body !== "string" || !payload.body.trim() || [...payload.body.trim()].length > 10000 ||
++    (payload.health !== "on_track" && payload.health !== "at_risk" && payload.health !== "off_track")) throw invalid();
++  return value as PendingCheckin;
++}
++
++/** One local hold, not a queue. Callers recheck the authenticated identity before reading or submitting. */
++export function checkinJournal(kv: Storage, scope: ReceiptScope) {
++  const { account, org, workspace, project, author } = scope;
++  let digest: Promise<string> | undefined;
++  const bindingOf = () => digest ??= crypto.subtle
++    .digest("SHA-256", new TextEncoder().encode(JSON.stringify([account, org, workspace, project, author])))
++    .then(bytes => [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2, "0")).join(""));
++  const keyOf = (binding: string) => `checkin.pending.v1.${binding}`;
++
++  async function exchange(binding: string, expected: PendingCheckin | undefined, replacement: PendingCheckin | undefined) {
++    const ok = await kv.compareExchange?.(keyOf(binding), expected, replacement, workspace);
++    if (typeof ok !== "boolean") throw new Error("This version of Mini cannot safely save a pending check-in.");
++    return ok;
++  }
++
++  return {
++    async read() {
++      const binding = await bindingOf();
++      return inspect(await kv.get(keyOf(binding), workspace), binding);
++    },
++    /** A crash here leaves the operation check-only. Only the CAS winner may make the original POST. */
++    async hold(operation: string, payload: CheckinPayload) {
++      const reviewed = { ...payload };
++      const binding = await bindingOf();
++      const next = inspect({ v: 1, binding, operation, payload: reviewed }, binding)!;
++      return await exchange(binding, undefined, next) ? next : undefined;
++    },
++    /** Clear only the exact local marker after a definitive outcome or explicit local discard. */
++    async clear(expected: PendingCheckin) {
++      const holder = structuredClone(expected);
++      const binding = await bindingOf();
++      const exact = inspect(holder, binding);
++      if (!exact) throw invalid();
++      return exchange(binding, exact, undefined);
++    },
++  };
++}
+diff --git a/apps/checkin/src/checkinReceipt.ts b/apps/checkin/src/checkinReceipt.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b4ba331f0594493f49ec7b2d8174cc2ff49ead1
+--- /dev/null
++++ b/apps/checkin/src/checkinReceipt.ts
+@@ -0,0 +1,60 @@
++import { bare, personal, type Context, type Health, type Update } from "./core";
++import type { Client } from "./service";
++
++export type ReceiptScope = { account: string; org: string; workspace: string; project: string; author: string };
++export type CheckinPayload = { health: Health; body: string };
++export type CheckinReceipt = { state: "not_recorded" } | { state: "removed" } | { state: "recorded"; update: Update };
++type Transport = Pick<Client, "request">;
++const operationId = /^[a-zA-Z0-9_-]{16,128}$/;
++const health = (v: unknown): v is Health => v === "on_track" || v === "at_risk" || v === "off_track";
++const record = (v: unknown): Record<string, unknown> | undefined => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
++
++export function receiptScope(ctx: Context, authorId: string): ReceiptScope | undefined {
++  const org = bare(ctx.org), project = bare(ctx.project), author = bare(authorId);
++  if (!ctx.account || personal(ctx) || !org || !project || !author) return;
++  return { account: ctx.account, org, workspace: ctx.workspace, project, author };
++}
++
++function path(scope: ReceiptScope, operation: string) {
++  if (!operationId.test(operation)) throw new Error("Invalid check-in operation.");
++  return `projects/${encodeURIComponent(scope.project)}/check-in-operations/${encodeURIComponent(operation)}`;
++}
++
++function readReceipt(value: unknown, scope: ReceiptScope, operation: string): CheckinReceipt {
++  const r = record(value);
++  if (r?.operationId !== operation || r.orgId !== scope.org || r.projectId !== scope.project || r.workspaceId !== bare(scope.workspace)) {
++    throw new Error("Portal did not return a receipt for this check-in.");
++  }
++  if ((r.state === "not_recorded" || r.state === "removed") && r.update === undefined) return { state: r.state };
++  const u = record(r.update), author = record(u?.author);
++  if (r.state === "recorded" && u?.projectId === scope.project && author?.id === scope.author
++    && typeof author.name === "string" && typeof u.id === "string" && u.id.length > 0
++    && typeof u.body === "string" && health(u.health) && typeof u.createdAt === "number" && Number.isFinite(u.createdAt)) {
++    return { state: "recorded", update: { id: u.id, body: u.body, health: u.health, createdAt: u.createdAt, author: { name: author.name } } };
++  }
++  throw new Error("Portal did not return a receipt for this check-in.");
++}
++
++export async function checkReceipt(client: Transport, scope: ReceiptScope, operation: string): Promise<CheckinReceipt> {
++  return readReceipt(await client.request("GET", path(scope, operation)), scope, operation);
++}
++
++/** Test support before writing. An absent operation from a supported endpoint differs from an absent route. */
++export async function probeReceipt(client: Transport, scope: ReceiptScope, operation: string): Promise<CheckinReceipt | { state: "unsupported" }> {
++  try { return await checkReceipt(client, scope, operation); }
++  catch (e) {
++    const details = record(e);
++    if (details?.code === "not_found" && details.message === "No such endpoint.") return { state: "unsupported" };
++    throw e;
++  }
++}
++
++export async function postReceipt(client: Transport, scope: ReceiptScope, operation: string, payload: CheckinPayload): Promise<CheckinReceipt> {
++  const r = readReceipt(await client.request("POST", path(scope, operation), {
++    ...payload, expectedAuthorId: scope.author, expectedOrgId: scope.org, expectedWorkspaceId: bare(scope.workspace),
++  }), scope, operation);
++  if (r.state === "not_recorded" || r.state === "recorded" && (r.update.body !== payload.body.trim() || r.update.health !== payload.health)) {
++    throw new Error("Portal did not confirm the reviewed check-in.");
++  }
++  return r;
++}
+diff --git a/apps/checkin/test/checkin-journal.test.ts b/apps/checkin/test/checkin-journal.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0412aa0fde93908fa861977fb138ce973e38a80
+--- /dev/null
++++ b/apps/checkin/test/checkin-journal.test.ts
+@@ -0,0 +1,70 @@
++import { expect, it, vi } from "vitest";
++import type { Kv } from "@mini/sdk";
++import { checkinJournal } from "../src/checkinJournal";
++import type { CheckinPayload } from "../src/checkinReceipt";
++
++const scope = { account: "account1", org: "org1", workspace: "portal/workspace1", project: "project1", author: "author1" };
++const original = "fixture-checkin-0001", newer = "fixture-checkin-0002";
++const draft: CheckinPayload = { health: "on_track", body: "Private reviewed check-in" };
++function device() {
++  const data = new Map<string, unknown>();
++  let current = scope.workspace;
++  const get = vi.fn(async (key: string, ws?: string) => {
++    if (ws !== current) throw new Error("Workspace changed");
++    return structuredClone(data.get(key));
++  }) as Kv["get"];
++  const compareExchange = vi.fn(async (key: string, expected: unknown, replacement: unknown, ws?: string) => {
++    if (ws !== current) throw new Error("Workspace changed");
++    if (JSON.stringify(data.get(key)) !== JSON.stringify(expected)) return false;
++    if (replacement === undefined) data.delete(key);
++    else data.set(key, structuredClone(replacement));
++    return true;
++  });
++  return { data, get, compareExchange, changeWorkspace: (ws: string) => { current = ws; } };
++}
++
++it("reserves one reviewed payload before posting and reopens it without another write", async () => {
++  const kv = device();
++  const first = checkinJournal(kv, scope), second = checkinJournal(kv, scope);
++  const results = await Promise.all([first.hold(original, draft), second.hold(newer, draft)]);
++  const winner = results.find(Boolean)!;
++  expect(results.filter(Boolean)).toHaveLength(1);
++  const writes = kv.compareExchange.mock.calls.length;
++  expect(await checkinJournal(kv, scope).read()).toEqual(winner);
++  expect(kv.compareExchange).toHaveBeenCalledTimes(writes);
++  expect(winner.payload).toEqual(draft);
++});
++
++it("keeps an old confirmation from clearing a replacement", async () => {
++  const kv = device(), journal = checkinJournal(kv, scope);
++  const old = (await journal.hold(original, draft))!;
++  expect(await journal.clear(old)).toBe(true);
++  const next = await journal.hold(newer, { ...draft, body: "New private draft" });
++  expect(await journal.clear(old)).toBe(false);
++  expect(await journal.read()).toEqual(next);
++});
++
++it("isolates account, person, organization, workspace and exact project", async () => {
++  const kv = device(), journal = checkinJournal(kv, scope);
++  const held = (await journal.hold(original, draft))!;
++  for (const k of ["account", "author", "org", "project"] as const) {
++    const other = checkinJournal(kv, { ...scope, [k]: "other" });
++    expect(await other.read()).toBeUndefined();
++    await expect(other.clear(held)).rejects.toThrow("could not verify");
++  }
++  kv.changeWorkspace("other");
++  expect(await checkinJournal(kv, { ...scope, workspace: "other" }).read()).toBeUndefined();
++  await expect(journal.read()).rejects.toThrow("Workspace changed");
++  await expect(journal.clear(held)).rejects.toThrow("Workspace changed");
++});
++
++it("does not authorize a write if guarded storage is unavailable or records are malformed", async () => {
++  const kv = device();
++  await expect(checkinJournal({ get: kv.get }, scope).hold(original, draft)).rejects.toThrow("cannot safely save");
++  const journal = checkinJournal(kv, scope);
++  await journal.hold(original, draft);
++  const key = kv.data.keys().next().value!;
++  kv.data.set(key, { v: 1, operation: original });
++  await expect(journal.read()).rejects.toThrow("could not verify");
++  expect(await journal.hold(newer, draft)).toBeUndefined();
++});
+diff --git a/apps/checkin/test/checkin-receipt.test.ts b/apps/checkin/test/checkin-receipt.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdd26a873e9c0b2cb9e054b06af532039e388bea
+--- /dev/null
++++ b/apps/checkin/test/checkin-receipt.test.ts
+@@ -0,0 +1,66 @@
++import { describe, expect, it, vi } from "vitest";
++import { checkReceipt, postReceipt, probeReceipt, receiptScope, type CheckinPayload } from "../src/checkinReceipt";
++import type { Client } from "../src/service";
++
++const operation = "fixture-operation-0001";
++const ctx = { account: "account1", org: "p/a/org1", workspace: "p/a/ws1", project: "p/a/project1" };
++const scope = receiptScope(ctx, "author1")!;
++const path = `projects/project1/check-in-operations/${operation}`;
++const ref = { operationId: operation, orgId: "org1", workspaceId: "ws1", projectId: "project1" };
++const payload: CheckinPayload = { health: "on_track", body: "Fixture text" };
++const update = { id: "first_update", projectId: "project1", ...payload, createdAt: 100, author: { id: "author1", name: "Fixture", email: "hidden@example.test" } };
++function fixture(value: unknown, reject = false) {
++  const request = vi.fn();
++  if (reject) request.mockRejectedValue(value);
++  else request.mockResolvedValue(value);
++  return { request, client: { request: request as Client["request"] } };
++}
++
++describe("exact project check-in receipts", () => {
++  it("binds a project receipt to Portal account, workspace and signed-in author", () => {
++    expect(scope).toEqual({ account: "account1", org: "org1", workspace: ctx.workspace, project: "project1", author: "author1" });
++    expect(receiptScope({ ...ctx, workspace: "local:one" }, "author1")).toBeUndefined();
++    expect(receiptScope({ ...ctx, project: undefined }, "author1")).toBeUndefined();
++    expect(receiptScope(ctx, "")).toBeUndefined();
++  });
++
++  it("reads the exact operation and strips unused author details", async () => {
++    const { client, request } = fixture({ ...ref, state: "recorded", update });
++    expect(await checkReceipt(client, scope, operation)).toEqual({
++      state: "recorded", update: { id: update.id, ...payload, createdAt: 100, author: { name: "Fixture" } },
++    });
++    expect(request.mock.calls).toEqual([["GET", path]]);
++  });
++
++  it.each([
++    { ...ref, operationId: "other", state: "recorded", update },
++    { ...ref, orgId: "neighbor", state: "recorded", update },
++    { ...ref, workspaceId: "neighbor", state: "recorded", update },
++    { ...ref, projectId: "neighbor", state: "recorded", update },
++    { ...ref, state: "recorded", update: { ...update, projectId: "neighbor" } },
++    { ...ref, state: "recorded", update: { ...update, author: { ...update.author, id: "neighbor" } } },
++    { ...ref, state: "removed", update },
++  ])("does not accept mismatched or malformed receipts", async value => {
++    const { client } = fixture(value);
++    await expect(checkReceipt(client, scope, operation)).rejects.toThrow("did not return a receipt");
++  });
++
++  it("distinguishes genuine absence, a removed update and an older route", async () => {
++    expect(await probeReceipt(fixture({ ...ref, state: "not_recorded" }).client, scope, operation)).toEqual({ state: "not_recorded" });
++    expect(await checkReceipt(fixture({ ...ref, state: "removed" }).client, scope, operation)).toEqual({ state: "removed" });
++    expect(await probeReceipt(fixture({ code: "not_found", message: "No such endpoint." }, true).client, scope, operation)).toEqual({ state: "unsupported" });
++    const missingProject = { code: "not_found", message: "Project not found." };
++    await expect(probeReceipt(fixture(missingProject, true).client, scope, operation)).rejects.toBe(missingProject);
++  });
++
++  it("never falls back or retries a submission after a missing reply", async () => {
++    const { client, request } = fixture(new Error("Lost reply"), true);
++    await expect(postReceipt(client, scope, operation, payload)).rejects.toThrow("Lost reply");
++    expect(request.mock.calls).toEqual([["POST", path, { ...payload, expectedAuthorId: "author1", expectedOrgId: "org1", expectedWorkspaceId: "ws1" }]]);
++  });
++
++  it("does not accept a response that confirms different text", async () => {
++    const { client } = fixture({ ...ref, state: "recorded", update: { ...update, body: "Other text" } });
++    await expect(postReceipt(client, scope, operation, payload)).rejects.toThrow("did not confirm");
++  });
++});
+diff --git a/apps/checkin/test/receipt-recovery.ui.test.tsx b/apps/checkin/test/receipt-recovery.ui.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a472b1f768d00eea474778b1f98630f47eaa242
+--- /dev/null
++++ b/apps/checkin/test/receipt-recovery.ui.test.tsx
+@@ -0,0 +1,224 @@
++// @vitest-environment happy-dom
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++import { render } from "preact";
++import { act } from "preact/test-utils";
++
++const state = vi.hoisted(() => {
++  const ctx = { account: "account1", org: "org1", workspace: "portal/workspace1", project: "project1" };
++  return { ctx, context: { ...ctx }, actor: "author1", store: new Map<string, unknown>(),
++    listeners: new Map<string, (c: unknown) => void>(), request: vi.fn(), receipts: new Map<string, unknown>() };
++});
++vi.mock("@mini/sdk", () => ({
++  mini: {
++    get context() { return state.context; },
++    ui: { setTitle() {} },
++    on: (name: string, cb: (v: unknown) => void) => { state.listeners.set(name, cb); return () => state.listeners.delete(name); },
++    portal: { request: state.request },
++    kv: {
++      async get(key: string, workspace: string) {
++        if (workspace !== state.context.workspace) throw new Error("Workspace changed");
++        return structuredClone(state.store.get(key));
++      },
++      async compareExchange(key: string, before: unknown, after: unknown, workspace: string) {
++        if (workspace !== state.context.workspace) throw new Error("Workspace changed");
++        if (JSON.stringify(state.store.get(key)) !== JSON.stringify(before)) return false;
++        if (after === undefined) state.store.delete(key); else state.store.set(key, structuredClone(after));
++        return true;
++      },
++    },
++  },
++}));
++const { App } = await import("../src/App");
++const root = document.createElement("div");
++beforeEach(() => {
++  state.request.mockReset();
++  state.store.clear();
++  state.receipts.clear();
++  state.actor = "author1";
++  state.context = { ...state.ctx };
++  document.body.append(root);
++});
++afterEach(async () => {
++  await act(async () => { render(null, root); });
++  state.listeners.clear();
++  root.remove();
++});
++
++const button = (name: string) => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === name);
++const mount = () => act(async () => { render(<App />, root); });
++const unmount = () => act(async () => { render(null, root); });
++const field = () => root.querySelector("textarea")!;
++const draft = (text: string) => act(() => { field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); });
++const writes = () => state.request.mock.calls.filter(([, method, path]) => method === "POST" && /check-in-operations|\/updates$|snapshots/.test(path));
++const click = (name: string) => act(async () => { const el = button(name); expect(el).toBeDefined(); el!.click(); });
++function transport(options: { dropped?: boolean; committed?: boolean; legacy?: boolean; failProbe?: boolean } = {}) {
++  state.request.mockImplementation(async (_account: string, method: string, path: string, body?: { body: string; health: string }) => {
++    if (method === "GET" && path === "me") return { user: { id: state.actor } };
++    if (method === "GET" && path.endsWith("/updates")) return { updates: [] };
++    if (method === "POST" && path.endsWith("/updates") && options.legacy) return { update: { id: "legacy", ...body, createdAt: 100 } };
++    const match = /^projects\/([^/]+)\/check-in-operations\/([^/]+)$/.exec(path);
++    if (!match) throw new Error(`Unexpected fixture path ${method} ${path}`);
++    if (options.legacy) throw { code: "not_found", message: "No such endpoint." };
++    if (options.failProbe) throw new Error("Could not reach this Portal");
++    const base = { orgId: "org1", workspaceId: "workspace1", projectId: match[1], operationId: match[2] };
++    if (method === "GET") return state.receipts.get(path) ?? { ...base, state: "not_recorded" };
++    const r = { ...base, state: "recorded", update: { id: "exact-update", projectId: match[1], ...body, createdAt: 100, author: { id: state.actor, name: "First Author" } } };
++    if (options.committed) state.receipts.set(path, r);
++    if (options.dropped) throw new Error("Reply was lost");
++    return r;
++  });
++}
++
++it("checks a committed post after reopen and preserves newer typing without another write", async () => {
++  transport({ dropped: true, committed: true });
++  await mount();
++  await draft("Reviewed original");
++  await act(() => { const b = button("Post check-in")!; b.click(); b.click(); });
++  await vi.waitFor(() => expect(writes()).toHaveLength(1));
++  await vi.waitFor(() => expect(root.textContent).toContain("Reply was lost"));
++  expect(state.store.size).toBe(1);
++  await unmount();
++  await mount();
++  await vi.waitFor(() => expect(button("Check saved check-in")).toBeDefined());
++  expect(writes()).toHaveLength(1);
++  await draft("New private note");
++  await click("Check saved check-in");
++  await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed the original check-in"));
++  expect(writes()).toHaveLength(1);
++  expect(state.store.size).toBe(0);
++  expect(field().value).toBe("New private note");
++});
++
++it("keeps an undelivered post private, and a different project or author cannot open it", async () => {
++  transport({ dropped: true });
++  await mount();
++  await draft("Undelivered fixture");
++  await click("Post check-in");
++  await vi.waitFor(() => expect(root.textContent).toContain("Reply was lost"));
++  await click("Check saved check-in");
++  await vi.waitFor(() => expect(root.textContent).toContain("Portal has not recorded this check-in"));
++  expect(writes()).toHaveLength(1);
++  expect(state.store.size).toBe(1);
++  await act(async () => {
++    state.context = { ...state.ctx, project: "project2" };
++    state.listeners.get("context")!(state.context);
++  });
++  expect(button("Check saved check-in")).toBeUndefined();
++  await unmount();
++  state.actor = "author2";
++  state.context = { ...state.ctx };
++  await mount();
++  await vi.waitFor(() => expect(state.request.mock.calls.filter(([, method, path]) => method === "GET" && path === "me").length).toBeGreaterThanOrEqual(4));
++  expect(button("Check saved check-in")).toBeUndefined();
++  expect(field().value).toBe("");
++  expect(writes()).toHaveLength(1);
++});
++
++it.each([true, false])("uses legacy posting only on a definite missing route (legacy: %s)", async legacy => {
++  transport({ legacy, failProbe: !legacy });
++  await mount();
++  await draft("Fixture check-in");
++  await click("Post check-in");
++  await vi.waitFor(() => expect(root.textContent).toContain(legacy ? "Check-in posted." : "Could not reach this Portal"));
++  expect(writes().map(([, method, path]) => [method, path])).toEqual(legacy ? [["POST", "projects/project1/updates"]] : []);
++  expect(state.store.size).toBe(0);
++});
++
++it.each([false, true])("requires a reviewed retry and rechecks for late delivery (late: %s)", async late => {
++  transport({ dropped: true });
++  await mount();
++  await draft("Original retry fixture");
++  await click("Post check-in");
++  await vi.waitFor(() => expect(root.textContent).toContain("Reply was lost"));
++  expect(button("Retry reviewed check-in")).toBeUndefined();
++  const [, , originalPath, originalBody] = writes()[0]!;
++  await draft("Different text reserved for a later check-in");
++  await click("Check saved check-in");
++  await vi.waitFor(() => expect(button("Retry reviewed check-in")).toBeDefined());
++  expect(writes()).toHaveLength(1);
++  expect(root.textContent).toContain("Original retry fixture");
++  if (late) {
++    state.receipts.set(originalPath, { orgId: "org1", workspaceId: "workspace1", projectId: "project1", operationId: originalPath.split("/").at(-1), state: "recorded",
++      update: { id: "saved-late", projectId: "project1", ...originalBody, createdAt: 100, author: { id: "author1", name: "First Author" } } });
++  }
++  transport({ committed: true });
++  await act(() => { const b = button("Retry reviewed check-in")!; b.click(); b.click(); });
++  await vi.waitFor(() => expect(button("Check saved check-in")).toBeUndefined());
++  expect(writes()).toHaveLength(late ? 1 : 2);
++  if (!late) expect(writes()[1]).toEqual(writes()[0]);
++  expect(state.store.size).toBe(0);
++  expect(field().value).toBe("Different text reserved for a later check-in");
++});
++
++it.skipIf(!process.env.MINI_P197_LOOPBACK)("joins a delayed original and explicit retry against disposable Portal storage", async () => {
++  const base = new URL(process.env.MINI_P197_LOOPBACK!);
++  expect(base.protocol).toBe("http:");
++  expect(base.hostname).toBe("127.0.0.1");
++  expect(base.port).not.toBe("");
++  const author = process.env.MINI_P197_AUTHOR!;
++  const reader = process.env.MINI_P197_READER!;
++  const { MINI_P197_ORG: org, MINI_P197_WORKSPACE: workspace, MINI_P197_PROJECT: project } = process.env;
++  expect(Boolean(author && reader && org && workspace && project)).toBe(true);
++  state.context = { account: "fixture", org: org!, workspace: workspace!, project: project! };
++  const updatesPath = `projects/${project}/updates`;
++  const snapshotsPath = `orgs/${org}/snapshots`;
++  const operationPath = new RegExp(`^projects/${project}/check-in-operations/[a-z0-9-]+$`);
++  async function call(token: string, method: string, path: string, body?: unknown) {
++    const target = new URL(base.toString().replace(/\/$/, "") + "/" + path);
++    if (target.origin !== base.origin) throw new Error("Unexpected fixture origin.");
++    const res = await fetch(target, {
++      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
++      body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
++    });
++    const value = await res.json();
++    if (!res.ok) throw { code: value.error?.code, message: value.error?.message, status: res.status };
++    return value;
++  }
++  let original: { path: string; body: unknown } | undefined;
++  let retryResult: unknown;
++  state.request.mockImplementation(async (account: string, method: string, path: string, body?: unknown) => {
++    expect(account).toBe("fixture");
++    if (method === "POST" && /^project-updates\/[^/]+\/seen$/.test(path)) return {};
++    if (method === "GET" && (path === "me" || path === updatesPath || operationPath.test(path))) return call(author, method, path);
++    if (method === "POST" && operationPath.test(path)) {
++      if (!original) {
++        original = { path, body: structuredClone(body) };
++        throw new Error("Fixture held the first request before it reached Portal");
++      }
++      retryResult = await call(author, method, path, body);
++      return retryResult;
++    }
++    throw new Error("Unexpected request in receipt fixture");
++  });
++
++  await mount();
++  await draft("Reviewed pending check-in");
++  const snapshot = root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
++  await act(() => snapshot.click());
++  expect(snapshot.checked).toBe(true);
++  await click("Post check-in");
++  await vi.waitFor(() => expect(root.textContent).toContain("Fixture held the first request"));
++  expect((await call(reader, "GET", updatesPath)).updates).toEqual([]);
++  await unmount();
++  await mount();
++  await vi.waitFor(() => expect(button("Check saved check-in")).toBeDefined());
++  expect(writes()).toHaveLength(1);
++  await draft("Newer private typing");
++  await click("Check saved check-in");
++  await vi.waitFor(() => expect(button("Retry reviewed check-in")).toBeDefined());
++  expect(writes()).toHaveLength(1);
++  await click("Retry reviewed check-in");
++  await vi.waitFor(() => expect(root.textContent).toContain("The reviewed check-in is recorded."));
++  expect(writes()).toHaveLength(2);
++  expect(writes()[1]).toEqual(writes()[0]);
++
++  const held = original!;
++  expect(await call(author, "POST", held.path, held.body)).toEqual(retryResult);
++  const rows = (await call(reader, "GET", updatesPath)).updates;
++  expect(rows).toHaveLength(1);
++  expect(rows[0].body).toContain("Reviewed pending check-in");
++  expect(rows[0].body).not.toContain("Newer private typing");
++  expect((await call(reader, "GET", snapshotsPath)).snapshots).toEqual([]);
++  expect(field().value).toBe("Newer private typing");
++  expect(state.store.size).toBe(0);
++});

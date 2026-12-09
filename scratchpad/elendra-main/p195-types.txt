@@ -1,0 +1,4 @@
+
+> @mini-app/reader@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,15 @@
+$ vitest run test/chat-answer-share.test.tsx test/answer-share-ui.test.tsx test/answer-share-journal.test.ts test/answer-share.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/answer-share.test.ts (2 tests) 4ms
+ ✓ test/answer-share-journal.test.ts (2 tests) 5ms
+ ✓ test/answer-share-ui.test.tsx (2 tests) 380ms
+ ✓ test/chat-answer-share.test.tsx (3 tests) 225ms
+
+ Test Files  4 passed (4)
+      Tests  9 passed (9)
+   Start at  14:02:10
+   Duration  1.86s (transform 1.25s, setup 0ms, collect 2.81s, tests 614ms, environment 544ms, prepare 249ms)
+
+$ tsc -p tsconfig.json --noEmit

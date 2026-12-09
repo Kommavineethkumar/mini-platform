@@ -1,0 +1,98 @@
+diff --git a/apps/canvas/src/FeedbackPanel.tsx b/apps/canvas/src/FeedbackPanel.tsx
+index 7f926c35f1f2946b34ac6982ffa7dfbfdc423471..7f0cb38500845ab8616fa23fd0a8cc0494479280 100644
+--- a/apps/canvas/src/FeedbackPanel.tsx
++++ b/apps/canvas/src/FeedbackPanel.tsx
+@@ -155,7 +155,7 @@ export function FeedbackPanel(p: FeedbackProps) {
+                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
+                 resolutionPending={revisions.get(v.id)?.pending === true}
+                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
+-                onReplying={(on) => setReplying(on ? v.id : null)} onReply={(t) => addReply(v.id, t)}
++                onReplying={(on) => setReplying(current => on ? v.id : current === v.id ? null : current)} onReply={(t) => addReply(v.id, t)}
+                 onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={() => p.onShow(v.value.frame)} />
+             ))}
+           </ol>
+@@ -290,6 +290,7 @@ function ThreadItem(p: {
+ }) {
+   const { view: v } = p;
+   const [draft, setDraft] = useState("");
++  const draftEdit = useRef(0);
+   const localKey = p.localReply && feedbackDraftKey(p.localReply.room, p.me.id, v.id, "reply");
+   const editorKey = localKey && p.localReply && JSON.stringify([p.localReply.storage.workspace, localKey]);
+   const showReply = !p.readOnly && p.replying && !v.value.resolved;
+@@ -331,8 +332,12 @@ function ThreadItem(p: {
+             storage={p.localReply.storage} room={p.localReply.room} target={{ kind: "reply", id: v.id }} me={p.me}
+             visible={showReply || showSavedReply} label={`Reply to ${name(v.value.author)}`}
+             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} onCancel={() => p.onReplying(false)} />
+-        : showReply && <Composer label={`Reply to ${name(v.value.author)}`} draft={draft} setDraft={setDraft} submit="Reply" autoFocus
+-            onCancel={() => p.onReplying(false)} onSubmit={async (t) => { if (await p.onReply(t)) { setDraft(""); p.onReplying(false); } }} />}
++        : showReply && <Composer label={`Reply to ${name(v.value.author)}`} draft={draft}
++            setDraft={text => { draftEdit.current++; setDraft(text); }} submit="Reply" autoFocus
++            onCancel={() => p.onReplying(false)} onSubmit={async (t) => {
++              const sentEdit = draftEdit.current;
++              if (await p.onReply(t) && draftEdit.current === sentEdit) { setDraft(""); p.onReplying(false); }
++            }} />}
+     </li>
+   );
+ }
+diff --git a/apps/canvas/test/collab.ui.test.tsx b/apps/canvas/test/collab.ui.test.tsx
+index 3de6d98cf4a70981f1d22050d281e887d86085c2..3ae776a8a80f3c810df8f653bd029e547723c262 100644
+--- a/apps/canvas/test/collab.ui.test.tsx
++++ b/apps/canvas/test/collab.ui.test.tsx
+@@ -2187,8 +2187,10 @@ describe("Comments on frames", () => {
+     await mount(teamScope("member"));
+     await tick(40);
+     await pickFrame(1);
++    await vi.waitFor(() => expect(commentButton()?.disabled).toBe(false));
+     await click(commentButton());
+-    await fillFrame(1, "Exactly one comments submission");
++    await vi.waitFor(() => expect(field("Comment on Frame 1")).not.toBeNull());
++    await fillFrame(1, "Exactly one comment submission");
+     const input = must(field("Comment on Frame 1"));
+     const form = must(input.closest("form"));
+     const room = net.room(FEEDBACK_ROOM);
+@@ -2201,10 +2203,44 @@ describe("Comments on frames", () => {
+       expect(room.waiting).toBe(1);
+     } finally { room.resume(); }
+     await tick(70);
+-    expect(notes.entries().map(x => x.value)).toMatchObject([{ frame:"asha1:1", text:"Exactly one comments submission" }]);
++    expect(notes.entries().map(x => x.value)).toMatchObject([{ frame:"asha1:1", text:"Exactly one comment submission" }]);
+     expect(room.log).toHaveLength(1);
+   });
+ 
++  it.each(["same thread", "other thread"] as const)("keeps the newer private fallback reply in the %s after a late confirmation", async (target) => {
++    const asha = await teammate();
++    await twoFrames(asha);
++    const notes = await notesOf();
++    const original = noteId("t");
++    const other = noteId("t");
++    await notes.update(original, newThread("asha1:1", ASHA, "First discussion", 1), { ifSeq:0 });
++    await notes.update(other, newThread("asha1:1", ASHA, "Second discussion", 2), { ifSeq:0 });
++    await mount(teamScope("member"));
++    await tick(40);
++    await click(must(pins()[0], "comments pin"));
++    const replies = () => [...host.querySelectorAll<HTMLButtonElement>(".fb-actions button")].filter(b => b.textContent?.trim() === "Reply");
++    await click(must(replies()[0], "reply to first discussion"));
++    const fill = async (value: string) => {
++      const input = must(field("Reply to Asha"), "reply input");
++      await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles:true })); });
++    };
++    await fill("Submitted reply");
++    const relay = net.room(FEEDBACK_ROOM);
++    relay.pause();
++    try {
++      await click(must(field("Reply to Asha")?.closest("form")?.querySelector('button[type="submit"]'), "submit reply"));
++      expect(relay.waiting).toBe(1);
++      if (target === "other thread") await click(must(replies()[0], "reply to second discussion"));
++      // On the same thread, typing the exact words again is still a fresh draft.
++      if (target === "same thread") await fill("Editing");
++      await fill(target === "same thread" ? "Submitted reply" : "Private second-thread draft");
++    } finally { relay.resume(); }
++    await tick(70);
++    expect(field("Reply to Asha")?.value).toBe(target === "same thread" ? "Submitted reply" : "Private second-thread draft");
++    expect(notes.entries().filter(e => e.value.kind === "reply").map(e => e.value))
++      .toMatchObject([{ thread:original, text:"Submitted reply" }]);
++  });
++
+   it("does not clear a different frame's draft when the first frame's send is acknowledged late", async () => {
+     const asha = await teammate();
+     await twoFrames(asha);

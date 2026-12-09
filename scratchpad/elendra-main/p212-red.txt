@@ -1,0 +1,40 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stdout | src/ui/Omnibox.test.tsx > Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed
+[measure] suggest() runs for 7 keys typed 15 ms apart: 3
+
+ ❯ src/ui/Omnibox.test.tsx (4 tests | 1 failed) 46ms
+   ✓ Omnibox focus > selects the whole address after focus swaps the short display text for the full URL, so typing replaces it 10ms
+   ✓ Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed 21ms
+   ✓ Omnibox typing > goes to the pick for the text typed last, even before the list catches up 6ms
+   × keeps typing after immediately returning focus to the address bar 8ms
+     → expected 'example.com' to be 'A new search' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Omnibox.test.tsx > keeps typing after immediately returning focus to the address bar
+AssertionError: expected 'example.com' to be 'A new search' // Object.is equality
+
+Expected: "A new search"
+Received: "example.com"
+
+ ❯ src/ui/Omnibox.test.tsx:84:27
+     82|     await act(async () => { vi.advanceTimersByTime(150); });
+     83|     expect(document.activeElement).toBe(input());
+     84|     expect(input().value).toBe("A new search");
+       |                           ^
+     85|     expect(input().getAttribute("aria-expanded")).toBe("true");
+     86|   } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  16:31:07
+   Duration  774ms (transform 165ms, setup 0ms, collect 217ms, tests 46ms, environment 212ms, prepare 51ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/ui/Omnibox.test.tsx

@@ -1,0 +1,15 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests test/history.ui.test.tsx test/revisions.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/revisions.test.ts (12 tests) 13ms
+ ✓ test/history.ui.test.tsx (5 tests) 44ms
+
+ Test Files  2 passed (2)
+      Tests  17 passed (17)
+   Start at  09:56:03
+   Duration  662ms (transform 261ms, setup 0ms, collect 339ms, tests 57ms, environment 114ms, prepare 78ms)
+

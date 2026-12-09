@@ -1,0 +1,68 @@
+diff --git a/apps/browser/src/ui/Omnibox.test.tsx b/apps/browser/src/ui/Omnibox.test.tsx
+index 7f029745f701de43c0e79ec2915cd1e86611b217..b86f937253d3bdae51ab3e4039930e05efa23100 100644
+--- a/apps/browser/src/ui/Omnibox.test.tsx
++++ b/apps/browser/src/ui/Omnibox.test.tsx
+@@ -72,3 +72,36 @@ describe("Omnibox typing", () => {
+     expect(onGo).toHaveBeenCalledWith("https://github.com/org/repo49");
+   });
+ });
++
++it("keeps typing after immediately returning focus to the address bar", async () => {
++  vi.useFakeTimers();
++  try {
++    await show("https://example.com/path");
++    await act(async () => { input().focus(); input().blur(); input().focus(); });
++    await type("A new search");
++    await act(async () => { vi.advanceTimersByTime(150); });
++    expect(document.activeElement).toBe(input());
++    expect(input().value).toBe("A new search");
++    expect(input().getAttribute("aria-expanded")).toBe("true");
++  } finally {
++    vi.useRealTimers();
++  }
++});
++
++it("commits only the new address after a fast refocus, and still closes normally on blur", async () => {
++  vi.useFakeTimers();
++  try {
++    const onGo = vi.fn();
++    await show("https://example.com/old", onGo);
++    await act(async () => { input().focus(); input().blur(); input().focus(); });
++    await type("https://example.org/new");
++    await act(async () => { vi.advanceTimersByTime(150); });
++    await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
++    expect(onGo.mock.calls).toEqual([["https://example.org/new"]]);
++    await act(async () => { vi.advanceTimersByTime(150); });
++    expect(input().value).toBe("example.com");
++    expect(input().getAttribute("aria-expanded")).toBe("false");
++  } finally {
++    vi.useRealTimers();
++  }
++});
+diff --git a/apps/browser/src/ui/Omnibox.tsx b/apps/browser/src/ui/Omnibox.tsx
+index 5081a9367f95523feda532d0c6e79c4ba40498b3..35d4d298da515a0ca0af69233ce8d080bd475d3c 100644
+--- a/apps/browser/src/ui/Omnibox.tsx
++++ b/apps/browser/src/ui/Omnibox.tsx
+@@ -59,6 +59,8 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
+   // Focus swaps the short display text for the full address. A select() made inside the focus handler runs against the old, shorter
+   // value and collapses to the caret once the new one renders, so typing would append to the URL. Select again after that render.
+   const selectAfterFocus = useRef(false);
++  const blurTimer = useRef<ReturnType<typeof setTimeout>>();
++  useEffect(() => () => clearTimeout(blurTimer.current), []);
+   useEffect(() => { if (focused && selectAfterFocus.current) { selectAfterFocus.current = false; input.current?.select(); } }, [focused, text]);
+ 
+   const sec = securityOf(url);
+@@ -105,8 +107,11 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
+           aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
+           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
+           class={focused ? "" : "idle"}
+-          onFocus={(e) => { selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
+-          onBlur={() => { setTimeout(() => { setFocused(false); setEdited(false); }, 120); }}
++          onFocus={(e) => { clearTimeout(blurTimer.current); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
++          onBlur={() => {
++            clearTimeout(blurTimer.current);
++            blurTimer.current = setTimeout(() => { setFocused(false); setEdited(false); }, 120);
++          }}
+           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
+           onKeyDown={onKey} />
+         {tab?.private && !focused && <span class="omni-tag">Private</span>}

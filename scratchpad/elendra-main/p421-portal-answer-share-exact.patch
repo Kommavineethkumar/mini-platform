@@ -1,0 +1,228 @@
+diff --git a/crates/mini-portal/src/http.rs b/crates/mini-portal/src/http.rs
+index a08b2f799..f1121f333 100644
+--- a/crates/mini-portal/src/http.rs
++++ b/crates/mini-portal/src/http.rs
+@@ -739,6 +739,10 @@ pub fn router(state: PortalState) -> Router {
+         .route("/orgs/{org}/snapshot-storage", get(snapshot_storage))
+         .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
+         .route("/snapshots/{token}", get(open_snapshot))
++        .route(
++            "/projects/{project}/answer-shares/{attempt}",
++            get(read_answer_share).post(share_answer),
++        )
+         .route("/orgs/{org}/handoffs", get(list_handoffs).post(offer_handoff))
+         .route("/orgs/{org}/handoffs/{id}", get(get_handoff))
+         .route("/orgs/{org}/handoffs/{id}/continuation", get(handoff_continuation))
+@@ -4977,6 +4981,23 @@ async fn create_snapshot(
+     ))
+ }
+ 
++async fn share_answer(
++    State(s): State<PortalState>,
++    Auth(c): Auth,
++    Path((project, attempt)): Path<(String, String)>,
++    JsonIn(answer): JsonIn<service::snapshots::AnswerShareIn>,
++) -> ApiResult {
++    write!(s, c, |tx, u| service::snapshots::share_answer(tx, u, &project, &attempt, answer))
++}
++
++async fn read_answer_share(
++    State(s): State<PortalState>,
++    Auth(c): Auth,
++    Path((project, attempt)): Path<(String, String)>,
++) -> ApiResult {
++    read!(s, c, |tx, u| service::snapshots::read_answer_share(tx, u, &project, &attempt))
++}
++
+ async fn revoke_snapshot(
+     State(s): State<PortalState>,
+     Auth(c): Auth,
+diff --git a/crates/mini-portal/src/service/snapshots.rs b/crates/mini-portal/src/service/snapshots.rs
+index 3ffd39197..b9a95b8e7 100644
+--- a/crates/mini-portal/src/service/snapshots.rs
++++ b/crates/mini-portal/src/service/snapshots.rs
+@@ -222,6 +222,18 @@ pub(crate) fn create_with_token(
+     input: SnapshotIn,
+     public_url: Option<&str>,
+     token: String,
++) -> MiniResult<Value> {
++    create_at_id(tx, user, org_key, input, public_url, token, new_id("snap"))
++}
++
++fn create_at_id(
++    tx: &mut dyn Tx,
++    user: &User,
++    org_key: &str,
++    input: SnapshotIn,
++    public_url: Option<&str>,
++    token: String,
++    id: String,
+ ) -> MiniResult<Value> {
+     let org = find_org(tx, org_key)?;
+     perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(org.id.clone()))?;
+@@ -295,7 +307,7 @@ pub(crate) fn create_with_token(
+     }
+ 
+     let row = SnapshotRow {
+-        id: new_id("snap"),
++        id,
+         org_id: org.id.clone(),
+         token_hash: super::hash_token(&token),
+         title,
+@@ -335,6 +347,84 @@ pub(crate) fn create_with_token(
+     }))
+ }
+ 
++#[derive(Debug, Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++pub struct AnswerShareIn {
++    pub title: String,
++    pub content: String,
++}
++
++fn answer_scope(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Project> {
++    let project = tx.project_by_id(project_id)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
++    perm::require(tx, user, Perm::ViewProject, &Target::Project(project.id.clone()))?;
++    perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(project.org_id.clone()))?;
++    Ok(project)
++}
++
++const ANSWER_ADMISSION_MS: i64 = 60 * 60 * 1000;
++const ANSWER_CLOCK_SKEW_MS: i64 = 5 * 60 * 1000;
++
++fn answer_attempt(user: &User, attempt: &str) -> MiniResult<(String, i64)> {
++    let invalid = || MiniError::invalid("Use the original answer-share attempt ID.");
++    let (at, nonce) = attempt.split_once('.').ok_or_else(invalid)?;
++    if at.len() != 13 || !at.bytes().all(|c| c.is_ascii_digit())
++        || nonce.len() != 32 || !nonce.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) {
++        return Err(invalid());
++    }
++    let at = at.parse::<i64>().map_err(|_| invalid())?;
++    // An attempt is bound to the author across projects; a different reviewed destination cannot reuse it.
++    let id = format!("snap_{}", super::hash_token(&format!("agent-answer-v1\0{}\0{attempt}", user.id)));
++    Ok((id, at))
++}
++
++fn is_answer_snapshot(row: &SnapshotRow, user: &User, project: &Project) -> bool {
++    row.created_by == user.id && row.org_id == project.org_id && row.project_id.as_deref() == Some(project.id.as_str())
++        && row.kind == "run" && row.visibility == "org"
++}
++
++fn answer_receipt(row: &SnapshotRow, now: i64) -> Value {
++    json!({
++        "state": if live(row, now) { "shared" } else { "unavailable" },
++        "snapshotId": row.id,
++        "projectId": row.project_id,
++        "contentSha256": super::hash_token(&row.content),
++    })
++}
++
++pub fn share_answer(tx: &mut dyn Tx, user: &User, project_id: &str, attempt: &str, input: AnswerShareIn) -> MiniResult<Value> {
++    let project = answer_scope(tx, user, project_id)?;
++    let (id, at) = answer_attempt(user, attempt)?;
++    let title = clean_title(&input.title)?;
++    if let Some(row) = tx.snapshot_by_id(&id)? {
++        if !is_answer_snapshot(&row, user, &project) || row.title != title || row.content != input.content {
++            return Err(MiniError::new(ErrorCode::Conflict, "This attempt already belongs to a different reviewed answer."));
++        }
++        return Ok(answer_receipt(&row, now_ms()));
++    }
++    // Shared answers use the organisation's retention policy (at least one day). Admission
++    // closes sooner, so a lost reply can never recreate the answer after retention purges it.
++    let now = now_ms();
++    if now.saturating_sub(at) > ANSWER_ADMISSION_MS || at.saturating_sub(now) > ANSWER_CLOCK_SKEW_MS {
++        return Err(MiniError::new(ErrorCode::Conflict, "This share attempt expired. Review the answer again before sharing."));
++    }
++    let snapshot = SnapshotIn {
++        title, kind: "run".into(), content: input.content, visibility: Some("org".into()),
++        workspace_id: Some(project.workspace_id), project_id: Some(project.id),
++        expires_in_sec: None, expires_at: None, redact: None,
++    };
++    create_at_id(tx, user, &project.org_id, snapshot, None, random_token(), id.clone())?;
++    let row = tx.snapshot_by_id(&id)?.ok_or_else(|| MiniError::not_found("Answer share not found."))?;
++    Ok(answer_receipt(&row, now_ms()))
++}
++
++pub fn read_answer_share(tx: &mut dyn Tx, user: &User, project_id: &str, attempt: &str) -> MiniResult<Value> {
++    let project = answer_scope(tx, user, project_id)?;
++    let (id, _) = answer_attempt(user, attempt)?;
++    let row = tx.snapshot_by_id(&id)?.filter(|r| is_answer_snapshot(r, user, &project))
++        .ok_or_else(|| MiniError::not_found("Answer share not found."))?;
++    Ok(answer_receipt(&row, now_ms()))
++}
++
+ /// Active snapshots of the org that `user` may see: their own, everything for org admins, and the others'
+ /// whose workspace / project (if any) the user can see.
+ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+diff --git a/crates/mini-portal/tests/agent_answer_share.rs b/crates/mini-portal/tests/agent_answer_share.rs
+new file mode 100644
+index 000000000..5a77956ed
+--- /dev/null
++++ b/crates/mini-portal/tests/agent_answer_share.rs
+@@ -0,0 +1,66 @@
++//! One reviewed answer becomes one ordinary project snapshot, with an author-only readback.
++mod common;
++use common::*;
++use serde_json::json;
++
++fn attempt(at: i64) -> String {
++    format!("{at}.025c3967bce74e0c89cf3a940cc923fe")
++}
++
++#[test]
++fn reviewed_answer_recovers_the_exact_saved_snapshot_without_writing_again() {
++    let p = start();
++    let c = crew(&p);
++    let org = &c.w.org;
++    let project = &c.w.project;
++    let op = attempt(mini_contract::now_ms());
++    let path = format!("/projects/{project}/answer-shares/{op}");
++    let body = json!({"title":"Reviewed Agent answer", "content":"Exact synthetic answer."});
++
++    assert_eq!(p.get(&path, &c.rahul).0, 404);
++    let saved = p.ok(p.post(&path, &c.rahul, body.clone()));
++    let snapshot = saved["snapshotId"].as_str().unwrap();
++    assert_eq!(saved["state"], "shared");
++    assert_eq!(saved["projectId"], *project);
++    assert!(saved["contentSha256"].as_str().is_some_and(|digest| digest.len() == 64));
++    assert_eq!(p.ok(p.get(&path, &c.rahul)), saved);
++    assert_eq!(p.ok(p.post(&path, &c.rahul, body.clone())), saved);
++    assert_eq!(p.post(&path, &c.rahul, json!({"title":"Reviewed Agent answer", "content":"Different draft."})).0, 409);
++    assert_eq!(p.get(&path, &c.priya).0, 404, "another member can read the result but not the author's receipt");
++    assert_eq!(p.get(&format!("/snapshots/{snapshot}"), &c.outsider).0, 404);
++    assert_eq!(p.ok(p.get(&format!("/snapshots/{snapshot}"), &c.priya))["content"], "Exact synthetic answer.");
++    let listing = p.ok(p.get(&format!("/orgs/{org}/snapshots"), &c.priya));
++    assert_eq!(listing["snapshots"].as_array().unwrap().len(), 1);
++
++    let other = p.ok(p.post(&format!("/workspaces/{}/projects", c.w.eng), &c.w.op, json!({"name":"Another project"})));
++    let other_path = format!("/projects/{}/answer-shares/{op}", other["project"]["id"].as_str().unwrap());
++    assert_eq!(p.get(&other_path, &c.rahul).0, 404);
++    assert_eq!(p.post(&other_path, &c.rahul, body.clone()).0, 409);
++
++    p.ok(p.delete(&format!("/orgs/{org}/snapshots/{snapshot}"), &c.rahul));
++    assert_eq!(p.ok(p.get(&path, &c.rahul))["state"], "unavailable");
++    assert_eq!(p.ok(p.post(&path, &c.rahul, body))["state"], "unavailable");
++    assert_eq!(p.get(&format!("/snapshots/{snapshot}"), &c.priya).0, 404);
++}
++
++#[test]
++fn answer_share_does_not_accept_extra_transcript_fields_or_unscoped_visibility() {
++    let p = start();
++    let c = crew(&p);
++    let path = format!("/projects/{}/answer-shares/{}", c.w.project, attempt(mini_contract::now_ms()));
++    assert!(!matches!(p.post(&path, &c.rahul, json!({"title":"Fixture", "content":"Answer only.", "transcript":"Do not permit."})).0, 200..=299));
++    assert!(!matches!(p.post(&path, &c.rahul, json!({"title":"Fixture", "content":"Answer only.", "visibility":"link"})).0, 200..=299));
++    assert!(!matches!(p.post(&path, &c.outsider, json!({"title":"Fixture", "content":"Answer only."})).0, 200..=299));
++    assert_eq!(p.get(&path, &c.rahul).0, 404);
++}
++
++#[test]
++fn an_old_missing_attempt_cannot_recreate_an_answer() {
++    let p = start();
++    let c = crew(&p);
++    let path = format!("/projects/{}/answer-shares/{}", c.w.project, attempt(mini_contract::now_ms() - 86_400_000));
++    assert_eq!(p.post(&path, &c.rahul, json!({"title":"Fixture", "content":"Answer only."})).0, 409);
++    assert_eq!(p.get(&path, &c.rahul).0, 404);
++    let read = p.ok(p.get(&format!("/orgs/{}/snapshots", c.w.org), &c.rahul));
++    assert_eq!(read["snapshots"].as_array().unwrap().len(), 0);
++}

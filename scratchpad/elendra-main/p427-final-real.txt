@@ -1,0 +1,40 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.34s
+     Running tests/agent_answer_share.rs (target/debug/deps/agent_answer_share-670ec0ad9c6d229b)
+
+running 5 tests
+test an_old_missing_attempt_cannot_recreate_an_answer ... ok
+test answer_share_does_not_accept_extra_transcript_fields_or_unscoped_visibility ... ok
+test reviewed_answer_recovers_the_exact_saved_snapshot_without_writing_again ... ok
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+stderr | test/chat-answer-share.test.tsx > shares one rendered Agent chat answer on a real Portal
+GET http://127.0.0.1:51289/portal/v1/snapshots/snap_5c50ae95aab7ac02e79b6dcf85fa314612269aff61ac65673494adb04c8d0453 404 (Not Found)
+
+ ✓ test/chat-answer-share.test.tsx (4 tests | 3 skipped) 321ms
+   ✓ shares one rendered Agent chat answer on a real Portal  319ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 3 skipped (4)
+   Start at  14:07:18
+   Duration  3.61s (transform 1.52s, setup 0ms, collect 2.20s, tests 321ms, environment 291ms, prepare 86ms)
+
+test rendered_agent_chat_shares_one_answer_with_the_project ... ok
+stderr | test/composer-handoff.test.tsx > joins Browser selection, scripted Agent turn and real Portal share
+GET http://127.0.0.1:51284/portal/v1/snapshots/snap_614f97be845bfdf28ae3d3fa5dd050a019a5bdbd2098fb4a5abe79272c0b3b2f 404 (Not Found)
+
+ ✓ test/composer-handoff.test.tsx (5 tests | 4 skipped) 594ms
+   ✓ joins Browser selection, scripted Agent turn and real Portal share  593ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 4 skipped (5)
+   Start at  14:07:18
+   Duration  4.47s (transform 2.10s, setup 0ms, collect 2.80s, tests 594ms, environment 292ms, prepare 80ms)
+
+test browser_selection_reaches_a_teammate_through_agent_chat ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.14s
+

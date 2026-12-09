@@ -1,0 +1,36 @@
+$ vitest run --passWithNoTests src/ui/Offscreen.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Offscreen.test.tsx (8 tests | 1 failed) 577ms
+   ✓ maps the context point to page pixels and includes the host hit result 68ms
+   ✓ opens a fallback menu within 250ms when the page is busy 277ms
+   ✓ blocks context interactions and keyboard binding while the agent drives 2ms
+   ✓ drops a delayed hit test after the same-address document reloads 2ms
+   ✓ keeps an open context menu's selection bound to its source (same-address reload) 61ms
+   ✓ keeps an open context menu's selection bound to its source (workspace change) 54ms
+   ✓ keeps an open context menu's selection bound to its source (current visit) 54ms
+   × accepts one direct action per page menu, then accepts an action on a newly opened menu 58ms
+     → expected "spy" to be called once, but got 3 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Offscreen.test.tsx > accepts one direct action per page menu, then accepts an action on a newly opened menu
+AssertionError: expected "spy" to be called once, but got 3 times
+ ❯ src/ui/Offscreen.test.tsx:108:17
+    106|   await act(async () => render(h(PageContextMenu, { menu: first, onClo…
+    107|   await act(async () => { item("Open Link in New Tab").click(); item("…
+    108|   expect(close).toHaveBeenCalledOnce();
+       |                 ^
+    109|   expect(openTab).toHaveBeenCalledExactlyOnceWith("https://link.exampl…
+    110|   expect(copyText).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 passed (8)
+   Start at  09:28:22
+   Duration  1.96s (transform 463ms, setup 0ms, collect 650ms, tests 577ms, environment 396ms, prepare 104ms)
+
+error: script "test" exited with code 1

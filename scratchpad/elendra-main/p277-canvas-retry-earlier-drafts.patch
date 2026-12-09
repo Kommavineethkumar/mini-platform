@@ -1,0 +1,87 @@
+diff --git a/apps/canvas/src/WorkshopPanel.tsx b/apps/canvas/src/WorkshopPanel.tsx
+index 2ea3deda9..d2f53f772 100644
+--- a/apps/canvas/src/WorkshopPanel.tsx
++++ b/apps/canvas/src/WorkshopPanel.tsx
+@@ -376,6 +376,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
+   const [page, setPage] = useState<number | null>(null);
+   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
+   const [problem, setProblem] = useState<string | null>(null);
++  const [readFailed, setReadFailed] = useState(false);
+   const [review, setReview] = useState<{ session: string; draft: Draft } | null>(null);
+   const [discarding, setDiscarding] = useState(false);
+   const discardPending = useRef(false);
+@@ -384,11 +385,11 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
+     if (page === null) return;
+     let live = true;
+     loadEarlierDrafts(p.kv, p.workspace, p.scope, p.author, p.session, page).then(value => {
+-      if (live) setResult(value);
+-    }, () => { if (live) setProblem("Mini could not read your earlier drafts on this device."); });
++      if (live) { setResult(value); setReadFailed(false); }
++    }, () => { if (live) { setResult(null); setReadFailed(true); } });
+     return () => { live = false; };
+   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
+-  const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setPage(next); };
++  const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
+   const confirmDiscard = async () => {
+     if (!review || discardPending.current || review.session === p.session) return;
+     discardPending.current = true;
+@@ -401,6 +402,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
+       setDiscarding(false);
+       setReview(null);
+       setResult(null);
++      setReadFailed(false);
+       setRefresh(v => v + 1);
+     }
+   };
+@@ -410,7 +412,13 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
+     <h3>Earlier workshop drafts</h3>
+     <p class="chat-note">These are local copies. You can copy the text or discard a local copy. Neither changes the shared workshop.</p>
+     <ErrorNote error={problem} />
+-    {!problem && !result && <p class="chat-note" role="status">Reading your earlier drafts…</p>}
++    {readFailed ? <>
++      <ErrorNote error="Mini could not read your earlier drafts on this device." />
++      <Button size="sm" kind="ghost" disabled={discarding} onClick={() => {
++        setReadFailed(false);
++        setRefresh(v => v + 1);
++      }}>Retry earlier drafts</Button>
++    </> : !result && <p class="chat-note" role="status">Reading your earlier drafts…</p>}
+     {result && !result.groups.length && <p class="chat-note" role="status">No earlier drafts on this page.</p>}
+     {result?.groups.map(({ session, drafts }) => <div key={session}>
+       <h4>{titles.find(s => s.id === session)?.title ?? `Earlier workshop · ${new Date(drafts[0].at).toLocaleDateString()}`}</h4>
+diff --git a/apps/canvas/test/workshop.ui.test.tsx b/apps/canvas/test/workshop.ui.test.tsx
+index c7d6f304a..eecdc5535 100644
+--- a/apps/canvas/test/workshop.ui.test.tsx
++++ b/apps/canvas/test/workshop.ui.test.tsx
+@@ -359,6 +359,32 @@ it("pages earlier drafts on request without loading current-session or other-aut
+   expect(texts()).toHaveLength(12);
+ });
+ 
++it("can retry an unavailable earlier workshop draft page without writing or exposing a teammate's draft", async () => {
++  const net = relay();
++  const { a, b } = await startWorkshop(net);
++  const scope = b.room.scope.key;
++  const key = draftKey("000000000000", scope, ben.id);
++  const other = draftKey("000000000000", scope, asha.id);
++  await b.kv.set(key, [{ id: "mine", text: "Ben's earlier idea", at: 1 }]);
++  await b.kv.set(other, [{ id: "theirs", text: "Asha's private idea", at: 1 }]);
++  const list = vi.spyOn(b.kv, "list").mockRejectedValueOnce(new Error("Fixture read temporarily unavailable"));
++  const read = vi.spyOn(b.kv, "get");
++  const swap = vi.spyOn(b.kv, "compareExchange");
++  const ops = net.room(WORKSHOP_ROOM).log.length;
++  await b.click("View earlier drafts");
++  expect(b.text()).toContain("Mini could not read your earlier drafts on this device.");
++  expect(b.text()).not.toContain("No earlier drafts on this page.");
++  await b.click("Retry earlier drafts");
++  const texts = [...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value);
++  expect(texts).toEqual(["Ben's earlier idea"]);
++  expect(b.text()).not.toContain("could not read");
++  expect(list).toHaveBeenCalledTimes(2);
++  expect(read.mock.calls.map(([id]) => id)).not.toContain(other);
++  expect(swap).not.toHaveBeenCalled();
++  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
++  expect(a.text()).not.toContain("Ben's earlier idea");
++});
++
+ it("discards only the confirmed earlier local idea and leaves the shared workshop intact", async () => {
+   const net = relay();
+   const { a, b } = await startWorkshop(net);

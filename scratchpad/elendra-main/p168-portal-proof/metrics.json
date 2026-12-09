@@ -1,0 +1,10 @@
+{
+  "meta": {
+    "binary": "/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/examples/elendra_packet_fixture",
+    "portalBinary": "/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/mini",
+    "node": "v24.16.0",
+    "startedAt": "2026-12-07T20:11:41.351Z",
+    "finishedAt": "2026-12-07T20:11:46.579Z"
+  },
+  "scenarios": {}
+}

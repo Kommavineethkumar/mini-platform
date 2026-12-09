@@ -1,0 +1,18 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 43.17s
+     Running tests/agent_answer_share.rs (target/debug/deps/agent_answer_share-670ec0ad9c6d229b)
+
+running 3 tests
+test answer_share_does_not_accept_extra_transcript_fields_or_unscoped_visibility ... ok
+test reviewed_answer_recovers_the_exact_saved_snapshot_without_writing_again ... ok
+test an_old_missing_attempt_cannot_recreate_an_answer ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+
+     Running tests/snapshot_quota.rs (target/debug/deps/snapshot_quota-5d49942f6b4cb2c8)
+
+running 1 test
+test retained_bytes_limit_is_atomic_scoped_and_survives_reopen ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+

@@ -1,0 +1,457 @@
+// @vitest-environment happy-dom
+// The start page is never empty: an address field that opens what was typed, starter tiles and an import on a fresh
+// install, a shield card in a private tab. And the bookmark file reader those imports go through.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+
+const store = new Map<string, unknown>();
+vi.mock("../mini", () => ({
+  standalone: false, isVisible: () => true, iframeRect: async () => null, refreshRect: async () => null, hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
+  ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
+  mini: {
+    on: () => () => {},
+    kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
+    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async () => ({})), request: vi.fn(async () => ({})),
+  },
+}));
+
+const S = await import("../state");
+const P = await import("./Pages");
+const { mini } = await import("../mini");
+const { parseBookmarkHtml, mergeBookmarkImport, safeBookmarkUrl, IMPORT_MAX } = await import("../core/bookmarkImport");
+const { emptyBookmarks } = await import("../core/bookmarks");
+
+// ---------------------------------------------------------------- fixtures: real exports, trimmed
+
+const CHROME = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<!-- This is an automatically generated file.
+     It will be read and overwritten.
+     DO NOT EDIT! -->
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>Bookmarks</TITLE>
+<H1>Bookmarks</H1>
+<DL><p>
+    <DT><H3 ADD_DATE="1700000000" LAST_MODIFIED="1700000100" PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
+    <DL><p>
+        <DT><A HREF="https://github.com/" ADD_DATE="1700000001" ICON="data:image/png;base64,AAAA">GitHub</A>
+        <DT><H3 ADD_DATE="1700000002">Work</H3>
+        <DL><p>
+            <DT><A HREF="https://linear.app/team" ADD_DATE="1700000003">Linear &amp; Co</A>
+            <DT><H3>Deep</H3>
+            <DL><p>
+                <DT><A HREF="https://example.com/deep?a=1&amp;b=2">Deep link</A>
+            </DL><p>
+        </DL><p>
+        <DT><A HREF="javascript:alert(document.cookie)">Bookmarklet</A>
+    </DL><p>
+    <DT><H3>Other bookmarks</H3>
+    <DL><p>
+        <DT><H3>Recipes</H3>
+        <DL><p>
+            <DT><A HREF="https://cooking.example/bread">Bread</A>
+        </DL><p>
+        <DT><A HREF="https://www.github.com">GitHub again</A>
+    </DL><p>
+</DL><p>
+`;
+
+// Safari: lower-case-ish attributes, ids on folders, Reading List, no closing </DT>, unquoted attrs here and there.
+const SAFARI = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<HTML>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<Title>Bookmarks</Title>
+<H1>Bookmarks</H1>
+<DT><H3 FOLDED>Favorites</H3>
+<DL><p>
+<DT><A HREF='https://en.wikipedia.org/wiki/Main_Page'>Wikipedia</A>
+<DT><A HREF=https://news.ycombinator.com/>Hacker News</A>
+</DL><p>
+<DT><H3 id="com.apple.ReadingList">Reading List</H3>
+<DL><p>
+<DT><A HREF="https://blog.example/post">A long <b>post</b> &#8212; part&nbsp;1</A>
+<DD>Saved for later
+<DT><A HREF="data:text/html,<script>alert(1)</script>">Data</A>
+<DT><A HREF="file:///etc/passwd">Local</A>
+<DT><A HREF=" JaVaScRiPt:void(0)">Sneaky</A>
+<DT><A HREF="java&#x09;script:alert(1)">Tabbed</A>
+<DT><A HREF="https://untitled.example/"></A>
+</DL><p>
+</HTML>`;
+
+describe("safeBookmarkUrl", () => {
+  it("keeps http(s) and rejects every other scheme, including disguised ones", () => {
+    expect(safeBookmarkUrl("https://a.example/x")).toBe("https://a.example/x");
+    expect(safeBookmarkUrl("  http://a.example  ")).toBe("http://a.example/");
+    for (const bad of ["javascript:alert(1)", " JAVASCRIPT:1", "java\tscript:alert(1)", "java&#x09;script:1", "data:text/html,x", "file:///etc/passwd", "place:sort=8", "chrome://settings", "about:blank", "ftp://x.example/", "https://", "https://a b.example/", ""]) {
+      expect(safeBookmarkUrl(bad), bad).toBeNull();
+    }
+  });
+});
+
+describe("parseBookmarkHtml", () => {
+  it("reads a Chrome export: toolbar contents unfiled, the first real folder kept for nested ones, entities decoded", () => {
+    const r = parseBookmarkHtml(CHROME);
+    expect(r.recognized).toBe(true);
+    expect(r.found).toBe(6);
+    expect(r.items.map((x) => [x.title, x.url, x.folder])).toEqual([
+      ["GitHub", "https://github.com/", null],
+      ["Linear & Co", "https://linear.app/team", "Work"],
+      ["Deep link", "https://example.com/deep?a=1&b=2", "Work"],
+      ["Bread", "https://cooking.example/bread", "Recipes"],
+    ]);
+    expect(r.folders).toEqual(["Work", "Recipes"]);
+    expect(r.items[0]!.addedAt).toBe(1700000001 * 1000);
+    expect(r.skipped).toEqual({ unsafe: 1, duplicate: 1, overCap: 0 });
+  });
+
+  it("reads a Safari export: Favorites unfiled, Reading List kept, quirky attributes, unsafe links dropped", () => {
+    const r = parseBookmarkHtml(SAFARI);
+    expect(r.items.map((x) => [x.title, x.url, x.folder])).toEqual([
+      ["Wikipedia", "https://en.wikipedia.org/wiki/Main_Page", null],
+      ["Hacker News", "https://news.ycombinator.com/", null],
+      ["A long post — part 1", "https://blog.example/post", "Reading List"],
+      ["untitled.example", "https://untitled.example/", "Reading List"],
+    ]);
+    expect(r.skipped.unsafe).toBe(4);
+    expect(r.items.some((x) => /script|data:|file:/i.test(x.url))).toBe(false);
+  });
+
+  it("skips URLs already stored, ignoring www, scheme and trailing slash", () => {
+    const r = parseBookmarkHtml(CHROME, { existing: ["http://www.linear.app/team/", "https://cooking.example/bread"] });
+    expect(r.items.map((x) => x.title)).toEqual(["GitHub", "Deep link"]);
+    expect(r.folders).toEqual(["Work"]);
+    expect(r.skipped.duplicate).toBe(3);
+  });
+
+  it("caps the import, 1000 by default", () => {
+    const many = (n: number) => `<DL><p>${Array.from({ length: n }, (_, i) => `<DT><A HREF="https://s${i}.example/">S${i}</A>`).join("\n")}</DL>`;
+    const r = parseBookmarkHtml(many(1005));
+    expect(IMPORT_MAX).toBe(1000);
+    expect(r.items.length).toBe(1000);
+    expect(r.skipped.overCap).toBe(5);
+    expect(parseBookmarkHtml(many(10), { max: 3 }).items.length).toBe(3);
+  });
+
+  it("does not recognise a file with no links, and survives unclosed tags", () => {
+    expect(parseBookmarkHtml("<html><body>hello</body></html>").recognized).toBe(false);
+    const r = parseBookmarkHtml(`<DL><DT><H3>Loose<DL><DT><A HREF="https://a.example/">A<DT><A HREF="https://b.example/">B</DL>`);
+    expect(r.items.map((x) => [x.title, x.folder])).toEqual([["A", "Loose"], ["B", "Loose"]]);
+  });
+});
+
+describe("mergeBookmarkImport", () => {
+  let n = 0;
+  const id = (p: string) => `${p}${++n}`;
+
+  it("reuses folders by name, creates the rest, and never adds a stored URL twice", () => {
+    const start = { folders: [{ id: "fw", name: "work" }], items: [{ id: "b0", url: "https://github.com/", title: "Mine", folder: null, addedAt: 1 }] };
+    const r = mergeBookmarkImport(start, parseBookmarkHtml(CHROME), id, 99);
+    expect(r.added).toBe(3);
+    expect(r.foldersAdded).toBe(1);
+    expect(r.state.folders.map((f) => f.name)).toEqual(["work", "Recipes"]);
+    expect(r.state.items.find((x) => x.url === "https://linear.app/team")!.folder).toBe("fw");
+    expect(r.state.items.filter((x) => x.url === "https://github.com/").length).toBe(1);
+    expect(r.state.items.find((x) => x.title === "Mine")).toBeTruthy();
+  });
+
+  it("does not leave empty folders behind", () => {
+    const first = mergeBookmarkImport(emptyBookmarks(), parseBookmarkHtml(CHROME), id);
+    const again = mergeBookmarkImport(first.state, parseBookmarkHtml(CHROME), id);
+    expect(again.added).toBe(0);
+    expect(again.foldersAdded).toBe(0);
+    expect(again.state.folders.length).toBe(first.state.folders.length);
+  });
+});
+
+// ---------------------------------------------------------------- the start page
+
+let root: HTMLElement;
+const onOpen = vi.fn();
+const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+const mount = async (privateTab = false) => { await act(() => { render(<P.StartPage onOpen={onOpen} privateTab={privateTab} />, root); }); await flush(); };
+const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s);
+const byLabel = (l: string) => root.querySelector<HTMLElement>(`[aria-label="${l}"]`);
+const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const type = async (text: string) => {
+  const input = q<HTMLInputElement>('input[aria-label="Search or enter address"]')!;
+  await act(() => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => { q("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+};
+
+beforeEach(() => {
+  store.clear(); onOpen.mockClear();
+  S.history.value = []; S.bookmarks.value = emptyBookmarks(); S.settings.value = { ...S.settings.value, searchEngine: "duckduckgo" };
+  P.startersHidden.value = null;
+  root = document.createElement("div"); document.body.appendChild(root);
+});
+afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+
+describe("resolveStartInput", () => {
+  it("opens addresses as they are and searches everything else with the scope", () => {
+    expect(P.resolveStartInput("example.com", "web", "duckduckgo")).toBe("https://example.com/");
+    expect(P.resolveStartInput("localhost:3000", "github")).toBe("http://localhost:3000/");
+    expect(P.resolveStartInput("mini://history", "mdn")).toBe("mini://history");
+    expect(P.resolveStartInput("css grid", "web", "google")).toBe("https://www.google.com/search?q=css+grid");
+    expect(P.resolveStartInput("css grid", "mdn")).toBe("https://developer.mozilla.org/en-US/search?q=css%20grid");
+    expect(P.resolveStartInput("preact", "github")).toBe("https://github.com/search?type=repositories&q=preact");
+    expect(P.resolveStartInput("Ada Lovelace", "wikipedia")).toBe("https://en.wikipedia.org/w/index.php?search=Ada%20Lovelace");
+    expect(P.resolveStartInput("javascript:alert(1)", "web", "duckduckgo")).toMatch(/^https:\/\/duckduckgo\.com\/\?q=/);
+    expect(P.resolveStartInput("   ")).toBeNull();
+  });
+});
+
+describe("StartPage", () => {
+  it("has a labelled search form that opens an address on Return", async () => {
+    await mount();
+    expect(q('form[role="search"]')!.getAttribute("aria-label")).toBe("Search or enter address");
+    await type("github.com/preactjs");
+    expect(onOpen).toHaveBeenCalledWith("https://github.com/preactjs");
+  });
+
+  it("searches with the person's engine for Web, and on the site of the chosen scope pill", async () => {
+    S.settings.value = { ...S.settings.value, searchEngine: "bing" };
+    await mount();
+    await type("flex gap");
+    expect(onOpen).toHaveBeenLastCalledWith("https://www.bing.com/search?q=flex+gap");
+    const group = q('[role="radiogroup"]')!;
+    expect(group.getAttribute("aria-label")).toBe("Search with");
+    expect([...group.querySelectorAll('[role="radio"]')].map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Web", "true"], ["GitHub", "false"], ["MDN", "false"], ["Wikipedia", "false"]]);
+    await act(() => { btn("MDN")!.click(); });
+    expect(btn("MDN")!.getAttribute("aria-checked")).toBe("true");
+    expect(q<HTMLInputElement>("input[name=q]")!.placeholder).toBe("Search MDN or enter address");
+    await type("flex gap");
+    expect(onOpen).toHaveBeenLastCalledWith("https://developer.mozilla.org/en-US/search?q=flex%20gap");
+  });
+
+  it("moves between scope pills with arrow keys", async () => {
+    await mount();
+    const group = q('[role="radiogroup"]')!;
+    await act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
+    expect(btn("Wikipedia")!.getAttribute("aria-checked")).toBe("true");
+    expect(btn("Wikipedia")!.tabIndex).toBe(0);
+  });
+
+  it("does nothing for an empty field", async () => {
+    await mount();
+    await type("   ");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("never shows 'Nothing here yet' on a fresh install: starter tiles and an import instead", async () => {
+    await mount();
+    expect(root.textContent).not.toContain("Nothing here yet");
+    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeTruthy();
+    expect(byLabel("Open Wikipedia")).toBeTruthy();
+    expect(byLabel("Add GitHub to bookmarks")).toBeTruthy();
+    expect(btn("Import bookmarks…")).toBeTruthy();
+    expect(q('[role="status"][aria-live="polite"]')).toBeTruthy();
+    await act(() => { byLabel("Open Wikipedia")!.click(); });
+    expect(onOpen).toHaveBeenCalledWith("https://en.wikipedia.org/");
+  });
+
+  it("pins a starter to bookmarks in one click, and unpins it again", async () => {
+    await mount();
+    await act(async () => { byLabel("Add GitHub to bookmarks")!.click(); });
+    await flush();
+    expect(S.bookmarks.value.items.map((b) => [b.title, b.url])).toEqual([["GitHub", "https://github.com/"]]);
+    const pin = byLabel("Remove GitHub from bookmarks")!;
+    expect(pin.getAttribute("aria-pressed")).toBe("true");
+    // the pinned starter is not listed twice
+    expect(root.querySelector('section[aria-label="Bookmarks"]')).toBeNull();
+    await act(async () => { pin.click(); });
+    await flush();
+    expect(S.bookmarks.value.items).toEqual([]);
+  });
+
+  it("hides suggestions and remembers it", async () => {
+    await mount();
+    await act(async () => { btn("Hide suggestions")!.click(); });
+    await flush();
+    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
+    expect(store.get(P.HIDE_STARTERS_KEY)).toBe(true);
+    expect(btn("Show suggestions")).toBeTruthy();
+    act(() => { render(null, root); });
+    P.startersHidden.value = null;
+    await mount();
+    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
+  });
+
+  it("shows recent pages instead of suggestions once there is history", async () => {
+    S.history.value = [{ url: "https://a.example/", title: "A site", visitedAt: 1 } as any];
+    await mount();
+    expect(root.querySelector('section[aria-label="Recently visited"]')!.textContent).toContain("A site");
+    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
+    expect(btn("Import bookmarks…")).toBeUndefined();
+  });
+
+  it("imports a bookmarks file and announces the count", async () => {
+    await mount();
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    expect(input.accept).toBe(".html,.htm,text/html");
+    const file = new File([CHROME], "bookmarks.html", { type: "text/html" });
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    expect(S.bookmarks.value.items.length).toBe(4);
+    expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Work", "Recipes"]);
+    expect(q('.imp-status[aria-live="polite"]')!.textContent).toBe("Imported 4 bookmarks into 2 new folders");
+  });
+
+  it("says so when the file holds no bookmarks", async () => {
+    await mount();
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File(["<p>hi</p>"], "x.html")], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    expect(q(".imp-status")!.textContent).toBe("No bookmarks found in that file");
+    expect(S.bookmarks.value.items).toEqual([]);
+  });
+
+  it("in a private tab: a shield card and the address field, no suggestions or import", async () => {
+    await mount(true);
+    expect(q("h1")!.textContent).toBe("Private tab");
+    const shield = root.querySelector('section[aria-label="Private browsing"]')!;
+    expect(shield).toBeTruthy();
+    expect(shield.textContent).toContain("No history");
+    expect(shield.textContent).toContain("Cookies cleared on close");
+    expect(shield.textContent).toContain("Kept from the agent");
+    expect(q("form.start-search.private")).toBeTruthy();
+    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
+    expect(btn("Import bookmarks…")).toBeUndefined();
+    await type("example.org");
+    expect(onOpen).toHaveBeenCalledWith("https://example.org/");
+  });
+
+  it("keeps the new folder name in the field until one bookmark write is confirmed", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = q<HTMLInputElement>('input[placeholder="New folder"]')!;
+    await act(() => { input.value = "Research backlog"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const originalSet = mini.kv.set;
+    const saving = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => { await gate; await originalSet(key, value); });
+    try {
+      const add = byLabel("Add folder")!;
+      await act(() => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
+        add.click();
+      });
+      await vi.waitFor(() => expect(saving).toHaveBeenCalledTimes(1));
+      expect(input.value).toBe("Research backlog");
+      expect(byLabel("Delete folder Research backlog")).toBeNull();
+    } finally {
+      await act(async () => { release(); await gate; });
+      saving.mockRestore();
+    }
+    await vi.waitFor(() => expect(input.value).toBe(""));
+    expect(byLabel("Delete folder Research backlog")).not.toBeNull();
+    expect(S.bookmarks.value.folders).toHaveLength(1);
+  });
+
+  it("does not show a folder that failed to save and lets the user retry its name", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = q<HTMLInputElement>('input[placeholder="New folder"]')!;
+    await act(() => { input.value = "Retry this folder"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+    const saving = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Write denied"));
+    try {
+      await act(() => byLabel("Add folder")!.click());
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t save the folder"));
+      expect(S.bookmarks.value.folders).toEqual([]);
+      expect(input.value).toBe("Retry this folder");
+      expect(byLabel("Delete folder Retry this folder")).toBeNull();
+      await act(() => byLabel("Add folder")!.click());
+      await vi.waitFor(() => expect(byLabel("Delete folder Retry this folder")).not.toBeNull());
+      expect(input.value).toBe("");
+      expect(saving).toHaveBeenCalledTimes(2);
+    } finally { saving.mockRestore(); }
+  });
+
+  it("keeps the selected bookmark folder until deletion is saved", async () => {
+    const saved = {
+      folders:[{ id:"folder1", name:"Current folder" }, { id:"folder2", name:"Other folder" }],
+      items:[{ id:"stay", url:"https://stay.example/", title:"Keep this bookmark", folder:"folder1", addedAt:1 }],
+    };
+    S.bookmarks.value = saved;
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const nav = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('nav[aria-label="Folders"] button')]
+      .find(b => b.querySelector(".t")?.textContent === name)!;
+    await act(() => nav("Current folder").click());
+    await mini.kv.set("browser.bookmarks", saved);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const originalSet = mini.kv.set;
+    const saving = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => { await gate; await originalSet(key, value); });
+    try {
+      await act(() => { const remove = byLabel("Delete folder Current folder")!; remove.click(); remove.click(); });
+      await vi.waitFor(() => expect(saving).toHaveBeenCalledTimes(1));
+      expect(nav("Current folder").getAttribute("aria-current")).toBe("page");
+      await act(() => nav("Other folder").click());
+    } finally {
+      await act(async () => { release(); await gate; });
+      saving.mockRestore();
+    }
+    await vi.waitFor(() => expect(byLabel("Delete folder Current folder")).toBeNull());
+    expect(nav("Other folder").getAttribute("aria-current")).toBe("page");
+    expect(S.bookmarks.value.items).toMatchObject([{ id:"stay", folder:null }]);
+  });
+
+  it("does not leave a selected bookmark folder when deletion fails", async () => {
+    const saved = { folders:[{ id:"folder1", name:"Current folder" }], items:[] };
+    S.bookmarks.value = saved;
+    await mini.kv.set("browser.bookmarks", saved);
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const folder = [...root.querySelectorAll<HTMLButtonElement>('nav button')].find(b => b.querySelector(".t")?.textContent === "Current folder")!;
+    await act(() => folder.click());
+    const saving = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Could not write"));
+    try {
+      await act(() => byLabel("Delete folder Current folder")!.click());
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t delete the folder"));
+      expect(folder.getAttribute("aria-current")).toBe("page");
+      expect(S.bookmarks.value).toEqual(saved);
+      expect(saving).toHaveBeenCalledTimes(1);
+    } finally { saving.mockRestore(); }
+  });
+
+  it("puts Import bookmarks… in the Bookmarks page header", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    expect(btn("Import bookmarks…")).toBeTruthy();
+  });
+});
+
+describe("importSummary", () => {
+  it("counts in words a person reads", () => {
+    expect(P.importSummary(24, 0, 0, 0)).toBe("Imported 24 bookmarks");
+    expect(P.importSummary(1, 1, 0, 0)).toBe("Imported 1 bookmark into 1 new folder");
+    expect(P.importSummary(0, 0, 5, 0)).toBe("Those bookmarks are already here");
+    expect(P.importSummary(1000, 0, 0, 20)).toBe("Imported 1,000 bookmarks · 20 more skipped (limit 1,000)");
+  });
+});
+
+it("finishes the selected bookmarks import before accepting another file", async () => {
+  await mount();
+  let finish!: (html: string) => void;
+  const held = new Promise<string>(resolve => { finish = resolve; });
+  const first = new File([], "first.html");
+  const second = new File(['<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://fixture.test/second">Second</A></DL>'], "second.html");
+  const readFirst = vi.spyOn(first, "text").mockReturnValue(held);
+  const readSecond = vi.spyOn(second, "text");
+  const input = q<HTMLInputElement>('input[type="file"]')!;
+  const pick = (file: File) => {
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  try {
+    await act(() => { pick(first); pick(second); });
+    expect(readFirst).toHaveBeenCalledTimes(1);
+    expect(readSecond).not.toHaveBeenCalled();
+    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(q(".imp-status")?.textContent).toBe("Importing bookmarks…");
+    expect(S.bookmarks.value.items).toEqual([]);
+  } finally { await act(async () => { finish(CHROME); await held; }); }
+  await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+  expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(false);
+  await act(() => { pick(second); });
+  await vi.waitFor(() => expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(true));
+  expect(readSecond).toHaveBeenCalledTimes(1);
+});

@@ -1,0 +1,42 @@
+diff --git a/apps/reader/src/view/PrintDialog.tsx b/apps/reader/src/view/PrintDialog.tsx
+index 8bcf19cdd..52adaa6f6 100644
+--- a/apps/reader/src/view/PrintDialog.tsx
++++ b/apps/reader/src/view/PrintDialog.tsx
+@@ -78,7 +78,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
+         <Radio name={RADIO_NAME} checked={kind === "current"} onChange={() => setKind("current")} label="Current page" sub={`Page ${page}`} />
+         <div class="print-range">
+           <Radio name={RADIO_NAME} checked={kind === "range"} onChange={() => setKind("range")} label="Pages" />
+-          <Field ariaLabel="Page range" placeholder="e.g. 3-7" value={text} error={rangeError} onEnter={print}
++          <Field ariaLabel="Page range" placeholder="e.g. 3-7" value={text} error={rangeError} onEnter={kind === "range" ? print : undefined}
+             onInput={(v) => { setText(v); setKind("range"); }} />
+         </div>
+       </div>
+diff --git a/apps/reader/test/printDialog.test.tsx b/apps/reader/test/printDialog.test.tsx
+index f6a687ea7..8346bb5f2 100644
+--- a/apps/reader/test/printDialog.test.tsx
++++ b/apps/reader/test/printDialog.test.tsx
+@@ -137,6 +137,24 @@ describe("PrintDialog: choosing", () => {
+     expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3]);
+   });
+ 
++  it("does not use an inactive page range field to print another selection", async () => {
++    field().focus();
++    await key("Enter", field());
++    expect(onPrint).not.toHaveBeenCalled();
++    await type("2-3");
++    await click(radios()[1]);
++    field().focus();
++    await key("Enter", field());
++    expect(onPrint).not.toHaveBeenCalled();
++    expect(field().value).toBe("2-3");
++    await click(printBtn());
++    expect(onPrint).toHaveBeenCalledExactlyOnceWith([4]);
++    onPrint.mockClear();
++    await click(radios()[2]);
++    await key("Enter", field());
++    expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3]);
++  });
++
+   it("Enter in the field prints when valid and not when invalid", async () => {
+     await type("2-3");
+     await key("Enter", field());

@@ -1,0 +1,100 @@
+$ vitest run --passWithNoTests test/collab.ui.test.tsx -t "keeps the Canvas reply open and unsent"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ❯ test/collab.ui.test.tsx (66 tests | 1 failed | 63 skipped) 760ms
+   ↓ Canvas in a team workspace > a drawn rectangle reaches a teammate, and theirs shows up here
+   ↓ Canvas in a team workspace > a drag travels live on presence and lands as one durable write on release
+   ↓ Canvas in a team workspace > a long drag writes at most every 250 ms, as one undo step
+   ↓ Canvas in a team workspace > shows teammates' cursors and their in-flight drags
+   ↓ Canvas in a team workspace > moving a frame is one write whatever it holds, and its live drag carries only the frame
+   ↓ Canvas in a team workspace > a teammate's live drag of a frame moves what it holds here, from the frame's id alone
+   ↓ Canvas in a team workspace > shapes drawn, resized and written inside a frame are stored relative to it
+   ↓ Canvas in a team workspace > concurrent edits of different properties merge; the same property shows a conflict toast
+   ↓ Canvas in a team workspace > deletes with the keyboard, and undo brings the shape back with its props
+   ↓ Canvas in a team workspace > an undo issued while the delete is still on its way brings the shape back, and history matches the canvas
+   ↓ Canvas in a team workspace > shows the room status, and warns near the room's entry cap
+   ↓ Canvas in a team workspace > a view-only role sees the canvas but has no tools and sends nothing
+   ↓ A canvas the first Canvas wrote, in canvas coordinates > a viewer sees it where it was drawn, and sends nothing
+   ↓ A canvas the first Canvas wrote, in canvas coordinates > the first writer to open it converts it once: the marker first, then each shape inside a frame
+   ↓ A canvas the first Canvas wrote, in canvas coordinates > two writers opening it at once both convert, and nothing moves twice
+   ↓ A canvas the first Canvas wrote, in canvas coordinates > a writer opening it half-way through someone's conversion converts only what is left
+   ↓ A canvas the first Canvas wrote, in canvas coordinates > a conversion the portal refuses part of (while it opens) is shown as the room holds it, and the next writer finishes it
+   ↓ A canvas the first Canvas wrote, in canvas coordinates > a conversion the portal refuses part of (once it is open) is shown as the room holds it, and the next writer finishes it
+   ↓ Canvas in a personal workspace > keeps the canvas on this device and opens nothing on the network
+   ↓ Canvas in a personal workspace > moving to a team workspace opens that workspace's canvas
+   ↓ Canvas chat > P95 saved chat draft is private until its author sends it to the intended Canvas
+   ↓ Canvas chat > joins the canvas's channel, shows what is unread, and mentions someone picked from the people here
+   ↓ Canvas chat > lets IME finish a room chat mention and sends only on a fresh Enter
+   ↓ Canvas chat > does not carry an unsent chat message into the next Canvas project
+   ↓ Canvas chat > keeps an old room's delayed send confirmation out of the new chat
+   ↓ Canvas chat > uses the Canvas Portal account even when the host messaging default points elsewhere
+   ↓ Canvas chat > does not show or replay an older profile's pending chat as a signed-in replacement
+   ↓ Canvas chat > restores an explicitly saved chat draft for its author and conversation without sending
+   ↓ Canvas chat > retries reading the private chat draft without closing chat or writing a message
+   ↓ Canvas chat > holds a saved Canvas send after interruption and checks the exact receipt without resending
+   ↓ Canvas chat > does not clear a newer private draft when an older message is confirmed
+   ↓ Canvas chat > keeps the saved Canvas draft accessible beside newer text without discarding or sending either
+   ↓ Canvas chat > does not replace a newer saved draft after an older send is refused
+   ↓ Canvas chat > offers a copyable saved chat draft to its original author after becoming view-only
+   ↓ Canvas chat > shows a message sent offline as waiting, and stores it once when the portal is back
+   ↓ Canvas chat > a chat that could not open while the portal was away opens when the canvas is live again
+   ↓ Canvas chat > a viewer reads the chat without a composer, and someone not in it is told how to get in
+   ↓ Canvas chat > has no chat on a personal canvas
+   ✓ Comments on frames > keeps the Canvas reply open and unsent on 'composing Escape'  329ms
+   ✓ Comments on frames > keeps the Canvas reply open and unsent on 'fallback composition Enter' 240ms
+   × Comments on frames > keeps the Canvas reply open and unsent on 'held Enter' 190ms
+     → expected '' to be '確認しました' // Object.is equality
+   ↓ Comments on frames > restores a local unsent draft on reopen, only for the same stable frame, board and writer
+   ↓ Comments on frames > lets only the author copy a private draft after its frame is removed and Canvas reopens
+   ↓ Comments on frames > keeps the private draft instead of posting if its frame is removed while the send is reserved
+   ↓ Comments on frames > lets the original reviewer copy an unsent frame draft after becoming view-only
+   ↓ Comments on frames > does not offer a second send after the panel is closed while a persisted submission is in flight
+   ↓ Comments on frames > restores unsent replies by exact thread and author, without posting when the panel reopens
+   ↓ Comments on frames > keeps an open saved reply copyable when a teammate resolves the thread
+   ↓ Comments on frames > does not offer a second reply while its first submission waits for acknowledgment
+   ↓ Comments on frames > recovers private feedback drafts across a packaged Canvas host restart
+   ↓ Comments on frames > replays a durable offline reply once after Canvas remounts
+   ↓ Comments on frames > keeps a separate unsent comment for each frame and sends it only to that frame
+   ↓ Comments on frames > submits one fallback Canvas comment for Enter and submit in the same tick
+   ↓ Comments on frames > keeps the newer private fallback reply in the same thread after a late confirmation
+   ↓ Comments on frames > keeps the newer private fallback reply in the other thread after a late confirmation
+   ↓ Comments on frames > keeps a delayed Canvas comment error off a different frame
+   ↓ Comments on frames > does not clear a different frame's draft when the first frame's send is acknowledged late
+   ↓ Comments on frames > checks a pending comment's acknowledgement only while the frame is on screen, and once at once on show
+   ↓ Comments on frames > keeps a new draft typed on the same frame while its earlier send is pending
+   ↓ Comments on frames > a comment left on a frame reaches a teammate on exactly that frame, and their reply and resolution show up live
+   ↓ Comments on frames > refuses a stale resolution after a teammate resolves and reopens the same thread
+   ↓ Comments on frames > does not submit a new thread resolution while offline
+   ↓ Comments on frames > shows a pending resolution as unconfirmed and prevents a second action
+   ↓ Comments on frames > a marker follows its frame when moved; a deleted frame keeps its thread as frame removed, and undo brings it back
+   ↓ Comments on frames > a view-only role sees the markers and threads but cannot add, and says so
+   ↓ dismisses just one Canvas refused message before the panel repaint
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/collab.ui.test.tsx > Comments on frames > keeps the Canvas reply open and unsent on 'held Enter'
+AssertionError: expected '' to be '確認しました' // Object.is equality
+
+- Expected
++ Received
+
+- 確認しました
+
+ ❯ test/collab.ui.test.tsx:1627:24
+    1625|     expect(composing.defaultPrevented).toBe(repeat);
+    1626|     expect(field("Reply to Asha")).toBe(area);
+    1627|     expect(area.value).toBe(text);
+       |                        ^
+    1628|     expect(document.activeElement).toBe(area);
+    1629|     const replies = () => notes.entries().filter(entry => entry.value.…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed | 63 skipped (66)
+   Start at  07:31:26
+   Duration  4.05s (transform 1.36s, setup 0ms, collect 1.78s, tests 760ms, environment 635ms, prepare 170ms)
+
+error: script "test" exited with code 1

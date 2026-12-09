@@ -1,0 +1,126 @@
+diff --git a/apps/portal/src/packet-history-ui.test.ts b/apps/portal/src/packet-history-ui.test.ts
+index c0a336a5f..4357d7ad4 100644
+--- a/apps/portal/src/packet-history-ui.test.ts
++++ b/apps/portal/src/packet-history-ui.test.ts
+@@ -717,5 +717,57 @@ it("dismisses an old snapshot delete review when the account changes", async ()
+   await openDelete(next.title);
+   await click("Delete snapshot");
+   expect(fx.request.mock.calls.filter(call => call[1] === "DELETE").map(call => call.slice(0, 3)))
+-    .toEqual([["next-account", "DELETE", "/snapshots/next"]]);
++    .toEqual([["next-account", "DELETE", "/orgs/org/snapshots/next"]]);
+ });
++
++it.skipIf(!process.env.MINI_SNAPSHOT_DELETE_FIXTURE)("can revoke one exact snapshot on a disposable Portal", async () => {
++  const f = JSON.parse(process.env.MINI_SNAPSHOT_DELETE_FIXTURE!) as {
++    base: string; org: string; project: string; author: { id: string; token: string }; peer: { id: string; token: string };
++  };
++  const url = new URL(f.base);
++  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || url.pathname !== "/portal/v1")
++    throw new Error("Use the disposable loopback Portal runner.");
++  const raw = async (token: string, method: string, path: string, body?: unknown) => {
++    const res = await fetch(f.base + path, { method, redirect: "error", signal: AbortSignal.timeout(4000),
++      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
++      body: body === undefined ? undefined : JSON.stringify(body),
++    });
++    const value = await res.json().catch(() => ({}));
++    if (!res.ok) throw { ...value.error, status: res.status, message: value.error?.message ?? `Portal returned ${res.status}` };
++    return value;
++  };
++  const make = (token: string, title: string) => raw(token, "POST", `/orgs/${f.org}/snapshots`,
++    { title, kind: "report", projectId: f.project, content: title, visibility: "org" });
++  const first = await make(f.author.token, "Keep first fixture report");
++  const second = await make(f.peer.token, "Revoke second fixture report");
++  expect((await raw(f.author.token, "GET", `/snapshots/${second.snapshot.id}`)).content).toBe("Revoke second fixture report");
++  fx.orgId = f.org;
++  fx.user = f.author.id;
++  const writes: { account: string; path: string }[] = [];
++  fx.request.mockImplementation(async (account, method, path, body) => {
++    if (method !== "GET") writes.push({ account, path });
++    return raw(account === "reader-account" ? f.author.token : f.peer.token, method, path, body);
++  });
++  const show = () => act(async () => render(h("div", {}, h(Shared, {}), h(ConfirmHost, {})), root));
++  const review = async (title: string) => {
++    const selector = `button[aria-label="Delete ${title}"]`;
++    await vi.waitFor(() => expect(root.querySelector(selector)).toBeTruthy());
++    await act(() => root.querySelector<HTMLButtonElement>(selector)!.click());
++    await vi.waitFor(() => expect(button("Delete snapshot")).toBeTruthy());
++  };
++  await show();
++  await review("Keep first fixture report");
++  const old = button("Delete snapshot")!;
++  fx.account = "fixture-peer";
++  fx.user = f.peer.id;
++  setAccount(fx.account);
++  await show();
++  await act(() => old.click());
++  expect(writes).toEqual([]);
++  await review("Revoke second fixture report");
++  await click("Delete snapshot");
++  await vi.waitFor(() => expect(writes).toEqual([{ account: "fixture-peer", path: `/orgs/${f.org}/snapshots/${second.snapshot.id}` }]));
++  await vi.waitFor(() => expect(root.textContent).not.toContain("Revoke second fixture report"));
++  await expect(raw(f.author.token, "GET", `/snapshots/${second.snapshot.id}`)).rejects.toMatchObject({ status: 404 });
++  expect((await raw(f.peer.token, "GET", `/snapshots/${first.snapshot.id}`)).content).toBe("Keep first fixture report");
++}, 12000);
+diff --git a/apps/portal/src/portal.ts b/apps/portal/src/portal.ts
+index 338bbcf4d..f5682e942 100644
+--- a/apps/portal/src/portal.ts
++++ b/apps/portal/src/portal.ts
+@@ -1501,7 +1501,8 @@ export async function packetReviews(org: string, projectId: string, packetId: st
+ export const projectSearch = async (p: string, q: string): Promise<ProjectSearch> => normSearch(await req("GET", `/projects/${enc(bare(p))}/search${qs({ q: cleanQuery(q) })}`), p);
+ /** One task through the normal checks (`GET /tasks/{id}`). */
+ export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask(r?.task ?? r); };
+-export const deleteSnapshot = (id: string) => req("DELETE", `/snapshots/${enc(id)}`);
++export const deleteSnapshot = (org: string, id: string, targetAccount: string) =>
++  req("DELETE", `/orgs/${enc(org)}/snapshots/${enc(id)}`, undefined, targetAccount);
+ /** `POST /orgs/{o}/snapshots/{id}/pin`: pin a project-scoped snapshot to its project's home, or unpin it (Prompt 21). */
+ export const pinSnapshot = async (o: string, id: string, pinned: boolean) => {
+   const r: any = await req("POST", `/orgs/${enc(o)}/snapshots/${enc(id)}/pin`, { pinned });
+diff --git a/apps/portal/src/sections/Shared.tsx b/apps/portal/src/sections/Shared.tsx
+index b99e2cdd5..2edc8df00 100644
+--- a/apps/portal/src/sections/Shared.tsx
++++ b/apps/portal/src/sections/Shared.tsx
+@@ -131,7 +131,7 @@ function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string;
+     const current = () => !review.signal.aborted && api.getAccount() === s.account;
+     try {
+       if (!(await confirmDialog({ signal: review.signal, title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" })) || !current()) return false;
+-      await api.deleteSnapshot(m.id);
++      await api.deleteSnapshot(org, m.id, s.account);
+       if (!current()) return true;
+       setOlder(x => x.filter(i => i.id !== m.id));
+       setOpenId(id => id === m.id ? null : id);
+diff --git a/tools/e2e/portal-channel-scope.e2e.mjs b/tools/e2e/portal-channel-scope.e2e.mjs
+index 22423e9fc..32dddae09 100644
+--- a/tools/e2e/portal-channel-scope.e2e.mjs
++++ b/tools/e2e/portal-channel-scope.e2e.mjs
+@@ -9,7 +9,9 @@ import { readFile,mkdtemp,rm } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+ import { resolve,join } from 'node:path';
+ import { setTimeout as pause } from 'node:timers/promises';
+-const [bin,bun] = process.argv.slice(2);
++// Append snapshot-delete to run the snapshot-revocation scenario with the same fixture.
++const [bin,bun,scenario='channel'] = process.argv.slice(2);
++assert(['channel','snapshot-delete'].includes(scenario));
+ assert.equal(createHash('sha256').update(await readFile(bin)).digest('hex'),'1011be63f6f5fbe2a0b604ce05b14a6b41749751f9ae9c16d614525a6dad3272');
+ const home=await mkdtemp(join(tmpdir(),'mini-portal-channel-'));
+ const env={HOME:home,MINI_HOME:home,MINI_KEYSTORE:'keyfile',MINI_SHELL_ENV:'0',PATH:'/opt/homebrew/bin:/usr/bin:/bin'};
+@@ -49,14 +51,15 @@ try {
+   const author=await member('Author',workspace);
+   const peer=await member('Teammate',workspace);
+   const control=await member('Control',elsewhere);
+-  stage='rendered project channel checks';
+-  const test=spawn(resolve(bun),['run','test','src/messages-ui.test.ts','-t','real disposable Portal'],{cwd:resolve('apps/portal'),stdio:'inherit',env:{
+-    ...env,MINI_CHANNEL_PORTAL_FIXTURE:JSON.stringify({base:base+'/portal/v1',org,workspace,project,author,peer,control}),
++  stage='rendered '+scenario+' checks';
++  const snapshot=scenario==='snapshot-delete';
++  const test=spawn(resolve(bun),['run','test',snapshot?'src/packet-history-ui.test.ts':'src/messages-ui.test.ts','-t',snapshot?'revoke one exact snapshot on a disposable Portal':'real disposable Portal'],{cwd:resolve('apps/portal'),stdio:'inherit',env:{
++    ...env,[snapshot?'MINI_SNAPSHOT_DELETE_FIXTURE':'MINI_CHANNEL_PORTAL_FIXTURE']:JSON.stringify({base:base+'/portal/v1',org,workspace,project,author,peer,control}),
+   }});
+   const [status]=await once(test,'exit');
+   assert.equal(status,0);
+-  console.log('PASS: exact project channel and excluded control');
+-} catch { throw new Error('Disposable channel rehearsal stopped at '+stage); }
++  console.log('PASS: '+scenario+' rehearsal');
++} catch { throw new Error('Disposable Portal rehearsal stopped at '+stage); }
+ finally {
+   if(portal?.pid && portal.exitCode===null && portal.signalCode===null){
+     const done=once(portal,'exit');portal.kill('SIGTERM');

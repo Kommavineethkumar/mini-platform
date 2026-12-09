@@ -1,0 +1,41 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/brief.ui.test.tsx (12 tests | 1 failed | 11 skipped) 49ms
+   ↓ brief screen > is usable from the keyboard: choose a section, edit, save, cancel
+   ↓ brief screen > shows that an in-flight save cannot take more typing and opens fresh editing when it settles
+   ↓ brief screen > keeps the active edit until it is saved or cancelled before another section opens
+   ↓ brief screen > keeps a section editor open when a teammate deletes the section, then saves only a private draft
+   × brief screen > requires a fresh delete confirmation after a teammate edits the section 49ms
+     → the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+   ↓ brief screen > shows who is editing which section
+   ↓ brief screen > keeps a same-lines clash as a draft and recovers it with Keep both
+   ↓ brief screen > keeps a conflict draft when a teammate changes the shared text during comparison
+   ↓ brief screen > lets a read-only member read the brief and see editors but not write
+   ↓ brief screen > shares a personal note only after the person confirms
+   ↓ P31 real Portal leaves a deleted section gone until the author explicitly restores it
+   ↓ P163 real Portal preserves the submitted text when a teammate wins the same-line edit
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/brief.ui.test.tsx > brief screen > requires a fresh delete confirmation after a teammate edits the section
+AssertionError: the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ test/brief.ui.test.tsx:181:71
+    179|     const goal = () => orderedSections(b.room()).find(s => s.heading =…
+    180|     await act(() => { button(a.host, "Delete Goal").click(); });
+    181|     expect(a.host.querySelector('[role="alertdialog"]')?.textContent).…
+       |                                                                       ^
+    182|     await act(() => { button(b.host, "Edit Goal").click(); });
+    183|     await type(must(b.host.querySelector("textarea"), "section editor"…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 skipped (12)
+   Start at  05:51:51
+   Duration  4.22s (transform 647ms, setup 0ms, collect 2.41s, tests 49ms, environment 475ms, prepare 930ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/brief.ui.test.tsx -t requires a fresh delete confirmation

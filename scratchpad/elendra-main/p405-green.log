@@ -1,0 +1,1 @@
+PASS: Portal listing, pilot offer and installed update matched. Control stayed on the previous version; rollback restored it on the pilot without losing its settings.

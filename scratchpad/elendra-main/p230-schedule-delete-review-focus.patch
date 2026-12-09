@@ -1,0 +1,81 @@
+--- a/apps/schedule/src/EventDialog.tsx
++++ b/apps/schedule/src/EventDialog.tsx
+@@ -47,13 +47,26 @@
+   const [confirming, setConfirming] = useState(false);
+   const [failure, setFailure] = useState<string | null>(null);
+   const writing = useRef(false);
++  const form = useRef<HTMLFormElement>(null);
++  const keep = useRef<HTMLButtonElement>(null);
++  const reviewingDeletion = useRef(false);
++  useLayoutEffect(() => {
++    const wasReviewing = reviewingDeletion.current;
++    reviewingDeletion.current = confirming;
++    if (confirming) keep.current?.focus({ preventScroll: true });
++    else if (wasReviewing) form.current?.querySelector("input")?.focus({ preventScroll: true });
++  }, [confirming]);
+   const active = useRef(true);
+   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+   const patch = (p: Partial<Draft>) => {
+     if (writing.current) return;
+     setDraft((d) => ({ ...d, ...p })); setFailure(null);
+   };
+-  const dismiss = () => { if (!writing.current) onClose(); };
++  const dismiss = () => {
++    if (writing.current) return;
++    if (reviewingDeletion.current) setConfirming(false);
++    else onClose();
++  };
+ 
+   const value = eventOf(draft, host, known, base);
+   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
+@@ -113,7 +126,7 @@
+               {series ? `Delete only ${occurrence ?? "this one"}, or every time it happens?`
+                 : wasPrivate ? "Delete this event from this device?" : "Delete this event for everyone who can see it?"}
+             </span>
+-            <Button onClick={() => setConfirming(false)} disabled={busy !== null}>Keep {series ? "them" : "it"}</Button>
++            <button ref={keep} type="button" class="btn" onClick={dismiss} disabled={busy !== null}>Keep {series ? "them" : "it"}</button>
+             {series && <Button kind="danger" onClick={() => void remove("one")} disabled={busy !== null}>{busy === "delete" ? "Deleting…" : "This one"}</Button>}
+             <Button kind="danger" onClick={() => void remove("all")} disabled={busy !== null}>{busy === "delete" ? "Deleting…" : series ? "All of them" : "Delete"}</Button>
+           </>
+@@ -127,7 +140,7 @@
+         )
+       }
+     >
+-      <form class="event-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
++      <form ref={form} class="event-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+         <fieldset disabled={confirming || busy !== null} style={{ display: "contents" }}>
+           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
+               inside an app's frame (it is cross-origin to the shell) with a console error. */}
+--- a/apps/schedule/test/event-dialog.ui.test.tsx
++++ b/apps/schedule/test/event-dialog.ui.test.tsx
+@@ -97,3 +97,30 @@
+   expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Keep this draft" }), "everyone");
+   expect(onDelete).not.toHaveBeenCalled();
+ });
++
++it("Escape leaves delete review instead of dropping the draft, and returns focus to editing", async () => {
++  const onSave = vi.fn(async () => {});
++  const onDelete = vi.fn(async () => {});
++  const onClose = vi.fn();
++  await show({ mode: "edit", onSave, onDelete, onClose });
++  await act(() => {
++    title().value = "Unsent revised title";
++    title().dispatchEvent(new Event("input", { bubbles: true }));
++    button("Delete").click();
++  });
++  const focusedDuringReview = document.activeElement;
++  await act(() => {
++    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
++  });
++  expect(onClose).not.toHaveBeenCalled();
++  expect(onSave).not.toHaveBeenCalled();
++  expect(onDelete).not.toHaveBeenCalled();
++  expect(focusedDuringReview?.textContent).toBe("Keep it");
++  expect(button("Keep it")).toBeUndefined();
++  expect(title().value).toBe("Unsent revised title");
++  expect(document.activeElement).toBe(title());
++  await act(() => {
++    title().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
++  });
++  expect(onClose).toHaveBeenCalledTimes(1);
++});

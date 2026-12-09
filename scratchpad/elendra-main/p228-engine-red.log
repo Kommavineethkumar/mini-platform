@@ -1,0 +1,229 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/reviewed-edit.test.ts (2 tests | 2 failed) 22ms
+   × stores the edited turn and replacement user item together before calling the model 8ms
+     → expected [ 'Original question', …(1) ] to deeply equal [ 'Reviewed replacement' ]
+   × keeps a competing transcript when it changes between preparation and the first atomic write 14ms
+     → promise resolved "{ run: { id: 'run_1', …(21) }, …(2) }" instead of rejecting
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/reviewed-edit.test.ts > stores the edited turn and replacement user item together before calling the model
+AssertionError: expected [ 'Original question', …(1) ] to deeply equal [ 'Reviewed replacement' ]
+
+- Expected
++ Received
+
+  [
++   "Original question",
+    "Reviewed replacement",
+  ]
+
+ ❯ test/reviewed-edit.test.ts:52:87
+     50|   try {
+     51|     const edited = await store.getConversation(original.id);
+     52|     expect(edited?.items.filter(item => item.kind === "user").map(item…
+       |                                                                                       ^
+     53|     expect(edited?.history.some(item => item.content === "Original ans…
+     54|     expect(p.requests).toHaveLength(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/reviewed-edit.test.ts > keeps a competing transcript when it changes between preparation and the first atomic write
+AssertionError: promise resolved "{ run: { id: 'run_1', …(21) }, …(2) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "conversation": {
++     "checkpoints": [
++       {
++         "createdAt": 1010,
++         "files": [],
++         "historyLength": 2,
++         "id": "ckpt_run_1",
++         "itemCount": 1,
++         "label": "Before “Reviewed replacement”",
++         "runId": "run_1",
++       },
++     ],
++     "context": {
++       "at": 1090,
++       "breakdown": {
++         "history": 15,
++         "memory": 0,
++         "pinned": 0,
++         "system": 508,
++         "toolResults": 0,
++         "tools": 1297,
++       },
++       "used": 15,
++     },
++     "createdAt": 1,
++     "doneAt": 1100,
++     "executionOwner": {
++       "generation": 0,
++       "ownerId": "de4039ce-7c0f-497a-b29c-d679e7d59fd5",
++       "runId": "run_1",
++     },
++     "history": [
++       {
++         "content": "Original question",
++         "role": "user",
++       },
++       {
++         "content": "Original answer",
++         "role": "assistant",
++       },
++       {
++         "content": "Reviewed replacement",
++         "role": "user",
++       },
++       {
++         "content": [
++           {
++             "text": "Replacement answer",
++             "type": "text",
++           },
++         ],
++         "role": "assistant",
++       },
++     ],
++     "id": "conv_original",
++     "items": [
++       {
++         "at": 2,
++         "id": "reviewed",
++         "kind": "user",
++         "text": "Original question",
++       },
++       {
++         "at": 1010,
++         "id": "msg_2",
++         "kind": "user",
++         "text": "Reviewed replacement",
++       },
++       {
++         "at": 1010,
++         "id": "item_3",
++         "kind": "run",
++         "runId": "run_1",
++       },
++     ],
++     "lastRunId": "run_1",
++     "lastStatus": "done",
++     "title": "Reviewed chat",
++     "updatedAt": 1100,
++   },
++   "run": {
++     "checkpointId": "ckpt_run_1",
++     "conversationId": "conv_original",
++     "cost": {
++       "unpriced": true,
++       "usd": 0.000105,
++     },
++     "endedAt": 1100,
++     "grantsUsed": [],
++     "id": "run_1",
++     "maxSteps": 25,
++     "memory": {
++       "proposed": 0,
++       "saved": 0,
++       "used": 0,
++     },
++     "mode": "full",
++     "model": "test-model",
++     "origin": "ui",
++     "prompt": "Reviewed replacement",
++     "reason": "end_turn",
++     "research": false,
++     "resume": {
++       "conversationId": "conv_original",
++       "generation": 0,
++       "guardState": {
++         "prompts": [],
++         "refs": [],
++       },
++       "heartbeatAt": 1796742965019,
++       "historyLength": 4,
++       "options": {
++         "maxSteps": 25,
++         "mode": "full",
++         "model": "test-model",
++         "modelPrices": {},
++         "research": false,
++       },
++       "ownerId": "de4039ce-7c0f-497a-b29c-d679e7d59fd5",
++       "pendingTools": [],
++       "runId": "run_1",
++       "segmentIndex": 1,
++       "stepIndex": 1,
++       "tokens": {
++         "inputTokens": 10,
++         "outputTokens": 5,
++       },
++       "turn": {
++         "stopReason": "end_turn",
++         "text": "Replacement answer",
++       },
++     },
++     "segments": [
++       {
++         "text": "Replacement answer",
++         "type": "text",
++       },
++     ],
++     "sources": [],
++     "startedAt": 1010,
++     "status": "done",
++     "steps": [
++       {
++         "action": "test-model",
++         "cause": {
++           "kind": "user",
++         },
++         "endedAt": 1080,
++         "id": "step_4",
++         "kind": "model",
++         "startedAt": 1070,
++         "status": "ok",
++         "summary": "2 words",
++         "title": "Model",
++         "tokens": {
++           "inputTokens": 10,
++           "outputTokens": 5,
++         },
++       },
++     ],
++     "title": "Reviewed replacement",
++     "tokens": {
++       "inputTokens": 10,
++       "outputTokens": 5,
++     },
++   },
++   "text": "Replacement answer",
+  }
+
+ ❯ test/reviewed-edit.test.ts:75:22
+     73|     return actual(key, expected, replacement);
+     74|   });
+     75|   await expect(turn()).rejects.toThrow("This chat changed in the meant…
+       |                      ^
+     76|   expect((await store.getConversation(original.id))?.history).toEqual(…
+     77|   expect(p.requests).toHaveLength(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  20:46:04
+   Duration  686ms (transform 341ms, setup 0ms, collect 451ms, tests 22ms, environment 0ms, prepare 38ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/reviewed-edit.test.ts

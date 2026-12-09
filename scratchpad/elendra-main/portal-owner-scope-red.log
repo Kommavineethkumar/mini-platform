@@ -1,0 +1,57 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/member-paging-ui.test.ts -t 'Owner role confirmation'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/member-paging-ui.test.ts (9 tests | 1 failed | 8 skipped) 188ms
+   ↓ does not fetch a roster at boot, pages Members, and loads complete options only on a picker view
+   ↓ never displays late results from an old search or org, and accepts an older unpaged server
+   ↓ can go back to the previous member page while the next page is slow or unavailable
+   ↓ dismisses a member removal when the organization changes, and requires a fresh review
+   ↓ does not submit a removal after role refresh
+   ↓ does not submit a removal after leaving Members
+   ↓ discards an invitation revocation review after switch org
+   ↓ discards an invitation revocation review after invite accepted
+   × dismisses the Owner role confirmation on page change and requires a new review 187ms
+     → expected [ { …(3) } ] to deeply equal []
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/member-paging-ui.test.ts > dismisses the Owner role confirmation on page change and requires a new review
+AssertionError: expected [ { …(3) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "body": {
++       "role": "owner",
++     },
++     "method": "PATCH",
++     "path": "/orgs/alpha/members/alpha-first",
++   },
++ ]
+
+ ❯ src/member-paging-ui.test.ts:257:60
+    255|   await act(async () => { old.click(); });
+    256|   expect(confirm()).toBeUndefined();
+    257|   expect(state.requests.filter(r => r.method === "PATCH")).toEqual([]);
+       |                                                            ^
+    258|   await pickOwner();
+    259|   await vi.waitFor(() => expect(confirm()).toBeDefined());
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  18:30:44
+   Duration  1.52s (transform 552ms, setup 0ms, collect 758ms, tests 188ms, environment 265ms, prepare 61ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/portal@0.1.0 test: `vitest run --passWithNoTests src/member-paging-ui.test.ts -t 'Owner role confirmation'`
+Exit status 1

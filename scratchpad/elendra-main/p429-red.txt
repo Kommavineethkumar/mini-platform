@@ -1,0 +1,40 @@
+$ vitest run test/chat-answer-share.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/chat-answer-share.test.tsx (5 tests | 1 failed | 1 skipped) 252ms
+   ✓ selects only the final displayed answer and not a tool-only or in-flight run 1ms
+   ✓ only offers sharing for the exact original project of an ordinary visible chat run 1ms
+   ✓ renders the normal chat run's action, rechecks the durable reply, and sends only its final bubble 242ms
+   ↓ shares one rendered Agent chat answer on a real Portal
+   × explains why an answer without project provenance stays private, without checking or writing Portal 7ms
+     → expected undefined to be truthy
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/chat-answer-share.test.tsx > explains why an answer without project provenance stays private, without checking or writing Portal
+AssertionError: expected undefined to be truthy
+
+- Expected: 
+true
+
++ Received: 
+undefined
+
+ ❯ test/chat-answer-share.test.tsx:177:54
+    175|     await act(async () => render(<LiveRunBody runId={done.id} c={c} sh…
+    176|     expect(button("Share answer")).toBeUndefined();
+    177|     expect(button("Why can't I share this answer?")).toBeTruthy();
+       |                                                      ^
+    178|     await act(async () => button("Why can't I share this answer?")?.cl…
+    179|     expect(root.textContent).toContain("Choose a project in the chat m…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed | 1 skipped (5)
+   Start at  14:12:05
+   Duration  2.42s (transform 1.05s, setup 0ms, collect 1.39s, tests 252ms, environment 297ms, prepare 103ms)
+
+error: script "test" exited with code 1

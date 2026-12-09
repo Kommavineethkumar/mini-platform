@@ -1,0 +1,35 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/audit-export-scope.test.ts (2 tests | 1 failed) 131ms
+   ✓ never downloads or copies an old account's export after switching accounts on the same organization ID 73ms
+   × does not export the previous audit rows while a changed filter is waiting to load 58ms
+     → expected false to be true // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/audit-export-scope.test.ts > does not export the previous audit rows while a changed filter is waiting to load
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/audit-export-scope.test.ts:57:41
+     55|   const input = root.querySelector<HTMLInputElement>('input[placeholde…
+     56|   await act(() => { input.value = "new.audit"; input.dispatchEvent(new…
+     57|   expect(button("Export CSV").disabled).toBe(true);
+       |                                         ^
+     58|   await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+     59|   expect(button("Export CSV").disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  05:16:59
+   Duration  1.27s (transform 476ms, setup 0ms, collect 671ms, tests 131ms, environment 216ms, prepare 57ms)
+

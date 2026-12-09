@@ -1,0 +1,201 @@
+diff --git a/crates/mini-desktop/Cargo.toml b/crates/mini-desktop/Cargo.toml
+index 7e746901..f35d0e0d 100644
+--- a/crates/mini-desktop/Cargo.toml
++++ b/crates/mini-desktop/Cargo.toml
+@@ -140,3 +140,7 @@ tempfile = { workspace = true }
+ # only for examples/smoke.rs, which installs a tiny app through the host API
+ zip = { workspace = true }
+ base64 = { workspace = true }
++
++[[example]]
++name = "desktop_rehearsal"
++required-features = ["desktop-rehearsal"]
+diff --git a/crates/mini-desktop/examples/desktop_rehearsal.rs b/crates/mini-desktop/examples/desktop_rehearsal.rs
+new file mode 100644
+index 00000000..31612200
+--- /dev/null
++++ b/crates/mini-desktop/examples/desktop_rehearsal.rs
+@@ -0,0 +1,88 @@
++//! Smoke-test the packaged shell in hidden macOS WebKit with a disposable Host.
++//! Run: cargo run -p mini-desktop --release --features desktop-rehearsal --example desktop_rehearsal
++
++#[cfg(target_os = "macos")]
++fn main() -> anyhow::Result<()> {
++    use objc2_app_kit::NSApplication;
++    use objc2_foundation::MainThreadMarker;
++    use std::sync::{Arc, Mutex};
++    use std::time::Duration;
++
++    let outcome = Arc::new(Mutex::new(None));
++    let report = outcome.clone();
++    mini_desktop::run_rehearsal(move |ready| {
++        let rt = ready.runtime.clone();
++        rt.spawn(async move {
++            let result = tokio::time::timeout(Duration::from_secs(20), async {
++                loop {
++                    let probe = ready
++                        .shell_eval(
++                            r##"
++                        (() => ({
++                            ready: !!document.querySelector("#root .onb-wrap, #root #main"),
++                            failed: !!document.querySelector("#root .boot[role=alert]"),
++                            loopback: location.origin === window.__MINI__?.hostUrl
++                                && location.hostname === "127.0.0.1",
++                            clipboardOff: typeof navigator.clipboard === "undefined",
++                        }))()
++                    "##,
++                        )
++                        .await;
++                    if let Some(value) =
++                        probe.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
++                    {
++                        anyhow::ensure!(
++                            value["failed"] != true,
++                            "The packaged shell showed a startup error"
++                        );
++                        if value["ready"] == true {
++                            anyhow::ensure!(
++                                value["loopback"] == true,
++                                "The shell did not use its loopback Host"
++                            );
++                            anyhow::ensure!(
++                                value["clipboardOff"] == true,
++                                "The shell exposed the script clipboard"
++                            );
++                            let windows = ready.windows().await;
++                            anyhow::ensure!(
++                                windows.as_ref().and_then(|v| v.as_array()).is_some_and(
++                                    |rows| rows.len() == 1
++                                        && rows[0]["id"] == "main"
++                                        && rows[0]["visible"] == false
++                                ),
++                                "The rehearsal did not stay in its single hidden window"
++                            );
++                            return Ok(());
++                        }
++                    }
++                    tokio::time::sleep(Duration::from_millis(150)).await;
++                }
++            })
++            .await
++            .unwrap_or_else(|_| Err(anyhow::anyhow!("The packaged shell did not finish booting")));
++            *report.lock().unwrap() = Some(result);
++            ready.quit();
++        });
++    })?;
++    outcome
++        .lock()
++        .unwrap()
++        .take()
++        .ok_or_else(|| anyhow::anyhow!("The rehearsal quit before recording a result"))??;
++    let mtm = MainThreadMarker::new()
++        .ok_or_else(|| anyhow::anyhow!("The rehearsal must run on the main thread"))?;
++    anyhow::ensure!(
++        !NSApplication::sharedApplication(mtm).isActive(),
++        "The rehearsal app took focus"
++    );
++    println!(
++        "PASS: packaged shell booted hidden on its disposable loopback Host with no script clipboard"
++    );
++    Ok(())
++}
++
++#[cfg(not(target_os = "macos"))]
++fn main() -> anyhow::Result<()> {
++    anyhow::bail!("The desktop rehearsal requires macOS WebKit")
++}
+diff --git a/crates/mini-desktop/src/app.rs b/crates/mini-desktop/src/app.rs
+index 596a8aaa..a91b19ed 100644
+--- a/crates/mini-desktop/src/app.rs
++++ b/crates/mini-desktop/src/app.rs
+@@ -375,7 +375,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
+ }
+ 
+ /// Opt-in entry for a native smoke fixture. Never takes a caller's Mini profile.
+-/// This isolates the desktop's OS services, not arbitrary fixture code or web content.
++/// Uses a hidden window that never takes focus at launch. This isolates the desktop's OS services,
++/// not arbitrary fixture code or web content.
+ #[cfg(all(feature = "desktop-rehearsal", target_os = "macos"))]
+ pub fn run_rehearsal(on_ready: impl FnOnce(Ready)) -> anyhow::Result<()> {
+     let (profile, builder) = new_rehearsal_host()?;
+@@ -431,6 +432,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
+ 
+     // The event loop first: on Linux it initialises GTK, which the web contexts need.
+     let mut event_loop: EventLoop<UserEvent> = EventLoopBuilder::<UserEvent>::with_user_event().build();
++    #[cfg(target_os = "macos")]
++    if !desktop_services {
++        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
++        event_loop.set_activation_policy(ActivationPolicy::Prohibited);
++        event_loop.set_activate_ignoring_other_apps(false);
++    }
+     let proxy = event_loop.create_proxy();
+ 
+     // Host: tokio worker threads in the background; this thread only waits for it to come up.
+@@ -470,13 +477,18 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
+         .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT))
+         .with_maximized(saved.maximized)
+         .with_visible(false);
++    if !desktop_services {
++        wb = wb.with_focused(false).with_focusable(false);
++    }
+     if let (Some(x), Some(y)) = (saved.x, saved.y) {
+         wb = wb.with_position(LogicalPosition::new(x, y));
+     }
+     // The Mini icon: taskbar and title bar on Windows and Linux; on macOS the Dock icon of a bare binary.
+     wb = wb.with_window_icon(crate::icon::window_icon());
+     #[cfg(target_os = "macos")]
+-    crate::icon::set_macos_app_icon();
++    if desktop_services {
++        crate::icon::set_macos_app_icon();
++    }
+     // The title bar (titlebar.rs): on macOS transparent, the traffic lights floating over the sidebar and the shell drawing
+     // the rest; on Windows and Linux the operating system's own, so Snap Layouts, Aero Snap and the window manager's
+     // controls keep working.
+@@ -551,7 +563,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
+     let initial = if desktop_services { bgrun::startup_snapshot(&bg_handle) } else { bg_handle.snapshot() };
+     let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
+     let login_launch = desktop_services && (background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts));
+-    let start_hidden = background::start_hidden(login_launch, &initial.prefs, icon_possible);
++    let start_hidden = !desktop_services || background::start_hidden(login_launch, &initial.prefs, icon_possible);
+ 
+     // Requests from a shell page: one handler per webview, carrying the identity of the page it was built for
+     // (`ipc::Sender`: window, environment, webview). What it may run right here and what goes to the event loop is
+@@ -673,10 +685,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
+         native.start_hidden();
+         #[cfg(target_os = "macos")]
+         {
+-            // No Dock icon until a window opens (the icon in the menu bar is the way back).
+-            use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+-            event_loop.set_activation_policy(ActivationPolicy::Accessory);
+-            bgrt.started_without_dock();
++            if desktop_services {
++                // No Dock icon until a window opens (the icon in the menu bar is the way back).
++                use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
++                event_loop.set_activation_policy(ActivationPolicy::Accessory);
++                bgrt.started_without_dock();
++            }
+         }
+     }
+     if desktop_services {
+@@ -735,7 +749,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
+         match event {
+             Event::NewEvents(StartCause::Init) => {
+                 #[cfg(target_os = "macos")]
+-                {
++                if desktop_services {
+                     if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+                         menu_target = Some(crate::macos::install(mtm, menu_proxy.clone(), &title, dev));
+                     }
+diff --git a/crates/mini-desktop/src/native.rs b/crates/mini-desktop/src/native.rs
+index 822940fd..2309e678 100644
+--- a/crates/mini-desktop/src/native.rs
++++ b/crates/mini-desktop/src/native.rs
+@@ -4048,7 +4048,7 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
+             if desktop_services {
+                 WebViewBuilder::new().with_data_store_identifier(env.map_or(SHELL_STORE_ID, |env| environment_store_id(env.as_str())))
+             } else {
+-                WebViewBuilder::new().with_incognito(true)
++                WebViewBuilder::new().with_incognito(true).with_focused(false)
+             }
+         };
+         // The shell is a page of Mini, not a browser: no F5, Ctrl+F, Ctrl+P or F12 of Edge's own. Every window's

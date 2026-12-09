@@ -1,0 +1,13 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/review-panel.test.tsx (17 tests | 2 skipped) 1477ms
+   ✓ review panel > keeps an unsent reply privately and restores it only to the original review and comment  321ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)  370ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)  423ms
+
+ Test Files  1 passed (1)
+      Tests  15 passed | 2 skipped (17)
+   Start at  05:20:21
+   Duration  2.60s (transform 475ms, setup 0ms, collect 656ms, tests 1.48s, environment 200ms, prepare 48ms)
+

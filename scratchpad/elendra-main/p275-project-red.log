@@ -1,0 +1,33 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/projectmove-ui.test.tsx (3 tests | 1 failed | 2 skipped) 24ms
+   × keeps the newest chosen project file after late success 24ms
+     → expected 'Import projectNothing is shared until…' to contain 'From: Current project'
+   ↓ keeps the newest chosen project file after late failure
+   ↓ reports when the chosen file could not be read, without offering Import
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/projectmove-ui.test.tsx > keeps the newest chosen project file after late success
+AssertionError: expected 'Import projectNothing is shared until…' to contain 'From: Current project'
+
+Expected: "From: Current project"
+Received: "Import projectNothing is shared until you say who each person becomes here.Project file (.miniproject.json)From: Old project0 tasksInto workspaceDestinationName here (optional)Who is who hereSource access never carries over. Leave someone behind and their assignments are reported, not applied.Not in this fileNever part of a project export.CancelImport"
+
+ ❯ src/projectmove-ui.test.tsx:42:37
+     40|     else reject(new Error("Unrelated old file error"));
+     41|   });
+     42|   expect(document.body.textContent).toContain("From: Current project");
+       |                                     ^
+     43|   expect(document.body.textContent).not.toContain("From: Old project");
+     44|   expect(document.body.textContent).not.toContain("Unrelated old file …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  03:21:09
+   Duration  1.71s (transform 782ms, setup 0ms, collect 1.14s, tests 24ms, environment 245ms, prepare 67ms)
+

@@ -1,0 +1,15 @@
+
+> @mini-app/dashboard@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+> vitest run --passWithNoTests test/today.test.tsx test/tactile.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+
+ ✓ test/today.test.tsx (7 tests) 275ms
+ ✓ test/tactile.test.tsx (11 tests) 391ms
+
+ Test Files  2 passed (2)
+      Tests  18 passed (18)
+   Start at  10:35:40
+   Duration  2.46s (transform 1.14s, setup 0ms, collect 1.90s, tests 666ms, environment 1.07s, prepare 360ms)
+

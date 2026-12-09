@@ -1,0 +1,19 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests test/review-panel.test.tsx test/review.test.ts test/reply-receipts.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/review.test.ts (9 tests) 402ms
+   ✓ sharing a PDF for review > sends this one file under its name alone, with its page text  359ms
+ ✓ test/review-panel.test.tsx (19 tests | 2 skipped) 1543ms
+   ✓ review panel > keeps an unsent reply privately and restores it only to the original review and comment  322ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)  368ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)  424ms
+
+ Test Files  2 passed (2)
+      Tests  26 passed | 2 skipped (28)
+   Start at  10:01:56
+   Duration  3.54s (transform 1.78s, setup 0ms, collect 2.20s, tests 1.95s, environment 222ms, prepare 170ms)
+

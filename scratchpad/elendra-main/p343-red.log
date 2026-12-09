@@ -1,0 +1,68 @@
+$ vitest run test/work-view.test.tsx -t "one reviewed Agent work rules|earlier bot"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/work-view.test.tsx (15 tests | 2 failed | 13 skipped) 28ms
+   ↓ the Work page's scheduled runs > does not dismiss a scheduled run while its Start action is pending
+   ↓ the Work page's scheduled runs > explains an unconfirmed Start even if the run leaves the waiting list
+   ↓ the Work page's scheduled runs > explains an unconfirmed Dismiss even if the run leaves the waiting list
+   ↓ the Work page's scheduled runs > offers a read-only retry when the scheduled queue could not be loaded
+   ↓ the Work page's scheduled runs > can find a newly waiting run without closing an initially empty Work page
+   ↓ the Work page's scheduled runs > lists a bot's schedules that wait for the owner, and starts or drops each from there
+   ↓ the Work page's held report > shows the whole report as it will be posted, and posts exactly what the box holds
+   ↓ the Work page's held report > offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)
+   ↓ Bot Studio's work rules > shows every row with today's defaults, and notices as never
+   ↓ Bot Studio's work rules > saves a row as it is changed, and an app's own row
+   × Bot Studio's work rules > accepts one reviewed Agent work rules confirmation before repaint 20ms
+     → expected "spy" to be called 2 times, but got 3 times
+   × Bot Studio's work rules > does not offer an earlier bot's work rule confirmation on a replacement bot 8ms
+     → expected <button type="button" …(1)></button> to be undefined
+   ↓ Bot Studio's work rules > asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway
+   ↓ keeps edited held report text private when a same-text replacement run arrives
+   ↓ sends one reviewed report when Post is clicked twice before repaint
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/work-view.test.tsx > Bot Studio's work rules > accepts one reviewed Agent work rules confirmation before repaint
+AssertionError: expected "spy" to be called 2 times, but got 3 times
+ ❯ test/work-view.test.tsx:231:31
+    229|       const approve = button(root, "Allow anyway")!, cancel = button(r…
+    230|       await act(() => { approve.click(); approve.click(); cancel.click…
+    231|       expect(setBotWorkRules).toHaveBeenCalledTimes(2);
+       |                               ^
+    232|       expect(button(root, "Allow anyway")?.disabled).toBe(true);
+    233|       expect(button(root, "Keep it waiting")?.disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/work-view.test.tsx > Bot Studio's work rules > does not offer an earlier bot's work rule confirmation on a replacement bot
+AssertionError: expected <button type="button" …(1)></button> to be undefined
+
+- Expected: 
+undefined
+
++ Received: 
+<button
+  class="btn primary sm"
+  type="button"
+>
+  Allow anyway
+</button>
+
+ ❯ test/work-view.test.tsx:252:44
+    250|         await held.catch(() => {});
+    251|       });
+    252|       expect(button(root, "Allow anyway")).toBeUndefined();
+       |                                            ^
+    253|       expect(root.textContent).not.toContain("Original bot confirmatio…
+    254|       expect(setBotWorkRules).toHaveBeenCalledTimes(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 13 skipped (15)
+   Start at  08:56:17
+   Duration  2.49s (transform 922ms, setup 0ms, collect 1.35s, tests 28ms, environment 402ms, prepare 84ms)
+
+error: script "test" exited with code 1

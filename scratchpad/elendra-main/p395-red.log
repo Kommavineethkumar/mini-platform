@@ -1,0 +1,73 @@
+$ vitest run --passWithNoTests test/review-panel.test.tsx -t "clears the selected revision"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/review-panel.test.tsx (22 tests | 1 failed | 21 skipped) 79ms
+   ↓ review panel > quotes the passage picked in the document, tied to the revision and hash on screen
+   ↓ review panel > P105 keeps an unsent comment on its original page and passage
+   ↓ review panel > P105 does not show a private draft after switching Portal accounts
+   ↓ review panel > P105 keeps a private draft across reopen without replacing newer text or auto-sending
+   ↓ review panel > keeps a confirmed comment separate from a failed review refresh
+   ↓ review panel > keeps a confirmed reply separate from a failed review refresh
+   ↓ review panel > keeps a delayed send error and its unsent text with the originating review
+   ↓ review panel > sends one review comment while its first submission is still pending
+   ↓ review panel > keeps a reply with its original thread across revision and review changes without posting
+   ↓ review panel > keeps an unsent reply privately and restores it only to the original review and comment
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)
+   ↓ review panel > a selection that is not on the page's text becomes a page note and says so
+   ↓ review panel > a page without a text layer shows the text fallback in place of a passage
+   ↓ review panel > waits for the text before sharing, then lists exactly what leaves
+   ↓ review panel > without a Portal, explains that reading still works
+   × share a review to the selected project > clears the selected revision immediately when the project changes 79ms
+     → expected [ [ 'fixture', 'POST', …(2) ] ] to deeply equal []
+   ↓ share a review to the selected project > distinguishes an unavailable project directory from a confirmed empty one
+   ↓ share a review to the selected project > retries the exact project after a failed review list before allowing publication
+   ↓ share a review to the selected project > ignores a late project response and revises only the matching selected review
+   ↓ P105 real Portal keeps a draft on the reviewed passage while two people change revisions
+   ↓ P164 real Portal confirms a lost reply on its original thread after Reader reopens
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-panel.test.tsx > share a review to the selected project > clears the selected revision immediately when the project changes
+AssertionError: expected [ [ 'fixture', 'POST', …(2) ] ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   [
++     "fixture",
++     "POST",
++     "/document-reviews/review_alpha/revisions",
++     {
++       "baseRevision": 2,
++       "fileName": "fixture.pdf",
++       "pages": [
++         {
++           "text": "Fixture only",
++         },
++       ],
++       "pdf": "JVBERg==",
++     },
++   ],
++ ]
+
+ ❯ test/review-panel.test.tsx:506:63
+    504|         form.dispatchEvent(new Event("submit", { bubbles: true, cancel…
+    505|       });
+    506|       expect(request.mock.calls.filter(c => c[1] === "POST")).toEqual(…
+       |                                                               ^
+    507|       expect(select("share-target").value).toBe("new");
+    508|       expect(select("share-target").textContent).not.toContain("alpha …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  11:45:52
+   Duration  1.35s (transform 556ms, setup 0ms, collect 807ms, tests 79ms, environment 180ms, prepare 46ms)
+
+error: script "test" exited with code 1

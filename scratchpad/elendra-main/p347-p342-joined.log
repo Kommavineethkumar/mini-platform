@@ -1,0 +1,19 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running tests/api.rs (target/debug/deps/api-39257c2efb8fd26a)
+
+running 1 test
+$ vitest run --passWithNoTests src/template-conflict-live.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/template-conflict-live.test.tsx (1 test) 240ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  09:13:18
+   Duration  2.64s (transform 1.18s, setup 0ms, collect 1.64s, tests 240ms, environment 405ms, prepare 97ms)
+
+test rendered_catalog_reconciles_two_admin_template_conflict ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 4.11s
+

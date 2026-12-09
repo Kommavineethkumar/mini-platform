@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/collab.ui.test.tsx -t "removed-frame drafts|private draft after its frame" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (71 tests | 69 skipped) 683ms
+   ✓ Comments on frames > lets only the author copy a private draft after its frame is removed and Canvas reopens  487ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed | 69 skipped (71)
+   Start at  09:48:55
+   Duration  2.23s (transform 776ms, setup 0ms, collect 1.02s, tests 683ms, environment 276ms, prepare 71ms)
+
+$ tsc -p tsconfig.json --noEmit

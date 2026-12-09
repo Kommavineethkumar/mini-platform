@@ -1,0 +1,64 @@
+$ vitest run --passWithNoTests src/ui/BookmarkDialog.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/BookmarkDialog.test.tsx (6 tests | 1 failed) 20ms
+   ✓ asks for a name and folder before saving (BRW-16) 9ms
+   ✓ falls back to the page title and no folder 2ms
+   ✓ names the folder in the toast 0ms
+   ✓ keeps the reviewed name and folder if a bookmark save cannot be confirmed 3ms
+   ✓ saves the live name and exact folder when input and Save happen before repaint 1ms
+   × does not save a bookmark while its name is still being composed 4ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "folder": null,
+        "title": "り",
+      },
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/BookmarkDialog.test.tsx > does not save a bookmark while its name is still being composed
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "folder": null,
+        "title": "り",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/ui/BookmarkDialog.test.tsx:117:22
+    115|     key("Escape");
+    116|   });
+    117|   expect(onSave).not.toHaveBeenCalled();
+       |                      ^
+    118|   expect(onClose).not.toHaveBeenCalled();
+    119|   await act(async () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 passed (6)
+   Start at  15:05:41
+   Duration  586ms (transform 154ms, setup 0ms, collect 205ms, tests 20ms, environment 153ms, prepare 36ms)
+
+error: script "test" exited with code 1

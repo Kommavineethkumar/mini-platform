@@ -1,0 +1,53 @@
+
+> @mini-app/terminal@1.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+> vitest run --passWithNoTests test/live.test.ts -t 'changes panes while approving'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ❯ test/live.test.ts (13 tests | 1 failed | 12 skipped) 4ms
+   ↓ bufferTail > returns the last lines without reading the whole scrollback
+   ↓ bufferTail > handles short and empty buffers
+   ↓ bufferTail > keeps blank lines inside the tail
+   ↓ debounce > runs once after the burst settles
+   ↓ debounce > still fires during a long drag (max wait)
+   ↓ debounce > cancel and flush
+   ↓ watchDpr > reports a new ratio (moving from a 2x display to a 1x one) and re-arms for the next change
+   ↓ fontsReady > loads the leading families, waits for document.fonts.ready and resolves true
+   ↓ fontsReady > gives up after the timeout so a slow font never blocks the terminal
+   ↓ fontsReady > does not fail when a load rejects or there is no font API
+   ↓ find label > says what the find bar should show
+   × paste stays with the original terminal pane > does not paste after the user changes panes while approving 4ms
+     → expected true to be false // Object.is equality
+   ↓ paste stays with the original terminal pane > still pastes a freshly confirmed excerpt into the unchanged pane
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/live.test.ts > paste stays with the original terminal pane > does not paste after the user changes panes while approving
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/live.test.ts:135:26
+    133|     f.switchPane();
+    134|     f.confirm();
+    135|     expect(await result).toBe(false);
+       |                          ^
+    136|     expect(f.paste).not.toHaveBeenCalled();
+    137|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  18:46:11
+   Duration  651ms (transform 245ms, setup 0ms, collect 349ms, tests 4ms, environment 0ms, prepare 48ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/terminal@1.1.0 test: `vitest run --passWithNoTests test/live.test.ts -t 'changes panes while approving'`
+Exit status 1

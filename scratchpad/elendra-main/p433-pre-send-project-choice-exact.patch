@@ -1,0 +1,247 @@
+diff --git a/apps/agent/src/ui/Composer.tsx b/apps/agent/src/ui/Composer.tsx
+index 211da8e84..cfae5e619 100644
+--- a/apps/agent/src/ui/Composer.tsx
++++ b/apps/agent/src/ui/Composer.tsx
+@@ -13,6 +13,7 @@ import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, typ
+ import { modelKey } from "../platform/common";
+ import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
+ import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
++import { ProjectDraftChoice } from "./ProjectDraftChoice";
+ import { HeroOrb } from "./DitherBackdrop";
+ import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
+ import { EFFORT_INFO, effortFor } from "./effort";
+@@ -929,6 +930,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
+         </div>)}
+       </section>}
+       <div class="composer-inner">
++        {!convId && !compact && !to && !running && !s.contextReview && c.mini?.context?.account && c.mini.context.project &&
++          typeof c.reviewCurrentProjectDraft === "function" && <ProjectDraftChoice c={c} />}
+         {s.contextReview && <LazyContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />}
+         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
+         {hero ? <div class="hero-notes">{notes}</div> : notes}
+diff --git a/apps/agent/src/ui/ProjectDraftChoice.tsx b/apps/agent/src/ui/ProjectDraftChoice.tsx
+new file mode 100644
+index 000000000..c4ab3dbfc
+--- /dev/null
++++ b/apps/agent/src/ui/ProjectDraftChoice.tsx
+@@ -0,0 +1,64 @@
++import { Button, Dialog } from "@mini/kit";
++import { useLayoutEffect, useRef, useState } from "preact/hooks";
++import type { Controller } from "./controller";
++
++export interface ProjectDraftReview { account: string; organisation: string; project: string; author: string }
++
++export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentProjectDraft" | "prepareCurrentProjectDraft"> }) {
++  const [open, setOpen] = useState(false);
++  const [review, setReview] = useState<ProjectDraftReview>();
++  const [error, setError] = useState("");
++  const [busy, setBusy] = useState(false);
++  const viewer = useRef<object>();
++  const confirming = useRef(false);
++  useLayoutEffect(() => () => { viewer.current = undefined; }, []);
++  const close = () => {
++    if (confirming.current) return;
++    viewer.current = undefined;
++    setOpen(false); setReview(undefined); setError("");
++  };
++  const preview = async () => {
++    if (viewer.current) return;
++    const view = {};
++    viewer.current = view;
++    setOpen(true);
++    try {
++      const next = await c.reviewCurrentProjectDraft();
++      if (viewer.current !== view) return;
++      if (next) setReview(next);
++      else setError("This project is not available for the current draft. Nothing was sent.");
++    } catch {
++      if (viewer.current === view) setError("Could not check the current project. Nothing was sent.");
++    }
++  };
++  const confirm = async () => {
++    if (!review || confirming.current) return;
++    const view = viewer.current;
++    confirming.current = true; setBusy(true);
++    try {
++      const ok = await c.prepareCurrentProjectDraft(review);
++      if (viewer.current !== view) return;
++      if (ok) { setBusy(false); setOpen(false); setReview(undefined); viewer.current = undefined; }
++      else { setReview(undefined); setError("The destination or draft could not be confirmed. Your message was not sent."); }
++    } catch {
++      if (viewer.current === view) { setReview(undefined); setError("Could not prepare the project chat. Your message was not sent."); }
++    } finally {
++      confirming.current = false;
++      if (viewer.current === view) setBusy(false);
++    }
++  };
++  return <>
++    <Button size="sm" kind="ghost" icon="folder" onClick={() => void preview()}>Use current project…</Button>
++    {open && <Dialog title="Use this project for the chat?" width={440} onClose={close}
++      footer={<><Button disabled={busy} onClick={close}>Cancel</Button>
++        {review && <Button kind="primary" disabled={busy} onClick={() => void confirm()}>Use this project</Button>}</>}>
++      {!review && !error && <p role="status">Checking the current project…</p>}
++      {review && <>
++        <p>Project: <strong>{review.organisation} / {review.project}</strong></p>
++        <p>Portal account: <strong>{review.account}</strong></p>
++        <p>Your draft and attachments stay in the composer. Choosing a project does not send a message or share anything.</p>
++      </>}
++      {error && <p role="alert">{error}</p>}
++    </Dialog>}
++  </>;
++}
+diff --git a/apps/agent/src/ui/controller.ts b/apps/agent/src/ui/controller.ts
+index 7bf392f9d..df4d5177a 100644
+--- a/apps/agent/src/ui/controller.ts
++++ b/apps/agent/src/ui/controller.ts
+@@ -12,6 +12,7 @@ import { loadFileCommands } from "../core/file-commands";
+ import { netSnapshotDiffs } from "../core/snapshots";
+ import { refreshBg } from "../core/bg-tasks";
+ import { activeHandoffScope } from "./handoffScope";
++import type { ProjectDraftReview } from "./ProjectDraftChoice";
+ import { playbookScopeKey, watchPlaybookScope } from "./playbookScope";
+ import type { TaskGraph, GraphProgressObservation } from "../core/task-graph";
+ import type { SavedProgress } from "./SavedAgentProgress";
+@@ -322,6 +323,7 @@ export class Controller {
+    *  is that chat's now, so its edits, chips and sends go to that chat (`openId`, `draftKey`), not to an empty slot. */
+   private binding: { id: string } | undefined;
+   private preparingProjectDraft: AgentSession | undefined;
++  private projectDraftReviews = new WeakMap<ProjectDraftReview, () => boolean>();
+   private draftResetSeq = 0;
+   /**
+    * Images an unsent draft lost, by its record id: storage could not keep their data, so their chips were taken out when
+@@ -1711,8 +1713,38 @@ export class Controller {
+     return this.patchConv(id, { title: first && first.kind === "user" ? titleFrom(first.text) : "New chat", titleSet: false });
+   }
+ 
++  /** Review the named destination without creating a chat or changing the draft's owner. */
++  async reviewCurrentProjectDraft(): Promise<ProjectDraftReview | undefined> {
++    const scope = activeHandoffScope(this.mini.context);
++    if (!scope || this.openId() || this.state.session.running || this.state.failedSend || this.preparingProjectDraft) return;
++    const nav = this.navSeq, rev = this.draftRevision(undefined), attachments = this.state.attachments;
++    const key = JSON.stringify(scope);
++    const current = () => !this.disposed && nav === this.navSeq && !this.openId() && !this.state.session.running
++      && this.draftRevision(undefined) === rev && this.state.attachments === attachments
++      && JSON.stringify(activeHandoffScope(this.mini.context)) === key;
++    const review = await this.projectDraftTarget(scope);
++    if (!review || !current()) return;
++    this.projectDraftReviews.set(review, current);
++    return review;
++  }
++
++  private async projectDraftTarget(scope: NonNullable<ReturnType<typeof activeHandoffScope>>): Promise<ProjectDraftReview | undefined> {
++    const me = await this.mini.portal.request<{
++      user?: { id: string; name?: string };
++      orgs?: Array<{ id: string; name?: string; workspaces?: Array<{ id: string; projects?: Array<{ id: string; name: string }> }> }>;
++    }>(scope.account, "GET", "/me");
++    const org = me?.orgs?.find(o => o.id === scope.org);
++    const workspace = scope.workspace.split("/").at(-1);
++    const project = org?.workspaces?.find(w => w.id === workspace)?.projects?.find(p => p.id === scope.project);
++    if (!project?.name?.trim() || !me.user?.id) return;
++    return Object.freeze({ account: me.user.name || scope.account, organisation: org?.name || scope.org,
++      project: project.name, author: me.user.id });
++  }
++
+   /** Explicitly scope the currently unsent new chat. Binding preserves its composer and attachment owner. */
+-  async prepareCurrentProjectDraft(): Promise<boolean> {
++  async prepareCurrentProjectDraft(review: ProjectDraftReview): Promise<boolean> {
++    const approved = this.projectDraftReviews.get(review);
++    if (!approved?.()) return false;
+     const scope = activeHandoffScope(this.mini.context);
+     if (!scope || this.openId() || this.state.session.running || this.state.failedSend || this.preparingProjectDraft) return false;
+     const session = this.session;
+@@ -1724,20 +1756,19 @@ export class Controller {
+       && this.draftRevision(undefined) === revision && this.state.attachments === attachments
+       && this.mini.context.project === reviewedProject && !session.snapshot.running && !session.snapshot.queue.length
+       && JSON.stringify(activeHandoffScope(this.mini.context)) === key;
++    this.projectDraftReviews.delete(review);
+     this.preparingProjectDraft = session;
+     try {
+-      const me = await this.mini.portal.request<{ orgs?: Array<{ id: string; workspaces?: Array<{ id: string; projects?: Array<{ id: string; name: string }> }> }> }>(scope.account, "GET", "/me");
+-      if (!current()) return false;
+-      const workspace = scope.workspace.split("/").at(-1);
+-      const project = me?.orgs?.find(o => o.id === scope.org)?.workspaces?.find(w => w.id === workspace)?.projects?.find(p => p.id === scope.project);
+-      if (!project?.name?.trim()) {
+-        this.note("This project is not available. Your draft is still private.");
++      const target = await this.projectDraftTarget(scope);
++      if (!current() || !approved()) return false;
++      if (!target || JSON.stringify(target) !== JSON.stringify(review)) {
++        this.note("The project or signed-in account changed. Review the destination again; your draft is still private.");
+         return false;
+       }
+       const now = Date.now(), id = partId("conv");
+       await this.store.saveConversation({
+         id, title: "New chat", createdAt: now, updatedAt: now, items: [], history: [],
+-        project: project.name.slice(0, 40), projectId: reviewedProject, projectWorkspace: scope.workspace,
++        project: review.project.slice(0, 40), projectId: reviewedProject, projectWorkspace: scope.workspace,
+       });
+       if (!current()) return false;
+       this.claimFor(session, id);
+diff --git a/apps/agent/test/composer-handoff.test.tsx b/apps/agent/test/composer-handoff.test.tsx
+index dd06848fa..538360174 100644
+--- a/apps/agent/test/composer-handoff.test.tsx
++++ b/apps/agent/test/composer-handoff.test.tsx
+@@ -333,7 +333,8 @@ it("prepares the explicit project before the first Send and keeps the Browser dr
+   const { mini, requests } = stubMini();
+   const scope = { account: "account", org: "account/org", workspace: "account/workspace", project: "account/project" };
+   const c = new Controller({ ...mini, context: scope, portal: { request: async () => ({
+-    orgs: [{ id: "org", workspaces: [{ id: "workspace", projects: [{ id: "project", name: "Brief review" }] }] }],
++    user: { id: "author", name: "Fixture Author" },
++    orgs: [{ id: "org", name: "Fixture Organisation", workspaces: [{ id: "workspace", projects: [{ id: "project", name: "Brief review" }] }] }],
+   }) } } as never, {
+     settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" },
+     view: { id: "main", instance: "i", slot: "pane" }, context: scope, theme: "light",
+@@ -343,7 +344,17 @@ it("prepares the explicit project before the first Send and keeps the Browser dr
+     await act(async () => { render(<View c={c} />, root); });
+     await act(async () => c.applyLaunch(parseLaunch({ prompt: "Review the brief", page: { title: "Brief", url: "https://fixture.invalid/brief", text: "Selected draft passage." } })));
+     await settle(c);
+-    await act(async () => { expect(await c.prepareCurrentProjectDraft()).toBe(true); });
++    const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
++    const click = (label: string) => act(async () => button(label)?.click());
++    await click("Use current project…");
++    await vi.waitFor(() => expect(root.textContent).toContain("Fixture Organisation / Brief review"));
++    expect(root.textContent).toContain("Portal account: Fixture Author");
++    await click("Cancel");
++    expect(c.state.conv).toBeUndefined();
++    expect(requests).toHaveLength(0);
++    await click("Use current project…");
++    await vi.waitFor(() => expect(button("Use this project")).toBeTruthy());
++    await click("Use this project");
+     await settle(c);
+     expect(requests).toHaveLength(0);
+     expect(c.state.conv?.projectId).toBe(scope.project);
+@@ -357,13 +368,14 @@ it("prepares the explicit project before the first Send and keeps the Browser dr
+   } finally { c.dispose(); }
+ });
+ 
+-it.each(["typing", "account switch"])("does not take over an unsent draft when project preparation overlaps %s", async change => {
++it.each(["typing", "account switch", "Portal identity replacement"])("does not take over an unsent draft when project preparation overlaps %s", async change => {
+   const { mini, requests } = stubMini();
+   const scope = { account: "account", org: "account/org", workspace: "account/workspace", project: "account/project" };
+-  const membership = { orgs: [{ id: "org", workspaces: [{ id: "workspace", projects: [{ id: "project", name: "Brief review" }] }] }] };
++  const membership = { user: { id: "author" }, orgs: [{ id: "org", workspaces: [{ id: "workspace", projects: [{ id: "project", name: "Brief review" }] }] }] };
+   let finish!: () => void;
+   const pending = new Promise<typeof membership>(resolve => { finish = () => resolve(membership); });
+-  const c = new Controller({ ...mini, context: scope, portal: { request: () => pending } } as never, {
++  let calls = 0;
++  const c = new Controller({ ...mini, context: scope, portal: { request: () => ++calls === 1 ? Promise.resolve(membership) : pending } } as never, {
+     settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" },
+     view: { id: "main", instance: "i", slot: "pane" }, context: scope, theme: "light",
+   } as never);
+@@ -375,11 +387,14 @@ it.each(["typing", "account switch"])("does not take over an unsent draft when p
+     await c.load({ openLast: false });
+     await act(async () => { render(<View c={c} />, root); });
+     await put("Original private draft");
+-    const saving = c.prepareCurrentProjectDraft();
+-    await expect(c.prepareCurrentProjectDraft()).resolves.toBe(false);
++    const review = await c.reviewCurrentProjectDraft();
++    if (!review) throw new Error("Expected a preview");
++    const saving = c.prepareCurrentProjectDraft(review);
++    await expect(c.prepareCurrentProjectDraft(review)).resolves.toBe(false);
+     await expect(c.send("Must wait for scope")).resolves.toBe(false);
+     if (change === "typing") await put("Private draft with new typing");
+-    else scope.account = "different-account";
++    else if (change === "account switch") scope.account = "different-account";
++    else membership.user = { id: "other-signed-in-person" };
+     finish();
+     await expect(saving).resolves.toBe(false);
+     expect(c.state.conv).toBeUndefined();

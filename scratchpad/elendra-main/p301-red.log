@@ -1,0 +1,64 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/ui.test.tsx (34 tests | 1 failed | 33 skipped) 17ms
+   ↓ Files view > opens with a populated workspace list and accessible preview controls
+   ↓ Files view > selects a file and renders the inline preview
+   ↓ Files view > keeps the latest preview when an earlier read finishes late
+   × Files view > keeps the newer folder open when an earlier listing arrives late 17ms
+     → expected 'Active workspace Workspace/Slow1 item…' to contain 'current.md'
+   ↓ Files view > renders line numbers for code and a collapsible JSON tree
+   ↓ Checkpoints rewind > maps checkpoints to a timeline that ends at the current file
+   ↓ Checkpoints rewind > steps through checkpoints with the scrubber, shows each diff, and restores the inspected one
+   ↓ Checkpoints rewind > edits HTML as its raw markup, never the stripped text
+   ↓ Checkpoints rewind > edits JSON as the file's own text and saves it byte for byte
+   ↓ Checkpoints rewind > asks before dropping unsaved edits when another file is opened, and keeps them on request
+   ↓ Checkpoints rewind > does not ask when nothing was changed
+   ↓ Checkpoints rewind > asks before Restore overwrites unsaved edits, and restores straight away when the editor is clean
+   ↓ Checkpoints rewind > restores without a question when nothing is being edited
+   ↓ Checkpoints rewind > submits the opened revision and keeps an edit private when disk changed
+   ↓ Checkpoints rewind > does not send an unchecked write when the worker gives no revision
+   ↓ Checkpoints rewind > keeps newer typing in the Files editor after an earlier save confirms
+   ↓ Checkpoints rewind > keeps an earlier file's late save success out of the newly opened file
+   ↓ Checkpoints rewind > keeps an earlier file's late save refusal out of the newly opened file
+   ↓ Checkpoints rewind > renames the open file without losing the unsaved text or the dirty state
+   ↓ Checkpoints rewind > keeps a pending file name open and sends one create for a rapid shortcut and click
+   ↓ Checkpoints rewind > creates a new file from the dialog and shows the validation error for a bad name
+   ↓ Checkpoints rewind > renames the selected file and surfaces a conflict from the worker
+   ↓ Checkpoints rewind > Escape in the filter box clears the filter
+   ↓ Checkpoints rewind > copies the file path with an icon-swap button
+   ↓ Checkpoints rewind > offers Open in Reader for a PDF and hands it over as the standard open.file intent
+   ↓ Checkpoints rewind > tells the person to install Reader when nothing handles open.file or open.pdf
+   ↓ Files chrome in and out of Mini's shell > titles the open file, with the app name and folder as the subtitle
+   ↓ Files chrome in and out of Mini's shell > standalone keeps the folder toolbar and breadcrumb rows
+   ↓ Files chrome in and out of Mini's shell > hosted merges navigation and actions into one slim bar
+   ↓ does not replace the selected checkpoint comparison with a slower one
+   ↓ discards an old checkpoint response after Current file
+   ↓ discards an old checkpoint response after Close and reopen
+   ↓ keeps the reopened checkpoint list when the previous list arrives late
+   ↓ restores a checkpoint once on repeated confirmation before repaint
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > Files view > keeps the newer folder open when an earlier listing arrives late
+AssertionError: expected 'Active workspace Workspace/Slow1 item…' to contain 'current.md'
+
+Expected: "current.md"
+Received: "Active workspace Workspace/Slow1 items⌘PAllFilesFoldersRecentBlockedobsolete.md1 BPreviewChoose a file to previewSelect any file from the workspace list."
+
+ ❯ test/ui.test.tsx:76:30
+     74|     expect(host.textContent).toContain("current.md");
+     75|     await act(async () => { finish({ path: "Slow", entries: [entry("Sl…
+     76|     expect(host.textContent).toContain("current.md");
+       |                              ^
+     77|     expect(host.textContent).not.toContain("obsolete.md");
+     78|     expect(host.querySelector('[aria-label="Breadcrumbs"]')?.textConte…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 33 skipped (34)
+   Start at  05:36:00
+   Duration  609ms (transform 216ms, setup 0ms, collect 271ms, tests 17ms, environment 138ms, prepare 35ms)
+

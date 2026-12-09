@@ -1,0 +1,56 @@
+diff --git a/apps/schedule/src/EventDialog.tsx b/apps/schedule/src/EventDialog.tsx
+index 1b755736a..bf445d5b5 100644
+--- a/apps/schedule/src/EventDialog.tsx
++++ b/apps/schedule/src/EventDialog.tsx
+@@ -42,6 +42,7 @@ const explain = (e: unknown): string => (e instanceof Error ? e.message : String
+ 
+ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, onSave, onDelete, onClose }: EventDialogProps) {
+   const [draft, setDraft] = useState(initial);
++  const currentDraft = useRef(initial);
+   const [tried, setTried] = useState(false);
+   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
+   const [confirming, setConfirming] = useState(false);
+@@ -61,7 +62,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
+   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+   const patch = (p: Partial<Draft>) => {
+     if (writing.current) return;
+-    setDraft((d) => ({ ...d, ...p })); setFailure(null);
++    const next = { ...currentDraft.current, ...p };
++    currentDraft.current = next;
++    setDraft(next); setFailure(null);
+   };
+   const dismiss = () => {
+     if (writing.current) return;
+@@ -105,7 +108,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
+   const save = () => {
+     if (confirming) return;
+     setTried(true);
+-    if (value && !problem) void submit("save", () => onSave(value, draft.visibility));
++    const exact = currentDraft.current;
++    const event = eventOf(exact, host, known, base);
++    if (event && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
+   };
+   const remove = (which: "one" | "all") => {
+     if (onDelete) void submit("delete", () => onDelete(which));
+diff --git a/apps/schedule/test/event-dialog.ui.test.tsx b/apps/schedule/test/event-dialog.ui.test.tsx
+index f8ea6bc30..5dd87dd2c 100644
+--- a/apps/schedule/test/event-dialog.ui.test.tsx
++++ b/apps/schedule/test/event-dialog.ui.test.tsx
+@@ -151,3 +151,17 @@ it("does not create an event while Enter confirms composed text or is held", asy
+   await act(() => { expect(enter().defaultPrevented).toBe(true); });
+   expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "設計レビュー" }), "everyone");
+ });
++
++it("creates only a private event when Only me and Create are clicked before repaint", async () => {
++  const onSave = vi.fn<EventDialogProps["onSave"]>(async () => {});
++  await show({ onSave, initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Public draft text", live: true } });
++  await act(() => {
++    const field = title();
++    field.value = "Private planning";
++    field.dispatchEvent(new Event("input", { bubbles: true }));
++    button("Only me").click();
++    button("Create event").click();
++  });
++  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Private planning" }), "me");
++  expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("live");
++});

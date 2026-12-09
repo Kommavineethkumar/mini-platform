@@ -1,0 +1,39 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/search-flight.test.tsx (4 tests | 1 failed) 37ms
+   ✓ Files content search > runs one scan at a time and skips the queries typed while it ran, except the latest 17ms
+   ✓ Files content search > waits for a 300 ms pause in typing 6ms
+   ✓ Files content search > clearing the query drops a late result and a late error 4ms
+   × does not offer the old file as a match while a new query is pending or fails 10ms
+     → expected [ 'earlier-query.md' ] to deeply equal []
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/search-flight.test.tsx > does not offer the old file as a match while a new query is pending or fails
+AssertionError: expected [ 'earlier-query.md' ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "earlier-query.md",
++ ]
+
+ ❯ test/search-flight.test.tsx:85:19
+     83|   expect(names()).toEqual(["earlier-query.md"]);
+     84|   await type("after");
+     85|   expect(names()).toEqual([]);
+       |                   ^
+     86|   expect(host.textContent).toContain("Searching files");
+     87|   expect(host.textContent).not.toContain("No matches");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  05:36:50
+   Duration  640ms (transform 213ms, setup 0ms, collect 268ms, tests 37ms, environment 132ms, prepare 34ms)
+

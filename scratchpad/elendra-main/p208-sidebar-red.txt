@@ -1,0 +1,47 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes
+
+ ❯ test/launch.test.tsx (8 tests | 1 failed) 120ms
+   ✓ opens the blueprint from initial view parameters 49ms
+   ✓ starts the sheet in the bot's own mode, so an Ask bot is not quietly made Read only 16ms
+   ✓ an Open in Recipes for a recipe this view has not loaded yet reads the list again 7ms
+   ✓ prefills Browser inputs on cold launch and waits for Run 13ms
+   ✓ updates Browser inputs on a direct warm handoff, including the same recipe 9ms
+   ✓ updates Browser inputs on a wrapped warm handoff, including the same recipe 14ms
+   ✓ starts a recipe only once when Run is clicked twice before repaint 8ms
+   × keeps each sidebar recipe busy until its own run finishes 4ms
+     → expected [ 'daily-standup', …(2) ] to deeply equal [ 'daily-standup', 'summarise-page' ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/launch.test.tsx > keeps each sidebar recipe busy until its own run finishes
+AssertionError: expected [ 'daily-standup', …(2) ] to deeply equal [ 'daily-standup', 'summarise-page' ]
+
+- Expected
++ Received
+
+  [
+    "daily-standup",
++   "daily-standup",
+    "summarise-page",
+  ]
+
+ ❯ test/launch.test.tsx:121:46
+    119|     const page = root.querySelector<HTMLButtonElement>('button[aria-la…
+    120|     await act(() => { notes.click(); notes.click(); page.click(); });
+    121|     expect(run.mock.calls.map(([id]) => id)).toEqual(["daily-standup",…
+       |                                              ^
+    122|     expect(notes.disabled).toBe(true);
+    123|     expect(page.disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 passed (8)
+   Start at  15:05:46
+   Duration  1.33s (transform 503ms, setup 0ms, collect 675ms, tests 120ms, environment 249ms, prepare 45ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/launch.test.tsx

@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/sdk/js
+
+ ✓ test/vite.test.ts (3 tests) 2ms
+ ✓ test/vite-build.test.ts (10 tests) 257ms
+
+ Test Files  2 passed (2)
+      Tests  13 passed (13)
+   Start at  03:21:32
+   Duration  842ms (transform 129ms, setup 0ms, collect 620ms, tests 259ms, environment 0ms, prepare 112ms)
+

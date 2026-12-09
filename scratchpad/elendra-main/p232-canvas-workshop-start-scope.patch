@@ -1,0 +1,84 @@
+--- a/apps/canvas/src/WorkshopPanel.tsx
++++ b/apps/canvas/src/WorkshopPanel.tsx
+@@ -46,6 +46,10 @@
+   canStart(room) && !!session && session.facilitator.id === me.id;
+ 
+ export function WorkshopPanel(p: WorkshopProps) {
++  return <WorkshopPane key={JSON.stringify([p.room?.scope.key, p.storageWorkspace, p.me.id])} {...p} />;
++}
++
++function WorkshopPane(p: WorkshopProps) {
+   const { room, state, me } = p;
+   const session = readSession(state.entries);
+   const localDraftKey = session && room?.scope.self?.id === me.id ? draftKey(session.id, room.scope.key, me.id) : undefined;
+@@ -54,9 +58,8 @@
+   const readOnly = !room || state.readOnly;
+   const [problem, setProblem] = useState<string | null>(null);
+   const [busy, setBusy] = useState(false);
+-  const [startDraft, setStartDraft] = useState<{ key: string; title: string }>();
++  const [startDraft, setStartDraft] = useState("");
+   const starting = useRef(false);
+-  const startKey = JSON.stringify([room?.scope.key, me.id]);
+ 
+   /** Write my own workshop entry: a refusal is said, never swallowed. */
+   const save = async (next: Session, what: string): Promise<boolean> => {
+@@ -67,18 +70,17 @@
+     finally { setBusy(false); }
+   };
+   const start = async () => {
+-    if (starting.current || busy || readOnly || !starter || startDraft?.key !== startKey || !startDraft.title.trim()) return;
++    if (starting.current || busy || readOnly || !starter || !startDraft.trim()) return;
+     starting.current = true;
+     try {
+-      if (await save(newSession(newId(), startDraft.title, me, Date.now()), "start a workshop")) {
+-        setStartDraft(d => d === startDraft ? undefined : d);
++      if (await save(newSession(newId(), startDraft, me, Date.now()), "start a workshop")) {
++        setStartDraft(d => d === startDraft ? "" : d);
+       }
+     } finally { starting.current = false; }
+   };
+   const startForm = {
+     allowed: starter && !readOnly, busy,
+-    title: startDraft?.key === startKey ? startDraft.title : "",
+-    onTitle: (title: string) => setStartDraft({ key: startKey, title }),
++    title: startDraft, onTitle: setStartDraft,
+     onStart: start,
+   };
+ 
+--- a/apps/canvas/test/workshop.ui.test.tsx
++++ b/apps/canvas/test/workshop.ui.test.tsx
+@@ -1514,4 +1514,34 @@
+     expect(sessionIn(net)?.title).toBe(title);
+     expect(workshop.log).toHaveLength(1);
+   } finally { workshop.resume(); }
++});
++
++it("does not carry a pending workshop start or its refusal to another workspace", async () => {
++  const oldNet = relay();
++  const newNet = relay();
++  const a = await join(oldNet, "admin", asha);
++  const b = await join(newNet, "admin", asha, undefined, undefined, { workspace: "ws_2", people: PEOPLE });
++  const oldRoom = oldNet.room(WORKSHOP_ROOM);
++  const newTitle = "New board's own workshop title";
++  const field = () => a.host.querySelector<HTMLInputElement>(".wk-form input");
++  await a.type(".wk-form input", "Private idea for the old board");
++  oldRoom.pause();
++  oldRoom.refuseAfter(0);
++  try {
++    await a.click("Start workshop");
++    await vi.waitFor(() => expect(oldRoom.waiting).toBe(1));
++    await act(() => { render(<Harness room={b.room} me={asha} kv={b.kv} />, a.host); });
++    expect(field()?.value).toBe("");
++    expect(a.button("Start workshop")?.disabled).toBe(true);
++    await a.type(".wk-form input", newTitle);
++    expect(a.button("Start workshop")?.disabled).toBe(false);
++    await act(async () => { oldRoom.resume(); await new Promise(resolve => setTimeout(resolve, 0)); });
++    expect(a.text()).not.toContain("Could not start a workshop");
++    expect(field()?.value).toBe(newTitle);
++    expect(sessionIn(oldNet)).toBeNull();
++    expect(sessionIn(newNet)).toBeNull();
++    await a.click("Start workshop");
++    await vi.waitFor(() => expect(sessionIn(newNet)?.title).toBe(newTitle));
++    expect(newNet.room(WORKSHOP_ROOM).log).toHaveLength(1);
++  } finally { oldRoom.resume(); }
+ });

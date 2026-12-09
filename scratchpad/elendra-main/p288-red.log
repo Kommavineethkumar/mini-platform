@@ -1,0 +1,37 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/my-tasks-quick-add.test.tsx (4 tests | 1 failed | 1 skipped) 170ms
+   ✓ does not submit quick add during composition or key repeat 61ms
+   ✓ sends one exact task on two rapid Enter events and keeps the input on a refusal 54ms
+   × unlocks quick add after confirmed creation without waiting for the refreshed list 55ms
+     → expected true to be false // Object.is equality
+   ↓ creates one self-assigned task against disposable Portal
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/my-tasks-quick-add.test.tsx > unlocks quick add after confirmed creation without waiting for the refreshed list
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/my-tasks-quick-add.test.tsx:85:28
+     83|     expect(test.create).toHaveBeenCalledTimes(1);
+     84|     expect(input.value).toBe("");
+     85|     expect(input.readOnly).toBe(false);
+       |                            ^
+     86|     expect(test.toast).toHaveBeenCalledWith("Task added.");
+     87| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed | 1 skipped (4)
+   Start at  04:16:09
+   Duration  750ms (transform 220ms, setup 0ms, collect 293ms, tests 170ms, environment 90ms, prepare 27ms)
+

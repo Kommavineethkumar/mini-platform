@@ -1,0 +1,27 @@
+$ vitest run --passWithNoTests test/snapshot-portal.test.tsx -t "shares one reviewed board snapshot"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+stderr | test/snapshot-portal.test.tsx > shares one reviewed board snapshot on a disposable Portal
+GET http://127.0.0.1:55935/portal/v1/snapshots/snap_01a25a56b0db732e92d93e1aa313a120 404 (Not Found)
+
+$ vitest run --passWithNoTests src/packet-history-ui.test.ts -t "opens the saved Team Board snapshot as the intended teammate"
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90m/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal[39m
+
+ [32m✓[39m src/packet-history-ui.test.ts [2m([22m[2m21 tests[22m[2m | [22m[33m20 skipped[39m[2m)[22m[32m 176[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m1 passed[39m[22m[2m | [22m[33m20 skipped[39m[90m (21)[39m
+[2m   Start at [22m 15:56:00
+[2m   Duration [22m 1.15s[2m (transform 491ms, setup 0ms, collect 676ms, tests 176ms, environment 94ms, prepare 35ms)[22m
+
+ ✓ test/snapshot-portal.test.tsx (1 test) 1596ms
+   ✓ shares one reviewed board snapshot on a disposable Portal  1595ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  15:55:59
+   Duration  2.41s (transform 394ms, setup 0ms, collect 542ms, tests 1.60s, environment 88ms, prepare 31ms)
+
+PASS: teamboard-snapshot rehearsal

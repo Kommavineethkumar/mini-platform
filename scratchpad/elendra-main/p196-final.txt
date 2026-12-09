@@ -1,0 +1,20 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests test/review-panel.test.tsx test/review.test.ts test/review-open-race.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/review.test.ts (9 tests) 295ms
+ ✓ test/review-open-race.test.tsx (3 tests) 677ms
+   ✓ keeps the last requested revision open when the first download arrives late  480ms
+ ✓ test/review-panel.test.tsx (20 tests | 2 skipped) 1548ms
+   ✓ review panel > keeps an unsent reply privately and restores it only to the original review and comment  312ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)  374ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)  421ms
+
+ Test Files  3 passed (3)
+      Tests  30 passed | 2 skipped (32)
+   Start at  10:03:01
+   Duration  3.06s (transform 1.79s, setup 0ms, collect 2.54s, tests 2.52s, environment 367ms, prepare 155ms)
+

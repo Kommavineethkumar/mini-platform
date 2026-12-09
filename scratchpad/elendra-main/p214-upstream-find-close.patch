@@ -1,0 +1,74 @@
+diff --git a/apps/browser/src/ui/Main.toolbar.test.ts b/apps/browser/src/ui/Main.toolbar.test.ts
+index 33544563df574480eb106ff3ebfcb825bdb14a37..65371a9743f8c483b51fdf2a95fddd811830249c 100644
+--- a/apps/browser/src/ui/Main.toolbar.test.ts
++++ b/apps/browser/src/ui/Main.toolbar.test.ts
+@@ -5,6 +5,8 @@ import { h, render } from "preact";
+ import { act } from "preact/test-utils";
+ 
+ const posted: Record<string, unknown>[] = [];
++const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 2, index: 1 })));
++vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), findIn }));
+ vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
+ 
+ import { Main } from "./Main";
+@@ -85,3 +87,19 @@ it("publishes its state for the band once it is ready, and takes it back when it
+   render(null, root);
+   expect(posted.some((m) => m.type === "toolbar.state" && m.state === null)).toBe(true);
+ });
++
++it("does not find after the user closes Find during the debounce delay", async () => {
++  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
++  await call("toolbar.item", { id: "menu:find" });
++  const input = root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!;
++  expect(input).toBeTruthy();
++  findIn.mockClear();
++  await act(async () => {
++    input.value = "obsolete fixture search";
++    input.dispatchEvent(new Event("input", { bubbles: true }));
++    root.querySelector<HTMLButtonElement>('[aria-label="Close find"]')!.click();
++  });
++  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
++  expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
++  expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual([""]);
++});
+diff --git a/apps/browser/src/ui/Main.tsx b/apps/browser/src/ui/Main.tsx
+index 2688662abf7fa5590847738f7df3a9a888eb8cc9..b32b9842e1ef632ae5d347a94e6d9c3df75c4ead 100644
+--- a/apps/browser/src/ui/Main.tsx
++++ b/apps/browser/src/ui/Main.tsx
+@@ -410,12 +410,15 @@ export function Main() {
+   const findSeq = useRef(0);
+   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+   function typeFind(text: string) {
+-    setFind((f) => ({ ...f, text }));
++    findSeq.current++;
++    setFind((f) => ({ ...f, text, idx: 0, count: 0, msg: undefined }));
+     if (findTimer.current) clearTimeout(findTimer.current);
+     findTimer.current = setTimeout(() => void runFind(text, false, true), 140);
+   }
+   async function runFind(text: string, backwards = false, fresh = false) {
+     if (!tab) return;
++    if (findTimer.current) clearTimeout(findTimer.current);
++    findTimer.current = null;
+     const seq = ++findSeq.current;
+     try {
+       const r = await findIn(tab.id, text, backwards);
+@@ -427,9 +430,17 @@ export function Main() {
+         if (r.count === 0) idx = 0;
+         return { ...f, count: r.count, idx, msg: undefined };
+       });
+-    } catch (e) { setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0 })); }
++    } catch (e) { if (seq === findSeq.current) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0 })); }
+   }
+-  function closeFind() { setFind({ open: false, text: "", idx: 0, count: 0 }); if (tab) { void findIn(tab.id, "").catch(() => {}); setTimeout(() => focusSurface(pages.value[tab.id]?.wvId), 0); } }
++  useEffect(() => () => {
++    findSeq.current++;
++    if (findTimer.current) clearTimeout(findTimer.current);
++  }, []);
++  function closeFind() {
++    findSeq.current++;
++    if (findTimer.current) clearTimeout(findTimer.current);
++    findTimer.current = null;
++    setFind({ open: false, text: "", idx: 0, count: 0 }); if (tab) { void findIn(tab.id, "").catch(() => {}); setTimeout(() => focusSurface(pages.value[tab.id]?.wvId), 0); } }
+ 
+   function go(url: string) {
+     const t = activeTab.value;

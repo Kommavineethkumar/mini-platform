@@ -1,0 +1,89 @@
+diff --git a/apps/schedule/src/App.tsx b/apps/schedule/src/App.tsx
+index 7c2686c2e..ebad5a960 100644
+--- a/apps/schedule/src/App.tsx
++++ b/apps/schedule/src/App.tsx
+@@ -311,14 +311,24 @@ export function App() {
+     const target = occ && roomFor(occ.private);
+     const source = occ && stored.find((s) => s.id === occ.eventId && s.private === occ.private);
+     if (!occ || !target || !source) return;
++    const reviewed = (occ.private ? ps : rs).entries.find(e => e.id === source.id);
++    if (!reviewed) return;
++    try { reviewedRoom(source, reviewed.seq); }
++    catch (e) { setNotice(explain(e)); return; }
+     const series = shiftSeries(source.value, occ.value, to);
+     const problem = eventProblem(series);
+     if (problem) { setNotice(problem); return; }
+-    if (ignoresDayChange(source.value) && daysBetween(occ.value.start, to.start) !== 0) {
+-      setInfo(`This event repeats every ${source.value.repeat === "daily" ? "day" : "weekday"}, so only its time changed.`);
++    const onlyTime = ignoresDayChange(source.value) && daysBetween(occ.value.start, to.start) !== 0;
++    const indicateTime = () => setInfo(`This event repeats every ${source.value.repeat === "daily" ? "day" : "weekday"}, so only its time changed.`);
++    if (series.start === source.value.start && series.end === source.value.end && series.until === source.value.until) {
++      if (onlyTime) indicateTime();
++      return;
+     }
+-    if (series.start === source.value.start && series.end === source.value.end && series.until === source.value.until) return;
+-    target.update(occ.eventId, series).catch((e) => setNotice(explain(e)));
++    target.update(occ.eventId, series, { ifSeq: reviewed.seq }).then(() => {
++      if (onlyTime && roomFor(occ.private) === target) indicateTime();
++    }, (e) => {
++      if (roomFor(occ.private) === target) setNotice(explain(e));
++    });
+   };
+ 
+   const saveNew = async (value: ScheduleEvent, visibility: Visibility) => {
+diff --git a/apps/schedule/test/reviewed-event.ui.test.tsx b/apps/schedule/test/reviewed-event.ui.test.tsx
+index 28b062cc6..55a624766 100644
+--- a/apps/schedule/test/reviewed-event.ui.test.tsx
++++ b/apps/schedule/test/reviewed-event.ui.test.tsx
+@@ -72,3 +72,51 @@ it.each(["save", "skip", "remove"] as const)("requires a fresh review after a te
+   else expect(update).toHaveBeenCalledExactlyOnceWith("fixture-event", expect.objectContaining(action === "save"
+     ? { title: "New reviewed draft", notes: "Keep this note" } : { title: "Teammate changed it", skipped: [day ?? dayKey(+start)] }), { ifSeq: 11 });
+ });
++
++it.each(["keyboard", "drag", "resize"] as const)("does not overwrite a teammate's event edit on a stale %s", async gesture => {
++  const start = new Date(); start.setHours(11, 0, 0, 0);
++  const original: CollabEntry<ScheduleEvent> = {
++    id: "fixture-grid-event", seq: 10, by: "a", at: +start,
++    value: { title: "Reviewed grid event", kind: "meeting", start: +start, end: +start + 3600000,
++      host: { id: "a", name: "Author" }, attendees: [] },
++  };
++  const edited = { ...original, seq: 11, by: "b", value: { ...original.value, title: "Updated grid event", notes: "Keep teammate notes" } };
++  fixture.entries = [original];
++  let live = original;
++  const update = vi.fn(async () => {});
++  fixture.room.mockImplementation(async (name: string) => ({
++    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
++    close() {}, update, get: (id: string) => id === live.id ? live : undefined,
++  }));
++  document.body.append(root);
++  await act(async () => { render(<App />, root); });
++  await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
++  const eventButton = () => root.querySelector<HTMLButtonElement>(".ev-body")!;
++  const nudge = () => eventButton().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
++  if (gesture !== "keyboard") {
++    root.querySelector<HTMLElement>(".cols")!.getBoundingClientRect = () => new DOMRect(0, 0, 700, 1344);
++    const day = Math.round((+start - +new Date(start.getFullYear(), start.getMonth(), start.getDate())) / 3600000);
++    const x = 350, y = (gesture === "drag" ? day : day + 1) * 56;
++    const handle = gesture === "drag" ? eventButton() : root.querySelector<HTMLElement>(".ev-grip")!;
++    await act(() => {
++      handle.dispatchEvent(new PointerEvent("pointerdown", { clientX: x, clientY: y, button: 0, bubbles: true }));
++    });
++    await act(() => { window.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y + 28 })); });
++    expect(root.querySelector(".ev.dragging")).not.toBeNull();
++  }
++  live = edited;
++  if (gesture === "keyboard") await act(() => { nudge(); });
++  else {
++    fixture.entries = [edited];
++    await act(() => { render(<App />, root); });
++    await act(() => { window.dispatchEvent(new PointerEvent("pointerup")); });
++  }
++  expect(update).not.toHaveBeenCalled();
++  expect(root.textContent).toContain("Look at it again");
++  fixture.entries = [edited];
++  await act(() => { render(<App />, root); });
++  await act(() => { nudge(); });
++  expect(update).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining({
++    title: edited.value.title, notes: edited.value.notes, start: +start + 15 * 60000,
++  }), { ifSeq: edited.seq });
++});

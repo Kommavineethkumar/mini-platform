@@ -1,0 +1,15 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ✓ test/search-flight.test.tsx (4 tests) 46ms
+ ✓ test/ui.test.tsx (34 tests) 245ms
+
+ Test Files  2 passed (2)
+      Tests  38 passed (38)
+   Start at  05:37:19
+   Duration  913ms (transform 253ms, setup 0ms, collect 584ms, tests 290ms, environment 305ms, prepare 68ms)
+
+
+> @mini-app/files@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,160 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes
+
+ ❯ test/launch.test.tsx (10 tests | 1 failed) 89ms
+   ✓ opens the blueprint from initial view parameters 22ms
+   ✓ starts the sheet in the bot's own mode, so an Ask bot is not quietly made Read only 8ms
+   ✓ an Open in Recipes for a recipe this view has not loaded yet reads the list again 5ms
+   ✓ prefills Browser inputs on cold launch and waits for Run 9ms
+   ✓ updates Browser inputs on a direct warm handoff, including the same recipe 11ms
+   ✓ updates Browser inputs on a wrapped warm handoff, including the same recipe 7ms
+   ✓ starts a recipe only once when Run is clicked twice before repaint 11ms
+   ✓ keeps each sidebar recipe busy until its own run finishes 1ms
+   ✓ lets the user retry a failed recipe without retrying it automatically 6ms
+   × claims one routine save before a same-turn Run now click 9ms
+     → expected "saveRoutine" to be called once with arguments: [ ObjectContaining{…} ]
+
+Received: 
+
+  1st saveRoutine call:
+
+  [
+-   ObjectContaining {
++   {
++     "allow": [],
++     "catchUp": true,
++     "cooldownSec": undefined,
++     "createdAt": 1796769378764,
++     "enabled": true,
++     "id": "rt_mxfa3hl87j0i",
++     "inputs": {
++       "url": "https://example.org/fixture",
++     },
+      "label": "Fixture review",
++     "notify": "toast",
++     "recipeId": "summarise-page",
++     "schedule": {
++       "at": "08:30",
++       "kind": "weekdays",
++       "timeZone": "Asia/Calcutta",
++     },
++     "triggerOnEvent": undefined,
++     "tzOffsetMinutes": 330,
++     "updatedAt": 1796769378764,
+    },
+  ]
+
+  2nd saveRoutine call:
+
+  [
+-   ObjectContaining {
++   {
++     "allow": [],
++     "catchUp": true,
++     "cooldownSec": undefined,
++     "createdAt": 1796769378764,
++     "enabled": true,
++     "id": "rt_mxfa3hl8pp1h",
++     "inputs": {
++       "url": "https://example.org/fixture",
++     },
+      "label": "Fixture review",
++     "notify": "toast",
++     "recipeId": "summarise-page",
++     "schedule": {
++       "at": "08:30",
++       "kind": "weekdays",
++       "timeZone": "Asia/Calcutta",
++     },
++     "triggerOnEvent": undefined,
++     "tzOffsetMinutes": 330,
++     "updatedAt": 1796769378764,
+    },
+  ]
+
+
+Number of calls: 2
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/launch.test.tsx > claims one routine save before a same-turn Run now click
+AssertionError: expected "saveRoutine" to be called once with arguments: [ ObjectContaining{…} ]
+
+Received: 
+
+  1st saveRoutine call:
+
+  [
+-   ObjectContaining {
++   {
++     "allow": [],
++     "catchUp": true,
++     "cooldownSec": undefined,
++     "createdAt": 1796769378764,
++     "enabled": true,
++     "id": "rt_mxfa3hl87j0i",
++     "inputs": {
++       "url": "https://example.org/fixture",
++     },
+      "label": "Fixture review",
++     "notify": "toast",
++     "recipeId": "summarise-page",
++     "schedule": {
++       "at": "08:30",
++       "kind": "weekdays",
++       "timeZone": "Asia/Calcutta",
++     },
++     "triggerOnEvent": undefined,
++     "tzOffsetMinutes": 330,
++     "updatedAt": 1796769378764,
+    },
+  ]
+
+  2nd saveRoutine call:
+
+  [
+-   ObjectContaining {
++   {
++     "allow": [],
++     "catchUp": true,
++     "cooldownSec": undefined,
++     "createdAt": 1796769378764,
++     "enabled": true,
++     "id": "rt_mxfa3hl8pp1h",
++     "inputs": {
++       "url": "https://example.org/fixture",
++     },
+      "label": "Fixture review",
++     "notify": "toast",
++     "recipeId": "summarise-page",
++     "schedule": {
++       "at": "08:30",
++       "kind": "weekdays",
++       "timeZone": "Asia/Calcutta",
++     },
++     "triggerOnEvent": undefined,
++     "tzOffsetMinutes": 330,
++     "updatedAt": 1796769378764,
+    },
+  ]
+
+
+Number of calls: 2
+
+ ❯ test/launch.test.tsx:177:18
+    175|     await act(() => { name.value = "Fixture review"; name.dispatchEven…
+    176|     await act(() => { button("Save").click(); button("Run now").click(…
+    177|     expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaini…
+       |                  ^
+    178|     expect(fire).not.toHaveBeenCalled();
+    179|     await act(async () => { reject(new Error("Fixture refused the save…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 passed (10)
+   Start at  04:06:17
+   Duration  1.25s (transform 515ms, setup 0ms, collect 701ms, tests 89ms, environment 144ms, prepare 47ms)
+

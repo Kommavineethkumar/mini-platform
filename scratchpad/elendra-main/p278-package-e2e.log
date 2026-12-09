@@ -1,0 +1,2 @@
+PASS: two clients reviewed the same list; exactly one saved and the stale write was refused.
+PASS: a fresh review saved both additions and the entire list survived a disposable Host restart.

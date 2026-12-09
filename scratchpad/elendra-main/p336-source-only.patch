@@ -1,0 +1,29 @@
+diff --git a/apps/canvas/src/panelHooks.ts b/apps/canvas/src/panelHooks.ts
+index 9cb13f4d4..5c2115b5a 100644
+--- a/apps/canvas/src/panelHooks.ts
++++ b/apps/canvas/src/panelHooks.ts
+@@ -44,7 +44,7 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope
+   const identity = JSON.stringify([scope?.key, scope?.self?.id, scope?.role, room]);
+   const account = scope?.account, org = scope?.orgId;
+   const scopedApi = useMemo(() => api && account ? api.at({ account, org }) : undefined, [api, account, org]);
+-  const session = useMemo(() => ({ handle: null as ConversationHandle | null, asked: new Set<string>(), refusalRead: 0 }), [scopedApi, identity, attempt]);
++  const session = useMemo(() => ({ handle: null as ConversationHandle | null, asked: new Set<string>(), marking: new Set<number>(), refusalRead: 0 }), [scopedApi, identity, attempt]);
+   const active = useRef(session);
+   active.current = session;
+   const [loaded, setLoaded] = useState<typeof session>();
+@@ -171,9 +171,12 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope
+     },
+     markRead() {
+       const h = session.handle;
+-      if (!h || !me || active.current !== session || status !== "ready" || latest <= readSeq) return;
+-      setReadSeq(latest);
+-      h.markRead({ seq: latest, as: me }).catch(() => { /* the next open marks it again */ });
++      if (!h || !me || active.current !== session || status !== "ready" || latest <= readSeq || session.marking.has(latest)) return;
++      session.marking.add(latest);
++      void h.markRead({ seq: latest, as: me }).then(() => {
++        if (active.current === session && session.handle === h) setReadSeq(seq => Math.max(seq, latest));
++      }, () => { /* Keep unread until another open or visibility change can mark it again. */ })
++        .finally(() => session.marking.delete(latest));
+     },
+   };
+ }

@@ -1,0 +1,79 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/appsettings.test.ts -t 'confirmation moves'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/appsettings.test.ts (12 tests | 1 failed | 11 skipped) 71ms
+   ↓ which settings show at a level > a setting with no levels shows everywhere; others only where allowed
+   ↓ where a value comes from > says set here, inherited from, or default
+   ↓ where a value comes from > knows what is set at the level being edited
+   ↓ where a value comes from > only sends edits that change something
+   ↓ checking typed input > numbers
+   ↓ checking typed input > enums, strings, booleans and JSON
+   ↓ summaries > reads the Team board's structured settings as sentences
+   ↓ summaries > finds the columns-in-use detail on an error
+   ↓ template names > names the shipped templates and leaves custom ids alone
+   × Portal app settings form > does not reset a setting after its confirmation moves to another organisation 70ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "org",
+      "org_fixture",
+      "dev.example.app",
+      Object {
+        "message": null,
+      },
+    ]
+
+
+Number of calls: 1
+
+   ↓ Portal app settings form > does not let a read-only user type a setting that cannot be saved
+   ↓ Portal app settings form > locks text and open JSON controls while sending one set of app settings
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/appsettings.test.ts > Portal app settings form > does not reset a setting after its confirmation moves to another organisation
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "org",
+      "org_fixture",
+      "dev.example.app",
+      Object {
+        "message": null,
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/appsettings.test.ts:130:24
+    128|     await vi.waitFor(() => expect(ui.config).toHaveBeenCalledWith("org…
+    129|     await act(async () => { button("Reset").click(); });
+    130|     expect(ui.put).not.toHaveBeenCalled();
+       |                        ^
+    131|     expect(field(3).value).toBe("Before");
+    132|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 skipped (12)
+   Start at  10:27:20
+   Duration  1.29s (transform 489ms, setup 0ms, collect 664ms, tests 71ms, environment 307ms, prepare 52ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/portal@0.1.0 test: `vitest run --passWithNoTests src/appsettings.test.ts -t 'confirmation moves'`
+Exit status 1

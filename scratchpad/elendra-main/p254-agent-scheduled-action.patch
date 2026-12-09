@@ -1,0 +1,72 @@
+diff --git a/apps/agent/src/ui/WorkView.tsx b/apps/agent/src/ui/WorkView.tsx
+index 159b71b0a..3945ba653 100644
+--- a/apps/agent/src/ui/WorkView.tsx
++++ b/apps/agent/src/ui/WorkView.tsx
+@@ -250,19 +250,22 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
+  */
+ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
+   const [runs, setRuns] = useState<ScheduledRun[]>([]);
+-  const [busy, setBusy] = useState<string | null>(null);
++  const [busy, setBusy] = useState(false);
++  const acting = useRef(false);
+   const [failure, setFailure] = useState<{ id: string; text: string } | undefined>();
+   const load = () => c.scheduledRuns().then(setRuns, () => setRuns([]));
+   useEffect(() => { void load(); }, [bots]);
+   if (!runs.length) return null;
+   const act = async (r: ScheduledRun, start: boolean) => {
+-    setBusy(r.id);
++    if (acting.current) return;
++    acting.current = true;
++    setBusy(true);
+     setFailure(undefined);
+     try {
+       await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
+     } catch (e) {
+       setFailure({ id: r.id, text: `${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}` });
+-    } finally { setBusy(null); void load(); }
++    } finally { await load(); acting.current = false; setBusy(false); }
+   };
+   return (
+     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
+@@ -274,8 +277,8 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number })
+             <span class="ag-mail-subject">{r.label}</span>
+             {r.source === "app" || r.source === "heartbeat" ? <span class="muted">{r.app ? `from ${r.app}` : "from an agent"}{r.results === "ask" ? " · its answer stays with you" : ""}</span> : null}
+             <span class="muted">due {ago(r.scheduledAt)}</span>
+-            <Button size="sm" kind="primary" disabled={busy === r.id} onClick={() => void act(r, true)}>Start</Button>
+-            <Button size="sm" kind="ghost" disabled={busy === r.id} onClick={() => void act(r, false)}>Dismiss</Button>
++            <Button size="sm" kind="primary" disabled={busy} onClick={() => void act(r, true)}>Start</Button>
++            <Button size="sm" kind="ghost" disabled={busy} onClick={() => void act(r, false)}>Dismiss</Button>
+             {failure?.id === r.id && <span class="bs-error" role="alert">{failure.text}</span>}
+           </li>
+         ))}
+diff --git a/apps/agent/test/work-view.test.tsx b/apps/agent/test/work-view.test.tsx
+index 1b2d08e8c..5d651c245 100644
+--- a/apps/agent/test/work-view.test.tsx
++++ b/apps/agent/test/work-view.test.tsx
+@@ -50,6 +50,26 @@ const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("
+ afterEach(() => { document.body.innerHTML = ""; });
+ 
+ describe("the Work page's scheduled runs", () => {
++  it("does not dismiss a scheduled run while its Start action is pending", async () => {
++    const due = Date.now() - 60_000;
++    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
++    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run]);
++    let release!: () => void;
++    startScheduledRun.mockImplementationOnce(() => new Promise<boolean>(resolve => { release = () => resolve(false); }));
++    await vi.waitFor(() => expect(button(root, "Start")).toBeDefined());
++    const start = button(root, "Start")!, dismiss = button(root, "Dismiss")!;
++    await act(() => { start.click(); dismiss.click(); start.click(); });
++    try {
++      expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
++      expect(dismissScheduledRun).not.toHaveBeenCalled();
++      expect(start.disabled).toBe(true);
++      expect(dismiss.disabled).toBe(true);
++    } finally { await act(() => release()); }
++    await vi.waitFor(() => expect(button(root, "Dismiss")?.disabled).toBe(false));
++    await act(() => { button(root, "Dismiss")!.click(); });
++    expect(dismissScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
++  });
++
+   it("lists a bot's schedules that wait for the owner, and starts or drops each from there", async () => {
+     const due = Date.now() - 60_000;
+     const runs: ScheduledRun[] = [

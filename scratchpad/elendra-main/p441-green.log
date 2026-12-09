@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests src/projectsearch-handoff.ui.test.tsx src/projectsearch.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/projectsearch.test.ts (18 tests) 4ms
+ ✓ src/projectsearch-handoff.ui.test.tsx (1 test) 68ms
+
+ Test Files  2 passed (2)
+      Tests  19 passed (19)
+   Start at  15:01:42
+   Duration  971ms (transform 475ms, setup 0ms, collect 638ms, tests 73ms, environment 120ms, prepare 67ms)
+
+$ tsc -p tsconfig.json --noEmit

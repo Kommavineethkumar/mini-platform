@@ -1,0 +1,16 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/chat-durability.test.ts (24 tests) 19ms
+ ✓ test/reviewed-edit.test.ts (2 tests) 19ms
+ ✓ test/loop.test.ts (26 tests) 108ms
+
+ Test Files  3 passed (3)
+      Tests  52 passed (52)
+   Start at  20:46:23
+   Duration  753ms (transform 422ms, setup 0ms, collect 1.09s, tests 146ms, environment 0ms, prepare 101ms)
+
+
+> @mini-app/agent@1.5.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> tsc -p tsconfig.json --noEmit
+

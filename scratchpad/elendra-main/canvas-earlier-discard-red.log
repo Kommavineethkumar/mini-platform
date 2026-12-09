@@ -1,0 +1,55 @@
+
+> @mini-app/canvas@0.2.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+> vitest run --passWithNoTests test/workshop.ui.test.tsx -t 'discards only the confirmed'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ❯ test/workshop.ui.test.tsx (22 tests | 1 failed | 21 skipped) 276ms
+   ↓ recovers only the author's private drafts after the facilitator starts another workshop
+   ↓ pages earlier drafts on request without loading current-session or other-author drafts
+   × discards only the confirmed earlier local idea and leaves the shared workshop intact 275ms
+     → expected "compareExchange" to be called 1 times, but got 2 times
+   ↓ does not discard a newer copy saved by another pane after review
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: open
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: closed
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: in transit
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: replaced
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: publication
+   ↓ a facilitated workshop > a second teammate on the same device cannot see or share the first teammate's unfinished ideas
+   ↓ a facilitated workshop > does not show optimistic selections as shared voting totals
+   ↓ a facilitated workshop > keeps two rapid votes and does not toggle off a repeated Add vote click
+   ↓ a facilitated workshop > distinguishes my saved ballot from the frozen totals after a late change and reconnect
+   ↓ a facilitated workshop > takes two teammates from private ideas to a published decision with assigned tasks, in the list view
+   ↓ a facilitated workshop > keeps two private ideas written in separate panes of the same device and reveals each once
+   ↓ a facilitated workshop > keeps both ballots consistent when a held draft save finishes with voting open
+   ↓ a facilitated workshop > keeps both ballots consistent when a held draft save finishes with voting closed
+   ↓ a facilitated workshop > shares a teammate's drafts once after a reconnect across the stage change, and lets a late joiner vote
+   ↓ a facilitated workshop > keeps a draft the portal refused, says so, and shares it after a reconnect without trying in a loop
+   ↓ a facilitated workshop > keeps drafts that missed the vote on the device, marked as too late, until their author discards them
+   ↓ a facilitated workshop > leaves the reviewed draft editable when the connected Portal cannot publish atomically
+   ↓ a facilitated workshop > recovers the complete publication after a lost reply, without adding tasks
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/workshop.ui.test.tsx > discards only the confirmed earlier local idea and leaves the shared workshop intact
+AssertionError: expected "compareExchange" to be called 1 times, but got 2 times
+ ❯ test/workshop.ui.test.tsx:384:16
+    382|   await act(async () => { confirm.click(); confirm.click(); });
+    383|   await vi.waitFor(() => expect([...b.host.querySelectorAll<HTMLTextAr…
+    384|   expect(swap).toHaveBeenCalledTimes(1);
+       |                ^
+    385|   expect(b.text()).not.toContain("The saved idea changed");
+    386|   expect(await b.kv.get(key)).toEqual([sibling, waiting]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  18:01:07
+   Duration  2.24s (transform 716ms, setup 0ms, collect 934ms, tests 276ms, environment 410ms, prepare 106ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/canvas@0.2.0 test: `vitest run --passWithNoTests test/workshop.ui.test.tsx -t 'discards only the confirmed'`
+Exit status 1

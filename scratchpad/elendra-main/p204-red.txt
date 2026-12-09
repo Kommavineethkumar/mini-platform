@@ -1,0 +1,65 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/refresh.test.tsx (8 tests | 1 failed | 7 skipped) 158ms
+   ↓ one return to the app probes each open file once and lists each shown folder once
+   ↓ returns while a probe is still running share it instead of piling up
+   ↓ does not probe or list while hidden, and catches up when shown again
+   ↓ reloads a clean file changed outside and flags a dirty one without touching its buffer
+   ↓ keeps what was typed while the probe was in flight
+   ↓ lists a folder one at a time and shows the newest listing
+   ↓ drops a listing that finishes after the workspace changed
+   × keeps the draft and disk contents when saving after an external edit 157ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "${workspace}/a.txt",
+      "a local draft",
+      undefined,
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/refresh.test.tsx > keeps the draft and disk contents when saving after an external edit
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "${workspace}/a.txt",
+      "a local draft",
+      undefined,
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/refresh.test.tsx:145:27
+    143|   await act(async () => save.click());
+    144|   await flush();
+    145|   expect(mocks.write).not.toHaveBeenCalled();
+       |                           ^
+    146|   expect(view().state.doc.toString()).toBe("a local draft");
+    147|   expect(disk["a.txt"]?.text).toBe("newer disk version");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  13:15:26
+   Duration  1.00s (transform 309ms, setup 0ms, collect 334ms, tests 158ms, environment 270ms, prepare 51ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/refresh.test.tsx -t saving after an external edit

@@ -1,0 +1,32 @@
+$ vitest run --passWithNoTests test/find-in-files.ui.test.tsx -t "searches settled input"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/find-in-files.ui.test.tsx (4 tests | 1 failed | 3 skipped) 607ms
+   ↓ disables old Editor Find results immediately when query changes
+   ↓ disables old Editor Find results immediately when case changes
+   ↓ leaves composition keys alone and opens a result only on fresh Enter
+   × searches settled input once without searching or opening interim composition 606ms
+     → expected "spy" to be called 1 times, but got 2 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/find-in-files.ui.test.tsx > searches settled input once without searching or opening interim composition
+AssertionError: expected "spy" to be called 1 times, but got 2 times
+ ❯ test/find-in-files.ui.test.tsx:85:15
+     83|   expect(pick).not.toHaveBeenCalled();
+     84|   await new Promise(resolve => setTimeout(resolve, 320));
+     85|   expect(run).toHaveBeenCalledTimes(1);
+       |               ^
+     86|   expect(onQuery.mock.calls).toEqual([["needle"]]);
+     87|   await act(() => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  07:41:08
+   Duration  6.12s (transform 1.30s, setup 0ms, collect 1.24s, tests 607ms, environment 1.06s, prepare 1.27s)
+
+error: script "test" exited with code 1

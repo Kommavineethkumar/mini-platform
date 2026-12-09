@@ -1,0 +1,87 @@
+diff --git a/apps/agent/test/composer-handoff.test.tsx b/apps/agent/test/composer-handoff.test.tsx
+index cc376d3fb..acaab3f7b 100644
+--- a/apps/agent/test/composer-handoff.test.tsx
++++ b/apps/agent/test/composer-handoff.test.tsx
+@@ -3,13 +3,29 @@
+ // and the composer keyed by the chat the way Chat renders it (so the new chat's composer is replaced when its chat exists).
+ import { render } from "preact";
+ import { act } from "preact/test-utils";
+-import { afterEach, describe, expect, it } from "vitest";
++import { afterEach, describe, expect, it, vi } from "vitest";
+ import { parseLaunch } from "../src/core/launch";
+ import type { CompleteRequest } from "../src/core/types";
+ import { useCtl } from "../src/ui/common";
+ import { Controller } from "../src/ui/controller";
+ import { Composer } from "../src/ui/parts";
+ 
++const browserFixture = vi.hoisted(() => ({
++  send: vi.fn(),
++  evaluate: vi.fn(),
++  toast: vi.fn(),
++  scope: { account: "fixture", workspace: "local:w", project: "brief-review" },
++  tabs: { value: { tabs: [
++    { id: "brief", url: "https://fixture.invalid/brief", title: "Team brief" },
++    { id: "private", url: "https://fixture.invalid/private-sentinel", title: "PRIVATE-TITLE", private: true },
++  ] } },
++  pages: { value: { brief: { wvId: "fixture-view", loadStart: 1, loadCompletion: 1 } } },
++}));
++vi.mock("../../browser/src/mini", () => ({ mini: { context: browserFixture.scope, intents: { send: browserFixture.send } } }));
++vi.mock("../../browser/src/pages", () => ({ evalIn: browserFixture.evaluate, pages: browserFixture.pages }));
++vi.mock("../../browser/src/state", () => ({ tabs: browserFixture.tabs }));
++vi.mock("../../browser/src/live", () => ({ quietToast: browserFixture.toast }));
++
+ const root = document.createElement("div");
+ document.body.append(root);
+ afterEach(() => render(null, root));
+@@ -156,3 +172,51 @@ it("can remove just one of two same-URL excerpts before sending the draft", asyn
+     expect(lastUser(requests[0])).not.toContain("ALPHA-PASSAGE");
+   } finally { c.dispose(); }
+ });
++
++it("takes one current Browser selection into the real Agent composer and one explicit scripted turn", async () => {
++  const { capturePageActionSource, sharePageAction } = await import("../../browser/src/integrations");
++  const { mini, requests } = stubMini();
++  const scope = browserFixture.scope;
++  const c = new Controller({ ...mini, context: scope } as never, {
++    settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" },
++    view: { id: "main", instance: "i", slot: "pane" }, context: scope, theme: "light",
++  } as never);
++  const exact = "SELECTED-PASSAGE\n  with its spacing";
++  try {
++    await c.load({ openLast: false });
++    await act(async () => { render(<View c={c} />, root); });
++    browserFixture.send.mockImplementation(async (intent: unknown) => {
++      c.applyLaunch(parseLaunch(intent));
++      return { ok: true };
++    });
++    browserFixture.evaluate.mockImplementation(async (_id: string, expression: string) =>
++      expression.includes("getSelection") ? exact : "UNSELECTED-PAGE-BODY");
++
++    const stale = capturePageActionSource("brief");
++    expect(stale).toBeDefined();
++    browserFixture.pages.value.brief.loadCompletion = 2;
++    await act(async () => {
++      await sharePageAction("brief", "askSelection", "STALE-EXCERPT", stale);
++      await sharePageAction("private", "askSelection", "PRIVATE-EXCERPT");
++    });
++    expect(browserFixture.evaluate).not.toHaveBeenCalled();
++    expect(browserFixture.send).not.toHaveBeenCalled();
++
++    await act(async () => { await sharePageAction("brief", "askSelection"); });
++    await settle(c);
++    expect(browserFixture.evaluate).toHaveBeenCalledTimes(1);
++    expect(browserFixture.send).toHaveBeenCalledTimes(1);
++    expect(requests).toHaveLength(0);
++    expect(c.state.attachments).toEqual([{
++      kind: "page", label: "Team brief", url: "https://fixture.invalid/brief",
++      text: `URL: https://fixture.invalid/brief\n\n${exact}`, excerpt: exact,
++    }]);
++    expect(root.querySelector("textarea")?.value).toBe("Explain this selection from Team brief");
++
++    await act(async () => { root.querySelector("textarea")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
++    await settle(c);
++    expect(requests).toHaveLength(1);
++    expect(lastUser(requests[0])).toContain(exact);
++    expect(lastUser(requests[0])).not.toMatch(/UNSELECTED|STALE-EXCERPT|PRIVATE-EXCERPT|private-sentinel/);
++  } finally { c.dispose(); }
++});

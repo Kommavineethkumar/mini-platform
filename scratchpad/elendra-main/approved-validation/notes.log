@@ -1,0 +1,42 @@
+
+> @mini-app/notes@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/notes
+> tsc -p tsconfig.json --noEmit
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/notes
+
+ ✓ test/indexed-list.test.ts (29 tests) 1262ms
+   ✓ indexed recency gives the same answers as reading the whole library > list, pinned and recent widgets match the scan path for every limit, cutoff ties included  487ms
+ ✓ test/brief.test.ts (16 tests) 585ms
+ ✓ test/revisions.test.ts (12 tests) 14ms
+ ✓ test/notes2.test.ts (15 tests) 13ms
+ ✓ test/core.test.ts (15 tests) 12ms
+ ✓ test/widgets.test.ts (4 tests) 11ms
+ ✓ test/worker.test.ts (6 tests) 13ms
+ ✓ test/sidebar.test.ts (3 tests) 6ms
+ ✓ test/workspace.test.ts (1 test) 3ms
+ ✓ test/conflict.test.ts (12 tests) 2ms
+ ✓ test/flush.test.ts (1 test) 2ms
+ ✓ test/collab.ui.test.tsx (10 tests) 1377ms
+   ✓ Notes in a team workspace > shows who is here and who is editing, and tells teammates what I have open  487ms
+ ✓ test/brief.ui.test.tsx (21 tests | 4 skipped) 1008ms
+ ✓ test/handoff.ui.test.tsx (2 tests) 187ms
+ ✓ test/notes2.ui.test.tsx (15 tests) 223ms
+ ✓ test/list-render.ui.test.tsx (12 tests) 132ms
+ ✓ test/history.ui.test.tsx (5 tests) 149ms
+ ✓ test/large-library.test.ts (32 tests) 13809ms
+   ✓ a library larger than one getPrefix page > reads every note through getMany batches and keeps list, search, widgets, trash and the sidebar exact  807ms
+   ✓ a library larger than one getPrefix page > a host without getMany falls back to bounded one-by-one reads  2280ms
+   ✓ a library larger than one getPrefix page > a host with neither getPrefix nor getMany still reads the whole library  2027ms
+   ✓ a library larger than one getPrefix page > a getMany reply that names nothing is not read as 'all deleted'  2368ms
+   ✓ search reads a large library in bounded windows > a broad query over tied notes keeps the whole-library order, key order within a tie, on every host  2765ms
+   ✓ widgets and the sidebar while the index cannot answer > 1,200 mixed notes: both widgets and the sidebar match one whole-library sort, with replies out of order  1494ms
+   ✓ widgets and the sidebar while the index cannot answer > older hosts: without getPrefix, without getMany, with neither, and one that ignores limit  386ms
+   ✓ a list ranks a library it does not hold, then reads only what it lists > lists, sorts by title and lists Trash exactly as sorting the whole library would  533ms
+ ✓ test/chrome-shell.ui.test.tsx (3 tests) 27ms
+
+ Test Files  19 passed (19)
+      Tests  210 passed | 4 skipped (214)
+   Start at  23:30:46
+   Duration  14.61s (transform 1.36s, setup 0ms, collect 2.79s, tests 18.83s, environment 1.06s, prepare 833ms)
+

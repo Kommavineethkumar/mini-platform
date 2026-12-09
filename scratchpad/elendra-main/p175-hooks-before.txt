@@ -1,0 +1,79 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/hooks-hardening.test.ts (51 tests | 2 failed | 49 skipped) 91ms
+   ↓ harness hardening > denies delegate before any child starts
+   ↓ harness hardening > rechecks rewritten paths before invoke
+   ↓ harness hardening > rejects rewritten invalid schemas
+   ↓ harness hardening > fails closed on a pre-tool callback error
+   ↓ harness hardening > times out a hung pre-tool hook without invoking
+   ↓ harness hardening > releases a hung observer on abort
+   ↓ harness hardening > does not allocate exhausted budget
+   ↓ harness hardening > caps child model output by the remaining grant
+   ↓ harness hardening > forwards resolved project instructions into children
+   ↓ harness hardening > forwards team rules so denied reads never invoke
+   ↓ configured hooks > merges user then project with provenance
+   ↓ configured hooks > rejects malformed config and output
+   ↓ configured hooks > limits Stop continuation to three retries
+   ↓ configured hooks > runs command hooks through the host capability with JSON stdin and ordered events
+   ↓ configured hooks > re-gates a configured command rewrite
+   ↓ hook lifecycle integration > runs SessionStart once, submits before tools, and bounds Stop continuations
+   ↓ hook lifecycle integration > blocks a prompt before admitting it to history
+   ↓ hook lifecycle integration > runs SubagentStop before delivering the child report
+   ↓ hook lifecycle integration > loads user and project sources in order through the platform
+   ↓ hook lifecycle integration > denies a configured command timeout
+   ↓ refuses to start a child when the parent budget is exhausted
+   ↓ keeps configured user hooks on team reads
+   ↓ emits Notification when a host approval is requested
+   ↓ a hung post-tool observer cannot block Stop
+   ↓ times out a hung settled observer
+   ↓ runs PreCompact at the manual compaction entry
+   ↓ does not invoke if a pre-tool hook aborts the run while returning allow
+   ↓ hook robustness (integration review) > runs user command hooks outside full access, but not project ones
+   ↓ broken hooks config > keeps the chat working, runs reads, and blocks writes with the reason
+   ↓ hook review fixes > treats a missing .mini/hooks.json as no project hooks
+   ↓ hook review fixes > fails closed when .mini/hooks.json exists but cannot be read
+   ↓ hook review fixes > keeps a structured hooks read refusal read-only (returned error)
+   ↓ hook review fixes > keeps a structured hooks read refusal read-only (thrown error)
+   ↓ hook review fixes > uses personal hooks when the Portal workspace has no local folder (returned error)
+   ↓ hook review fixes > uses personal hooks when the Portal workspace has no local folder (thrown error)
+   ↓ hook review fixes > blocks writes without proof for this workspace (undefined)
+   ↓ hook review fixes > blocks writes without proof for this workspace (other/workspace)
+   × hook review fixes > keeps personal restrictions when the project hooks are refused 79ms
+     → .toMatch() expects to receive a string, but got undefined
+   × hook review fixes > keeps personal restrictions when the project hooks are malformed 11ms
+     → .toMatch() expects to receive a string, but got undefined
+   ↓ hook review fixes > keeps a turn read-only while project hooks need approval and still runs personal hooks
+   ↓ hook review fixes > waits for the exact hook approval, reads the file once, and applies it in the same turn
+   ↓ hook review fixes > does not lift the read-only guard after denied
+   ↓ hook review fixes > does not lift the read-only guard after expired
+   ↓ hook review fixes > does not lift the read-only guard after unknown result
+   ↓ hook review fixes > does not lift the read-only guard after wrong invocation
+   ↓ hook review fixes > does not lift the read-only guard after workspace moved
+   ↓ hook review fixes > does not lift the read-only guard after aborted
+   ↓ hook review fixes > cuts each command to the time left in the sequence
+   ↓ hook review fixes > keeps a child's report when a SubagentStop observer throws
+   ↓ hook review fixes > keeps team runs working with a broken hooks setting
+   ↓ approval wording for the agent's own tools > names the command or task instead of an internal action id
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/hooks-hardening.test.ts > hook review fixes > keeps personal restrictions when the project hooks are refused
+ FAIL  test/hooks-hardening.test.ts > hook review fixes > keeps personal restrictions when the project hooks are malformed
+TypeError: .toMatch() expects to receive a string, but got undefined
+ ❯ test/hooks-hardening.test.ts:312:72
+    310|     const r = await runTurn(p, { text: "review notes", options: opts({…
+    311|     expect(r.run.steps.find(s => s.action === "notes.create.v1")?.erro…
+    312|     expect(r.run.steps.find(s => s.action === "notes.read.v1")?.error)…
+       |                                                                        ^
+    313|     expect(r.run.steps.find(s => s.action === "notes.list.v1")?.status…
+    314|     expect(p.invocations.filter(i => i.action.startsWith("notes.")).ma…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 49 skipped (51)
+   Start at  04:21:02
+   Duration  1.21s (transform 567ms, setup 0ms, collect 783ms, tests 91ms, environment 0ms, prepare 56ms)
+

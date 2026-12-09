@@ -1,0 +1,56 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/ui.test.tsx (23 tests | 1 failed) 172ms
+   ✓ Files view > opens with a populated workspace list and accessible preview controls 19ms
+   ✓ Files view > selects a file and renders the inline preview 8ms
+   ✓ Files view > keeps the latest preview when an earlier read finishes late 4ms
+   ✓ Files view > renders line numbers for code and a collapsible JSON tree 10ms
+   ✓ Checkpoints rewind > maps checkpoints to a timeline that ends at the current file 1ms
+   ✓ Checkpoints rewind > steps through checkpoints with the scrubber, shows each diff, and restores the inspected one 28ms
+   ✓ Checkpoints rewind > edits HTML as its raw markup, never the stripped text 4ms
+   ✓ Checkpoints rewind > edits JSON as the file's own text and saves it byte for byte 6ms
+   ✓ Checkpoints rewind > asks before dropping unsaved edits when another file is opened, and keeps them on request 8ms
+   ✓ Checkpoints rewind > does not ask when nothing was changed 4ms
+   ✓ Checkpoints rewind > asks before Restore overwrites unsaved edits, and restores straight away when the editor is clean 11ms
+   ✓ Checkpoints rewind > restores without a question when nothing is being edited 10ms
+   ✓ Checkpoints rewind > renames the open file without losing the unsaved text or the dirty state 5ms
+   ✓ Checkpoints rewind > creates a new file from the dialog and shows the validation error for a bad name 6ms
+   ✓ Checkpoints rewind > renames the selected file and surfaces a conflict from the worker 8ms
+   ✓ Checkpoints rewind > Escape in the filter box clears the filter 3ms
+   ✓ Checkpoints rewind > copies the file path with an icon-swap button 11ms
+   ✓ Checkpoints rewind > offers Open in Reader for a PDF and hands it over as the standard open.file intent 6ms
+   ✓ Checkpoints rewind > tells the person to install Reader when nothing handles open.file or open.pdf 9ms
+   ✓ Files chrome in and out of Mini's shell > titles the open file, with the app name and folder as the subtitle 0ms
+   ✓ Files chrome in and out of Mini's shell > standalone keeps the folder toolbar and breadcrumb rows 3ms
+   ✓ Files chrome in and out of Mini's shell > hosted merges navigation and actions into one slim bar 2ms
+   × does not replace the selected checkpoint comparison with a slower one 8ms
+     → expected 'Checkpoint comparisonOutdated older c…' to contain 'old line from cp_b'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > does not replace the selected checkpoint comparison with a slower one
+AssertionError: expected 'Checkpoint comparisonOutdated older c…' to contain 'old line from cp_b'
+
+Expected: "old line from cp_b"
+Received: "Checkpoint comparisonOutdated older comparison"
+
+ ❯ test/ui.test.tsx:351:83
+    349|   await act(async () => { release({ diff: "Outdated older comparison",…
+    350|   expect(card("Manual checkpoint").getAttribute("aria-pressed")).toBe(…
+    351|   expect(host.querySelector('[aria-label="Checkpoint difference"]')?.t…
+       |                                                                                   ^
+    352|   expect(host.textContent).not.toContain("Outdated older comparison");
+    353| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 22 passed (23)
+   Start at  15:15:34
+   Duration  1.39s (transform 305ms, setup 0ms, collect 418ms, tests 172ms, environment 418ms, prepare 58ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/ui.test.tsx

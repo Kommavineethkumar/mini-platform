@@ -1,0 +1,44 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.check.test.tsx (9 tests | 1 failed) 44ms
+   ✓ shows when it runs, what each run gathered, what failed and who saw it 18ms
+   ✓ previews the inputs and audience before scheduling with the previewed scope 3ms
+   ✓ discards an old preview if the schedule is edited while it loads 3ms
+   ✓ reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'publishing' } 5ms
+   ✓ reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'blocked_access' } 3ms
+   ✓ reports the actual confirmation from the reviewed run: { period: '2026-W49', status: 'published', publication: { updateId: 'other' } } 2ms
+   ✓ reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'published', publication: { updateId: 'fixture-update' } } 2ms
+   ✓ asks for a project outside one 0ms
+   × does not carry a Weekly Check or a late approval into another signed-in account 8ms
+     → expected 'Weekly test and review checkActiveEve…' not to contain 'Casey'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.check.test.tsx > does not carry a Weekly Check or a late approval into another signed-in account
+AssertionError: expected 'Weekly test and review checkActiveEve…' not to contain 'Casey'
+
+- Expected
++ Received
+
+- Casey
++ Weekly test and review checkActiveEvery Monday at 09:00 (Europe/Berlin). Next run: Mon 30 Nov, 09:00 CET · 2026-11-30 08:00 UTC.Owner: Olive. Publishes to the project's updates for 2 members (Olive, Dev). The first digest waits for your approval.PauseRun this week nowRemoveRuns2026-W48 · 1/1/1970, 5:30:00 AM · Held: audience grew · 2 duplicate wakes ignoredOverdue test tasks (1)Run the payments regression · due 2026-11-10Stale reviews (0)None.5 tasks read on 2026-11-23.New readers since your approval: Casey.Would be published to the project for: Casey.Weekly check 2026-W48
++
++ ## OverdueApprove and publish2026-W47 · 1/1/1970, 5:30:00 AM · Published · Seen by 1: DevOverdue test tasks (1)Run the payments regression · due 2026-11-10Stale reviews (0)None.5 tasks read on 2026-11-23.Published 1/1/1970, 5:30:00 AM.2026-W46 · 1/1/1970, 5:30:00 AM · FailedFailed while writing the digest: The digest provider is not answering. Retry2026-W45 · 1/1/1970, 5:30:00 AM · Missed
+
+ ❯ test/ui.check.test.tsx:132:32
+    130|   await act(async () => { render(<CheckPanel ctx={{ ...ctx, account: "…
+    131|   await flush();
+    132|   expect(host.textContent).not.toContain("Casey");
+       |                                ^
+    133|   expect(button("Approve and publish")).toBeUndefined();
+    134|   expect(mocks.call.mock.calls.filter(([action]) => action === "checki…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 passed (9)
+   Start at  05:01:40
+   Duration  698ms (transform 206ms, setup 0ms, collect 270ms, tests 44ms, environment 168ms, prepare 45ms)
+

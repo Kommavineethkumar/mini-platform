@@ -1,0 +1,69 @@
+diff --git a/apps/voice/src/ui/Main.tsx b/apps/voice/src/ui/Main.tsx
+index d52d6be07..6abf26396 100644
+--- a/apps/voice/src/ui/Main.tsx
++++ b/apps/voice/src/ui/Main.tsx
+@@ -84,8 +84,9 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
+   // The shortcut also works while this view has the keyboard (the shell cannot see keys inside a frame).
+   useEffect(() => {
+     const down = (e: KeyboardEvent) => {
++      if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+       if (e.key === "Escape" && s.phase !== "off") { e.preventDefault(); void v.call("end"); return; }
+-      if (typing(e.target) || e.repeat || !isDown(e, cfg.shortcut)) return;
++      if (typing(e.target) || !isDown(e, cfg.shortcut)) return;
+       e.preventDefault(); held.current = true; void v.call("press", { source: "view" });
+     };
+     const up = (e: KeyboardEvent) => { if (held.current && isUp(e, cfg.shortcut)) { e.preventDefault(); held.current = false; void v.call("release"); } };
+diff --git a/apps/voice/test/main-shortcut.test.tsx b/apps/voice/test/main-shortcut.test.tsx
+new file mode 100644
+index 000000000..1e35b28d7
+--- /dev/null
++++ b/apps/voice/test/main-shortcut.test.tsx
+@@ -0,0 +1,48 @@
++// @vitest-environment happy-dom
++import { render } from "preact";
++import { act } from "preact/test-utils";
++import { expect, it, vi } from "vitest";
++import { emptyVoiceSession } from "@mini/sdk/voice-session";
++import { readSettings } from "../src/core/settings";
++import { createHost } from "../src/platform/host";
++import { mini } from "@mini/sdk";
++import { Main } from "../src/ui/Main";
++
++const call = vi.hoisted(() => vi.fn(async () => undefined));
++vi.mock("@mini/sdk", () => ({ mini: {
++  on: () => () => {}, activities: { onOpen: () => () => {} },
++  app: async () => null, cap: async () => [], kv: { get: async () => undefined },
++} }));
++vi.mock("../src/ui/useVoice", () => ({
++  useVoice: () => ({ state: { ...emptyVoiceSession(), phase: "listening" }, status: { state: "down" }, level: { current: 0 }, call }),
++}));
++
++it("leaves composition and held keys alone, without blocking deliberate Voice shortcuts", async () => {
++  const current = readSettings({ shortcut: "F9" });
++  const host = createHost(mini, () => current);
++  vi.spyOn(host, "refreshAgent").mockResolvedValue(true);
++  const root = document.createElement("div");
++  document.body.append(root);
++  try {
++    await act(() => render(<Main host={host} settings={{ current }} />, root));
++    const key = (name: string, init: KeyboardEventInit = {}, type = "keydown") => {
++      const event = new KeyboardEvent(type, { key: name, code: name, cancelable: true, ...init });
++      window.dispatchEvent(event);
++      return event.defaultPrevented;
++    };
++    expect(key("Escape", { isComposing: true })).toBe(false);
++    expect(key("F9", { isComposing: true })).toBe(false);
++    expect(key("Escape", { keyCode: 229 })).toBe(false);
++    expect(key("Escape", { repeat: true })).toBe(false);
++    expect(call).not.toHaveBeenCalled();
++
++    expect(key("F9")).toBe(true);
++    expect(key("F9", { repeat: true })).toBe(false);
++    expect(key("F9", { isComposing: true }, "keyup")).toBe(true);
++    expect(key("Escape")).toBe(true);
++    expect(call.mock.calls).toEqual([["press", { source: "view" }], ["release"], ["end"]]);
++  } finally {
++    await act(() => render(null, root));
++    root.remove();
++  }
++});

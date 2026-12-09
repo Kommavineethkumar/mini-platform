@@ -1,0 +1,93 @@
+diff --git a/apps/portal/src/packet-history-ui.test.ts b/apps/portal/src/packet-history-ui.test.ts
+index b7af3e5ab..c0f234159 100644
+--- a/apps/portal/src/packet-history-ui.test.ts
++++ b/apps/portal/src/packet-history-ui.test.ts
+@@ -723,6 +723,7 @@ it("dismisses an old snapshot delete review when the account changes", async ()
+ function snapshotScenario(input: string) {
+   const f = JSON.parse(input) as {
+     base: string; org: string; project: string; author: { id: string; token: string }; peer: { id: string; token: string }; control: { id: string; token: string };
++    existing?: { id: string; title: string; content: string };
+   };
+   const url = new URL(f.base);
+   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || url.pathname !== "/portal/v1")
+@@ -777,14 +778,22 @@ it.skipIf(!process.env.MINI_SNAPSHOT_DELETE_FIXTURE)("can revoke one exact snaps
+   expect((await raw(f.peer.token, "GET", `/snapshots/${first.snapshot.id}`)).content).toBe("Keep first fixture report");
+ }, 12000);
+ 
+-it.skipIf(!process.env.MINI_AGENT_ANSWER_READ_FIXTURE)("reads only the exact project Agent answer fixture", async () => {
+-  const { f, raw } = snapshotScenario(process.env.MINI_AGENT_ANSWER_READ_FIXTURE!);
+-  const title = "Reviewed Agent answer";
+-  const selectedAnswer = "REVIEWED-FIXTURE-ANSWER: the guide says to check the handover list.";
+-  // Seed only the recipient contract. This does not exercise the not-yet-built Agent share action.
+-  const seeded = await raw(f.author.token, "POST", `/orgs/${f.org}/snapshots`, {
+-    title, kind: "run", projectId: f.project, content: selectedAnswer, visibility: "org",
+-  });
++it.skipIf(!process.env.MINI_AGENT_ANSWER_READ_FIXTURE && !process.env.MINI_P428_RECIPIENT)("reads only the exact project Agent answer fixture", async () => {
++  const joined = process.env.MINI_P428_RECIPIENT;
++  const { f, raw } = snapshotScenario(joined ?? process.env.MINI_AGENT_ANSWER_READ_FIXTURE!);
++  const title = f.existing?.title ?? "Reviewed Agent answer";
++  const selectedAnswer = f.existing?.content ?? "REVIEWED-FIXTURE-ANSWER: the guide says to check the handover list.";
++  let snapshotId: string;
++  if (joined) {
++    if (!f.existing?.id || !f.existing.title || !f.existing.content) throw new Error("The sender test must supply the saved answer.");
++    snapshotId = f.existing.id;
++  } else {
++    // Standalone recipient contract only; the joined command must never create or replace the sender's saved answer.
++    const seeded = await raw(f.author.token, "POST", `/orgs/${f.org}/snapshots`, {
++      title, kind: "run", projectId: f.project, content: selectedAnswer, visibility: "org",
++    });
++    snapshotId = seeded.snapshot.id;
++  }
+   fx.orgId = f.org;
+   fx.user = f.peer.id;
+   fx.request.mockImplementation(async (account, method, path) => {
+@@ -801,7 +810,7 @@ it.skipIf(!process.env.MINI_AGENT_ANSWER_READ_FIXTURE)("reads only the exact pro
+   await waitText(selectedAnswer);
+   expect(root.textContent).toContain("A read-only copy of what was shared");
+   expect(fx.request.mock.calls.some(([account, method, path]) =>
+-    account === "reader-account" && method === "GET" && path === `/snapshots/${seeded.snapshot.id}`)).toBe(true);
++    account === "reader-account" && method === "GET" && path === `/snapshots/${snapshotId}`)).toBe(true);
+ 
+   fx.account = "outside-workspace";
+   setAccount(fx.account);
+@@ -812,5 +821,5 @@ it.skipIf(!process.env.MINI_AGENT_ANSWER_READ_FIXTURE)("reads only the exact pro
+   expect(root.textContent).not.toContain(selectedAnswer);
+   expect(fx.request.mock.calls.some(([account, method, path]) =>
+     account === "outside-workspace" && method === "GET" && path.startsWith(`/orgs/${f.org}/snapshots`))).toBe(true);
+-  await expect(raw(f.control.token, "GET", `/snapshots/${seeded.snapshot.id}`)).rejects.toMatchObject({ status: 404 });
++  await expect(raw(f.control.token, "GET", `/snapshots/${snapshotId}`)).rejects.toMatchObject({ status: 404 });
+ }, 12000);
+diff --git a/crates/mini-portal/tests/agent_answer_share.rs b/crates/mini-portal/tests/agent_answer_share.rs
+index 8170ce7f4..019bf7128 100644
+--- a/crates/mini-portal/tests/agent_answer_share.rs
++++ b/crates/mini-portal/tests/agent_answer_share.rs
+@@ -98,4 +98,29 @@ fn browser_selection_reaches_a_teammate_through_agent_chat() {
+         }).to_string())
+         .status().unwrap();
+     assert!(status.success());
++    let list = p.ok(p.get(&format!("/orgs/{}/snapshots", c.w.org), &c.priya));
++    let rows = list["snapshots"].as_array().unwrap();
++    assert_eq!(rows.len(), 1, "the recipient must see the sender's original saved answer");
++    assert_eq!(rows[0]["kind"], "run");
++    assert_eq!(rows[0]["projectId"], c.w.project);
++    let snapshot = rows[0]["id"].as_str().unwrap();
++    let recipient = p.ok(p.get("/me", &c.priya));
++    let control = p.ok(p.get("/me", &c.outsider));
++    let status = std::process::Command::new("corepack")
++        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/packet-history-ui.test.ts", "-t", "reads only the exact project Agent answer fixture"])
++        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
++        .env("COREPACK_ENABLE_NETWORK", "0")
++        .env("MINI_P428_RECIPIENT", json!({
++            "base": p.base, "org": c.w.org, "project": c.w.project,
++            "author": { "id": c.rahul_id, "token": c.rahul },
++            "peer": { "id": recipient["user"]["id"], "token": c.priya },
++            "control": { "id": control["user"]["id"], "token": c.outsider },
++            "existing": { "id": snapshot, "title": "Agent answer",
++                "content": "REVIEWED-FIXTURE-ANSWER: remember the handover list." }
++        }).to_string())
++        .status().unwrap();
++    assert!(status.success());
++    let after = p.ok(p.get(&format!("/orgs/{}/snapshots", c.w.org), &c.priya));
++    assert_eq!(after["snapshots"].as_array().unwrap().len(), 1, "the recipient check performs no additional write");
++
+ }

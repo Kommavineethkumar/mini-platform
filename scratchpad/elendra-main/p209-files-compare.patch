@@ -1,0 +1,64 @@
+diff --git a/apps/files/src/App.tsx b/apps/files/src/App.tsx
+index 1d54079133fc0e4ce237abbbb960af43c3d49e30..ceb3486e7188812fbfa255902f75bfc4a1e424ea 100644
+--- a/apps/files/src/App.tsx
++++ b/apps/files/src/App.tsx
+@@ -101,6 +101,7 @@ export function App() {
+   const rootRef = useRef<HTMLDivElement>(null);
+   const checkpointAction = useRef<() => Promise<void>>(async () => {});
+   const previewRequest = useRef(0);
++  const diffRequest = useRef(0);
+   const narrow = isNarrowWidth || mini.view.slot === "sidebar-panel";
+ 
+   const dirty = edit && !!preview && draft !== (rawText(preview) ?? "");
+@@ -125,7 +126,7 @@ export function App() {
+     } catch (e) { if (request === previewRequest.current) { setPreview(null); setError(explain(e)); } }
+   }, [guard]);
+   const loadCheckpointList = useCallback(async (filePath?: string) => {
+-    try { const result = await api.checkpoints(filePath); setCheckpointRows(result.checkpoints); setDiffText(""); setInspectId(CURRENT_ID); }
++    try { const result = await api.checkpoints(filePath); diffRequest.current++; setCheckpointRows(result.checkpoints); setDiffText(""); setInspectId(CURRENT_ID); }
+     catch (e) { setError(explain(e)); }
+   }, []);
+ 
+@@ -245,9 +246,16 @@ export function App() {
+     finally { setBusy(false); }
+   };
+   const inspectCheckpoint = async (id: string) => {
++    const request = ++diffRequest.current;
+     setInspectId(id);
+-    if (id === CURRENT_ID) { setDiffText(""); return; }
+-    try { const d = await api.diff(id); setDiffText(d.diff); } catch (e) { setError(explain(e)); }
++    setDiffText("");
++    if (id === CURRENT_ID) return;
++    try {
++      const result = await api.diff(id);
++      if (request === diffRequest.current) setDiffText(result.diff);
++    } catch (e) {
++      if (request === diffRequest.current) setError(explain(e));
++    }
+   };
+   const askRestore = (id: string) => { const cp = checkpointRows.find((row) => row.id === id); if (cp) setRestoreTarget(cp); };
+   const timeline = useMemo(() => rewindItems(checkpointRows, selection), [checkpointRows, selection]);
+diff --git a/apps/files/test/ui.test.tsx b/apps/files/test/ui.test.tsx
+index 9b191afea9dbdfefb1f7f9f2b90e122b52bd7622..7b0b9117fef80c3abb1f984c14cc31e4e0e3d625 100644
+--- a/apps/files/test/ui.test.tsx
++++ b/apps/files/test/ui.test.tsx
+@@ -335,3 +335,19 @@ describe("Files chrome in and out of Mini's shell", () => {
+     expect(bar.textContent).toContain("1 items");
+   });
+ });
++
++it("does not replace the selected checkpoint comparison with a slower one", async () => {
++  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
++  let release!: (result: Awaited<ReturnType<typeof apiMocks.diff>>) => void;
++  apiMocks.diff.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
++  await mount();
++  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
++  const card = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".checkpoint-main")].find(button => button.textContent?.includes(label))!;
++  await act(async () => { card("Before write").click(); });
++  await act(async () => { card("Manual checkpoint").click(); });
++  await vi.waitFor(() => expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b"));
++  await act(async () => { release({ diff: "Outdated older comparison", checkpoint: {}, currentExists: true }); });
++  expect(card("Manual checkpoint").getAttribute("aria-pressed")).toBe("true");
++  expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b");
++  expect(host.textContent).not.toContain("Outdated older comparison");
++});

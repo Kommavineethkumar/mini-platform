@@ -1,0 +1,74 @@
+diff --git a/apps/canvas/src/FeedbackPanel.tsx b/apps/canvas/src/FeedbackPanel.tsx
+index f0f2c0f7f..570693164 100644
+--- a/apps/canvas/src/FeedbackPanel.tsx
++++ b/apps/canvas/src/FeedbackPanel.tsx
+@@ -80,7 +80,7 @@ export function FeedbackPanel(p: FeedbackProps) {
+   const liveScope = useRef(scope);
+   liveScope.current = scope;
+   const request = useRef(0);
+-  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; page?: RemovedFrameDrafts; failed?: true }>();
++  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; page?: RemovedFrameDrafts; failedOffset?: number }>();
+   const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
+   useEffect(() => () => { request.current++; }, [scope, room]);
+   async function showRemovedDrafts(offset = 0) {
+@@ -91,7 +91,7 @@ export function FeedbackPanel(p: FeedbackProps) {
+       const page = await readRemovedFrameDrafts(draftStorage.kv, draftStorage.workspace, prefix, p.frameExists, offset);
+       if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, page });
+     } catch {
+-      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, failed: true });
++      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, failedOffset: offset });
+     }
+   }
+   const copyable = removal?.page?.drafts.filter(({ frame }) => !p.frameExists(frame));
+@@ -191,8 +191,11 @@ export function FeedbackPanel(p: FeedbackProps) {
+         {removal
+           ? <Button size="sm" kind="ghost" onClick={() => { request.current++; setRemovalDrafts(undefined); }}>Hide drafts for removed frames</Button>
+           : <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts()}>View drafts for removed frames</Button>}
+-        {removal?.failed && <ErrorNote error="Mini could not read your saved drafts." />}
+-        {removal && !removal.page && !removal.failed && <p role="status">Reading drafts on this device…</p>}
++        {removal?.failedOffset !== undefined && <>
++          <ErrorNote error="Mini could not read your saved drafts." />
++          <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(removal.failedOffset)}>Retry reading removed-frame drafts</Button>
++        </>}
++        {removal && !removal.page && removal.failedOffset === undefined && <p role="status">Reading drafts on this device…</p>}
+         {copyable && <div>
+           {copyable.length === 0 && <p role="status">No saved drafts for removed frames.</p>}
+           {copyable.map(({ frame, text, pending }) => <label key={frame} class="chat-input">
+diff --git a/apps/canvas/test/collab.ui.test.tsx b/apps/canvas/test/collab.ui.test.tsx
+index 3b8c3d41a..956844991 100644
+--- a/apps/canvas/test/collab.ui.test.tsx
++++ b/apps/canvas/test/collab.ui.test.tsx
+@@ -1767,6 +1767,33 @@ describe("Comments on frames", () => {
+     expect(notes.entries()).toHaveLength(1);
+   });
+ 
++  it("retries the failed second page of private removed-frame drafts without changing them", async () => {
++    const local = fakeKv();
++    const self = teamScope("member");
++    mocks.kv = local;
++    const draftKey = (i: number) => "canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]);
++    for (let i = 1; i <= 25; i++) await local.set(draftKey(i), { text: `Private removed draft ${i}` });
++    const notes = await notesOf();
++    await mount(self);
++    await tick(40);
++    await click(button("Comments"));
++    await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
++    await click(button("View drafts for removed frames"));
++    await vi.waitFor(() => expect(button("More removed-frame drafts")).toBeTruthy());
++    const before = [...local.store.entries()];
++    const calls = vi.spyOn(local, "list").mockRejectedValueOnce(new Error("Fixture folder read failed"));
++    try {
++      await click(button("More removed-frame drafts"));
++      await vi.waitFor(() => expect(host.textContent).toContain("Mini could not read your saved drafts"));
++      await click(button("Retry reading removed-frame drafts"));
++      await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Private removed draft 25"));
++      expect(host.querySelectorAll('textarea[aria-label="Saved comment for a removed frame"]')).toHaveLength(1);
++      expect(calls).toHaveBeenCalledTimes(2);
++      expect([...local.store.entries()]).toEqual(before);
++      expect(notes.entries()).toEqual([]);
++    } finally { calls.mockRestore(); }
++  });
++
+   it("lets only the author copy a private draft after its frame is removed and Canvas reopens", async () => {
+     const asha = await teammate();
+     await twoFrames(asha);

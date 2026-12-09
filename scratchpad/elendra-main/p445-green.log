@@ -1,0 +1,12 @@
+$ vitest run --passWithNoTests src/collaboration-inbox-scope.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/collaboration-inbox-scope.test.ts (15 tests | 1 skipped) 758ms
+
+ Test Files  1 passed (1)
+      Tests  14 passed | 1 skipped (15)
+   Start at  15:20:48
+   Duration  1.72s (transform 434ms, setup 0ms, collect 619ms, tests 758ms, environment 94ms, prepare 36ms)
+
+$ tsc -p tsconfig.json --noEmit

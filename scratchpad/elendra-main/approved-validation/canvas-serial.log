@@ -1,0 +1,30 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (60 tests | 3 skipped) 18728ms
+   ✓ Canvas in a team workspace > a drawn rectangle reaches a teammate, and theirs shows up here  326ms
+   ✓ Canvas in a team workspace > a drag travels live on presence and lands as one durable write on release  399ms
+   ✓ Canvas in a team workspace > shows teammates' cursors and their in-flight drags  412ms
+   ✓ Canvas in a team workspace > moving a frame is one write whatever it holds, and its live drag carries only the frame  680ms
+   ✓ Canvas in a team workspace > a teammate's live drag of a frame moves what it holds here, from the frame's id alone  351ms
+   ✓ Canvas in a team workspace > shapes drawn, resized and written inside a frame are stored relative to it  963ms
+   ✓ Canvas in a team workspace > concurrent edits of different properties merge; the same property shows a conflict toast  465ms
+   ✓ Canvas in a team workspace > an undo issued while the delete is still on its way brings the shape back, and history matches the canvas  364ms
+   ✓ A canvas the first Canvas wrote, in canvas coordinates > the first writer to open it converts it once: the marker first, then each shape inside a frame  476ms
+   ✓ A canvas the first Canvas wrote, in canvas coordinates > two writers opening it at once both convert, and nothing moves twice  393ms
+   ✓ A canvas the first Canvas wrote, in canvas coordinates > a conversion the portal refuses part of (while it opens) is shown as the room holds it, and the next writer finishes it  476ms
+   ✓ A canvas the first Canvas wrote, in canvas coordinates > a conversion the portal refuses part of (once it is open) is shown as the room holds it, and the next writer finishes it  474ms
+   ✓ Canvas chat > restores an explicitly saved chat draft for its author and conversation without sending  316ms
+   ✓ Comments on frames > restores a local unsent draft on reopen, only for the same stable frame, board and writer  1039ms
+   ✓ Comments on frames > lets only the author copy a private draft after its frame is removed and Canvas reopens  457ms
+   ✓ Comments on frames > lets the original reviewer copy an unsent frame draft after becoming view-only  1103ms
+   ✓ Comments on frames > does not offer a second send after the panel is closed while a persisted submission is in flight  729ms
+   ✓ Comments on frames > restores unsent replies by exact thread and author, without posting when the panel reopens  665ms
+   ✓ Comments on frames > checks a pending comment's acknowledgement only while the frame is on screen, and once at once on show  1421ms
+   ✓ Comments on frames > a marker follows its frame when moved; a deleted frame keeps its thread as frame removed, and undo brings it back  475ms
+
+ Test Files  1 passed (1)
+      Tests  57 passed | 3 skipped (60)
+   Start at  23:31:55
+   Duration  20.01s (transform 748ms, setup 0ms, collect 986ms, tests 18.73s, environment 120ms, prepare 35ms)
+

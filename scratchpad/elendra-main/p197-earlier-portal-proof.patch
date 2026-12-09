@@ -1,0 +1,151 @@
+--- a/crates/mini-portal/tests/project_management.rs
++++ b/crates/mini-portal/tests/project_management.rs
+@@ -714,3 +714,61 @@
+     let snapshots = portal.ok(portal.get(&format!("/orgs/{}/snapshots", w.org), &w.op));
+     assert!(snapshots["snapshots"].as_array().unwrap().is_empty());
+ }
++
++#[test]
++#[ignore = "requires pinned earlier Mini CLI and offline Check-ins UI dependencies"]
++fn rendered_checkin_uses_earlier_portal_without_automatically_reposting() {
++    use sha2::{Digest, Sha256};
++    use std::{path::Path, process::{Child, Command, Stdio}, time::{Duration, Instant}};
++    struct StopOnDrop(Child);
++    impl Drop for StopOnDrop {
++        fn drop(&mut self) {
++            let _ = self.0.kill();
++            let _ = self.0.wait();
++        }
++    }
++    let binary = std::fs::canonicalize(std::env::var_os("MINI_P197_EARLIER_BINARY").expect("earlier Mini CLI path")).unwrap();
++    let mut digest = Sha256::new();
++    std::io::copy(&mut std::fs::File::open(&binary).unwrap(), &mut digest).unwrap();
++    assert_eq!(format!("{:x}", digest.finalize()), std::env::var("MINI_P197_EARLIER_SHA256").expect("earlier fixture digest"));
++    let dir = tempfile::tempdir().unwrap();
++    let banner = dir.path().join("startup");
++    let _process = StopOnDrop(Command::new(binary)
++        .args(["portal", "--listen", "127.0.0.1:0", "--data"]).arg(dir.path())
++        .env_clear().env("HOME", dir.path()).env("MINI_LOG_DIR", dir.path())
++        .stdout(std::fs::File::create(&banner).unwrap()).stderr(Stdio::null()).stdin(Stdio::null())
++        .spawn().unwrap());
++    let deadline = Instant::now() + Duration::from_secs(8);
++    let (url, code) = loop {
++        let out = std::fs::read_to_string(&banner).unwrap_or_default();
++        let url = out.lines().find_map(|line| line.strip_prefix("Mini portal running at ")).and_then(|rest| rest.split_whitespace().next());
++        let code = out.lines().find_map(|line| line.trim().strip_prefix("Setup code: "));
++        if let (Some(url), Some(code)) = (url, code) { break (url.to_owned(), code.to_owned()); }
++        assert!(Instant::now() < deadline, "earlier Portal must issue a disposable setup code and bind loopback");
++        std::thread::sleep(Duration::from_millis(20));
++    };
++    assert!(url.starts_with("http://127.0.0.1:"));
++    std::fs::remove_file(&banner).unwrap();
++    let portal = TestPortal {
++        rt: tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),
++        portal: None,
++        base: format!("{url}/portal/v1"),
++        agent: ureq::Agent::config_builder().http_status_as_error(false).proxy(None).timeout_global(Some(Duration::from_secs(6))).build().into(),
++        _dir: None, setup_code: Some(code),
++    };
++    let crew = crew(&portal);
++    let w = &crew.w;
++    assert!(Command::new("corepack")
++        .args(["pnpm", "--filter", "@mini-app/checkin", "exec", "vitest", "run",
++            "test/receipt-recovery.ui.test.tsx", "-t", "against an earlier Portal"])
++        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
++        .env("MINI_P197_EARLIER_LOOPBACK", &portal.base)
++        .env("MINI_P197_AUTHOR", &crew.rahul)
++        .env("MINI_P197_READER", &crew.priya)
++        .env("MINI_P197_ORG", &w.org)
++        .env("MINI_P197_WORKSPACE", &w.eng)
++        .env("MINI_P197_PROJECT", &w.project)
++        .status().unwrap().success());
++    let updates = portal.ok(portal.get(&format!("/projects/{}/updates", w.project), &crew.priya));
++    assert_eq!(updates["updates"].as_array().unwrap().len(), 1);
++}
+--- a/apps/checkin/test/receipt-recovery.ui.test.tsx
++++ b/apps/checkin/test/receipt-recovery.ui.test.tsx
+@@ -150,6 +150,20 @@
+   expect(field().value).toBe("Different text reserved for a later check-in");
+ });
+ 
++function fixtureCall(base: URL) {
++  return async (token: string, method: string, path: string, body?: unknown) => {
++    const target = new URL(base.toString().replace(/\/$/, "") + "/" + path);
++    if (target.origin !== base.origin) throw new Error("Unexpected fixture origin.");
++    const res = await fetch(target, {
++      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
++      body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
++    });
++    const value = await res.json();
++    if (!res.ok) throw { code: value.error?.code, message: value.error?.message, status: res.status };
++    return value;
++  };
++}
++
+ it.skipIf(!process.env.MINI_P197_LOOPBACK)("joins a delayed original and explicit retry against disposable Portal storage", async () => {
+   const base = new URL(process.env.MINI_P197_LOOPBACK!);
+   expect(base.protocol).toBe("http:");
+@@ -163,17 +177,7 @@
+   const updatesPath = `projects/${project}/updates`;
+   const snapshotsPath = `orgs/${org}/snapshots`;
+   const operationPath = new RegExp(`^projects/${project}/check-in-operations/[a-z0-9-]+$`);
+-  async function call(token: string, method: string, path: string, body?: unknown) {
+-    const target = new URL(base.toString().replace(/\/$/, "") + "/" + path);
+-    if (target.origin !== base.origin) throw new Error("Unexpected fixture origin.");
+-    const res = await fetch(target, {
+-      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+-      body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
+-    });
+-    const value = await res.json();
+-    if (!res.ok) throw { code: value.error?.code, message: value.error?.message, status: res.status };
+-    return value;
+-  }
++  const call = fixtureCall(base);
+   let original: { path: string; body: unknown } | undefined;
+   let retryResult: unknown;
+   state.request.mockImplementation(async (account: string, method: string, path: string, body?: unknown) => {
+@@ -222,3 +226,44 @@
+   expect(field().value).toBe("Newer private typing");
+   expect(state.store.size).toBe(0);
+ });
++
++it.skipIf(!process.env.MINI_P197_EARLIER_LOOPBACK)("shows a legacy post once after a lost reply against an earlier Portal", async () => {
++  const base = new URL(process.env.MINI_P197_EARLIER_LOOPBACK!);
++  expect(base.protocol).toBe("http:");
++  expect(base.hostname).toBe("127.0.0.1");
++  expect(base.port).not.toBe("");
++  const { MINI_P197_ORG: org, MINI_P197_WORKSPACE: workspace, MINI_P197_PROJECT: project, MINI_P197_AUTHOR: author, MINI_P197_READER: reader } = process.env;
++  expect(Boolean(author && reader && org && workspace && project)).toBe(true);
++  state.context = { account: "fixture", org: org!, workspace: workspace!, project: project! };
++  const updatesPath = `projects/${project}/updates`;
++  const operationPath = new RegExp(`^projects/${project}/check-in-operations/[a-z0-9-]+$`);
++  const call = fixtureCall(base);
++  state.request.mockImplementation(async (account: string, method: string, path: string, body?: unknown) => {
++    expect(account).toBe("fixture");
++    if (method === "POST" && /^project-updates\/[^/]+\/seen$/.test(path)) return {};
++    if (method === "GET" && (path === "me" || path === updatesPath || operationPath.test(path))) return call(author!, method, path);
++    if (method === "POST" && path === updatesPath) {
++      await call(author!, method, path, body);
++      throw new Error("Fixture lost the legacy confirmation");
++    }
++    throw new Error("Unexpected request in earlier Portal fixture");
++  });
++
++  await mount();
++  await draft("Reviewed legacy check-in");
++  await act(() => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
++  await click("Post check-in");
++  await vi.waitFor(() => expect(root.textContent).toContain("Review recent posts before trying again"));
++  expect(state.request.mock.calls.filter(([, method, path]) => method === "GET" && operationPath.test(path))).toHaveLength(1);
++  expect(writes().map(([, , path]) => path)).toEqual([updatesPath]);
++  await unmount();
++  await mount();
++  await vi.waitFor(() => expect(root.querySelector("article")?.textContent).toContain("Reviewed legacy check-in"));
++  expect(button("Retry reviewed check-in")).toBeUndefined();
++  expect(writes().map(([, , path]) => path)).toEqual([updatesPath]);
++  expect(state.store.size).toBe(0);
++  const { updates } = await call(reader!, "GET", updatesPath);
++  expect(updates).toHaveLength(1);
++  expect(updates[0].body).toContain("Reviewed legacy check-in");
++  expect((await call(reader!, "GET", `orgs/${org}/snapshots`)).snapshots).toEqual([]);
++});

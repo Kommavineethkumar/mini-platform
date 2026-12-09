@@ -1,0 +1,139 @@
+diff --git a/apps/agent/src/ui/WorkView.tsx b/apps/agent/src/ui/WorkView.tsx
+index e0b31c538..21f523eb3 100644
+--- a/apps/agent/src/ui/WorkView.tsx
++++ b/apps/agent/src/ui/WorkView.tsx
+@@ -3,7 +3,7 @@
+ // or Turn down for what waits for the owner.
+ import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
+ import { BotFaceOf } from "./BotFace";
+-import { useEffect, useRef, useState } from "preact/hooks";
++import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+ import { ACCEPTS_FROM, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, resolveRules, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
+ import { MAX_REPORT, workLine } from "../core/work-run";
+ import type { Conversation } from "../core/types";
+@@ -49,25 +49,48 @@ function RuleCells({ id, rule, disabled, onChange }: { id: string; rule: WorkRul
+  * A change that would let mail from other organizations or portals run the bot with its answers going out asks first, and
+  * says why. The portal's own notices are never work. Every run is held to Ask for actions that change things, whatever this says.
+  */
+-export function WorkRulesEditor({ c, conv }: { c: Controller; conv: Conversation }) {
++type WorkRulesEditorProps = { c: Controller; conv: Conversation };
++type RuleReview = { next: ResolvedRules; risk: string };
++
++export function WorkRulesEditor(props: WorkRulesEditorProps) {
++  return <ScopedWorkRulesEditor key={props.conv.id} {...props} />;
++}
++
++function ScopedWorkRulesEditor({ c, conv }: WorkRulesEditorProps) {
+   const [draft, setDraft] = useState<ResolvedRules>(() => resolveRules(conv));
+-  const [pending, setPending] = useState<{ next: ResolvedRules; risk: string } | null>(null);
++  const [pending, setPending] = useState<RuleReview | null>(null);
++  const review = useRef<RuleReview | null>(null);
++  const saving = useRef(false);
++  const live = useRef(true);
++  const revision = useRef(0);
++  const updateReview = (next: RuleReview | null) => { review.current = next; setPending(next); };
++  useLayoutEffect(() => () => { live.current = false; }, []);
+   const [busy, setBusy] = useState(false);
+   const [note, setNote] = useState("");
+   const [newApp, setNewApp] = useState("");
+-  useEffect(() => { setDraft(resolveRules(conv)); setPending(null); }, [conv.id, conv.botWorkRules, conv.botAcceptsFrom]);
++  useLayoutEffect(() => {
++    revision.current++;
++    setDraft(resolveRules(conv));
++    updateReview(null);
++  }, [conv.botWorkRules, conv.botAcceptsFrom]);
+   const save = async (next: ResolvedRules, confirm = false) => {
++    if (!live.current || saving.current || (confirm ? review.current?.next !== next : !!review.current)) return;
++    saving.current = true;
++    const openedRevision = revision.current;
+     setBusy(true);
+     setNote("");
+     setDraft(next);
+     try {
+       await c.setBotWorkRules(conv.id, { rows: next.rows, apps: next.apps }, { confirm });
+-      setPending(null);
+-      setNote("Saved.");
++      if (live.current) { updateReview(null); setNote("Saved."); }
+     } catch (e) {
+-      if (errCode(e) === "confirm_required") setPending({ next, risk: e instanceof Error ? e.message : String(e) });
++      if (!live.current || revision.current !== openedRevision) return;
++      if (errCode(e) === "confirm_required") updateReview({ next, risk: e instanceof Error ? e.message : String(e) });
+       else { setNote(`Not saved: ${e instanceof Error ? e.message : String(e)}`); setDraft(resolveRules(conv)); }
+-    } finally { setBusy(false); }
++    } finally {
++      saving.current = false;
++      if (live.current) setBusy(false);
++    }
+   };
+   const setRow = (k: WorkSourceId, r: WorkRule) => void save({ ...draft, rows: { ...draft.rows, [k]: r } });
+   const setApp = (i: number, r: WorkRule | null) => void save({ ...draft, apps: r ? draft.apps.map((a, j) => (j === i ? { ...a, ...r } : a)) : draft.apps.filter((_, j) => j !== i) });
+@@ -106,7 +129,7 @@ export function WorkRulesEditor({ c, conv }: { c: Controller; conv: Conversation
+           {pending.risk}
+           <div class="bs-row">
+             <Button size="sm" kind="primary" disabled={busy} onClick={() => void save(pending.next, true)}>Allow anyway</Button>
+-            <Button size="sm" disabled={busy} onClick={() => { setPending(null); setDraft(resolveRules(conv)); }}>Keep it waiting</Button>
++            <Button size="sm" disabled={busy} onClick={() => { if (!saving.current) { updateReview(null); setDraft(resolveRules(conv)); } }}>Keep it waiting</Button>
+           </div>
+         </div>
+       )}
+diff --git a/apps/agent/test/work-view.test.tsx b/apps/agent/test/work-view.test.tsx
+index 29a0c2b66..e7c8ba0b1 100644
+--- a/apps/agent/test/work-view.test.tsx
++++ b/apps/agent/test/work-view.test.tsx
+@@ -190,8 +190,10 @@ describe("Bot Studio's work rules", () => {
+       return undefined;
+     });
+     const c = { setBotWorkRules } as unknown as Controller;
+-    act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Triage", bot: true, ...conv } as never} />, root));
+-    return { root, setBotWorkRules };
++    const show = (next: Record<string, unknown>) =>
++      act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Triage", bot: true, ...next } as never} />, root));
++    show(conv);
++    return { root, setBotWorkRules, show };
+   }
+   const select = (root: HTMLElement, id: string) => root.querySelector<HTMLSelectElement>(`#${id}`)!;
+   const choose = async (el: HTMLSelectElement, v: string) => act(async () => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); });
+@@ -217,6 +219,43 @@ describe("Bot Studio's work rules", () => {
+     expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ apps: [{ app: "dev.mini.capital", start: "start", results: "hold" }] }), { confirm: false });
+   });
+ 
++  it("accepts one reviewed Agent work rules confirmation before repaint", async () => {
++    const { root, setBotWorkRules } = editor({ botWorkRules: { rows: { federated: { start: "start", results: "hold" } } } });
++    await choose(select(root, "rule-b1-federated-results"), "post");
++    let settle!: () => void;
++    const held = new Promise<undefined>(resolve => { settle = () => resolve(undefined); });
++    setBotWorkRules.mockReturnValueOnce(held);
++    try {
++      const approve = button(root, "Allow anyway")!, cancel = button(root, "Keep it waiting")!;
++      await act(() => { approve.click(); approve.click(); cancel.click(); });
++      expect(setBotWorkRules).toHaveBeenCalledTimes(2);
++      expect(button(root, "Allow anyway")?.disabled).toBe(true);
++      expect(button(root, "Keep it waiting")?.disabled).toBe(true);
++      await act(async () => { settle(); await held; });
++      expect(root.querySelector("[role=alert]")).toBeNull();
++      expect(setBotWorkRules.mock.calls[1]?.[2]).toEqual({ confirm: true });
++    } finally { settle(); }
++  });
++
++  it("does not offer an earlier bot's work rule confirmation on a replacement bot", async () => {
++    const { root, setBotWorkRules, show } = editor({ botWorkRules: { rows: { federated: { start: "start", results: "hold" } } } });
++    let reject!: (error: Error) => void;
++    const held = new Promise<undefined>((_, fail) => { reject = fail; });
++    setBotWorkRules.mockReturnValueOnce(held);
++    try {
++      await choose(select(root, "rule-b1-federated-results"), "post");
++      show({ id: "b2", title: "Second bot" });
++      await act(async () => {
++        reject(Object.assign(new Error("Original bot confirmation"), { code: "confirm_required" }));
++        await held.catch(() => {});
++      });
++      expect(button(root, "Allow anyway")).toBeUndefined();
++      expect(root.textContent).not.toContain("Original bot confirmation");
++      expect(setBotWorkRules).toHaveBeenCalledTimes(1);
++      expect(select(root, "rule-b2-federated-results").value).toBe("hold");
++    } finally { reject(new Error("Test completed")); }
++  });
++
+   it("asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway", async () => {
+     const { root, setBotWorkRules } = editor({ botWorkRules: { rows: { federated: { start: "start", results: "hold" } } } });
+     await choose(select(root, "rule-b1-federated-results"), "post");

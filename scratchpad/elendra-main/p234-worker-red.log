@@ -1,0 +1,54 @@
+
+> @mini-app/focus@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+> vitest run --passWithNoTests worker -t 'claims an idle Focus'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ❯ test/worker.test.ts (14 tests | 1 failed | 13 skipped) 21ms
+   ↓ focus sessions > starts, pauses, resumes and completes a linked session
+   ↓ focus sessions > rejects invalid duration and workspace and redacts the widget
+   ↓ focus sessions > starts a session with the requested duration
+   ↓ focus sessions > rejects a second active session
+   ↓ focus sessions > preserves paused time
+   ↓ focus sessions > resumes with the remaining duration
+   ↓ focus sessions > completes expired sessions during a headless status check
+   ↓ focus sessions > notifies and counts an expired session only once across concurrent checks
+   ↓ focus sessions > saves and lists custom presets
+   ↓ focus sessions > rejects invalid custom presets
+   ↓ focus sessions > falls back when guarded storage is unsupported
+   ↓ focus sessions > does not fall back on a guarded storage failure
+   ↓ focus sessions > cancels a session without a completion notification
+   × claims an idle Focus session once across concurrent worker callers 20ms
+     → expected [ { status: 'fulfilled', …(1) }, …(1) ] to have a length of 1 but got 2
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/worker.test.ts > claims an idle Focus session once across concurrent worker callers
+AssertionError: expected [ { status: 'fulfilled', …(1) }, …(1) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ test/worker.test.ts:34:57
+     32|     start({ title: "Second view's plan", minutes: 50, expectedWorkspac…
+     33|   ]);
+     34|   expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1…
+       |                                                         ^
+     35|   expect(results.filter(r => r.status === "rejected")).toEqual([
+     36|     { status: "rejected", reason: expect.objectContaining({ code: "con…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  22:20:38
+   Duration  517ms (transform 53ms, setup 0ms, collect 50ms, tests 21ms, environment 0ms, prepare 72ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/focus@0.1.0 test: `vitest run --passWithNoTests worker -t 'claims an idle Focus'`
+Exit status 1

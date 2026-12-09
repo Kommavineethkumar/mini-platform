@@ -1,0 +1,1 @@
+PASS: exact author/project scope, reopen, delete strips digest, duplicate insert rolls back, project cascade preserves other project

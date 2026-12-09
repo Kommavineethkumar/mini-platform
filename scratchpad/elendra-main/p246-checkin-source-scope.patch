@@ -1,0 +1,70 @@
+diff --git a/apps/checkin/src/App.tsx b/apps/checkin/src/App.tsx
+index af05c6c5d..a85c9ca1b 100644
+--- a/apps/checkin/src/App.tsx
++++ b/apps/checkin/src/App.tsx
+@@ -192,6 +192,16 @@ export function App() {
+       setHealth(draft.suggestedHealth);
+     });
+   };
++  const pullSources = () => {
++    const scope = contextRevision.current;
++    return run(async () => {
++      const sources = await gather(client, ctx);
++      if (scope !== contextRevision.current) return;
++      setGathered(sources);
++      setPicked(new Set(sources.items.filter(selectedByDefault).map(i => i.key)));
++      setMoved({});
++    });
++  };
+   const shell = inShell();
+   const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
+   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
+@@ -203,7 +213,7 @@ export function App() {
+       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
+       <div class="actions"><Button disabled={busy} onClick={() => void draftFromTasks()}>Draft from my tasks</Button>
+       <Button onClick={() => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(form)}`, send: false, source: "checkin" } })}>Ask Agent to refine</Button></div>
+-      <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const g = await gather(client, ctx); setGathered(g); setPicked(new Set(g.items.filter(selectedByDefault).map(i => i.key))); setMoved({}); })}>Pull from sources</Button></div>
++      <div class="actions"><Button disabled={busy} onClick={() => void pullSources()}>Pull from sources</Button></div>
+       {gathered ? <section class="stack" aria-label="Draft sources">
+         <p class="muted">Nothing is shared unless you pick it.</p>
+         {(Object.keys(sourceLabel) as SourceId[]).map(id => { const items = gathered.items.filter((i: Candidate) => i.source === id), n = items.filter(i => picked.has(i.key)).length; return <div role="group" aria-label={`${sourceLabel[id]}, ${items.length} ${items.length === 1 ? "item" : "items"}, ${n} selected`} class="stack" key={id}>
+diff --git a/apps/checkin/test/ui.test.tsx b/apps/checkin/test/ui.test.tsx
+index 4cbab9856..05135d76b 100644
+--- a/apps/checkin/test/ui.test.tsx
++++ b/apps/checkin/test/ui.test.tsx
+@@ -92,6 +92,35 @@ it.each(["success", "failure"])("ignores task draft %s from the previous workspa
+   expect(mocks.store.size).toBe(0);
+ });
+ 
++it("ignores pulled draft sources that arrive after a workspace switch", async () => {
++  await act(async () => { render(<App />, host); });
++  const board = await mocks.call();
++  let finish!: (value: typeof board) => void;
++  mocks.call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++  const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
++  await act(() => button("Pull from sources").click());
++  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
++
++  await act(() => { listeners.get("context")?.({ workspace: "local:two" }); });
++  const completed = host.querySelector("textarea")!;
++  await act(() => {
++    completed.value = "New workspace draft";
++    completed.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++
++  await act(async () => { finish({ ...board, tasks: [{ ...board.tasks[0]!, title: "Previous workspace source" }] }); });
++  await vi.waitFor(() => expect(button("Pull from sources").disabled).toBe(false));
++  expect(host.querySelector('[aria-label="Draft sources"]')).toBeNull();
++  expect(host.textContent).not.toContain("Previous workspace source");
++  expect(completed.value).toBe("New workspace draft");
++
++  await act(() => button("Pull from sources").click());
++  await vi.waitFor(() => expect(host.querySelector('[aria-label="Draft sources"]')?.textContent).toContain("Done work"));
++  expect(host.textContent).not.toContain("Previous workspace source");
++  expect(completed.value).toBe("New workspace draft");
++  expect(mocks.store.size).toBe(0);
++});
++
+ it("keeps an explicitly chosen health when a task draft arrives late", async () => {
+   await act(async () => { render(<App />, host); });
+   const board = await mocks.call();

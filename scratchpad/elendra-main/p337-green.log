@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests src/audit-export-scope.test.ts src/csv.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/csv.test.ts (11 tests) 4ms
+ ✓ src/audit-export-scope.test.ts (3 tests) 589ms
+   ✓ does not export the previous audit rows while a changed filter is waiting to load  432ms
+
+ Test Files  2 passed (2)
+      Tests  14 passed (14)
+   Start at  08:16:10
+   Duration  2.38s (transform 757ms, setup 0ms, collect 1.17s, tests 593ms, environment 192ms, prepare 125ms)
+
+$ tsc -p tsconfig.json --noEmit

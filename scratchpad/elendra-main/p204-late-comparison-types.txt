@@ -1,0 +1,4 @@
+
+> @mini-app/editor@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+> tsc -p tsconfig.json --noEmit
+

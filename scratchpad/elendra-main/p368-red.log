@@ -1,0 +1,198 @@
+$ vitest run --passWithNoTests test/reviewed-event.ui.test.tsx -t "does not overwrite a teammate"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ❯ test/reviewed-event.ui.test.tsx (6 tests | 3 failed | 3 skipped) 174ms
+   ↓ requires a fresh review after a teammate changes the event before save
+   ↓ requires a fresh review after a teammate changes the event before skip
+   ↓ requires a fresh review after a teammate changes the event before remove
+   × does not overwrite a teammate's event edit on a stale keyboard 63ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-grid-event",
+      Object {
+        "attendees": Array [],
+        "end": 1796798700000,
+        "host": Object {
+          "id": "a",
+          "name": "Author",
+        },
+        "kind": "meeting",
+        "start": 1796795100000,
+        "title": "Reviewed grid event",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × does not overwrite a teammate's event edit on a stale drag 55ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-grid-event",
+      Object {
+        "attendees": Array [],
+        "end": 1796799600000,
+        "host": Object {
+          "id": "a",
+          "name": "Author",
+        },
+        "kind": "meeting",
+        "start": 1796796000000,
+        "title": "Reviewed grid event",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × does not overwrite a teammate's event edit on a stale resize 56ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-grid-event",
+      Object {
+        "attendees": Array [],
+        "end": 1796799600000,
+        "host": Object {
+          "id": "a",
+          "name": "Author",
+        },
+        "kind": "meeting",
+        "start": 1796794200000,
+        "title": "Reviewed grid event",
+      },
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/reviewed-event.ui.test.tsx > does not overwrite a teammate's event edit on a stale keyboard
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-grid-event",
+      Object {
+        "attendees": Array [],
+        "end": 1796798700000,
+        "host": Object {
+          "id": "a",
+          "name": "Author",
+        },
+        "kind": "meeting",
+        "start": 1796795100000,
+        "title": "Reviewed grid event",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/reviewed-event.ui.test.tsx:114:22
+    112|     await act(() => { window.dispatchEvent(new PointerEvent("pointerup…
+    113|   }
+    114|   expect(update).not.toHaveBeenCalled();
+       |                      ^
+    115|   expect(root.textContent).toContain("Look at it again");
+    116|   fixture.entries = [edited];
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/reviewed-event.ui.test.tsx > does not overwrite a teammate's event edit on a stale drag
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-grid-event",
+      Object {
+        "attendees": Array [],
+        "end": 1796799600000,
+        "host": Object {
+          "id": "a",
+          "name": "Author",
+        },
+        "kind": "meeting",
+        "start": 1796796000000,
+        "title": "Reviewed grid event",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/reviewed-event.ui.test.tsx:114:22
+    112|     await act(() => { window.dispatchEvent(new PointerEvent("pointerup…
+    113|   }
+    114|   expect(update).not.toHaveBeenCalled();
+       |                      ^
+    115|   expect(root.textContent).toContain("Look at it again");
+    116|   fixture.entries = [edited];
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  test/reviewed-event.ui.test.tsx > does not overwrite a teammate's event edit on a stale resize
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-grid-event",
+      Object {
+        "attendees": Array [],
+        "end": 1796799600000,
+        "host": Object {
+          "id": "a",
+          "name": "Author",
+        },
+        "kind": "meeting",
+        "start": 1796794200000,
+        "title": "Reviewed grid event",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/reviewed-event.ui.test.tsx:114:22
+    112|     await act(() => { window.dispatchEvent(new PointerEvent("pointerup…
+    113|   }
+    114|   expect(update).not.toHaveBeenCalled();
+       |                      ^
+    115|   expect(root.textContent).toContain("Look at it again");
+    116|   fixture.entries = [edited];
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 3 skipped (6)
+   Start at  10:10:52
+   Duration  1.17s (transform 452ms, setup 0ms, collect 616ms, tests 174ms, environment 161ms, prepare 42ms)
+
+error: script "test" exited with code 1

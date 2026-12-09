@@ -1,0 +1,40 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/jointRun-ui.test.ts (2 tests | 1 failed | 1 skipped) 289ms
+   ↓ does not show or submit a delayed order from a workspace the requester left
+   × keeps the submitted proposal fixed while its confirmation is delayed or unconfirmed 289ms
+     → expected <input id="f4" class="inp" …(2)></input> to be null
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/jointRun-ui.test.ts > keeps the submitted proposal fixed while its confirmation is delayed or unconfirmed
+AssertionError: expected <input id="f4" class="inp" …(2)></input> to be null
+
+- Expected: 
+null
+
++ Received: 
+<input
+  class="inp"
+  id="f4"
+  style="opacity: 1;"
+  type="text"
+/>
+
+ ❯ src/jointRun-ui.test.ts:155:57
+    153|   await click("Check proposal receipt");
+    154|   await vi.waitFor(() => expect(root.textContent).toContain("Proposal …
+    155|   expect(field<HTMLInputElement>("Cost ceiling (USD)")).toBeNull();
+       |                                                         ^
+    156|   expect(button("Check proposal receipt")).toBeUndefined();
+    157|   expect(checks).toEqual([0, 1].map(() => `/orgs/org/joint-runs/${prop…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 skipped (2)
+   Start at  02:15:39
+   Duration  1.37s (transform 490ms, setup 0ms, collect 689ms, tests 289ms, environment 141ms, prepare 36ms)
+

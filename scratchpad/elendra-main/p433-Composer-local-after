@@ -1,0 +1,1030 @@
+import { attachmentDisplayName } from "../core/launch";
+// The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
+// context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
+// hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, type EffortLevel, type ModelOption } from "@mini/kit";
+import { BotFaceOf } from "./BotFace";
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { expandSlashTemplate, slashMatches, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
+import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
+import { modelKey } from "../platform/common";
+import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
+import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
+import { ProjectDraftChoice } from "./ProjectDraftChoice";
+import { HeroOrb } from "./DitherBackdrop";
+import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
+import { EFFORT_INFO, effortFor } from "./effort";
+import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
+import { lazyModule } from "./lazy";
+
+/** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
+const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
+
+// ---------------------------------------------------------------- menus
+
+function Menu({ children, onClose, label, align = "left", width = 280, below }: { children: ComponentChildren; onClose: () => void; label: string; align?: "left" | "right"; width?: number; below?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    (el?.querySelector("button") as HTMLButtonElement | null)?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const items = [...(el?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+        const i = items.indexOf(document.activeElement as HTMLButtonElement);
+        items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+        e.preventDefault();
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
+  return (
+    <>
+      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />
+      <div ref={ref} role="menu" aria-label={label} style={{ position: "absolute", [below ? "top" : "bottom"]: "calc(100% + 6px)", [align]: 0, width, maxHeight: 360, overflow: "auto", borderRadius: "var(--r-xl)", background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: "var(--sp-15)", zIndex: 35, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+        {children}
+      </div>
+    </>
+  );
+}
+
+const MODE_INFO: Record<Mode, { label: string; sub: string; icon: string }> = {
+  ask: { label: "Ask", sub: "Asks before changing anything", icon: "hand" },
+  full: { label: "Full", sub: "Changes Mini data; asks for external and destructive", icon: "shield" },
+  read: { label: "Read", sub: "Only reads; never changes anything", icon: "eye" },
+};
+
+function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span style={{ position: "relative" }}>
+      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${MODE_INFO[s.mode].label}`} onClick={() => setOpen(!open)}>
+        {hero ? <span class="pick-k">Mode:</span> : <Icon name={MODE_INFO[s.mode].icon} size={12} />}{MODE_INFO[s.mode].label}<Icon name="down" size={hero ? 13 : 11} />
+      </button>
+      {open && (
+        <Menu label="Mode" onClose={() => setOpen(false)}>
+          <div class="menu-head">Mode</div>
+          {(["ask", "full", "read"] as Mode[]).map((m) => (
+            <button type="button" role="menuitemradio" aria-checked={s.mode === m} class="mrow" onClick={() => { c.setMode(m); setOpen(false); }}>
+              <span class="l">{MODE_INFO[m].label}<span style={{ flex: 1 }} />{s.mode === m && <Icon name="check" size={13} />}</span>
+              <span class="s">{MODE_INFO[m].sub}</span>
+            </button>
+          ))}
+          <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
+        </Menu>
+      )}
+    </span>
+  );
+}
+
+/** A name written as hyphenated capitalized words and a version reads as words: "Fable-5.2" is "Fable 5.2". An id like "gpt-4o-mini" stays as it is. */
+export function displayModelName(label: string): string {
+  return /^[A-Z0-9][A-Za-z0-9.]*(-[A-Z0-9][A-Za-z0-9.]*)+$/.test(label) ? label.replace(/-/g, " ") : label;
+}
+
+/** The one spelling of a model's name: the card, the thread composer, the menu and the button's label all use it. */
+function modelLabel(m: ModelInfo): string {
+  return displayModelName(m.name ?? m.id);
+}
+
+/** A popover that is not a menu (it holds a radio group and a slider): Escape or a click outside closes it and focus goes back. */
+function Pop({ children, onClose, label, width = 300 }: { children: ComponentChildren; onClose: () => void; label: string; width?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const back = document.activeElement as HTMLElement | null;
+    (el?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"], [role="slider"], button') ?? el)?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      onClose();
+      back?.focus?.();
+    };
+    // Outside the popover and its trigger (the wrapping element): the trigger toggles on its own.
+    const away = (e: Event) => { if (!el?.parentElement?.contains(e.target as Node)) onClose(); };
+    document.addEventListener("keydown", key);
+    document.addEventListener("pointerdown", away, true);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", away, true); };
+  }, []);
+  return (
+    <div ref={ref} role="dialog" aria-label={label} tabIndex={-1} class="effort-pop" style={{ width }}>
+      {children}
+    </div>
+  );
+}
+
+/** The many-rayed spark in front of the model's name on the hero card. */
+const Spark = () => (
+  <svg class="pick-spark" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+    <path d="M8 1.6v12.8M1.6 8h12.8M3.5 3.5l9 9M12.5 3.5l-9 9M5.5 2.1l5 11.8M10.5 2.1l-5 11.8M2.1 5.5l11.8 5M2.1 10.5l11.8-5" />
+  </svg>
+);
+/** `<>`: what marks a skill chip. */
+const Chevrons = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M5.6 4.6L2.4 8l3.2 3.4M10.4 4.6L13.6 8l-3.2 3.4" />
+  </svg>
+);
+
+const modelSub = (m: ModelInfo, grouped = false) =>
+  [grouped ? "" : m.provider, !grouped && m.providerKind && m.providerKind !== m.provider ? m.providerKind : "", m.contextWindow ? `${kTokens(m.contextWindow)} context` : "", m.default ? "default" : ""].filter(Boolean).join(" · ");
+
+/**
+ * The picker's options, grouped under each provider's name ("Claude Code · naga", "Codex", "Ollama") once
+ * the host lists providers, with one disabled chip per provider that cannot be used now, carrying its reason.
+ * An older host lists no providers: the flat list, as before.
+ */
+export function modelOptions(models: ModelInfo[], providers: ProviderGroup[] = []): ModelOption[] {
+  if (!providers.length) return models.map((m) => ({ id: modelKey(m), label: modelLabel(m), sub: modelSub(m) || undefined }));
+  const named = new Map(providers.map((p) => [p.id, p.name ?? p.id]));
+  const options: ModelOption[] = models.map((m) => ({
+    id: modelKey(m),
+    label: modelLabel(m),
+    sub: modelSub(m, true) || undefined,
+    group: m.provider ? named.get(m.provider) ?? m.provider : undefined,
+  }));
+  for (const p of providers) {
+    if (p.available) continue;
+    options.push({ id: `unavailable:${p.id}`, label: "Unavailable", group: p.name ?? p.id, disabled: true, reason: p.reason ?? "Can't be reached right now." });
+  }
+  return options;
+}
+
+/** Model and reasoning effort in one place: the kit's selector (model chips, effort detents) plus a way to Settings › Models. */
+function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const cur = s.models.find((m) => modelKey(m) === s.model);
+  // Older states (and tests) may carry only `thinking`; the effort shown follows it.
+  const effort: EffortLevel = s.effort ?? effortFor(s.thinking);
+  const info = EFFORT_INFO[effort];
+  const options = modelOptions(s.models, s.modelProviders);
+  return (
+    <span style={{ position: "relative" }}>
+      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} onClick={() => setOpen(!open)}>
+        {hero && <Spark />}
+        {cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}
+        {hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>}
+        <Icon name="down" size={hero ? 13 : 11} />
+      </button>
+      {open && (
+        <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
+          <ModelEffortSelector models={options} model={s.model} onModelChange={(id) => c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
+          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-05) var(--sp-1)" }}>No models yet. Effort applies once you add one.</div>}
+          <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
+          <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
+          <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
+            <span class="l"><Icon name="gear" size={13} />Model settings…</span>
+          </button>
+        </Pop>
+      )}
+    </span>
+  );
+}
+
+/** How full the model's context is. Click to summarize older messages now. */
+export function ContextMeter({ c, s }: { c: Controller; s: UiState }) {
+  const m = c.contextMeter();
+  if (!m) return null;
+  const pct = Math.min(100, Math.round(m.ratio * 100));
+  const label = `Context ${m.estimated ? "about " : ""}${pct}% full (${kTokens(m.used)} of ${kTokens(m.window)} tokens)`;
+  return (
+    <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. ${m.near ? "Older messages are summarized automatically when you send." : "Click to summarize older messages now."}`} aria-label={`${label}. Summarize older messages`} disabled={s.session.running || s.compacting} onClick={() => void c.compact()}>
+      {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
+      <span>{pct}%</span>
+    </button>
+  );
+}
+
+/** A run reached its token budget: continue for another budget's worth, or stop. */
+export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
+  const q = s.budgetAsk;
+  if (!q) return null;
+  return (
+    <div class="req" role="alertdialog" aria-label="Token budget reached">
+      <Icon name="warn" size={16} color="var(--agent-ink)" />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div class="q">This run has used {kTokens(q.used)} tokens</div>
+        <div class="sub">Its budget is {kTokens(q.limit)}. Continue for another {kTokens(Math.max(1, c.budgetStep()))}, or stop here and keep what it found.</div>
+        <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+          <Button size="sm" kind="primary" onClick={() => c.answerBudget("continue")}>Continue</Button>
+          <Button size="sm" onClick={() => c.answerBudget("stop")}>Stop</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
+const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { command: "layers", template: "doc", skill: "wand" };
+
+/** The `/` menu: commands, prompt templates and skills, each under its own heading. `active` is the row Enter and Tab take. */
+function SlashMenu({ items, active, onPick }: { items: SlashSuggestion[]; active: number; onPick: (name: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active]);
+  return (
+    <div ref={ref} class="slash" role="listbox" aria-label="Skills and commands" style={{ maxHeight: 300, overflowY: "auto" }}>
+      {SLASH_GROUPS.map(([kind, title]) => {
+        const rows = items.filter((it) => it.kind === kind);
+        if (!rows.length) return null;
+        return (
+          <div class="ag-slash-group" role="group" aria-label={title}>
+            <div class="menu-head" aria-hidden="true">{title}</div>
+            {rows.map((it) => (
+              <button type="button" role="option" aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
+                <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
+                {it.description && <span class="s">{it.description}</span>}
+              </button>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- @ mentions
+
+export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string }
+
+/** What an `@` mention can become: a bot to hand the message to, a skill, a memory note, or a file to attach. */
+export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = []): MentionItem[] {
+  const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
+  const q = m.query.toLowerCase();
+  const out: MentionItem[] = [];
+  const want = (k: MentionKind) => (explicit ? m.kind === k : true);
+  if (want("bot")) {
+    for (const b of s.convs ?? []) {
+      if (b.bot && !b.archived && b.id !== s.conv?.id && b.title.toLowerCase().includes(q)) out.push({ kind: "bot", id: b.id, label: b.title, sub: b.botRole || "Bot", icon: "agent" });
+    }
+  }
+  if (want("skill")) {
+    for (const k of usable(s.skills ?? [])) if (k.name.toLowerCase().includes(q)) out.push({ kind: "skill", id: k.name, label: k.name, sub: k.description, icon: "wand" });
+  }
+  if (explicit && m.kind === "memory") {
+    for (const it of s.memory?.items ?? []) if (it.text.toLowerCase().includes(q)) out.push({ kind: "memory", id: it.id, label: it.text.length > 60 ? `${it.text.slice(0, 59)}…` : it.text, sub: "Memory", icon: "note" });
+  }
+  if (m.kind === "file" && m.query && sources.some((x) => x.needsPath)) out.push({ kind: "file", id: m.query, label: m.query, sub: "Attach this file", icon: "file" });
+  return out.slice(0, 8);
+}
+
+export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
+  return (
+    <div class="slash ag-mention-menu" role="listbox" aria-label="Mentions" style={{ maxHeight: 260, overflowY: "auto" }}>
+      {items.map((it, i) => (
+        <button type="button" role="option" aria-selected={i === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
+          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} />@{it.label}</span>
+          {it.sub && <span class="s">{it.sub}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- interaction mode
+
+export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; icon: string; placeholder: string }> = {
+  act: { label: "Act", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
+  plan: { label: "Plan", sub: "Investigates read-only and proposes a plan for you to approve", icon: "list", placeholder: "Describe what to plan; nothing changes until you approve" },
+  review: { label: "Review", sub: "Reads and reports findings; changes nothing", icon: "eye", placeholder: "Say what to review; nothing is changed" },
+};
+
+/** Act, Plan or Review for the next message. */
+export function InteractionModeSeg({ c, s }: { c: Controller; s: UiState }) {
+  if (typeof c.setInteractionMode !== "function") return null;
+  const cur = s.interactionMode ?? "act";
+  const move = (e: KeyboardEvent) => {
+    const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const next = INTERACTION_MODES[(INTERACTION_MODES.indexOf(cur) + d + INTERACTION_MODES.length) % INTERACTION_MODES.length]!;
+    c.setInteractionMode(next);
+    const box = e.currentTarget as HTMLElement;
+    requestAnimationFrame(() => box.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+  };
+  return (
+    <div class="ag-imode-seg" role="radiogroup" aria-label="Interaction mode" onKeyDown={move} style={{ display: "inline-flex", gap: "var(--sp-05)", flex: "none" }}>
+      {INTERACTION_MODES.map((m) => (
+        <button type="button" role="radio" aria-checked={cur === m} tabIndex={cur === m ? 0 : -1} class="pick" title={`${IMODE_INFO[m].label}: ${IMODE_INFO[m].sub}`}
+          style={cur === m ? { background: "var(--agent-wash)", color: "var(--agent-ink)" } : undefined} onClick={() => c.setInteractionMode(m)}>
+          <Icon name={IMODE_INFO[m].icon} size={12} />{IMODE_INFO[m].label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** "+ Add": an image or screenshot from disk, and the context the installed apps can read (this page, the terminal, a file, a Browser screenshot). */
+function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onInsert?: (text: string) => void; hero?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [path, setPath] = useState("");
+  const [askPath, setAskPath] = useState<AttachSource | null>(null);
+  return (
+    <span style={{ position: "relative" }}>
+      <button type="button" class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add an image or context" : undefined} onClick={() => setOpen(!open)} disabled={!!s.attaching}>
+        {s.attaching ? <Spinner size={hero ? 14 : 10} /> : <Icon name="plus" size={hero ? 20 : 12} stroke={hero ? 1.3 : undefined} />}{hero ? <span class="visually-hidden">Add</span> : "Add"}
+      </button>
+      {open && (
+        <Menu label="Add context" onClose={() => { setOpen(false); setAskPath(null); }} width={260} below={hero}>
+          <div class="menu-head">Add context</div>
+          {askPath ? (
+            <form style={{ display: "flex", gap: "var(--sp-15)", padding: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); if (path.trim()) { void c.attach(askPath, path.trim()); setOpen(false); setAskPath(null); setPath(""); } }}>
+              <input class="inp" aria-label="File path" placeholder="~/project/README.md" value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} autoFocus />
+              <Button type="submit" size="sm" kind="primary">Add</Button>
+            </form>
+          ) : (
+            <>
+              <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onPickImages(); }}>
+                <span class="l"><Icon name="upload" size={13} />Image or screenshot…</span>
+                <span class="s">PNG, JPEG, WebP or GIF; or paste or drop one</span>
+              </button>
+              {sources.map((src) => (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { if (src.needsPath) setAskPath(src); else { void c.attach(src); setOpen(false); } }}>
+                  <span class="l"><Icon name={src.icon} size={13} />{src.label}</span>
+                  <span class="s">{src.action}</span>
+                </button>
+              ))}
+              {onInsert && (
+                <>
+                  <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onInsert("@"); }}>
+                    <span class="l"><Icon name="agent" size={13} />Mention a bot or skill</span>
+                    <span class="s">Type @ to hand the message to a bot, or attach a skill or memory</span>
+                  </button>
+                  <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onInsert("/"); }}>
+                    <span class="l"><Icon name="layers" size={13} />Commands and templates</span>
+                    <span class="s">Type / for commands, prompt templates and skills</span>
+                  </button>
+                </>
+              )}
+            </>
+          )}
+        </Menu>
+      )}
+    </span>
+  );
+}
+
+/** What is going with the next message: context chips and image thumbnails, each removable. */
+function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
+  return (
+    <>
+      {s.attachments.map((a, i) => {
+        const src = imageSrc(a);
+        const name = attachmentDisplayName(s.attachments, i, true);
+        return src ? (
+          <Chip class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{a.label}</Chip>
+        ) : (
+          <Chip icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
+        );
+      })}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Ensemble
+
+/** Ensemble (2×2 verify): what the chip says, and the `team:` prefix the core understands. */
+export const ENSEMBLE_INFO = "Two teams of two work on it independently with read-only tools and debate in a team forum, then their answers are synthesized. Answers are unverified.";
+/** The text to send with Ensemble on: `team:` once, never twice, and never in front of a command or skill. */
+export function ensembleText(text: string, on: boolean): string {
+  const t = text.trim();
+  if (!on || !t || t.startsWith("/") || /^team(-verify)?:/i.test(t)) return text;
+  return `team: ${t}`;
+}
+
+/** The composer's Ensemble chip: one click turns the next message into a 2×2 verify, with the badge saying so. */
+function EnsembleChip({ c, s, compact, hero }: { c: Controller; s: UiState; compact?: boolean; hero?: boolean }) {
+  const on = !!s.ensemble;
+  return (
+    <button type="button" class={`pick ensemble${on ? " on" : ""}${hero ? " hero-ib" : ""}`} aria-pressed={on} aria-label={compact || hero ? "Ensemble (2×2 verify)" : undefined}
+      title={`Ensemble (2×2 verify): ${ENSEMBLE_INFO}${s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}`}
+      onClick={() => c.setEnsemble?.(!on)}>
+      {hero ? <Icon name="users" size={19} stroke={1.3} /> : <><Icon name="users" size={12} />{compact ? "2×2" : "Ensemble"}</>}
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------- queue
+
+const CANCEL_TEXT: Record<BotCancelState, string> = {
+  cancelling: "Cancelling…",
+  cancelled: "Cancelled, never sent:",
+  unknown: "Already handed to its run, may be delivering:",
+  kept: "Not sent from here; still saved as unsent:",
+};
+
+/** What waits behind the run: each message as a chip that can be switched between queueing and steering, or removed. */
+export function Queue({ c, s }: { c: Controller; s: UiState }) {
+  const st = s.session;
+  const note = st.waiting ? (
+    <div class="queue" role="status">
+      <Spinner size={11} />
+      <span class="muted">Waiting for a free slot: {s.slots.running} of {s.slots.limit} runs are going.</span>
+      <span style={{ flex: 1 }} />
+      <Button size="sm" kind="ghost" onClick={() => c.stop()}>Cancel</Button>
+    </div>
+  ) : st.pauseRequested && st.running ? (
+    <div class="queue" role="status">
+      <Icon name="clock" size={13} color="var(--muted)" />
+      <span class="muted">{st.runId && s.runs[st.runId]?.takenOver ? "You took this run over. It holds until you hand it back." : st.runId && s.runs[st.runId]?.paused ? "Paused. The run holds at its next step." : "Pausing… the run holds at its next step."}</span>
+      <span style={{ flex: 1 }} />
+      <Button size="sm" kind="ghost" onClick={() => st.runId && void (s.runs[st.runId]?.takenOver ? c.handBack(st.runId) : c.requestResume(st.runId))}>{st.runId && s.runs[st.runId]?.takenOver ? "Hand back" : "Resume"}</Button>
+    </div>
+  ) : null;
+  const canChange = !s.conv?.bot;
+  const canSteer = canChange && st.running && typeof c.updateQueuedMessage === "function";
+  const [editing, setEditing] = useState<{ id: string; text: string } | undefined>(undefined);
+  const [dragging, setDragging] = useState<string | null>(null);
+  // Reorder: the queue goes out from the top. Buttons, Alt+↑/↓ on a chip, or drag a chip onto another.
+  const canMove = canChange && st.queue.length > 1 && typeof c.moveQueuedMessage === "function";
+  const move = (id: string, delta: number) => c.moveQueuedMessage(id, delta);
+  const saveEdit = () => {
+    if (!editing) return;
+    const text = editing.text.trim();
+    if (text) c.updateQueuedMessage(editing.id, { text });
+    setEditing(undefined);
+  };
+  const cancel = s.queueCancel && s.queueCancel.convId === s.conv?.id ? (
+    <div class="queue" role="status">
+      {s.queueCancel.state === "cancelling" ? <Spinner size={11} /> : <Icon name="clock" size={13} color="var(--muted)" />}
+      <span class="muted">{CANCEL_TEXT[s.queueCancel.state]}</span>
+      <span class="t">{s.queueCancel.text}</span>
+    </div>
+  ) : null;
+  if (!st.queue.length && !note && !cancel) return null;
+  return (
+    <div class="ag-queue-tray" role="group" aria-label={st.queue.length ? `${st.queue.length} queued message${st.queue.length === 1 ? "" : "s"}` : "Run status"} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+      {note}
+      {cancel}
+      {st.queue.map((q, i) => {
+        const steer = q.how === "steer";
+        if (canChange && editing?.id === q.id) {
+          return (
+            <form class="queue ag-queue-chip ag-queue-edit" key={q.id} onSubmit={(e) => { e.preventDefault(); saveEdit(); }}>
+              <Icon name="edit" size={13} color="var(--muted)" />
+              <input
+                class="inp"
+                aria-label="Edit queued message"
+                value={editing.text}
+                style={{ flex: 1, minWidth: 0 }}
+                ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
+                onInput={(e) => setEditing({ id: q.id, text: (e.target as HTMLInputElement).value })}
+                onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setEditing(undefined); } }}
+              />
+              <Button size="sm" type="submit" disabled={!editing.text.trim()}>Save</Button>
+              <Button size="sm" kind="ghost" onClick={() => setEditing(undefined)}>Cancel</Button>
+            </form>
+          );
+        }
+        return (
+          <div class={`queue ag-queue-chip${dragging === q.id ? " dragging" : ""}`} key={q.id}
+            {...(canMove ? {
+              draggable: true, tabIndex: 0, "aria-roledescription": "Reorderable queued message",
+              "aria-label": `Queued message ${i + 1} of ${st.queue.length}: ${q.text}. Alt+Up or Alt+Down moves it.`,
+              onDragStart: (e: DragEvent) => { setDragging(q.id); e.dataTransfer?.setData("text/x-mini-queue", q.id); },
+              onDragEnd: () => setDragging(null),
+              onDragOver: (e: DragEvent) => { if (dragging) e.preventDefault(); },
+              onDrop: (e: DragEvent) => { e.preventDefault(); const from = st.queue.findIndex((x) => x.id === dragging); if (dragging && from >= 0) move(dragging, i - from); setDragging(null); },
+              onKeyDown: (e: KeyboardEvent) => { if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && e.target === e.currentTarget) { e.preventDefault(); move(q.id, e.key === "ArrowUp" ? -1 : 1); } },
+            } : {})}>
+            {canMove && <span class="ag-queue-pos" aria-hidden="true">{i + 1}</span>}
+            <Icon name={steer ? "up" : "clock"} size={13} color="var(--muted)" />
+            <span class="muted">{steer ? "Steers next:" : "Queued:"}</span>
+            <span class="t" title={q.text}>{q.text}</span>
+            {canSteer && (
+              <button type="button" class="pick ag-queue-how" aria-pressed={steer} aria-label={steer ? `Queue “${q.text}” for after this run instead` : `Steer the run with “${q.text}” instead of queueing`}
+                title={steer ? "Steers the run at its next step. Click to wait for the run to finish instead." : "Waits for the run to finish. Click to steer the run with it at its next step."}
+                onClick={() => c.updateQueuedMessage(q.id, { how: steer ? "queue" : "steer" })}>
+                {steer ? "Steer" : "Queue"}
+              </button>
+            )}
+            {canSteer && typeof c.interruptAndSend === "function" && (
+              <IconButton icon="zap" size={13} label={`Interrupt and send now: ${q.text}`} onClick={() => c.interruptAndSend(q.id)} />
+            )}
+            {!st.running && <Button size="sm" kind="ghost" onClick={() => c.session.resume()}>Send now</Button>}
+            {canChange && typeof c.updateQueuedMessage === "function" && (
+              <IconButton icon="edit" size={13} label={`Edit queued message: ${q.text}`} onClick={() => setEditing({ id: q.id, text: q.text })} />
+            )}
+            {canMove && <IconButton icon="up" size={12} label={`Move up: ${q.text}`} disabled={i === 0} onClick={() => move(q.id, -1)} />}
+            {canMove && <IconButton icon="down" size={12} label={`Move down: ${q.text}`} disabled={i === st.queue.length - 1} onClick={() => move(q.id, 1)} />}
+            {canChange && <IconButton icon="x" label={`Remove queued message: ${q.text}`} size={13} onClick={() => c.removeQueuedMessage(q.id)} />}
+            {/* A bot's message is journaled: it is cancelled through the journal (a message a run already took is never "cancelled"). */}
+            {!canChange && typeof c.removeQueued === "function" && <IconButton icon="x" label={`Cancel queued message: ${q.text}`} size={13} onClick={() => void c.removeQueued(q.id)} />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- composer
+
+/** A prompt offered under the hero card, shown as `/slug`. One that ends in a space goes into the composer to be finished; any other is sent as it is. */
+export interface HeroStarter { slug: string; prompt: string }
+/** What the hero card of a new chat says about the agent, and the prompts offered under it. */
+/** What the screen with no chat open adds to the composer: its line, its starters, and anything it offers under them. */
+export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
+/** How many chips fit under the hero card: skills first, then starters, then the built-in commands. */
+const HERO_CHIPS = 8;
+
+const UI_COMMANDS = new Set(UI_SLASH_COMMANDS.map((x) => x.name));
+const SLASH_LINE = /^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s+([\s\S]*))?$/i;
+
+/**
+ * The name of a lone `/word` that is no command, template or skill, and is not the start of one either (so nothing is
+ * said while the person is still typing a real name). A path like `/etc/hosts` or a sentence is just text.
+ */
+export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: readonly PromptTemplate[] = []): string | undefined {
+  const t = text.trim();
+  const m = SLASH_LINE.exec(t);
+  if (!m || m[2] !== undefined || /\s/.test(t)) return undefined;
+  const name = m[1]!.toLowerCase();
+  if (slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined;
+  return name;
+}
+
+/** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
+export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
+  const [text, setText] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [sel, setSel] = useState(0);
+  const [mentionOff, setMentionOff] = useState(-1);
+  const [drag, setDrag] = useState(false);
+  const ta = useRef<HTMLTextAreaElement>(null);
+  /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
+   *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
+  const edits = useRef(0);
+  const picker = useRef<HTMLInputElement>(null);
+  const dragDepth = useRef(0);
+  const running = s.session.running;
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(200, el.scrollHeight)}px`;
+  }, [text, !!hero]);
+  const pre = s.prefill;
+  const convId = s.conv?.id;
+  useEffect(() => {
+    let live = true;
+    const editAtLoad = edits.current;
+    void c.draftOf(convId).then((draft) => {
+      if (!live) return;
+      const el = ta.current;
+      const existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
+      if (pre) {
+        // Kept before the hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
+        const next = !existing || existing.includes(pre.text) ? existing || pre.text : `${existing}\n\n${pre.text}`;
+        edits.current++;
+        setText(next);
+        c.saveDraft(convId, next);
+        el?.focus();
+        c.consumePrefill(pre.n);
+      } else if (existing && !el?.value) {
+        edits.current++;
+        setText(existing);
+      }
+    });
+    return () => { live = false; };
+  }, [convId, pre?.n]);
+  const followUp = c.followUpDefault();
+  const noModels = s.modelsLoaded && !s.models.length;
+  /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
+  const kept = s.recovered?.[0];
+  /** Every message leaves through here, typed or a starter chip, so each gets the same guards (a saved failed send
+   *  blocks new ones; no model, no send), the same steer/queue choice while a run is going, and Ensemble. Only the
+   *  typed text (`fromBox`) is cleared from the composer, and only if it was not edited since: a starter never
+   *  touches an unsent draft. The attachment chips belong to that draft too (a hand-off from Browser or Terminal puts
+   *  its text and its context there together), so a starter goes out with none of them and leaves them in place.
+   *  `flip` is Alt+Enter: steer instead of queue, or the other way round. */
+  const sendText = (value: string, { flip = false, fromBox = false }: { flip?: boolean; fromBox?: boolean } = {}) => {
+    if (!value.trim() || s.failedSend || noModels) return;
+    const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
+    const submitted = value;
+    const cmd = typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
+    if (cmd) {
+      const name = cmd[1]!.toLowerCase();
+      const arg = (cmd[2] ?? "").trim();
+      // A skill of the same name wins (as it always has), and /compact stays the controller's own.
+      const taken = name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
+      const draftAtSubmit = fromBox ? c.draftRevision(convId) : undefined;
+      const editsAtSubmit = edits.current;
+      const done = (keep = "") => {
+        if (!fromBox || edits.current !== editsAtSubmit || c.draftRevision(convId) !== draftAtSubmit) return;
+        c.saveDraft(convId, keep);
+        if (ta.current) { edits.current++; setText(keep); }
+      };
+      if (name === "schedule") { void c.send(submitted).then(sent => { if (sent) done(); }); return; }
+      if (!taken && UI_COMMANDS.has(name)) {
+        void uiCommand(name, arg, how).then((r) => { if (r !== false) done(typeof r === "string" ? r : ""); });
+        return;
+      }
+      const tpl = taken ? undefined : expandSlashTemplate(submitted, s.templates ?? []);
+      if (tpl) {
+        c.applyCommandOptions(tpl.template);
+        if (tpl.template.interactionMode) c.setInteractionMode(tpl.template.interactionMode);
+        void c.send(tpl.text, { literal: true, ...(how ? { how } : {}) }).then((sent) => { if (sent) done(); });
+        return;
+      }
+    }
+    // A queued follow-up starts its own turn, so Ensemble applies; a message that steers the running turn stays plain.
+    const ensemble = !!s.ensemble && how !== "steer";
+    const at = edits.current;
+    void c.send(ensembleText(value, ensemble), { ...(how ? { how } : {}), ...(fromBox ? { fromDraft: true } : { attachments: [] }) }).then((sent) => {
+      if (!sent) return;
+      // Ensemble is for one message: the next one is an ordinary turn again unless the chip is pressed again.
+      if (ensemble) c.setEnsemble?.(false);
+      if (!fromBox || !ta.current || edits.current !== at) return;
+      setText("");
+      c.saveDraft(convId, "");
+    });
+  };
+  const submit = (flip = false) => sendText(text, { flip, fromBox: true });
+  // Prompt 35: a launched review sent the text it was opened with; the box empties only if it still holds that text.
+  const reviewLaunched = (sentText: string) => {
+    if (!ta.current || ta.current.value !== sentText) return;
+    setText("");
+    c.saveDraft(convId, "");
+  };
+  // The controller cleared this chat's saved draft because the message typed in it went out, and nothing was typed
+  // since (it checks): this composer may not be the one it was sent from (a new chat became this chat meanwhile), so
+  // it empties too, unless something was typed between that check and now (the draft's version moved on). A clear from
+  // before this composer was made is not one of its own.
+  const reset = s.draftReset;
+  const resetSeen = useRef(reset?.n);
+  useEffect(() => {
+    if (!reset || reset.n === resetSeen.current) return;
+    resetSeen.current = reset.n;
+    if (reset.convId !== convId || c.draftRevision(convId) !== reset.rev) return;
+    edits.current++;
+    setText("");
+  }, [reset?.n]);
+  /** A `/` command the composer carries out itself. False: it could not (the reason is shown); a string: text to leave in the box. */
+  const uiCommand = async (name: string, arg: string, how?: "queue" | "steer"): Promise<boolean | string> => {
+    const fail = (error: string) => { c.set({ error }); return false; };
+    try {
+      switch (name) {
+        case "goal": return await c.goalCommand(arg);
+        case "resume": return !!(await c.send(`/resume${arg ? ` ${arg}` : ""}`));
+        case "plan": case "act": case "review":
+          c.setInteractionMode(name);
+          return arg ? !!(await c.send(arg, how ? { how } : {})) : true;
+        case "fork": return !!(await c.forkChat(undefined, arg || undefined));
+        case "branch": {
+          const last = s.conv?.items[s.conv.items.length - 1];
+          if (!last) return fail("Send a first message in this chat before branching it.");
+          return await c.branchChatFromItem(last.id, arg ? { label: arg } : {});
+        }
+        case "clear": c.newChat(); return true;
+        case "model": {
+          const q = arg.toLowerCase();
+          const m = q ? s.models.find((x) => modelKey(x).toLowerCase() === q || x.id.toLowerCase() === q || (x.name ?? "").toLowerCase() === q) ?? s.models.find((x) => `${x.id} ${x.name ?? ""}`.toLowerCase().includes(q)) : undefined;
+          if (!m) return fail(q ? `There is no model called “${arg}”.` : "Say which model: /model <model id>.");
+          c.setModel(modelKey(m));
+          c.set({ info: `Model: ${modelLabel(m)}.` });
+          return true;
+        }
+        case "effort": {
+          const q = arg.toLowerCase();
+          if (q === "off" || q === "on" || q === "hard") c.setThinking(q);
+          else if (q === "low" || q === "medium" || q === "high" || q === "max") c.setEffort(q);
+          else return fail("Effort is off, on or hard: /effort hard.");
+          return true;
+        }
+        case "mode": {
+          const q = arg.toLowerCase();
+          if (q !== "read" && q !== "ask" && q !== "full") return fail("The permission mode is read, ask or full: /mode ask.");
+          c.setMode(q);
+          return true;
+        }
+        case "bot": {
+          const q = arg.toLowerCase();
+          const bots = (s.convs ?? []).filter((x) => x.bot && !x.archived && x.id !== s.conv?.id).sort((a, b) => b.title.length - a.title.length);
+          const whole = bots.find((b) => q.startsWith(b.title.toLowerCase()));
+          const word = q.split(/\s+/)[0] ?? "";
+          const bot = whole ?? (word ? bots.find((b) => b.title.toLowerCase().startsWith(word)) : undefined);
+          if (!bot) return fail(q ? `There is no bot called “${arg.split(/\s+/)[0]}”.` : "Say which bot: /bot <bot> [message].");
+          c.attachBotMention(bot.id);
+          return arg.slice(whole ? bot.title.length : word.length).trim();
+        }
+        case "memory": await c.openMemory(); return true;
+        case "tasks":
+          if (onTasks) onTasks(); else openView(c, { view: "tasks", slot: "full-page" });
+          return true;
+        case "pin":
+          if (!arg) return fail("Say what to pin: /pin <text>.");
+          await c.pinContext({ kind: "text", label: arg.length > 40 ? `${arg.slice(0, 39)}…` : arg, content: arg });
+          c.set({ info: "Pinned: it stays in front of the model across summaries." });
+          return true;
+        case "export": {
+          // `/export` copies the chat; `/export file` saves it (with what each run did) as a .md file.
+          const file = /^(file|save|download)\b/i.test(arg);
+          const r = file
+            ? downloadMarkdown(chatMarkdown(s, { steps: true }), exportFileName(s.conv?.title), "this chat")
+            : await copyMarkdown(chatMarkdown(s), "this chat");
+          if (!r.ok) return fail(r.message);
+          c.set({ info: r.message });
+          return true;
+        }
+      }
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : String(e));
+    }
+    return false;
+  };
+  const sources = c.attachSources();
+  const slash = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40);
+  const at = slash.length || !text.includes("@") ? undefined : mentionAt(text, caret);
+  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources) : [];
+  const menuLen = slash.length || mentions.length;
+  const unknown = unknownSlash(text, s.skills ?? [], s.templates ?? []);
+  const active = Math.min(sel, Math.max(0, menuLen - 1));
+  useEffect(() => setSel(0), [text]);
+  const pickMention = (it: MentionItem) => {
+    if (!at) return;
+    const rest = `${text.slice(0, at.start)}${text.slice(at.end)}`.replace(/[ \t]{2,}/g, " ");
+    let next = rest.replace(/^\s+/, "");
+    if (it.kind === "bot") c.attachBotMention(it.id);
+    else if (it.kind === "memory") void c.attachMemory(it.id).catch((e) => c.set({ error: e instanceof Error ? e.message : String(e) }));
+    else if (it.kind === "file") { const src = sources.find((x) => x.needsPath); if (src) void c.attach(src, it.id); }
+    // A skill is invoked by its name at the start of the message.
+    else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;
+    next = it.kind === "skill" ? next.replace(/\s+$/, " ") : next;
+    setText(next);
+    c.saveDraft(convId, next);
+    ta.current?.focus();
+  };
+  const insert = (t: string) => {
+    const next = t === "/" ? "/" : `${text}${text && !/\s$/.test(text) ? " " : ""}${t}`;
+    setText(next);
+    setCaret(next.length);
+    c.saveDraft(convId, next);
+    const el = ta.current;
+    if (el) { el.focus(); requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
+  };
+  const wasSlash = useRef(false);
+  useEffect(() => {
+    // Typing "/" is the cue to refresh the list (an app may have been installed since the view opened).
+    if (text === "/" && !wasSlash.current) void c.loadSkills();
+    wasSlash.current = text.startsWith("/");
+  }, [text]);
+  /** Put text in the composer for the person to finish and send. */
+  const fill = (value: string) => {
+    edits.current++;
+    setText(value);
+    c.saveDraft(convId, value);
+    ta.current?.focus();
+  };
+  const pick = (name: string) => fill(`/${name} `);
+  /** A hero chip's text to finish: in front of an unsent draft, never in place of it. What another chip left untouched
+   *  (a bare `/name `, or a starter's own words) is not a draft, so the new chip replaces it. */
+  const offer = (prefix: string) => {
+    const draft = text.trim();
+    const untouched = !draft || /^\/\S+$/.test(draft) || !!hero?.starters.some((st) => st.prompt.trim() === draft);
+    if (untouched) fill(prefix);
+    else if (!draft.startsWith(prefix.trim())) fill(`${prefix.trimEnd()} ${draft}`);
+  };
+  const imode: InteractionMode = s.interactionMode ?? "act";
+  // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
+  const takeImages = (files: File[], label?: string) => { if (files.length) void c.attachImageFiles?.(files, label); };
+  const box = useRef<HTMLDivElement>(null);
+  const live = useRef({ c, noModels, takeImages });
+  live.current = { c, noModels, takeImages };
+  useEffect(() => {
+    // Plain listeners (not props): every engine that drags files fires these, whatever it exposes as `on…` properties.
+    const el = box.current;
+    if (!el) return;
+    const takes = (e: DragEvent) => dragHasFiles(e.dataTransfer) && !live.current.noModels;
+    const enter = (e: DragEvent) => {
+      if (!takes(e)) return;
+      e.preventDefault();
+      dragDepth.current++;
+      setDrag(true);
+    };
+    const over = (e: DragEvent) => {
+      if (!takes(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    };
+    const leave = () => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (!dragDepth.current) setDrag(false);
+    };
+    const drop = (e: DragEvent) => {
+      dragDepth.current = 0;
+      setDrag(false);
+      if (!takes(e)) return;
+      e.preventDefault();
+      const files = imageFiles(e.dataTransfer);
+      if (files.length) live.current.takeImages(files, "Dropped image");
+      else live.current.c.set?.({ error: IMAGE_ERRORS.type });
+    };
+    const on: [string, (e: DragEvent) => void][] = [["dragenter", enter], ["dragover", over], ["dragleave", leave], ["drop", drop]];
+    for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
+    return () => { for (const [name, fn] of on) el.removeEventListener(name, fn as EventListener); };
+  }, []);
+  const notes = (
+    <>
+      <TodoList items={c.todoItems()} />
+      {s.ensemble && (
+        <div class="ensemble-badge" role="status">
+          <Icon name="users" size={12} />
+          <span><b>Ensemble on</b> for your next message. {ENSEMBLE_INFO}</span>
+          <IconButton icon="x" size={12} label="Turn Ensemble off" onClick={() => c.setEnsemble?.(false)} />
+        </div>
+      )}
+      {s.failedSend && !s.conv?.bot && <div class="queue" role="alert">
+        <span>Saved message (not retried; outcome may be unknown): {s.failedSend.text} ({s.failedSend.attachments?.length ?? 0} attachments)</span>
+        <Button size="sm" onClick={() => void c.restoreFailedSend(text)}>Restore to composer</Button>
+        <Button size="sm" onClick={() => void c.discardFailedSend()}>Clear saved copy</Button>
+      </div>}
+      {kept && <div class="queue" role="status" aria-label="Unsent messages">
+        <span>
+          {kept.fromConv
+            ? <>Unsent message kept for the chat “{s.convs.find((x) => x.id === kept.fromConv)?.title ?? "an earlier chat"}”{kept.kind === "sending" ? " (it may have been sent)" : ""}</>
+            : <>Unsent message kept from a new chat that {kept.kind === "failed" ? "could not start" : kept.kind === "sending" ? "closed before it was saved (it may have been sent)" : "was left before it was saved"}</>}: {kept.text.length > 80 ? `${kept.text.slice(0, 80)}…` : kept.text || (kept.attachments.length ? "(attachments only)" : "(no words)")}
+          {" "}({kept.attachments.length} attachments{kept.lostImages ? `; ${kept.lostImages} ${kept.lostImages === 1 ? "image" : "images"} to attach again` : ""}{s.recovered.length > 1 ? `; ${s.recovered.length - 1} more kept` : ""})
+        </span>
+        {kept.dispatch && kept.owner
+          // Its view stopped renewing it but never let it go: it may be suspended with the run still going. Both choices
+          // can be wrong then, so they are made only under this warning (`Resolve.unresponsive`).
+          ? <>
+            <span role="alert"> The view that sent it stopped responding without letting it go and may still be running it: restoring it may send it twice, and saying it was sent may lose it if that run fails. Check the chat first.</span>
+            <Button size="sm" onClick={() => void c.discardRecovered(kept.id, { resolve: true, unresponsive: true })}>It was sent</Button>
+            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id, { resolve: true, unresponsive: true })}>Restore anyway</Button>
+          </>
+          : kept.dispatch
+          // Handed to a run that may have sent it: only the person can settle that, so both choices say which they made.
+          ? <>
+            <Button size="sm" onClick={() => void c.discardRecovered(kept.id, { resolve: true })}>It was sent</Button>
+            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id, { resolve: true })}>Not sent: restore</Button>
+          </>
+          : <>
+            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id)}>{kept.fromConv ? "Restore in its chat" : "Restore in new chat"}</Button>
+            <Button size="sm" onClick={() => void c.discardRecovered(kept.id)}>Discard</Button>
+          </>}
+      </div>}
+      {!!s.imageLoss && <div class="queue" role="alert" aria-label="Images not kept">
+        <span>
+          {s.imageLoss === 1 ? "An image" : `${s.imageLoss} images`} of this unsent message could not be kept (too large to save), so {s.imageLoss === 1 ? "it was" : "they were"} taken out. Attach {s.imageLoss === 1 ? "it" : "them"} again before sending.
+        </span>
+        <Button size="sm" onClick={() => c.dismissImageLoss()}>Dismiss</Button>
+      </div>}
+      <Queue c={c} s={s} />
+      <BudgetCard c={c} s={s} />
+      {s.error && <ErrorNote error={s.error} />}
+      {s.info && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{s.info}</div>}
+    </>
+  );
+  const pickImages = () => picker.current?.click();
+  // Under the hero card, all as `/name` chips: the skills a "/" would list, the starters for this workspace, the built-in commands.
+  const heroChips: { slug: string; title?: string; run: () => void }[] = [];
+  if (hero) {
+    const add = (slug: string, title: string | undefined, run: () => void) => {
+      if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, title, run });
+    };
+    for (const sk of usable(s.skills ?? [])) add(sk.name, sk.description || undefined, () => offer(`/${sk.name} `));
+    for (const st of hero.starters) add(st.slug, st.prompt.trim(), () => (st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
+    for (const cmd of slashMatches("/", [])) add(cmd.name, cmd.description, () => offer(`/${cmd.name} `));
+  }
+  return (
+    <div class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
+      {(s.schedules ?? []).some(schedule => schedule.chatId === convId) && <section aria-label="Schedules" style={{ padding: "var(--sp-2)" }}>
+        <small>Schedules</small>
+        {(s.schedules ?? []).filter(schedule => schedule.chatId === convId).map(schedule => <div key={schedule.id}>
+          <span title={schedule.id}>{schedule.id} · {schedule.expression} · {schedule.prompt} · {schedule.enabled ? new Date(schedule.nextRunAt).toLocaleString() : "Paused"} {schedule.lastStatus ? `· ${schedule.lastStatus}` : ""}</span>
+          <button type="button" onClick={() => void c.changeSchedule(schedule.id, !schedule.enabled)}>{schedule.enabled ? "Pause" : "Resume"}</button>
+          <button type="button" onClick={() => void c.changeSchedule(schedule.id)}>Delete</button>
+        </div>)}
+      </section>}
+      <div class="composer-inner">
+        {!convId && !compact && !to && !running && !s.contextReview && c.mini?.context?.account && c.mini.context.project &&
+          typeof c.reviewCurrentProjectDraft === "function" && <ProjectDraftChoice c={c} />}
+        {s.contextReview && <LazyContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />}
+        {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
+        {hero ? <div class="hero-notes">{notes}</div> : notes}
+        {hero && (
+          <div class="hero-tools">
+            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} hero />
+            <button type="button" class="pick hero-ib" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
+              <Icon name="book" size={19} stroke={1.3} /><span class="visually-hidden">Research</span>
+            </button>
+            <EnsembleChip c={c} s={s} hero />
+          </div>
+        )}
+        <div ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
+          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
+          {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span></div>}
+          {(s.attachments.length > 0 || compact) && (
+            <div class="chips">
+              <AttachmentChips c={c} s={s} />
+              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
+            </div>
+          )}
+          {slash.length > 0 && <SlashMenu items={slash} active={active} onPick={pick} />}
+          {mentions.length > 0 && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} />}
+          {unknown && (
+            <div class="ag-slash-unknown" role="status">
+              <Icon name="warn" size={12} color="var(--warn-ink)" />
+              <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>
+            </div>
+          )}
+          <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
+          <textarea
+            id="ag-input"
+            autoCorrect="off"
+            ref={ta}
+            rows={1}
+            value={text}
+            disabled={noModels}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
+            aria-expanded={menuLen > 0}
+            onInput={(e) => {
+              const el = e.target as HTMLTextAreaElement;
+              const v = el.value;
+              edits.current++;
+              setText(v);
+              setCaret(el.selectionStart ?? v.length);
+              setMentionOff(-1);
+              c.saveDraft(convId, v);
+            }}
+            onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? text.length)}
+            onClick={(e) => setCaret(e.currentTarget.selectionStart ?? text.length)}
+            onPaste={(e) => {
+              const files = imageFiles(e.clipboardData);
+              if (!files.length) return;
+              // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.
+              if (!e.clipboardData?.getData("text/plain")) e.preventDefault();
+              takeImages(files, "Pasted image");
+            }}
+            onKeyDown={(e) => {
+              if (e.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter" && !e.shiftKey && e.repeat) {
+                e.preventDefault();
+                return;
+              }
+              if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                e.preventDefault();
+                setSel((active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen);
+              } else if (mentions.length && e.key === "Escape") {
+                e.preventDefault();
+                setMentionOff(at!.start);
+              } else if (mentions.length && !e.shiftKey && (e.key === "Tab" || e.key === "Enter")) {
+                e.preventDefault();
+                pickMention(mentions[active]!);
+              } else if (e.key === "Tab" && slash.length && !e.shiftKey) {
+                e.preventDefault();
+                pick(slash[active]!.name);
+              } else if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                // "/tri" + Enter completes the name; "/triage" + Enter sends.
+                if (slash.length && text.trim() !== `/${slash[active]!.name}`) pick(slash[active]!.name);
+                else submit(e.altKey);
+              }
+            }}
+          />
+          <input ref={picker} type="file" accept={IMAGE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
+            onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
+          <div class="bar" style={{ flexWrap: "wrap", rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
+            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
+            {!compact && <InteractionModeSeg c={c} s={s} />}
+            <ModePicker c={c} s={s} hero={!!hero} />
+            <ModelPicker c={c} s={s} hero={!!hero} />
+            {!hero && (
+              <button type="button" class="pick" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
+                <Icon name="book" size={12} />Research
+              </button>
+            )}
+            {!hero && <EnsembleChip c={c} s={s} compact={compact} />}
+            <span style={{ flex: 1 }} />
+            <ContextMeter c={c} s={s} />
+            {!running && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/") && (
+              <Button size="sm" kind="ghost" title="See what this run will read, remove items, then launch" disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
+            )}
+            {running && (
+              <button type="button" class="send stop" aria-label="Stop" title="Stop" onClick={() => c.stop()}>
+                <Icon name="stop" size={13} />
+              </button>
+            )}
+            <button type="button" class={`send${text.trim() ? "" : " empty"}`} aria-label={running ? (followUp === "steer" ? "Steer the run" : "Queue message") : "Send"} title={running ? (followUp === "steer" ? "Steer the run now (Alt+Enter queues)" : "Queue message (Alt+Enter steers)") : "Send"} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
+              <Icon name="up" size={14} />
+            </button>
+          </div>
+        </div>
+        {hero && !noModels && (
+          <div class="hero-skills">
+            <div class="hero-skills-h">Run a skill or ask anything</div>
+            <div class="hero-chips">
+              {heroChips.map((chip) => (
+                <button type="button" key={chip.slug} class="hero-chip" title={chip.title} onClick={chip.run}><Chevrons />/{chip.slug}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {hero?.below}
+      </div>
+    </div>
+  );
+}

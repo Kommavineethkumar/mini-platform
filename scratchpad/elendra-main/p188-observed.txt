@@ -1,0 +1,72 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/ui/DownloadsAudio.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/DownloadsAudio.test.tsx (6 tests | 2 failed) 140ms
+   ✓ shows byte progress, cancels from the button, and cancels on removal 13ms
+   ✓ offers Reader for a completed PDF with a UUID path and handles unsupported cancel 4ms
+   × does not restore dismissed download history after a slow read (Clear) 7ms
+     → expected [ 'd_mxe4gcibs9lm', …(2) ] to deeply equal [ 'd_mxe4gcibs9lm', 'd_mxe4gcibhynp' ]
+   × does not restore dismissed download history after a slow read (Remove old.pdf from the list) 3ms
+     → expected [ 'd_mxe4gcihvl4j', …(2) ] to deeply equal [ 'd_mxe4gcihvl4j', 'd_mxe4gcihdwen' ]
+   ✓ toggles tab-strip audio, persists state, and exposes mute through the shared context/sidebar commands 112ms
+   ✓ calls the host audio and download operations with their exact contracts 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/DownloadsAudio.test.tsx > does not restore dismissed download history after a slow read (Clear)
+AssertionError: expected [ 'd_mxe4gcibs9lm', …(2) ] to deeply equal [ 'd_mxe4gcibs9lm', 'd_mxe4gcibhynp' ]
+
+- Expected
++ Received
+
+  [
+    "d_mxe4gcibs9lm",
+    "d_mxe4gcibhynp",
++   "d_mxe4gcibnr6w",
+  ]
+
+ ❯ src/ui/DownloadsAudio.test.tsx:69:47
+     67|   expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, …
+     68|   await act(async () => { finish([old]); await Promise.resolve(); });
+     69|   expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, …
+       |                                               ^
+     70|   expect(document.body.textContent).not.toContain("old.pdf");
+     71|   const saved = storage.get("browser.downloads") as { id: string }[];
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/ui/DownloadsAudio.test.tsx > does not restore dismissed download history after a slow read (Remove old.pdf from the list)
+AssertionError: expected [ 'd_mxe4gcihvl4j', …(2) ] to deeply equal [ 'd_mxe4gcihvl4j', 'd_mxe4gcihdwen' ]
+
+- Expected
++ Received
+
+  [
+    "d_mxe4gcihvl4j",
+    "d_mxe4gcihdwen",
++   "d_mxe4gcihudyv",
+  ]
+
+ ❯ src/ui/DownloadsAudio.test.tsx:69:47
+     67|   expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, …
+     68|   await act(async () => { finish([old]); await Promise.resolve(); });
+     69|   expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, …
+       |                                               ^
+     70|   expect(document.body.textContent).not.toContain("old.pdf");
+     71|   const saved = storage.get("browser.downloads") as { id: string }[];
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 4 passed (6)
+   Start at  08:40:33
+   Duration  1.36s (transform 585ms, setup 0ms, collect 810ms, tests 140ms, environment 172ms, prepare 41ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/browser@1.0.0 test: `vitest run --passWithNoTests src/ui/DownloadsAudio.test.tsx`
+Exit status 1

@@ -1,0 +1,39 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.check.test.tsx (4 tests | 1 failed) 32ms
+   ✓ shows when it runs, what each run gathered, what failed and who saw it 22ms
+   ✓ previews the inputs and audience before scheduling with the previewed scope 3ms
+   × discards an old preview if the schedule is edited while it loads 6ms
+     → expected 'Weekly test and review checkOnce a we…' to contain 'Every Monday at 11:30'
+   ✓ asks for a project outside one 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.check.test.tsx > discards an old preview if the schedule is edited while it loads
+AssertionError: expected 'Weekly test and review checkOnce a we…' to contain 'Every Monday at 11:30'
+
+- Expected
++ Received
+
+- Every Monday at 11:30
++ Weekly test and review checkOnce a week, gathers this project's overdue test tasks and stale reviews into a digest for you. It is published only as a project update inside Mini, and the first one waits for your approval.DaySundayMondayTuesdayWednesdayThursdayFridaySaturdayTime (24-hour)Time zonePreviewWhen: Every Monday at 09:00. First run: Mon 30 Nov.Who reads it: Olive, Dev.   Overdue test tasks (1)Run the payments regression · due 2026-11-10Stale reviews (0)None.5 tasks read on 2026-11-23.Weekly check
++
++ ## OverdueSchedule
+
+ ❯ test/ui.check.test.tsx:85:28
+     83|   await act(async () => { button("Preview").click(); });
+     84|   await flush();
+     85|   expect(host.textContent).toContain("Every Monday at 11:30");
+       |                            ^
+     86|   await act(async () => { button("Schedule").click(); });
+     87|   expect(mocks.call.mock.calls.filter(([action]) => action === "checki…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  04:20:49
+   Duration  792ms (transform 267ms, setup 0ms, collect 355ms, tests 32ms, environment 136ms, prepare 47ms)
+

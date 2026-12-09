@@ -1,0 +1,124 @@
+diff --git a/apps/agent/src/ui/WorktreeDialog.tsx b/apps/agent/src/ui/WorktreeDialog.tsx
+index 0d6e16c096d7784d855a44bec61cb15d4089457c..2faaf3771619e1c88461cfcb6f630b89efb41558 100644
+--- a/apps/agent/src/ui/WorktreeDialog.tsx
++++ b/apps/agent/src/ui/WorktreeDialog.tsx
+@@ -1,7 +1,7 @@
+ // "New worktree thread": a chat that works on its own branch in its own folder, so it can change the repository without
+ // touching the main checkout or other threads.
+ import { Button, Dialog } from "@mini/kit";
+-import { useEffect, useState } from "preact/hooks";
++import { useEffect, useRef, useState } from "preact/hooks";
+ import { WORKTREE_PREFIX, branchSlug, validBranch } from "../core/worktree";
+ import type { Controller } from "./controller";
+ 
+@@ -12,25 +12,41 @@ export function WorktreeDialog({ c, onClose }: { c: Controller; onClose(): void
+   const [branches, setBranches] = useState<string[]>([]);
+   useEffect(() => { let active = true; void c.gitBranches().then((r) => { if (active) setBranches(r.branches.map((b) => b.name)); }).catch(() => {}); return () => { active = false; }; }, [c]);
+   const [busy, setBusy] = useState(false);
++  const [problem, setProblem] = useState("");
++  const making = useRef(false);
++  const active = useRef(true);
++  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+   const shown = branch || (title.trim() ? `${WORKTREE_PREFIX}${branchSlug(title)}` : "");
+-  const bad = !!branch && !validBranch(branch);
++  const bad = !!branch.trim() && !validBranch(branch.trim());
++  const dismiss = () => { if (!making.current) onClose(); };
+   const go = async () => {
++    if (making.current || bad) return;
++    making.current = true;
+     setBusy(true);
+-    const id = await c.newWorktreeThread({ title: title.trim(), ...(branch.trim() ? { branch: branch.trim() } : {}), ...(base.trim() ? { base: base.trim() } : {}) });
+-    setBusy(false);
+-    if (id) onClose();
++    setProblem("");
++    try {
++      const id = await c.newWorktreeThread({ title: title.trim(), ...(branch.trim() ? { branch: branch.trim() } : {}), ...(base.trim() ? { base: base.trim() } : {}) });
++      if (active.current && id) onClose();
++      else if (active.current) setProblem("Couldn’t confirm the new thread. Check Chats before trying again.");
++    } catch {
++      if (active.current) setProblem("Couldn’t confirm the new thread. Check Chats before trying again.");
++    } finally {
++      making.current = false;
++      if (active.current) setBusy(false);
++    }
+   };
+   return (
+     <Dialog title="New worktree thread" sub="The chat gets its own branch and folder (a git worktree under .mini/worktrees), so its changes stay apart until you commit or merge them." width={480}
+-      onClose={onClose}
+-      footer={<><span style={{ flex: 1 }} /><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || bad} onClick={() => void go()}>{busy ? "Making…" : "Make thread"}</Button></>}>
++      onClose={dismiss}
++      footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || bad} onClick={() => void go()}>{busy ? "Making…" : "Make thread"}</Button></>}>
+       <form class="ag-wt-form" onSubmit={(e) => { e.preventDefault(); if (!bad) void go(); }}>
+-        <label><span>What is it for?</span><input class="inp" autoFocus value={title} placeholder="Fix the login redirect" onInput={(e) => setTitle(e.currentTarget.value)} /></label>
+-        <label><span>Branch</span><input class="inp" value={branch} placeholder={shown || `${WORKTREE_PREFIX}task`} spellcheck={false} aria-invalid={bad} onInput={(e) => setBranch(e.currentTarget.value)} /></label>
++        <label><span>What is it for?</span><input class="inp" disabled={busy} autoFocus value={title} placeholder="Fix the login redirect" onInput={(e) => setTitle(e.currentTarget.value)} /></label>
++        <label><span>Branch</span><input class="inp" disabled={busy} value={branch} placeholder={shown || `${WORKTREE_PREFIX}task`} spellcheck={false} aria-invalid={bad} onInput={(e) => setBranch(e.currentTarget.value)} /></label>
+         {bad && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-meta)" }}>Use letters, digits, “-”, “_”, “.” and “/” only.</div>}
+-        <label><span>Base branch</span><select class="inp" aria-label="Base branch" value={branches.includes(base) ? base : ""} onChange={(e) => setBase(e.currentTarget.value)}><option value="">Current branch / custom revision</option>{branches.map((b) => <option value={b}>{b}</option>)}</select></label>
+-        <label><span>Start from</span><input class="inp" value={base} placeholder="The current branch" spellcheck={false} onInput={(e) => setBase(e.currentTarget.value)} /></label>
+-        <button type="submit" hidden />
++        <label><span>Base branch</span><select class="inp" disabled={busy} aria-label="Base branch" value={branches.includes(base) ? base : ""} onChange={(e) => setBase(e.currentTarget.value)}><option value="">Current branch / custom revision</option>{branches.map((b) => <option value={b}>{b}</option>)}</select></label>
++        <label><span>Start from</span><input class="inp" disabled={busy} value={base} placeholder="The current branch" spellcheck={false} onInput={(e) => setBase(e.currentTarget.value)} /></label>
++        {problem && <div role="alert">{problem}</div>}
++        <button type="submit" disabled={busy || bad} hidden />
+       </form>
+     </Dialog>
+   );
+diff --git a/apps/agent/test/ui-threads.test.tsx b/apps/agent/test/ui-threads.test.tsx
+index c71e4b226fe80658ee8ebd89a3789c29bc1f8da5..78339731fb363d60610806d789937f55d93de374 100644
+--- a/apps/agent/test/ui-threads.test.tsx
++++ b/apps/agent/test/ui-threads.test.tsx
+@@ -3,7 +3,7 @@
+ // mock `mini.git`.
+ import { render } from "preact";
+ import { act } from "preact/test-utils";
+-import { afterEach, beforeEach, describe, expect, it } from "vitest";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { BranchBar, Chat, ConvList } from "../src/ui/Chat";
+ import { Controller } from "../src/ui/controller";
+ import { DiffView } from "../src/ui/DiffView";
+@@ -287,6 +287,44 @@ it("offers branches and preserves a custom base revision", async () => {
+   expect(calls.find(([op]) => op === "worktreeAdd")?.[1].base).toBe("abc~2");
+ });
+ 
++it("asks once for a worktree thread even if the form and button fire in the same tick", async () => {
++  const { c } = await setup();
++  let finish!: (id: string) => void;
++  const pending = new Promise<string>(resolve => { finish = resolve; });
++  const create = vi.spyOn(c, "newWorktreeThread").mockReturnValue(pending);
++  const close = vi.fn();
++  await act(() => render(<WorktreeDialog c={c} onClose={close} />, root));
++  const title = root.querySelector<HTMLInputElement>('input[placeholder="Fix the login redirect"]')!;
++  await act(() => { title.value = "Review a draft"; title.dispatchEvent(new Event("input", { bubbles:true })); });
++  const submit = () => title.form!.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
++  try {
++    await act(() => {
++      [...root.querySelectorAll("button")].find(b => b.textContent === "Make thread")!.click();
++      submit();
++    });
++    expect(create.mock.calls).toEqual([[{ title:"Review a draft" }]]);
++    expect(title.disabled).toBe(true);
++    expect([...root.querySelectorAll("button")].find(b => b.textContent === "Cancel")?.disabled).toBe(true);
++    expect(close).not.toHaveBeenCalled();
++  } finally { await act(async () => { finish("fixture-thread"); await pending; }); }
++  expect(close).toHaveBeenCalledTimes(1);
++});
++
++it("keeps the reviewed worktree inputs when creation is not confirmed", async () => {
++  const { c } = await setup();
++  const create = vi.spyOn(c, "newWorktreeThread").mockResolvedValue(undefined);
++  const close = vi.fn();
++  await act(() => render(<WorktreeDialog c={c} onClose={close} />, root));
++  const title = root.querySelector<HTMLInputElement>('input[placeholder="Fix the login redirect"]')!;
++  await act(() => { title.value = "Keep this title"; title.dispatchEvent(new Event("input", { bubbles:true })); });
++  await act(() => [...root.querySelectorAll("button")].find(b => b.textContent === "Make thread")!.click());
++  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Check Chats before trying again"));
++  expect(title.value).toBe("Keep this title");
++  expect(title.disabled).toBe(false);
++  expect(create).toHaveBeenCalledTimes(1);
++  expect(close).not.toHaveBeenCalled();
++});
++
+ it("loads only opened patches, caches them, invalidates scope and stages the chosen hunk", async () => {
+   const { c, calls } = await setup();
+   await act(async () => { await c.newWorktreeThread({ title: "Review" }); c.toggleInspector(true, "files"); });

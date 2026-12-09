@@ -1,0 +1,118 @@
+diff --git a/apps/teamboard/src/Board.tsx b/apps/teamboard/src/Board.tsx
+index afc24dc5f..39d9ce2b0 100644
+--- a/apps/teamboard/src/Board.tsx
++++ b/apps/teamboard/src/Board.tsx
+@@ -1191,22 +1191,37 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
+   const [text, setText] = useState("");
+   const [values, setValues] = useState<FieldValues>({});
+   const [sending, setSending] = useState(false);
++  const submitting = useRef(false);
+   const ref = useRef<HTMLInputElement>(null);
+   useEffect(() => { ref.current?.focus(); ref.current?.scrollIntoView({ block: "nearest" }); }, []);
+   const missing = missingRequired(defs, values);
+   const ready = !!text.trim() && missing.length === 0;
+   const submit = async () => {
+-    if (!ready || sending) return;
++    if (!ready || submitting.current) return;
++    submitting.current = true;
+     setSending(true);
+-    const ok = await onSubmit(text, values);
+-    setSending(false);
+-    if (ok) { setText(""); setValues({}); ref.current?.focus(); }
++    try {
++      if (await onSubmit(text, values)) {
++        setText(""); setValues({});
++        const input = ref.current;
++        const focus = document.activeElement;
++        if (input && (focus === document.body || input.parentElement?.contains(focus))) input.focus();
++      }
++    } finally {
++      submitting.current = false;
++      setSending(false);
++    }
+   };
++  const close = () => { if (!submitting.current) onClose(); };
+   return (
+     <div class="quick">
+-      <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} disabled={sending}
+-        onInput={(e) => setText((e.target as HTMLInputElement).value)}
+-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submit(); } else if (e.key === "Escape") { e.stopPropagation(); onClose(); } }} />
++      <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} readOnly={sending} aria-busy={sending}
++        onInput={(e) => { if (!submitting.current) setText(e.currentTarget.value); }}
++        onKeyDown={(e) => {
++          if (e.isComposing || e.keyCode === 229) return;
++          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
++          else if (e.key === "Escape") { e.stopPropagation(); close(); }
++        }} />
+       {defs.map((d) => {
+         const id = `qa-${column}-${d.id}`.replace(/\s+/g, "_");
+         return (
+@@ -1218,7 +1233,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
+       })}
+       <div class="quick-actions">
+         <Button kind="primary" size="sm" onClick={() => void submit()} disabled={!ready || sending} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>Add task</Button>
+-        <Button size="sm" kind="ghost" onClick={onClose}>Done</Button>
++        <Button size="sm" kind="ghost" disabled={sending} onClick={close}>Done</Button>
+       </div>
+     </div>
+   );
+diff --git a/apps/teamboard/test/planning-ui.test.ts b/apps/teamboard/test/planning-ui.test.ts
+index 22d8fbdd7..4cacef7d3 100644
+--- a/apps/teamboard/test/planning-ui.test.ts
++++ b/apps/teamboard/test/planning-ui.test.ts
+@@ -221,6 +221,55 @@ describe("milestones", () => {
+     expect(must(sent("POST", /\/tasks$/)[0], "sent(\"POST\", /\\/tasks$/)[0]").body).toMatchObject({ title: "Brand new", milestoneId: "ms1" });
+   });
+ 
++  it("column quick add keeps composing text private and claims one attempt until it settles", async () => {
++    await mount();
++    let refuse!: (error: Error) => void;
++    const first = new Promise((_, reject) => { refuse = reject; });
++    let attempts = 0;
++    const impl = must(sdk.mini.portal.request.getMockImplementation());
++    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: any) => {
++      if (method !== "POST" || !/\/tasks$/.test(path)) return impl(account, method, path, body);
++      if (++attempts === 1) return first;
++      const made = mk("n1", body.title, body.column, 9);
++      tasks.push(made);
++      return { task: made };
++    });
++    await click(byLabel("Add a task to To do", host));
++    const input = host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]')!;
++    const press = (init: KeyboardEventInit, keyCode?: number) => {
++      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
++      if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
++      input.dispatchEvent(event);
++      return event.defaultPrevented;
++    };
++    await type(input, "確認する");
++    await act(() => {
++      expect(press({ key: "Enter", isComposing: true })).toBe(false);
++      expect(press({ key: "Escape" }, 229)).toBe(false);
++      expect(press({ key: "Enter", repeat: true })).toBe(true);
++    });
++    expect(input.value).toBe("確認する");
++    expect(input.isConnected).toBe(true);
++    expect(attempts).toBe(0);
++
++    const add = button("Add task", must(input.parentElement));
++    const done = button("Done", must(input.parentElement));
++    await act(() => { press({ key: "Enter" }); add.click(); done.click(); });
++    expect(attempts).toBe(1);
++    expect(done.disabled).toBe(true);
++    expect(input.isConnected).toBe(true);
++    await act(async () => { refuse(new Error("Fixture declined the first create")); });
++    await vi.waitFor(() => expect(add.disabled).toBe(false));
++    expect(input.value).toBe("確認する");
++    expect(titles()).not.toContain("確認する");
++    add.focus();
++    await click(add);
++    expect(attempts).toBe(2);
++    expect(titles().filter(title => title === "確認する")).toHaveLength(1);
++    expect(input.value).toBe("");
++    expect(document.activeElement).toBe(input);
++  });
++
+   it("manages milestones in a sheet: add one, change one, delete one", async () => {
+     await mount();
+     await click(byLabel("Manage milestones", host));

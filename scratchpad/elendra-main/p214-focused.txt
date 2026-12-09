@@ -1,0 +1,14 @@
+
+> @mini-app/canvas@0.2.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+> vitest run --passWithNoTests test/collab.ui.test.tsx -t 'error off a different frame|fallback Canvas comment|newer private fallback reply|first frame.s send'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (60 tests | 55 skipped) 1212ms
+
+ Test Files  1 passed (1)
+      Tests  5 passed | 55 skipped (60)
+   Start at  10:32:10
+   Duration  2.21s (transform 519ms, setup 0ms, collect 701ms, tests 1.21s, environment 87ms, prepare 31ms)
+

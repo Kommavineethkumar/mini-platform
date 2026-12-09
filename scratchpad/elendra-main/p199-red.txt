@@ -1,0 +1,57 @@
+
+> @mini-app/teamboard@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> vitest run --passWithNoTests test/task-refresh.test.tsx -t 'older read finally returns'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/task-refresh.test.tsx (14 tests | 1 failed | 13 skipped) 36ms
+   ↓ onTaskChanges > is one refetch for a burst, for this org's tasks scope only
+   ↓ onTaskChanges > ignores other scopes and other orgs, and follows a resync or an event with no scope list
+   ↓ onTaskChanges > holds events while the frame is parked and refetches once when it is shown
+   ↓ onTaskChanges > stops: no listener and no timer is left
+   ↓ task sheet comments > refetches once for a burst of 20 events, not once per event
+   ↓ task sheet comments > renders the committed reply only once when refresh wins the race against the post response
+   ↓ task sheet comments > locks all comment composition while sending and refuses a duplicate Enter
+   ↓ task sheet comments > does not let a stale old list replace newer comments
+   ↓ task sheet comments > does not let a stale old error replace newer comments
+   ↓ task sheet comments > keeps the last loaded comments when a refresh fails and retries with only a read
+   × task sheet comments > does not remove a confirmed comment when an older read finally returns 36ms
+     → expected [ 'Before send' ] to deeply equal [ 'Before send', …(2) ]
+   ↓ task sheet comments > does not refetch on a personal board
+   ↓ board mentions > refetches the inbox once for a burst of 20 events while it is open
+   ↓ keeps one reply on a real Portal when a teammate reacts before confirmation arrives
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/task-refresh.test.tsx > task sheet comments > does not remove a confirmed comment when an older read finally returns
+AssertionError: expected [ 'Before send' ] to deeply equal [ 'Before send', …(2) ]
+
+- Expected
++ Received
+
+  [
+    "Before send",
+-   "My confirmed comment",
+-   "New teammate comment",
+  ]
+
+ ❯ test/task-refresh.test.tsx:244:20
+    242|     expect(rows()).toEqual([original.body, sent.body]);
+    243|     await act(async () => { finish({ comments:[original] }); await vi.…
+    244|     expect(rows()).toEqual([original.body, sent.body, peer.body]);
+       |                    ^
+    245|     expect(reads(request)).toBe(3);
+    246|     expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLeng…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  10:06:31
+   Duration  1.47s (transform 601ms, setup 0ms, collect 863ms, tests 36ms, environment 268ms, prepare 55ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/teamboard@0.1.0 test: `vitest run --passWithNoTests test/task-refresh.test.tsx -t 'older read finally returns'`
+Exit status 1

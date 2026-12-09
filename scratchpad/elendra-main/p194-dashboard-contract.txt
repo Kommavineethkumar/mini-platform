@@ -1,0 +1,12 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+
+ ✓ test/links.test.tsx (12 tests) 9ms
+ ✓ test/today.test.tsx (7 tests) 119ms
+ ✓ test/catalog.test.tsx (22 tests) 531ms
+
+ Test Files  3 passed (3)
+      Tests  41 passed (41)
+   Start at  11:20:24
+   Duration  1.56s (transform 812ms, setup 0ms, collect 1.57s, tests 660ms, environment 592ms, prepare 156ms)
+

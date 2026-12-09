@@ -1,0 +1,26 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stdout | src/ui/Walkthrough.test.tsx > presenter > does not poll a queued End while the Browser is parked, and checks it at once on return
+[measure] queued-End checks over 1.6 s parked: 0
+
+ ✓ src/ui/Walkthrough.test.tsx (37 tests | 1 skipped) 7141ms
+   ✓ presenter > checks the original presenter's saved walkthrough without opening it or publishing anything  375ms
+   ✓ presenter > announces saved presenter presence only after an explicit exact check  703ms
+   ✓ presenter > requires a fresh deliberate confirmation to end the exact saved presentation and reads back a lost reply  327ms
+   ✓ presenter > reviews only the loaded public visit and checks the exact saved share after a lost reply and reopening Browser  553ms
+   ✓ presenter > reviews the exact saved guest when names match and reads back removal without retrying  333ms
+   ✓ presenter > blocks saved presenter commands when local recovery is pending at check or before confirmation  331ms
+   ✓ presenter > shows queued End until Portal confirms it, without closing or sharing again  626ms
+   ✓ presenter > does not poll a queued End while the Browser is parked, and checks it at once on return  1625ms
+   ✓ presenter > reports a refusal after an offline End without closing the walkthrough or sharing again  546ms
+   ✓ teammate > remembers one invited walkthrough locally and checks it without joining or opening a page  309ms
+   ✓ teammate > rechecks a saved invitation before explicitly resuming paused and opens only the latest step when asked  458ms
+ ✓ src/walkthroughRoom.test.ts (20 tests) 6ms
+ ↓ src/walkthroughOffline.test.ts (1 test | 1 skipped)
+
+ Test Files  2 passed | 1 skipped (3)
+      Tests  56 passed | 2 skipped (58)
+   Start at  07:01:13
+   Duration  8.95s (transform 595ms, setup 0ms, collect 878ms, tests 7.15s, environment 416ms, prepare 94ms)
+

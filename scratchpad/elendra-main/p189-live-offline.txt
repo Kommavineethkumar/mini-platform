@@ -1,0 +1,15 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/rollouts-ui.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/rollouts-ui.test.ts (19 tests | 1 skipped) 2642ms
+   ✓ closes only the reviewed pending attempt after reopen without blocking another rollout  478ms
+
+ Test Files  1 passed (1)
+      Tests  18 passed | 1 skipped (19)
+   Start at  09:10:42
+   Duration  5.09s (transform 513ms, setup 0ms, collect 1.86s, tests 2.64s, environment 317ms, prepare 72ms)
+

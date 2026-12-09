@@ -1,0 +1,263 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+
+const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), drive: (_visible: boolean): void => {}, calls: [] as string[], inputs: [] as {name:string; input:unknown}[], digests: [] as object[], presets: [{ title:"Deep work", minutes:50 }], delayed: undefined as Promise<Record<string, unknown>> | undefined, refusals: new Map<string, Error>() }));
+vi.mock("@mini/sdk", async (orig) => {
+  // The real `activeInterval` on a mini whose shell is this test: `emit("visibility", v)` reaches it as a shell message.
+  const { createMini } = await orig<typeof import("@mini/sdk")>();
+  const bridgeListeners = new Set<(d: unknown, fromParent: boolean) => void>();
+  const deliver = (m: Record<string, unknown>) => { for (const cb of [...bridgeListeners]) cb({ mini: 1, ...m }, true); };
+  const init = { hostUrl: "http://127.0.0.1:7410", token: "tok_0123456789abcdef", app: { id: "dev.mini.focus", version: "0.0.0" },
+    view: { id: "main", instance: "i1", slot: "pane", params: {} }, context: { workspace: "local:one" }, theme: "dark", settings: {} };
+  const shell = createMini({
+    bridge: {
+      parent: { postMessage: (m) => { if ((m as { type?: string })?.type === "hello") queueMicrotask(() => deliver({ type: "init", ...init })); } },
+      isTop: false,
+      listen: (cb) => { bridgeListeners.add(cb); return () => { bridgeListeners.delete(cb); }; },
+    },
+    fetch: async () => new Response("{}"),
+    root: null,
+    document,
+  });
+  await shell.ready();
+  mocks.drive = (visible) => deliver({ type: "visibility", visible });
+  return { mini: {
+    activeInterval: shell.activeInterval,
+    get visible() { return shell.visible; },
+    context: mocks.context,
+    on: (name: string, fn: (event: any) => void) => { mocks.listeners.set(name, fn); return () => mocks.listeners.delete(name); },
+    ui: { setTitle: mocks.setTitle, openView: vi.fn() },
+    call: async (name: string, input: unknown) => { mocks.calls.push(name); mocks.inputs.push({name, input}); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: mocks.presets } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
+  } };
+});
+import { App, focusTitle } from "../src/App";
+
+const host = document.createElement("div"); document.body.append(host);
+const realParent = Object.getOwnPropertyDescriptor(window, "parent");
+const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
+async function mount() { await act(async () => { render(<App />, host); }); for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); }); }
+
+afterEach(() => { render(null, host); mocks.drive(true); vi.useRealTimers(); mocks.calls = []; mocks.inputs = []; mocks.digests = []; mocks.presets = [{ title:"Deep work", minutes:50 }]; mocks.delayed = undefined; mocks.refusals.clear(); mocks.context.workspace = "local:one"; mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 }; vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+
+describe("Focus chrome", () => {
+  it("standalone keeps the Focus masthead", async () => {
+    hostInShell(false);
+    await mount();
+    expect(host.querySelector("h1")?.textContent).toBe("Focus");
+    expect(mocks.setTitle).toHaveBeenLastCalledWith("Start a block", "Focus");
+  });
+
+  it("in the shell omits the duplicate masthead and titles the timer session", async () => {
+    hostInShell(true);
+    mocks.status = { status: "active", remainingSeconds: 600, progress: .2, todayCount: 1, session: { title: "Write spec", status: "active" } };
+    await mount();
+    expect(host.querySelector(".masthead")).toBeNull();
+    expect(host.querySelector("h1.sr-only")?.textContent).toBe("Write spec");
+    expect(mocks.setTitle).toHaveBeenLastCalledWith("Write spec", "Focus");
+    expect(host.querySelector(".time")?.textContent).toBe("10:00");
+  });
+
+  it("idle setup previews the chosen preset on the dial and in the start CTA", async () => {
+    hostInShell(false);
+    mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 };
+    await mount();
+    expect(host.querySelector(".dial .time")?.textContent).toBe("50:00");
+    const pill = host.querySelector<HTMLButtonElement>(".durations button");
+    expect(pill?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector(".cta")?.textContent).toContain("Start 50m focus");
+    expect(host.querySelector(".stats")?.textContent).toContain("2 blocks completed today");
+  });
+
+  it("names paused and completed sessions", () => {
+    expect(focusTitle({ status: "paused", remainingSeconds: 1, progress: 0, todayCount: 0, session: { title: "", status: "paused" } })).toBe("Focus block · Paused");
+    expect(focusTitle({ status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "x", status: "completed" } })).toBe("Block complete");
+  });
+
+  it("shows a designed refusal as its plain message", async () => {
+    hostInShell(false);
+    // The SDK's MiniApiError shape for the host's 409: String(e) would read "MiniApiError: ...".
+    mocks.refusals.set("focus.session.start.v1", Object.assign(new Error("A focus block is already active"), { name: "MiniApiError", code: "conflict", status: 409 }));
+    await mount();
+    await act(async () => { host.querySelector<HTMLButtonElement>(".cta")?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("A focus block is already active");
+  });
+});
+
+async function emit(name: string, event: unknown = {}) { await act(async () => { if (name === "visibility") mocks.drive(event === true); mocks.listeners.get(name)?.(event); await Promise.resolve(); await Promise.resolve(); }); }
+const changed = (key: string, workspace = "local:one", appId = "dev.mini.focus") => ({ key, workspace, appId });
+const statusCalls = () => mocks.calls.filter(c => c === "focus.session.status.v1").length;
+
+it("counts down locally and settles at the deadline without per-second host calls", async () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+  mocks.status = { status: "active", remainingSeconds: 10, progress: 0, todayCount: 0, session: { title: "Test", status: "active", durationMin: 1, endsAt: new Date(Date.now() + 10000).toISOString() } };
+  await mount();
+  const initial = statusCalls();
+  await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+  expect(host.querySelector(".time")?.textContent).toBe("0:06");
+  expect(statusCalls()).toBe(initial);
+  mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" } };
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+  expect(statusCalls()).toBe(initial + 1);
+  expect(host.textContent).toContain("Block complete");
+});
+
+it("skips hidden countdown redraws while still settling the deadline", async () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+  mocks.status = { status: "active", remainingSeconds: 10, progress: 0, todayCount: 0, session: { title: "Test", status: "active", durationMin: 1 } };
+  await mount();
+  const initial = statusCalls();
+  await emit("visibility", false);
+  await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+  expect(host.querySelector(".time")?.textContent).toBe("0:10");
+  expect(statusCalls()).toBe(initial);
+  mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" } };
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+  expect(statusCalls()).toBe(initial + 1);
+  expect(host.textContent).toContain("Block complete");
+});
+
+it("reconciles remote session changes, later digests and reconnect gaps", async () => {
+  await mount();
+  const initial = statusCalls();
+  await emit("storage.changed", changed("focus.session", "other"));
+  expect(statusCalls()).toBe(initial);
+  mocks.status = { status: "active", remainingSeconds: 100, progress: 0, todayCount: 0, session: { title: "Remote", status: "active" } };
+  await emit("storage.changed", changed("focus.session"));
+  expect(host.textContent).toContain("Remote");
+  mocks.status = { status: "paused", remainingSeconds: 90, progress: 0, todayCount: 0, session: { title: "Remote", status: "paused" } };
+  await emit("storage.changed", changed("focus.session"));
+  expect(host.textContent).toContain("Resume");
+  mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 0 };
+  await emit("events.lagged");
+  expect(host.textContent).toContain("Start 50m focus");
+  mocks.digests = [{ id: "one", title: "Later digest", focusedMin: 5, completedAt: new Date().toISOString() }];
+  await emit("storage.changed", changed("focus.digests"));
+  expect(host.textContent).toContain("Later digest");
+  const before = statusCalls(); await emit("hello"); expect(statusCalls()).toBe(before + 1);
+});
+
+it("reads nothing for a storage change while parked, and catches up when shown again", async () => {
+  await mount();
+  const initial = statusCalls();
+  await emit("visibility", false);
+  mocks.status = { status: "active", remainingSeconds: 100, progress: 0, todayCount: 0, session: { title: "While parked", status: "active" } };
+  await emit("storage.changed", changed("focus.session"));
+  await emit("storage.changed", changed("focus.session"));
+  expect(statusCalls()).toBe(initial);
+  expect(host.textContent).not.toContain("While parked");
+  await emit("visibility", true);
+  expect(statusCalls()).toBe(initial + 1);
+  expect(host.textContent).toContain("While parked");
+});
+
+it("reloads on workspace switch and filters old workspace events", async () => {
+  await mount();
+  mocks.context.workspace = "local:two";
+  mocks.status = { status: "active", remainingSeconds: 60, progress: 0, todayCount: 0, session: { title: "Second workspace", status: "active" } };
+  await emit("context");
+  expect(host.textContent).toContain("Second workspace");
+  const before = statusCalls(); await emit("storage.changed", changed("focus.session")); expect(statusCalls()).toBe(before);
+});
+
+it("discards an old workspace response and serializes the replacement read", async () => {
+  await mount();
+  let resolve!: (value: Record<string, unknown>) => void;
+  mocks.delayed = new Promise(r => { resolve = r; });
+  await emit("storage.changed", changed("focus.session"));
+  mocks.context.workspace = "local:two";
+  mocks.status = { status: "active", remainingSeconds: 60, progress: 0, todayCount: 0, session: { title: "New workspace", status: "active" } };
+  const before = statusCalls();
+  await emit("context");
+  expect(statusCalls()).toBe(before);
+  await act(async () => { resolve({ status: "active", remainingSeconds: 60, progress: 0, todayCount: 0, session: { title: "Stale workspace", status: "active" } }); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("New workspace"));
+  expect(host.textContent).not.toContain("Stale workspace");
+  expect(statusCalls()).toBe(before + 1);
+});
+
+it("uses a slow idle fallback and counts down an old status without endsAt", async () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+  await mount();
+  const initial = statusCalls();
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  expect(statusCalls()).toBe(initial);
+  mocks.status = { status: "active", remainingSeconds: 100, progress: 0, todayCount: 0, session: { title: "Old host", status: "active" } };
+  await emit("hello");
+  const activeCalls = statusCalls();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(host.querySelector(".time")?.textContent).toBe("1:35");
+  expect(statusCalls()).toBe(activeCalls);
+});
+
+it.each([-3_600_000, 3_600_000])("counts down correctly when the host clock differs by %i milliseconds", async (skew) => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+  mocks.status = { status: "active", remainingSeconds: 60, progress: 0, todayCount: 0,
+    session: { title: "Remote clock", status: "active", durationMin: 1, endsAt: new Date(Date.now() + 60_000 + skew).toISOString() } };
+  await mount();
+  const initial = statusCalls();
+  expect(host.querySelector(".time")?.textContent).toBe("1:00");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(host.querySelector(".time")?.textContent).toBe("0:59");
+  expect(statusCalls()).toBe(initial);
+});
+
+
+it("keeps unsent setup and preset drafts with their original workspace", async () => {
+  await mount();
+  const title = () => host.querySelector<HTMLInputElement>(".intention input")!;
+  const preset = () => host.querySelector<HTMLInputElement>('.custom input[type="text"], .custom input[placeholder]')!;
+  const minutes = () => host.querySelector<HTMLInputElement>('.custom input[type="number"]')!;
+  const fill = async (input: HTMLInputElement, value: string) => {
+    await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  };
+  await fill(title(), "Draft only for first workspace");
+  await fill(preset(), "Original preset draft");
+  await fill(minutes(), "65");
+  mocks.context.workspace = "local:two";
+  await emit("context");
+  expect([title().value, preset().value, minutes().value]).toEqual(["", "", "25"]);
+  await fill(title(), "Second workspace task");
+  await act(async () => host.querySelector<HTMLButtonElement>(".cta")!.click());
+  expect(mocks.inputs.filter(call => call.name === "focus.session.start.v1")).toEqual([
+    { name:"focus.session.start.v1", input:{ title:"Second workspace task", minutes:50, expectedWorkspace:"local:two" } },
+  ]);
+  mocks.context.workspace = "local:one";
+  await emit("context");
+  expect([title().value, preset().value, minutes().value]).toEqual(["Draft only for first workspace", "Original preset draft", "65"]);
+});
+
+
+it("keeps a chosen preset when the list order changes", async () => {
+  const selected = { title:"Long review", minutes:70 };
+  const defaultPreset = { title:"Quick review", minutes:25 };
+  mocks.presets = [defaultPreset, selected];
+  await mount();
+  const chosen = () => host.querySelector<HTMLButtonElement>(".duration[aria-pressed=true]")?.title;
+  await act(() => host.querySelector<HTMLButtonElement>('.duration[title="Long review"]')!.click());
+  expect(chosen()).toBe(selected.title);
+  mocks.presets = [selected, defaultPreset];
+  await emit("storage.changed", changed("focus.presets"));
+  expect(chosen()).toBe(selected.title);
+  expect(host.querySelector(".cta")?.textContent).toContain("Start 70m focus");
+});
+
+it("does not announce an old workspace's delayed completion", async () => {
+  mocks.status = { status:"active", remainingSeconds:60, progress:0, todayCount:0,
+    session:{ title:"Original block", status:"active" } };
+  await mount();
+  let finish!: (status:Record<string, unknown>) => void;
+  mocks.delayed = new Promise(resolve => { finish = resolve; });
+  await emit("storage.changed", changed("focus.session"));
+  mocks.context.workspace = "local:two";
+  mocks.status = { status:"idle", remainingSeconds:0, progress:0, todayCount:0 };
+  await emit("context");
+  await act(async () => {
+    finish({ status:"idle", remainingSeconds:0, progress:1, todayCount:1,
+      session:{ title:"Original block", status:"completed" }, lastDigest:{ summary:"Old block finished" } });
+  });
+  await vi.waitFor(() => expect(host.querySelector(".cta")?.textContent).toContain("Start 50m focus"));
+  expect(host.textContent).not.toContain("Old block finished");
+  expect(host.querySelector(".done")).toBeNull();
+});

@@ -1,0 +1,44 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/invite-recovery-ui.test.ts (11 tests | 1 failed | 10 skipped) 72ms
+   ↓ explains the available invite handoff without guessing the Portal address (link: true)
+   ↓ explains the available invite handoff without guessing the Portal address (link: false)
+   ↓ checks an uncertain create without guessing after a 404 from an older Portal
+   × locks the reviewed invitation fields while creation is pending 72ms
+     → expected false to be true // Object.is equality
+   ↓ stops the remaining batch and hides an old invite code on an account switch
+   ↓ does not issue invitations when the same account is now another human
+   ↓ recovers a lost replacement reply without retrying it or revealing a code
+   ↓ resumes an interrupted batch without replay, hides it from another admin, and forgets locally
+   ↓ opens invitation checks without opening a composer, fetching receipts, or changing the batch
+   ↓ does not fall back to a different organisation when opening invitation checks
+   ↓ finds the exact live replacement when a saved batch is reopened, never resending or showing a code
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/invite-recovery-ui.test.ts > locks the reviewed invitation fields while creation is pending
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/invite-recovery-ui.test.ts:129:51
+    127|       need(root.querySelector<HTMLTextAreaElement>("textarea"), "messa…
+    128|     ];
+    129|     expect(fields.every(field => field.disabled)).toBe(true);
+       |                                                   ^
+    130|     expect(posts()).toEqual([["issuer-account", "POST", path(), expect…
+    131|   } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  01:15:52
+   Duration  1.34s (transform 553ms, setup 0ms, collect 771ms, tests 72ms, environment 235ms, prepare 42ms)
+

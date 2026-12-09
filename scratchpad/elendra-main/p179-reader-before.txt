@@ -1,0 +1,49 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/review-panel.test.tsx (16 tests | 1 failed | 15 skipped) 1069ms
+   ↓ review panel > quotes the passage picked in the document, tied to the revision and hash on screen
+   ↓ review panel > P105 keeps an unsent comment on its original page and passage
+   ↓ review panel > P105 does not show a private draft after switching Portal accounts
+   ↓ review panel > P105 keeps a private draft across reopen without replacing newer text or auto-sending
+   ↓ review panel > sends one review comment while its first submission is still pending
+   ↓ review panel > keeps a reply with its original thread across revision and review changes without posting
+   × review panel > keeps an unsent reply privately and restores it only to the original review and comment 1068ms
+     → Keep reply draft: expected undefined to be false // Object.is equality
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again
+   ↓ review panel > a selection that is not on the page's text becomes a page note and says so
+   ↓ review panel > a page without a text layer shows the text fallback in place of a passage
+   ↓ review panel > waits for the text before sharing, then lists exactly what leaves
+   ↓ review panel > without a Portal, explains that reading still works
+   ↓ share a review to the selected project > clears the selected revision immediately when the project changes
+   ↓ share a review to the selected project > ignores a late project response and revises only the matching selected review
+   ↓ P105 real Portal keeps a draft on the reviewed passage while two people change revisions
+   ↓ P164 real Portal confirms a lost reply on its original thread after Reader reopens
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-panel.test.tsx > review panel > keeps an unsent reply privately and restores it only to the original review and comment
+AssertionError: Keep reply draft: expected undefined to be false // Object.is equality
+
+- Expected: 
+false
+
++ Received: 
+undefined
+
+ ❯ test/review-panel.test.tsx:53:66
+     51| const control = (label: string) => [...host.querySelectorAll("button")…
+     52| async function press(label: string) {
+     53|   await vi.waitFor(() => expect(control(label)?.disabled, label).toBe(…
+       |                                                                  ^
+     54|   await act(async () => { control(label)?.click(); });
+     55| }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 15 skipped (16)
+   Start at  05:00:15
+   Duration  1.99s (transform 366ms, setup 0ms, collect 482ms, tests 1.07s, environment 193ms, prepare 46ms)
+

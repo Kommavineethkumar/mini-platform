@@ -1,0 +1,67 @@
+
+> @mini-app/editor@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ✓ test/session.test.ts (13 tests) 13ms
+ ✓ test/search.test.ts (12 tests) 17ms
+ ✓ test/ask.test.ts (10 tests) 13ms
+ ✓ test/drafts.test.ts (10 tests) 3ms
+ ✓ test/markdown.test.ts (10 tests) 6ms
+ ✓ test/diff.test.ts (10 tests) 3ms
+ ✓ test/quick-open.test.tsx (1 test) 11ms
+ ✓ test/editor.test.ts (17 tests) 6ms
+ ✓ test/intent.test.ts (3 tests) 3ms
+ ✓ test/review.test.tsx (8 tests) 78ms
+ ✓ test/resize-renders.test.tsx (1 test) 89ms
+ ✓ test/handoff.test.tsx (10 tests) 200ms
+ ✓ test/widgets.test.ts (13 tests) 6ms
+stdout | test/refresh-cost.test.tsx > a short park probes the open files but does not list the tree again
+[editor show cost] short park, nothing changed: stat=8 list=0 read=0 treeRenders=0
+
+ ✓ test/preview.test.tsx (3 tests) 313ms
+stdout | test/refresh-cost.test.tsx > a long park lists the folder and every expanded one, and an equal listing leaves the tree alone
+[editor show cost] long park, nothing changed: stat=8 list=6 read=0 treeRenders=0
+
+ ✓ test/save.test.tsx (8 tests) 1279ms
+   ✓ keeps a dirty tab open when save fails, and after edits during save  590ms
+stderr | test/reopen.test.tsx > a write that lands after a workspace switch is refused, never stored under the new workspace
+[editor] could not save the open tabs of ws-a Error: storage.kv workspace changed; retry in the original workspace
+    at check (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/test/reopen.test.tsx:17:68)
+    at Object.<anonymous> (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/test/reopen.test.tsx:21:116)
+    at Object.mockCall (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+spy@3.2.7/node_modules/@vitest/spy/dist/index.js:96:15)
+    at Object.spy (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/tinyspy@4.0.6/node_modules/tinyspy/dist/index.js:47:80)
+    at run (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:85:33)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:87:73
+    at SessionStore.flush (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:87:77)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/App.tsx:749:16
+    at cb (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/test/reopen.test.tsx:129:50)
+    at Module.u (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12)
+
+ ✓ test/refresh-cost.test.tsx (6 tests) 1440ms
+stderr | test/reopen.test.tsx > a kv failure leaves the editor working with no restore
+[editor] could not save the open tabs of ws-a Error: kv unavailable
+    at Object.<anonymous> (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/test/reopen.test.tsx:21:87)
+    at Object.mockCall (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+spy@3.2.7/node_modules/@vitest/spy/dist/index.js:96:15)
+    at Object.spy (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/tinyspy@4.0.6/node_modules/tinyspy/dist/index.js:47:80)
+    at run (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:85:33)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:87:73
+    at SessionStore.flush (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:87:77)
+    at cleanup (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/App.tsx:788:44)
+    at invokeCleanup (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/hooks/src/index.js:509:3)
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/hooks/src/index.js:123:5
+    at Array.some (<anonymous>)
+
+ ✓ test/refresh.test.tsx (13 tests) 1801ms
+ ✓ test/reopen.test.tsx (10 tests) 2101ms
+   ✓ reopens the same files with the same one in front at the same line  306ms
+   ✓ keeps each workspace's tabs apart across a switch  379ms
+   ✓ a late restore does not close or displace tabs the user opened meanwhile  333ms
+
+ Test Files  18 passed (18)
+      Tests  158 passed (158)
+   Start at  13:50:59
+   Duration  3.15s (transform 1.48s, setup 0ms, collect 5.89s, tests 7.38s, environment 2.49s, prepare 1.44s)
+

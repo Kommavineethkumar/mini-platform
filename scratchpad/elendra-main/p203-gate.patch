@@ -1,0 +1,156 @@
+diff --git a/apps/agent/src/ui/controller.ts b/apps/agent/src/ui/controller.ts
+index d956f0b1075f3e9f31c6730d3180235b4d8443f8..86706086cfb16a31e092ce84295d9115a92e61fc 100644
+--- a/apps/agent/src/ui/controller.ts
++++ b/apps/agent/src/ui/controller.ts
+@@ -2833,6 +2833,28 @@ export class Controller {
+         return true;
+       }
+       if (!id) throw new Error("There is no goal in this chat.");
++      let checkedGoal: { id: string; revision?: string; route: string } | undefined;
++      if (command.kind === "resume") {
++        const nav = this.navSeq;
++        const conv = await this.store.getConversation(id);
++        const goal = conv?.goal;
++        if (!goal) throw new Error("There is no goal in this chat.");
++        if (goal.status === "complete") throw new Error("A completed goal cannot be resumed. Set a new goal instead.");
++        const runs = Object.keys(goal.resumeTokens ?? {});
++        const run = await this.store.getRun(runs.at(-1) ?? conv.lastRunId ?? "");
++        const options = run?.attempts?.at(-1) ?? run;
++        const associated = run?.conversationId === id && (runs.includes(run.id) || run.resume?.goalState?.id === goal.id);
++        if (!associated || !options?.model) throw new Error("Could not verify the model this goal used. The goal has not resumed.");
++        const route = modelKey({ id: options.model, provider: options.provider });
++        if (this.disposed || this.navSeq !== nav || this.state.conv?.id !== id) return false;
++        const selected = this.runOptions(id);
++        const available = this.state.models.some(m => modelKey(m) === route)
++          && !this.state.modelProviders?.some(p => p.id === options.provider && !p.available);
++        if (!available || !selected.model || modelKey({ id: selected.model, provider: selected.provider }) !== route) {
++          throw new Error("This goal is still paused. Select its original model and provider before resuming.");
++        }
++        checkedGoal = { id: goal.id, revision: conv.goalRevision, route };
++      }
+       const saved = await this.store.modifyConversation(id, (conv) => {
+         const goal = conv.goal;
+         if (!goal) throw new Error("There is no goal in this chat.");
+@@ -2842,6 +2864,11 @@ export class Controller {
+           conv.goal = { ...goal, status: "paused", updatedAt: Date.now(), stopReason: "paused" };
+         } else {
+           if (goal.status === "complete") throw new Error("A completed goal cannot be resumed. Set a new goal instead.");
++          const selected = this.runOptions(id);
++          if (!checkedGoal || goal.id !== checkedGoal.id || conv.goalRevision !== checkedGoal.revision || this.state.conv?.id !== id
++            || !selected.model || modelKey({ id: selected.model, provider: selected.provider }) !== checkedGoal.route) {
++            throw new Error("The model or goal changed before it could resume. Review it again.");
++          }
+           const { blockedReason: _blockedReason, stopReason: _stopReason, ...rest } = goal;
+           conv.goal = { ...rest, status: "active", updatedAt: Date.now() };
+         }
+diff --git a/apps/agent/test/ui-v2-workspace.test.tsx b/apps/agent/test/ui-v2-workspace.test.tsx
+index 4eb4aa75bb928300acf5f2f5bcff623e1c63f71a..2348fcb46badecafb3ac2b2a38f3d63f1c47e3c1 100644
+--- a/apps/agent/test/ui-v2-workspace.test.tsx
++++ b/apps/agent/test/ui-v2-workspace.test.tsx
+@@ -742,7 +742,7 @@ describe("persistent goal controls", () => {
+     expect(byLabel("Goal", root)?.textContent).toContain("Continuations:");
+   });
+ 
+-  it("shows evidence and lets the person pause, resume and clear", async () => {
++  it("shows evidence and does not resume when the model cannot be verified", async () => {
+     const { c } = await setup();
+     await seed(c, chat({ goal: {
+       id: "goal_1", objective: "Ship the feature", status: "active", createdAt: 1, updatedAt: 1,
+@@ -762,7 +762,8 @@ describe("persistent goal controls", () => {
+     await draw();
+     expect(btn("Resume", root)).toBeTruthy();
+     await click(btn("Resume", root));
+-    await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("active"));
++    await vi.waitFor(() => expect(c.state.error).toContain("Could not verify the model"));
++    expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("paused");
+     await draw();
+     await click(btn("Clear", root));
+     await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal).toBeUndefined());
+diff --git a/apps/agent/test/goal-model-route.test.ts b/apps/agent/test/goal-model-route.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c28cd97861111a980db60a19ffd6d5203a08d768
+--- /dev/null
++++ b/apps/agent/test/goal-model-route.test.ts
+@@ -0,0 +1,82 @@
++// @vitest-environment happy-dom
++import { expect, it, vi } from "vitest";
++import { Controller } from "../src/ui/controller";
++
++function stub() {
++  const data = new Map<string, unknown>();
++  const listeners = new Map<string, Set<(v: any) => void>>();
++  const views: any[] = [];
++  const mini = {
++    context: { workspace: "test" }, settings: {},
++    on(ev: string, cb: (v: any) => void) {
++      if (!listeners.has(ev)) listeners.set(ev, new Set());
++      listeners.get(ev)!.add(cb);
++      return () => listeners.get(ev)!.delete(cb);
++    },
++    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
++    model: { models: async (): Promise<{ id: string; provider: string; name?: string; default?: boolean }[]> => [{ id: "fake", provider: "test", default: true }, { id: "deep", name: "Deep", provider: "test" }] },
++    cap: async (cap: string, op: string, arg: any) => {
++      if (cap === "storage.kv" && op === "compareExchange") {
++        const expected = arg.expected.present ? arg.expected.value : undefined;
++        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
++        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
++        return { swapped: true };
++      }
++      return { actions: [] };
++    },
++    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
++    actions: { list: async () => [] },
++    activity: { list: async () => [] },
++    ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
++    invoke: async () => ({ status: "ok", output: {} }),
++  };
++  return { mini, data, views };
++}
++
++const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
++
++
++it("keeps a goal paused when the available default has the same label but another provider", async () => {
++  const { mini } = stub();
++  const first = { id:"same-model", name:"Fixture Model", provider:"fixture_route_A", default:true };
++  const other = { ...first, provider:"fixture_route_B" };
++  let catalogue = [first];
++  mini.model.models = async () => catalogue;
++  let release!: () => void, started!: () => void;
++  const firstTurn = new Promise<void>(resolve => { release = resolve; });
++  const calling = new Promise<void>(resolve => { started = resolve; });
++  const scripted = mini.capStream;
++  const stream = vi.fn(async function* () {
++    started();
++    await firstTurn;
++    yield* scripted();
++  });
++  mini.capStream = stream;
++  const c = new Controller(mini as never, init);
++  try {
++    await c.load();
++    expect(c.state.model).toBe("fixture_route_A::same-model");
++    await c.send("/goal Review this synthetic report");
++    await calling;
++    expect(await c.send("/goal pause")).toBe(true);
++    release();
++    await c.session.idle();
++    expect(c.state.conv?.goal?.status).toBe("paused");
++    expect(stream).toHaveBeenCalledTimes(1);
++    catalogue = [other];
++    await c.loadModels();
++    expect(c.state.models[0]?.name).toBe("Fixture Model");
++    expect(stream).toHaveBeenCalledTimes(1);
++    await c.send("/goal resume");
++    await c.session.idle();
++    expect({ status:c.state.conv?.goal?.status, streams:stream.mock.calls.length }).toEqual({ status:"paused", streams:1 });
++    expect(c.state.error).toContain("Select its original model and provider");
++
++    catalogue = [first];
++    await c.loadModels();
++    await c.send("/goal resume");
++    await c.session.idle();
++    expect(c.state.conv?.goal?.status).toBe("active");
++    expect(stream.mock.calls.length).toBeGreaterThan(1);
++  } finally { release(); c.dispose(); }
++});

@@ -1,0 +1,132 @@
+--- a/apps/focus/src/App.tsx
++++ b/apps/focus/src/App.tsx
+@@ -89,7 +89,7 @@
+   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
+   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
+   const workspace = useRef(mini.context?.workspace);
+-  const draftWorkspace = workspace.current;
++  const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
+   const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
+   const updateDraft = (patch: Partial<SetupDraft>) => {
+     if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+@@ -101,6 +101,9 @@
+   const invalidate = useRef<() => void>(() => {});
+   const alive = useRef(true);
+   const generation = useRef(0);
++  const startInFlight = useRef<number>();
++  const [startingAt, setStartingAt] = useState<number>();
++  const starting = startingAt === generation.current;
+   async function loadDigest() {
+     const version = generation.current;
+     try {
+@@ -197,6 +200,7 @@
+     const offContext = mini.on("context", () => {
+       if (workspace.current !== mini.context?.workspace) {
+         workspace.current = mini.context?.workspace; generation.current++;
++        setDraftWorkspace(workspace.current);
+         setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]);
+         setAnnouncement(""); setCelebration(""); setError(""); request();
+       }
+@@ -223,7 +227,15 @@
+   const preset = presets[index];
+   const minutes = preset?.minutes ?? 25;
+   const start = () => {
+-    if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) void act("start", { title: title.trim() || preset?.title || "", minutes });
++    const version = generation.current;
++    if (startInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
++    startInFlight.current = version;
++    setStartingAt(version);
++    void act("start", { title: title.trim() || preset?.title || "", minutes }).finally(() => {
++      if (startInFlight.current !== version) return;
++      startInFlight.current = undefined;
++      if (alive.current && generation.current === version) setStartingAt(undefined);
++    });
+   };
+   const toggle = () => void act(paused ? "resume" : "pause");
+   const completed = !active && state?.session?.status === "completed";
+@@ -257,14 +269,14 @@
+       <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />
+       <label class="intention">
+         <span class="sr-only">Intention (optional)</span>
+-        <input value={title} placeholder="Task or intention (optional)" onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) start(); } }} />
++        <input value={title} placeholder="Task or intention (optional)" readOnly={starting} onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) start(); } }} />
+       </label>
+       {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
+-        {presets.map((p, i) => <button type="button" class="duration" aria-pressed={i === index} title={p.title} onClick={() => updateDraft({ chosen: p })}>
++        {presets.map((p, i) => <button type="button" class="duration" disabled={starting} aria-pressed={i === index} title={p.title} onClick={() => updateDraft({ chosen: p })}>
+           <span class="num">{p.minutes}m</span>
+         </button>)}
+       </div>}
+-      <button type="button" class="cta" onClick={start}><Icon name="play" size={14} stroke={1.6} />Start {minutes}m focus</button>
++      <button type="button" class="cta" onClick={start} disabled={starting}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : `Start ${minutes}m focus`}</button>
+       <details class="custom">
+         <summary><Icon name="plus" size={12} />Custom preset</summary>
+         <div class="custom-row">
+--- a/apps/focus/test/ui.test.tsx
++++ b/apps/focus/test/ui.test.tsx
+@@ -3,7 +3,7 @@
+ import { render } from "preact";
+ import { act } from "preact/test-utils";
+ 
+-const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), drive: (_visible: boolean): void => {}, calls: [] as string[], inputs: [] as {name:string; input:unknown}[], digests: [] as object[], presets: [{ title:"Deep work", minutes:50 }], delayed: undefined as Promise<Record<string, unknown>> | undefined, refusals: new Map<string, Error>() }));
++const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), drive: (_visible: boolean): void => {}, calls: [] as string[], inputs: [] as {name:string; input:unknown}[], digests: [] as object[], presets: [{ title:"Deep work", minutes:50 }], delayed: undefined as Promise<Record<string, unknown>> | undefined, refusals: new Map<string, Error>(), starting: undefined as Promise<unknown> | undefined }));
+ vi.mock("@mini/sdk", async (orig) => {
+   // The real `activeInterval` on a mini whose shell is this test: `emit("visibility", v)` reaches it as a shell message.
+   const { createMini } = await orig<typeof import("@mini/sdk")>();
+@@ -29,7 +29,7 @@
+     context: mocks.context,
+     on: (name: string, fn: (event: any) => void) => { mocks.listeners.set(name, fn); return () => mocks.listeners.delete(name); },
+     ui: { setTitle: mocks.setTitle, openView: vi.fn() },
+-    call: async (name: string, input: unknown) => { mocks.calls.push(name); mocks.inputs.push({name, input}); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: mocks.presets } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
++    call: async (name: string, input: unknown) => { mocks.calls.push(name); mocks.inputs.push({name, input}); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; if (name === "focus.session.start.v1" && mocks.starting) return mocks.starting; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: mocks.presets } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
+   } };
+ });
+ import { App, focusTitle } from "../src/App";
+@@ -39,7 +39,7 @@
+ const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
+ async function mount() { await act(async () => { render(<App />, host); }); for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); }); }
+ 
+-afterEach(() => { render(null, host); mocks.drive(true); vi.useRealTimers(); mocks.calls = []; mocks.inputs = []; mocks.digests = []; mocks.presets = [{ title:"Deep work", minutes:50 }]; mocks.delayed = undefined; mocks.refusals.clear(); mocks.context.workspace = "local:one"; mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 }; vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
++afterEach(() => { render(null, host); mocks.drive(true); vi.useRealTimers(); mocks.calls = []; mocks.inputs = []; mocks.digests = []; mocks.presets = [{ title:"Deep work", minutes:50 }]; mocks.delayed = undefined; mocks.starting = undefined; mocks.refusals.clear(); mocks.context.workspace = "local:one"; mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 }; vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+ 
+ describe("Focus chrome", () => {
+   it("standalone keeps the Focus masthead", async () => {
+@@ -291,4 +291,38 @@
+     timer.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", key: " ", repeat: true, bubbles: true, cancelable: true }));
+   });
+   expect(mocks.calls.filter(name => name === "focus.session.pause.v1")).toHaveLength(1);
++});
++
++it("submits one Focus start for rapid Enter and click, keeping the intention if refused", async () => {
++  let refuse!: (error: Error) => void;
++  const held = new Promise((_resolve, reject) => { refuse = reject; });
++  mocks.starting = held;
++  await mount();
++  const title = host.querySelector<HTMLInputElement>("input[placeholder^='Task or intention']")!;
++  const start = host.querySelector<HTMLButtonElement>(".setup .cta")!;
++  await act(() => {
++    title.value = "Review deployment notes";
++    title.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++  const count = () => mocks.inputs.filter(x => x.name === "focus.session.start.v1");
++  try {
++    await act(() => {
++      title.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
++      start.click();
++    });
++    expect(count()).toHaveLength(1);
++    expect(start.disabled).toBe(true);
++    expect(title.readOnly).toBe(true);
++  } finally {
++    await act(async () => { refuse(new Error("Start was refused.")); await held.catch(() => {}); });
++  }
++  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Start was refused.");
++  const currentStart = () => host.querySelector<HTMLButtonElement>(".setup .cta")!;
++  const currentTitle = host.querySelector<HTMLInputElement>(".intention input")!;
++  expect(currentTitle.value).toBe("Review deployment notes");
++  await vi.waitFor(() => expect(currentStart().disabled).toBe(false));
++  expect(currentTitle.readOnly).toBe(false);
++  mocks.starting = undefined;
++  await act(() => { currentStart().click(); });
++  expect(count().map(x => x.input)).toEqual(Array(2).fill({ title: "Review deployment notes", minutes: 50, expectedWorkspace: "local:one" }));
+ });

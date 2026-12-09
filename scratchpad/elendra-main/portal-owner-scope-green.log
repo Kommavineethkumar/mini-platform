@@ -1,0 +1,22 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/member-paging-ui.test.ts src/invite-recovery-ui.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/invite-recovery-ui.test.ts (10 tests) 1451ms
+   ✓ resumes an interrupted batch without replay, hides it from another admin, and forgets locally  335ms
+ ✓ src/member-paging-ui.test.ts (9 tests) 3517ms
+   ✓ never displays late results from an old search or org, and accepts an older unpaged server  1457ms
+   ✓ can go back to the previous member page while the next page is slow or unavailable  838ms
+
+ Test Files  2 passed (2)
+      Tests  19 passed (19)
+   Start at  18:30:46
+   Duration  4.40s (transform 563ms, setup 0ms, collect 1.04s, tests 4.97s, environment 235ms, prepare 73ms)
+
+
+> @mini-app/portal@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> tsc -p tsconfig.json --noEmit
+

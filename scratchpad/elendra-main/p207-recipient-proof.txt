@@ -1,0 +1,36 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.67s
+     Running tests/checkin_snapshot_client.rs (target/debug/deps/checkin_snapshot_client-0298a98b1840a79d)
+
+running 2 tests
+test check_in_snapshot_is_visible_only_in_its_project ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+GET http://127.0.0.1:51991/portal/v1/snapshots/Gcj_bpOWJfYJoT9IeordsCJQeCtPtHfGk0ZncPw7jpg 404 (Not Found)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 210ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  14:40:55
+   Duration  958ms (transform 202ms, setup 0ms, collect 327ms, tests 210ms, environment 195ms, prepare 54ms)
+
+ok
+test check_in_stays_posted_when_snapshot_is_refused ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+POST http://127.0.0.1:52018/portal/v1/orgs/org_01a254eb9a5b70469f5fe4190b9fbeaf/snapshots 400 (Bad Request)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 181ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  14:40:56
+   Duration  699ms (transform 177ms, setup 0ms, collect 226ms, tests 181ms, environment 91ms, prepare 33ms)
+
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.67s
+

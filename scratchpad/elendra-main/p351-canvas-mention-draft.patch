@@ -1,0 +1,84 @@
+diff --git a/apps/canvas/src/ChatPanel.tsx b/apps/canvas/src/ChatPanel.tsx
+index e6dc507b3..45420cd33 100644
+--- a/apps/canvas/src/ChatPanel.tsx
++++ b/apps/canvas/src/ChatPanel.tsx
+@@ -94,13 +94,14 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+     if (live.current) { setSaved(next); setRestored(false); }
+   };
+   const availableDraft = held?.consumesDraft && saved?.id === held.original ? undefined : saved;
++  const matchesDraft = (copy: SavedDraft) => draft === copy.text && encodeMentions(draft, picked) === encodeMentions(copy.text, copy.picked);
+   const saveDraft = () => write(async () => {
+     if (chat.canWrite && draft.trim()) await replace({ v: 1, id: crypto.randomUUID(), text: draft, picked });
+   });
+   const discardDraft = () => write(async () => {
+     if (!availableDraft) return;
+     await replace(undefined);
+-    if (live.current && draft === availableDraft.text) { setDraft(""); setPicked([]); setQuery(null); }
++    if (live.current && matchesDraft(availableDraft)) { setDraft(""); setPicked([]); setQuery(null); }
+   });
+   const close = () => { if (!writing.current) onClose(); };
+   const dismissRefusal = async (clientId: string) => {
+@@ -209,7 +210,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+     if (saved && kv && workspace && key && holdKey && chat.conversation && chat.me) {
+       const submitted: SavedDraft = { v: 1, id: crypto.randomUUID(), text: draft, picked };
+       attempt = { v: 1, attemptId: submitted.id, conversation: chat.conversation.id, author: chat.me, original: saved.id, submitted,
+-        consumesDraft: draft === saved.text && encodeMentions(saved.text, saved.picked).trim() === body };
++        consumesDraft: matchesDraft(saved) };
+       if (await kv.compareExchange?.(holdKey, undefined, attempt, workspace) !== true) {
+         throw new Error("Reopen this chat to check the previous send before sending again.");
+       }
+@@ -254,7 +255,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+         <textarea class="inp" aria-label="Unconfirmed chat send" rows={2} readOnly value={held.submitted.text} />
+         <Button type="button" size="sm" disabled={!editable || chat.status !== "ready"} onClick={() => void checkSend()}>Check send</Button>
+       </div>}
+-      {availableDraft && <p role="status" class="chat-note">{(!chat.canWrite || draft === availableDraft.text) ? (restored ? "Saved draft restored to the message box. Not sent." : "Draft saved on this device") : "Draft has unsaved changes"}</p>}
++      {availableDraft && <p role="status" class="chat-note">{(!chat.canWrite || matchesDraft(availableDraft)) ? (restored ? "Saved draft restored to the message box. Not sent." : "Draft saved on this device") : "Draft has unsaved changes"}</p>}
+       {chat.status === "loading" && <p class="chat-note"><Spinner /> Opening the chat</p>}
+       {chat.status === "outside" && <p class="chat-note">You can read this chat once someone who edits the canvas adds you or mentions you.</p>}
+       {chat.status === "ready" && (
+@@ -288,7 +289,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
+           <Button type="button" size="sm" disabled={dismissing || !editable} onClick={() => void dismissRefusal(row.clientId)}>Dismiss refused message</Button>
+         </div>)}
+       </section>}
+-      {chat.status === "ready" && chat.canWrite && availableDraft && draft !== availableDraft.text &&
++      {chat.status === "ready" && chat.canWrite && availableDraft && !matchesDraft(availableDraft) &&
+         <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
+           <p id={savedHint}>Use saved draft fills an empty message box. It does not send.</p>
+           <textarea class="inp" aria-label="Saved unsent chat draft" aria-describedby={savedHint} rows={2} readOnly value={availableDraft.text} />
+diff --git a/apps/canvas/test/collab.ui.test.tsx b/apps/canvas/test/collab.ui.test.tsx
+index 0cf20099c..5c03329d1 100644
+--- a/apps/canvas/test/collab.ui.test.tsx
++++ b/apps/canvas/test/collab.ui.test.tsx
+@@ -1505,6 +1505,32 @@ describe("Canvas chat", () => {
+     expect(chat.posts).toHaveLength(1);
+   });
+ 
++  it("discards a saved literal without clearing a newer draft with an identical-looking selected mention", async () => {
++    const chat = chatNet();
++    const asha = await teammate("Asha Rao", "member", "usr_asha");
++    asha.setPresence({ cursor: { x: 1, y: 1 } });
++    mocks.messages = chat.api("usr_me");
++    const device = fakeKv();
++    mocks.kv = device;
++    await mount(teamScope("member"));
++    await click(chatButton());
++    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
++    await typeIn("Look @Asha Rao ");
++    await click(button("Save draft on this device"));
++    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
++    await typeIn("Look @as");
++    await vi.waitFor(() => expect(host.querySelector('[role="option"]')?.textContent).toBe("Asha Rao"));
++    await press("Enter");
++    expect(composer()?.value).toBe("Look @Asha Rao ");
++    expect(host.textContent).toContain("Draft has unsaved changes");
++    await click(button("Discard saved draft"));
++    await vi.waitFor(() => expect(button("Discard saved draft")).toBeNull());
++    expect(composer()?.value).toBe("Look @Asha Rao ");
++    expect(chat.posts).toHaveLength(0);
++    await press("Enter");
++    await vi.waitFor(() => expect(chat.messages.map(row => row.body)).toEqual(["Look @{user:usr_asha}"]));
++  });
++
+   it("does not replace a newer saved draft after an older send is refused", async () => {
+     const chat = chatNet();
+     mocks.messages = chat.api("usr_me");

@@ -1,0 +1,15 @@
+$ vitest run --passWithNoTests src/template-creation-ui.test.tsx src/template-actions.test.tsx src/template-creation-api.test.ts src/templatepreview.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/template-creation-ui.test.tsx (3 tests) 397ms
+ ✓ src/template-actions.test.tsx (9 tests) 151ms
+ ✓ src/templatepreview.test.tsx (3 tests) 58ms
+ ✓ src/template-creation-api.test.ts (6 tests) 7ms
+
+ Test Files  4 passed (4)
+      Tests  21 passed (21)
+   Start at  09:18:50
+   Duration  7.80s (transform 2.58s, setup 0ms, collect 4.48s, tests 613ms, environment 1.10s, prepare 321ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,131 @@
+diff --git a/apps/browser/src/history.host.test.ts b/apps/browser/src/history.host.test.ts
+index 6e0a380a492ce8077c84b72ae3bbdb0769df961b..a864b7186e9436fc56f2bdfbb2b05ea171007456 100644
+--- a/apps/browser/src/history.host.test.ts
++++ b/apps/browser/src/history.host.test.ts
+@@ -1,5 +1,8 @@
+ // History in the Browser and on the host: visits are mirrored (agent visits with their run), private tabs never are, the page
+ // shows the host's list with an agent marker and run name, and Delete clears both.
++import { createHash } from "node:crypto";
++import { readFile } from "node:fs/promises";
++import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { h, render } from "preact";
+ import { act } from "preact/test-utils";
+@@ -32,7 +35,11 @@ vi.mock("./mini", () => ({
+   },
+ }));
+ 
++// Images are unrelated to history deletion; keep this fixture from attempting favicon requests.
++vi.mock("./ui/common", async (orig) => ({ ...(await orig<object>()), SiteTile: () => null }));
++
+ const S = await import("./state");
++const { mini } = await import("./mini");
+ const { HistoryPage, agentMarker } = await import("./ui/Pages");
+ const { runOf } = await import("./agent");
+ type Tab = import("./core/types").Tab;
+@@ -236,3 +243,105 @@ describe("runs", () => {
+     expect(agentMarker({ runName: "x".repeat(60) }).length).toBeLessThan(50);
+   });
+ });
++
++
++// A pinned install supplies the Browser identity and stores; the rendered History page uses current source.
++it.skipIf(!process.env.MINI_P192_HOST)("clears real Browser history before older reads or queued visits can return, including after restart", async () => {
++  const { MINI_P192_HOST: binary, MINI_P192_HOST_SHA256: hostHash, MINI_P192_APP_SHA256: appHash } = process.env;
++  if (!binary || !/^[0-9a-f]{64}$/.test(appHash ?? "") ||
++    createHash("sha256").update(await readFile(binary)).digest("hex") !== hostHash) {
++    throw new Error("Expected a checksum-pinned disposable Host and Browser package.");
++  }
++  const app = "dev.mini.browser", key = "browser.history";
++  const old = "https://before-clear.fixture.invalid/", queued = "https://pending-clear.fixture.invalid/";
++  const fresh = "https://after-clear.fixture.invalid/", secret = "https://not-recorded.fixture.invalid/";
++  const fixture = await guardedHostFixture(binary, app, (code, message, status) => Object.assign(new Error(message), { code, status }));
++  const originalRequest = request.getMockImplementation()!;
++  const root = document.createElement("div");
++  document.body.append(root);
++  let release: () => void = () => {};
++  let oldRead: Promise<void> | undefined;
++  let restoreKv = () => {};
++  try {
++    let host = await fixture.open();
++    const firstPid = host.pid;
++    const verify = async () => {
++      expect(await host.shell("GET", `/apps/${app}`)).toMatchObject({ id:app, sha256:appHash, firstParty:true, enabled:true });
++      expect(await host.shell("GET", "/models/providers")).toEqual([]);
++    };
++    const install = await host.shell("POST", "/apps/install", { source:{ kind:"catalog", from:"local", packageId:app }, trustFirstParty:true });
++    if (install.status === "review") await host.shell("POST", "/apps/install/confirm", { reviewId:install.review.id, grants:["storage.kv"] });
++    await verify();
++    const workspace = (await host.shell("GET", "/contexts")).active.workspace as string;
++    expect(workspace.startsWith("local:")).toBe(true);
++    const view = (instance: string, method: string, path: string, body?: unknown) =>
++      host.appViewRequest(method, path, instance, null, body);
++    const observer = async () => ((await view("p192-observer", "GET", "/history?limit=400")) as { entries:{ url:string }[] }).entries.map(row => row.url);
++    const storage = <T,>(method: string, path: string, body: unknown) => host.appViewRequest<T>(method, path, "p192-author", null, body);
++    const read = async <T,>(k: string) => (await storage<{ value?:T | null }>("POST", "/cap/storage.kv/getGuarded", { key:k, expectedWorkspace:workspace })).value ?? undefined;
++    const write = async (k: string, value: unknown) => { await storage("POST", "/cap/storage.kv/setGuarded", { key:k, value, expectedWorkspace:workspace }); };
++    const readSpy = vi.spyOn(mini.kv, "get").mockImplementation(read);
++    const writeSpy = vi.spyOn(mini.kv, "set").mockImplementation(write);
++    restoreKv = () => { readSpy.mockRestore(); writeSpy.mockRestore(); };
++    let deletes = 0;
++    let stale: unknown;
++    let hold = false;
++    const gate = new Promise<void>(resolve => { release = resolve; });
++    const mirrored: string[] = [];
++    request.mockImplementation(async (method, path, body) => {
++      if (method === "POST" && path === "/api/v1/data/clear-browsing") deletes++;
++      if (method === "POST" && path === "/api/v1/history") mirrored.push(body.url);
++      const result = await view("p192-author", method, path.slice("/api/v1".length), body);
++      if (hold && method === "GET" && path.startsWith("/api/v1/history")) {
++        hold = false; stale = result; await gate;
++      }
++      return result as Awaited<ReturnType<typeof originalRequest>>;
++    });
++    await view("p192-observer", "POST", "/history", { url:old, title:"Old shared history" });
++    await write(key, [{ url:old, title:"Old Browser history", by:"you", visitedAt:Date.now() }]);
++    await act(async () => S.loadHistory());
++    expect(await observer()).toEqual([old]);
++    const open = () => act(() => render(h(HistoryPage, { onOpen:() => {} }), root));
++    const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
++    await open();
++    await vi.waitFor(() => expect(button("Clear history")).toBeTruthy());
++    // Settle the page's initial GET before intentionally holding an older response.
++    await vi.waitFor(() => expect(request.mock.results.filter(r => r.type === "return").length).toBeGreaterThanOrEqual(2));
++    await act(async () => S.loadHostHistory());
++    hold = true;
++    oldRead = S.loadHostHistory();
++    await vi.waitFor(() => expect(stale).toMatchObject({ entries:[{ url:old }] }));
++    S.noteVisit(tab(), queued, "Waiting to sync");
++    S.noteVisit(tab({ private:true }), secret, "Private");
++    await act(() => button("Clear history").click());
++    await act(() => button("Delete").click());
++    await vi.waitFor(() => expect(root.textContent).toContain("No history yet"));
++    expect(await observer()).toEqual([]);
++    expect(await read(key)).toEqual([]);
++    await act(async () => { release(); await oldRead; });
++    expect(root.textContent).not.toContain("Old shared history");
++    S.noteVisit(tab(), fresh, "After deletion");
++    await act(async () => S.flushHistory());
++    expect(mirrored).toEqual([fresh]);
++    expect(deletes).toBe(1);
++    expect(await observer()).toEqual([fresh]);
++    await act(() => render(null, root));
++    host = await fixture.restart();
++    expect(host.pid).not.toBe(firstPid);
++    await verify();
++    expect(await observer()).toEqual([fresh]);
++    expect(await read(key)).toMatchObject([{ url:fresh }]);
++    S.history.value = []; S.hostHistory.value = [];
++    await act(async () => S.loadHistory());
++    await open();
++    expect(root.textContent).toContain("After deletion");
++    expect(S.allHistory.value.map(row => row.url)).toEqual([fresh]);
++    expect(deletes).toBe(1);
++  } finally {
++    release();
++    await oldRead;
++    restoreKv();
++    request.mockImplementation(originalRequest);
++    try { await act(() => render(null, root)); } finally { root.remove(); await fixture.close(); }
++  }
++}, 18000);

@@ -1,0 +1,38 @@
+$ vitest run --passWithNoTests src/ui/Omnibox.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stdout | src/ui/Omnibox.test.tsx > Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed
+[measure] suggest() runs for 7 keys typed 15 ms apart: 3
+
+ ❯ src/ui/Omnibox.test.tsx (7 tests | 1 failed) 78ms
+   ✓ Omnibox focus > selects the whole address after focus swaps the short display text for the full URL, so typing replaces it 13ms
+   ✓ Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed 32ms
+   ✓ Omnibox typing > goes to the pick for the text typed last, even before the list catches up 5ms
+   ✓ keeps typing after immediately returning focus to the address bar 7ms
+   ✓ commits only the new address after a fast refocus, and still closes normally on blur 8ms
+   ✓ does not navigate when Enter confirms a character combination 3ms
+   × releases the in-pane address field on an outside pointer even when the surface does not transfer focus 8ms
+     → expected <input type="text" …(11)></input> not to be <input type="text" …(11)></input> // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Omnibox.test.tsx > releases the in-pane address field on an outside pointer even when the surface does not transfer focus
+AssertionError: expected <input type="text" …(11)></input> not to be <input type="text" …(11)></input> // Object.is equality
+ ❯ src/ui/Omnibox.test.tsx:135:38
+    133|   expect(document.activeElement).toBe(input());
+    134|   await act(() => { root.dispatchEvent(new MouseEvent("pointerdown", {…
+    135|   expect(document.activeElement).not.toBe(input());
+       |                                      ^
+    136|   expect(input().getAttribute("aria-expanded")).toBe("false");
+    137|   expect(input().value).toBe("example.com");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 passed (7)
+   Start at  06:35:10
+   Duration  1.99s (transform 489ms, setup 0ms, collect 716ms, tests 78ms, environment 331ms, prepare 135ms)
+
+error: script "test" exited with code 1

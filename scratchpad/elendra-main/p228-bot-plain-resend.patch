@@ -1,0 +1,184 @@
+--- a/apps/agent/src/core/loop.ts
++++ b/apps/agent/src/core/loop.ts
+@@ -14,7 +14,7 @@
+ import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
+ import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
+ import { anySignal } from "./control";
+-import { assertReviewedEdit, type ReviewedEdit } from "./reviewed-edit";
++import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./reviewed-edit";
+ import { capText, computeUnifiedDiff } from "./diff";
+ import { addFile, fileRecord, writePath } from "./files";
+ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
+@@ -461,7 +461,7 @@
+ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
+   // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
+   const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
+-  if (input.reviewedEdit && (!existing || existing.bot || existing.workOf || existing.mailOf ||
++  if (input.reviewedEdit && (!existing || existing.workOf || existing.mailOf ||
+       input.resume || input.admission || input.journalId || input.options.ephemeral || input.text.startsWith("team:"))) {
+     throw new Error("This turn cannot replace an existing conversation.");
+   }
+@@ -705,6 +705,7 @@
+     }
+     // Last, under the claim: fence the admission (idempotency key, retry attempt) to this run. One revoked meanwhile
+     // stops the turn here, before anything has run.
++    if (input.reviewedEdit) assertReviewedEdit(input.reviewedEdit, claimed);
+     await input.admission?.checkAdmission(claimed);
+     if (o.admission) await o.admission.admit(owner.id);
+     // Admission is durable before anything runs, under the claim every cancel takes too: a cancel in any view or
+@@ -732,13 +733,15 @@
+     return initialRun ? { ...rest, initialRun } : rest;
+   });
+   const turnUnderClaim = (platform: AgentPlatform, turn: TurnInput) =>
+-    ordinaryTurn(platform, turn, turn.admission?.runId === owner.id && !turn.resume ? stageInitialRun : undefined);
++    ordinaryTurn(platform, turn, (turn.reviewedEdit || turn.admission?.runId === owner.id) && !turn.resume ? stageInitialRun : undefined);
+   let result: TurnResult;
+   try {
+     result = await (team ? teamTurn(platform, await teamInput(platform, { ...input, runId: owner.id }, claimed), turnUnderClaim) : turnUnderClaim(platform, { ...input, runId: owner.id }));
+     await settleRequests();
+   } catch (e) {
+     await settleRequests();
++    if (input.reviewedEdit && e instanceof ReviewedEditRejected && !uncertain &&
++        await cas(key, current, undefined).catch(() => false)) throw e;
+     // With `keepBotClaim` the caller owns the claim of a turn that threw too (`BotClaimThrown`): it writes what it keeps
+     // about the run (dead letter, idempotency record) under the claim first, then seals or (outcome unknown) holds it.
+     if (o.keepBotClaim) throw withKeptClaim(e, { runId: owner.id, ...(uncertain ? { outcomeUnknown: true } : {}) });
+--- a/apps/agent/src/core/reviewed-edit.ts
++++ b/apps/agent/src/core/reviewed-edit.ts
+@@ -8,12 +8,17 @@
+ }
+ 
+ export const editTranscript = (chat: Conversation) =>
+-  JSON.stringify([chat.items, chat.history, chat.lastRunId, chat.lastStatus, chat.executionOwner, chat.projectId, chat.projectWorkspace]);
++  JSON.stringify([chat.items, chat.history, chat.lastRunId, chat.lastStatus, chat.executionOwner, chat.projectId, chat.projectWorkspace,
++    chat.permissionRules, chat.pinnedContext, chat.memoryOff, chat.bot, chat.botRole, chat.botMode, chat.botModel,
++    chat.botFallbackModel, chat.botInstructions, chat.botAllowedActions, chat.botSkills]);
++
++/** Raised before the edit's exact-record write, including on a compare-and-swap retry. */
++export class ReviewedEditRejected extends Error {}
+ 
+ export function assertReviewedEdit(edit: ReviewedEdit, current: Conversation): void {
+-  if (!edit.stillHere()) throw new Error("The chat changed before the edit was saved. Nothing was replaced or sent.");
+-  if (current.id !== edit.conversationId || current.bot || current.workOf || current.mailOf || editTranscript(current) !== edit.transcript ||
++  if (!edit.stillHere()) throw new ReviewedEditRejected("The chat changed before the edit was saved. Nothing was replaced or sent.");
++  if (current.id !== edit.conversationId || current.workOf || current.mailOf || editTranscript(current) !== edit.transcript ||
+       current.lastStatus === "running" || current.lastStatus === "waiting") {
+-    throw new Error("This chat changed in the meantime. Look at it again, then retry.");
++    throw new ReviewedEditRejected("This chat changed in the meantime. Look at it again, then retry.");
+   }
+ }
+--- a/apps/agent/src/ui/controller.ts
++++ b/apps/agent/src/ui/controller.ts
+@@ -2519,7 +2519,7 @@
+     const nav = this.navSeq;
+     const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
+     const reviewed = editTranscript(conv);
+-    if (!conv.bot && !conv.mailOf && !conv.workOf && !text.startsWith("team:") && (literal || !text.startsWith("/"))) {
++    if (!conv.mailOf && !conv.workOf && !text.startsWith("team:") && (literal || !text.startsWith("/"))) {
+       return this.session.startReviewedEdit(text, first.rewind.attachments, {
+         conversationId: conv.id, transcript: reviewed, prefix: first.rewind.patch, stillHere: () => !left(),
+       });
+--- a/apps/agent/test/reviewed-edit.test.ts
++++ b/apps/agent/test/reviewed-edit.test.ts
+@@ -6,11 +6,11 @@
+ import type { Conversation } from "../src/core/types";
+ import { done, FakePlatform, opts, text } from "./fake";
+ 
+-async function fixture() {
++async function fixture(bot = false) {
+   const p = new FakePlatform({ script: [[text("Replacement answer"), done()]] });
+   const store = new AgentStore(p.store);
+   const original: Conversation = {
+-    id: "conv_original", title: "Reviewed chat", createdAt: 1, updatedAt: 2, lastStatus: "done",
++    id: "conv_original", title: "Reviewed chat", createdAt: 1, updatedAt: 2, lastStatus: "done", ...(bot ? { bot: true } : {}),
+     items: [{ kind: "user", id: "reviewed", text: "Original question", at: 2 }],
+     history: [{ role: "user", content: "Original question" }, { role: "assistant", content: "Original answer" }],
+   };
+@@ -117,3 +117,52 @@
+   expect(p.requests).toHaveLength(0);
+   expect((await store.getConversation(original.id))?.items).toEqual(original.items);
+ });
++
++it("commits a bot's reviewed edit only under its claim, without replaying it through its outbox", async () => {
++  const { p, store, original, turn } = await fixture(true);
++  const actual = p.store.compareExchange.bind(p.store);
++  let saw = false;
++  vi.spyOn(p.store, "compareExchange").mockImplementation(async (key, expected, replacement) => {
++    if (!saw && key === K.conv(original.id)) {
++      saw = true;
++      expect(await p.store.get(K.lock(original.id))).toMatchObject({ initialRun: { conversationId: original.id } });
++      expect(p.requests).toHaveLength(0);
++    }
++    return actual(key, expected, replacement);
++  });
++  await expect(turn()).resolves.toMatchObject({ conversation: { id: original.id }, botAcknowledged: true });
++  expect(saw).toBe(true);
++  expect(await p.store.get(K.lock(original.id))).toBeUndefined();
++  expect(await p.store.get(K.outbox(original.id))).toBeUndefined();
++  expect((await store.getConversation(original.id))?.items.filter(item => item.kind === "user").map(item => item.text)).toEqual(["Reviewed replacement"]);
++  expect(p.requests).toHaveLength(1);
++});
++
++it("returns the bot claim without writing a cut when navigation interrupts prepared admission", async () => {
++  const { p, store, original, active, turn } = await fixture(true);
++  const actual = p.store.compareExchange.bind(p.store);
++  let staged = false;
++  vi.spyOn(p.store, "compareExchange").mockImplementation(async (key, expected, replacement) => {
++    if (!staged && key === K.lock(original.id) && (replacement as { initialRun?: unknown } | undefined)?.initialRun) {
++      staged = true;
++      active.value = false;
++    }
++    return actual(key, expected, replacement);
++  });
++  await expect(turn()).rejects.toThrow("Nothing was replaced or sent.");
++  expect(staged).toBe(true);
++  expect(await p.store.get(K.lock(original.id))).toBeUndefined();
++  expect(await p.store.get(K.outbox(original.id))).toBeUndefined();
++  expect((await store.getConversation(original.id))?.items).toEqual(original.items);
++  expect(p.requests).toHaveLength(0);
++});
++
++it("refuses a bot's old review after its allowed actions changed", async () => {
++  const { p, store, original, turn } = await fixture(true);
++  await store.saveConversation({ ...original, botAllowedActions: ["notes.list.v1"] }, { raw: true });
++  await expect(turn()).rejects.toThrow("This chat changed in the meantime.");
++  expect((await store.getConversation(original.id))?.items).toEqual(original.items);
++  expect((await store.getConversation(original.id))?.botAllowedActions).toEqual(["notes.list.v1"]);
++  expect(await p.store.get(K.lock(original.id))).toBeUndefined();
++  expect(p.requests).toHaveLength(0);
++});
+--- a/apps/agent/test/ui-wave2.test.tsx
++++ b/apps/agent/test/ui-wave2.test.tsx
+@@ -6,7 +6,7 @@
+ import { act } from "preact/test-utils";
+ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+ import { botLook } from "@mini/kit";
+-import { AgentStore, convSummary } from "../src/core/store";
++import { AgentStore, K, convSummary } from "../src/core/store";
+ import { ExecutionCheckpoint } from "../src/core/resume";
+ import type { Queued } from "../src/core/loop";
+ import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
+@@ -904,10 +904,10 @@
+     expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+   });
+ 
+-  it("keeps the newly opened chat selected while an accepted Edit & resend reply is delayed", async () => {
++  it.each([false, true])("keeps the newly opened chat selected while an accepted Edit & resend reply is delayed (bot: %s)", async bot => {
+     const { c, data } = await setup();
+     const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+-      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
++      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done", ...(bot ? { bot: true, botMode: "read" } : {}) });
+     const other = chat([user("other-message", "Second chat")],
+       [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+     await seed(c, other);
+@@ -940,6 +940,10 @@
+     const saved = data.get("conv:conv_1") as Conversation;
+     expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["Accepted replacement"]);
+     expect(saved.items.filter(i => i.kind === "run")).toHaveLength(1);
++    if (bot) {
++      expect(data.get(K.lock(original.id))).toBeUndefined();
++      expect(data.get(K.outbox(original.id))).toBeUndefined();
++    }
+   });
+ 
+   it("retains the ordinary Edit & resend draft after storage refuses the write", async () => {

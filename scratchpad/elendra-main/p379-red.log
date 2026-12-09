@@ -1,0 +1,92 @@
+$ vitest run --passWithNoTests src/pages/tests/library.uninstall.ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ❯ src/pages/tests/library.uninstall.ui.test.ts (5 tests | 5 failed) 63ms
+   × does not carry an uninstall confirmation over to a different app 3ms
+     → uninstallReviewed does not exist
+   × sends only one uninstall when Confirm is pressed twice before repaint 0ms
+     → uninstallReviewed does not exist
+   × does not navigate away from a replacement app when the original removal finishes 0ms
+     → uninstallReviewed does not exist
+   × never sends removal from a Host that does not offer reviewed removal 59ms
+     → expected false to be true // Object.is equality
+   × uses the exact Delete data proof and requires a read after a refused removal 0ms
+     → uninstallReviewed does not exist
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/pages/tests/library.uninstall.ui.test.ts > does not carry an uninstall confirmation over to a different app
+Error: uninstallReviewed does not exist
+ ❯ src/pages/tests/library.uninstall.ui.test.ts:39:24
+     37|   const second = fixture("dev.fixture.second", "Second fixture", "1.0.…
+     38|   vi.spyOn(api, "app").mockImplementation(async id => id === first.id …
+     39|   const uninstall = vi.spyOn(api, "uninstallReviewed").mockResolvedVal…
+       |                        ^
+     40|   await mount(first.id);
+     41|   await openReview();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  src/pages/tests/library.uninstall.ui.test.ts > sends only one uninstall when Confirm is pressed twice before repaint
+Error: uninstallReviewed does not exist
+ ❯ src/pages/tests/library.uninstall.ui.test.ts:57:24
+     55|   let finish!: (v: { ok: boolean }) => void;
+     56|   const pending = new Promise<{ ok: boolean }>(resolve => { finish = r…
+     57|   const uninstall = vi.spyOn(api, "uninstallReviewed").mockReturnValue…
+       |                        ^
+     58|   const gone = vi.fn();
+     59|   await mount(app.id, gone);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  src/pages/tests/library.uninstall.ui.test.ts > does not navigate away from a replacement app when the original removal finishes
+Error: uninstallReviewed does not exist
+ ❯ src/pages/tests/library.uninstall.ui.test.ts:74:24
+     72|   let finish!: (v: { ok: boolean }) => void;
+     73|   const pending = new Promise<{ ok: boolean }>(resolve => { finish = r…
+     74|   const uninstall = vi.spyOn(api, "uninstallReviewed").mockReturnValue…
+       |                        ^
+     75|   const gone = vi.fn();
+     76|   await mount(first.id, gone);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  src/pages/tests/library.uninstall.ui.test.ts > never sends removal from a Host that does not offer reviewed removal
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/pages/tests/library.uninstall.ui.test.ts:94:41
+     92|   await mount(app.id);
+     93|   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent)…
+     94|   expect(button("Uninstall")?.disabled).toBe(true);
+       |                                         ^
+     95|   expect(root.textContent).toContain("This Host did not provide a remo…
+     96|   await act(() => button("Uninstall")!.click());
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  src/pages/tests/library.uninstall.ui.test.ts > uses the exact Delete data proof and requires a read after a refused removal
+Error: uninstallReviewed does not exist
+ ❯ src/pages/tests/library.uninstall.ui.test.ts:105:22
+    103|   const read = vi.spyOn(api, "app").mockResolvedValue(app);
+    104|   const legacy = vi.spyOn(api, "uninstall");
+    105|   const guarded = vi.spyOn(api, "uninstallReviewed").mockRejectedValue…
+       |                      ^
+    106|   await mount(app.id);
+    107|   await openReview();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed (5)
+   Start at  10:47:27
+   Duration  985ms (transform 430ms, setup 0ms, collect 572ms, tests 63ms, environment 149ms, prepare 39ms)
+
+error: script "test" exited with code 1

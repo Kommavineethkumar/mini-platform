@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/agent-plan-comparison.test.ts (3 tests) 2ms
+ ✓ test/agent-plan-comparison.ui.test.tsx (2 tests) 8ms
+
+ Test Files  2 passed (2)
+      Tests  5 passed (5)
+   Start at  00:56:05
+   Duration  1.03s (transform 860ms, setup 0ms, collect 1.40s, tests 10ms, environment 108ms, prepare 86ms)
+

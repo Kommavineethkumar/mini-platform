@@ -1,0 +1,1 @@
+Error: Disposable Agent install failed: Some("\"The expected Agent is not in the local catalogue\"")

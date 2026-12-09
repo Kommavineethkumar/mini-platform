@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/projectmove.test.ts (11 tests) 4ms
+ ✓ src/projectmove-ui.test.tsx (5 tests) 443ms
+
+ Test Files  2 passed (2)
+      Tests  16 passed (16)
+   Start at  03:26:11
+   Duration  3.64s (transform 611ms, setup 0ms, collect 2.78s, tests 447ms, environment 150ms, prepare 137ms)
+

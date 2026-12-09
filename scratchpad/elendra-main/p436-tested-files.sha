@@ -1,0 +1,3 @@
+fdad4c552afbbfd88de48145c3b373fc69c066257ecea5bb7a5a3187cf02008a  apps/agent/src/ui/AnswerShare.tsx
+0196089306aa818fc04c2622011a7efa567c004824c9de34e6b1f961193e5f1f  apps/agent/src/ui/ChatAnswerShare.tsx
+0205550ab6c64d4791860118c8c702cdcf152d1b0d08c606740d6b66afc67f44  apps/agent/test/chat-answer-share.test.tsx

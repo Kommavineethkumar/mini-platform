@@ -1,0 +1,75 @@
+diff --git a/apps/notes/src/App.tsx b/apps/notes/src/App.tsx
+index 60263405e..f3e54e727 100644
+--- a/apps/notes/src/App.tsx
++++ b/apps/notes/src/App.tsx
+@@ -617,9 +617,23 @@ export function App() {
+     setError(null);
+     setPurging(true);
+     try {
+-      for (const id of ids) { await api.remove(id, ws, true); gone.push(id); }
+-      if (ws === workspace.current) mini.ui.toast(target.kind === "all" ? "Trash emptied" : "Note deleted permanently");
+-    } catch (e) { if (ws === workspace.current) setError(explain(e)); }
++      for (const id of ids) {
++        if (ws !== workspace.current || ws !== mini.context?.workspace) return;
++        const deleted = await api.remove(id, ws, true);
++        if (deleted !== true) throw new Error("The next deletion was not confirmed.");
++        gone.push(id);
++      }
++      if (ws === workspace.current && ws === mini.context?.workspace) {
++        mini.ui.toast(target.kind === "all"
++          ? `${gone.length} reviewed ${gone.length === 1 ? "note" : "notes"} deleted permanently`
++          : "Note deleted permanently");
++      }
++    } catch {
++      if (ws === workspace.current && ws === mini.context?.workspace) {
++        trashRequest.current++;
++        setTrashError(`Confirmed ${gone.length} of ${ids.length} permanent deletions. Check Trash before trying again.`);
++      }
++    }
+     finally {
+       purgeFlight.current = false;
+       setPurging(false);
+diff --git a/apps/notes/test/notes2.ui.test.tsx b/apps/notes/test/notes2.ui.test.tsx
+index 7274dc0be..fa2faea66 100644
+--- a/apps/notes/test/notes2.ui.test.tsx
++++ b/apps/notes/test/notes2.ui.test.tsx
+@@ -352,7 +352,30 @@ describe("Trash", () => {
+     expect(apiMocks.remove.mock.calls).toEqual([
+       [newer.id, "local:ws_1", true], [GONE.id, "local:ws_1", true],
+     ]);
+-    expect(sdk.toast).toHaveBeenLastCalledWith("Trash emptied");
++    expect(sdk.toast).toHaveBeenLastCalledWith("2 reviewed notes deleted permanently");
++  });
++
++  it("stops Empty Trash at an unconfirmed delete and rechecks without removing anything else", async () => {
++    const second = { ...GONE, id: "n_8", title: "Unconfirmed note" };
++    const third = { ...GONE, id: "n_7", title: "Unattempted note" };
++    apiMocks.trash.mockResolvedValue([GONE, second, third]);
++    apiMocks.remove.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
++    sdk.params = { trash: true };
++    await mount();
++    await click(buttons(/^Empty Trash$/)[0]);
++    await click(buttons(/^Empty Trash$/).pop());
++    expect(apiMocks.remove.mock.calls).toEqual([[GONE.id, "local:ws_1", true], [second.id, "local:ws_1", true]]);
++    expect([...host.querySelectorAll(".item .title")].map(row => row.textContent)).toEqual(["Unconfirmed note", "Unattempted note"]);
++    expect(host.textContent).toContain("Confirmed 1 of 3 permanent deletions");
++    expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(true);
++    expect(sdk.toast).not.toHaveBeenCalled();
++
++    apiMocks.trash.mockResolvedValue([third]);
++    await click(buttons(/^Retry Trash$/)[0]);
++    expect(apiMocks.remove).toHaveBeenCalledTimes(2);
++    expect(host.querySelector(".item .title")?.textContent).toBe("Unattempted note");
++    expect(host.textContent).not.toContain("Confirmed 1 of 3");
++    expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(false);
+   });
+ 
+   it("restores from Trash, and Empty Trash deletes everything in it for good", async () => {
+@@ -369,6 +392,6 @@ describe("Trash", () => {
+     await click(buttons(/^Empty Trash$/)[0]);
+     await click(buttons(/^Empty Trash$/).pop());
+     expect(apiMocks.remove).toHaveBeenCalledWith("n_8", "local:ws_1", true);
+-    expect(sdk.toast).toHaveBeenLastCalledWith("Trash emptied");
++    expect(sdk.toast).toHaveBeenLastCalledWith("1 reviewed note deleted permanently");
+   });
+ });

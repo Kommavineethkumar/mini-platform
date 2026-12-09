@@ -1,0 +1,120 @@
+diff --git a/apps/agent/src/ui/Chat.tsx b/apps/agent/src/ui/Chat.tsx
+index a103afe36..33b883d5c 100644
+--- a/apps/agent/src/ui/Chat.tsx
++++ b/apps/agent/src/ui/Chat.tsx
+@@ -153,8 +153,9 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy:
+         <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" rows={3} value={text} disabled={busy}
+           onInput={(e) => setText(e.currentTarget.value)}
+           onKeyDown={(e) => {
++            if (e.isComposing || e.keyCode === 229) return;
+             if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
+-            else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
++            else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) void save(); }
+           }} />
+         <div class="msg-edit-acts">
+           <span class="muted">Sends it again from here: the replies after it are replaced.</span>
+diff --git a/apps/agent/src/ui/Composer.tsx b/apps/agent/src/ui/Composer.tsx
+index 1b22e7e32..15143a6cd 100644
+--- a/apps/agent/src/ui/Composer.tsx
++++ b/apps/agent/src/ui/Composer.tsx
+@@ -961,19 +961,24 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
+               takeImages(files, "Pasted image");
+             }}
+             onKeyDown={(e) => {
++              if (e.isComposing || e.keyCode === 229) return;
++              if (e.key === "Enter" && !e.shiftKey && e.repeat) {
++                e.preventDefault();
++                return;
++              }
+               if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                 e.preventDefault();
+                 setSel((active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen);
+               } else if (mentions.length && e.key === "Escape") {
+                 e.preventDefault();
+                 setMentionOff(at!.start);
+-              } else if (mentions.length && !e.shiftKey && !e.isComposing && (e.key === "Tab" || e.key === "Enter")) {
++              } else if (mentions.length && !e.shiftKey && (e.key === "Tab" || e.key === "Enter")) {
+                 e.preventDefault();
+                 pickMention(mentions[active]!);
+               } else if (e.key === "Tab" && slash.length && !e.shiftKey) {
+                 e.preventDefault();
+                 pick(slash[active]!.name);
+-              } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
++              } else if (e.key === "Enter" && !e.shiftKey) {
+                 e.preventDefault();
+                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
+                 if (slash.length && text.trim() !== `/${slash[active]!.name}`) pick(slash[active]!.name);
+diff --git a/apps/agent/test/composer.test.tsx b/apps/agent/test/composer.test.tsx
+index 2ae7add1b..33942bcf1 100644
+--- a/apps/agent/test/composer.test.tsx
++++ b/apps/agent/test/composer.test.tsx
+@@ -297,3 +297,32 @@ describe("an unsent message whose outcome is unknown", () => {
+     expect(c.discardRecovered).toHaveBeenCalledWith("kept_1", { resolve: true, unresponsive: true });
+   });
+ });
++
++it("leaves composing shortcut keys to the input method and sends only on a separate Enter", async () => {
++  const send = vi.fn(async () => true);
++  const c = {
++    followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
++    loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send,
++  };
++  const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" };
++  await act(async () => { render(<Composer c={c as never} s={state as never} />, root); });
++  const input = root.querySelector("textarea")!;
++  const draft = (value: string) => act(() => {
++    input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++  const press = async (key: string, init: KeyboardEventInit = {}) => {
++    const event = new KeyboardEvent("keydown", { key, ...init, bubbles: true, cancelable: true });
++    await act(() => { input.dispatchEvent(event); });
++    return event.defaultPrevented;
++  };
++  await draft("/com");
++  expect(await press("Tab", { isComposing: true })).toBe(false);
++  expect(input.value).toBe("/com");
++  await draft("候補を確認");
++  expect(await press("Enter", { keyCode: 229 })).toBe(false);
++  expect(await press("Enter", { repeat: true })).toBe(true);
++  expect(send).not.toHaveBeenCalled();
++  expect(input.value).toBe("候補を確認");
++  await press("Enter");
++  expect(send).toHaveBeenCalledExactlyOnceWith("候補を確認", expect.any(Object));
++});
+diff --git a/apps/agent/test/ui-wave2.test.tsx b/apps/agent/test/ui-wave2.test.tsx
+index 4fdda5e05..7a09ff255 100644
+--- a/apps/agent/test/ui-wave2.test.tsx
++++ b/apps/agent/test/ui-wave2.test.tsx
+@@ -805,6 +805,32 @@ describe("6 · Continue, Retry and Edit & resend", () => {
+     expect(root.textContent).toContain("On it.");
+   });
+ 
++  it("does not close or resend an edited message while the input method is composing", async () => {
++    const { c, data } = await setup();
++    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
++      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
++    await seed(c, original, [run("r1", { prompt: "Original" })]);
++    await show(c);
++    await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')!.click(); });
++    const box = root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!;
++    await type(box, "候補を確認");
++    const press = async (options: KeyboardEventInit) => {
++      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...options });
++      await act(() => { box.dispatchEvent(event); });
++      return event.defaultPrevented;
++    };
++    expect(await press({ key: "Escape", isComposing: true })).toBe(false);
++    expect(await press({ key: "Enter", metaKey: true, keyCode: 229 })).toBe(false);
++    expect(await press({ key: "Enter", ctrlKey: true, repeat: true })).toBe(true);
++    expect(root.querySelector(".msg-user-edit textarea")).toBe(box);
++    expect(box.value).toBe("候補を確認");
++    expect((data.get("conv:conv_1") as Conversation).items).toEqual(original.items);
++    expect(await press({ key: "Enter", ctrlKey: true })).toBe(true);
++    await idle(c);
++    const saved = data.get("conv:conv_1") as Conversation;
++    expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["候補を確認"]);
++  });
++
+   it("Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind", async () => {
+     const { c, data } = await setup();
+     await seed(c, chat([user("m1", "Look at this", [{ kind: "image", label: "shot.png" }]), runItem("i1", "r1"), user("m2", "And now?"), runItem("i2", "r2")], [

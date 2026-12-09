@@ -1,0 +1,7 @@
+
+running 2 tests
+test a_store_made_by_main_upgrades_to_the_merged_schema_and_keeps_its_rows ... ok
+test opening_the_upgraded_store_again_changes_nothing ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+

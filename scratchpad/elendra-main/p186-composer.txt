@@ -1,0 +1,14 @@
+
+> @mini-app/agent@1.5.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> vitest run test/composer.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/composer.test.tsx (21 tests) 57ms
+
+ Test Files  1 passed (1)
+      Tests  21 passed (21)
+   Start at  08:01:31
+   Duration  802ms (transform 371ms, setup 0ms, collect 479ms, tests 57ms, environment 86ms, prepare 26ms)
+

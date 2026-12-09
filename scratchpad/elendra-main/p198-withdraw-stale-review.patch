@@ -1,0 +1,87 @@
+diff --git a/apps/portal/src/myrequests.test.tsx b/apps/portal/src/myrequests.test.tsx
+index e7e216ff7..94e961bbd 100644
+--- a/apps/portal/src/myrequests.test.tsx
++++ b/apps/portal/src/myrequests.test.tsx
+@@ -75,7 +75,7 @@ beforeEach(() => {
+   state.posts.length = 0;
+   document.body.append(root);
+ });
+-afterEach(() => { act(() => render(null, root)); root.remove(); });
++afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
+ 
+ describe("All requests", () => {
+   it("mixes workspace access, listings and devices in one list", async () => {
+@@ -107,3 +107,20 @@ describe("All requests", () => {
+     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Withdraw")).toBe(false);
+   });
+ });
++
++it("dismisses a withdrawal confirmation when the workspace request is decided by a teammate", async () => {
++  act(() => render(h(Harness, {}), root));
++  await findText("Access to Platform");
++  press("Access to Platform");
++  await findText("Priya Nair");
++  press("Withdraw");
++  await findText("It leaves the queue");
++  const oldConfirm = [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent === "Withdraw").at(-1)!;
++  state.mine = [{ ...state.mine[0], status: "approved" }];
++  act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } })); });
++  await findText("Approved");
++  await vi.waitFor(() => expect(root.textContent).not.toContain("It leaves the queue"));
++  act(() => oldConfirm.click());
++  expect(state.posts).toHaveLength(0);
++  expect(root.querySelector('[aria-label="My requests"]')?.textContent).toContain("Access to Platform");
++});
+diff --git a/apps/portal/src/sections/MyRequests.tsx b/apps/portal/src/sections/MyRequests.tsx
+index 1198fba4f..a9dff60c9 100644
+--- a/apps/portal/src/sections/MyRequests.tsx
++++ b/apps/portal/src/sections/MyRequests.tsx
+@@ -1,5 +1,5 @@
+ import type { ComponentChildren } from "preact";
+-import { useState } from "preact/hooks";
++import { useLayoutEffect, useRef, useState } from "preact/hooks";
+ import { Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
+ import * as api from "../portal";
+ import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
+@@ -12,6 +12,11 @@ import { RunHandoffs } from "./RunHandoffs";
+ import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
+ 
+ export function MyRequests() {
++  const s = useSession();
++  return <ScopedMyRequests key={JSON.stringify([s.account, s.me.user.id, s.org.id])} />;
++}
++
++function ScopedMyRequests() {
+   const s = useSession();
+   const org = bare(s.org.id);
+   const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">("all");
+@@ -94,7 +99,7 @@ function AllRequests({ rows, account, onChanged }: { rows: MyRequest[]; account:
+         </li>
+       ))}
+     </ul>
+-    {chosen && <RequestDetail key={chosen.key} r={chosen} account={account} onChanged={async () => { setOpen(null); await onChanged(); }} />}
++    {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} onChanged={async () => { setOpen(null); await onChanged(); }} />}
+   </>);
+ }
+ 
+@@ -104,9 +109,18 @@ function RequestDetail({ r, account, onChanged }: { r: MyRequest; account: strin
+   facts.push(["Status", <Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>]);
+   if (r.note) facts.push(["Note", r.note]);
+   const w = r.withdraw;
++  const review = useRef<AbortController | null>(null);
++  useLayoutEffect(() => () => review.current?.abort(), []);
+   const withdraw = w && (async () => {
+-    if (!(await confirmDialog({ title: `Withdraw ${r.title}?`, body: "It leaves the queue. You can ask again later.", confirmLabel: "Withdraw" }))) return;
+-    await run({ done: "Request withdrawn" }, () => (w.kind === "workspace" ? withdrawWorkspaceAccess(account, bare(w.workspaceId), w.id) : api.withdrawListing(w.id)), onChanged);
++    if (review.current) return;
++    const scope = new AbortController();
++    review.current = scope;
++    try {
++      const ok = await confirmDialog({ title: `Withdraw ${r.title}?`, body: "It leaves the queue. You can ask again later.", confirmLabel: "Withdraw", signal: scope.signal });
++      if (!ok || scope.signal.aborted) return;
++      await run({ done: "Request withdrawn" }, () => (w.kind === "workspace" ? withdrawWorkspaceAccess(account, bare(w.workspaceId), w.id) : api.withdrawListing(w.id)),
++        () => { if (!scope.signal.aborted) return onChanged(); });
++    } finally { review.current = null; }
+   });
+   return (
+     <Section title={r.title} right={withdraw ? <Button size="sm" onClick={() => void withdraw()}>Withdraw</Button> : undefined}>

@@ -1,0 +1,40 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/projects-search-debounce.test.ts (7 tests | 1 failed | 6 skipped) 20ms
+   ↓ filters once for a burst of keystrokes, after the pause
+   ↓ posts a project check-in only once and locks its reviewed contents until the reply
+   ↓ requires a fresh check-in after the sheet switches to another project
+   ↓ keeps a delayed check-in on its disposable Portal project
+   ↓ cancels the old updates delete when the project changes
+   ↓ cancels the old milestones delete when the project changes
+   × keeps a check-in draft from being resent before checking after an unconfirmed reply 20ms
+     → expected 'Check in on ReleaseEveryone in the pr…' to contain 'Portal did not confirm this check-in'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/projects-search-debounce.test.ts > keeps a check-in draft from being resent before checking after an unconfirmed reply
+AssertionError: expected 'Check in on ReleaseEveryone in the pr…' to contain 'Portal did not confirm this check-in'
+
+Expected: "Portal did not confirm this check-in"
+Received: "Check in on ReleaseEveryone in the project sees it. It sets the project's health unless a manager set it directly.HealthOn trackAt riskOff trackTitleUpdateNever put passwords, tokens or keys in a check-in.8 of 8000CancelPosting…"
+
+ ❯ src/projects-search-debounce.test.ts:234:32
+    232|   await act(() => { input.value = "My draft"; input.dispatchEvent(new …
+    233|   await act(() => dialog().querySelector<HTMLButtonElement>("button.pr…
+    234|   expect(dialog().textContent).toContain("Portal did not confirm this …
+       |                                ^
+    235|   expect(input.value).toBe("My draft");
+    236|   expect(dialog().querySelector<HTMLButtonElement>("button.primary")?.…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  11:00:26
+   Duration  2.79s (transform 608ms, setup 0ms, collect 2.28s, tests 20ms, environment 246ms, prepare 64ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/projects-search-debounce.test.ts -t before checking

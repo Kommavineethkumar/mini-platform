@@ -1,0 +1,16 @@
+    case "siteRule": {
+      const host = tab ? siteOf(tab.url) : "";
+      if (!host) break;
+      const source = capturePageActionSource(e.id);
+      if (!source || source.private) break;
+      await saveRule(host, e.engine);
+      if (!isCurrentPageActionSource(source)) break;
+      if (e.engine === null) { await reopenTab(e.id, { engine: null }); mini.ui.toast(`${host} opens in the usual engine again`); break; }
+      if (engineOfTab(e.id) !== e.engine) {
+        await reopenTab(e.id, { engine: e.engine });
+        await dispatch({ type: "update", id: e.id, patch: { engine: null } }); // the rule keeps it there now
+      }
+      mini.ui.toast(`${host} will open in ${shortName(engineById(e.engine))}`);
+      break;
+    }
+    case "snoozed":

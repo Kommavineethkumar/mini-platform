@@ -1,0 +1,140 @@
+$ vitest run test/context-review-ui.test.tsx -t "pending review refresh|old refresh error"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/context-review-ui.test.tsx (14 tests | 3 failed | 11 skipped) 81ms
+   ↓ context review panel (Prompt 35) > lists each item with why, revision, destination and redactions; refused items are shown as refused
+   ↓ context review panel (Prompt 35) > removes an item, shows it as removed and launches
+   ↓ context review panel (Prompt 35) > lets a reviewer identify captures with the same title and URL without leaking them to consumption history
+   ↓ context review panel (Prompt 35) > a reopened draft that changed is marked, cannot launch, and offers a fresh review
+   ↓ what this run received (Prompt 35) > shows what was sent and what was left out, from the consumed record
+   ↓ what this run received (Prompt 35) > a blocked run says why and offers to review it again
+   ↓ controller review steps (Prompt 35) > opens, removes an item, and launches with exactly the kept items; the draft is cleared
+   ↓ controller review steps (Prompt 35) > keeps a replacement saved review when the earlier Launch settles
+   ↓ controller review steps (Prompt 35) > does not delete a newer review saved by another view while Launch is pending
+   × controller review steps (Prompt 35) > does not overwrite a pending review refresh after the person chooses to edit 26ms
+     → expected [] to deeply equal [ 'attachment:w/alpha:0:brief' ]
+   × controller review steps (Prompt 35) > does not overwrite a pending review refresh after the person chooses to close 2ms
+     → expected { convId: 'c1', …(4) } to be undefined
+   × controller review steps (Prompt 35) > does not put an old refresh error onto a newer context review 53ms
+     → expected 'Original review' to be 'Replacement review' // Object.is equality
+   ↓ controller review steps (Prompt 35) > a reopened draft whose file changed is marked and cannot launch until reviewed again
+   ↓ context review sizes > says each size as measured, in bytes, KB or MB
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/context-review-ui.test.tsx > controller review steps (Prompt 35) > does not overwrite a pending review refresh after the person chooses to edit
+AssertionError: expected [] to deeply equal [ 'attachment:w/alpha:0:brief' ]
+
+- Expected
++ Received
+
+- [
+-   "attachment:w/alpha:0:brief",
+- ]
++ []
+
+ ❯ test/context-review-ui.test.tsx:267:67
+    265|     release();
+    266|     await refreshing;
+    267|     if (change === "edit") expect(h.state.contextReview?.removed).toEq…
+       |                                                                   ^
+    268|     else expect(h.state.contextReview).toBeUndefined();
+    269|     h.set({ contextReview: undefined });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/context-review-ui.test.tsx > controller review steps (Prompt 35) > does not overwrite a pending review refresh after the person chooses to close
+AssertionError: expected { convId: 'c1', …(4) } to be undefined
+
+- Expected: 
+undefined
+
++ Received: 
+{
+  "attachments": [
+    {
+      "kind": "text",
+      "label": "brief",
+      "text": "BRIEF",
+    },
+  ],
+  "convId": "c1",
+  "preview": {
+    "createdAt": 1070,
+    "denied": [],
+    "destination": {
+      "fallbackModel": undefined,
+      "model": "test-model",
+      "provider": "mock",
+    },
+    "items": [
+      {
+        "bytes": 19,
+        "id": "attachment:w/alpha:0:brief",
+        "kind": "attachment",
+        "label": "brief",
+        "reason": "Attached to this message",
+        "redactions": 0,
+        "revision": "66cc18c30adee5bf42ab6771615a2fef",
+        "scope": {
+          "project": "alpha",
+          "workspace": "w",
+        },
+      },
+      {
+        "bytes": 11,
+        "id": "instruction:w/alpha:AGENTS.md",
+        "kind": "instruction",
+        "label": "AGENTS.md",
+        "reason": "Instruction file of this project",
+        "redactions": 0,
+        "revision": "15d2c4ecb270857a1c9a74a0335b0c0d",
+        "scope": {
+          "project": "alpha",
+          "workspace": "w",
+        },
+      },
+    ],
+    "scope": {
+      "project": "alpha",
+      "workspace": "w",
+    },
+  },
+  "removed": [],
+  "text": "Review this task",
+}
+
+ ❯ test/context-review-ui.test.tsx:268:40
+    266|     await refreshing;
+    267|     if (change === "edit") expect(h.state.contextReview?.removed).toEq…
+    268|     else expect(h.state.contextReview).toBeUndefined();
+       |                                        ^
+    269|     h.set({ contextReview: undefined });
+    270|     await reviews.restoreReview(h, "c1");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  test/context-review-ui.test.tsx > controller review steps (Prompt 35) > does not put an old refresh error onto a newer context review
+AssertionError: expected 'Original review' to be 'Replacement review' // Object.is equality
+
+Expected: "Replacement review"
+Received: "Original review"
+
+ ❯ test/context-review-ui.test.tsx:289:41
+    287|     refuse();
+    288|     await refreshing;
+    289|     expect(h.state.contextReview?.text).toBe("Replacement review");
+       |                                         ^
+    290|     expect(h.state.contextReview?.error).toBeUndefined();
+    291|     expect(p.store.set).toHaveBeenCalledTimes(2);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 11 skipped (14)
+   Start at  11:40:44
+   Duration  2.98s (transform 730ms, setup 0ms, collect 2.31s, tests 81ms, environment 257ms, prepare 70ms)
+
+error: script "test" exited with code 1

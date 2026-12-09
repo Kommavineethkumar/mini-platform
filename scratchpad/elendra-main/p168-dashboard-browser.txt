@@ -1,0 +1,18 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/packetDraftJournal.test.ts (11 tests) 14ms
+ ✓ src/ui/PacketDialog.test.tsx (32 tests) 6094ms
+   ✓ P111 sends the exact saved draft once and keeps it private until the lost receipt is confirmed  520ms
+   ✓ P114 finds only the author's held packet without the composer and preserves newer private notes  313ms
+   ✓ P114 project check does not surface another project's send or apply a late receipt after switching  415ms
+   ✓ P121 reviews closure, recovers a lost reply by reading, and keeps the newer private draft  312ms
+   ✓ P121 reopens a lost preparation, checks with GET, and sends only after an explicit fresh review  375ms
+   ✓ P121 never publishes newer notes with an older preparation and can discard only that preparation  369ms
+   ✓ P168 checks a lost preparation outside the composer without changing a newer draft or sending  469ms
+
+ Test Files  2 passed (2)
+      Tests  43 passed (43)
+   Start at  01:31:09
+   Duration  6.69s (transform 256ms, setup 0ms, collect 370ms, tests 6.11s, environment 317ms, prepare 83ms)
+

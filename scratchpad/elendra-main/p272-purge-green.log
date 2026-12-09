@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/history.ui.test.tsx (5 tests) 39ms
+ ✓ test/notes2.ui.test.tsx (19 tests) 109ms
+
+ Test Files  2 passed (2)
+      Tests  24 passed (24)
+   Start at  02:55:37
+   Duration  740ms (transform 249ms, setup 0ms, collect 594ms, tests 147ms, environment 192ms, prepare 74ms)
+

@@ -1,0 +1,50 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.83s
+     Running tests/checkin_snapshot_client.rs (target/debug/deps/checkin_snapshot_client-0298a98b1840a79d)
+
+running 3 tests
+
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+POST http://127.0.0.1:52088/portal/v1/orgs/org_01a2560770ef7571b73eb39c9e0d9352/snapshots 400 (Bad Request)
+
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+GET http://127.0.0.1:52087/portal/v1/snapshots/awC5tAlHWQwpnZc89nOXtwyUcHeXgdsyIfyBGr6ygNU 404 (Not Found)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 138ms
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+GET http://127.0.0.1:52086/portal/v1/snapshots/j6jYKjVdky9VCStpFI1GN_NcegvXurNB76vpk-Lp_58 404 (Not Found)
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  19:50:58
+   Duration  1.48s (transform 276ms, setup 0ms, collect 396ms, tests 138ms, environment 230ms, prepare 86ms)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 188ms
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 191ms
+
+ Test Files  1 passed (1)
+
+      Tests  1 passed (1)
+   Start at  19:50:58
+   Duration  1.53s (transform 282ms, setup 0ms, collect 401ms, tests 188ms, environment 225ms, prepare 91ms)
+ Test Files  1 passed (1)
+
+      Tests  1 passed (1)
+   Start at  19:50:58
+   Duration  1.53s (transform 281ms, setup 0ms, collect 402ms, tests 191ms, environment 230ms, prepare 109ms)
+
+test release_report_uses_only_reviewed_readiness_and_exact_scope ... ok
+test check_in_stays_posted_when_snapshot_is_refused ... ok
+test check_in_snapshot_is_visible_only_in_its_project ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.11s
+

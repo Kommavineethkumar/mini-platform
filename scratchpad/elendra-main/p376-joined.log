@@ -1,0 +1,20 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.89s
+     Running tests/workshop_publication.rs (target/debug/deps/workshop_publication-7b0dee423e34ea2b)
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/workshop.ui.test.tsx (31 tests | 30 skipped) 378ms
+   ✓ recovers one committed Canvas workshop through two sessions on a real Portal  378ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 30 skipped (31)
+   Start at  10:32:36
+   Duration  1.51s (transform 501ms, setup 0ms, collect 673ms, tests 378ms, environment 155ms, prepare 56ms)
+
+test rendered_workshop_publication ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 2.46s
+

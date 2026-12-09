@@ -1,0 +1,62 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/printDialog.test.tsx (30 tests) 71ms
+
+ Test Files  1 passed (1)
+      Tests  30 passed (30)
+   Start at  04:00:47
+   Duration  857ms (transform 217ms, setup 0ms, collect 282ms, tests 71ms, environment 104ms, prepare 57ms)
+
+
+> @mini-app/reader@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> tsc -p tsconfig.json --noEmit
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/kit
+
+ ✓ src/parts/chip.test.tsx (29 tests) 41ms
+ ✓ src/botAvatar.test.tsx (32 tests) 96ms
+ ✓ src/parts/failureCard.test.tsx (38 tests) 95ms
+ ✓ src/parts/toolbar.test.tsx (54 tests) 107ms
+ ✓ src/parts/emptyState.test.tsx (45 tests) 108ms
+ ✓ src/parts/approvalCard.test.tsx (53 tests) 116ms
+ ✓ src/parts/banner.test.tsx (28 tests) 185ms
+ ✓ src/grid.test.tsx (13 tests) 29ms
+ ✓ src/keyboard.test.tsx (12 tests) 34ms
+ ✓ src/popover.test.tsx (18 tests) 35ms
+ ✓ src/a11y.test.tsx (14 tests) 41ms
+ ✓ src/listbox.test.tsx (15 tests) 45ms
+ ✓ src/tactile.test.tsx (29 tests) 60ms
+ ✓ src/live.test.tsx (28 tests) 122ms
+ ✓ src/tokens.test.ts (34 tests) 32ms
+ ✓ src/parts/listRow.test.tsx (36 tests) 29ms
+ ✓ src/motion.test.ts (5 tests) 3ms
+ ✓ src/parts/paneMark.test.tsx (19 tests) 21ms
+ ✓ src/parts/permissionMark.test.tsx (34 tests) 26ms
+ ✓ src/widgets.test.tsx (20 tests) 31ms
+ ✓ src/flow.test.tsx (22 tests) 36ms
+ ✓ src/collab.test.tsx (22 tests) 43ms
+ ✓ src/parts/becauseLine.test.tsx (19 tests) 28ms
+ ✓ src/textScale.test.ts (8 tests) 11ms
+ ✓ src/toasts.test.tsx (4 tests) 17ms
+ ✓ src/pageHead.test.tsx (2 tests) 10ms
+ ✓ src/parts/linkButton.test.tsx (34 tests) 19ms
+ ✓ src/flip.test.tsx (5 tests) 15ms
+ ✓ src/platform.test.ts (7 tests) 3ms
+ ✓ src/popup.test.ts (34 tests) 6ms
+ ✓ src/scales.test.ts (22 tests) 9ms
+ ✓ src/density.test.ts (11 tests) 5ms
+ ✓ src/contrast.test.ts (12 tests) 3ms
+ ✓ src/keys.test.ts (25 tests) 6ms
+ ✓ src/contrastMatrix.test.ts (4 tests) 2ms
+
+ Test Files  35 passed (35)
+      Tests  787 passed (787)
+   Start at  04:00:51
+   Duration  1.57s (transform 1.55s, setup 0ms, collect 5.38s, tests 1.47s, environment 5.84s, prepare 1.75s)
+
+
+> @mini/kit@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/kit
+> tsc -p tsconfig.json --noEmit
+

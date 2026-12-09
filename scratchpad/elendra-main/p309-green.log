@@ -1,0 +1,16 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ✓ test/find-bar.ui.test.tsx (1 test) 11ms
+ ✓ test/live.test.ts (15 tests) 57ms
+ ✓ test/paste-scope.ui.test.tsx (3 tests) 233ms
+
+ Test Files  3 passed (3)
+      Tests  19 passed (19)
+   Start at  05:56:57
+   Duration  1.15s (transform 695ms, setup 0ms, collect 1.33s, tests 301ms, environment 457ms, prepare 153ms)
+
+
+> @mini-app/terminal@1.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,187 @@
+diff --git a/apps/focus/manifest.json b/apps/focus/manifest.json
+index 50ac61481..96d19d6f6 100644
+--- a/apps/focus/manifest.json
++++ b/apps/focus/manifest.json
+@@ -302,6 +302,13 @@
+               "type": "object"
+             }
+           },
++          "expectedPresets": {
++            "type": "array",
++            "description": "The saved preset list reviewed before replacing it.",
++            "items": {
++              "type": "object"
++            }
++          },
+           "expectedWorkspace": {
+             "type": "string"
+           }
+diff --git a/apps/focus/src/App.tsx b/apps/focus/src/App.tsx
+index 1f89000f3..72b21d2a8 100644
+--- a/apps/focus/src/App.tsx
++++ b/apps/focus/src/App.tsx
+@@ -86,7 +86,7 @@ const emptySetup: SetupDraft = { title: "", presetTitle: "", presetMinutes: "25"
+ export function App() {
+   const [state, setState] = useState<Status>(), [error, setError] = useState(""), [announcement, setAnnouncement] = useState("");
+   const [presets, setPresets] = useState<Preset[]>([]);
+-  const [presetStatus, setPresetStatus] = useState<"loading" | "loaded" | "unavailable">("loading");
++  const [presetStatus, setPresetStatus] = useState<"loading" | "loaded" | "unavailable" | "stale">("loading");
+   const refreshPresets = useRef<() => void>(() => {});
+   const savePresetFlight = useRef<number>();
+   const [savingPresetAt, setSavingPresetAt] = useState<number>();
+@@ -162,11 +162,16 @@ export function App() {
+     savePresetFlight.current = version;
+     setSavingPresetAt(version);
+     try {
+-      await mini.call("focus.presets.save.v1", { presets: next, expectedWorkspace: workspace.current });
++      await mini.call("focus.presets.save.v1", { presets: next, expectedPresets: presets, expectedWorkspace: workspace.current });
+       if (!alive.current || version !== generation.current || draftWorkspace !== mini.context?.workspace) return;
+       setPresets(next); updateDraft({ chosen: added, presetTitle: "" }); setError("");
+-    } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
+-    finally {
++    } catch (e) {
++      if (alive.current && version === generation.current && draftWorkspace === mini.context?.workspace) {
++        const message = errorText(e);
++        if (message.startsWith("Saved presets changed.")) setPresetStatus("stale");
++        else setError(message);
++      }
++    } finally {
+       if (savePresetFlight.current === version) savePresetFlight.current = undefined;
+       if (alive.current && version === generation.current) setSavingPresetAt(undefined);
+     }
+@@ -324,8 +329,8 @@ export function App() {
+           <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{savingPreset ? "Saving preset…" : "Save"}</button>
+         </div>
+         {presetStatus === "loading" && <p role="status">Checking focus presets…</p>}
+-        {presetStatus === "unavailable" && <div>
+-          <p role="alert">Could not load presets. Your draft is still here.</p>
++        {(presetStatus === "unavailable" || presetStatus === "stale") && <div>
++          <p role="alert">{presetStatus === "stale" ? "Saved presets changed. Your draft is still here." : "Could not load presets. Your draft is still here."}</p>
+           <button type="button" class="sec-btn" onClick={() => refreshPresets.current()}>Retry presets</button>
+         </div>}
+       </details>
+diff --git a/apps/focus/src/worker.ts b/apps/focus/src/worker.ts
+index bd4519272..3d960f8f5 100644
+--- a/apps/focus/src/worker.ts
++++ b/apps/focus/src/worker.ts
+@@ -4,6 +4,11 @@ type Input = Record<string, unknown>;
+ type Action = { input: Input; output: unknown };
+ type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1", Action>;
+ type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string };
++type Preset = { title: string; minutes: number };
++const PRESETS_KEY = "focus.presets";
++const validPresets = (value: unknown): value is Preset[] => Array.isArray(value) && value.every(p =>
++  p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes >= 15 && p.minutes <= 180);
++const presetConflict = () => Object.assign(new Error("Saved presets changed. Check them before trying again."), { code: "conflict" });
+ const defaults = [{minutes:25,title:"Deep block"},{minutes:50,title:"Maker hour"},{minutes:60,title:"Capital hour"},{minutes:15,title:"Quick finish"}];
+ function guard(i: Input, c: WorkerCtx) { if (i.expectedWorkspace !== undefined && i.expectedWorkspace !== c.context.workspace) throw new Error("Workspace changed; reopen Focus."); }
+ async function get<T>(c: WorkerCtx, key: string): Promise<T | undefined> { return (await c.cap<{value?: T}>("storage.kv", "get", {key}))?.value; }
+@@ -175,7 +180,33 @@ export default defineWorker<Actions>({
+  async "focus.session.alarm.v1"(i,c) { return alarm(i,c); },
+  async "focus.session.digest.v1"(i,c) { return digest(i,c); },
+  async "focus.digest.list.v1"(i,c) { return digestList(i,c); },
+- async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,"focus.presets") ?? defaults}; },
+- async "focus.presets.save.v1"(i,c) { if(!Array.isArray(i.presets) || !i.presets.every(p=>p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes>=15 && p.minutes<=180)) throw new Error("Invalid presets"); await set(c,"focus.presets",i.presets,i); return {presets:i.presets}; },
++ async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,PRESETS_KEY) ?? defaults}; },
++ async "focus.presets.save.v1"(i,c) {
++   if (!validPresets(i.presets)) throw new Error("Invalid presets");
++   if (i.expectedPresets === undefined) {
++     await set(c,PRESETS_KEY,i.presets,i);
++   } else {
++     const reviewed = i.expectedPresets;
++     if (!validPresets(reviewed)) throw new Error("Invalid reviewed presets");
++     guard(i,c);
++     const stored = await get<Preset[]>(c,PRESETS_KEY);
++     const current = stored ?? defaults;
++     if (!validPresets(current) || current.length !== reviewed.length ||
++         current.some((preset,index) => preset.title !== reviewed[index]?.title || preset.minutes !== reviewed[index]?.minutes)) {
++       throw presetConflict();
++     }
++     const result = await c.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", {
++       key: PRESETS_KEY,
++       expected: stored == null ? { present: false } : { present: true, value: stored },
++       replacement: { present: true, value: i.presets },
++       expectedWorkspace: c.context.workspace,
++     }).catch(e => {
++       if (e instanceof Error && /Unknown capability op storage\.kv\/compareExchange/i.test(e.message)) throw new Error("Update Mini before saving reviewed presets.");
++       throw e;
++     });
++     if (result?.swapped !== true) throw presetConflict();
++   }
++   return { presets: i.presets };
++ },
+  async "focus.widget.active.v1"(_i,c) { const s=await status(c,false); return {kind:"markdown",title:"Focus",markdown:s.status === "idle" ? "Focus · Idle" : `Focus · ${Math.ceil(s.remainingSeconds/60)}m left`,private:true,...(s.lastDigest?{lastDigest:s.lastDigest}:{})}; },
+ });
+diff --git a/apps/focus/test/ui.test.tsx b/apps/focus/test/ui.test.tsx
+index bfe8394d2..508efcce1 100644
+--- a/apps/focus/test/ui.test.tsx
++++ b/apps/focus/test/ui.test.tsx
+@@ -367,6 +367,32 @@ it("keeps a typed preset private until saving can build on a verified list", asy
+   expect(presetName.value).toBe("My new preset");
+   await act(() => { save.click(); save.click(); });
+   expect(writes()).toEqual([{ name: "focus.presets.save.v1", input: {
+-    expectedWorkspace: "local:one", presets: [{ title: "Deep work", minutes: 50 }, { title: "My new preset", minutes: 25 }],
++    expectedWorkspace: "local:one", expectedPresets: [{ title: "Deep work", minutes: 50 }],
++    presets: [{ title: "Deep work", minutes: 50 }, { title: "My new preset", minutes: 25 }],
+   } }]);
+ });
++
++it("preserves the custom preset if another view changed the saved list", async () => {
++  await mount();
++  const title = host.querySelector<HTMLInputElement>('.custom input[placeholder]')!;
++  const save = () => host.querySelector<HTMLButtonElement>(".custom-row button")!;
++  await act(() => { title.value = "Keep my draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
++  mocks.refusals.set("focus.presets.save.v1", new Error("Saved presets changed. Check them before trying again."));
++  await act(() => { save().click(); });
++  await vi.waitFor(() => expect(host.textContent).toContain("Saved presets changed"));
++  expect(title.value).toBe("Keep my draft");
++  expect(save().disabled).toBe(true);
++  const requests = () => mocks.inputs.filter(call => call.name === "focus.presets.save.v1");
++  expect(requests()).toHaveLength(1);
++  mocks.refusals.delete("focus.presets.save.v1");
++  mocks.presets = [{ title: "Other view", minutes: 30 }];
++  const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Retry presets")!;
++  await act(() => { retry.click(); });
++  await vi.waitFor(() => expect(save().disabled).toBe(false));
++  expect(requests()).toHaveLength(1);
++  await act(() => { save().click(); });
++  expect(requests()[1]?.input).toEqual({
++    presets: [{ title: "Other view", minutes: 30 }, { title: "Keep my draft", minutes: 25 }],
++    expectedPresets: [{ title: "Other view", minutes: 30 }], expectedWorkspace: "local:one",
++  });
++});
+diff --git a/apps/focus/test/worker.test.ts b/apps/focus/test/worker.test.ts
+index 24f2e0336..779c8bda6 100644
+--- a/apps/focus/test/worker.test.ts
++++ b/apps/focus/test/worker.test.ts
+@@ -79,3 +79,30 @@ it.each(["pause", "resume", "cancel", "complete"] as const)("refuses %s from a v
+   expect(c.store.get("focus.session")).toEqual(newer);
+   expect(spy.mock.calls.filter(([id, op]) => id === "schedule" || id === "notify" || op === "compareExchange")).toHaveLength(0);
+ });
++
++it("lets only one preset list change win if two views loaded the same list", async () => {
++  const c = fake();
++  const { presets: reviewed } = await worker["focus.presets.list.v1"]({}, c) as { presets: { title: string; minutes: number }[] };
++  const first = { title: "First window", minutes: 35 }, second = { title: "Second window", minutes: 55 };
++  const save = worker["focus.presets.save.v1"];
++  const results = await Promise.allSettled([
++    save({ presets: [...reviewed, first], expectedPresets: reviewed, expectedWorkspace: "local:one" }, c),
++    save({ presets: [...reviewed, second], expectedPresets: reviewed, expectedWorkspace: "local:one" }, c),
++  ]);
++  expect(results.map(r => r.status)).toEqual(["fulfilled", "rejected"]);
++  expect(results[1]).toMatchObject({ reason: { code: "conflict" } });
++  expect(c.store.get("focus.presets")).toEqual([...reviewed, first]);
++  const { presets: rebased } = await worker["focus.presets.list.v1"]({}, c) as { presets: unknown[] };
++  await save({ presets: [...rebased, second], expectedPresets: rebased, expectedWorkspace: "local:one" }, c);
++  expect(c.store.get("focus.presets")).toEqual([...reviewed, first, second]);
++});
++
++it("does not overwrite newer presets or fall back to an unguarded write", async () => {
++  const c = fake({ legacy: true });
++  const original = [{ title: "Saved elsewhere", minutes: 30 }];
++  c.store.set("focus.presets", original);
++  const save = worker["focus.presets.save.v1"];
++  await expect(save({ presets: [], expectedPresets: [], expectedWorkspace: "local:one" }, c)).rejects.toMatchObject({ code: "conflict" });
++  await expect(save({ presets: [], expectedPresets: original, expectedWorkspace: "local:one" }, c)).rejects.toThrow(/Update Mini/);
++  expect(c.store.get("focus.presets")).toEqual(original);
++});

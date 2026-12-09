@@ -1,0 +1,33 @@
+$ vitest run --passWithNoTests src/template-creation-ui.test.tsx src/template-actions.test.tsx src/template-creation-api.test.ts src/templatepreview.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/template-actions.test.tsx (9 tests) 127ms
+ ❯ src/template-creation-ui.test.tsx (2 tests | 1 failed) 108ms
+   × recovers the exact creation through a same-name arrival and editor reopen without another post 31ms
+     → Cannot read properties of undefined (reading '0')
+   ✓ won't publish a second template if two views submit the same target at once 76ms
+ ✓ src/templatepreview.test.tsx (3 tests) 32ms
+ ✓ src/template-creation-api.test.ts (6 tests) 9ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/template-creation-ui.test.tsx > recovers the exact creation through a same-name arrival and editor reopen without another post
+TypeError: Cannot read properties of undefined (reading '0')
+ ❯ src/template-creation-ui.test.tsx:71:44
+     69|   await addDraft();
+     70|   await click("Save template");
+     71|   const scope = fixture.create.mock.calls[0][0];
+       |                                            ^
+     72|   expect(fixture.create).toHaveBeenCalledExactlyOnceWith(expect.object…
+     73|     account: fixture.account, actor: fixture.actor, org: "org_one", sc…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 3 passed (4)
+      Tests  1 failed | 19 passed (20)
+   Start at  09:17:14
+   Duration  9.42s (transform 2.30s, setup 0ms, collect 4.03s, tests 276ms, environment 3.13s, prepare 508ms)
+
+error: script "test" exited with code 1

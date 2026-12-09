@@ -1,0 +1,61 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Main.toolbar.test.ts (13 tests | 1 failed | 12 skipped) 190ms
+   ↓ answers the band's commands
+   ↓ steps its own bar and tab strip aside while the shell carries them, and takes them back after
+   ↓ a press from the band does what the same button in the pane does
+   ↓ answers the address field with the same rows the in-pane field would show
+   ↓ Return in the band's field opens what was typed in the current tab
+   ↓ ⌘L opens the band's field while it carries the bar, the pane's own otherwise
+   ↓ Ctrl/⌘+Shift+L is the shell's Look panel, not the address field
+   ↓ publishes its state for the band once it is ready, and takes it back when it goes
+   ↓ does not find after the user closes Find during the debounce delay
+   ↓ ignores a late Find error and runs a new query once when Enter beats debounce
+   ↓ closes Find when switching tabs and never carries the old search into the next tab
+   ↓ waits for Find composition and ignores a held Enter before running one fresh search
+   × does not save a new bookmark to a folder another Browser view removed 190ms
+     → expected { folders: [ { …(2) } ], …(1) } to deeply equal { folders: [ { …(2) } ], items: [] }
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Main.toolbar.test.ts > does not save a new bookmark to a folder another Browser view removed
+AssertionError: expected { folders: [ { …(2) } ], …(1) } to deeply equal { folders: [ { …(2) } ], items: [] }
+
+- Expected
++ Received
+
+@@ -3,7 +3,15 @@
+      {
+        "id": "current-fixture-folder",
+        "name": "Travel",
+      },
+    ],
+-   "items": [],
++   "items": [
++     {
++       "addedAt": 1796769736099,
++       "folder": "removed-fixture-folder",
++       "id": "b_mxfab5b7x9rcj",
++       "title": "Reviewed directions",
++       "url": "https://bookmark-fixture.example/",
++     },
++   ],
+  }
+
+ ❯ src/ui/Main.toolbar.test.ts:214:36
+    212|     await act(async () => { save().click(); });
+    213|     await vi.waitFor(() => expect(!dialog() || !!dialog().querySelecto…
+    214|     expect(await mini.kv.get(key)).toEqual(latest);
+       |                                    ^
+    215|     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toC…
+    216|     expect(name.value).toBe("Reviewed directions");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  04:12:14
+   Duration  1.91s (transform 882ms, setup 0ms, collect 1.22s, tests 190ms, environment 248ms, prepare 57ms)
+

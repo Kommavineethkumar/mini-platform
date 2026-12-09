@@ -1,0 +1,9 @@
+   Compiling mini-host v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 29.72s
+     Running tests/uninstall_owned_work.rs (target/debug/deps/uninstall_owned_work-f38aa746ab3c3319)
+
+running 1 test
+test a_reviewed_removal_will_not_touch_an_identical_reinstall ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.14s
+

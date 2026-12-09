@@ -1,0 +1,84 @@
+diff --git a/apps/teamboard/src/TaskSheet.tsx b/apps/teamboard/src/TaskSheet.tsx
+index c96da23977f6f291a8cf764538f6d8dfa61b70b6..3d3ae703ab5e9e3fc240d1d61f4f28c5836594db 100644
+--- a/apps/teamboard/src/TaskSheet.tsx
++++ b/apps/teamboard/src/TaskSheet.tsx
+@@ -124,6 +124,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
+   const [text, setText] = useState("");
+   const [posting, setPosting] = useState(false);
+   const postingComment = useRef(false);
++  const confirmedComments = useRef(0);
+   const listEnd = useRef<HTMLDivElement>(null);
+ 
+   useEffect(() => {
+@@ -147,14 +148,17 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
+     let latest = 0;
+     const refresh = async () => {
+       const request = ++latest;
+-      try {
+-        const rows = await api.comments(task.id);
+-        if (!live || request !== latest) return;
+-        setComments(rows);
+-        setCommentLoadError(null);
+-      } catch (e) {
+-        if (live && request === latest) setCommentLoadError(explain(e));
++      const confirmed = confirmedComments.current;
++      const result = await api.comments(task.id).then(rows => ({ rows }), e => ({ error:explain(e) }));
++      if (!live || request !== latest) return;
++      if (confirmed !== confirmedComments.current) {
++        void refresh();
++        return;
+       }
++      if ("rows" in result) {
++        setComments(result.rows);
++        setCommentLoadError(null);
++      } else setCommentLoadError(result.error);
+     };
+     void refresh();
+     const off = data.board.personal ? undefined : onTaskChanges(() => void refresh());
+@@ -285,6 +289,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
+     setPosting(true);
+     try {
+       const c = await api.addComment(task.id, body, undefined, replyTo ?? undefined);
++      confirmedComments.current++;
+       // A Portal refresh may already show this comment, with newer thread details.
+       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
+       setText(""); setReplyTo(null); onCommented(task.id);
+diff --git a/apps/teamboard/test/task-refresh.test.tsx b/apps/teamboard/test/task-refresh.test.tsx
+index 41223f4e93dd415f80402b0d751c643413aa0b22..d411ad87d8c30437dd1140931b8cfe6fb6636f2c 100644
+--- a/apps/teamboard/test/task-refresh.test.tsx
++++ b/apps/teamboard/test/task-refresh.test.tsx
+@@ -218,6 +218,34 @@ describe("task sheet comments", () => {
+     expect(request.mock.calls.every(c => c[0] === "GET")).toBe(true);
+   });
+ 
++  it("does not remove a confirmed comment when an older read finally returns", async () => {
++    const original: Comment = { id:"root", taskId:task.id, author:task.createdBy, via:null, body:"Before send", createdAt:10 };
++    const sent: Comment = { ...original, id:"sent", body:"My confirmed comment", createdAt:20 };
++    const peer: Comment = { ...original, id:"peer", body:"New teammate comment", createdAt:30 };
++    let finish!: (r: { comments: Comment[] }) => void;
++    const earlier = new Promise<{ comments: Comment[] }>(resolve => { finish = resolve; });
++    let gets = 0;
++    const request = await show(false, async (method, path) => {
++      if (!path.endsWith("/comments")) return { members:[] };
++      if (method === "POST") return { comment:sent };
++      return ++gets === 1 ? { comments:[original] } : gets === 2 ? earlier : { comments:[original, sent, peer] };
++    });
++    await burst();
++    expect(reads(request)).toBe(2);
++    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
++    await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles:true })); });
++    await act(async () => {
++      input.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
++      await vi.advanceTimersByTimeAsync(0);
++    });
++    const rows = () => [...root.querySelectorAll(".cm-body")].map(el => el.textContent);
++    expect(rows()).toEqual([original.body, sent.body]);
++    await act(async () => { finish({ comments:[original] }); await vi.advanceTimersByTimeAsync(0); });
++    expect(rows()).toEqual([original.body, sent.body, peer.body]);
++    expect(reads(request)).toBe(3);
++    expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
++  });
++
+   it("does not refetch on a personal board", async () => {
+     const request = await show(true);
+     await burst();

@@ -1,0 +1,201 @@
+diff --git a/apps/notes/src/BriefPanel.tsx b/apps/notes/src/BriefPanel.tsx
+index 8e6bb1bf..f2cad48f 100644
+--- a/apps/notes/src/BriefPanel.tsx
++++ b/apps/notes/src/BriefPanel.tsx
+@@ -17,6 +17,7 @@ export interface BriefPanelProps {
+ }
+ 
+ type Editing = { id: string; base: Section | undefined; heading: string; body: string };
++type DeleteReview = { section: Section; seq: number; open: BriefPanelProps["open"]; scopeKey: string };
+ 
+ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+ const names = (peers: { name: string }[]) => peers.map((p) => p.name).join(", ");
+@@ -29,6 +30,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+   const [sel, setSel] = useState<string | null>(null);
+   const [edit, setEdit] = useState<Editing | null>(null);
+   const [busy, setBusy] = useState(false);
++  const [deletion, setDeletion] = useState<DeleteReview | null>(null);
+   const [comparing, setComparing] = useState<string | null>(null);
+   const [said, setSaid] = useState("");
+   const listRef = useRef<HTMLUListElement>(null);
+@@ -36,6 +38,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+   const state = useCollabRoom<Section, BriefArrangement, BriefRoom>(room);
+ 
+   useEffect(() => {
++    setDeletion(null);
+     let r: BriefRoom | null = null, s: BriefSession | null = null, gone = false, off = () => {};
+     open().then((opened) => {
+       if (gone) { opened.close(); return; }
+@@ -106,6 +109,32 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+     catch (e) { setError(msg(e)); } finally { setBusy(false); }
+   }
+ 
++  const review = deletion?.open === open && deletion.scopeKey === room?.scope.key ? deletion : null;
++  const canDelete = !readOnly && room?.status === "live";
++
++  function reviewDelete(s: Section) {
++    if (!canDelete || !room || edit || busy) return;
++    const entry = room.get(s.id);
++    if (!entry || entry.pending) return;
++    setError(null);
++    setDeletion({ section: { ...entry.value }, seq: entry.seq, open, scopeKey: room.scope.key });
++  }
++
++  async function deleteReviewed() {
++    if (!session || !review || !canDelete || busy) return;
++    setBusy(true);
++    try {
++      if (!await session.remove(review.section.id, review.seq)) {
++        setError("The shared section changed. Review the section again before deleting it.");
++      }
++    } catch (e) {
++      setError(`Delete not confirmed. Review the section again before retrying. ${msg(e)}`);
++    } finally {
++      setDeletion((current) => current === review ? null : current);
++      setBusy(false);
++    }
++  }
++
+   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
+     if (!session) return;
+     setBusy(true);
+@@ -209,7 +238,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+                   {!readOnly ? (
+                     <div class="brief-actions">
+                       <Button size="sm" disabled={!!edit || busy} onClick={() => startEdit(s)} label={`Edit ${s.heading || "section"}`}>Edit</Button>
+-                      <Button size="sm" kind="ghost" onClick={() => session?.remove(s.id).catch((e) => setError(msg(e)))} label={`Delete ${s.heading || "section"}`}>Delete</Button>
++                      <Button size="sm" kind="ghost" disabled={!canDelete || !!edit || busy || !!room?.get(s.id)?.pending} onClick={() => reviewDelete(s)} label={`Delete ${s.heading || "section"}`}>Delete</Button>
+                     </div>
+                   ) : null}
+                 </div>
+@@ -220,6 +249,19 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
+       </ul>
+       {room && !readOnly ? <Button size="sm" icon="plus" disabled={!!edit || busy} onClick={() => void add()}>Add section</Button> : null}
+ 
++      {review ? (
++        <Dialog alert title="Delete this shared section?" sub={review.section.heading || "Untitled section"}
++          onClose={busy ? undefined : () => setDeletion(null)}
++          footer={<>
++            <Button disabled={busy} onClick={() => setDeletion(null)}>Cancel</Button>
++            <Button kind="danger" disabled={!canDelete || busy} onClick={() => void deleteReviewed()}>Delete section</Button>
++          </>}>
++          <p>This will remove this version of the section for everyone in the project.</p>
++          <p class="brief-body">{review.section.body}</p>
++          {!canDelete ? <p role="status">This section can only be deleted while connected and able to edit.</p> : null}
++        </Dialog>
++      ) : null}
++
+       {draft ? (
+         <Dialog title={`Compare: ${draft.heading || "Untitled section"}`} label="Compare draft" onClose={() => setComparing(null)} width={640}
+           sub={draft.theirs ? "Lines marked “Yours” are only in your draft; lines marked “Shared” are only in the brief." : "This section was deleted from the brief after you started editing."}
+diff --git a/apps/notes/src/brief.ts b/apps/notes/src/brief.ts
+index fe082663..a5f89b23 100644
+--- a/apps/notes/src/brief.ts
++++ b/apps/notes/src/brief.ts
+@@ -233,12 +233,13 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
+       return id;
+     },
+ 
+-    /** Delete a section, only if nobody changed it since this device last saw it. */
+-    async remove(id: string): Promise<void> {
++    /** Delete only the shared revision the person reviewed. An unconditional order write could still apply on refusal. */
++    async remove(id: string, reviewedSeq: number): Promise<boolean> {
+       const cur = room.get(id);
+-      if (!cur) return;
+-      const order = orderedSections(room).map((s) => s.id).filter((x) => x !== id);
+-      await room.batch([{ op: "del", id, ifSeq: cur.seq }, ...(room.capabilities.canArrange ? [{ op: "arr" as const, key: "order", value: order.length ? order : null }] : [])]);
++      if (room.status !== "live" || !room.capabilities.canWrite || !cur || cur.pending || cur.seq !== reviewedSeq) return false;
++      // orderedSections ignores missing IDs. Leave the order alone; the next arrangement can omit the deleted ID.
++      await room.remove(id, { ifSeq: reviewedSeq });
++      return true;
+     },
+ 
+     async move(id: string, by: -1 | 1): Promise<void> {
+diff --git a/apps/notes/test/brief.test.ts b/apps/notes/test/brief.test.ts
+index b7e8a154..35d7b941 100644
+--- a/apps/notes/test/brief.test.ts
++++ b/apps/notes/test/brief.test.ts
+@@ -146,9 +146,9 @@ describe("two writers", () => {
+   });
+ 
+   it("keeps an edit to a section someone deleted meanwhile as a draft", async () => {
+-    const { a, b, roomB, goal } = await twoWriters();
++    const { a, b, roomA, roomB, goal } = await twoWriters();
+     const base = roomB.get(goal)!.value;
+-    await a.remove(goal);
++    await a.remove(goal, roomA.get(goal)!.seq);
+     await settle();
+     const r = await b.save(goal, { heading: "Goal", body: "Still needed." }, base);
+     expect(r.ok).toBe(false);
+diff --git a/apps/notes/test/brief.ui.test.tsx b/apps/notes/test/brief.ui.test.tsx
+index f39fb25a..51b25c3c 100644
+--- a/apps/notes/test/brief.ui.test.tsx
++++ b/apps/notes/test/brief.ui.test.tsx
+@@ -146,6 +146,7 @@ describe("brief screen", () => {
+     await type(area, "Unsent text from this device.");
+     area.focus();
+     await act(async () => { button(b.host, "Delete Goal").click(); });
++    await act(async () => { button(b.host, "Delete section").click(); });
+     await settle();
+     expect(a.host.querySelector("textarea")).toBe(area);
+     expect(document.activeElement).toBe(area);
+@@ -171,6 +172,59 @@ describe("brief screen", () => {
+     expect(portal.log.length).toBe(before);
+   });
+ 
++  it("requires a fresh delete confirmation after a teammate edits the section", async () => {
++    const { portal, ada, ben } = await team();
++    const a = await mount(ada);
++    const b = await mount(ben);
++    const goal = () => orderedSections(b.room()).find(s => s.heading === "Goal");
++    await act(() => { button(a.host, "Delete Goal").click(); });
++    expect(a.host.querySelector('[role="alertdialog"]')?.textContent).toContain("Ship the beta.");
++    await act(() => { button(b.host, "Edit Goal").click(); });
++    await type(must(b.host.querySelector("textarea"), "section editor"), "New plan from Ben.");
++    await act(() => { button(b.host, "Save").click(); });
++    await settle();
++    const afterEdit = portal.log.length;
++    expect(a.host.querySelector('[role="alertdialog"]')?.textContent).not.toContain("New plan from Ben.");
++    await act(() => { button(a.host, "Delete section").click(); });
++    await settle();
++    expect(goal()?.body).toBe("New plan from Ben.");
++    expect(portal.log.length).toBe(afterEdit);
++    expect(a.host.textContent).toContain("Review the section again");
++
++    await act(() => { button(a.host, "Delete Goal").click(); });
++    expect(a.host.querySelector('[role="alertdialog"]')?.textContent).toContain("New plan from Ben.");
++    await act(() => { button(a.host, "Delete section").click(); });
++    await settle();
++    expect(goal()).toBeUndefined();
++    expect(portal.log.slice(afterEdit).map(op => op.op)).toEqual(["del"]);
++    expect(orderedSections(b.room()).map(s => s.heading)).toEqual(["Risks"]);
++  });
++
++  it("refuses a reviewed delete when an unseen teammate edit arrives at Portal first", async () => {
++    const { portal, ada, ben } = await team();
++    const a = await mount(ada);
++    const b = await mount(ben);
++    const goal = () => orderedSections(b.room()).find(s => s.heading === "Goal");
++    await act(() => { button(a.host, "Delete Goal").click(); });
++    const seen = must(goal(), "goal");
++    const seq = must(a.room().get(seen.id), "reviewed version").seq;
++    let release!: () => void;
++    ada.holdNextSend(new Promise<void>(resolve => { release = resolve; }));
++    await act(() => { button(a.host, "Delete section").click(); });
++    try {
++      expect(button(a.host, "Delete section").disabled).toBe(true);
++      await b.room().update(seen.id, { ...seen, body: "Ben wins the race." }, { ifSeq: seq });
++      expect(goal()?.body).toBe("Ben wins the race.");
++    } finally { release(); }
++    const afterEdit = portal.log.length;
++    await settle();
++    expect(goal()?.body).toBe("Ben wins the race.");
++    expect(portal.log.length).toBe(afterEdit);
++    expect(a.host.textContent).toContain("Delete not confirmed");
++    expect(a.host.querySelector('[role="alertdialog"]')).toBeNull();
++    expect(a.host.textContent).not.toContain("Kept drafts");
++  });
++
+   it("shows who is editing which section", async () => {
+     const { ada, ben } = await team();
+     const a = await mount(ada);

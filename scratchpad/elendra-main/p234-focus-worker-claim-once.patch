@@ -1,0 +1,62 @@
+--- a/apps/focus/src/worker.ts
++++ b/apps/focus/src/worker.ts
+@@ -134,8 +134,27 @@
+  let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n]!.completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
+  return {rangeDays:raw,days,totals:{completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0},categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
+ }
++async function claimStart(c: WorkerCtx, i: Input, expected: Session | undefined, replacement: Session) {
++  const conflict = () => Object.assign(new Error("A focus block is already active"), { code: "conflict" });
++  guard(i, c);
++  try {
++    const result = await c.cap<{ swapped: boolean }>("storage.kv", "compareExchange", {
++      key: "focus.session",
++      expected: expected === undefined ? { present: false } : { present: true, value: expected },
++      replacement: { present: true, value: replacement },
++      expectedWorkspace: i.expectedWorkspace,
++    });
++    if (!result.swapped) throw conflict();
++  } catch (e) {
++    if (!(e instanceof Error) || !/Unknown capability op storage\.kv\/compareExchange/i.test(e.message)) throw e;
++    const latest = await get<Session>(c, "focus.session");
++    if (JSON.stringify(latest) !== JSON.stringify(expected)) throw conflict();
++    await set(c, "focus.session", replacement, i);
++  }
++}
++
+ export default defineWorker<Actions>({
+- async "focus.session.start.v1"(i,c) { guard(i,c); const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<15 || minutes>180) throw new Error("Minutes must be between 15 and 180"); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...(typeof i.linkedTaskId === "string" && i.linkedTaskId ? {linkedTaskId:i.linkedTaskId}:{}), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active"}; await set(c,"focus.session",session,i); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session}; },
++ async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<15 || minutes>180) throw new Error("Minutes must be between 15 and 180"); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...(typeof i.linkedTaskId === "string" && i.linkedTaskId ? {linkedTaskId:i.linkedTaskId}:{}), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active"}; await claimStart(c,target,current.session,session); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session}; },
+  async "focus.session.status.v1"(_i,c) { return status(c); },
+  async "focus.session.pause.v1"(i,c) { return update(i,c,"pause"); },
+  async "focus.session.resume.v1"(i,c) { return update(i,c,"resume"); },
+--- a/apps/focus/test/worker.test.ts
++++ b/apps/focus/test/worker.test.ts
+@@ -4,7 +4,7 @@
+ function fake(options: {legacy?: boolean; failGuard?: boolean} = {}) {
+  const store=new Map<string,unknown>();
+  const notifications: unknown[]=[];
+- const ctx:WorkerCtx={actor:{kind:"user"},context:{workspace:"local:one"},settings:{},log(){},invoke:async()=>{throw new Error("unexpected")},async cap(cap,op,args: any):Promise<any>{ if(cap === "notify") { notifications.push(args); return {}; } if(op === "setGuarded" && options.legacy) throw new Error("Unknown capability op storage.kv/setGuarded"); if(op === "setGuarded" && options.failGuard) throw new Error("Workspace changed"); if(op === "compareExchange") { const swapped=JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value); if(swapped) store.set(args.key,args.replacement.value); return {swapped}; } if(op === "get") return {value:store.get(args.key)}; if(op === "set" || op === "setGuarded") {store.set(args.key,args.value);return {}; } throw new Error("unexpected"); }};
++ const ctx:WorkerCtx={actor:{kind:"user"},context:{workspace:"local:one"},settings:{},log(){},invoke:async()=>{throw new Error("unexpected")},async cap(cap,op,args: any):Promise<any>{ if(cap === "notify") { notifications.push(args); return {}; } if(op === "setGuarded" && options.legacy) throw new Error("Unknown capability op storage.kv/setGuarded"); if(op === "setGuarded" && options.failGuard) throw new Error("Workspace changed"); if(op === "compareExchange" && options.legacy) throw new Error("Unknown capability op storage.kv/compareExchange"); if(op === "compareExchange" && options.failGuard) throw new Error("Workspace changed"); if(op === "compareExchange") { const swapped=JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value); if(swapped) store.set(args.key,args.replacement.value); return {swapped}; } if(op === "get") return {value:store.get(args.key)}; if(op === "set" || op === "setGuarded") {store.set(args.key,args.value);return {}; } throw new Error("unexpected"); }};
+  return Object.assign(ctx,{store,notifications});
+ }
+ describe("focus sessions",()=>{
+@@ -23,3 +23,19 @@
+  it("does not fall back on a guarded storage failure",async()=>{const c=fake({failGuard:true});await expect(worker["focus.session.start.v1"]({expectedWorkspace:"local:one"},c)).rejects.toThrow("Workspace changed");expect(c.store.has("focus.session")).toBe(false);});
+  it("cancels a session without a completion notification",async()=>{const c=fake();await worker["focus.session.start.v1"]({},c);await worker["focus.session.cancel.v1"]({},c);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({session:{status:"cancelled"},todayCount:0});expect(c.notifications).toHaveLength(1);});
+ });
++
++it("claims an idle Focus session once across concurrent worker callers", async () => {
++  const c = fake();
++  const start = worker["focus.session.start.v1"];
++  const results = await Promise.allSettled([
++    start({ title: "First view's plan", minutes: 25, expectedWorkspace: "local:one" }, c),
++    start({ title: "Second view's plan", minutes: 50, expectedWorkspace: "local:one" }, c),
++  ]);
++  expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
++  expect(results.filter(r => r.status === "rejected")).toEqual([
++    { status: "rejected", reason: expect.objectContaining({ code: "conflict", message: "A focus block is already active" }) },
++  ]);
++  const winner = results.find(r => r.status === "fulfilled");
++  expect(c.store.get("focus.session")).toEqual((winner?.value as { session: unknown }).session);
++  expect(c.notifications).toHaveLength(1);
++});

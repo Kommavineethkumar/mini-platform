@@ -1,0 +1,44 @@
+--- a/apps/schedule/test/reviewed-event-portal.test.tsx
++++ b/apps/schedule/test/reviewed-event-portal.test.tsx
+@@ -94,22 +94,35 @@
+       return found!;
+     });
+     await act(() => event.click());
+-    if (save) {
+-      const field = root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]')!;
+-      await act(() => { field.value = "Old editor's draft"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+-      await click("Save");
+-    } else {
++    const field = root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]')!;
++    await act(() => { field.value = "Old editor's draft"; field.dispatchEvent(new Event("input", { bubbles: true })); });
++    if (save) await click("Save");
++    else {
+       await click("Delete");
++      expect(document.activeElement).toBe(btn("Keep them"));
+       await click("All of them");
+     }
+     await arrived;
++    if (!save) {
++      await act(() => {
++        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
++      });
++      expect(root.contains(field)).toBe(true);
++      expect(field.value).toBe("Old editor's draft");
++    }
+     expect(authorOps).toEqual([expect.objectContaining({ op: save ? "set" : "del", id: "fixture-event", ifSeq: initial.seq })]);
+     const newer = { ...original, title: "Teammate changed the series", notes: "Teammate notes are intact" };
+     const saved = await peer.update("fixture-event", newer, { ifSeq: initial.seq });
+     expect(saved.seq).toBe(initial.seq + 1);
+     release();
+     await vi.waitFor(() => expect(root.textContent).toContain("Look at it again"));
+-    if (save) expect(root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]')?.value).toBe("Old editor's draft");
++    expect(root.contains(field)).toBe(true);
++    expect(field.value).toBe("Old editor's draft");
++    if (!save) {
++      expect(document.activeElement).toBe(field);
++      expect(btn("Keep them")).toBeUndefined();
++      expect(btn("Save").disabled).toBe(false);
++    }
+     expect(authorOps).toHaveLength(1);
+   } finally {
+     release();

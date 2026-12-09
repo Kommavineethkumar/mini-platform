@@ -1,0 +1,105 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/history.host.test.ts -t 'clears real Browser history'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stderr | src/history.host.test.ts > clears real Browser history before older reads or queued visits can return, including after restart
+Error: connect ECONNREFUSED 127.0.0.1:49704
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16) {
+  errno: -61,
+  code: 'ECONNREFUSED',
+  syscall: 'connect',
+  address: '127.0.0.1',
+  port: 49704
+}
+
+stderr | src/history.host.test.ts > clears real Browser history before older reads or queued visits can return, including after restart
+Error: connect ECONNREFUSED 127.0.0.1:49704
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16) {
+  errno: -61,
+  code: 'ECONNREFUSED',
+  syscall: 'connect',
+  address: '127.0.0.1',
+  port: 49704
+}
+
+ ✓ src/history.host.test.ts (17 tests | 16 skipped) 349ms
+   ✓ clears real Browser history before older reads or queued visits can return, including after restart  348ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 16 skipped (17)
+   Start at  10:21:32
+   Duration  1.14s (transform 377ms, setup 0ms, collect 518ms, tests 349ms, environment 84ms, prepare 28ms)
+
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/history.host.test.ts -t 'clears real Browser history'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stderr | src/history.host.test.ts > clears real Browser history before older reads or queued visits can return, including after restart
+Error: connect ECONNREFUSED 127.0.0.1:49818
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16) {
+  errno: -61,
+  code: 'ECONNREFUSED',
+  syscall: 'connect',
+  address: '127.0.0.1',
+  port: 49818
+}
+
+stderr | src/history.host.test.ts > clears real Browser history before older reads or queued visits can return, including after restart
+Error: connect ECONNREFUSED 127.0.0.1:49818
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16) {
+  errno: -61,
+  code: 'ECONNREFUSED',
+  syscall: 'connect',
+  address: '127.0.0.1',
+  port: 49818
+}
+
+ ✓ src/history.host.test.ts (17 tests | 16 skipped) 321ms
+   ✓ clears real Browser history before older reads or queued visits can return, including after restart  321ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 16 skipped (17)
+   Start at  10:21:34
+   Duration  1.16s (transform 388ms, setup 0ms, collect 557ms, tests 321ms, environment 84ms, prepare 27ms)
+
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/history.host.test.ts -t 'clears real Browser history'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stderr | src/history.host.test.ts > clears real Browser history before older reads or queued visits can return, including after restart
+Error: connect ECONNREFUSED 127.0.0.1:49936
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16) {
+  errno: -61,
+  code: 'ECONNREFUSED',
+  syscall: 'connect',
+  address: '127.0.0.1',
+  port: 49936
+}
+
+stderr | src/history.host.test.ts > clears real Browser history before older reads or queued visits can return, including after restart
+Error: connect ECONNREFUSED 127.0.0.1:49936
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16) {
+  errno: -61,
+  code: 'ECONNREFUSED',
+  syscall: 'connect',
+  address: '127.0.0.1',
+  port: 49936
+}
+
+ ✓ src/history.host.test.ts (17 tests | 16 skipped) 384ms
+   ✓ clears real Browser history before older reads or queued visits can return, including after restart  383ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 16 skipped (17)
+   Start at  10:21:35
+   Duration  1.18s (transform 368ms, setup 0ms, collect 511ms, tests 384ms, environment 81ms, prepare 27ms)
+

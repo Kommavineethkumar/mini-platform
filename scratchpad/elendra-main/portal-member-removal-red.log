@@ -1,0 +1,50 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/member-paging-ui.test.ts -t 'dismisses a member removal'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/member-paging-ui.test.ts (4 tests | 1 failed | 3 skipped) 176ms
+   ↓ does not fetch a roster at boot, pages Members, and loads complete options only on a picker view
+   ↓ never displays late results from an old search or org, and accepts an older unpaged server
+   ↓ can go back to the previous member page while the next page is slow or unavailable
+   × dismisses a member removal when the organization changes, and requires a fresh review 176ms
+     → expected [ { …(3) } ] to deeply equal []
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/member-paging-ui.test.ts > dismisses a member removal when the organization changes, and requires a fresh review
+AssertionError: expected [ { …(3) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "body": undefined,
++     "method": "DELETE",
++     "path": "/orgs/alpha/members/alpha-first",
++   },
++ ]
+
+ ❯ src/member-paging-ui.test.ts:166:61
+    164|   await act(async () => { old.click(); });
+    165|   expect(confirm()).toBeUndefined();
+    166|   expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]…
+       |                                                             ^
+    167| 
+    168|   await act(() => remove().click());
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  18:06:07
+   Duration  1.39s (transform 534ms, setup 0ms, collect 713ms, tests 176ms, environment 249ms, prepare 44ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/portal@0.1.0 test: `vitest run --passWithNoTests src/member-paging-ui.test.ts -t 'dismisses a member removal'`
+Exit status 1

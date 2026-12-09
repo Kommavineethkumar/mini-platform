@@ -1,0 +1,102 @@
+diff --git a/apps/terminal/src/ProfileDialog.tsx b/apps/terminal/src/ProfileDialog.tsx
+index fbf75afd2..9a38dce31 100644
+--- a/apps/terminal/src/ProfileDialog.tsx
++++ b/apps/terminal/src/ProfileDialog.tsx
+@@ -1,5 +1,5 @@
+ // Manage profiles: what a new terminal runs, where it starts, extra environment and its colour scheme.
+-import { useState } from "preact/hooks";
++import { useRef, useState } from "preact/hooks";
+ import { Button, Dialog, LinkButton } from "@mini/kit";
+ import { DEFAULT_PROFILE, readProfile, splitArgs, type Profile } from "./profiles";
+ import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
+@@ -13,11 +13,20 @@ const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell
+ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile[]): void; onClose(): void }) {
+   const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
+   const [list, setList] = useState<Profile[]>(custom);
+-  const [edit, setEdit] = useState<Draft | null>(null);
++  const [edit, showEdit] = useState<Draft | null>(null);
++  const draft = useRef<Draft | null>(null);
++  const setEdit = (next: Draft | null) => {
++    draft.current = next;
++    showEdit(next);
++  };
++  const patch = (key: keyof Draft, value: string) => {
++    if (draft.current) setEdit({ ...draft.current, [key]: value });
++  };
+ 
+   const commit = () => {
+-    if (!edit) return;
+-    const p = readProfile({ ...edit, id: edit.id || `p${Date.now().toString(36)}`, args: splitArgs(edit.args), env: parseEnv(edit.env) });
++    const reviewed = draft.current;
++    if (!reviewed) return;
++    const p = readProfile({ ...reviewed, id: reviewed.id || `p${Date.now().toString(36)}`, args: splitArgs(reviewed.args), env: parseEnv(reviewed.env) });
+     if (!p) return;
+     setList((l) => (l.some((x) => x.id === p.id) ? l.map((x) => (x.id === p.id ? p : x)) : [...l, p]));
+     setEdit(null);
+@@ -25,8 +34,8 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
+   const field = (k: keyof Draft, label: string, hint: string, multi = false) => (
+     <label class="pfield"><span>{label}</span>
+       {multi
+-        ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => setEdit({ ...edit!, [k]: (e.target as HTMLTextAreaElement).value })} placeholder={hint} />
+-        : <input class="inp" spellcheck={false} value={edit![k]} onInput={(e) => setEdit({ ...edit!, [k]: (e.target as HTMLInputElement).value })} placeholder={hint} />}
++        ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)} placeholder={hint} />
++        : <input class="inp" spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)} placeholder={hint} />}
+     </label>
+   );
+ 
+@@ -45,7 +54,7 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
+           {field("cwd", "Start in", "Empty for the workspace folder, or e.g. ~/projects/api")}
+           {field("env", "Environment", "NODE_ENV=development (one per line)", true)}
+           <label class="pfield"><span>Colours</span>
+-            <select class="inp" value={edit.scheme} onChange={(e) => setEdit({ ...edit, scheme: (e.target as HTMLSelectElement).value })}>
++            <select class="inp" value={edit.scheme} onChange={(e) => patch("scheme", e.currentTarget.value)}>
+               <option value="">Use the Terminal setting</option>
+               {SCHEME_IDS.map((s) => <option key={s} value={s}>{SCHEME_NAMES[s]}</option>)}
+             </select>
+diff --git a/apps/terminal/test/profile-dialog.ui.test.tsx b/apps/terminal/test/profile-dialog.ui.test.tsx
+new file mode 100644
+index 000000000..6a9fb348f
+--- /dev/null
++++ b/apps/terminal/test/profile-dialog.ui.test.tsx
+@@ -0,0 +1,41 @@
++// @vitest-environment happy-dom
++import { render } from "preact";
++import { act } from "preact/test-utils";
++import { expect, it, vi } from "vitest";
++import { ProfileDialog } from "../src/ProfileDialog";
++
++it("keeps the latest profile fields even when Keep is pressed before repaint", async () => {
++  const root = document.body.appendChild(document.createElement("div"));
++  const onSave = vi.fn();
++  const profile = { id: "fixture", name: "Old fixture", shell: "old-program", args: [], cwd: "", env: {}, scheme: "" as const };
++  const button = (label: string) => {
++    const el = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
++    if (!el) throw new Error("Missing profile control: " + label);
++    return el;
++  };
++  const type = (placeholder: string, text: string) => {
++    const input = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")]
++      .find(el => el.placeholder === placeholder);
++    if (!input) throw new Error("Missing profile field: " + placeholder);
++    input.value = text;
++    input.dispatchEvent(new Event("input", { bubbles: true }));
++  };
++  try {
++    await act(() => render(<ProfileDialog profiles={[profile]} onSave={onSave} onClose={() => {}} />, root));
++    await act(() => button("Edit").click());
++    await act(() => {
++      type("Node REPL", "Reviewed fixture");
++      type("Empty for your login shell, or e.g. fish, /usr/local/bin/bash, node", "fixture-program");
++      type("-l", '--name "synthetic value"');
++      type("NODE_ENV=development (one per line)", "FIXTURE_MODE=sample");
++      const keep = button("Keep"); keep.click(); keep.click();
++    });
++    await act(() => button("Save").click());
++    expect(onSave).toHaveBeenCalledExactlyOnceWith([{
++      ...profile, name: "Reviewed fixture", shell: "fixture-program", args: ["--name", "synthetic value"], env: { FIXTURE_MODE: "sample" },
++    }]);
++  } finally {
++    await act(() => render(null, root));
++    root.remove();
++  }
++});

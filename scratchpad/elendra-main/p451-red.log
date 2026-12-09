@@ -1,0 +1,84 @@
+$ vitest run --passWithNoTests src/collab.test.ts -t "saved Team Board report"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/collab.test.ts (26 tests | 1 failed | 25 skipped) 6ms
+   ↓ snapshots > the author and org owners/admins may delete
+   ↓ snapshots > so may the admin of the workspace or the manager of the project it is shared to
+   ↓ snapshots > says where it is shared
+   ↓ snapshots > labels kinds, including unknown ones
+   ↓ research packet view > lists pages in order, links only web URLs, and drops entries without a url
+   ↓ research packet view > leaves other bodies alone
+   ↓ viewOfSnapshot > shows text bodies as text
+   ↓ viewOfSnapshot > lays a board out by column
+   × viewOfSnapshot > shows a saved Team Board report by column without reinterpreting other JSON reports 5ms
+     → expected { kind: 'text', …(1) } to deeply equal { kind: 'board', …(1) }
+   ↓ viewOfSnapshot > lists items and flat records
+   ↓ viewOfSnapshot > falls back to JSON for anything else
+   ↓ skills > publish, retract and history follow PORTAL_API.md
+   ↓ skills > validates like the server
+   ↓ skills > counts UTF-8 bytes, not characters
+   ↓ skills > knows when publishing would change nothing
+   ↓ skills > slugs a typed title into a valid name
+   ↓ memberNews > lists recent policy and skill publishes, newest first, for any member
+   ↓ memberNews > is empty when nothing is recent or nothing loaded
+   ↓ scoped team skills (owner decision 4) > lets workspace admins and project managers publish for their own scope
+   ↓ scoped team skills (owner decision 4) > labels where a skill applies
+   ↓ evidence review (Prompt 25) > reads an old packet with no evidence fields
+   ↓ evidence review (Prompt 25) > tells a quote, an Agent summary and a claim apart
+   ↓ evidence review (Prompt 25) > groups reviews by entry, ignores other packets and non-reviews, latest review per person wins
+   ↓ evidence review (Prompt 25) > lets someone change their mind with a newer review
+   ↓ evidence review (Prompt 25) > rejects malformed reviews
+   ↓ snapshotMetaOf > reads the author from the Portal's createdBy, keeping anything already there
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/collab.test.ts > viewOfSnapshot > shows a saved Team Board report by column without reinterpreting other JSON reports
+AssertionError: expected { kind: 'text', …(1) } to deeply equal { kind: 'board', …(1) }
+
+- Expected
++ Received
+
+  {
+-   "columns": [
+-     {
+-       "name": "To do",
+-       "tasks": [
+-         {
+-           "notes": null,
+-           "title": "First task",
+-         },
+-       ],
+-     },
+-     {
+-       "name": "Done",
+-       "tasks": [
+-         {
+-           "notes": "Shared note",
+-           "title": "Finished task",
+-         },
+-       ],
+-     },
+-   ],
+-   "kind": "board",
++   "kind": "text",
++   "text": "{\"board\":{\"id\":\"board\",\"columns\":[{\"id\":\"todo\",\"name\":\"To do\"},{\"id\":\"done\",\"name\":\"Done\"}]},\"view\":\"board\",\"filter\":{},\"counts\":{\"shown\":2,\"total\":3},\"tasks\":[{\"title\":\"First task\",\"column\":\"todo\"},{\"title\":\"Finished task\",\"column\":\"done\",\"notes\":\"Shared note\"}]}",
+  }
+
+ ❯ src/collab.test.ts:73:51
+     71|     const tasks = [{ title: "First task", column: "todo" }, { title: "…
+     72|     const saved = { board, view: "board", filter: {}, counts: { shown:…
+     73|     expect(viewOfSnapshot(JSON.stringify(saved))).toEqual({ kind: "boa…
+       |                                                   ^
+     74|       { name: "To do", tasks: [{ title: "First task", notes: null }] },
+     75|       { name: "Done", tasks: [{ title: "Finished task", notes: "Shared…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 25 skipped (26)
+   Start at  15:50:56
+   Duration  302ms (transform 55ms, setup 0ms, collect 54ms, tests 6ms, environment 0ms, prepare 50ms)
+
+error: script "test" exited with code 1

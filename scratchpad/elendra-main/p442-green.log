@@ -1,0 +1,16 @@
+$ vitest run --passWithNoTests src/ui/BookmarkDialog.test.tsx src/ui/Omnibox.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/ui/BookmarkDialog.test.tsx (6 tests) 19ms
+stdout | src/ui/Omnibox.test.tsx > Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed
+[measure] suggest() runs for 7 keys typed 15 ms apart: 3
+
+ ✓ src/ui/Omnibox.test.tsx (7 tests) 28ms
+
+ Test Files  2 passed (2)
+      Tests  13 passed (13)
+   Start at  15:05:42
+   Duration  508ms (transform 190ms, setup 0ms, collect 419ms, tests 47ms, environment 177ms, prepare 64ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,53 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/agent-plan-comparison.ui.test.tsx (4 tests | 1 failed | 3 skipped) 10ms
+   ↓ retries the same plan pair without showing any partial comparison
+   ↓ does not show a late comparison if you close while retrying
+   × moves focus into the comparison and returns it on explicit close 10ms
+     → expected <body><div>…(1)</div></body> to be <section …(1)><p></p>
+…(3)</section> // Object.is equality
+   ↓ does not take focus from elsewhere when returning to the window clears the comparison
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/agent-plan-comparison.ui.test.tsx > moves focus into the comparison and returns it on explicit close
+AssertionError: expected <body><div>…(1)</div></body> to be <section …(1)><p></p>
+…(3)</section> // Object.is equality
+
+- Expected
++ Received
+
+@@ -1,5 +1,7 @@
++ <body>
++   <div>
+      <section
+        aria-label="Plan comparison: versions 2 and 3"
+      >
+        <p>
+          Text changes only. This does not sign off on either plan or move the task.
+@@ -43,5 +45,7 @@
+          type="button"
+        >
+          Close plan comparison
+        </button>
+      </section>
++   </div>
++ </body>
+
+ ❯ test/agent-plan-comparison.ui.test.tsx:59:34
+     57|   const panel = root.querySelector('[aria-label="Plan comparison: vers…
+     58|   expect(panel).not.toBeNull();
+     59|   expect(document.activeElement).toBe(panel);
+       |                                  ^
+     60|   await click("Close plan comparison");
+     61|   expect(document.activeElement).toBe(button("Compare versions 2 and 3…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  01:05:39
+   Duration  1.09s (transform 464ms, setup 0ms, collect 625ms, tests 10ms, environment 170ms, prepare 41ms)
+

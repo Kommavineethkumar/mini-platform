@@ -1,0 +1,12 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/ui-platform-wait.test.ts (20 tests) 28ms
+ ✓ test/hooks-hardening.test.ts (47 tests) 453ms
+ ✓ test/composer.test.tsx (17 tests) 44ms
+
+ Test Files  3 passed (3)
+      Tests  84 passed (84)
+   Start at  02:11:53
+   Duration  1.36s (transform 658ms, setup 0ms, collect 1.26s, tests 525ms, environment 153ms, prepare 93ms)
+

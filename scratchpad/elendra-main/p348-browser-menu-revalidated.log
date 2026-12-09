@@ -1,0 +1,11 @@
+$ vitest run --passWithNoTests src/ui/Offscreen.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/ui/Offscreen.test.tsx (8 tests) 567ms
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  09:30:44
+   Duration  1.60s (transform 262ms, setup 0ms, collect 363ms, tests 567ms, environment 269ms, prepare 78ms)
+

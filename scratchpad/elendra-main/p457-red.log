@@ -1,0 +1,80 @@
+$ vitest run test/bot-header.test.tsx -t "unchecked immediately"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/bot-header.test.tsx (18 tests | 1 failed | 17 skipped) 90ms
+   ↓ The bot's header: who it is and what it is doing > shows the avatar, the name, the role while there is no tagline, and the state in words
+   ↓ The bot's header: who it is and what it is doing > shows the bot's own tagline once it has one
+   ↓ The bot's header: who it is and what it is doing > says a failed last run in words, and draws the avatar in trouble
+   ↓ The bot's header: one menu > has the bot itself (which opens its profile), one menu button and no other header buttons
+   ↓ The bot's header: one menu > lists Start fresh, Edit profile, Open Bot Studio, Duplicate, Export and Delete, in that order
+   ↓ The bot's header: one menu > Edit profile asks the chat for the bot's settings, and closes the menu
+   ↓ The bot's header: one menu > Open Bot Studio opens the Studio on this bot
+   ↓ The bot's header: one menu > Duplicate makes a copy under its own name and opens it
+   ↓ The bot's header: one menu > says why when a copy cannot be made
+   ↓ The bot's header: one menu > Export opens the pack export for this bot alone
+   ↓ The bot's header: one menu > Delete asks about the bot by name, says what goes with it, and deletes it
+   ↓ The bot's header: one menu > Cancel leaves the bot as it was
+   ↓ Deleting from the chat list > names the bot there too
+   ↓ Deleting from the chat list > still asks about a plain chat as a chat
+   ↓ Deleting from the chat list > runs one explicit chat deletion for two confirm clicks in the same tick
+   × Deleting from the chat list > keeps Agent-created files when optional cleanup is unchecked immediately before confirmation 90ms
+     → expected "remove" to be called once with arguments: [ 'conv_fixture', …(1) ]
+
+Received: 
+
+  1st remove call:
+
+  [
+    "conv_fixture",
+    {
+-     "deleteFiles": false,
++     "deleteFiles": true,
+      "forgetMemory": false,
+    },
+  ]
+
+
+Number of calls: 1
+
+   ↓ Deleting from the chat list > waits for the cleanup preview and never selects optional cleanup after an unreadable preview
+   ↓ Deleting from the chat list > says a run is stopped first while one is going
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/bot-header.test.tsx > Deleting from the chat list > keeps Agent-created files when optional cleanup is unchecked immediately before confirmation
+AssertionError: expected "remove" to be called once with arguments: [ 'conv_fixture', …(1) ]
+
+Received: 
+
+  1st remove call:
+
+  [
+    "conv_fixture",
+    {
+-     "deleteFiles": false,
++     "deleteFiles": true,
+      "forgetMemory": false,
+    },
+  ]
+
+
+Number of calls: 1
+
+ ❯ test/bot-header.test.tsx:267:20
+    265|     expect(checkbox.checked).toBe(true);
+    266|     await act(() => { check(false); confirm.click(); });
+    267|     expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, { forgetMemo…
+       |                    ^
+    268|   });
+    269| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 17 skipped (18)
+   Start at  16:20:48
+   Duration  1.76s (transform 2.33s, setup 0ms, collect 1.24s, tests 90ms, environment 149ms, prepare 45ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,140 @@
+diff --git a/apps/notes/manifest.json b/apps/notes/manifest.json
+index e9544c8cd..1a87d9f1e 100644
+--- a/apps/notes/manifest.json
++++ b/apps/notes/manifest.json
+@@ -204,6 +204,11 @@
+             "type": "boolean",
+             "description": "Delete for good instead of moving to Trash"
+           },
++          "expectedTrashedAt": {
++            "type": "integer",
++            "minimum": 0,
++            "description": "For a reviewed permanent delete, the original Trash timestamp"
++          },
+           "expectedWorkspace": {
+             "type": "string",
+             "description": "Reject the write if the active workspace has changed"
+diff --git a/apps/notes/src/core.ts b/apps/notes/src/core.ts
+index f08944046..fcf0daec0 100644
+--- a/apps/notes/src/core.ts
++++ b/apps/notes/src/core.ts
+@@ -22,7 +22,7 @@ export type NotesActions = {
+   "notes.list.v1": { input: { pinned?: boolean; limit?: number } | undefined; output: { notes: NoteView[] } };
+   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
+   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView } };
+-  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string }; output: { deleted: boolean } };
++  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { deleted: boolean } };
+   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean } };
+   "notes.trash.list.v1": { input: { limit?: number } | undefined; output: { notes: NoteView[] } };
+   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
+diff --git a/apps/notes/src/worker.ts b/apps/notes/src/worker.ts
+index baa2f4765..16b9bc25e 100644
+--- a/apps/notes/src/worker.ts
++++ b/apps/notes/src/worker.ts
+@@ -419,6 +419,21 @@ export default defineWorker<NotesActions>({
+     const id = requireId(input?.id);
+     const cur = await kv.get(ctx, id, input.expectedWorkspace);
+     if (!cur) return { deleted: false };
++    if (input.expectedTrashedAt !== undefined) {
++      const expected = input.expectedTrashedAt;
++      if (input.permanent !== true || !Number.isSafeInteger(expected) || expected < 0) throw new Error("A reviewed deletion needs its original Trash timestamp.");
++      if (cur.trashedAt !== expected) return { deleted: false };
++      const key = KEY_PREFIX + id;
++      const result = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", {
++        expectedWorkspace: input.expectedWorkspace,
++        checks: { [key]: { present: true, value: cur } },
++        deleteKeys: [key, REV_PREFIX + id],
++      }).catch(e => {
++        if (unsupported(e)) throw new Error("Update Mini before permanently deleting a reviewed note.");
++        throw e;
++      });
++      return { deleted: result?.swapped === true };
++    }
+     if (input.permanent !== true) {
+       // Deleting moves the note to Trash. A note already there is not deleted again: only `permanent` removes it for good.
+       if (isTrashed(cur)) return { deleted: false };
+diff --git a/apps/notes/test/fake-ctx.ts b/apps/notes/test/fake-ctx.ts
+index 190a2b53d..e54c55311 100644
+--- a/apps/notes/test/fake-ctx.ts
++++ b/apps/notes/test/fake-ctx.ts
+@@ -15,11 +15,21 @@ export function fakeCtx(settings: Record<string, unknown> = {}) {
+       if (capability === "storage.docs") throw new Error("Unknown capability storage.docs.");
+       calls.push({ capability, op, args });
+       if (capability !== "storage.kv") throw new Error(`capability ${capability} was not declared`);
+-      if (op.endsWith("Guarded") && args.expectedWorkspace !== ctx.context.workspace) throw new Error("workspace changed");
++      if ((op.endsWith("Guarded") || args.expectedWorkspace !== undefined) && args.expectedWorkspace !== ctx.context.workspace) throw new Error("workspace changed");
+       switch (op.replace(/Guarded$/, "")) {
+         case "get": return { value: store.has(args.key) ? structuredClone(store.get(args.key)) : null } as any;
+         case "set": store.set(args.key, structuredClone(args.value)); return {} as any;
+         case "delete": store.delete(args.key); return {} as any;
++        case "compareExchangeMany": {
++          const checks = Object.entries(args.checks) as [string, { present: boolean; value?: unknown }][];
++          const matches = checks.every(([key, check]) => store.has(key) === check.present &&
++            (!check.present || JSON.stringify(store.get(key)) === JSON.stringify(check.value)));
++          if (matches) {
++            for (const key of args.deleteKeys ?? []) store.delete(key);
++            for (const [key, value] of Object.entries(args.entries ?? {})) store.set(key, structuredClone(value));
++          }
++          return { swapped: matches } as any;
++        }
+         case "list": return { keys: [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")).sort() } as any;
+       }
+       throw new Error(`unknown op ${op}`);
+diff --git a/apps/notes/test/notes2.test.ts b/apps/notes/test/notes2.test.ts
+index db76be2b2..57617dcf4 100644
+--- a/apps/notes/test/notes2.test.ts
++++ b/apps/notes/test/notes2.test.ts
+@@ -138,6 +138,53 @@ describe("trash", () => {
+     await expect(worker["notes.restore.v1"]({ id: a.id }, ctx)).rejects.toThrow(/No note/);
+   });
+ 
++  it("binds a reviewed permanent delete to the exact trashed note even if it is restored during confirmation", async () => {
++    const { ctx, store, calls } = fakeCtx();
++    const { id } = await worker["notes.create.v1"]({ text: "Original" }, ctx);
++    const ws = ctx.context.workspace;
++    await worker["notes.update.v1"]({ id, text: "Revised" }, ctx);
++    await worker["notes.delete.v1"]({ id }, ctx);
++    const [review] = (await worker["notes.trash.list.v1"](undefined, ctx)).notes;
++    const history = await worker["notes.revisions.list.v1"]({ id }, ctx);
++    expect(history.revisions).toHaveLength(1);
++    const expectedTrashedAt = review!.trashedAt!;
++    const input = { id, permanent: true, expectedWorkspace: ws, expectedTrashedAt };
++    expect(await worker["notes.delete.v1"]({ ...input, expectedTrashedAt: expectedTrashedAt + 1 }, ctx)).toEqual({ deleted: false });
++    expect(calls.some(call => call.op === "compareExchangeMany")).toBe(false);
++    const cap = ctx.cap;
++    ctx.cap = async (capability, op, args) => {
++      if (op === "compareExchangeMany") {
++        ctx.cap = cap;
++        await worker["notes.restore.v1"]({ id, expectedWorkspace: ws }, ctx);
++      }
++      return cap(capability, op, args);
++    };
++    expect(await worker["notes.delete.v1"](input, ctx)).toEqual({ deleted: false });
++    expect(await worker["notes.revisions.list.v1"]({ id }, ctx)).toEqual(history);
++    expect((await worker["notes.list.v1"](undefined, ctx)).notes).toEqual([expect.objectContaining({ id, text: "Revised" })]);
++
++    await worker["notes.delete.v1"]({ id }, ctx);
++    const [fresh] = (await worker["notes.trash.list.v1"](undefined, ctx)).notes;
++    expect(await worker["notes.delete.v1"]({ ...input, expectedTrashedAt: fresh!.trashedAt! }, ctx)).toEqual({ deleted: true });
++    expect([...store.keys()]).toEqual([]);
++  });
++
++  it("never falls back to an unconditional delete when guarded storage is unavailable", async () => {
++    const { ctx, store, calls } = fakeCtx();
++    const { id } = await worker["notes.create.v1"]({ text: "Keep the reviewed note" }, ctx);
++    await worker["notes.delete.v1"]({ id }, ctx);
++    const [review] = (await worker["notes.trash.list.v1"](undefined, ctx)).notes;
++    const cap = ctx.cap;
++    ctx.cap = async (capability, op, args) => {
++      if (op === "compareExchangeMany") throw new Error("unknown op compareExchangeMany");
++      return cap(capability, op, args);
++    };
++    await expect(worker["notes.delete.v1"]({ id, permanent: true, expectedTrashedAt: review!.trashedAt! }, ctx))
++      .rejects.toThrow(/Update Mini/);
++    expect(store.get(`note:${id}`)).toMatchObject({ text: "Keep the reviewed note", trashedAt: review!.trashedAt });
++    expect(calls.some(call => call.op === "delete" || call.op === "deleteGuarded")).toBe(false);
++  });
++
+   it("the sidebar drops a pinned note when it is trashed and gets it back on restore", async () => {
+     const { ctx, calls } = fakeCtx();
+     const { id } = await worker["notes.create.v1"]({ text: "Pinned", pinned: true }, ctx);

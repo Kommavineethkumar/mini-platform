@@ -1,0 +1,40 @@
+$ vitest run --passWithNoTests src/template-creation-ui.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/template-creation-ui.test.tsx (3 tests | 2 failed) 2121ms
+   × recovers the exact creation through a same-name arrival and editor reopen without another post 1028ms
+     → expected true to be false // Object.is equality
+   ✓ won't publish a second template if two views submit the same target at once 85ms
+   × opens neither the old receipt nor its draft when the target changes during Check 1006ms
+     → expected true to be false // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/template-creation-ui.test.tsx > recovers the exact creation through a same-name arrival and editor reopen without another post
+ FAIL  src/template-creation-ui.test.tsx > opens neither the old receipt nor its draft when the target changes during Check
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/template-creation-ui.test.tsx:57:67
+     55|   const input = location.querySelector("select")!;
+     56|   await act(() => { input.value = draft.packageId; input.dispatchEvent…
+     57|   await vi.waitFor(() => expect(button("Add", location).disabled).toBe…
+       |                                                                   ^
+     58|   await click("Add", location);
+     59|   await vi.waitFor(() => expect(button("Save template", location).disa…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  09:18:10
+   Duration  4.98s (transform 1.14s, setup 0ms, collect 1.67s, tests 2.12s, environment 641ms, prepare 148ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,4 @@
+   Compiling mini-host v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-host)
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 27s
+  Executable unittests src/lib.rs (target/debug/deps/mini_host-ddebcf91637f8dd1)

@@ -1,0 +1,170 @@
+// Headless worker: the data-only agent actions. Reads and writes the same storage.kv keys as the UI.
+// Private tabs live in a different key and are never read here.
+import { addBookmark, addFolder, emptyBookmarks } from "./core/bookmarks";
+import { searchHistory } from "./core/history";
+import { wakeEntries, type SidebarEntry } from "./core/sidebar";
+import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { emptyTabs, tabsReducer } from "./core/tabs";
+import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
+import { hostOf, normalizeWebUrl } from "./core/url";
+import { recentPagesWidget, tabsWidget } from "./widgets";
+import { GROUP_COLORS } from "./core/types";
+
+interface Ctx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>; log?(...a: unknown[]): void }
+
+const get = async <T>(ctx: Ctx, key: string): Promise<T | undefined> => (await ctx.cap("storage.kv", "get", { key }))?.value ?? undefined;
+const set = (ctx: Ctx, key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
+
+async function updateSharedTabs<T>(ctx: Ctx, plan: (current: TabsState) => { state: TabsState; result: T }) {
+  const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
+  for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+    const stored = await get<TabsState>(ctx, KV.tabs);
+    const current = stored ?? emptyTabs();
+    const update = plan(current);
+    if (update.state === current || await write(KV.tabs, stored, update.state)) return update;
+  }
+  throw new Error("The tab list kept changing while saving.");
+}
+
+class InvalidInput extends Error { code = "invalid_input"; }
+
+const id = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+
+export default {
+  async "browser.tabs.list.v1"(_input: unknown, ctx: Ctx) {
+    const s = await get<TabsState>(ctx, KV.tabs);
+    const groups = new Map((s?.groups ?? []).map((g) => [g.id, g.name]));
+    const tabs = (s?.tabs ?? []).filter((t) => !t.private).map((t) => ({
+      id: t.id, url: t.url, title: t.title, pinned: t.pinned, agent: t.agent,
+      group: t.group ? groups.get(t.group) ?? null : null, sleeping: !!t.sleeping,
+      active: t.id === s?.activeId, lastActive: t.lastActive,
+      snoozedUntil: t.snoozedUntil ?? null,
+    }));
+    return { tabs };
+  },
+
+  /**
+   * The agent tidies the person's tabs. Without `groups` it only lists what it may plan with: for each open tab its id, title,
+   * host and group name, never the full address, so a path or query string with a token in it stays out of the model's hands.
+   * With `groups` it files tabs into named groups (an existing group of that name is reused) and with `ungroup` takes tabs out.
+   * Private tabs are not in storage the worker reads; pinned and snoozed tabs are left where they are.
+   */
+  async "browser.tabs.group.v1"(input: { groups?: { name?: string; tabIds?: string[]; color?: string }[]; ungroup?: string[] } | undefined, ctx: Ctx) {
+    const wanted = Array.isArray(input?.groups) ? input!.groups! : [];
+    if (wanted.length > 20) throw new InvalidInput("Give at most 20 groups at a time.");
+    for (const g of wanted) {
+      const name = typeof g?.name === "string" ? g.name.trim() : "";
+      if (!name || name.length > 40) throw new InvalidInput("Each group needs a name of 1 to 40 characters.");
+      if (!Array.isArray(g.tabIds) || g.tabIds.length === 0 || g.tabIds.length > 60 || g.tabIds.some((x) => typeof x !== "string")) throw new InvalidInput(`Group "${name}" needs 1 to 60 tab ids from this list.`);
+    }
+    if (input?.ungroup !== undefined && (!Array.isArray(input.ungroup) || input.ungroup.length > 100 || input.ungroup.some((x) => typeof x !== "string"))) throw new InvalidInput("ungroup must list up to 100 tab ids.");
+    const { state, result: applied } = await updateSharedTabs(ctx, (current) => {
+      let state = current;
+      const skipped: { id: string; reason: string }[] = [];
+      let grouped = 0, ungrouped = 0;
+      const live = (tid: string) => state.tabs.find((t) => t.id === tid && !t.private);
+      for (const g of wanted) {
+        const name = g.name!.trim();
+        let grp = state.groups.find((x) => x.name.toLowerCase() === name.toLowerCase());
+        const usable = g.tabIds!.filter((tid) => {
+          const t = live(tid);
+          const why = !t ? "not_found" : t.pinned ? "pinned" : t.snoozedUntil ? "snoozed" : null;
+          if (why) skipped.push({ id: tid, reason: why });
+          return !why;
+        });
+        if (!usable.length) continue;
+        if (!grp) {
+          const color = typeof g.color === "string" && /^#[0-9a-f]{6}$/i.test(g.color) ? g.color : GROUP_COLORS[state.groups.length % GROUP_COLORS.length];
+          state = tabsReducer(state, { type: "createGroup", id: id("g"), name, color });
+          grp = state.groups[state.groups.length - 1]!;
+        }
+        for (const tid of usable) { state = tabsReducer(state, { type: "setGroup", id: tid, group: grp.id }); grouped++; }
+      }
+      for (const tid of input?.ungroup ?? []) {
+        const t = live(tid);
+        if (!t) { skipped.push({ id: tid, reason: "not_found" }); continue; }
+        if (t.group) { state = tabsReducer(state, { type: "setGroup", id: tid, group: null }); ungrouped++; }
+      }
+      if (grouped || ungrouped) {
+        // A group nobody is in any more is not worth keeping.
+        for (const grp of state.groups.filter((x) => !state.tabs.some((t) => t.group === x.id))) state = tabsReducer(state, { type: "removeGroup", id: grp.id });
+      }
+      return { state, result: { grouped, ungrouped, skipped } };
+    });
+    const names = new Map(state.groups.map((x) => [x.id, x.name]));
+    const tabs = state.tabs.filter((t) => !t.private && !t.snoozedUntil).map((t) => ({
+      id: t.id, title: (t.title || hostOf(t.url)).slice(0, 120), host: hostOf(t.url), group: t.group ? names.get(t.group) ?? null : null, pinned: t.pinned, agent: t.agent,
+    }));
+    return { tabs, groups: state.groups.map((x) => ({ name: x.name, count: state.tabs.filter((t) => t.group === x.id).length })), applied };
+  },
+
+  /**
+   * Runs every minute while a tab is snoozed (the Browser sets the schedule). Brings back tabs whose time has come, even
+   * with no Browser view open: the tab list and the sidebar entries are fixed up here, and a toast says what came back.
+   */
+  async "browser.snooze.wake.v1"(_input: unknown, ctx: Ctx) {
+    const now = Date.now();
+    const { state: next, result: due } = await updateSharedTabs(ctx, (current) => {
+      const due = current.tabs.filter((t) => !t.private && t.snoozedUntil && t.snoozedUntil <= now);
+      return { state: due.length ? tabsReducer(current, { type: "wakeDue", now }) : current, result: due };
+    });
+    if (due.length) {
+      try {
+        const held = ((await ctx.cap("shell.sidebar", "list"))?.entries ?? []) as SidebarEntry[];
+        const entries = wakeEntries(next, held, due.map((t) => t.id), now);
+        if (entries.length) await ctx.cap("shell.sidebar", "upsert", { entries });
+      } catch { /* the sidebar catches up when a Browser view opens */ }
+      const names = due.map((t) => (t.title || t.url).slice(0, 40));
+      await ctx.cap("notify", "toast", { text: names.length === 1 ? `${names[0]} is back` : `${names.length} snoozed tabs are back` }).catch(() => {});
+    }
+    const left = next.tabs.some((t) => !t.private && t.snoozedUntil && t.snoozedUntil > now);
+    if (!left) { try { await ctx.cap("schedule", "remove", { id: "snooze.wake" }); } catch { /* none */ } }
+    return { woken: due.length };
+  },
+
+  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), shaped by `tabsWidget`. */
+  async "browser.widget.tabs.v1"(_input: unknown, ctx: Ctx) {
+    return tabsWidget(await get<TabsState>(ctx, KV.tabs));
+  },
+
+  /** The "Recent pages" widget: the newest pages from the stored history (private tabs are never recorded there). */
+  async "browser.widget.recent.v1"(_input: unknown, ctx: Ctx) {
+    const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
+    return recentPagesWidget(history, bookmarks);
+  },
+
+  async "browser.history.search.v1"(input: { q?: string; limit?: number } | undefined, ctx: Ctx) {
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(input?.limit) || 25)));
+    const list = (await get<HistoryEntry[]>(ctx, KV.history)) ?? [];
+    return { entries: searchHistory(list, String(input?.q ?? ""), limit) };
+  },
+
+  async "browser.bookmarks.list.v1"(_input: unknown, ctx: Ctx) {
+    const b = (await get<BookmarksState>(ctx, KV.bookmarks)) ?? emptyBookmarks();
+    const names = new Map(b.folders.map((f) => [f.id, f.name]));
+    return {
+      folders: b.folders.map((f) => f.name),
+      bookmarks: b.items.map((x) => ({ id: x.id, url: x.url, title: x.title, folder: x.folder ? names.get(x.folder) ?? null : null, addedAt: x.addedAt })),
+    };
+  },
+
+  async "browser.bookmark.add.v1"(input: { url?: string; title?: string; folder?: string }, ctx: Ctx) {
+    const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
+    if (!url) throw new InvalidInput("url must be a web address such as https://example.com.");
+    let b = (await get<BookmarksState>(ctx, KV.bookmarks)) ?? emptyBookmarks();
+    let folder: string | null = null;
+    const fname = typeof input.folder === "string" ? input.folder.trim() : "";
+    if (fname) {
+      let f = b.folders.find((x) => x.name.toLowerCase() === fname.toLowerCase());
+      if (!f) { b = addFolder(b, id("f"), fname); f = b.folders.find((x) => x.name.toLowerCase() === fname.toLowerCase()); }
+      folder = f?.id ?? null;
+    }
+    const before = b.items.length;
+    const existing = b.items.find((x) => x.url === url);
+    const bid = existing?.id ?? id("b");
+    b = addBookmark(b, { id: bid, url, title: String(input.title ?? "").slice(0, 300), folder: fname ? folder : undefined, at: Date.now() });
+    await set(ctx, KV.bookmarks, b);
+    const final = b.items.find((x) => x.id === bid) ?? b.items.find((x) => x.url === url)!;
+    return { id: final.id, created: b.items.length > before };
+  },
+};

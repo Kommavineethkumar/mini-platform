@@ -1,0 +1,242 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.test.tsx (15 tests | 1 failed | 14 skipped) 119ms
+   ↓ drafts and hands the live text to the Agent
+   ↓ standalone keeps the Check-ins heading
+   ↓ in the shell hides the duplicate heading and retitles when switching to release gates
+   ↓ keeps newer typing when a requested task draft arrives late
+   ↓ ignores task draft success from the previous workspace
+   ↓ ignores task draft failure from the previous workspace
+   × ignores pulled draft sources that arrive after a workspace switch 118ms
+     → expected <section class="stack" …(1)>…(6)</section> to be null
+   ↓ keeps an explicitly chosen health when a task draft arrives late
+   ↓ keeps a newer draft after the previous check-in is posted
+   ↓ keeps a late post confirmation out of the next workspace
+   ↓ keeps the posted check-in and newer draft when the snapshot is refused
+   ↓ requires choosing the snapshot audience again after switching projects
+   ↓ does not share a release report without a confirmed board
+   ↓ hides the old check-in feed immediately after switching project
+   ↓ hides the old check-in feed immediately after switching account
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > ignores pulled draft sources that arrive after a workspace switch
+AssertionError: expected <section class="stack" …(1)>…(6)</section> to be null
+
+- Expected: 
+null
+
++ Received: 
+<section
+  aria-label="Draft sources"
+  class="stack"
+>
+  <p
+    class="muted"
+  >
+    Nothing is shared unless you pick it.
+  </p>
+  <div
+    aria-label="Team board, 1 item, 1 selected"
+    class="stack"
+    role="group"
+  >
+    <h3>
+      Team board
+       
+      <span
+        class="muted"
+      >
+        (
+        1
+        )
+      </span>
+    </h3>
+    <div
+      class="entry-head"
+    >
+      <label
+        class="mini-check"
+        style="display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-body); opacity: 1; position: relative;"
+      >
+        <input
+          style="position: absolute; opacity: 0; width: 1px; height: 1px;"
+          type="checkbox"
+        />
+        <span
+          aria-hidden="true"
+          class="box"
+          style="width: 16px; height: 16px; border-radius: 4px; margin-top: 1px; display: inline-flex; align-items: center; justify-content: center; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); background: var(--accent); color: var(--on-accent); flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+        >
+          <svg
+            aria-hidden="true"
+            fill="none"
+            height="11"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.4"
+            style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+            viewBox="0 0 16 16"
+            width="11"
+          >
+            <path
+              d="M3.2 8.4l3 3 6.6-6.8"
+            />
+          </svg>
+        </span>
+        <span>
+          Previous workspace source
+        </span>
+      </label>
+      <div>
+        <div
+          style="position: relative;"
+        >
+          <select
+            aria-label="Move Previous workspace source to"
+            class="inp"
+            id="f5"
+            style="appearance: none; padding-right: 28px;"
+          >
+            <option
+              value="done"
+            >
+              Done
+            </option>
+            <option
+              value="today"
+            >
+              Today
+            </option>
+            <option
+              value="blockers"
+            >
+              Blockers
+            </option>
+          </select>
+          <span
+            style="position: absolute; right: 9px; top: 0px; bottom: 0px; display: flex; align-items: center; color: var(--muted); pointer-events: none;"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="13"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.4"
+              style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+              viewBox="0 0 16 16"
+              width="13"
+            >
+              <path
+                d="M3.8 6l4.2 4.2L12.2 6"
+              />
+            </svg>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div
+    aria-label="Agent runs, 0 items, 0 selected"
+    class="stack"
+    role="group"
+  >
+    <h3>
+      Agent runs
+       
+      <span
+        class="muted"
+      >
+        (
+        0
+        )
+      </span>
+    </h3>
+    <p
+      class="muted"
+      role="status"
+    >
+      Agent runs
+       is unavailable right now.
+    </p>
+  </div>
+  <div
+    aria-label="Focus sessions, 0 items, 0 selected"
+    class="stack"
+    role="group"
+  >
+    <h3>
+      Focus sessions
+       
+      <span
+        class="muted"
+      >
+        (
+        0
+        )
+      </span>
+    </h3>
+    <p
+      class="muted"
+      role="status"
+    >
+      Focus sessions
+       is unavailable right now.
+    </p>
+  </div>
+  <div
+    aria-label="Notes, 0 items, 0 selected"
+    class="stack"
+    role="group"
+  >
+    <h3>
+      Notes
+       
+      <span
+        class="muted"
+      >
+        (
+        0
+        )
+      </span>
+    </h3>
+    <p
+      class="muted"
+      role="status"
+    >
+      Notes
+       is unavailable right now.
+    </p>
+  </div>
+  <div
+    class="actions"
+  >
+    <button
+      class="btn"
+      type="button"
+    >
+      Build draft from selection
+    </button>
+  </div>
+</section>
+
+ ❯ test/ui.test.tsx:113:62
+    111|   await act(async () => { finish({ ...board, tasks: [{ ...board.tasks[…
+    112|   await vi.waitFor(() => expect(button("Pull from sources").disabled).…
+    113|   expect(host.querySelector('[aria-label="Draft sources"]')).toBeNull(…
+       |                                                              ^
+    114|   expect(host.textContent).not.toContain("Previous workspace source");
+    115|   expect(completed.value).toBe("New workspace draft");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 14 skipped (15)
+   Start at  23:55:46
+   Duration  819ms (transform 211ms, setup 0ms, collect 264ms, tests 119ms, environment 180ms, prepare 45ms)
+

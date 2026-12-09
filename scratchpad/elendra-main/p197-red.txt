@@ -1,0 +1,70 @@
+
+> @mini-app/teamboard@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> vitest run --passWithNoTests test/task-refresh.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/task-refresh.test.tsx (10 tests | 2 failed | 1 skipped) 42ms
+   ✓ onTaskChanges > is one refetch for a burst, for this org's tasks scope only 2ms
+   ✓ onTaskChanges > ignores other scopes and other orgs, and follows a resync or an event with no scope list 0ms
+   ✓ onTaskChanges > holds events while the frame is parked and refetches once when it is shown 0ms
+   ✓ onTaskChanges > stops: no listener and no timer is left 0ms
+   ✓ task sheet comments > refetches once for a burst of 20 events, not once per event 19ms
+   × task sheet comments > renders the committed reply only once when refresh wins the race against the post response 10ms
+     → expected false to be true // Object.is equality
+   × task sheet comments > locks all comment composition while sending and refuses a duplicate Enter 5ms
+     → expected false to be true // Object.is equality
+   ✓ task sheet comments > does not refetch on a personal board 3ms
+   ✓ board mentions > refetches the inbox once for a burst of 20 events while it is open 1ms
+   ↓ keeps one reply on a real Portal when a teammate reacts before confirmation arrives
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/task-refresh.test.tsx > task sheet comments > renders the committed reply only once when refresh wins the race against the post response
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ test/task-refresh.test.tsx:148:37
+    146|     await act(() => { input.dispatchEvent(new KeyboardEvent("keydown",…
+    147|     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([[…
+    148|     expect(named("Reply").disabled).toBe(true);
+       |                                     ^
+    149|     expect(named("Cancel reply").disabled).toBe(true);
+    150|     await burst();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/task-refresh.test.tsx > task sheet comments > locks all comment composition while sending and refuses a duplicate Enter
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ test/task-refresh.test.tsx:171:30
+    169|     expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLeng…
+    170|     const mention = root.querySelector<HTMLSelectElement>('[aria-label…
+    171|     expect(mention.disabled).toBe(true);
+       |                              ^
+    172|     await act(async () => { finish({ comment: post }); await vi.advanc…
+    173|     expect(root.querySelector(".cm-body")?.textContent).toBe(post.body…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 7 passed | 1 skipped (10)
+   Start at  10:05:15
+   Duration  1.23s (transform 545ms, setup 0ms, collect 734ms, tests 42ms, environment 186ms, prepare 47ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/teamboard@0.1.0 test: `vitest run --passWithNoTests test/task-refresh.test.tsx`
+Exit status 1

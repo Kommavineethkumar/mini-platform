@@ -1,0 +1,156 @@
+diff --git a/apps/browser/src/profiles.test.ts b/apps/browser/src/profiles.test.ts
+index a00078796..be1a244b3 100644
+--- a/apps/browser/src/profiles.test.ts
++++ b/apps/browser/src/profiles.test.ts
+@@ -2,6 +2,8 @@
+ import { beforeEach, describe, expect, it, vi } from "vitest";
+ 
+ const store = new Map<string, unknown>();
++const context = { workspace: "fixture-workspace" };
++const kvSet = vi.fn(async (k: string, v: unknown) => { store.set(k, structuredClone(v)); });
+ const request = vi.fn(async (_m: string, _p: string, _b?: unknown): Promise<any> => ({}));
+ const clearStore = vi.fn(async (s: string) => ({ store: s, cleared: ["system"] }));
+ const cap = vi.fn(async (_capability: string, _op: string, _args: unknown) => ({}));
+@@ -16,12 +18,13 @@ vi.mock("./mini", () => ({
+   viewParams: () => ({}),
+   openBrowserView: vi.fn(),
+   mini: {
++    context,
+     on: () => () => {},
+     cap,
+     request,
+     kv: {
+       get: async (k: string) => store.get(k),
+-      set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
++      set: kvSet,
+       delete: async (k: string) => { store.delete(k); },
+       list: async () => [],
+     },
+@@ -39,7 +42,7 @@ const acme = { key: "prj-acme-1", projectId: "prj_acme", name: "Acme", createdAt
+ const beta = { key: "prj-beta-1", projectId: "prj_beta", name: "Beta", createdAt: 2 };
+ 
+ beforeEach(async () => {
+-  store.clear(); request.mockClear(); clearStore.mockClear(); closePage.mockClear(); cap.mockClear();
++  context.workspace = "fixture-workspace"; store.clear(); kvSet.mockClear(); request.mockClear(); clearStore.mockClear(); closePage.mockClear(); cap.mockClear();
+   store.set(KV.profiles, [acme, beta]);
+   await P.loadProfiles();
+   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
+@@ -135,3 +138,54 @@ describe("where a link from another app opens", () => {
+     expect(await P.ensureProfile({ id: "prj_new", name: "New again" })).toEqual(p);
+   });
+ });
++
++it("does not offer a new project profile after its save fails, and explicit retry can save it", async () => {
++  kvSet.mockRejectedValueOnce(new Error("Could not save profile"));
++  const input = { id: "prj_fixture_pending", name: "Pending profile" };
++  await expect(P.ensureProfile(input)).rejects.toThrow("Could not save profile");
++  expect(PS.profiles.value).toEqual([acme, beta]);
++  expect(P.planFor({ url: "https://site.test/", project: input })).toHaveProperty("ask");
++  const profile = await P.ensureProfile(input);
++  expect(PS.profiles.value).toEqual([acme, beta, profile]);
++  expect(store.get(KV.profiles)).toEqual([acme, beta, profile]);
++  expect(kvSet).toHaveBeenCalledTimes(2);
++});
++
++it("waits for one save before returning the profile to either link action", async () => {
++  let release!: () => void;
++  const gate = new Promise<void>(resolve => { release = resolve; });
++  kvSet.mockImplementationOnce(async (key, value) => { await gate; store.set(key, structuredClone(value)); });
++  const input = { id: "prj_fixture_concurrent", name: "Concurrent profile" };
++  const first = P.ensureProfile(input);
++  let pending = true;
++  const second = P.ensureProfile(input).finally(() => { pending = false; });
++  try {
++    await vi.waitFor(() => expect(kvSet).toHaveBeenCalledTimes(1));
++    expect(pending).toBe(true);
++    expect(PS.profiles.value).toEqual([acme, beta]);
++  } finally {
++    release();
++    const [a, b] = await Promise.all([first, second]);
++    expect(a).toEqual(b);
++  }
++  expect(kvSet).toHaveBeenCalledTimes(1);
++});
++
++it("does not put a queued old-workspace profile into the newly active workspace", async () => {
++  let release!: () => void;
++  const gate = new Promise<void>(resolve => { release = resolve; });
++  kvSet.mockImplementationOnce(async (key, value) => { await gate; store.set(key, structuredClone(value)); });
++  const first = P.ensureProfile({ id: "prj_pending", name: "Pending" });
++  const next = P.ensureProfile({ id: "prj_other", name: "Old queued" });
++  const firstRefused = expect(first).rejects.toThrow("The workspace changed");
++  const nextRefused = expect(next).rejects.toThrow("The workspace changed");
++  try {
++    await vi.waitFor(() => expect(kvSet).toHaveBeenCalledTimes(1));
++    context.workspace = "elsewhere";
++  } finally {
++    release();
++    await Promise.all([firstRefused, nextRefused]);
++  }
++  expect(kvSet).toHaveBeenCalledTimes(1);
++  expect(PS.profiles.value).toEqual([acme, beta]);
++});
+diff --git a/apps/browser/src/profiles.ts b/apps/browser/src/profiles.ts
+index 01be6fb49..bce2c5651 100644
+--- a/apps/browser/src/profiles.ts
++++ b/apps/browser/src/profiles.ts
+@@ -27,19 +27,39 @@ export async function refreshProfiles() {
+   }
+ }
+ 
+-async function saveProfiles(list: ProjectProfile[]) {
+-  profiles.value = list;
+-  await mini.kv.set(KV.profiles, list);
++let profileWrites: Promise<unknown> = Promise.resolve();
++
++/** A profile is not usable until storage confirms it; serialise saves made by this view. */
++function updateProfiles<T>(update: (list: ProjectProfile[]) => { list: ProjectProfile[]; value: T }): Promise<T> {
++  const { account, workspace, project } = mini.context ?? {};
++  const assertCurrent = () => {
++    const live = mini.context;
++    if (live?.account !== account || live?.workspace !== workspace || live?.project !== project)
++      throw new Error("The workspace changed. Open the project profile again.");
++  };
++  const next = profileWrites.then(async () => {
++    assertCurrent();
++    const latest = readProfiles(await mini.kv.get(KV.profiles, workspace));
++    assertCurrent();
++    const result = update(latest);
++    if (result.list !== latest) await mini.kv.set(KV.profiles, result.list, workspace);
++    assertCurrent();
++    profiles.value = result.list;
++    return result.value;
++  });
++  profileWrites = next.catch(() => {});
++  return next;
+ }
+ 
+-/** Make the profile of a Portal project (or find the one there is). */
+-export async function ensureProfile(project: { id: string; name: string; orgName?: string }): Promise<ProjectProfile> {
+-  const have = profiles.value.find((p) => p.projectId === project.id);
+-  if (have) return have;
+-  const p = newProfile(project, profiles.value, Date.now());
+-  if (!p) throw new Error("This project's id cannot name a profile.");
+-  await saveProfiles([...profiles.value, p]);
+-  return p;
++/** Make the profile of a Portal project (or find the one that has already been saved). */
++export function ensureProfile(project: { id: string; name: string; orgName?: string }): Promise<ProjectProfile> {
++  return updateProfiles(list => {
++    const have = list.find(p => p.projectId === project.id);
++    if (have) return { list, value: have };
++    const p = newProfile(project, list, Date.now());
++    if (!p) throw new Error("This project's id cannot name a profile.");
++    return { list: [...list, p], value: p };
++  });
+ }
+ 
+ /** Choose the profile new tabs open in. Open tabs keep theirs; the answer says how many stay elsewhere. */
+@@ -79,7 +99,7 @@ export async function clearProfile(key: string, opts: { remove?: boolean } = {})
+   try { await mini.request("DELETE", `/api/v1/history?profile=${encodeURIComponent(plan.store)}`); } catch { /* an older host */ }
+   hostHistory.value = hostHistory.value.filter((h) => h.profile !== plan.store);
+   if (opts.remove) {
+-    await saveProfiles(profiles.value.filter((p) => p.key !== key));
++    await updateProfiles(list => ({ list: list.filter(p => p.key !== key), value: undefined }));
+     if (newTabIdentity.value.kind === "project" && newTabIdentity.value.key === key) await chooseNewTabIdentity(PERSONAL);
+   }
+   return { closed: closeTabs.length, engines: r?.cleared ?? [] };

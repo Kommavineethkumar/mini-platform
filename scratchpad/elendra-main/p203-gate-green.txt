@@ -1,0 +1,13 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/goal.test.ts (27 tests) 114ms
+ ✓ test/model-providers.test.ts (6 tests) 5ms
+ ✓ test/goal-model-route.test.ts (1 test) 118ms
+ ✓ test/ui-v2-workspace.test.tsx (33 tests) 1273ms
+
+ Test Files  4 passed (4)
+      Tests  67 passed (67)
+   Start at  12:46:06
+   Duration  3.47s (transform 5.83s, setup 0ms, collect 6.56s, tests 1.51s, environment 483ms, prepare 196ms)
+

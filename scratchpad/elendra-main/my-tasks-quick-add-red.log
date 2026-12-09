@@ -1,0 +1,120 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/my-tasks-quick-add.test.tsx (2 tests | 2 failed) 118ms
+   × does not submit quick add during composition or key repeat 62ms
+     → expected "spy" to not be called at all, but actually been called 2 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "assignee": "user:usr_fixture",
+        "title": "候補",
+      },
+    ]
+
+  2nd spy call:
+
+    Array [
+      Object {
+        "assignee": "user:usr_fixture",
+        "title": "候補",
+      },
+    ]
+
+
+Number of calls: 2
+
+   × sends one exact task on two rapid Enter events and keeps the input on a refusal 56ms
+     → expected "spy" to be called once with arguments: [ Array(1) ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/my-tasks-quick-add.test.tsx > does not submit quick add during composition or key repeat
+AssertionError: expected "spy" to not be called at all, but actually been called 2 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "assignee": "user:usr_fixture",
+        "title": "候補",
+      },
+    ]
+
+  2nd spy call:
+
+    Array [
+      Object {
+        "assignee": "user:usr_fixture",
+        "title": "候補",
+      },
+    ]
+
+
+Number of calls: 2
+
+ ❯ test/my-tasks-quick-add.test.tsx:46:27
+     44|   await inputText(input, "候補");
+     45|   await act(() => { enter(input, { isComposing: true }); enter(input, …
+     46|   expect(test.create).not.toHaveBeenCalled();
+       |                           ^
+     47|   expect(input.value).toBe("候補");
+     48|   await act(async () => { enter(input); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/my-tasks-quick-add.test.tsx > sends one exact task on two rapid Enter events and keeps the input on a refusal
+AssertionError: expected "spy" to be called once with arguments: [ Array(1) ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ test/my-tasks-quick-add.test.tsx:59:23
+     57|   test.create.mockImplementationOnce(() => new Promise((_resolve, reje…
+     58|   await act(() => { enter(input); enter(input); });
+     59|   expect(test.create).toHaveBeenCalledExactlyOnceWith({ title: "One re…
+       |                       ^
+     60|   expect(document.activeElement).toBe(input);
+     61|   await act(async () => { refuse(new Error("Task creation was refused"…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  20:05:38
+   Duration  1.71s (transform 367ms, setup 0ms, collect 953ms, tests 118ms, environment 325ms, prepare 74ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/my-tasks-quick-add.test.tsx

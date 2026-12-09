@@ -1,0 +1,52 @@
+   Compiling log v0.4.35
+   Compiling tokio v1.54.1
+   Compiling tracing v0.1.44
+   Compiling hashbrown v0.17.1
+   Compiling rustls v0.23.46
+   Compiling indexmap v2.14.2
+   Compiling tokio-util v0.7.20
+   Compiling h2 v0.4.20
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper v1.12.0
+   Compiling quinn-proto v0.11.19
+   Compiling quinn-udp v0.5.16
+   Compiling hyper-util v0.1.21
+   Compiling tower v0.5.3
+   Compiling tungstenite v0.29.0
+   Compiling quinn v0.11.12
+   Compiling h3 v0.0.8
+   Compiling ureq-proto v0.7.1
+   Compiling hashlink v0.12.2
+   Compiling portable-pty v0.9.0
+   Compiling ureq v3.5.1
+   Compiling rusqlite v0.41.1
+   Compiling zopfli v0.8.4
+   Compiling tokio-tungstenite v0.29.0
+   Compiling h3-quinn v0.0.10
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.10
+   Compiling hickory-proto v0.26.3
+   Compiling mini-caps v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-caps)
+   Compiling axum v0.8.9
+   Compiling tracing-subscriber v0.3.23
+   Compiling zip v9.4.1
+   Compiling hickory-net v0.26.3
+   Compiling reqwest v0.12.28
+   Compiling mini-host v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-host)
+   Compiling mini-store v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-store)
+   Compiling tao v0.37.2
+   Compiling mini-desktop v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-desktop)
+error[E0599]: no associated function or constant named `alloc` found for struct `NSView` in the current scope
+  --> crates/mini-desktop/src/macos/page_container.rs:20:55
+   |
+20 |         let container = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+   |                                                       ^^^^^ associated function or constant not found in `NSView`
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `MainThreadOnly` which provides `alloc` is implemented but not in scope; perhaps you want to import it
+   |
+ 3 + use objc2::MainThreadOnly;
+   |
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `mini-desktop` (lib) due to 1 previous error

@@ -1,0 +1,30 @@
+
+running 25 tests
+test a_project_viewer_reads_the_project_room_only ... ok
+test a_set_merges_from_its_base_even_when_if_seq_names_the_live_row ... ok
+test canvas_frozen_vote_receipts_report_only_the_callers_exact_counted_revision ... ok
+test if_seq_is_compare_and_set_and_a_mismatch_is_rejected_as_conflict ... ok
+test limits_are_413_and_bad_paths_are_refused ... ok
+test live_presence_is_relayed_within_the_presence_limit_and_never_stored ... ok
+test old_canvas_workshop_close_has_no_receipt_and_cannot_create_a_seal ... ok
+test only_scope_managers_drop_a_room_and_scope_deletion_drops_its_rooms ... ok
+test ops_and_presence_reach_the_org_feed_for_people_who_can_see_the_scope ... ok
+test ops_get_monotonic_seqs_and_since_returns_only_what_is_newer ... ok
+test packaged_canvas_feedback_drafts_survive_host_restart ... ignored, requires an exact provider-disabled packaged Canvas fixture
+test packaged_canvas_workshop_confirms_pending_vote_totals ... ignored, requires reusable pinned Canvas host and package fixtures
+test packaged_canvas_workshop_recovers_published_tasks_after_restart ... ignored, requires pinned installed Canvas host and package fixtures
+test packaged_canvas_workshop_respects_voting_stage_after_restart ... ignored, requires an exact provider-disabled packaged Canvas fixture
+test rendered_notes_keeps_delayed_conflict_private ... ignored, requires offline Notes JS test dependencies
+test rendered_notes_keeps_deleted_section_private_until_explicit_restore ... ignored, requires offline Notes JS test dependencies
+test rendered_notes_rechecks_shared_section_before_delete ... ignored, requires offline Notes JS test dependencies
+test saved_walkthrough_presence_is_ephemeral_and_fenced_to_the_original_presenter ... ok
+test viewers_and_guests_read_but_get_403_on_writes_and_outsiders_see_nothing ... ok
+test walkthrough_end_checks_the_original_presenter_instance_and_head_atomically ... ok
+test walkthrough_end_requires_a_fresh_portal_run_after_restart ... ok
+test walkthrough_invite_search_and_write_are_scoped_to_the_exact_eligible_teammate ... ok
+test walkthrough_remove_guest_targets_the_exact_id_and_rejects_stale_review ... ok
+test walkthrough_share_fences_competing_windows_and_numbers_only_confirmed_steps ... ok
+test walkthrough_share_receipt_is_exact_private_and_restart_safe ... ok
+
+test result: ok. 18 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 3.14s
+

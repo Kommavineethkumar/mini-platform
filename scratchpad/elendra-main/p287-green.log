@@ -1,0 +1,47 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/my-tasks-quick-add.test.tsx (3 tests | 1 skipped) 116ms
+ ✓ test/decision-panel.test.tsx (9 tests) 130ms
+ ✓ test/board-settings-review.test.tsx (4 tests) 42ms
+ ✓ test/task-sheet-save.test.tsx (3 tests | 1 skipped) 82ms
+ ✓ test/task-refresh.test.tsx (18 tests | 1 skipped) 106ms
+ ✓ test/bot-work.test.tsx (21 tests) 172ms
+ ✓ test/my-tasks-refresh.test.tsx (4 tests) 375ms
+ ✓ test/portfolio.test.ts (12 tests) 549ms
+ ✓ test/live-refresh-parked.test.ts (3 tests) 3ms
+ ✓ test/reviewed-task-edits.test.tsx (10 tests) 293ms
+ ✓ test/decisions-bots.test.ts (19 tests) 445ms
+ ✓ test/agent-plan-comparison.ui.test.tsx (4 tests) 13ms
+ ✓ test/core.test.ts (19 tests) 15ms
+ ✓ test/plan.test.ts (28 tests) 16ms
+ ✓ test/personal-board.test.ts (20 tests) 534ms
+ ✓ test/completion-pending.test.ts (5 tests) 4ms
+ ✓ test/live-refresh.test.ts (2 tests) 3ms
+ ✓ test/planning-api.test.ts (21 tests) 17ms
+ ✓ test/collab.test.ts (35 tests) 17ms
+ ✓ test/worker.test.ts (20 tests) 13ms
+ ✓ test/fields.test.ts (20 tests) 18ms
+ ✓ test/merge.test.ts (2 tests) 2ms
+ ✓ test/installed.test.ts (2 tests) 2ms
+ ↓ test/p90-pending-host-optin.test.ts (1 test | 1 skipped)
+ ✓ test/widgets.test.ts (5 tests) 14ms
+ ✓ test/agent-plan-comparison.test.ts (3 tests) 1ms
+ ✓ test/planning-ui.test.ts (44 tests) 2123ms
+   ✓ milestones > filters by milestone, by no milestone, and shows done out of total  637ms
+ ✓ test/review-coverage.test.tsx (11 tests | 2 skipped) 1702ms
+   ✓ P104 dismisses only a verified missing local check and never repeats the send  358ms
+ ✓ test/collab-ui.test.ts (30 tests | 2 skipped) 3108ms
+   ✓ organisation board > reloads when a teammate changes a task, and polls slowly while live  821ms
+   ✓ organisation board > a live change that arrives during a write is applied after it, not on top of it  426ms
+   ✓ organisation board > announces the filter count to screen readers  664ms
+
+ Test Files  28 passed | 1 skipped (29)
+      Tests  370 passed | 8 skipped (378)
+   Start at  04:15:33
+   Duration  4.12s (transform 2.81s, setup 0ms, collect 10.55s, tests 9.91s, environment 3.01s, prepare 1.14s)
+
+
+> @mini-app/teamboard@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> tsc -p tsconfig.json --noEmit
+

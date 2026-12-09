@@ -1,0 +1,31 @@
+
+running 9 tests
+test a_comment_receipt_distinguishes_identical_earlier_and_unsent_actions ... ok
+test a_project_move_leaves_document_reviews_whole_on_the_source ... ok
+test a_reply_receipt_recovers_one_exact_send_to_its_original_thread ... ok
+test a_teammate_comments_on_the_revision_they_saw_and_a_revised_copy_never_moves_the_notes ... ok
+test a_viewer_without_access_sees_nothing_and_a_pdf_without_text_takes_page_notes ... ok
+test only_the_chosen_file_leaves_the_device_under_its_name_alone ... ok
+test quota_refusal_does_not_create_a_pdf_review_or_snapshot ... ok
+test rendered_reader_checks_a_saved_reply_without_reposting ... ignored, requires the offline Reader JS test dependencies
+test rendered_reader_keeps_comment_on_its_reviewed_passage ... ignored, requires the offline Reader JS test dependencies
+
+test result: ok. 7 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 8.66s
+
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/review-panel.test.tsx (17 tests | 16 skipped) 586ms
+   ✓ P164 real Portal confirms a lost reply on its original thread after Reader reopens  585ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 16 skipped (17)
+   Start at  05:41:27
+   Duration  1.38s (transform 365ms, setup 0ms, collect 489ms, tests 586ms, environment 96ms, prepare 33ms)
+
+test rendered_reader_checks_a_saved_reply_without_reposting ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 2.17s
+

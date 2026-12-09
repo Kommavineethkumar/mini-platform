@@ -1,0 +1,44 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/TabStrip.test.tsx (7 tests | 2 failed | 5 skipped) 15ms
+   × TabStrip keyboard activation > keeps the "Enter" shortcut from reactivating a tab while held 13ms
+     → expected true to be false // Object.is equality
+   × TabStrip keyboard activation > keeps the " " shortcut from reactivating a tab while held 2ms
+     → expected true to be false // Object.is equality
+   ↓ TabStrip sound control > shows nothing for a quiet, unmuted tab and a mute control for an audible one
+   ↓ TabStrip sound control > presents a pending mute as busy, without claiming the tab is quiet
+   ↓ TabStrip sound control > keeps the control for a pending unmute of a quiet tab
+   ↓ TabStrip sound control > says a failed mute failed and retries the same state on click, without activating the tab
+   ↓ TabStrip sound control > toggles a settled tab through setTabMuted
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/TabStrip.test.tsx > TabStrip keyboard activation > keeps the "Enter" shortcut from reactivating a tab while held
+ FAIL  src/ui/TabStrip.test.tsx > TabStrip keyboard activation > keeps the " " shortcut from reactivating a tab while held
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ cb src/ui/TabStrip.test.tsx:51:42
+     49|     await act(() => {
+     50|       const composing = press({ isComposing: true });
+     51|       expect(composing.defaultPrevented).toBe(false);
+       |                                          ^
+     52|       const fallback = new KeyboardEvent("keydown", { key, bubbles: tr…
+     53|       Object.defineProperty(fallback, "keyCode", { value: 229 });
+ ❯ Module.u ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12
+ ❯ src/ui/TabStrip.test.tsx:49:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 5 skipped (7)
+   Start at  00:36:01
+   Duration  886ms (transform 349ms, setup 0ms, collect 469ms, tests 15ms, environment 147ms, prepare 48ms)
+

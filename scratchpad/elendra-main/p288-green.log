@@ -1,0 +1,15 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/my-tasks-quick-add.test.tsx (4 tests | 1 skipped) 166ms
+ ✓ test/my-tasks-refresh.test.tsx (4 tests) 372ms
+
+ Test Files  2 passed (2)
+      Tests  7 passed | 1 skipped (8)
+   Start at  04:16:10
+   Duration  952ms (transform 252ms, setup 0ms, collect 625ms, tests 538ms, environment 184ms, prepare 57ms)
+
+
+> @mini-app/teamboard@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> tsc -p tsconfig.json --noEmit
+

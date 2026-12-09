@@ -1,0 +1,4 @@
+
+> @mini-app/dashboard@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+> tsc -p tsconfig.json --noEmit
+

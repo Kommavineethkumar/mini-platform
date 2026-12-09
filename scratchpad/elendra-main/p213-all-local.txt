@@ -1,0 +1,86 @@
+
+running 10 tests
+test a_team_shell_layout_is_written_per_workspace_and_project_and_stored_opaque ... 
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:56982 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+ok
+test apps_list_shows_declared_settings_and_how_much_is_configured ... 
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:57061 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+ok
+test deleting_a_workspace_or_project_drops_its_configuration ... 
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:57130 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+ok
+test effective_config_is_defaults_then_org_then_workspace_then_project_with_sources ... 
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:57193 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+ok
+test every_change_is_audited_and_a_no_op_is_not ... 
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:57256 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+ok
+test keys_can_be_limited_to_levels ... 
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:57318 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+ok
+test only_the_right_admins_write_each_level ... 
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:57381 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+ok
+test rendered_app_settings_keep_two_disposable_project_scopes_separate ... 
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:57442 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/appsettings.test.ts (14 tests | 13 skipped) 445ms
+   ✓ Portal app settings form > keeps same-named projects on a disposable Portal separate  444ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 13 skipped (14)
+   Start at  10:31:29
+   Duration  1.52s (transform 373ms, setup 0ms, collect 510ms, tests 445ms, environment 179ms, prepare 61ms)
+
+ok
+test the_dashboards_team_layout_works_without_uploading_the_app_and_is_checked_on_write ... 
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:58092 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+ok
+test values_are_validated_against_the_declaration ... 
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:58155 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.38s
+

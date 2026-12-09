@@ -1,0 +1,82 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/task-refresh.test.tsx (18 tests | 3 failed | 15 skipped) 37ms
+   ↓ onTaskChanges > is one refetch for a burst, for this org's tasks scope only
+   ↓ onTaskChanges > ignores other scopes and other orgs, and follows a resync or an event with no scope list
+   ↓ onTaskChanges > holds events while the frame is parked and refetches once when it is shown
+   ↓ onTaskChanges > stops: no listener and no timer is left
+   ↓ task sheet comments > refetches once for a burst of 20 events, not once per event
+   ↓ task sheet comments > renders the committed reply only once when refresh wins the race against the post response
+   × task sheet comments > posts only on a fresh comment Enter (IME=true, keyCode=+0, repeat=false) 26ms
+     → expected true to be false // Object.is equality
+   × task sheet comments > posts only on a fresh comment Enter (IME=false, keyCode=229, repeat=false) 6ms
+     → expected true to be false // Object.is equality
+   × task sheet comments > posts only on a fresh comment Enter (IME=false, keyCode=+0, repeat=true) 5ms
+     → expected [ [ 'POST', …(2) ] ] to deeply equal []
+   ↓ task sheet comments > locks all comment composition while sending and refuses a duplicate Enter
+   ↓ task sheet comments > does not let a stale old list replace newer comments
+   ↓ task sheet comments > does not let a stale old error replace newer comments
+   ↓ task sheet comments > keeps the last loaded comments when a refresh fails and retries with only a read
+   ↓ task sheet comments > does not remove a confirmed comment when an older read finally returns
+   ↓ task sheet comments > keeps a newer teammate reply when the reaction refresh finishes late
+   ↓ task sheet comments > does not refetch on a personal board
+   ↓ board mentions > refetches the inbox once for a burst of 20 events while it is open
+   ↓ keeps one reply on a real Portal when a teammate reacts before confirmation arrives
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/task-refresh.test.tsx > task sheet comments > posts only on a fresh comment Enter (IME=true, keyCode=+0, repeat=false)
+ FAIL  test/task-refresh.test.tsx > task sheet comments > posts only on a fresh comment Enter (IME=false, keyCode=229, repeat=false)
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/task-refresh.test.tsx:170:36
+    168|     Object.defineProperty(enter, "keyCode", { value: keyCode });
+    169|     await act(() => { input.dispatchEvent(enter); });
+    170|     expect(enter.defaultPrevented).toBe(prevented);
+       |                                    ^
+    171|     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([]…
+    172|     expect(input.value).toBe(post.body);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/task-refresh.test.tsx > task sheet comments > posts only on a fresh comment Enter (IME=false, keyCode=+0, repeat=true)
+AssertionError: expected [ [ 'POST', …(2) ] ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   [
++     "POST",
++     "/tasks/t1/comments",
++     {
++       "body": "確認しました",
++       "via": undefined,
++     },
++   ],
++ ]
+
+ ❯ test/task-refresh.test.tsx:171:61
+    169|     await act(() => { input.dispatchEvent(enter); });
+    170|     expect(enter.defaultPrevented).toBe(prevented);
+    171|     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([]…
+       |                                                             ^
+    172|     expect(input.value).toBe(post.body);
+    173|     expect(document.activeElement).toBe(input);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 15 skipped (18)
+   Start at  01:11:02
+   Duration  1.10s (transform 497ms, setup 0ms, collect 655ms, tests 37ms, environment 160ms, prepare 54ms)
+

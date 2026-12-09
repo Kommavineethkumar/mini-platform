@@ -1,0 +1,171 @@
+diff --git a/apps/portal/src/myrequests.test.tsx b/apps/portal/src/myrequests.test.tsx
+index 94e961bbd..b898ca5c0 100644
+--- a/apps/portal/src/myrequests.test.tsx
++++ b/apps/portal/src/myrequests.test.tsx
+@@ -10,7 +10,7 @@ import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFi
+ import type { Listing } from "./types";
+ 
+ const DAY = 86_400_000;
+-const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[] }));
++const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, loseWithdrawal: false }));
+ vi.mock("./host", async (orig) => ({
+   ...(await orig<typeof import("./host")>()),
+   hostStatus: async () => ({ portals: [] }),
+@@ -20,9 +20,9 @@ vi.mock("./host", async (orig) => ({
+     portal: {
+       async request(_: string, method: string, path: string) {
+         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
+-        if (path === "/orgs/acme/workspace-access") return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [] };
++        if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [] }; }
+         if (path === "/me/devices") return { devices: state.devices };
+-        if (method === "POST") { state.posts.push(path); state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
++        if (method === "POST") { state.posts.push(path); if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
+         return {};
+       },
+     },
+@@ -73,9 +73,11 @@ beforeEach(() => {
+   state.devices = [{ id: "d1", name: "New laptop", status: "approved", createdAt: Date.now() - 3 * DAY }];
+   state.listings = [listing({})];
+   state.posts.length = 0;
++  state.reads = 0;
++  state.loseWithdrawal = false;
+   document.body.append(root);
+ });
+-afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
++afterEach(() => { press("Cancel"); press("Dismiss"); act(() => render(null, root)); root.remove(); });
+ 
+ describe("All requests", () => {
+   it("mixes workspace access, listings and devices in one list", async () => {
+@@ -124,3 +126,25 @@ it("dismisses a withdrawal confirmation when the workspace request is decided by
+   expect(state.posts).toHaveLength(0);
+   expect(root.querySelector('[aria-label="My requests"]')?.textContent).toContain("Access to Platform");
+ });
++
++it.each(["approved", "absent"] as const)("checks the exact workspace request read-only after a lost reply (%s)", async (outcome) => {
++  state.loseWithdrawal = true;
++  act(() => render(h(Harness, {}), root));
++  await findText("Access to Platform");
++  press("Access to Platform");
++  await findText("Priya Nair");
++  press("Withdraw");
++  await findText("It leaves the queue");
++  press("Withdraw");
++  await findText("Portal did not confirm the withdrawal.");
++  const from = state.reads;
++  expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]);
++  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(false);
++  const sameName = { ...state.mine[0], id: "different-request", status: "approved" };
++  state.mine = outcome === "approved" ? [{ ...state.mine[0], status: "approved" }, sameName] : [sameName];
++  press("Check request status");
++  await findText(outcome === "approved" ? "This workspace request was approved." : "Portal did not return this request. Withdrawal is still unconfirmed.");
++  expect(state.reads).toBe(from + 1);
++  expect(state.posts).toHaveLength(1);
++  expect(root.textContent).not.toContain("Request withdrawn");
++});
+diff --git a/apps/portal/src/sections/MyRequests.tsx b/apps/portal/src/sections/MyRequests.tsx
+index a9dff60c9..16d1f25a1 100644
+--- a/apps/portal/src/sections/MyRequests.tsx
++++ b/apps/portal/src/sections/MyRequests.tsx
+@@ -1,8 +1,8 @@
+ import type { ComponentChildren } from "preact";
+ import { useLayoutEffect, useRef, useState } from "preact/hooks";
+-import { Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
++import { Banner, Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
+ import * as api from "../portal";
+-import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
++import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
+ import { useSession } from "../session";
+ import { bare, fmtDate } from "../util";
+ import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
+@@ -44,7 +44,7 @@ function ScopedMyRequests() {
+         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
+       {tab === "all" ? (
+         <Async res={asked} isEmpty={(d) => everything(d).length === 0} empty={<EmptyState icon="send" title="Nothing asked yet" sub="Requests to join a workspace, apps you submit and devices waiting for approval show up here." />}>
+-          {(d) => <AllRequests rows={everything(d)} account={s.account} onChanged={reloadAll} />}
++          {(d) => <AllRequests rows={everything(d)} account={s.account} org={org} onChanged={reloadAll} />}
+         </Async>
+       ) : tab === "submissions" ? (
+         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
+@@ -86,7 +86,7 @@ function ScopedMyRequests() {
+ }
+ 
+ /** Everything the person asked, newest first; choosing one shows what is known about it and what they can do. */
+-function AllRequests({ rows, account, onChanged }: { rows: MyRequest[]; account: string; onChanged: () => Promise<void> }) {
++function AllRequests({ rows, account, org, onChanged }: { rows: MyRequest[]; account: string; org: string; onChanged: () => Promise<void> }) {
+   const [open, setOpen] = useState<string | null>(null);
+   const chosen = rows.find((r) => r.key === open);
+   return (<>
+@@ -99,14 +99,16 @@ function AllRequests({ rows, account, onChanged }: { rows: MyRequest[]; account:
+         </li>
+       ))}
+     </ul>
+-    {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} onChanged={async () => { setOpen(null); await onChanged(); }} />}
++    {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} onChanged={async () => { setOpen(null); await onChanged(); }} />}
+   </>);
+ }
+ 
+-function RequestDetail({ r, account, onChanged }: { r: MyRequest; account: string; onChanged: () => Promise<void> }) {
++function RequestDetail({ r, account, org, onChanged }: { r: MyRequest; account: string; org: string; onChanged: () => Promise<void> }) {
++  const [uncertain, setUncertain] = useState("");
++  const [checking, setChecking] = useState(false);
+   const facts: [string, ComponentChildren][] = [["Asked", fmtDate(r.askedAt) || "—"]];
+-  if (r.decider) facts.push([r.state === "pending" ? "Decider" : "Decided by", r.decider]);
+-  facts.push(["Status", <Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>]);
++  if (!uncertain && r.decider) facts.push([r.state === "pending" ? "Decider" : "Decided by", r.decider]);
++  facts.push([uncertain ? "Before withdrawal" : "Status", <Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>]);
+   if (r.note) facts.push(["Note", r.note]);
+   const w = r.withdraw;
+   const review = useRef<AbortController | null>(null);
+@@ -118,14 +120,48 @@ function RequestDetail({ r, account, onChanged }: { r: MyRequest; account: strin
+     try {
+       const ok = await confirmDialog({ title: `Withdraw ${r.title}?`, body: "It leaves the queue. You can ask again later.", confirmLabel: "Withdraw", signal: scope.signal });
+       if (!ok || scope.signal.aborted) return;
+-      await run({ done: "Request withdrawn" }, () => (w.kind === "workspace" ? withdrawWorkspaceAccess(account, bare(w.workspaceId), w.id) : api.withdrawListing(w.id)),
+-        () => { if (!scope.signal.aborted) return onChanged(); });
++      if (w.kind === "listing") {
++        await run({ done: "Request withdrawn" }, () => api.withdrawListing(w.id), () => { if (!scope.signal.aborted) return onChanged(); });
++        return;
++      }
++      try { await withdrawWorkspaceAccess(account, bare(w.workspaceId), w.id); }
++      catch {
++        if (!scope.signal.aborted) setUncertain("Portal did not confirm the withdrawal.");
++        return;
++      }
++      if (!scope.signal.aborted) {
++        toast("Request withdrawn", "ok");
++        await onChanged();
++      }
+     } finally { review.current = null; }
+   });
++  const check = async () => {
++    if (review.current || w?.kind !== "workspace") return;
++    const scope = new AbortController();
++    review.current = scope;
++    setChecking(true);
++    try {
++      const { mine } = await workspaceAccess(account, org);
++      if (scope.signal.aborted) return;
++      const match = mine.find(item => item.id === w.id && item.workspaceId === w.workspaceId);
++      switch (match?.status) {
++        case "approved": setUncertain("This workspace request was approved."); break;
++        case "denied": setUncertain("This workspace request was denied."); break;
++        case "withdrawn": setUncertain("Portal confirmed this request was withdrawn."); break;
++        default: setUncertain(match ? "Portal has not confirmed this withdrawal." : "Portal did not return this request. Withdrawal is still unconfirmed.");
++      }
++    } catch {
++      if (!scope.signal.aborted) setUncertain("Could not check this request. Withdrawal is still unconfirmed.");
++    } finally {
++      review.current = null;
++      if (!scope.signal.aborted) setChecking(false);
++    }
++  };
+   return (
+-    <Section title={r.title} right={withdraw ? <Button size="sm" onClick={() => void withdraw()}>Withdraw</Button> : undefined}>
++    <Section title={r.title} right={withdraw && !uncertain ? <Button size="sm" onClick={() => void withdraw()}>Withdraw</Button> : undefined}>
++      {uncertain && <Banner tone="warn">{uncertain} <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button></Banner>}
+       <KV keyWidth={96} rows={facts} />
+-      {r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
++      {!uncertain && r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
+     </Section>
+   );
+ }

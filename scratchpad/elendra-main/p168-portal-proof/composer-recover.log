@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/ui/PacketDialog.test.tsx (33 tests | 32 skipped) 495ms
+   ✓ uses the installed Browser composer for the real preparation boundary  495ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 32 skipped (33)
+   Start at  01:41:45
+   Duration  962ms (transform 161ms, setup 0ms, collect 215ms, tests 495ms, environment 78ms, prepare 29ms)
+

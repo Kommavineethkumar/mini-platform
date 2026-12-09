@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/projects.test.ts (21 tests) 13ms
+ ✓ src/projects-search-debounce.test.ts (7 tests | 1 skipped) 58ms
+
+ Test Files  2 passed (2)
+      Tests  27 passed | 1 skipped (28)
+   Start at  11:00:49
+   Duration  2.28s (transform 629ms, setup 0ms, collect 2.28s, tests 70ms, environment 95ms, prepare 110ms)
+

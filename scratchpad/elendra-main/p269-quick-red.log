@@ -1,0 +1,79 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/planning-ui.test.ts (44 tests | 1 failed | 43 skipped) 671ms
+   ↓ milestones > filters by milestone, by no milestone, and shows done out of total
+   ↓ milestones > is hidden when the board has no milestones, and an older portal without them still loads the board
+   ↓ milestones > shows a quiet milestone badge on cards that have one
+   ↓ milestones > a new task made while a milestone is chosen joins it
+   × milestones > column quick add keeps composing text private and claims one attempt until it settles 671ms
+     → expected true to be false // Object.is equality
+   ↓ milestones > manages milestones in a sheet: add one, change one, delete one
+   ↓ milestones > a person who cannot edit sees milestones but no way to change them
+   ↓ milestones > sets and clears the milestone of a task in its sheet
+   ↓ milestones > adds a Milestone column to the table that sorts
+   ↓ blockers in the task sheet > lists what a task is blocked by and removes a blocker with a labelled button
+   ↓ blockers in the task sheet > searches the board for a blocker and adds the one picked
+   ↓ blockers in the task sheet > offers a valid blocker but not another matching task that already waits on this task through a chain
+   ↓ blockers in the task sheet > does not offer a task that already waits on this one, and says a loop in plain words
+   ↓ blockers in the task sheet > shows blockers to a reader without the means to change them
+   ↓ the blocked-move gate > asks before a blocked task leaves the first column with Alt+Arrow: Cancel keeps it, Move anyway forces it
+   ↓ the blocked-move gate > asks from the table's status select too
+   ↓ the blocked-move gate > does not ask for a task that is not blocked, nor for moving within the first column or backwards
+   ↓ the blocked-move gate > when only the portal knows a task is blocked (409), the move is taken back and the same question is asked
+   ↓ the blocked-move gate > asks when a blocked task is moved by saving its status in the sheet, and saves again with force
+   ↓ the blocked-move gate > drag and drop goes through the same gate
+   ↓ the blocked-move gate > a member who cannot force is told why the task stays, with its blockers, and is not offered Move anyway
+   ↓ the blocked-move gate > the same in the sheet: the save is refused with the blocker reason, not a generic error
+   ↓ the blocked-move gate > when an older portal does not say and then refuses the override, the board explains instead of asking again
+   ↓ the timeline view > v cycles board, table and timeline, and the choice is remembered
+   ↓ the timeline view > comes back as the timeline next time
+   ↓ the timeline view > draws weeks, a Today line, milestone rows with targets, task pills on their due dates and an Unscheduled section
+   ↓ the timeline view > opens a task from its pill or from the unscheduled list, and a milestone from its row or marker
+   ↓ the timeline view > groups by status when asked, and follows the milestone filter
+   ↓ the timeline view > shows a dated list instead of a grid on a narrow pane, with overdue first and unscheduled kept
+   ↓ the timeline view > says so when there is nothing to draw
+   ↓ risk and the approval gate for Run with Agent > sets the risk of a task in its sheet
+   ↓ risk and the approval gate for Run with Agent > marks a high risk card, and its run button asks for approval first instead of handing it over
+   ↓ risk and the approval gate for Run with Agent > replaces Run with Agent by Request approval, then shows Approval pending
+   ↓ risk and the approval gate for Run with Agent > lets an approver approve, then hands the task over with its context and the Review instruction
+   ↓ risk and the approval gate for Run with Agent > lets an approver reject, and then offers nothing to run
+   ↓ risk and the approval gate for Run with Agent > answers a 403 from the portal with plain words, and keeps the task as it was
+   ↓ risk and the approval gate for Run with Agent > answers a portal without approvals with plain words
+   ↓ risk and the approval gate for Run with Agent > keeps Run with Agent for low and medium risk, and for a high risk task once approved
+   ↓ risk and the approval gate for Run with Agent > passes the milestone and the unfinished blockers to the Agent from a card
+   ↓ risk and the approval gate for Run with Agent > a person who can only read sees the approval state but no buttons
+   ↓ risk and the approval gate for Run with Agent > runWithAgent refuses a held-back task and hands over an open one
+   ↓ P110 checks the live assignee before opening a shared card in Agent
+   ↓ P110 refuses to open an Agent draft on a failed fresh read
+   ↓ P110 does not fall back to an ordinary Agent prompt when an older Portal lacks the exact review
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/planning-ui.test.ts > milestones > column quick add keeps composing text private and claims one attempt until it settles
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ cb test/planning-ui.test.ts:247:58
+    245|     await type(input, "確認する");
+    246|     await act(() => {
+    247|       expect(press({ key: "Enter", isComposing: true })).toBe(false);
+       |                                                          ^
+    248|       expect(press({ key: "Escape" }, 229)).toBe(false);
+    249|       expect(press({ key: "Enter", repeat: true })).toBe(true);
+ ❯ Module.u ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12
+ ❯ test/planning-ui.test.ts:246:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 43 skipped (44)
+   Start at  02:31:31
+   Duration  1.14s (transform 598ms, setup 0ms, collect 50ms, tests 671ms, environment 152ms, prepare 39ms)
+

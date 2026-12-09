@@ -1,0 +1,11 @@
+Pinned source HEAD f4022c606f3673a6ceedbda80fa52968a4833f26
+Active fetched tip d20461a609a6f3ea929ed80251cac5cc7815cff8
+Catalog package count per version 26 26 26
+Local catalog changed package records ['dev.mini.agent', 'dev.mini.browser', 'dev.mini.builder', 'dev.mini.canvas', 'dev.mini.capital', 'dev.mini.checkin', 'dev.mini.creative', 'dev.mini.dashboard', 'dev.mini.editor', 'dev.mini.engine.chromium', 'dev.mini.files', 'dev.mini.focus', 'dev.mini.island', 'dev.mini.moldable', 'dev.mini.notes', 'dev.mini.portal', 'dev.mini.reader', 'dev.mini.recipes', 'dev.mini.remote', 'dev.mini.schedule', 'dev.mini.sysmon', 'dev.mini.teamboard', 'dev.mini.terminal', 'dev.mini.vault', 'dev.mini.voice']
+Incoming catalog changed package record count 25
+Divergent catalog records: ['dev.mini.agent', 'dev.mini.browser', 'dev.mini.builder', 'dev.mini.canvas', 'dev.mini.capital', 'dev.mini.checkin', 'dev.mini.creative', 'dev.mini.dashboard', 'dev.mini.editor', 'dev.mini.engine.chromium', 'dev.mini.files', 'dev.mini.focus', 'dev.mini.island', 'dev.mini.moldable', 'dev.mini.notes', 'dev.mini.portal', 'dev.mini.reader', 'dev.mini.recipes', 'dev.mini.remote', 'dev.mini.schedule', 'dev.mini.sysmon', 'dev.mini.teamboard', 'dev.mini.terminal', 'dev.mini.vault', 'dev.mini.voice']
+Found staged index clean before scanning; no files or refs changed by the scan.
+tracked overlaps 17 identical 0 not in manifest ['packages/catalog.json']
+untracked overlaps 22 identical 22 not in manifest []
+Scope match is not proof of ownership; verify exact owned hunks anew before any staged or published change.
+This is only preflight. No sync approval received when written.

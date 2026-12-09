@@ -1,0 +1,13 @@
+diff --git a/apps/portal/src/portal.ts b/apps/portal/src/portal.ts
+index 338bbcf4d..63d50e131 100644
+--- a/apps/portal/src/portal.ts
++++ b/apps/portal/src/portal.ts
+@@ -1290,7 +1290,7 @@ export const policyImpactFor = (targetAccount: string) => impactApi((method, pat
+ export async function agentRequests(o: string, status?: string): Promise<AgentRequest[]> {
+   return asList<AgentRequest>(await req("GET", `/orgs/${enc(o)}/agent-requests${qs({ status })}`), "requests");
+ }
+-export const decideAgentRequest = (id: string, body: { decision: "allow" | "allow_task" | "deny"; note?: string }) => req("POST", `/agent-requests/${enc(id)}/decide`, body);
++export const decideAgentRequest = (id: string, body: { decision: "allow" | "deny"; note?: string }) => req("POST", `/agent-requests/${enc(id)}/decide`, body);
+ 
+ // Control room for shared Agent runs (Prompt 56). Pausing stops new dispatch only; it never undoes work already claimed, running or finished.
+ export interface ControlRun {

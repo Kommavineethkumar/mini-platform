@@ -1,0 +1,43 @@
+diff --git a/apps/teamboard/src/GoalProposalSharing.tsx b/apps/teamboard/src/GoalProposalSharing.tsx
+index 3f27e91dc..8614b823e 100644
+--- a/apps/teamboard/src/GoalProposalSharing.tsx
++++ b/apps/teamboard/src/GoalProposalSharing.tsx
+@@ -23,7 +23,12 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
+   account: string; portfolio: string; workspace: string; revision: number; goal: string; checkScope: () => void;
+ }) {
+   const [state, setState] = useState<State>();
+-  const [review, setReview] = useState<Review>();
++  const [review, showReview] = useState<Review>();
++  const activeReview = useRef<Review>();
++  const setReview = (next: Review | undefined) => {
++    activeReview.current = next;
++    showReview(next);
++  };
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState<string>();
+   const lock = useRef(false);
+@@ -70,6 +75,7 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
+     if (live.current) setReview(r);
+   });
+   const send = (r: Review) => perform(async () => {
++    if (activeReview.current !== r) return;
+     setReview(undefined);
+     const id = r.proposal.recipient.id;
+     let sentError: unknown;
+diff --git a/apps/teamboard/test/portfolio.test.ts b/apps/teamboard/test/portfolio.test.ts
+index e3bef2bdf..f7f87ef02 100644
+--- a/apps/teamboard/test/portfolio.test.ts
++++ b/apps/teamboard/test/portfolio.test.ts
+@@ -329,6 +329,12 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
+   await click(need(button("Review share with Support"), "Review share with Support"));
+   expect(host.textContent).toContain("Share revision 1 with Support?");
+   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(0);
++  const staleShare = need(button("Share reviewed proposal"), "old Share control");
++  const cancelShare = need(button("Cancel sharing review"), "Cancel sharing review");
++  await act(() => { cancelShare.click(); staleShare.click(); });
++  await flush();
++  expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(0);
++  await click(need(button("Review share with Support"), "Reopen sharing review"));
+   await click(need(button("Share reviewed proposal"), "Share reviewed proposal"));
+   await vi.waitFor(() => expect(host.textContent).toContain("Shared · Awaiting response"));
+   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(1);

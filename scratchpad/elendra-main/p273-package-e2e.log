@@ -1,0 +1,4 @@
+  ok   a separately restored note and history survive the old Trash confirmation
+  ok   a fresh explicit review removes the synthetic note and history together
+
+all passed

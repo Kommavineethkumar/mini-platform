@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/brief.ui.test.tsx (12 tests | 2 skipped) 714ms
+ ✓ test/brief.test.ts (16 tests) 561ms
+
+ Test Files  2 passed (2)
+      Tests  26 passed | 2 skipped (28)
+   Start at  05:52:55
+   Duration  56.49s (transform 8.05s, setup 0ms, collect 49.33s, tests 1.28s, environment 525ms, prepare 1.09s)
+

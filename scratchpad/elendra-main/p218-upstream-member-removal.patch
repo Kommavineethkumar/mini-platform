@@ -1,0 +1,75 @@
+diff --git a/apps/portal/src/member-paging-ui.test.ts b/apps/portal/src/member-paging-ui.test.ts
+index 40839f7ed6d9f8efc18881e68a4cf7caf1e38ceb..54695338aab1eb0bbc88c36f669b7e7ca727b4b7 100644
+--- a/apps/portal/src/member-paging-ui.test.ts
++++ b/apps/portal/src/member-paging-ui.test.ts
+@@ -3,6 +3,7 @@ import { h, render } from "preact";
+ import { act } from "preact/test-utils";
+ import { afterEach, beforeEach, expect, it, vi } from "vitest";
+ import { Members } from "./sections/Members";
++import { ConfirmHost } from "./kitx";
+ import { SessionProvider, useBoot } from "./session";
+ 
+ const state = vi.hoisted(() => ({
+@@ -65,6 +66,7 @@ function Harness() {
+   if (boot.state !== "ready") return null;
+   const s = boot.session;
+   return h(SessionProvider, { session: s },
++    h(ConfirmHost, {}),
+     h("button", { onClick: () => s.go("members") }, "Open members"),
+     h("button", { onClick: () => { s.switchOrg("beta"); s.go("members"); } }, "Switch org"),
+     h("button", { onClick: () => s.go("audit") }, "Open audit"),
+@@ -147,3 +149,26 @@ it("can go back to the previous member page while the next page is slow or unava
+   await click("Previous page");
+   await findText("alpha-broken-page@example.test");
+ });
++
++it("dismisses a member removal when the organization changes, and requires a fresh review", async () => {
++  await findText("Open members");
++  await click("Open members");
++  await findText("alpha-first@example.test");
++  const remove = () => need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove Same Name"]'), "remove member button");
++  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Remove now");
++  await act(() => remove().click());
++  await vi.waitFor(() => expect(confirm()).toBeDefined());
++  const old = confirm()!;
++  await click("Switch org");
++  await findText("beta-first@example.test");
++  await act(async () => { old.click(); });
++  expect(confirm()).toBeUndefined();
++  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
++
++  await act(() => remove().click());
++  await vi.waitFor(() => expect(confirm()).toBeDefined());
++  await act(async () => { confirm()!.click(); });
++  await vi.waitFor(() => expect(state.requests.filter(r => r.method === "DELETE")).toEqual([
++    { path: "/orgs/beta/members/beta-first", method: "DELETE", body: undefined },
++  ]));
++});
+diff --git a/apps/portal/src/sections/Members.tsx b/apps/portal/src/sections/Members.tsx
+index d8c05b023250fe40ecc5704f91cd9fa4fe38521e..6782d948a90ae715ff0f3cc418a7133706b8a31c 100644
+--- a/apps/portal/src/sections/Members.tsx
++++ b/apps/portal/src/sections/Members.tsx
+@@ -59,6 +59,11 @@ export function Members() {
+     error: waiting ? null : members.error };
+   const page = list.data;
+   const rows = page?.rows ?? [];
++  const reviewKey = JSON.stringify([pageKey, s.me.user.id, manage]);
++  const reviewScope = useRef(reviewKey);
++  reviewScope.current = reviewKey;
++  const removalReview = useRef<AbortController | null>(null);
++  useEffect(() => () => { removalReview.current?.abort(); }, [reviewKey]);
+   const inv = useResource(() => api.invites(org), [org], !manage);
+   useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
+ 
+@@ -95,7 +100,10 @@ export function Members() {
+     <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
+       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
+-        if (!(await confirmDialog({ title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
++        const confirmation = new AbortController();
++        removalReview.current?.abort();
++        removalReview.current = confirmation;
++        if (!(await confirmDialog({ signal: confirmation.signal, title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" })) || confirmation.signal.aborted || reviewScope.current !== reviewKey) return;
+         await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
+       }} />
+     </span>);

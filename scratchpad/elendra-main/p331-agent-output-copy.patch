@@ -1,0 +1,54 @@
+diff --git a/apps/agent/src/ui/run/OutputViewer.tsx b/apps/agent/src/ui/run/OutputViewer.tsx
+index bf18d76dc..f0ebff532 100644
+--- a/apps/agent/src/ui/run/OutputViewer.tsx
++++ b/apps/agent/src/ui/run/OutputViewer.tsx
+@@ -169,7 +169,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+     <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={onClose} scrim
+       footer={<>
+         <span class="muted num out-count" role="status" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)" }}>{page === null ? "" : showing || (page ? `All ${num(total)} chars` : "")}</span>
+-        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} onClick={() => copyText(text)}>Copy</IconSwapButton>
++        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(text)}>Copy</IconSwapButton>
+         <Button onClick={onClose}>Close</Button>
+       </>}>
+       <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
+diff --git a/apps/agent/test/ui-v3-workspace.test.tsx b/apps/agent/test/ui-v3-workspace.test.tsx
+index aca5e2578..44947d0cb 100644
+--- a/apps/agent/test/ui-v3-workspace.test.tsx
++++ b/apps/agent/test/ui-v3-workspace.test.tsx
+@@ -747,3 +747,36 @@ it("keeps saved-output matches and offers an exact retry when a jump cannot load
+   expect(read).toHaveBeenCalledTimes(4);
+   expect(store.set).not.toHaveBeenCalled();
+ });
++
++it("never copies blank output while loading or unavailable and copies only the confirmed page", async () => {
++  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
++  const fixture = "confirmed first page ".padEnd(20_000, "a") + "not yet loaded";
++  const clipboard = vi.fn(async (_text: string) => {});
++  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
++  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
++  cleanups.push(() => {
++    if (previous) Object.defineProperty(navigator, "clipboard", previous);
++    else Reflect.deleteProperty(navigator, "clipboard");
++  });
++  let refuseFirst!: (error: Error) => void;
++  const first = new Promise<string>((_, reject) => { refuseFirst = reject; });
++  const read = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(fixture);
++  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
++  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:copy" title="Copy output fixture" onClose={() => {}} />, root));
++  const sheet = () => byLabel("Full output of Copy output fixture");
++  const copy = (label: string) => byLabel<HTMLButtonElement>(label, sheet()!);
++  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
++  await click(copy("Copy output"));
++  expect(clipboard).not.toHaveBeenCalled();
++  expect(copy("Copy output")?.disabled).toBe(true);
++  await act(() => { refuseFirst(new Error("fixture store paused")); });
++  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Could not read the output."));
++  await click(copy("Copy output"));
++  expect(clipboard).not.toHaveBeenCalled();
++  await click([...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Retry output")));
++  await vi.waitFor(() => expect(copy("Copy what is loaded")?.disabled).toBe(false));
++  await click(copy("Copy what is loaded"));
++  expect(clipboard).toHaveBeenCalledExactlyOnceWith(fixture.slice(0, 20_000));
++  expect(copy("Copied")).toBeTruthy();
++  expect(store.set).not.toHaveBeenCalled();
++});

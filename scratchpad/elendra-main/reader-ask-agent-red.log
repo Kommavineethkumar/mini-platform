@@ -1,0 +1,105 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests test/app-keys.test.tsx -t 'hands the original'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/app-keys.test.tsx (28 tests | 2 failed | 26 skipped) 60ms
+   ↓ flushes reading progress when the Shell parks the view or the document hides
+   ↓ App keys act on the state the previous key left > r pressed twice with no render in between ends in the starting view
+   ↓ App keys act on the state the previous key left > N next-page presses move N pages, and stop at the last page
+   ↓ App keys act on the state the previous key left > N zoom-in presses apply N zoom steps
+   ↓ App keys act on the state the previous key left > a size key right after r acts on the view r switched to
+   ↓ App keys act on the state the previous key left > Escape right after s closes the sidebar s opened
+   ↓ App keys act on the state the previous key left > Escape right after Ctrl+F closes the find bar Ctrl+F opened
+   ↓ App keys act on the state the previous key left > typing in a field still suppresses the shortcuts
+   ↓ App keys act on the state the previous key left > listens once while mounted and not at all after unmount
+   ↓ the hand tool shortcut > Shift+H turns the hand tool on and off, and says so
+   ↓ the hand tool shortcut > two presses with no render in between end in the starting tool
+   ↓ the hand tool shortcut > plain h does not touch the tool
+   ↓ switching views keeps the page > leaving the reading view lands on the page it was on, not where the pane was scrolled
+   ↓ switching views keeps the page > entering the reading view keeps the reported page
+   ↓ a link to a destination > goes to the page and reports it
+   ↓ a link to a destination > neither scrolls nor reports when it resolves after another document has opened
+   ↓ a link to a destination > is followed in the document open now, not the one a link was first followed in
+   ↓ a link to a destination > places the point for the rotation at each follow, not the rotation at the first
+   ↓ sends Save to Notes once and does not close a reopened menu when it finishes
+   ↓ does not claim a save or retry when its reply is lost (new document: false)
+   ↓ does not claim a save or retry when its reply is lost (new document: true)
+   ↓ uses the Shell's cancelled outcome without claiming that Notes saved
+   ↓ uses the Shell's pending outcome without claiming that Notes saved
+   ↓ uses the Shell's none outcome without claiming that Notes saved
+   ↓ uses the Shell's error outcome without claiming that Notes saved
+   × hands the original PDF passage to Agent once (new PDF: false) 47ms
+     → expected "spy" to be called once with arguments: [ { intent: 'ask.agent', …(1) } ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+   × hands the original PDF passage to Agent once (new PDF: true) 12ms
+     → expected "spy" to be called once with arguments: [ { intent: 'ask.agent', …(1) } ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+   ↓ a web link > whose send fails after another document has opened is neither copied nor toasted
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/app-keys.test.tsx > hands the original PDF passage to Agent once (new PDF: false)
+ FAIL  test/app-keys.test.tsx > hands the original PDF passage to Agent once (new PDF: true)
+AssertionError: expected "spy" to be called once with arguments: [ { intent: 'ask.agent', …(1) } ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ test/app-keys.test.tsx:400:16
+    398|   await act(() => more().click());
+    399|   await act(() => { const item = askFromPage(); item.click(); item.cli…
+    400|   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", …
+       |                ^
+    401|     prompt: "Summarize page 1 of “Long”.",
+    402|     attachments: [{ kind: "text", title: "Long, p. 1", text: "A synthe…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 26 skipped (28)
+   Start at  17:51:00
+   Duration  1.35s (transform 461ms, setup 0ms, collect 614ms, tests 60ms, environment 334ms, prepare 82ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/reader@1.0.0 test: `vitest run --passWithNoTests test/app-keys.test.tsx -t 'hands the original'`
+Exit status 1

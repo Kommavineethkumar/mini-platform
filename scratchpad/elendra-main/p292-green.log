@@ -1,0 +1,15 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ✓ test/projectcheck.test.ts (32 tests) 37ms
+ ✓ test/ui.check.test.tsx (10 tests) 44ms
+
+ Test Files  2 passed (2)
+      Tests  42 passed (42)
+   Start at  05:02:21
+   Duration  561ms (transform 215ms, setup 0ms, collect 278ms, tests 81ms, environment 99ms, prepare 63ms)
+
+
+> @mini-app/checkin@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+> tsc -p tsconfig.json --noEmit
+

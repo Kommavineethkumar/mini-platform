@@ -1,0 +1,14 @@
+[plugin vite:resolve] Module "fs" has been externalized for browser compatibility, imported by "/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin vite:resolve] Module "http" has been externalized for browser compatibility, imported by "/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin vite:resolve] Module "https" has been externalized for browser compatibility, imported by "/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin vite:resolve] Module "url" has been externalized for browser compatibility, imported by "/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader/vendor/pdfjs/pdf.min.mjs". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+
+(!) Some chunks are larger than 1600 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+{"sourceCommit":"f6d15a103bd149f8edc36b1c83c66cc20380c1df","appId":"dev.mini.reader","version":"1.1.0","archive":"dev.mini.reader.minipkg","sha256":"ad2bf6bd4666b0026a301a7a046c9d21038ab2e263fafd2dde0acc8c80f5d426","bytes":678138}
+(node:30590) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/p181-reader-catalog/app/worker.js?t=1796688044573 is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)

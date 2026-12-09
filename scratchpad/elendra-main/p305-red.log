@@ -1,0 +1,44 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/list-render.ui.test.tsx (14 tests | 1 failed | 13 skipped) 21ms
+   ↓ the note list while the open note is typed in > does no per-row work for a keystroke, and no list, search or trash requests
+   ↓ the note list while the open note is typed in > a save refreshes only the saved note's row, with its freshest preview
+   ↓ the note list while the open note is typed in > selecting a note refreshes only the row it leaves and the row it opens
+   ↓ the note list while the open note is typed in > an open search is re-run once per save (so its hits stay fresh), never per keystroke
+   ↓ an open search while notes are saved > keeps the same query's results on screen while a save refreshes them, then reconciles
+   ↓ an open search while notes are saved > never shows another query's results: a changed query waits on a skeleton, and going back does not resurface old hits
+   ↓ an open search while notes are saved > shows the latest refresh even when an earlier one answers last
+   ↓ an open search while notes are saved > makes a failed refresh visible and does not keep the results it could not confirm
+   ↓ an open search while notes are saved > retries the same failed search without refreshing notes or Trash
+   ↓ an open search while notes are saved > drops a late answer that belongs to the workspace the person has left
+   ↓ an open search while the shell moves to another workspace > does not show the other workspace's search results over the list of the one still held for unsaved typing
+   ↓ returning to the app > a new return can refresh past a stalled request without an old completion unlocking it
+   ↓ returning to the app > one return (focus and visibility together) reads the list and Trash once; the next return reads them again
+   × labels the last confirmed Notes list after a failed refresh and retries just that list 20ms
+     → expected 'Notes list unavailableTry againNote 1…' to contain 'Showing your last confirmed notes'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/list-render.ui.test.tsx > labels the last confirmed Notes list after a failed refresh and retries just that list
+AssertionError: expected 'Notes list unavailableTry againNote 1…' to contain 'Showing your last confirmed notes'
+
+Expected: "Showing your last confirmed notes"
+Received: "Notes list unavailableTry againNote 1Jan 1body of 1Note 2Jan 1body of 2Note 3Jan 1body of 3Note 4Jan 1body of 4Note 5Jan 1body of 5Note 6Jan 1body of 6Note 7Jan 1body of 7Note 8Jan 1body of 8Note 9Jan 1body of 9Note 10Jan 1body of 10Note 11Jan 1body of 11Note 12Jan 1body of 12Note 13Jan 1body of 13Note 14Jan 1body of 14Note 15Jan 1body of 15Note 16Jan 1body of 16Note 17Jan 1body of 17Note 18Jan 1body of 18Note 19Jan 1body of 19Note 20Jan 1body of 20TrashNote 1WriteSplitPreviewHistoryLast edited · Jan 15 words"
+
+ ❯ test/list-render.ui.test.tsx:342:28
+    340|   await tick();
+    341|   expect(host.textContent).toContain("Notes list unavailable");
+    342|   expect(host.textContent).toContain("Showing your last confirmed note…
+       |                            ^
+    343|   expect(titles()).toContain("Note 2");
+    344|   const trashReads = apiMocks.trash.mock.calls.length;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  05:46:57
+   Duration  559ms (transform 217ms, setup 0ms, collect 284ms, tests 21ms, environment 84ms, prepare 28ms)
+

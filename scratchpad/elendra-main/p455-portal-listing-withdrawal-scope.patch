@@ -1,0 +1,163 @@
+diff --git a/apps/portal/src/myrequests.test.tsx b/apps/portal/src/myrequests.test.tsx
+index 9196f5836..1f916ad18 100644
+--- a/apps/portal/src/myrequests.test.tsx
++++ b/apps/portal/src/myrequests.test.tsx
+@@ -8,9 +8,10 @@ import { ConfirmHost, ToastHost } from "./kitx";
+ import { SessionProvider, useBoot } from "./session";
+ import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFirst, normDevices } from "./myRequests";
+ import type { Listing } from "./types";
++import { setAccount } from "./portal";
+ 
+ const DAY = 86_400_000;
+-const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
++const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+ vi.mock("./host", async (orig) => ({
+   ...(await orig<typeof import("./host")>()),
+   hostStatus: async () => ({ portals: [] }),
+@@ -18,7 +19,7 @@ vi.mock("./host", async (orig) => ({
+     on: () => () => {}, visible: true, ui: { island: () => {} },
+     onActive: (cb: (a: boolean) => void) => { cb(true); return () => {}; }, activeInterval: () => () => {},
+     portal: {
+-      async request(_: string, method: string, path: string) {
++      async request(account: string, method: string, path: string) {
+         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
+         if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [], recentWithdrawals: state.recentWithdrawals }; }
+         if (method === "GET" && path === "/workspaces/ws_p/access-requests/war_1") {
+@@ -28,7 +29,7 @@ vi.mock("./host", async (orig) => ({
+           return { request: { id: "war_1", workspaceId: state.exactReply === "mismatch" ? "ws_q" : "ws_p", status: state.exactReply === "withdrawn" ? "withdrawn" : "approved" } };
+         }
+         if (path === "/me/devices") return { devices: state.devices };
+-        if (method === "POST") { state.posts.push(path); await state.holdWithdrawal; if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
++        if (method === "POST") { state.posts.push(path); state.postedAccounts.push(account); await state.holdWithdrawal; if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
+         return {};
+       },
+     },
+@@ -80,6 +81,7 @@ beforeEach(() => {
+   state.devices = [{ id: "d1", name: "New laptop", status: "approved", createdAt: Date.now() - 3 * DAY }];
+   state.listings = [listing({})];
+   state.posts.length = 0;
++  state.postedAccounts.length = 0;
+   state.reads = 0;
+   state.exactReads.length = 0;
+   state.exactReply = "legacy";
+@@ -89,6 +91,33 @@ beforeEach(() => {
+ });
+ afterEach(() => { press("Cancel"); press("Dismiss"); act(() => render(null, root)); root.remove(); });
+ 
++it("withdraws a submission in the reviewed account, not the ambient Portal account", async () => {
++  act(() => render(h(Harness, {}), root));
++  await findText("Access to Platform");
++  press("My submissions");
++  await findText("Ledger");
++  press("Withdraw");
++  await findText("Withdraw Ledger?");
++  setAccount("another-account");
++  press("Withdraw");
++  await vi.waitFor(() => expect(state.posts).toEqual(["/listings/l1/withdraw"]));
++  expect(state.postedAccounts).toEqual(["acct"]);
++});
++
++it("dismisses a listing withdrawal review when My submissions is left", async () => {
++  act(() => render(h(Harness, {}), root));
++  await findText("Access to Platform");
++  press("My submissions");
++  await findText("Ledger");
++  press("Withdraw");
++  await findText("Withdraw Ledger?");
++  const old = [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === "Withdraw").at(-1);
++  press("All requests");
++  await vi.waitFor(() => expect(root.textContent).not.toContain("Withdraw Ledger?"));
++  await act(async () => { old?.click(); });
++  expect(state.posts).toEqual([]);
++});
++
+ describe("All requests", () => {
+   it("mixes workspace access, listings and devices in one list", async () => {
+     act(() => render(h(Harness, {}), root));
+diff --git a/apps/portal/src/portal.ts b/apps/portal/src/portal.ts
+index f5682e942..a5ac405c9 100644
+--- a/apps/portal/src/portal.ts
++++ b/apps/portal/src/portal.ts
+@@ -1164,7 +1164,7 @@ export async function orgListings(o: string, status?: string): Promise<Listing[]
+   return asList(await req("GET", `/orgs/${enc(o)}/listings${qs({ status })}`), "listings").map(normListing);
+ }
+ export const decideListing = (id: string, body: { decision: "approve" | "reject" | "block"; note?: string; availability?: "available" | "required" }) => req("POST", `/listings/${enc(id)}/decide`, body);
+-export const withdrawListing = (id: string) => req("POST", `/listings/${enc(id)}/withdraw`);
++export const withdrawListing = (id: string, targetAccount: string) => req("POST", `/listings/${enc(id)}/withdraw`, undefined, targetAccount);
+ /** Operator only: block or unblock one package version in every scope. The note goes to the audit log. */
+ export const blockVersion = (packageId: string, version: string, note?: string) =>
+   req("POST", `/admin/packages/${enc(packageId)}/versions/${enc(version)}/block`, { note: note?.trim() || undefined });
+diff --git a/apps/portal/src/sections/MyRequests.tsx b/apps/portal/src/sections/MyRequests.tsx
+index b75f3cbff..37cc05298 100644
+--- a/apps/portal/src/sections/MyRequests.tsx
++++ b/apps/portal/src/sections/MyRequests.tsx
+@@ -2,8 +2,9 @@ import type { ComponentChildren } from "preact";
+ import { useLayoutEffect, useRef, useState } from "preact/hooks";
+ import { Banner, Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
+ import * as api from "../portal";
+-import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
++import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
+ import { useSession } from "../session";
++import { toPortalError } from "../host";
+ import { bare, fmtDate } from "../util";
+ import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
+ import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
+@@ -61,10 +62,9 @@ function ScopedMyRequests() {
+               { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
+               { key: "note", title: "Note from reviewer", render: (l) => <span class="muted">{l.note ?? ""}</span> },
+               { key: "at", title: "Sent", width: 100, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
+-              { key: "act", title: "", width: 90, align: "right", render: (l) => l.status === "pending" ? <Button size="sm" onClick={async () => {
+-                if (!(await confirmDialog({ title: `Withdraw ${l.name ?? nameOf(l.packageId)}?`, body: "It leaves the review queue. You can submit it again later.", confirmLabel: "Withdraw" }))) return;
+-                await run({ done: "Submission withdrawn" }, () => api.withdrawListing(l.id), subs.reload);
+-              }}>Withdraw</Button> : null },
++              { key: "act", title: "", width: 90, align: "right", render: (l) => l.status === "pending" ? <SubmissionWithdraw
++                key={JSON.stringify([l.id, l.version, l.scopeKind, l.scopeId, l.name])} account={s.account} id={l.id}
++                name={l.name ?? nameOf(l.packageId)} onChanged={subs.reload} /> : null },
+             ]} />
+           </>); }}
+         </Async>
+@@ -87,6 +87,35 @@ function ScopedMyRequests() {
+   );
+ }
+ 
++async function finishListingWithdrawal(account: string, id: string, signal: AbortSignal, done: string, onChanged: () => Promise<void>) {
++  try {
++    await api.withdrawListing(id, account);
++    if (!signal.aborted) { toast(done, "ok"); await onChanged(); }
++  } catch (e) {
++    if (!signal.aborted) toast(toPortalError(e).message, "error");
++  }
++}
++
++function SubmissionWithdraw({ account, id, name, onChanged }: { account: string; id: string; name: string; onChanged: () => Promise<void> }) {
++  const review = useRef<AbortController>();
++  const [busy, setBusy] = useState(false);
++  useLayoutEffect(() => () => review.current?.abort(), []);
++  const withdraw = async () => {
++    if (review.current) return;
++    const scope = new AbortController();
++    review.current = scope;
++    setBusy(true);
++    try {
++      const ok = await confirmDialog({ title: `Withdraw ${name}?`, body: "It leaves the review queue. You can submit it again later.", confirmLabel: "Withdraw", signal: scope.signal });
++      if (ok && !scope.signal.aborted) await finishListingWithdrawal(account, id, scope.signal, "Submission withdrawn", onChanged);
++    } finally {
++      review.current = undefined;
++      if (!scope.signal.aborted) setBusy(false);
++    }
++  };
++  return <Button size="sm" disabled={busy} onClick={() => void withdraw()}>Withdraw</Button>;
++}
++
+ /** Everything the person asked, newest first; choosing one shows what is known about it and what they can do. */
+ function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal, onChanged }: { rows: MyRequest[]; account: string; org: string; withdrawalChecks: Record<string, string>; rememberWithdrawal: (key: string, notice: string) => void; onChanged: () => Promise<void> }) {
+   const [open, setOpen] = useState<string | null>(null);
+@@ -126,7 +155,7 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }:
+       const ok = await confirmDialog({ title: `Withdraw ${r.title}?`, body: "It leaves the queue. You can ask again later.", confirmLabel: "Withdraw", signal: scope.signal });
+       if (!ok || scope.signal.aborted) return;
+       if (w.kind === "listing") {
+-        await run({ done: "Request withdrawn" }, () => api.withdrawListing(w.id), () => { if (!scope.signal.aborted) return onChanged(); });
++        await finishListingWithdrawal(account, w.id, scope.signal, "Request withdrawn", onChanged);
+         return;
+       }
+       setUncertain(WAITING_FOR_WITHDRAWAL);

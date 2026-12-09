@@ -1,0 +1,30 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.68s
+     Running tests/bot_work.rs (target/debug/deps/bot_work-cbb31191bc0096c0)
+
+running 1 test
+test exact_report_decline_leaves_a_replacement_with_identical_text_waiting ... FAILED
+
+failures:
+
+---- exact_report_decline_leaves_a_replacement_with_identical_text_waiting stdout ----
+
+This portal has no operator yet.
+  Setup code: Y87UE-TYLWQ-VZKDZ-84R7W-PEPGT
+  Open http://127.0.0.1:58203 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+thread 'exact_report_decline_leaves_a_replacement_with_identical_text_waiting' (5960763) panicked at crates/mini-portal/tests/common/mod.rs:236:9:
+assertion `left == right` failed: unexpected response: {"error":{"code":"not_found","message":"No such endpoint."}}
+  left: 404
+ right: 200
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    exact_report_decline_leaves_a_replacement_with_identical_text_waiting
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.28s
+
+error: test failed, to rerun pass `-p mini-portal --test bot_work`

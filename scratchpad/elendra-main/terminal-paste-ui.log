@@ -1,0 +1,18 @@
+
+> @mini-app/terminal@1.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+> vitest run --passWithNoTests test/paste-scope.ui.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ✓ test/paste-scope.ui.test.tsx (2 tests) 129ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  18:55:56
+   Duration  929ms (transform 241ms, setup 0ms, collect 339ms, tests 129ms, environment 186ms, prepare 54ms)
+
+
+> @mini-app/terminal@1.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+> tsc -p tsconfig.json --noEmit
+

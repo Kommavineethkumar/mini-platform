@@ -1,0 +1,161 @@
+diff --git a/apps/recipes/src/ui/Detail.tsx b/apps/recipes/src/ui/Detail.tsx
+index f53153452712b82a80f63c38c52638d75fa70e0a..d0e16778e33452916416d9c8cc5aa723288294f6 100644
+--- a/apps/recipes/src/ui/Detail.tsx
++++ b/apps/recipes/src/ui/Detail.tsx
+@@ -1,7 +1,7 @@
+ // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
+ import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
+ import { mini } from "@mini/sdk";
+-import { useEffect, useMemo, useState } from "preact/hooks";
++import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+ import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+ import { api, explain, handOff, openLibrary } from "./api";
+ import { AppTiles, RunResult, StepsPreview } from "./parts";
+@@ -34,6 +34,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
+     if (presetInputs) setValues((current) => initialValues(recipe, { ...current, ...presetInputs }));
+   }, [presetInputs]);
+   const [busy, setBusy] = useState(false);
++  const running = useRef(false);
+   const [error, setError] = useState<string | null>(null);
+   const [result, setResult] = useState<RunOutput | null>(null);
+   const [background, setBackground] = useState(false);
+@@ -47,15 +48,17 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
+   }, [recipe, values]);
+ 
+   const run = async () => {
++    if (running.current) return;
+     setError(null); setResult(null);
+     try { resolveInputs(recipe, values); } catch (e) { setError((e as Error).message); return; }
++    running.current = true;
+     setBusy(true);
+     try {
+       const out = await api.run(recipe.id, values, background);
+       setResult(out);
+       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
+       else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
+-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
++    } catch (e) { setError(explain(e)); } finally { running.current = false; setBusy(false); }
+   };
+ 
+   return (
+diff --git a/apps/recipes/src/ui/Sidebar.tsx b/apps/recipes/src/ui/Sidebar.tsx
+index 8d01a2bfa492e4b075d9822126bfa9b2cf9e25ad..07e515bbdca6d5f6743920b09d47d77e3047f905 100644
+--- a/apps/recipes/src/ui/Sidebar.tsx
++++ b/apps/recipes/src/ui/Sidebar.tsx
+@@ -1,7 +1,7 @@
+ // Sidebar panel: routines with their next run, and one-click recipes. Anything that needs inputs opens the main view.
+ import { Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
+ import { mini } from "@mini/sdk";
+-import { useState } from "preact/hooks";
++import { useRef, useState } from "preact/hooks";
+ import { type Recipe, appInfo, deviceTzOffset, formatWhen } from "../core";
+ import { api, explain, handOff } from "./api";
+ import { useData } from "./parts";
+@@ -10,17 +10,20 @@ const openMain = (params: Record<string, unknown>) => mini.ui.openView({ view: "
+ 
+ export function Sidebar() {
+   const d = useData();
+-  const [busy, setBusy] = useState<string | null>(null);
++  const running = useRef(new Set<string>());
++  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
+   const tz = deviceTzOffset();
+ 
+   const run = async (r: Recipe) => {
++    if (running.current.has(r.id)) return;
+     if (r.inputs.some((i) => i.required && !i.default) || r.apps.some((a) => d.installed.size > 0 && !d.installed.has(a))) { openMain({ recipeId: r.id }); return; }
+-    setBusy(r.id);
++    running.current.add(r.id);
++    setBusy(new Set(running.current));
+     try {
+       const out = await api.run(r.id, {});
+       if (out.handoff) handOff(out);
+       mini.ui.toast(`${r.title}: ${out.summary}`);
+-    } catch (e) { mini.ui.toast(explain(e)); } finally { setBusy(null); }
++    } catch (e) { mini.ui.toast(explain(e)); } finally { running.current.delete(r.id); setBusy(new Set(running.current)); }
+   };
+ 
+   return (
+@@ -43,7 +46,7 @@ export function Sidebar() {
+           <div class="item" key={r.id}>
+             <Icon name={r.icon || appInfo(r.apps[0] ?? "").icon} size={12} color="var(--muted)" />
+             <button type="button" class="t" onClick={() => openMain({ recipeId: r.id })} title={r.description}>{r.title}</button>
+-            <IconButton icon="play" label={`Run ${r.title}`} onClick={() => void run(r)} disabled={busy === r.id} size={13} />
++            <IconButton icon="play" label={`Run ${r.title}`} onClick={() => void run(r)} disabled={busy.has(r.id)} size={13} />
+           </div>
+         ))}
+       </div>
+diff --git a/apps/recipes/test/launch.test.tsx b/apps/recipes/test/launch.test.tsx
+index 20085f397cb536e64c8b159a904eefb1bcb87f9c..0ae9a2393855dd3fad270d2c35a5ceb54f884c54 100644
+--- a/apps/recipes/test/launch.test.tsx
++++ b/apps/recipes/test/launch.test.tsx
+@@ -6,6 +6,7 @@ import { mini } from "@mini/sdk";
+ import { BUILTIN } from "../src/core";
+ import { api } from "../src/ui/api";
+ import { App } from "../src/ui/App";
++import { Sidebar } from "../src/ui/Sidebar";
+ 
+ const refresh = vi.hoisted(() => vi.fn(async () => {}));
+ vi.mock("../src/ui/parts", async (load) => {
+@@ -22,7 +23,7 @@ async function open(params: Record<string, unknown>) {
+   vi.spyOn(mini, "on").mockImplementation(((ev: string, cb: never) => { if (ev === "command") command = cb; return () => {}; }) as never);
+   vi.spyOn(mini.kv, "set").mockResolvedValue();
+   const oldUi = Object.getOwnPropertyDescriptor(mini, "ui")!;
+-  Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {} } });
++  Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {}, toast() {} } });
+   vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
+   const root = document.createElement("div"); document.body.append(root);
+   await act(() => render(<App />, root));
+@@ -81,3 +82,53 @@ it.each(["direct", "wrapped"])("updates Browser inputs on a %s warm handoff, inc
+   expect(run).not.toHaveBeenCalled();
+   await v.close();
+ });
++
++it("starts a recipe only once when Run is clicked twice before repaint", async () => {
++  const out: Awaited<ReturnType<typeof api.run>> = { id: "fixture", recipeId: "summarise-page", at: 1, durationMs: 1, via: "manual", status: "ok", summary: "Fixture complete", steps: [] };
++  let finish!: () => void;
++  const run = vi.spyOn(api, "run").mockImplementation(() => new Promise(resolve => {
++    finish = () => resolve(out);
++  }));
++  const v = await open({ recipeId: "summarise-page", inputs: { url: "https://example.org/fixture" } });
++  try {
++    const button = [...v.root.querySelectorAll("button")].find(b => b.textContent === "Run")!;
++    await act(() => { button.click(); button.click(); });
++    expect(run).toHaveBeenCalledTimes(1);
++    expect(run).toHaveBeenCalledWith("summarise-page", { url: "https://example.org/fixture" }, false);
++    expect([...v.root.querySelectorAll("button")].find(b => b.textContent === "Running…")?.disabled).toBe(true);
++    await act(async () => { finish(); });
++    expect(v.root.textContent).toContain("Fixture complete");
++  } finally {
++    await act(async () => { finish?.(); });
++    await v.close();
++  }
++});
++
++it("keeps each sidebar recipe busy until its own run finishes", async () => {
++  const oldUi = Object.getOwnPropertyDescriptor(mini, "ui")!;
++  Object.defineProperty(mini, "ui", { configurable: true, value: { toast() {} } });
++  const pending = new Map<string, () => void>();
++  const run = vi.spyOn(api, "run").mockImplementation(id => new Promise(resolve => {
++    pending.set(id, () => resolve({ id, recipeId: id, at: 1, durationMs: 1, via: "manual", status: "ok", summary: "Finished", steps: [] }));
++  }));
++  const root = document.createElement("div");
++  document.body.append(root);
++  try {
++    await act(() => render(<Sidebar />, root));
++    const notes = root.querySelector<HTMLButtonElement>('button[aria-label="Run Daily standup note"]')!;
++    const page = root.querySelector<HTMLButtonElement>('button[aria-label="Run Summarise this page into a note"]')!;
++    await act(() => { notes.click(); notes.click(); page.click(); });
++    expect(run.mock.calls.map(([id]) => id)).toEqual(["daily-standup", "summarise-page"]);
++    expect(notes.disabled).toBe(true);
++    expect(page.disabled).toBe(true);
++    await act(async () => { pending.get("summarise-page")!(); });
++    expect(page.disabled).toBe(false);
++    expect(notes.disabled).toBe(true);
++    await act(async () => { pending.get("daily-standup")!(); });
++    expect(notes.disabled).toBe(false);
++  } finally {
++    await act(async () => { for (const done of pending.values()) done(); render(null, root); });
++    root.remove();
++    Object.defineProperty(mini, "ui", oldUi);
++  }
++});

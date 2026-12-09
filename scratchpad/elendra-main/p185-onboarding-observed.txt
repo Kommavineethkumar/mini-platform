@@ -1,0 +1,116 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ❯ src/pages/tests/onboarding.join.ui.test.ts (37 tests | 2 failed | 35 skipped) 456ms
+   ↓ join step: focus and keyboard > puts focus on the first field when the step opens
+   ↓ join step: focus and keyboard > moves focus to the first invalid field when Enter is pressed on an incomplete form, and does not send
+   ↓ join step: focus and keyboard > Enter in any field sends a valid form
+   ↓ join step: focus and keyboard > announces a wrong password next to the field, moves focus to it, and keeps what was typed
+   ↓ join step: focus and keyboard > marks email and password invalid for a wrong password, pointing at the message, and clears the marks on edit
+   ↓ join step: focus and keyboard > marks no field when the error names none (a bare network failure)
+   ↓ join step: focus and keyboard > Escape cancels the check in flight, keeps what was typed, and does not leave onboarding
+   × join step: focus and keyboard > Back fences a late sign-in reply without switching workspaces 232ms
+     → expected "setActive" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st setActive call:
+
+    Array [
+      Object {
+        "account": "acct_late",
+        "org": "late",
+        "workspace": "acct_late/ws_team",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × join step: focus and keyboard > Back fences a late workspace check without switching workspaces 223ms
+     → expected "setActive" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st setActive call:
+
+    Array [
+      Object {
+        "account": "acct_late",
+        "org": "late",
+        "workspace": "acct_late/ws_team",
+      },
+    ]
+
+
+Number of calls: 1
+
+   ↓ join step: focus and keyboard > Escape does nothing when no check is in flight
+   ↓ join step: focus and keyboard > reaches Cancel by keyboard (a real, tabbable button) and returns focus to a field after it
+   ↓ join step: focus and keyboard > traps focus nowhere: every control on the step is a tabbable element, none has a positive tabindex
+   ↓ join step: Paste invite link > fills the invite and the portal address from an https invite link, reading the clipboard only on click
+   ↓ join step: Paste invite link > fills both from a mini:// link
+   ↓ join step: Paste invite link > says so when the clipboard holds something that is not an invite, and changes nothing
+   ↓ join step: Paste invite link > points to the field when the clipboard read is refused
+   ↓ join step: Paste invite link > hides the button when there is no clipboard API
+   ↓ join step: offline panel and retry > shows the offline panel with Try again, keeps the fields, and removes the panel once online
+   ↓ join step: offline panel and retry > offline, then back online: the failed attempt's error goes, the password is still there, and the next click sends the request
+   ↓ join step: the 6 second line > says Checking the portal at once and the longer line after 6 s
+   ↓ choice steps: focus and keyboard > focuses the selected choice when a choice step opens, and announces the heading
+   ↓ choice steps: focus and keyboard > moves the choice at once with the arrow keys
+   ↓ choice steps: focus and keyboard > Enter on a focused choice continues
+   ↓ choice steps: focus and keyboard > shows the steps as a left rail at 721 px and wider
+   ↓ choice steps: focus and keyboard > keeps the horizontal steps at 720 px and below
+   ↓ choice steps: focus and keyboard > marks only the selected choice card with a check mark
+   ↓ finishes onboarding with the Portal just connected when a different team is still active
+   ↓ opens only the exact selected workspace: distinct teams
+   ↓ opens only the exact selected workspace: same display names
+   ↓ uses distinct short workspace references only for duplicate labels on older hosts
+   ↓ asks before opening the one remaining workspace when the saved team workspace is gone
+   ↓ keeps onboarding bound to the saved offline account until it is available
+   ↓ keeps onboarding bound to the saved pending_approval account until it is available
+   ↓ keeps the current workspace when a new join changes from offline to offline
+   ↓ keeps the current workspace when a new join changes from pending_approval to pending_approval
+   ↓ keeps the current workspace when a new join changes from online to pending_approval
+   ↓ keeps the exact workspace label and drops a stale rules response after leaving it
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/pages/tests/onboarding.join.ui.test.ts > join step: focus and keyboard > Back fences a late sign-in reply without switching workspaces
+ FAIL  src/pages/tests/onboarding.join.ui.test.ts > join step: focus and keyboard > Back fences a late workspace check without switching workspaces
+AssertionError: expected "setActive" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st setActive call:
+
+    Array [
+      Object {
+        "account": "acct_late",
+        "org": "late",
+        "workspace": "acct_late/ws_team",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/pages/tests/onboarding.join.ui.test.ts:207:24
+    205|     release();
+    206|     await settle();
+    207|     expect(change).not.toHaveBeenCalled();
+       |                        ^
+    208|     if (phase === "sign-in reply") expect(aborted).toBe(true);
+    209|     expect(rules).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 35 skipped (37)
+   Start at  07:41:20
+   Duration  1.27s (transform 402ms, setup 0ms, collect 534ms, tests 456ms, environment 84ms, prepare 29ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/pages/tests/onboarding.join.ui.test.ts -t Back fences a late

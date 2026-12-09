@@ -1,0 +1,112 @@
+diff --git a/apps/teamboard/src/Overlays.tsx b/apps/teamboard/src/Overlays.tsx
+index 105ea8db8..aae725585 100644
+--- a/apps/teamboard/src/Overlays.tsx
++++ b/apps/teamboard/src/Overlays.tsx
+@@ -1,4 +1,4 @@
+-import { useMemo, useState } from "preact/hooks";
++import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+ import { Button, Checkbox, Dialog, ErrorNote, Field, Kbd } from "@mini/kit";
+ import type { Board, Task } from "./core";
+ import type { BoardApi } from "./portal";
+@@ -30,33 +30,44 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, onC
+ }) {
+   const [title, setTitle] = useState(() => snapshotTitle(board, filter, shown.length, total));
+   const [notes, setNotes] = useState(true);
++  const draft = useRef({ title, notes });
++  const sending = useRef(false);
++  const live = useRef(false);
++  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+   const [busy, setBusy] = useState(false);
++  const close = () => { if (!sending.current) onClose(); };
+   const [error, setError] = useState<string | null>(null);
+   const who = [board.workspace?.name, board.project?.name].filter(Boolean).join(" · ") || "this workspace";
+   const filterWords = useMemo(() => describeFilter(filter), [filter]);
+ 
+   const share = async () => {
+-    if (busy || !title.trim()) return;
++    const reviewed = { ...draft.current };
++    if (sending.current || !reviewed.title.trim()) return;
++    sending.current = true;
+     setBusy(true); setError(null);
+     let req: SnapshotRequest | null = null;
+     try {
+-      req = buildSnapshot({ board, workspaceId: scope.workspaceId, projectId: scope.projectId, filter, shown, total, includeNotes: notes, title, view });
++      req = buildSnapshot({ board, workspaceId: scope.workspaceId, projectId: scope.projectId, filter, shown, total, includeNotes: reviewed.notes, title: reviewed.title, view });
+       await api.createSnapshot(req);
++      if (!live.current) return;
+       mini.ui.toast(`Shared with members of ${who}. They can open it in Portal.`);
+       onClose();
+     } catch (e) {
+-      setError(snapshotError(e, req));
+-      setBusy(false);
++      if (live.current) {
++        sending.current = false;
++        setError(snapshotError(e, req));
++        setBusy(false);
++      }
+     }
+   };
+ 
+   return (
+-    <Dialog title="Share a snapshot" sub={`A read-only copy of this board for members of ${who}.`} width={440} onClose={onClose}
+-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void share()} disabled={busy || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
++    <Dialog title="Share a snapshot" sub={`A read-only copy of this board for members of ${who}.`} width={440} onClose={close}
++      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void share()} disabled={busy || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
+       <div class="tb-share">
+-        <Field label="Title" value={title} onInput={(v) => setTitle(v.slice(0, TITLE_MAX))} disabled={busy} />
++        <Field label="Title" value={title} onInput={(v) => { if (!sending.current) { draft.current.title = v.slice(0, TITLE_MAX); setTitle(draft.current.title); } }} disabled={busy} />
+         <p class="muted tb-share-sum"><span class="num">{shown.length}</span> of <span class="num">{total}</span> {total === 1 ? "task" : "tasks"}{filterWords ? <>, filtered by {filterWords}</> : ", no filters"}. It does not change when the board does.</p>
+-        <Checkbox checked={notes} onChange={setNotes} label="Include task notes" sub="Leave them out if a note holds anything private." disabled={busy} />
++        <Checkbox checked={notes} onChange={(v) => { if (!sending.current) { draft.current.notes = v; setNotes(v); } }} label="Include task notes" sub="Leave them out if a note holds anything private." disabled={busy} />
+         <ErrorNote error={error} />
+       </div>
+     </Dialog>
+diff --git a/apps/teamboard/test/collab-ui.test.ts b/apps/teamboard/test/collab-ui.test.ts
+index 5558586fd..525a7611f 100644
+--- a/apps/teamboard/test/collab-ui.test.ts
++++ b/apps/teamboard/test/collab-ui.test.ts
+@@ -615,6 +615,44 @@ describe("organisation board", () => {
+     expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringContaining("Shared with members of Engineering · Mini 1.4"));
+   });
+ 
++  it("shares the settled title and notes choice once before the dialog repaints", async () => {
++    must(tasks[0], "fixture task").notes = "PRIVATE-FIXTURE-NOTE";
++    await mount();
++    let release!: () => void;
++    const gate = new Promise<void>(resolve => { release = resolve; });
++    const base = must(sdk.mini.portal.request.getMockImplementation());
++    sdk.mini.portal.request.mockImplementation(async (a: string, method: string, path: string, body?: unknown) => {
++      if (method === "POST" && path.endsWith("/snapshots")) await gate;
++      return base(a, method, path, body);
++    });
++    await act(async () => { button("Share snapshot", host).click(); });
++    const dialog = must(document.querySelector('[role="dialog"]'));
++    const title = must(dialog.querySelector<HTMLInputElement>('input[type="text"]'));
++    const notes = must(dialog.querySelector<HTMLInputElement>('input[type="checkbox"]'));
++    const share = button("Share snapshot", dialog);
++    try {
++      await act(async () => {
++        title.value = "Reviewed project view";
++        title.dispatchEvent(new Event("input", { bubbles: true }));
++        notes.checked = false;
++        notes.dispatchEvent(new Event("change", { bubbles: true }));
++        share.click();
++        share.click();
++        button("Cancel", dialog).click();
++      });
++      const writes = sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/snapshots"));
++      expect(writes).toHaveLength(1);
++      expect(writes[0]?.[3]).toMatchObject({ title: "Reviewed project view", share: { workspaceId: "ws_1", projectId: "prj_1" } });
++      expect(JSON.stringify(writes[0]?.[3])).not.toContain("PRIVATE-FIXTURE-NOTE");
++      expect(document.querySelector('[role="dialog"]')).toBe(dialog);
++      expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
++    } finally {
++      await act(async () => { release(); });
++    }
++    await flush();
++    expect(sdk.mini.ui.toast).toHaveBeenCalledTimes(1);
++  });
++
+   it("shows which task holds a secret when the portal refuses the snapshot", async () => {
+     refuse = Object.assign(new Error("invalid input"), { code: "invalid_input", detail: { reason: "secret_detected", paths: ["body.tasks[0].notes"] } });
+     await mount();

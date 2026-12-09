@@ -1,0 +1,57 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/composer.test.tsx (17 tests | 1 failed) 48ms
+   ✓ composer drafts > appends a hand-off to the current draft and saves both 10ms
+   ✓ composer drafts > preserves a stored draft when a hand-off arrives before the draft loads 2ms
+   ✓ composer drafts > does not restore a stale draft after the user clears text while it loads 1ms
+   ✓ composer drafts > restores an unsent new-chat draft after visiting another chat and clears it on send 5ms
+   ✓ composer drafts > keeps slash completion after switching chats (Tab) 3ms
+   ✓ composer drafts > keeps slash completion after switching chats (Enter) 2ms
+   ✓ composer drafts > keeps slash completion after switching chats (mouse) 2ms
+   × hero starters go through the composer's own submission > keeps the native autocorrection popup out of Agent's text field 4ms
+     → expected null to be 'false' // Object.is equality
+   ✓ hero starters go through the composer's own submission > sends a starter with Ensemble, turns Ensemble off after, and leaves an unsent draft alone 3ms
+   ✓ hero starters go through the composer's own submission > marks a typed message as the composer's own draft, and a starter as not 2ms
+   ✓ hero starters go through the composer's own submission > keeps the same words retyped while the send was still going: only the text that was sent is cleared 2ms
+   ✓ hero starters go through the composer's own submission > clears the typed text once its send goes through when nothing was typed meanwhile 1ms
+   ✓ hero starters go through the composer's own submission > queues a starter behind a running turn instead of bypassing the follow-up choice 1ms
+   ✓ hero starters go through the composer's own submission > does not send a starter while a failed send is held for the person to resolve 1ms
+   ✓ hero starters go through the composer's own submission > puts a starter to finish in front of an unsent draft, not over it 2ms
+   ✓ an unsent message whose outcome is unknown > left by a view that let it go: the person resolves it with a plain choice 1ms
+   ✓ an unsent message whose outcome is unknown > still held by a view that stopped responding: both choices come only under an explicit warning 4ms
+ ✓ test/ui-wave2.test.tsx (137 tests) 7337ms
+   ✓ 1 · Tasks: loaded when it opens, refreshed by events, no timer while idle > a run started here shows up in the open Tasks view without any polling interval  452ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a restored message stays saved, held by its view, until it is sent; a reload before that still has it  525ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a claimed or discarded message leaves every other view's Unsent messages at once, and a crashed view's lease is noticed when it lapses  566ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > stores a bound chat's words and the edits after them in order, even when the first write is slow  781ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a failed read of the chat its new chat became keeps the composer on that chat: edits and sends go to it, then it shows  343ms
+   ✓ the Night Shift backdrop behind a new chat and an open thread > hero: the full, opaque scene in many dithered moss and olive tones  348ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/composer.test.tsx > hero starters go through the composer's own submission > keeps the native autocorrection popup out of Agent's text field
+AssertionError: expected null to be 'false' // Object.is equality
+
+- Expected: 
+"false"
+
++ Received: 
+null
+
+ ❯ test/composer.test.tsx:145:47
+    143|     const field = root.querySelector("#ag-input");
+    144|     expect(field?.getAttribute("autocorrect")).toBe("off");
+    145|     expect(field?.getAttribute("spellcheck")).toBe("false");
+       |                                               ^
+    146|   });
+    147| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 153 passed (154)
+   Start at  01:50:59
+   Duration  8.84s (transform 2.84s, setup 0ms, collect 1.67s, tests 7.38s, environment 285ms, prepare 69ms)
+

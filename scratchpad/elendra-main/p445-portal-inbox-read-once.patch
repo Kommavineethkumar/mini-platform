@@ -1,0 +1,90 @@
+diff --git a/apps/portal/src/collaboration-inbox-scope.test.ts b/apps/portal/src/collaboration-inbox-scope.test.ts
+index d805c016e..d60695197 100644
+--- a/apps/portal/src/collaboration-inbox-scope.test.ts
++++ b/apps/portal/src/collaboration-inbox-scope.test.ts
+@@ -109,6 +109,27 @@ it("ignores a superseded live refresh that would bring back unread rows", async
+   expect(root.textContent).not.toContain("Old-superseded-item");
+ });
+ 
++it("opens an unread thread and marks it read once while the reply is pending", async () => {
++  const data = row("Queued thread");
++  let finish!: () => void;
++  const mark = new Promise<void>(resolve => { finish = resolve; });
++  world.request.mockImplementation((_account, method) => method === "POST" ? mark : { notifications: [data] });
++  await mount("alpha", "one");
++  const open = [...root.querySelectorAll("button")].find(b => b.textContent === "Open thread")!;
++  try {
++    act(() => { open.click(); open.click(); });
++    const writes = () => world.request.mock.calls.filter(([, method]) => method === "POST");
++    expect(writes()).toEqual([["alpha", "POST", "/orgs/one/notifications/notice-Queued%20thread/read", {}]]);
++    expect(world.openBoard).toHaveBeenCalledTimes(1);
++    expect(open.disabled).toBe(true);
++    expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
++    world.request.mockResolvedValue({ notifications: [{ ...data, readAt: 456 }] });
++  } finally {
++    await act(async () => { finish(); });
++  }
++  await vi.waitFor(() => expect(root.querySelector('[aria-label="Unread"]')).toBeNull());
++});
++
+ it("opens the exact task and marks it read in the inbox's displayed account", async () => {
+   const data = row("Task marker");
+   world.request
+diff --git a/apps/portal/src/sections/CollaborationInbox.tsx b/apps/portal/src/sections/CollaborationInbox.tsx
+index 5525c15c3..71ce3de42 100644
+--- a/apps/portal/src/sections/CollaborationInbox.tsx
++++ b/apps/portal/src/sections/CollaborationInbox.tsx
+@@ -30,8 +30,27 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
+   const [room, setRoom] = useState<CollabRoom<unknown, unknown> | null>(null);
+   const state = useCollabRoom(room);
+   const active = useRef(false);
+-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
++  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+   const refresh = () => { if (active.current) void rows.reload(); };
++  const marking = useRef(new Set<string>());
++  const [reading, setReading] = useState<ReadonlySet<string>>(new Set());
++  const mark = (id: string, failure: string) => {
++    if (!active.current || marking.current.has(id)) return false;
++    marking.current.add(id);
++    setReading(new Set(marking.current));
++    void (async () => {
++      try {
++        await readNotification(s.account, org, id);
++        if (active.current) await rows.reload();
++      } catch {
++        if (active.current) setReadError(failure);
++      } finally {
++        marking.current.delete(id);
++        if (active.current) setReading(new Set(marking.current));
++      }
++    })();
++    return true;
++  };
+   useEffect(() => {
+     if (!mini.collab) return;
+     let generation = 0;
+@@ -99,20 +118,15 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
+                 account={s.account} person={s.me.user.id} org={org} row={item} />}
+             </div>
+             {isAssignedPlanNotice(item) ? (
+-              !item.readAt && <Button size="sm" onClick={() => {
+-                if (!active.current) return;
+-                setReadError("");
+-                void readNotification(s.account, org, item.id).then(refresh, () => {
+-                  if (active.current) setReadError("Could not mark this item as read. Try again.");
+-                });
++              !item.readAt && <Button size="sm" disabled={reading.has(item.id)} onClick={() => {
++                if (mark(item.id, "Could not mark this item as read. Try again.")) setReadError("");
+               }}>Mark as read</Button>
+             ) : <Button
+               size="sm"
++              disabled={reading.has(item.id)}
+               onClick={() => {
++                if (!active.current || (!item.readAt && !mark(item.id, "Could not mark this item as read. Open it again to retry."))) return;
+                 setReadError("");
+-                if (!item.readAt) void readNotification(s.account, org, item.id).then(refresh, () => {
+-                  if (active.current) setReadError("Could not mark this item as read. Open it again to retry.");
+-                });
+                 // A mention in a message opens its thread at that message, here in Portal's Messages.
+                 if (item.kind === "message") s.go("messages", { conversation: item.conversationId, message: item.messageId });
+                 else openBoard(s, { workspaceId: item.workspaceId ?? "", projectId: item.projectId, task: item.taskId });

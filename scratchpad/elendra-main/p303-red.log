@@ -1,0 +1,68 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/ui.test.tsx (35 tests | 1 failed | 34 skipped) 23ms
+   ↓ Files view > opens with a populated workspace list and accessible preview controls
+   ↓ Files view > selects a file and renders the inline preview
+   ↓ Files view > keeps the latest preview when an earlier read finishes late
+   ↓ Files view > keeps the newer folder open when an earlier listing arrives late
+   × Files view > keeps a file opened by the shell while New file is saving 23ms
+     → expected [ [ '', true ], …(2) ] to have a length of 2 but got 3
+   ↓ Files view > renders line numbers for code and a collapsible JSON tree
+   ↓ Checkpoints rewind > maps checkpoints to a timeline that ends at the current file
+   ↓ Checkpoints rewind > steps through checkpoints with the scrubber, shows each diff, and restores the inspected one
+   ↓ Checkpoints rewind > edits HTML as its raw markup, never the stripped text
+   ↓ Checkpoints rewind > edits JSON as the file's own text and saves it byte for byte
+   ↓ Checkpoints rewind > asks before dropping unsaved edits when another file is opened, and keeps them on request
+   ↓ Checkpoints rewind > does not ask when nothing was changed
+   ↓ Checkpoints rewind > asks before Restore overwrites unsaved edits, and restores straight away when the editor is clean
+   ↓ Checkpoints rewind > restores without a question when nothing is being edited
+   ↓ Checkpoints rewind > submits the opened revision and keeps an edit private when disk changed
+   ↓ Checkpoints rewind > does not send an unchecked write when the worker gives no revision
+   ↓ Checkpoints rewind > keeps newer typing in the Files editor after an earlier save confirms
+   ↓ Checkpoints rewind > keeps an earlier file's late save success out of the newly opened file
+   ↓ Checkpoints rewind > keeps an earlier file's late save refusal out of the newly opened file
+   ↓ Checkpoints rewind > renames the open file without losing the unsaved text or the dirty state
+   ↓ Checkpoints rewind > keeps a pending file name open and sends one create for a rapid shortcut and click
+   ↓ Checkpoints rewind > creates a new file from the dialog and shows the validation error for a bad name
+   ↓ Checkpoints rewind > renames the selected file and surfaces a conflict from the worker
+   ↓ Checkpoints rewind > Escape in the filter box clears the filter
+   ↓ Checkpoints rewind > copies the file path with an icon-swap button
+   ↓ Checkpoints rewind > offers Open in Reader for a PDF and hands it over as the standard open.file intent
+   ↓ Checkpoints rewind > tells the person to install Reader when nothing handles open.file or open.pdf
+   ↓ Files chrome in and out of Mini's shell > titles the open file, with the app name and folder as the subtitle
+   ↓ Files chrome in and out of Mini's shell > standalone keeps the folder toolbar and breadcrumb rows
+   ↓ Files chrome in and out of Mini's shell > hosted merges navigation and actions into one slim bar
+   ↓ does not replace the selected checkpoint comparison with a slower one
+   ↓ discards an old checkpoint response after Current file
+   ↓ discards an old checkpoint response after Close and reopen
+   ↓ keeps the reopened checkpoint list when the previous list arrives late
+   ↓ restores a checkpoint once on repeated confirmation before repaint
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > Files view > keeps a file opened by the shell while New file is saving
+AssertionError: expected [ [ '', true ], …(2) ] to have a length of 2 but got 3
+
+- Expected
++ Received
+
+- 2
++ 3
+
+ ❯ test/ui.test.tsx:98:40
+     96|       await act(async () => { finish({ path: "created.md", bytes: 0 })…
+     97|       for (let i = 0; i < 3; i++) await act(async () => { await Promis…
+     98|       expect(apiMocks.list.mock.calls).toHaveLength(before);
+       |                                        ^
+     99|       expect(host.querySelector(".preview-path")?.textContent).toBe("a…
+    100|       expect(apiMocks.read).not.toHaveBeenCalledWith("created.md");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 34 skipped (35)
+   Start at  05:40:58
+   Duration  581ms (transform 215ms, setup 0ms, collect 278ms, tests 23ms, environment 84ms, prepare 38ms)
+

@@ -1,0 +1,25 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.70s
+     Running tests/project_management.rs (target/debug/deps/project_management-ffd172e613adb09d)
+
+running 1 test
+
+This portal has no operator yet.
+  Setup code: [fixture code redacted]
+  Open http://127.0.0.1:57952 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ✓ test/receipt-recovery.ui.test.tsx (7 tests | 6 skipped) 260ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 6 skipped (7)
+   Start at  19:46:15
+   Duration  1.41s (transform 282ms, setup 0ms, collect 358ms, tests 260ms, environment 396ms, prepare 105ms)
+
+test rendered_checkin_retries_before_delayed_original_without_duplicate_or_snapshot ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 2.60s
+

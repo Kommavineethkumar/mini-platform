@@ -1,0 +1,14 @@
+
+> @mini-app/canvas@0.2.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+> vitest run --passWithNoTests test/collab.ui.test.tsx -t 'newer private fallback reply|fallback Canvas comment|first frame.s send|same frame while'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (59 tests | 54 skipped) 1102ms
+
+ Test Files  1 passed (1)
+      Tests  5 passed | 54 skipped (59)
+   Start at  10:13:22
+   Duration  2.27s (transform 592ms, setup 0ms, collect 780ms, tests 1.10s, environment 117ms, prepare 39ms)
+

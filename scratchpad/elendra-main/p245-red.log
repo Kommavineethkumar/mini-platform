@@ -1,0 +1,62 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/brief.ui.test.tsx (25 tests | 3 failed | 22 skipped) 117ms
+   ↓ brief screen > is usable from the keyboard: choose a section, edit, save, cancel
+   × brief screen > leaves 'Escape' to the input method (composing=true, keyCode=+0) 51ms
+     → expected true to be false // Object.is equality
+   × brief screen > leaves 'Enter' to the input method (composing=true, keyCode=+0) 33ms
+     → expected true to be false // Object.is equality
+   × brief screen > leaves 'Enter' to the input method (composing=false, keyCode=229) 32ms
+     → expected true to be false // Object.is equality
+   ↓ brief screen > does not announce a boundary shortcut as a moved shared section
+   ↓ brief screen > shows that an in-flight save cannot take more typing and opens fresh editing when it settles
+   ↓ brief screen > keeps the active edit until it is saved or cancelled before another section opens
+   ↓ brief screen > keeps a section editor open when a teammate deletes the section, then saves only a private draft
+   ↓ brief screen > requires a fresh delete confirmation after a teammate edits the section
+   ↓ brief screen > refuses a reviewed delete when an unseen teammate edit arrives at Portal first
+   ↓ brief screen > shows who is editing which section
+   ↓ brief screen > keeps a same-lines clash as a draft and recovers it with Keep both
+   ↓ brief screen > keeps a conflict draft when a teammate changes the shared text during comparison
+   ↓ brief screen > lets a read-only member read the brief and see editors but not write
+   ↓ brief screen > does not imply a dispatched personal-note share can still be cancelled
+   ↓ brief screen > does not say an offline brief share reached the project
+   ↓ brief screen > does not report cancellation if the brief was stored but the response failed
+   ↓ brief screen > shares a personal note only after the person confirms
+   ↓ P31 real Portal leaves a deleted section gone until the author explicitly restores it
+   ↓ P163 real Portal preserves the submitted text when a teammate wins the same-line edit
+   ↓ P183 real Portal keeps a teammate's latest brief section until fresh confirmation
+   ↓ adds one shared brief section when Add section is clicked twice quickly
+   ↓ P163 real Portal fixture: P241 double click adds just one section in the shared brief
+   ↓ keeps the brief editor open during a save followed by rapid Save
+   ↓ keeps the brief editor open during a save followed by rapid Escape
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/brief.ui.test.tsx > brief screen > leaves 'Escape' to the input method (composing=true, keyCode=+0)
+ FAIL  test/brief.ui.test.tsx > brief screen > leaves 'Enter' to the input method (composing=true, keyCode=+0)
+ FAIL  test/brief.ui.test.tsx > brief screen > leaves 'Enter' to the input method (composing=false, keyCode=229)
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/brief.ui.test.tsx:101:40
+     99|     await settle();
+    100| 
+    101|     expect(composing.defaultPrevented).toBe(false);
+       |                                        ^
+    102|     expect(a.host.querySelector(".brief-editor textarea")).toBe(area);
+    103|     expect(document.activeElement).toBe(area);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 22 skipped (25)
+   Start at  23:50:35
+   Duration  933ms (transform 358ms, setup 0ms, collect 462ms, tests 117ms, environment 132ms, prepare 38ms)
+

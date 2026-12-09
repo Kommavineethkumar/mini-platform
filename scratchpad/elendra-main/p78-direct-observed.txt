@@ -1,0 +1,310 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/integrations.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/integrations.test.ts (11 tests | 5 failed) 7ms
+   ✓ attaches page context when asking the Agent 2ms
+   ✓ keeps selection whitespace and its source when clipping to Notes 0ms
+   ✓ opens selected code as an Editor draft with its source 0ms
+   ✓ opens a recipe without waiting for a busy page to evaluate 1ms
+   ✓ limits Voice requests and reports an unavailable Voice app quietly 0ms
+   × does not send stale page evidence to another app (askPage, same-address reload) 3ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Text from an abandoned page visit",
+              "title": "Source",
+              "url": "https://source.example/",
+            },
+          ],
+          "prompt": "Help me understand Source",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × does not send stale page evidence to another app (askSelection, new address) 0ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Text from an abandoned page visit",
+              "title": "Source",
+              "url": "https://source.example/",
+            },
+          ],
+          "prompt": "Explain this selection from Source",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × does not send stale page evidence to another app (notePage, workspace switch) 0ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "text": "Source
+    https://source.example/
+    
+    Text from an abandoned page visit",
+          "title": "Source",
+        },
+        "intent": "create.note",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × does not send stale page evidence to another app (editor, replaced view) 0ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "app": "dev.mini.editor",
+        "params": Object {
+          "draft": Object {
+            "sourceUrl": "https://source.example/",
+            "text": "Text from an abandoned page visit",
+            "title": "Source",
+          },
+        },
+        "slot": "pane",
+        "view": "main",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × does not read page text while the document is loading 0ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "a",
+      "String(document.body?.innerText ?? "").slice(0, 4000)",
+    ]
+
+
+Number of calls: 1
+
+   ✓ can hand off a fresh selection after a same-address reload 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/integrations.test.ts > does not send stale page evidence to another app (askPage, same-address reload)
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Text from an abandoned page visit",
+              "title": "Source",
+              "url": "https://source.example/",
+            },
+          ],
+          "prompt": "Help me understand Source",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/integrations.test.ts:64:20
+     62|   finish("Text from an abandoned page visit");
+     63|   await sharing;
+     64|   expect(send).not.toHaveBeenCalled();
+       |                    ^
+     65|   expect(openView).not.toHaveBeenCalled();
+     66|   expect(call).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  src/integrations.test.ts > does not send stale page evidence to another app (askSelection, new address)
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Text from an abandoned page visit",
+              "title": "Source",
+              "url": "https://source.example/",
+            },
+          ],
+          "prompt": "Explain this selection from Source",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/integrations.test.ts:64:20
+     62|   finish("Text from an abandoned page visit");
+     63|   await sharing;
+     64|   expect(send).not.toHaveBeenCalled();
+       |                    ^
+     65|   expect(openView).not.toHaveBeenCalled();
+     66|   expect(call).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  src/integrations.test.ts > does not send stale page evidence to another app (notePage, workspace switch)
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "text": "Source
+    https://source.example/
+    
+    Text from an abandoned page visit",
+          "title": "Source",
+        },
+        "intent": "create.note",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/integrations.test.ts:64:20
+     62|   finish("Text from an abandoned page visit");
+     63|   await sharing;
+     64|   expect(send).not.toHaveBeenCalled();
+       |                    ^
+     65|   expect(openView).not.toHaveBeenCalled();
+     66|   expect(call).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  src/integrations.test.ts > does not send stale page evidence to another app (editor, replaced view)
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "app": "dev.mini.editor",
+        "params": Object {
+          "draft": Object {
+            "sourceUrl": "https://source.example/",
+            "text": "Text from an abandoned page visit",
+            "title": "Source",
+          },
+        },
+        "slot": "pane",
+        "view": "main",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/integrations.test.ts:65:24
+     63|   await sharing;
+     64|   expect(send).not.toHaveBeenCalled();
+     65|   expect(openView).not.toHaveBeenCalled();
+       |                        ^
+     66|   expect(call).not.toHaveBeenCalled();
+     67|   expect(quietToast).toHaveBeenCalledWith("The page or workspace chang…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  src/integrations.test.ts > does not read page text while the document is loading
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "a",
+      "String(document.body?.innerText ?? "").slice(0, 4000)",
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/integrations.test.ts:73:22
+     71|   pages.value = { a: { ...pages.value.a, loading: true } };
+     72|   await sharePageAction("a", "askPage");
+     73|   expect(evalIn).not.toHaveBeenCalled();
+       |                      ^
+     74|   expect(send).not.toHaveBeenCalled();
+     75|   expect(quietToast).toHaveBeenCalledWith("Wait for this page to finis…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 6 passed (11)
+   Start at  09:40:57
+   Duration  653ms (transform 58ms, setup 0ms, collect 74ms, tests 7ms, environment 268ms, prepare 76ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/browser@1.0.0 test: `vitest run --passWithNoTests src/integrations.test.ts`
+Exit status 1

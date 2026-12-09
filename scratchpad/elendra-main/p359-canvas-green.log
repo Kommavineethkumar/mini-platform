@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/collab.ui.test.tsx -t "Resolve refusal|pending resolution|delayed Canvas comment error" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (70 tests | 67 skipped) 761ms
+   ✓ Comments on frames > keeps a delayed Canvas comment error off a different frame  326ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed | 67 skipped (70)
+   Start at  09:47:17
+   Duration  3.22s (transform 1.07s, setup 0ms, collect 1.76s, tests 761ms, environment 344ms, prepare 78ms)
+
+$ tsc -p tsconfig.json --noEmit

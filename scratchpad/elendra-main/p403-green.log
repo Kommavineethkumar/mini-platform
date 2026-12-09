@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/event-dialog.ui.test.tsx test/reviewed-event.ui.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ✓ test/event-dialog.ui.test.tsx (7 tests) 65ms
+ ✓ test/reviewed-event.ui.test.tsx (6 tests) 566ms
+
+ Test Files  2 passed (2)
+      Tests  13 passed (13)
+   Start at  12:25:35
+   Duration  1.93s (transform 725ms, setup 0ms, collect 1.97s, tests 631ms, environment 259ms, prepare 88ms)
+
+$ tsc -p tsconfig.json --noEmit

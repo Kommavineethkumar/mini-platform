@@ -1,0 +1,210 @@
+$ vitest run --passWithNoTests src/pages/tests/library.uninstall.ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ❯ src/pages/tests/library.uninstall.ui.test.ts (2 tests | 2 failed) 184ms
+   × does not carry an uninstall confirmation over to a different app 125ms
+     → expected <div role="dialog" …(6)>…(3)</div> to be null
+   × sends only one uninstall when Confirm is pressed twice before repaint 58ms
+     → expected "uninstall" to be called once with arguments: [ 'dev.fixture.first', …(2) ]
+
+Received: 
+
+  1st uninstall call:
+
+Compared values have no visual difference.
+
+  2nd uninstall call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/pages/tests/library.uninstall.ui.test.ts > does not carry an uninstall confirmation over to a different app
+AssertionError: expected <div role="dialog" …(6)>…(3)</div> to be null
+
+- Expected: 
+null
+
++ Received: 
+<div
+  aria-describedby="dlg2"
+  aria-label="Uninstall Second fixture?"
+  aria-modal="true"
+  class="mini-dialog"
+  role="dialog"
+  style="width: 460px;"
+  tabindex="-1"
+>
+  <div
+    class="dh"
+  >
+    <div
+      style="min-width: 0px; padding-top: 1px; flex-grow: 1; flex-shrink: 1; flex-basis: 0%;"
+    >
+      <div
+        class="tt"
+      >
+        Uninstall Second fixture?
+      </div>
+      <div
+        class="st"
+        id="dlg2"
+      >
+        This removes it from Workspace only.
+      </div>
+    </div>
+    <button
+      aria-label="Close"
+      class="ib"
+      style="color: var(--muted);"
+      title="Close"
+      type="button"
+    >
+      <svg
+        aria-hidden="true"
+        fill="none"
+        height="16"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="1.4"
+        style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+        viewBox="0 0 16 16"
+        width="16"
+      >
+        <path
+          d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"
+        />
+      </svg>
+    </button>
+  </div>
+  <div
+    class="db"
+  >
+    <div
+      style="display: flex; flex-direction: column; gap: var(--sp-25);"
+    >
+      <label
+        class="mini-radio"
+        style="display: flex; gap: var(--sp-2); align-items: flex-start; font-size: var(--fs-body); position: relative;"
+      >
+        <input
+          name="purge"
+          style="position: absolute; opacity: 0; width: 1px; height: 1px;"
+          type="radio"
+        />
+        <span
+          aria-hidden="true"
+          class="box"
+          style="width: 16px; height: 16px; margin-top: 1px; border-radius: var(--r-round); box-shadow: inset 0 0 0 5px var(--accent); transition: box-shadow var(--dur-base) var(--ease); flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+        />
+        <span>
+          <b
+            style="font-weight: var(--fw-semibold);"
+          >
+            Keep my data
+          </b>
+          <span
+            class="muted"
+            style="display: block; font-size: var(--fs-sm);"
+          >
+            It stays on this Mac for 30 days, so reinstalling brings it back.
+          </span>
+        </span>
+      </label>
+      <label
+        class="mini-radio"
+        style="display: flex; gap: var(--sp-2); align-items: flex-start; font-size: var(--fs-body); position: relative;"
+      >
+        <input
+          name="purge"
+          style="position: absolute; opacity: 0; width: 1px; height: 1px;"
+          type="radio"
+        />
+        <span
+          aria-hidden="true"
+          class="box"
+          style="width: 16px; height: 16px; margin-top: 1px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--hair3); transition: box-shadow var(--dur-base) var(--ease); flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+        />
+        <span>
+          <b
+            style="font-weight: var(--fw-semibold);"
+          >
+            Delete my data now
+          </b>
+          <span
+            class="muted"
+            style="display: block; font-size: var(--fs-sm);"
+          >
+            Notes, settings and storage are erased. This cannot be undone.
+          </span>
+        </span>
+      </label>
+    </div>
+  </div>
+  <div
+    class="df"
+  >
+    <button
+      class="btn"
+      type="button"
+    >
+      Cancel
+    </button>
+    <button
+      class="btn danger"
+      type="button"
+    >
+      Uninstall
+    </button>
+  </div>
+</div>
+
+ ❯ src/pages/tests/library.uninstall.ui.test.ts:44:20
+     42|   await mount(second.id);
+     43|   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent)…
+     44|   expect(dialog()).toBeNull();
+       |                    ^
+     45|   expect(uninstall).not.toHaveBeenCalled();
+     46|   await openReview();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/pages/tests/library.uninstall.ui.test.ts > sends only one uninstall when Confirm is pressed twice before repaint
+AssertionError: expected "uninstall" to be called once with arguments: [ 'dev.fixture.first', …(2) ]
+
+Received: 
+
+  1st uninstall call:
+
+Compared values have no visual difference.
+
+  2nd uninstall call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ src/pages/tests/library.uninstall.ui.test.ts:62:21
+     60|   const confirm = button("Uninstall", dialog()!)!;
+     61|   await act(() => { confirm.click(); confirm.click(); });
+     62|   expect(uninstall).toHaveBeenCalledExactlyOnceWith(app.id, "workspace…
+       |                     ^
+     63|   await act(async () => { finish({ ok: true }); await pending; });
+     64|   expect(gone).toHaveBeenCalledTimes(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  10:36:01
+   Duration  1.83s (transform 713ms, setup 0ms, collect 986ms, tests 184ms, environment 315ms, prepare 71ms)
+
+error: script "test" exited with code 1

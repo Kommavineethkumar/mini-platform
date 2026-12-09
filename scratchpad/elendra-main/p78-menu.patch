@@ -1,0 +1,225 @@
+diff --git a/apps/browser/src/integrations.ts b/apps/browser/src/integrations.ts
+index bb79f006..839ddb05 100644
+--- a/apps/browser/src/integrations.ts
++++ b/apps/browser/src/integrations.ts
+@@ -6,30 +6,39 @@ import { quietToast } from "./live";
+ 
+ export const readPageSelection = (tabId: string) => evalIn<string>(tabId, 'String(window.getSelection?.() ?? "").trim().slice(0, 4000)');
+ export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "editor" | "recipe" | "speak";
+-export async function sharePageAction(tabId: string, action: PageAction, selected?: string) {
++export function capturePageActionSource(tabId: string) {
++  const tab = tabs.value.tabs.find(t => t.id === tabId);
++  if (!tab) return undefined;
++  const page = pages.value[tabId];
++  const { account, workspace, project } = mini.context ?? {};
++  return {
++    tabId, url: tab.url, private: !!tab.private, wvId: page?.wvId, loading: !!page?.loading,
++    loadStart: page?.loadStart, loadCompletion: page?.loadCompletion, account, workspace, project,
++  };
++}
++export type PageActionSource = NonNullable<ReturnType<typeof capturePageActionSource>>;
++export function isCurrentPageActionSource(source: PageActionSource) {
++  const now = capturePageActionSource(source.tabId);
++  // A reload can preserve both URL and webview ID while replacing the document.
++  return !!now && Object.keys(source).every(key => now[key as keyof PageActionSource] === source[key as keyof PageActionSource]);
++}
++export const pageActionChanged = "The page or workspace changed. Select the content again.";
++
++export async function sharePageAction(tabId: string, action: PageAction, selected?: string, captured?: PageActionSource) {
+   const tab = tabs.value.tabs.find((t) => t.id === tabId);
+   if (!tab) return;
+   // A private page is never handed to another app: its address, title and text would outlive the private tab in the
+   // Agent's chat, the Notes or the Editor's draft. Nothing is read from the page either.
+   if (tab.private) { quietToast("Private pages are not shared with other apps."); return; }
++  const source = captured ?? capturePageActionSource(tabId);
++  if (!source || source.tabId !== tabId || !isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
+   try {
+     if (action === "recipe") { mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "summarise-page", inputs: { url: tab.url } } }); return; }
+-    const page = pages.value[tabId];
+-    if (page?.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
+-    const { account, workspace, project } = mini.context ?? {};
++    if (source.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
+     const title = tab.title || tab.url;
+     const text = action === "askPage" || action === "notePage"
+       ? await evalIn<string>(tabId, 'String(document.body?.innerText ?? "").slice(0, 4000)').catch(() => "") : selected ?? await readPageSelection(tabId).catch(() => "");
+-    const current = tabs.value.tabs.find(t => t.id === tabId);
+-    const now = pages.value[tabId];
+-    const context = mini.context;
+-    // A reload may preserve both the URL and webview ID but replaces the document behind the pending read.
+-    if (!current || current.private || current.url !== tab.url ||
+-      now?.loading || now?.wvId !== page?.wvId || now?.loadStart !== page?.loadStart || now?.loadCompletion !== page?.loadCompletion ||
+-      context?.account !== account || context?.workspace !== workspace || context?.project !== project) {
+-      quietToast("The page or workspace changed. Select the content again.");
+-      return;
+-    }
++    if (!isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
+     if (["askSelection", "noteSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
+     if (action === "speak") {
+       if (text.length > 2000) { quietToast("Select up to 2,000 characters to read aloud."); return; }
+diff --git a/apps/browser/src/ui/Offscreen.test.tsx b/apps/browser/src/ui/Offscreen.test.tsx
+index 9f2fd3ef..de2b241e 100644
+--- a/apps/browser/src/ui/Offscreen.test.tsx
++++ b/apps/browser/src/ui/Offscreen.test.tsx
+@@ -5,17 +5,29 @@ import { signal } from "@preact/signals";
+ 
+ const pages = signal<any>({ a: { adapter: "offscreen", wvId: "wv1" } });
+ const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
+-const hitTest = vi.fn();
++const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn();
++const scope = { workspace: "fixture/engineering" };
+ const surface = { viewport: { width: 800, height: 600 } };
+ const bindInput = vi.fn(() => ({ unbind: vi.fn(), focus: vi.fn() }));
+-vi.mock("../pages", () => ({ pages }));
++vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
+ vi.mock("../state", () => ({ tabs }));
+ vi.mock("../webview", () => ({ wv: { hitTest } }));
+ vi.mock("../engines/offscreen", () => ({ attachCanvas: vi.fn(), bindInput, focusSurface: vi.fn(), surfaceOf: () => surface }));
+-vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title }));
++vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ children }: { children: unknown }) => children }));
++vi.mock("../mini", () => ({ mini: { context: scope, intents: { send } } }));
++vi.mock("../live", () => ({ quietToast }));
++vi.mock("../tabActions", () => ({ copyText, openTab: vi.fn(), splitTab: vi.fn() }));
++vi.mock("../siteLayoutLive", () => ({ revertSite: vi.fn(), siteEditCount: () => 0 }));
++const { PageContextMenu } = await import("./PageContextMenu");
+ const { OffscreenPages } = await import("./Offscreen");
+ let root: HTMLDivElement;
+-beforeEach(() => { root = document.createElement("div"); document.body.append(root); hitTest.mockReset(); });
++beforeEach(() => {
++  root = document.createElement("div"); document.body.append(root);
++  hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear(); copyText.mockClear();
++  pages.value = { a: { adapter: "offscreen", wvId: "wv1", loadCompletion: 1 } };
++  tabs.value = { tabs: [{ id: "a", url: "https://a.example/", title: "A" }] };
++  scope.workspace = "fixture/engineering";
++});
+ afterEach(() => { render(null, root); root.remove(); });
+ 
+ it("maps the context point to page pixels and includes the host hit result", async () => {
+@@ -45,3 +57,40 @@ it("blocks context interactions and keyboard binding while the agent drives", as
+   expect(root.querySelector("textarea")!.disabled).toBe(true);
+   expect(bindInput).toHaveBeenLastCalledWith(surface, expect.anything(), expect.anything(), false);
+ });
++
++const dispatchMenu = (target: ParentNode) => {
++  target.querySelector("canvas")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
++};
++
++it("drops a delayed hit test after the same-address document reloads", async () => {
++  const menu = vi.fn();
++  let finish!: (hit: { selectionText: string }) => void;
++  hitTest.mockReturnValue(new Promise(resolve => { finish = resolve; }));
++  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
++  await act(() => { dispatchMenu(root); });
++  expect(hitTest).toHaveBeenCalledOnce();
++  pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
++  await act(async () => { finish({ selectionText: "Old selection" }); await new Promise(r => setTimeout(r, 0)); });
++  expect(menu).not.toHaveBeenCalled();
++});
++
++it.each(["same-address reload", "workspace change", "current visit"])("keeps an open context menu's selection bound to its source (%s)", async (change) => {
++  const menu = vi.fn(), close = vi.fn();
++  hitTest.mockResolvedValue({ selectionText: "Deliberately selected text" });
++  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
++  await act(async () => { dispatchMenu(root); });
++  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
++  await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: close }), root));
++  const ask = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Ask Agent about Selection")!;
++  if (change === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
++  if (change === "workspace change") scope.workspace = "fixture/design";
++  await act(async () => { ask.click(); });
++  expect(close).toHaveBeenCalledOnce();
++  if (change === "current visit") {
++    expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Explain this selection from A",
++      attachments: [{ kind: "page", title: "A", url: "https://a.example/", text: "Deliberately selected text" }] } });
++  } else {
++    expect(send).not.toHaveBeenCalled();
++    expect(quietToast).toHaveBeenCalledWith("The page or workspace changed. Select the content again.");
++  }
++});
+diff --git a/apps/browser/src/ui/Offscreen.tsx b/apps/browser/src/ui/Offscreen.tsx
+index 48d3d14a..e607dc9e 100644
+--- a/apps/browser/src/ui/Offscreen.tsx
++++ b/apps/browser/src/ui/Offscreen.tsx
+@@ -5,6 +5,7 @@ import { attachCanvas, bindInput, focusSurface, surfaceOf } from "../engines/off
+ import { toPage } from "../engines/input";
+ import { wv, type HitTest } from "../webview";
+ import type { PageMenu } from "./PageContextMenu";
++import { capturePageActionSource, isCurrentPageActionSource } from "../integrations";
+ import { pages } from "../pages";
+ import { tabs } from "../state";
+ import { titleOf } from "./common";
+@@ -35,13 +36,15 @@ function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }
+     e.preventDefault();
+     if (!shown || !interactive || !canvas.current || !onContextMenu) return;
+     const sequence = ++contextSequence.current;
++    const source = capturePageActionSource(tabId);
++    if (!source || source.wvId !== wvId) return;
+     const rect = canvas.current.getBoundingClientRect();
+     const viewport = surfaceOf(wvId)?.viewport;
+     const point = toPage(e.clientX, e.clientY, rect, viewport?.width && viewport.height ? viewport : { width: rect.width, height: rect.height });
+     let timer: ReturnType<typeof setTimeout>;
+     const hit = await Promise.race([wv.hitTest(wvId, point.x, point.y).catch((): HitTest => ({})), new Promise<HitTest>((resolve) => { timer = setTimeout(() => resolve({}), 250); })]);
+     clearTimeout(timer!);
+-    if (sequence === contextSequence.current) onContextMenu({ tabId, x: e.clientX, y: e.clientY, pageX: point.x, pageY: point.y, hit });
++    if (sequence === contextSequence.current && isCurrentPageActionSource(source)) onContextMenu({ tabId, source, x: e.clientX, y: e.clientY, pageX: point.x, pageY: point.y, hit });
+   };
+   return (
+     <div class="eng-surface" data-wv={wvId} style={{ display: shown ? "block" : "none" }}>
+diff --git a/apps/browser/src/ui/PageActions.tsx b/apps/browser/src/ui/PageActions.tsx
+index 240693b9..1d3c880e 100644
+--- a/apps/browser/src/ui/PageActions.tsx
++++ b/apps/browser/src/ui/PageActions.tsx
+@@ -1,5 +1,5 @@
+ import { MenuItem, MenuSep } from "@mini/kit";
+-import { sharePageAction, type PageAction } from "../integrations";
++import { sharePageAction, type PageAction, type PageActionSource } from "../integrations";
+ import { tabs } from "../state";
+ import { siteKey, tabGetsLayout } from "../siteLayout";
+ import { revertSite, siteEditCount } from "../siteLayoutLive";
+@@ -17,8 +17,8 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): vo
+   </>;
+ }
+ 
+-export function PageActions({ tabId, selection, onDone }: { tabId: string; selection?: string; onDone(): void }) {
+-  const run = (action: PageAction) => { onDone(); void sharePageAction(tabId, action, selection); };
++export function PageActions({ tabId, selection, source, onDone }: { tabId: string; selection?: string; source?: PageActionSource; onDone(): void }) {
++  const run = (action: PageAction) => { onDone(); void sharePageAction(tabId, action, selection, source); };
+   return <>
+     <MenuItem icon="agent" onClick={() => run("askPage")}>Ask Agent about Page</MenuItem>
+     <MenuItem icon="file" onClick={() => run("notePage")}>Save Page to Notes</MenuItem>
+diff --git a/apps/browser/src/ui/PageContextMenu.tsx b/apps/browser/src/ui/PageContextMenu.tsx
+index 34cb680c..42ac14bb 100644
+--- a/apps/browser/src/ui/PageContextMenu.tsx
++++ b/apps/browser/src/ui/PageContextMenu.tsx
+@@ -5,14 +5,21 @@ import { tabs } from "../state";
+ import { quietToast } from "../live";
+ import { isWebUrl } from "../core/url";
+ import { Popup } from "./common";
++import { isCurrentPageActionSource, pageActionChanged, type PageActionSource } from "../integrations";
+ import { PageActions } from "./PageActions";
+ import type { HitTest } from "../webview";
+ 
+-export interface PageMenu { tabId: string; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
++export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
+ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): void }) {
+   const { tabId, hit } = menu, info = pages.value[tabId];
+   const privateTab = tabs.value.tabs.find((t) => t.id === tabId)?.private ?? false;
+-  const run = (fn: () => unknown) => { onClose(); void Promise.resolve().then(fn).catch((e) => quietToast((e as Error).message)); };
++  const run = (fn: () => unknown) => {
++    onClose();
++    void Promise.resolve().then(() => {
++      if (!isCurrentPageActionSource(menu.source)) { quietToast(pageActionChanged); return; }
++      return fn();
++    }).catch(e => quietToast((e as Error).message));
++  };
+   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={onClose}>
+     <MenuItem disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
+     <MenuItem disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
+@@ -29,7 +36,7 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose():
+     </>}
+     {!!hit.selectionText && <MenuItem onClick={() => run(() => copyText(hit.selectionText!))}>Copy</MenuItem>}
+     <MenuSep />
+-    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} onDone={onClose} />
++    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} onDone={onClose} />
+     <MenuSep />
+     <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in (WebKit)</MenuItem>
+     <MenuItem shortcut="⌥⌘I" onClick={() => run(() => inspectTab(tabId))}>Developer Tools</MenuItem>

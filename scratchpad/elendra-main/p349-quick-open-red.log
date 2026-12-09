@@ -1,0 +1,31 @@
+$ vitest run --passWithNoTests test/quick-open.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/quick-open.test.tsx (3 tests | 1 failed) 31ms
+   ✓ selects the first result when indexing finishes after Arrow Down 16ms
+   ✓ lets the input method handle its keys and opens a file only on fresh Enter 5ms
+   × exposes the current keyboard result to assistive technology and removes stale references 9ms
+     → the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/quick-open.test.tsx > exposes the current keyboard result to assistive technology and removes stale references
+AssertionError: the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ test/quick-open.test.tsx:60:35
+     58|     const active = () => document.getElementById(input.getAttribute("a…
+     59|     const key = (name: string) => act(() => { input.dispatchEvent(new …
+     60|     expect(active()?.textContent).toContain("first.txt");
+       |                                   ^
+     61|     expect(active()?.parentElement?.id).toBe(input.getAttribute("aria-…
+     62|     key("ArrowDown");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed (3)
+   Start at  09:31:40
+   Duration  1.03s (transform 341ms, setup 0ms, collect 474ms, tests 31ms, environment 314ms, prepare 52ms)
+
+error: script "test" exited with code 1

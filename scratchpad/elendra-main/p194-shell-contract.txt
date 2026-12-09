@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ✓ src/frame/uiInvoke.ui.test.ts (2 tests) 104ms
+ ✓ src/frame/intentChooser.queue.ui.test.ts (2 tests) 218ms
+
+ Test Files  2 passed (2)
+      Tests  4 passed (4)
+   Start at  11:15:25
+   Duration  1.15s (transform 663ms, setup 0ms, collect 980ms, tests 322ms, environment 359ms, prepare 88ms)
+

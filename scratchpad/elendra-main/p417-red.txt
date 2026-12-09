@@ -1,0 +1,61 @@
+$ vitest run --passWithNoTests src/packet-history-ui.test.ts -t "revoke one exact snapshot on a disposable Portal"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+stderr | src/packet-history-ui.test.ts > can revoke one exact snapshot on a disposable Portal
+DELETE http://127.0.0.1:64658/portal/v1/snapshots/snap_01a259d1eb2776d5b2b6b4526799ae49 405 (Method Not Allowed)
+
+ ❯ src/packet-history-ui.test.ts (17 tests | 1 failed | 16 skipped) 1146ms
+   ↓ opens an exact older snapshot and never offers to open an unavailable one
+   ↓ does not infer a version history from lineage-shaped data embedded in a legacy body
+   ↓ does not offer stale open buttons after the history stops being available
+   ↓ lets only the author of the newest readable version open a Browser revision draft
+   ↓ compares two explicitly chosen revisions from different pages and clears a revoked comparison
+   ↓ rechecks the exact comparison on return even when the Portal event was missed
+   ↓ does not match ambiguous same-address excerpts and reports real order changes among matched entries
+   ↓ does not compare a readable response from a different project or packet
+   ↓ drops an in-flight comparison on account change and does not repeat it in the new account
+   ↓ stops showing both excerpts when the loaded revision expires without an event from Portal
+   ↓ shows each unpaired duplicate's saved evidence under its own revision
+   ↓ compares published packets, then drops an unavailable revision on a real Portal
+   ↓ recovers a private packet correction after reopening on a real Portal
+   ↓ opens one verified correction follow-up on a real Portal
+   ↓ keeps older snapshots and pending pages out of a different filter
+   ↓ dismisses an old snapshot delete review when the account changes
+   × can revoke one exact snapshot on a disposable Portal 1146ms
+     → expected 'Shared and skillsSnapshots your teamm…' not to contain 'Revoke second fixture report'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/packet-history-ui.test.ts > can revoke one exact snapshot on a disposable Portal
+AssertionError: expected 'Shared and skillsSnapshots your teamm…' not to contain 'Revoke second fixture report'
+
+Expected: [32m"Revoke second fixture report"[39m
+Received: [31m"Shared and skillsSnapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents.Shared snapshotsPartner reviewTeam skillsAllBoardAgent runNoteDashboardReportAnywhereAlpha workspaceBeta workspaceOnly mineRevoke second fixture reportReport · Teammate · A project · Just nowKeep first fixture reportReport · Author · A project · Just now"[39m
+
+ ❯ src/packet-history-ui.test.ts:769:55
+    767|   await review("Revoke second fixture report");
+    768|   await click("Delete snapshot");
+    769|   await vi.waitFor(() => expect(root.textContent).not.toContain("Revok…
+       |                                                       ^
+    770|   expect(writes).toEqual([{ account: "fixture-peer", path: `/orgs/${f.…
+    771|   await expect(raw(f.author.token, "GET", `/snapshots/${second.snapsho…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 16 skipped (17)
+   Start at  13:30:58
+   Duration  2.25s (transform 517ms, setup 0ms, collect 709ms, tests 1.15s, environment 151ms, prepare 42ms)
+
+error: script "test" exited with code 1
+file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/tools/e2e/portal-channel-scope.e2e.mjs:61
+} catch { throw new Error('Disposable Portal rehearsal stopped at '+stage); }
+                ^
+
+Error: Disposable Portal rehearsal stopped at rendered snapshot-delete checks
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/tools/e2e/portal-channel-scope.e2e.mjs:61:17
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+Node.js v24.16.0

@@ -1,0 +1,63 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ❯ test/paste-scope.ui.test.tsx (5 tests | 2 failed | 3 skipped) 120ms
+   ↓ dismisses a paste approval when Terminal changes tab
+   ↓ dismisses a paste approval when Terminal changes hidden
+   ↓ starts a fresh Find when switching panes and rejects late background pane counts
+   × drops a delayed Terminal export after a pane switch 66ms
+     → expected "click" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st click call:
+
+    Array []
+
+
+Number of calls: 1
+
+   × drops a delayed Terminal export after a pane hide 53ms
+     → expected "click" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st click call:
+
+    Array []
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/paste-scope.ui.test.tsx > drops a delayed Terminal export after a pane switch
+ FAIL  test/paste-scope.ui.test.tsx > drops a delayed Terminal export after a pane hide
+AssertionError: expected "click" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st click call:
+
+    Array []
+
+
+Number of calls: 1
+
+ ❯ test/paste-scope.ui.test.tsx:147:26
+    145|     });
+    146|     await act(async () => { release({ text: "synthetic session output"…
+    147|     expect(download).not.toHaveBeenCalled();
+       |                          ^
+    148|   } finally { download.mockRestore(); }
+    149| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 3 skipped (5)
+   Start at  06:00:40
+   Duration  868ms (transform 262ms, setup 0ms, collect 364ms, tests 120ms, environment 183ms, prepare 42ms)
+

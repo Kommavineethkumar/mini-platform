@@ -1,0 +1,17 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ✓ test/ui.test.tsx (31 tests) 338ms
+ ✓ test/restore-disk.test.tsx (1 test) 311ms
+   ✓ refuses a stale restore and accepts a fresh comparison on disposable bytes  310ms
+ ✓ test/search-flight.test.tsx (3 tests) 51ms
+ ✓ test/worker.test.ts (25 tests) 48ms
+ ✓ test/core.test.ts (7 tests) 4ms
+ ✓ test/handoff.test.ts (4 tests) 3ms
+ ✓ test/policy.test.ts (4 tests) 3ms
+
+ Test Files  7 passed (7)
+      Tests  75 passed (75)
+   Start at  01:36:49
+   Duration  3.48s (transform 442ms, setup 0ms, collect 766ms, tests 758ms, environment 559ms, prepare 279ms)
+

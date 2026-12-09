@@ -1,0 +1,71 @@
+--- a/apps/browser/src/ui/Walkthrough.test.tsx
++++ b/apps/browser/src/ui/Walkthrough.test.tsx
+@@ -52,7 +52,7 @@
+   if (options?.paused) follower.explore();
+   return follower;
+ });
+-const openRoom = vi.fn(async () => room);
++const openRoom = vi.fn(async (_collab?: unknown, _name?: string) => room);
+ const presentRoom = vi.fn(async () => presenter);
+ 
+ const originalContext = { account:"acct-a", org:"org-a", workspace:"ws-a", project:"project-a" };
+@@ -974,6 +974,7 @@
+     const guestHost = await guardedHostFixture(binary, app, fault);
+     type Host = Awaited<ReturnType<typeof guideHost.open>>;
+     const roomName = "walkthrough-reopen-fixture";
++    const verifyJoinIdentity = process.env.MINI_P236_JOIN_FIXTURE === "1";
+     const guide = { id: presenterId, name: "Guide" }, guest = { id: followerId, name: "Guest" };
+     const methodLog: Array<{ method: string; path: string; body: unknown }> = [];
+     type Bridge = { context: typeof originalContext; scope: CollabScope; request: NonNullable<CollabHost["request"]>; kv: Kv };
+@@ -990,7 +991,7 @@
+       expect(typeof account).toBe("string");
+       const context = { account, org: need(org, "org"), workspace: `${account}/${workspaceId}`, project: need(projectId, "projectId") };
+       await host.shell("PUT", "/contexts/active", context);
+-      const bundled = process.env.MINI_P184_REQUIRE_RECEIPT_RESTART === "1";
++      const bundled = process.env.MINI_P184_REQUIRE_RECEIPT_RESTART === "1" && !verifyJoinIdentity;
+       if (bundled) expect(await host.shell("GET", "/models/providers")).toEqual([]);
+       const source = bundled ? { kind:"catalog", from:"local", packageId:app } : { kind:"file", path:appPath };
+       const installed = await host.shell("POST", "/apps/install", { source });
+@@ -1069,6 +1070,42 @@
+       const beforeGuideRestart = await snapshot(guestBridge);
+       expect(beforeGuideRestart.entries.access?.value).toMatchObject({ guests: [guest] });
+       expect(beforeGuideRestart.entries.step?.value).toMatchObject({ seq: 1, url: "https://example.test/initial" });
++      if (verifyJoinIdentity) {
++        await changeContext(bContext);
++        await act(async () => render(null, root));
++        const invitedBridge = await bridge(b, bContext, guest, true);
++        bind(invitedBridge);
++        methodLog.length = 0;
++        openRoom.mockClear();
++        presentRoom.mockClear();
++        follow.mockClear();
++        openTab.mockClear();
++        fixtureRoomName = "walkthrough-unintended-start";
++        let sendJoin!: () => void;
++        const joinHeld = new Promise<void>(resolve => { sendJoin = resolve; });
++        openRoom.mockImplementationOnce(async (_collab, name) => {
++          expect(name).toBe(roomName);
++          await joinHeld;
++          openedRoom = await openLive(invitedBridge);
++          return openedRoom as unknown as typeof room;
++        });
++        try {
++          await open();
++          await type("Join with an invite code", actualRoom.inviteCode({ room: roomName, presenter: guide.id }));
++          await act(() => { press("Join"); press("Start"); });
++          expect(openRoom.mock.calls.map(c => c[1])).toEqual([roomName]);
++          expect(openTab).not.toHaveBeenCalled();
++          await act(async () => { sendJoin(); await joinHeld; });
++          await vi.waitFor(() => expect(openTab).toHaveBeenCalledWith("https://example.test/initial", expect.anything()), { timeout: 4000 });
++          expect(openTab).toHaveBeenCalledTimes(1);
++          expect(presentRoom).not.toHaveBeenCalled();
++          expect(follow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: roomName }), guide.id);
++          const joined = await snapshot(invitedBridge);
++          expect(joined).toMatchObject({ head: beforeGuideRestart.head, entries: beforeGuideRestart.entries });
++          expect(methodLog.every(({ path }) => path.split("?")[0]?.split("/")[6] === roomName)).toBe(true);
++          return;
++        } finally { sendJoin(); fixtureRoomName = roomName; }
++      }
+       await act(async () => { press("Remember as presenter"); });
+       await vi.waitFor(() => expect(toast).toHaveBeenCalledWith("Presentation remembered in this project."), { timeout: 4000 });
+       const guideKey = markerKey;

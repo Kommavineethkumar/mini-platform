@@ -1,0 +1,18 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/ui/BookmarkDialog.test.tsx (4 tests) 26ms
+ ✓ src/ui/Main.toolbar.test.ts (13 tests) 2698ms
+   ✓ does not find after the user closes Find during the debounce delay  354ms
+   ✓ ignores a late Find error and runs a new query once when Enter beats debounce  356ms
+   ✓ waits for Find composition and ignores a held Enter before running one fresh search  579ms
+
+ Test Files  2 passed (2)
+      Tests  17 passed (17)
+   Start at  04:12:16
+   Duration  4.00s (transform 807ms, setup 0ms, collect 1.26s, tests 2.72s, environment 251ms, prepare 73ms)
+
+
+> @mini-app/browser@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> tsc -p tsconfig.json --noEmit
+

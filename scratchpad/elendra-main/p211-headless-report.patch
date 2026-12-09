@@ -1,0 +1,78 @@
+diff --git a/apps/agent/manifest.json b/apps/agent/manifest.json
+index d750df6d73f82509ac81c67c3193fc6a7dd516f6..4df5e21d0bcc3d266e37d68c47a4dddb7076dc07 100644
+--- a/apps/agent/manifest.json
++++ b/apps/agent/manifest.json
+@@ -778,7 +778,7 @@
+     {
+       "id": "agent.bot.work.v1",
+       "title": "Run a bot's work",
+-      "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal, stopped with personal_stop when its claim is lost). schedules registers the bots' schedules with Mini's host scheduler (which fires them with no window open, after a restart and once a pause ends); queued lists the scheduled and app-fired runs waiting for your Start on this device, started with queue_start or dropped with queue_dismiss. Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which posts exactly the text you pass.",
++      "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal, stopped with personal_stop when its claim is lost). schedules registers the bots' schedules with Mini's host scheduler (which fires them with no window open, after a restart and once a pause ends); queued lists the scheduled and app-fired runs waiting for your Start on this device, started with queue_start or dropped with queue_dismiss. Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which needs the reviewed identity returned by held and posts exactly the text you pass.",
+       "input": {
+         "type": "object",
+         "properties": {
+@@ -788,6 +788,7 @@
+           "driver": { "type": "string", "minLength": 1, "maxLength": 64, "description": "personal, personal_stop: the claim (Team board's driver) the run belongs to." },
+           "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
+           "text": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "post: the report as you read it (and perhaps edited it), posted exactly." },
++          "reviewed": { "type": "object", "description": "post: the reviewed identity returned by held.", "properties": { "run": { "type": "string", "minLength": 1 }, "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }, "required": ["run", "hash"] },
+           "host": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The device holding the claim." },
+           "botId": { "type": "string", "minLength": 1, "maxLength": 200 },
+           "task": {
+diff --git a/apps/agent/src/worker.ts b/apps/agent/src/worker.ts
+index 1486fd6f3bc56a28455058937c915b09fdd22030..b32b0eed674e12fceb515e0d34838c9c5bdd2d93 100644
+--- a/apps/agent/src/worker.ts
++++ b/apps/agent/src/worker.ts
+@@ -88,7 +88,7 @@ import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiri
+ import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
+ import { MailWatcher } from "./core/mail-watch";
+ import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
+-import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
++import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type HeldReportReview, type WorkHost } from "./core/work-run";
+ import { assignPort, mirrorColleagues, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
+ 
+ interface AskInput {
+@@ -1285,6 +1285,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
+ // ---------------------------------------------------------------- bot work (core/work.ts, core/work-run.ts)
+ 
+ interface BotWorkInput {
++  reviewed?: HeldReportReview;
+   op?: string;
+   taskId?: string;
+   host?: string;
+@@ -1519,10 +1520,14 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
+   if (op === "held") {
+     // what the owner reads before they let it go: the report waiting now, as it would be posted
+     const held = await heldReport(h.kv, await h.portal.task(taskId));
+-    return { taskId, held: held ? { runId: held.runId, text: held.text } : null };
++    return { taskId, held: held ? { runId: held.runId, text: held.text, reviewed: { run: held.runId, hash: held.hash } } : null };
+   }
+-  if (op === "post" && typeof input?.text !== "string") throw invalid("post takes text: the report as you read it (op held)");
+-  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!) : await declineWaiting(h, taskId, host);
++  const reviewed = input?.reviewed;
++  if (op === "post" && (typeof input?.text !== "string" || typeof reviewed?.run !== "string" || !reviewed.run.trim()
++    || typeof reviewed.hash !== "string" || !/^[a-f0-9]{64}$/.test(reviewed.hash))) {
++    throw invalid("Read the current held report and provide its reviewed identity with the text.");
++  }
++  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!, reviewed) : await declineWaiting(h, taskId, host);
+   return { taskId, ...out };
+ }
+ 
+--- a/apps/agent/test/bot-work.test.ts
++++ b/apps/agent/test/bot-work.test.ts
+@@ -514,10 +514,12 @@
+     const id = await botIn(ctx);
+     p.t = portalWith(id, { assignedBy: a("user:usr_c"), trust: "trusted" }).t;
+     expect(await worker["agent.bot.work.v1"]({ op: "run", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ outcome: "waiting", wait: "result" });
+-    expect(await worker["agent.bot.work.v1"]({ op: "held", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ held: { text: "Checked the notes." } });
+-    await expect(worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1" }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
++    const held = await worker["agent.bot.work.v1"]({ op: "held", taskId: "t1", host: "h1" }, ctx as never);
++    const reviewed = { run: p.t.work!.held!.run, hash: reportHash("Checked the notes.") };
++    expect(held).toMatchObject({ held: { text: "Checked the notes.", reviewed } });
++    await expect(worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1", text: "Checked." }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+     expect(p.comments).toEqual([]);
+-    expect(await worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1", text: "Checked." }, ctx as never)).toMatchObject({ outcome: "done" });
++    expect(await worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1", text: "Checked.", reviewed }, ctx as never)).toMatchObject({ outcome: "done" });
+     expect(p.comments).toEqual([{ body: "Checked.", from: `bot:${ME}/${id}`, via: "Triage" }]);
+   });
+ 

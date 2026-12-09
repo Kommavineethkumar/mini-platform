@@ -1,0 +1,96 @@
+
+> @mini/shell@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+> vitest run --passWithNoTests src/frame/resumeFocus.ui.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+stderr | src/frame/resumeFocus.ui.test.ts > preserves a user-focused field after a restore (before announcement)
+DOMException [NotSupportedError]: Failed to load iframe page "about:blank". Iframe page loading is disabled.
+    at HTMLIFrameElement.#loadPage (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:418:18)
+    at HTMLIFrameElement.[connectedToDocument] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:273:17)
+    at HTMLIFrameElement.[connectedToNode] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:1024:44)
+    at HTMLBodyElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:740:42)
+    at HTMLBodyElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1527:57)
+    at HTMLBodyElement.insertBefore (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:447:43)
+    at ChildNodeUtility.after (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/child-node/ChildNodeUtility.ts:96:12)
+    at HTMLDivElement.after (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:643:20)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell/src/frame/resumeFocus.ui.test.ts:114:10
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:863:59
+
+stderr | src/frame/resumeFocus.ui.test.ts > preserves a user-focused field after a restore (while waiting for the pane)
+DOMException [NotSupportedError]: Failed to load iframe page "about:blank". Iframe page loading is disabled.
+    at HTMLIFrameElement.#loadPage (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:418:18)
+    at HTMLIFrameElement.[connectedToDocument] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:273:17)
+    at HTMLIFrameElement.[connectedToNode] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:1024:44)
+    at HTMLBodyElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:740:42)
+    at HTMLBodyElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1527:57)
+    at HTMLBodyElement.insertBefore (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:447:43)
+    at ChildNodeUtility.after (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/child-node/ChildNodeUtility.ts:96:12)
+    at HTMLDivElement.after (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:643:20)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell/src/frame/resumeFocus.ui.test.ts:114:10
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:863:59
+
+stderr | src/frame/resumeFocus.ui.test.ts > still focuses an untouched restored pane when its frame appears
+DOMException [NotSupportedError]: Failed to load iframe page "about:blank". Iframe page loading is disabled.
+    at HTMLIFrameElement.#loadPage (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:418:18)
+    at HTMLIFrameElement.[connectedToDocument] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:273:17)
+    at HTMLIFrameElement.[connectedToNode] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:1024:44)
+    at HTMLBodyElement.[appendChild] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:556:39)
+    at HTMLBodyElement.[appendChild] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1505:56)
+    at HTMLBodyElement.appendChild (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:416:42)
+    at ChildNodeUtility.after (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/child-node/ChildNodeUtility.ts:94:12)
+    at HTMLDivElement.after (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:643:20)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell/src/frame/resumeFocus.ui.test.ts:133:10
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+
+ ❯ src/frame/resumeFocus.ui.test.ts (13 tests | 2 failed) 33ms
+   ✓ shows what came back without taking focus, with a labelled close button 7ms
+   ✓ never hides on a timer 1ms
+   ✓ stays while a press in a pane is held and goes once the click is delivered 2ms
+   ✓ goes shortly after a release that brings no click, and ignores presses outside the panes 1ms
+   ✓ closes on the button and on Escape while it has focus 1ms
+   ✓ is off when the setting is off 0ms
+   ✓ announces a restore once and not again on re-render 1ms
+   × preserves a user-focused field after a restore (before announcement) 14ms
+     → expected <iframe …(1)></iframe> to be <input></input> // Object.is equality
+   × preserves a user-focused field after a restore (while waiting for the pane) 2ms
+     → expected <iframe …(1)></iframe> to be <input></input> // Object.is equality
+   ✓ still focuses an untouched restored pane when its frame appears 1ms
+   ✓ first run offers three buttons with the first focused 1ms
+   ✓ focus mode and peek are palette commands with shortcuts, and do not collide 1ms
+   ✓ focus mode toggles the hidden sidebar, and peeking returns focus to where it was 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/frame/resumeFocus.ui.test.ts > preserves a user-focused field after a restore (before announcement)
+ FAIL  src/frame/resumeFocus.ui.test.ts > preserves a user-focused field after a restore (while waiting for the pane)
+AssertionError: expected <iframe …(1)></iframe> to be <input></input> // Object.is equality
+
+- Expected
++ Received
+
+- <input />
++ <iframe
++   data-item="restored-view"
++ />
+
+ ❯ src/frame/resumeFocus.ui.test.ts:118:36
+    116|     await Promise.resolve();
+    117|     expect(politeText.value).toContain("Restored 1 pane");
+    118|     expect(document.activeElement).toBe(field);
+       |                                    ^
+    119|     expect(field.value).toBe("keep typing here");
+    120|   } finally { pane.remove(); field.remove(); layout.value = emptyLayou…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 11 passed (13)
+   Start at  09:20:33
+   Duration  5.35s (transform 902ms, setup 0ms, collect 4.69s, tests 33ms, environment 233ms, prepare 81ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini/shell@0.1.0 test: `vitest run --passWithNoTests src/frame/resumeFocus.ui.test.ts`
+Exit status 1

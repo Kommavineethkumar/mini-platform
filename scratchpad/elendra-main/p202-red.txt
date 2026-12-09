@@ -1,0 +1,156 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ❯ test/event-dialog.ui.test.tsx (2 tests | 2 failed) 27ms
+   × submits one event for Enter and a quick button click without unlocking the audience 20ms
+     → expected "spy" to be called once with arguments: [ ObjectContaining{…}, 'everyone' ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   ObjectContaining {
++   {
++     "attendees": [],
++     "end": 1796709600000,
++     "host": {
++       "id": "fixture",
++       "name": "Test host",
++     },
++     "kind": "meeting",
++     "start": 1796706000000,
+      "title": "Fixture session",
+    },
+    "everyone",
+  ]
+
+  2nd spy call:
+
+  [
+-   ObjectContaining {
++   {
++     "attendees": [],
++     "end": 1796709600000,
++     "host": {
++       "id": "fixture",
++       "name": "Test host",
++     },
++     "kind": "meeting",
++     "start": 1796706000000,
+      "title": "Fixture session",
+    },
+    "everyone",
+  ]
+
+
+Number of calls: 2
+
+   × does not repeat an occurrence delete or close a replacement dialog after a late reply 6ms
+     → expected "spy" to be called once with arguments: [ 'one' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/event-dialog.ui.test.tsx > submits one event for Enter and a quick button click without unlocking the audience
+AssertionError: expected "spy" to be called once with arguments: [ ObjectContaining{…}, 'everyone' ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   ObjectContaining {
++   {
++     "attendees": [],
++     "end": 1796709600000,
++     "host": {
++       "id": "fixture",
++       "name": "Test host",
++     },
++     "kind": "meeting",
++     "start": 1796706000000,
+      "title": "Fixture session",
+    },
+    "everyone",
+  ]
+
+  2nd spy call:
+
+  [
+-   ObjectContaining {
++   {
++     "attendees": [],
++     "end": 1796709600000,
++     "host": {
++       "id": "fixture",
++       "name": "Test host",
++     },
++     "kind": "meeting",
++     "start": 1796706000000,
+      "title": "Fixture session",
+    },
+    "everyone",
+  ]
+
+
+Number of calls: 2
+
+ ❯ test/event-dialog.ui.test.tsx:34:20
+     32|       submit.click();
+     33|     });
+     34|     expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContai…
+       |                    ^
+     35|     expect(title().closest("fieldset")?.disabled).toBe(true);
+     36|     expect(onClose).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/event-dialog.ui.test.tsx > does not repeat an occurrence delete or close a replacement dialog after a late reply
+AssertionError: expected "spy" to be called once with arguments: [ 'one' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ test/event-dialog.ui.test.tsx:51:22
+     49|   try {
+     50|     await act(() => { remove.click(); remove.click(); });
+     51|     expect(onDelete).toHaveBeenCalledExactlyOnceWith("one");
+       |                      ^
+     52|     await show({ onClose:newClose }, "next");
+     53|   } finally { await act(async () => { deletion.resolve(); }); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  12:15:44
+   Duration  705ms (transform 177ms, setup 0ms, collect 240ms, tests 27ms, environment 181ms, prepare 42ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/event-dialog.ui.test.tsx

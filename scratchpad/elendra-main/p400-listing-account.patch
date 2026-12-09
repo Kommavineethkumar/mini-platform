@@ -1,0 +1,87 @@
+diff --git a/ui/shell/src/pages/library/MyListings.tsx b/ui/shell/src/pages/library/MyListings.tsx
+index 388001e35..07d8b5e89 100644
+--- a/ui/shell/src/pages/library/MyListings.tsx
++++ b/ui/shell/src/pages/library/MyListings.tsx
+@@ -24,18 +24,30 @@ async function loadListings(tree: ContextsTree | undefined, accountId: string):
+ export function MyListings(props: { tree: ContextsTree | undefined; account?: string; outcome?: PublishOutcome; onClose: () => void }) {
+   const accounts = props.tree?.accounts ?? [];
+   const [account, setAccount] = useState(props.account && accounts.some((a) => a.id === props.account) ? props.account : accounts[0]?.id ?? "");
++  const current = accounts.find(a => a.id === account);
++  const listKey = JSON.stringify([account, current?.user.id, current?.orgs.map(o => o.id)]);
++  const outcome = account === props.account ? props.outcome : undefined;
++  const tone = outcome?.status === "approved" ? "ok" : outcome?.status === "rejected" ? "danger" : "warn";
++  return (
++    <Dialog title="My listings" sub="What you have sent to a portal, and what came of it." width={560} onClose={props.onClose} footer={<Button kind="primary" onClick={props.onClose}>Done</Button>}>
++      <div class="pub-stack">
++        {outcome && <Banner tone={tone} role="status" title={outcome.status === "pending" ? "Sent for approval" : outcome.status === "unknown" ? "Publication not confirmed" : listingStatusLabel(outcome.status)}>{outcome.text}</Banner>}
++        {accounts.length > 1 && <Select label="Portal account" value={account} onChange={setAccount}
++          options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />}
++        <AccountListings key={listKey} tree={props.tree} account={account} outcome={outcome} />
++      </div>
++    </Dialog>
++  );
++}
++
++function AccountListings(props: { tree: ContextsTree | undefined; account: string; outcome?: PublishOutcome }) {
++  const { account } = props;
+   const [filter, setFilter] = useState<ListingStatus | undefined>();
+   const res = useLoad(() => loadListings(props.tree, account), [account]);
+   const rows = res.data ?? [];
+   const counts = listingCounts(rows);
+   const shown = filter ? rows.filter((r) => r.status === filter) : rows;
+-  const tone = props.outcome?.status === "approved" ? "ok" : props.outcome?.status === "rejected" ? "danger" : "warn";
+-  return (
+-    <Dialog title="My listings" sub="What you have sent to a portal, and what came of it." width={560} onClose={props.onClose} footer={<Button kind="primary" onClick={props.onClose}>Done</Button>}>
+-      <div class="pub-stack">
+-        {props.outcome && <Banner tone={tone} role="status" title={props.outcome.status === "pending" ? "Sent for approval" : props.outcome.status === "unknown" ? "Publication not confirmed" : listingStatusLabel(props.outcome.status)}>{props.outcome.text}</Banner>}
+-        {accounts.length > 1 && <Select label="Portal account" value={account} onChange={(v) => { setAccount(v); setFilter(undefined); }}
+-          options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />}
++  return <>
+         {res.error && !res.data ? <ErrorState error={res.error} cause={res.cause} onRetry={res.reload} title="Mini cannot load your listings" safe="Your listings were not changed." />
+           : res.loading && !res.data ? <Loading rows={3} />
+           : !rows.length ? <EmptyPanel size="compact" icon="upload" title={props.outcome?.status === "unknown" ? "No listing was returned" : "Nothing published yet"} body={props.outcome?.status === "unknown" ? "An empty list does not confirm what happened to the submission." : "Apps you publish to a project, workspace or organisation wait here for an approver."} />
+@@ -48,7 +60,5 @@ export function MyListings(props: { tree: ContextsTree | undefined; account?: st
+                 trail={<Chip tone={TONE[r.status] ?? "neutral"} size="sm">{listingStatusLabel(r.status)}</Chip>} />
+             ))}</div> : <div class="muted pub-small" role="status">No listing has this status.</div>}
+           </>}
+-      </div>
+-    </Dialog>
+-  );
++  </>;
+ }
+diff --git a/ui/shell/src/pages/tests/library.publish.ui.test.ts b/ui/shell/src/pages/tests/library.publish.ui.test.ts
+index 48c5dc7df..7a3322dc3 100644
+--- a/ui/shell/src/pages/tests/library.publish.ui.test.ts
++++ b/ui/shell/src/pages/tests/library.publish.ui.test.ts
+@@ -203,6 +203,31 @@ describe("my listings", () => {
+     expect(publish).not.toHaveBeenCalled();
+   });
+ 
++  it("hides the first account's rows and publication notice while checking another account", async () => {
++    const sharedOrg = { ...org };
++    const accounts = [{ id: "acc1", portalUrl: "https://first.example", user: { id: "u1", email: "first@fixture.test" }, orgs: [sharedOrg] }, { id: "acc2", portalUrl: "https://second.example", user: { id: "u2", email: "second@fixture.test" }, orgs: [sharedOrg] }];
++    let finish!: () => void;
++    const held = new Promise((_, reject) => { finish = () => reject(new Error("Second account offline")); });
++    void held.catch(() => {});
++    const portal = vi.spyOn(api, "portal").mockResolvedValueOnce(raw).mockReturnValueOnce(held).mockResolvedValueOnce({ listings: [] });
++    await act(() => render(h(MyListings, { tree: { active: {}, local: [], accounts } as never, account: "acc1",
++      outcome: { status: "pending", text: "First account submitted." }, onClose: () => {},
++    }), root));
++    await vi.waitFor(() => expect(text()).toContain("Focus timer"));
++    expect(text()).toContain("First account submitted.");
++    const account = root.querySelector("select")!;
++    await act(() => { account.value = "acc2"; account.dispatchEvent(new Event("change", { bubbles: true })); });
++    try {
++      expect(text()).not.toContain("Focus timer");
++      expect(text()).not.toContain("First account submitted.");
++    } finally { await act(() => finish()); }
++    await vi.waitFor(() => expect(text()).toContain("Mini cannot load your listings"));
++    expect(text()).not.toContain("Focus timer");
++    await act(() => root.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
++    await vi.waitFor(() => expect(text()).toContain("Nothing published yet"));
++    expect(portal.mock.calls.map(([account, method]) => [account, method])).toEqual([["acc1", "GET"], ["acc2", "GET"], ["acc2", "GET"]]);
++  });
++
+   it("says so when nothing was published, and when the portal fails", async () => {
+     vi.spyOn(api, "portal").mockResolvedValue({ listings: [] });
+     await act(async () => { render(h(MyListings, { tree: t, onClose: () => {} }), root); });

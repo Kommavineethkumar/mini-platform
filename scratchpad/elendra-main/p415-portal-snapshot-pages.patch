@@ -1,0 +1,195 @@
+diff --git a/apps/portal/src/packet-history-ui.test.ts b/apps/portal/src/packet-history-ui.test.ts
+index ebbba4fdd..ea574e6e9 100644
+--- a/apps/portal/src/packet-history-ui.test.ts
++++ b/apps/portal/src/packet-history-ui.test.ts
+@@ -3,16 +3,16 @@ import { h, render } from "preact";
+ import { useState } from "preact/hooks";
+ import { act } from "preact/test-utils";
+ import { afterEach, beforeEach, expect, it, vi } from "vitest";
+-import { SnapshotSheet } from "./sections/Shared";
++import { Shared, SnapshotSheet } from "./sections/Shared";
+ import { setAccount } from "./portal";
+ import { comparePacketEntries } from "./packetComparison";
+ import { packetOf } from "./collab";
+ 
+ const fx = vi.hoisted(() => ({ request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
+ vi.mock("./session", () => ({ useSession: () => ({
+-  account: fx.account, me: { user: { id: fx.user } },
+-  org: { id: fx.orgId, role: "member", workspaces: [] }, nameOf: () => "Author",
+-}) }));
++  nav: { params: {} }, account: fx.account, me: { user: { id: fx.user } },
++  org: { id: fx.orgId, role: "member", workspaces: [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author",
++}), useLive: () => {} }));
+ vi.mock("@mini/sdk", async (orig) => ({
+   ...(await orig<typeof import("@mini/sdk")>()),
+   mini: { context: { workspace:"scope-workspace" },
+@@ -659,3 +659,32 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
+     expect(fx.openView).not.toHaveBeenCalled();
+   } finally { release(); }
+ }, 15000);
++
++it("keeps older snapshots and pending pages out of a different filter", async () => {
++  const row = (title: string, n: number) => ({
++    id: `snap_${n}`, title, kind: "report", createdAt: 1_760_000_000_000 - n, createdBy: { id: "author", name: "Author" },
++  });
++  let finish!: (value: { snapshots: ReturnType<typeof row>[] }) => void;
++  const pending = new Promise<{ snapshots: ReturnType<typeof row>[] }>(resolve => { finish = resolve; });
++  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
++    expect(method).toBe("GET");
++    const params = new URL(path, "http://fixture.invalid/").searchParams;
++    if (params.has("before")) return pending;
++    if (params.get("workspace") === "beta") return { snapshots: [row("Beta snapshot", 100)] };
++    return { snapshots: Array.from({ length: 50 }, (_, n) => row(`Alpha snapshot ${n}`, n)) };
++  });
++  await act(async () => { render(h(Shared, {}), root); });
++  await waitText("Alpha snapshot 0");
++  const more = button("Show older snapshots")!;
++  await act(async () => { more.click(); more.click(); });
++  const select = root.querySelector("select")!;
++  await act(async () => {
++    select.value = "ws:beta";
++    select.dispatchEvent(new Event("change", { bubbles: true }));
++  });
++  await waitText("Beta snapshot");
++  await act(async () => { finish({ snapshots: [row("Late Alpha page", 70)] }); await pending; });
++  expect(root.textContent).not.toContain("Alpha snapshot");
++  expect(root.textContent).not.toContain("Late Alpha page");
++  expect(fx.request.mock.calls.filter(call => call[2].includes("before="))).toHaveLength(1);
++});
+diff --git a/apps/portal/src/sections/Shared.tsx b/apps/portal/src/sections/Shared.tsx
+index 00ce0ce6e..33050b21b 100644
+--- a/apps/portal/src/sections/Shared.tsx
++++ b/apps/portal/src/sections/Shared.tsx
+@@ -1,6 +1,6 @@
+ // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
+ // organisation, and the instructions the organisation gives its members' agents.
+-import { useEffect, useMemo, useState } from "preact/hooks";
++import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+ import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, Tabs, TextArea, Tile, ago } from "@mini/kit";
+ import * as api from "../portal";
+ import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+@@ -27,7 +27,7 @@ export function Shared() {
+     <Page>
+       <PageHead title="Shared and skills" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
+       <Tabs<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} />
+-      {tab === "snapshots" ? <Snapshots /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
++      {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
+     </Page>
+   );
+ }
+@@ -50,15 +50,35 @@ type KindFilter = "" | (typeof SNAPSHOT_KINDS)[number];
+ 
+ function Snapshots() {
+   const s = useSession();
+-  const org = bare(s.org.id);
+   const [kind, setKind] = useState<KindFilter>("");
+   const [where, setWhere] = useState("");
+   const [mine, setMine] = useState(false);
++  const whereOptions = [{ value: "", label: "Anywhere" }, ...s.org.workspaces.flatMap((w) => [
++    { value: `ws:${bare(w.id)}`, label: w.name },
++    ...w.projects.map((p) => ({ value: `p:${bare(p.id)}`, label: `${w.name} › ${p.name}` })),
++  ])];
++
++  return (
++    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
++      <div class="portal-toolbar">
++        <Segmented<KindFilter> label="Kind" value={kind} onChange={setKind} items={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
++        {whereOptions.length > 1 && <Select label="" width={200} value={where} options={whereOptions} onChange={setWhere} />}
++        <Checkbox checked={mine} onChange={setMine} label="Only mine" />
++      </div>
++      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} />
++    </div>
++  );
++}
++
++function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string; mine: boolean }) {
++  const s = useSession();
++  const org = bare(s.org.id);
+   const [older, setOlder] = useState<SnapshotMeta[]>([]);
+   const [end, setEnd] = useState(false);
+   const [openId, setOpenId] = useState<string | null>(s.nav.params.snapshot ?? null);
+-  const [busy, wrap] = useBusy();
+-
++  const [busy, setBusy] = useState(false);
++  const pending = useRef<object>();
++  useLayoutEffect(() => () => { pending.current = undefined; }, []);
+   const filter = useMemo(() => ({
+     kind: kind || undefined,
+     workspace: where.startsWith("ws:") ? where.slice(3) : undefined,
+@@ -66,38 +86,40 @@ function Snapshots() {
+     mine,
+   }), [kind, where, mine]);
+   const res = useResource(() => api.snapshots(org, { ...filter, limit: PAGE }), [org, filter], false, ["snapshots"]);
+-  useEffect(() => { setOlder([]); setEnd(false); }, [org, filter]);
+-  // the first page reloads itself on a snapshots flush (its `live`); older pages are dropped so the list restarts from it
+-  useLive(["snapshots"], () => { setOlder([]); setEnd(false); });
+-
++  useLive(["snapshots"], () => {
++    pending.current = undefined;
++    setBusy(false);
++    setOlder([]);
++    setEnd(false);
++  });
+   const items = [...(res.data ?? []), ...older];
+-  const whereOptions = [{ value: "", label: "Anywhere" }, ...s.org.workspaces.flatMap((w) => [
+-    { value: `ws:${bare(w.id)}`, label: w.name },
+-    ...w.projects.map((p) => ({ value: `p:${bare(p.id)}`, label: `${w.name} › ${p.name}` })),
+-  ])];
+-
+-  const loadOlder = () => wrap(async () => {
++  const loadOlder = async () => {
+     const last = items[items.length - 1];
+-    if (!last) return;
++    if (!last || res.loading || pending.current) return;
++    const request = {};
++    pending.current = request;
++    setBusy(true);
+     try {
+       const more = await api.snapshots(org, { ...filter, limit: PAGE, before: last.createdAt });
+-      setOlder((x) => [...x, ...more.filter((m) => !items.some((i) => i.id === m.id))]);
++      if (pending.current !== request) return;
++      setOlder(x => [...x, ...more.filter(m => !items.some(i => i.id === m.id))]);
+       if (more.length < PAGE) setEnd(true);
+-    } catch (e) { toast((e as Error).message, "error"); }
+-  });
+-
++    } catch (e) {
++      if (pending.current === request) toast((e as Error).message, "error");
++    } finally {
++      if (pending.current === request) {
++        pending.current = undefined;
++        setBusy(false);
++      }
++    }
++  };
+   const remove = async (m: SnapshotMeta) => {
+     if (!(await confirmDialog({ title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" }))) return false;
+     return run({ done: `Deleted “${m.title}”` }, () => api.deleteSnapshot(m.id), async () => { setOlder((x) => x.filter((i) => i.id !== m.id)); if (openId === m.id) setOpenId(null); await res.reload(); });
+   };
+ 
+   return (
+-    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+-      <div class="portal-toolbar">
+-        <Segmented<KindFilter> label="Kind" value={kind} onChange={setKind} items={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
+-        {whereOptions.length > 1 && <Select label="" width={200} value={where} options={whereOptions} onChange={setWhere} />}
+-        <Checkbox checked={mine} onChange={setMine} label="Only mine" />
+-      </div>
++    <>
+       <Async res={res} rows={4} isEmpty={(d) => d.length === 0}
+         empty={<EmptyState icon="link" title={mine || kind || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || kind || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} />}>
+         {() => (
+@@ -117,12 +139,12 @@ function Snapshots() {
+                 </li>
+               ))}
+             </ul>
+-            {(res.data?.length ?? 0) >= PAGE && !end && <div><Button disabled={busy} onClick={loadOlder}>Show older snapshots</Button></div>}
++            {(res.data?.length ?? 0) >= PAGE && !end && <div><Button disabled={busy || res.loading} onClick={loadOlder}>Show older snapshots</Button></div>}
+           </>
+         )}
+       </Async>
+       {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onDelete={remove} />}
+-    </div>
++    </>
+   );
+ }
+ 

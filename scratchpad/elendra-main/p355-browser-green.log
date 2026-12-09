@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests src/ui/EngineControl.test.tsx src/engines/registry.test.ts "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/ui/EngineControl.test.tsx (3 tests) 19ms
+ ✓ src/engines/registry.test.ts (4 tests) 4ms
+
+ Test Files  2 passed (2)
+      Tests  7 passed (7)
+   Start at  09:41:25
+   Duration  1.77s (transform 436ms, setup 0ms, collect 642ms, tests 22ms, environment 556ms, prepare 151ms)
+
+$ tsc -p tsconfig.json --noEmit

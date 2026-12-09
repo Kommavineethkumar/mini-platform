@@ -1,0 +1,64 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/memory-sheet.test.tsx (10 tests | 1 failed) 52ms
+   ✓ the Memory sheet's Files and History tabs > drops the pending private Memory export after the sheet is closed 12ms
+   ✓ the Memory sheet's Files and History tabs > allows only one Memory format in flight and a deliberate retry after refusal 5ms
+   ✓ the Memory sheet's Files and History tabs > adds one reviewed Memory note and does not clear later typing on confirmation 4ms
+   × the Memory sheet's Files and History tabs > saves one existing Memory edit and keeps newer text in that editor 12ms
+     → expected "spy" to be called once with arguments: [ 'fixture', 'Reviewed replacement' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+   ✓ the Memory sheet's Files and History tabs > marks a note the tidy pass wrote as Tidied, and no other 3ms
+   ✓ the Memory sheet's Files and History tabs > says who or what a note is about and the other words it is found by, and neither on a note without them 3ms
+   ✓ the Memory sheet's Files and History tabs > lists the files the agent reads, opens one as plain text, and goes back 3ms
+   ✓ the Memory sheet's Files and History tabs > shows what changed and who changed it, opens a commit, and offers undo only on a tidy 3ms
+   ✓ the Memory sheet's Files and History tabs > Tidy now runs a pass, waits while one runs, and is unavailable when tidying or memory is off 5ms
+   ✓ the Memory sheet's Files and History tabs > says when there is nothing to show yet 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/memory-sheet.test.tsx > the Memory sheet's Files and History tabs > saves one existing Memory edit and keeps newer text in that editor
+AssertionError: expected "spy" to be called once with arguments: [ 'fixture', 'Reviewed replacement' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ test/memory-sheet.test.tsx:122:28
+    120|         button("Save")!.click();
+    121|       });
+    122|       expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("fixture", …
+       |                            ^
+    123|       expect(button("Cancel")?.disabled).toBe(true);
+    124|       await type("Newer revision still private");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 passed (10)
+   Start at  05:25:31
+   Duration  1.17s (transform 604ms, setup 0ms, collect 790ms, tests 52ms, environment 138ms, prepare 36ms)
+

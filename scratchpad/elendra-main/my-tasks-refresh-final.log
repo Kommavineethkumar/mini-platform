@@ -1,0 +1,648 @@
+
+> @mini-app/teamboard@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ✓ test/live-refresh-parked.test.ts (3 tests) 3ms
+ ✓ test/my-tasks-quick-add.test.tsx (3 tests | 1 skipped) 118ms
+ ✓ test/decision-panel.test.tsx (9 tests) 139ms
+ ✓ test/my-tasks-refresh.test.tsx (3 tests) 221ms
+ ✓ test/board-settings-review.test.tsx (4 tests) 60ms
+ ✓ test/task-refresh.test.tsx (15 tests | 1 skipped) 117ms
+ ✓ test/bot-work.test.tsx (21 tests) 172ms
+ ✓ test/fields.test.ts (20 tests) 21ms
+ ✓ test/planning-api.test.ts (21 tests) 21ms
+ ✓ test/portfolio.test.ts (12 tests) 611ms
+ ✓ test/collab.test.ts (35 tests) 20ms
+ ❯ test/personal-board.test.ts (20 tests | 1 failed) 319ms
+   ✓ auto-seeded personal Kanban > seeds To Do, Doing, Done with three useful cards the first time, and saves it under the workspace's key 2ms
+   ✓ auto-seeded personal Kanban > never seeds twice: an emptied board stays empty 1ms
+   ✓ auto-seeded personal Kanban > re-seeds a corrupt value instead of failing 0ms
+   ✓ auto-seeded personal Kanban > keeps each local workspace's board apart 1ms
+   ✓ personal board CRUD and moves persist in storage.kv > creates, edits title/notes/priority, moves across columns, comments and deletes 2ms
+   ✓ personal board CRUD and moves persist in storage.kv > orders cards within a column and renumbers both columns on a move 0ms
+   ✓ personal board CRUD and moves persist in storage.kv > filters by words, label and assignee like the portal does 1ms
+   ✓ personal board CRUD and moves persist in storage.kv > explains bad input, and never loses a write when changes arrive together 1ms
+   ✓ worker actions in a local workspace > list, create, update, comment and delete work against storage.kv and never the portal 3ms
+   ✓ worker actions in a local workspace > widgets read the personal board too 1ms
+   ✓ worker actions in a local workspace > org boards are untouched: the portal is used, storage.kv never is, and deletes stay in the view 1ms
+   ✓ Run with Agent handoff > builds a clear, actionable prompt from the card 0ms
+   ✓ Run with Agent handoff > opens the Agent's sidebar panel with the prompt, unsent, from teamboard 0ms
+   ✓ Board view in a local workspace > shows the seeded personal board with its pill, and hands a card to the Agent 180ms
+   ✓ Board view in a local workspace > adds a task through the personal board and filters by words 37ms
+   ✓ Board view in a local workspace > the task sheet offers Run with Agent too 39ms
+   × Board view in a local workspace > saves an external agent assignee cleanly without failing Bot dispatch, and coalesces BotRun lookups 43ms
+     → expected <aside tabindex="-1" …(6)>…(3)</aside> to be null
+   ✓ shares the run-list request when running badges poll together 3ms
+   ✓ does not poll the run list while the view is hidden, and refreshes once when it is shown 2ms
+   ✓ labels Bot run states and includes a card identifier in handoffs 0ms
+ ✓ test/core.test.ts (19 tests) 16ms
+ ✓ test/reviewed-task-edits.test.tsx (10 tests) 300ms
+ ✓ test/decisions-bots.test.ts (19 tests) 505ms
+ ✓ test/live-refresh.test.ts (2 tests) 2ms
+ ✓ test/plan.test.ts (27 tests) 14ms
+ ✓ test/completion-pending.test.ts (5 tests) 6ms
+ ✓ test/widgets.test.ts (5 tests) 17ms
+ ✓ test/merge.test.ts (2 tests) 1ms
+ ↓ test/p90-pending-host-optin.test.ts (1 test | 1 skipped)
+ ✓ test/worker.test.ts (20 tests) 11ms
+ ✓ test/installed.test.ts (2 tests) 3ms
+ ✓ test/agent-plan-comparison.test.ts (3 tests) 1ms
+ ✓ test/review-coverage.test.tsx (11 tests | 2 skipped) 1722ms
+   ✓ P104 dismisses only a verified missing local check and never repeats the send  360ms
+ ✓ test/planning-ui.test.ts (43 tests) 2258ms
+   ✓ milestones > filters by milestone, by no milestone, and shows done out of total  712ms
+ ✓ test/collab-ui.test.ts (30 tests | 2 skipped) 3220ms
+   ✓ organisation board > reloads when a teammate changes a task, and polls slowly while live  826ms
+   ✓ organisation board > a live change that arrives during a write is applied after it, not on top of it  424ms
+   ✓ organisation board > announces the filter count to screen readers  666ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/personal-board.test.ts > Board view in a local workspace > saves an external agent assignee cleanly without failing Bot dispatch, and coalesces BotRun lookups
+AssertionError: expected <aside tabindex="-1" …(6)>…(3)</aside> to be null
+
+- Expected: 
+null
+
++ Received: 
+<aside
+  aria-describedby="sheet3"
+  aria-label="Task: Explore the files in this workspace"
+  aria-modal="true"
+  class="mini-sheet"
+  role="dialog"
+  style="width: 440px;"
+  tabindex="-1"
+>
+  <div
+    class="dh"
+  >
+    <div
+      style="min-width: 0px; padding-top: 1px; flex-grow: 1; flex-shrink: 1; flex-basis: 0%;"
+    >
+      <div
+        class="tt"
+      >
+        <input
+          aria-label="Task title"
+          class="sheet-title"
+          maxlength="200"
+        />
+      </div>
+      <div
+        class="st"
+        id="sheet3"
+      >
+        <span
+          class="sheet-sub"
+        >
+          <span
+            aria-label="Unassigned"
+            class="no-assignee"
+            style="width: 16px; height: 16px;"
+            title="Unassigned"
+          />
+           
+          To Do
+          
+        </span>
+      </div>
+    </div>
+    <button
+      aria-label="Close"
+      class="ib"
+      style="color: var(--muted);"
+      title="Close"
+      type="button"
+    >
+      <svg
+        aria-hidden="true"
+        fill="none"
+        height="16"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="1.4"
+        style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+        viewBox="0 0 16 16"
+        width="16"
+      >
+        <path
+          d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"
+        />
+      </svg>
+    </button>
+  </div>
+  <div
+    class="db"
+  >
+    <div
+      class="sheet-body"
+    >
+      <ul
+        aria-label="People here"
+        class="presence-stack"
+      />
+      <div
+        class="collab-field-lock"
+      />
+      <div
+        class="t-labels"
+      >
+        <span
+          style="display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale, 1)); line-height: 1; padding: 4px 8px; border-radius: 999px; background: var(--fill2); color: var(--muted); white-space: nowrap; font-weight: 500; flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+        >
+          Getting started
+        </span>
+      </div>
+      <div
+        aria-label="Blocked by"
+        class="blockers"
+        role="group"
+      >
+        <div
+          class="cap"
+        >
+          Blocked by
+        </div>
+        <div
+          class="muted dep-none"
+        >
+          Nothing is holding this task up.
+        </div>
+        <div
+          class="dep-add"
+        >
+          <span
+            class="tb-ctl dep-find"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="13"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.4"
+              style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+              viewBox="0 0 16 16"
+              width="13"
+            >
+              <circle
+                cx="7"
+                cy="7"
+                r="4.6"
+              />
+              <path
+                d="M10.4 10.4l3.6 3.6"
+              />
+            </svg>
+            <input
+              aria-label="Find a task that blocks this one"
+              class="inp sm"
+              maxlength="80"
+              placeholder="Add a blocker: search tasks"
+              type="search"
+            />
+          </span>
+          
+        </div>
+      </div>
+      <div
+        class="kv"
+      >
+        <label
+          for="ts-col"
+        >
+          Status
+        </label>
+        <select
+          class="inp"
+          id="ts-col"
+        >
+          <option
+            value="todo"
+          >
+            To Do
+            
+          </option>
+          <option
+            value="doing"
+          >
+            Doing
+            
+          </option>
+          <option
+            value="done"
+          >
+            Done
+            
+          </option>
+        </select>
+        <span
+          class="k"
+        >
+          Assignee
+        </span>
+        <div
+          class="stack"
+        >
+          <div>
+            <button
+              aria-expanded="false"
+              aria-haspopup="listbox"
+              aria-label="Assignee: Another agent…"
+              class="inp mini-listbox"
+              id="f4"
+              type="button"
+            >
+              <span
+                class="t"
+                id="f4-v"
+              >
+                Another agent…
+              </span>
+              <span
+                aria-hidden="true"
+                class="mini-listbox-caret"
+              >
+                <svg … />
+              </span>
+            </button>
+          </div>
+          <input
+            aria-label="Agent name"
+            class="inp"
+            maxlength="60"
+            placeholder="Agent name, e.g. Release agent"
+          />
+        </div>
+        <label
+          for="ts-due"
+        >
+          Due
+        </label>
+        <div
+          class="due-row"
+        >
+          <input
+            class="inp"
+            id="ts-due"
+            max="2200-12-31"
+            min="1970-01-01"
+            type="date"
+          />
+          
+        </div>
+        <label
+          for="ts-risk"
+        >
+          Risk
+        </label>
+        <div
+          class="fld-c"
+        >
+          <select
+            class="inp"
+            id="ts-risk"
+          >
+            <option
+              value=""
+            >
+              Not set
+            </option>
+            <option
+              value="low"
+            >
+              Low
+            </option>
+            <option
+              value="medium"
+            >
+              Medium
+            </option>
+            <option
+              value="high"
+            >
+              High
+            </option>
+          </select>
+        </div>
+        <label
+          for="ts-labels"
+        >
+          Labels
+        </label>
+        <input
+          class="inp"
+          id="ts-labels"
+          placeholder="Docs, Bug"
+        />
+        <label
+          class="fld"
+          for="ts-f-priority"
+          id="ts-f-priority-l"
+        >
+          Priority
+        </label>
+        <div
+          class="fld-c"
+        >
+          <div
+            aria-labelledby="ts-f-priority-l"
+            class="chips"
+            id="ts-f-priority"
+            role="group"
+          >
+            <button
+              aria-pressed="false"
+              class="opt"
+              style="--hue: #7a8794;"
+              type="button"
+            >
+              Low
+            </button>
+            <button
+              aria-pressed="true"
+              class="opt on"
+              style="--hue: #3b6fd8;"
+              type="button"
+            >
+              <svg
+                aria-hidden="true"
+                fill="none"
+                height="11"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.4"
+                style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+                viewBox="0 0 16 16"
+                width="11"
+              >
+                <path … />
+              </svg>
+              Medium
+            </button>
+            <button
+              aria-pressed="false"
+              class="opt"
+              style="--hue: #e07b1f;"
+              type="button"
+            >
+              High
+            </button>
+            <button
+              aria-pressed="false"
+              class="opt"
+              style="--hue: #d64545;"
+              type="button"
+            >
+              Urgent
+            </button>
+          </div>
+        </div>
+        <span
+          class="k"
+        >
+          Created by
+        </span>
+        <span
+          class="v"
+        >
+          You
+           
+          <span
+            class="muted"
+          >
+            · 
+            Just now
+          </span>
+        </span>
+      </div>
+      <div>
+        <div
+          aria-label="Decision record"
+          class="t-labels"
+          role="group"
+        >
+          <button
+            class="btn sm"
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="14"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.4"
+              style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+              viewBox="0 0 16 16"
+              width="14"
+            >
+              <path
+                d="M3.2 8.4l3 3 6.6-6.8"
+              />
+            </svg>
+            Mark as decision
+          </button>
+          <button
+            class="btn sm"
+            disabled=""
+            type="button"
+          >
+            Insert decision template
+          </button>
+        </div>
+        <label
+          class="lbl"
+          for="ts-notes"
+        >
+          Notes
+        </label>
+        <textarea
+          class="inp notes"
+          id="ts-notes"
+          maxlength="10000"
+          placeholder="Add details, links or acceptance criteria"
+          rows="4"
+        />
+      </div>
+      <div
+        role="alert"
+        style="display: flex; gap: 8px; align-items: flex-start; padding: 9px 12px; border-radius: 10px; background: var(--danger-wash); color: var(--danger-ink); font-size: calc(12.5px * var(--text-scale, 1));"
+      >
+        <svg
+          aria-hidden="true"
+          fill="none"
+          height="14"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="1.4"
+          style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+          viewBox="0 0 16 16"
+          width="14"
+        >
+          <path
+            d="M8 2l6.4 11.2H1.6z"
+          />
+          <path
+            d="M8 6.4v3M8 11.2v.2"
+          />
+        </svg>
+        That task is no longer on your personal board.
+      </div>
+      <div
+        class="comments"
+      >
+        <div
+          class="cap"
+        >
+          Comments
+          
+        </div>
+        <div
+          class="cm"
+        >
+          <div
+            role="status"
+          >
+            Could not load comments. 
+            
+            That task is no longer on your personal board.
+          </div>
+          <button
+            class="btn sm"
+            type="button"
+          >
+            Retry comments
+          </button>
+        </div>
+        <div />
+        <div>
+          <div
+            class="cm-new"
+          >
+            <input
+              aria-label="Write a comment"
+              class="inp"
+              maxlength="4000"
+              placeholder="Write a comment"
+            />
+            <button
+              aria-label="Post comment"
+              class="btn sm"
+              disabled=""
+              type="button"
+            >
+              <svg
+                aria-hidden="true"
+                fill="none"
+                height="14"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.4"
+                style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+                viewBox="0 0 16 16"
+                width="14"
+              >
+                <path … />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div
+    class="df"
+  >
+    <button
+      class="btn danger"
+      type="button"
+    >
+      <svg
+        aria-hidden="true"
+        fill="none"
+        height="14"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="1.4"
+        style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+        viewBox="0 0 16 16"
+        width="14"
+      >
+        <path
+          d="M2.8 4.4h10.4M6.2 4.4V2.8h3.6v1.6M4 4.4l.7 9h6.6l.7-9"
+        />
+      </svg>
+      Delete
+    </button>
+    <span
+      class="grow"
+    />
+    <button
+      class="btn"
+      title="Uses the task as last saved"
+      type="button"
+    >
+      <svg
+        aria-hidden="true"
+        fill="none"
+        height="14"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="1.4"
+        style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;"
+        viewBox="0 0 16 16"
+        width="14"
+      >
+        <path
+          d="M8 1.8l1.5 4.2 4.3 1.6-4.3 1.6L8 13.4l-1.5-4.2L2.2 7.6l4.3-1.6z"
+        />
+      </svg>
+      Run with Agent
+    </button>
+    <button
+      class="btn"
+      type="button"
+    >
+      Cancel
+    </button>
+    <button
+      class="btn primary"
+      type="button"
+    >
+      Save
+    </button>
+  </div>
+</aside>
+
+ ❯ test/personal-board.test.ts:367:51
+    365|     await act(async () => { save.click(); });
+    366|     await flush(3);
+    367|     expect(document.querySelector(".mini-sheet")).toBeNull();
+       |                                                   ^
+    368| 
+    369|     sdk.kv.set("bot-run:t1", { runId: "run_a" });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 25 passed | 1 skipped (27)
+      Tests  1 failed | 357 passed | 7 skipped (365)
+   Start at  20:11:03
+   Duration  4.42s (transform 3.18s, setup 0ms, collect 10.09s, tests 9.90s, environment 3.98s, prepare 1.41s)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/teamboard@0.1.0 test: `vitest run --passWithNoTests`
+Exit status 1

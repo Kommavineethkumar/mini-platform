@@ -1,0 +1,7 @@
+43f730774b461f3faa6ec574b4bb2a1cff83f375cc98e3c54737ca54754b3703  apps/agent/src/core/answer-share.ts
+c653731cdf336f3c4b2b3280e137759908f1f7013db36f23ac968e5e1a767246  apps/agent/src/core/answer-share-journal.ts
+415fbc6008d84160472a12dd71a47cc63ae690f4dcd94d9c3a82f104f79f7c7d  apps/agent/src/ui/AnswerShare.tsx
+8c0ee8cde40d0a5d998e7d6ffa7509676fd1c6244b3fb550a92e6bc99e1ecec4  apps/agent/src/ui/ChatAnswerShare.tsx
+38f53aef130a509062f569f785f540c9c225b0b3389d1bd783d95ed86dfd909b  apps/agent/src/ui/Chat.tsx
+d541e7c59def80d1fe61a82de10b735d45ed4d3350ebc41e40681a8eaad1a100  apps/agent/src/ui/parts.tsx
+39ea1403b16dd7000511b4831c210fabbfedf61e89f48dc27fadabbb2ab6ad3a  apps/agent/test/chat-answer-share.test.tsx

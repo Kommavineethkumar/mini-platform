@@ -1,0 +1,95 @@
+diff --git a/apps/portal/src/sections/Server.tsx b/apps/portal/src/sections/Server.tsx
+index be30d4e7..318808c1 100644
+--- a/apps/portal/src/sections/Server.tsx
++++ b/apps/portal/src/sections/Server.tsx
+@@ -81,6 +81,19 @@ function parseReceipt(text: string): api.RestoreReceipt {
+   return { schemaVersion, backupId, contentSha256, checkedAt, portalBinarySha256, outcome, checks };
+ }
+ 
++function matchesRecordedReceipt(proof: api.RestoreProof, receipt: api.RestoreReceipt) {
++  const latest = proof.lastRehearsal;
++  // The summary omits the historical digest. Only a rehearsal the server matches to the
++  // current backup can stand in for the exact receipt, and only if it reports that digest.
++  const matchesCurrent = receipt.outcome === "passed" ? proof.status === "verified" || proof.status === "stale" : proof.status === "failed";
++  return matchesCurrent && proof.currentBackupId === receipt.backupId
++    && proof.currentBackupContentSha256 === receipt.contentSha256
++    && latest?.backupId === receipt.backupId && latest.checkedAt === receipt.checkedAt
++    && latest.portalBinarySha256 === receipt.portalBinarySha256 && latest.outcome === receipt.outcome
++    && Array.isArray(latest.checks) && latest.checks.length === receipt.checks.length
++    && receipt.checks.every(check => latest.checks.includes(check));
++}
++
+ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, refreshing, onExpired, onRecorded }: {
+   account: string; proof: api.RestoreProof; stale: boolean; freshUntil: number; generatedAt: number; refreshing: boolean;
+   onExpired(): void; onRecorded(): void;
+@@ -104,8 +117,10 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt,
+   };
+   const wrongBackup = review && (review.backupId !== proof.currentBackupId
+     || (!!proof.currentBackupContentSha256 && review.contentSha256 !== proof.currentBackupContentSha256));
++  const recordedInHealth = recheckAfter > 0 && !waitingForNewReport && !stale && !refreshing
++    && !!review && matchesRecordedReceipt(proof, review);
+   const record = async () => {
+-    if (!review || wrongBackup || stale || refreshing || waitingForNewReport || inFlight.current) return;
++    if (!review || wrongBackup || stale || refreshing || waitingForNewReport || recordedInHealth || inFlight.current) return;
+     // A suspended frame can delay its expiry timer until after an operator clicks.
+     if (Date.now() >= freshUntil) {
+       onExpired();
+@@ -142,7 +157,7 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt,
+   };
+   return <section aria-label="Record restore receipt">
+     {notice && <p role="status">{notice}</p>}
+-    {error && <p role="alert">{error}</p>}
++    {error && !recordedInHealth && <p role="alert">{error}</p>}
+     {!opened ? <Button size="sm" disabled={!proof.currentBackupId || stale || refreshing || waitingForNewReport} onClick={() => { setNotice(undefined); reset(); setOpened(true); }}>Review restore receipt</Button> : <>
+       <p>Paste a receipt from an isolated restore rehearsal. Recording it does not start a restore.</p>
+       <label>Restore receipt JSON
+@@ -160,7 +175,8 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt,
+         {wrongBackup && <p role="status">This receipt is not for the current backup.</p>}
+         {refreshing ? <p role="status">Checking which backup is current before recording.</p>
+           : (stale || waitingForNewReport) && <p role="status">Refresh health to check the current backup before recording.</p>}
+-        <Button disabled={!!wrongBackup || stale || refreshing || waitingForNewReport || saving} size="sm" onClick={() => void record()}>{saving ? "Recording…" : "Record reviewed receipt"}</Button>
++        {recordedInHealth && <p role="status">Portal reports this exact restore receipt was recorded.</p>}
++        <Button disabled={!!wrongBackup || stale || refreshing || waitingForNewReport || recordedInHealth || saving} size="sm" onClick={() => void record()}>{saving ? "Recording…" : "Record reviewed receipt"}</Button>
+       </section>}
+     </>}
+   </section>;
+diff --git a/apps/portal/src/server-health-ui.test.ts b/apps/portal/src/server-health-ui.test.ts
+index d835aa87..7a494498 100644
+--- a/apps/portal/src/server-health-ui.test.ts
++++ b/apps/portal/src/server-health-ui.test.ts
+@@ -492,6 +492,35 @@ it("requires a fresh backup check after Portal does not confirm recording a rece
+   expect(fixture.record).toHaveBeenCalledTimes(1);
+ });
+ 
++it.each(["exact", "different binary", "historical"] as const)("recognizes only an exact current restore receipt in a fresh report (%s)", async (variant) => {
++  const first = reportWithBackup("First report");
++  const report = reportWithBackup("Rechecked backup", first.generatedAt + 1);
++  report.restoreProof!.status = variant === "historical" ? "neverRehearsed" : "verified";
++  report.restoreProof!.lastRehearsal = {
++    backupId: reviewReceipt.backupId, checkedAt: reviewReceipt.checkedAt, outcome: reviewReceipt.outcome,
++    portalBinarySha256: variant === "different binary" ? "f".repeat(64) : reviewReceipt.portalBinarySha256,
++    checks: [...reviewReceipt.checks].sort(),
++  };
++  fixture.health.mockResolvedValueOnce(first).mockResolvedValueOnce(report);
++  fixture.record.mockRejectedValueOnce(new Error("Confirmation interrupted"));
++  await open();
++  await clickNamed("Review restore receipt");
++  await enterReceipt(JSON.stringify(reviewReceipt));
++  await clickNamed("Preview receipt");
++  await clickNamed("Record reviewed receipt");
++  const confirmed = "Portal reports this exact restore receipt was recorded.";
++  if (variant === "exact") {
++    expect(health()?.textContent).toContain(confirmed);
++    expect(health()?.textContent).not.toContain("did not confirm recording");
++    expect(healthButton("Record reviewed receipt")?.disabled).toBe(true);
++    await act(async () => { healthButton("Record reviewed receipt")?.click(); });
++  } else {
++    expect(health()?.textContent).not.toContain(confirmed);
++    expect(health()?.textContent).toContain("did not confirm recording");
++  }
++  expect(fixture.record).toHaveBeenCalledTimes(1);
++});
++
+ it("reviews locally, rejects extra fields, and discards a confirmation on account switch", async () => {
+   fixture.health.mockResolvedValue({ ...sample("Backup checks"), restoreProof: {
+     status: "neverRehearsed", currentBackupId: reviewReceipt.backupId, lastRehearsal: null, freshWithinMs: 60_000,

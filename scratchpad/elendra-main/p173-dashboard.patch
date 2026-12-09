@@ -1,0 +1,101 @@
+diff --git a/apps/dashboard/src/ui/SendChecks.tsx b/apps/dashboard/src/ui/SendChecks.tsx
+index 9f6ff0dc..12e5b8f1 100644
+--- a/apps/dashboard/src/ui/SendChecks.tsx
++++ b/apps/dashboard/src/ui/SendChecks.tsx
+@@ -28,6 +28,7 @@ const sources = [
+     clear: "No saved Browser packet needs a send check here.",
+     unknown: "No status yet for saved Browser packets in this project.",
+     unavailable: "Saved Browser status is unavailable in this project.",
++    timeout: "Browser status check timed out.",
+     unsupported: "This version of Mini can’t show saved Browser status here.",
+   } },
+   { kind: "agent", op: "readAgentCheck", copy: {
+@@ -37,6 +38,7 @@ const sources = [
+     clear: "Agent status isn’t known here. Open Agent checks for older sends.",
+     unknown: "Agent status isn’t known here. Open Agent checks for older sends.",
+     unavailable: "Agent plan status is unavailable in this project.",
++    timeout: "Agent status check timed out.",
+     unsupported: "This version of Mini can’t show Agent plan status here.",
+   } },
+   { kind: "playbooks", op: "readPlaybookCheck", copy: {
+@@ -46,6 +48,7 @@ const sources = [
+     clear: "Playbook status isn’t known here. Open Playbook checks to see your saved checks.",
+     unknown: "Playbook status isn’t known here. Open Playbook checks to see your saved checks.",
+     unavailable: "Playbook status is unavailable in this project.",
++    timeout: "Playbook status check timed out.",
+     unsupported: "This version of Mini can’t show saved playbook status here.",
+   } },
+ ] as const;
+@@ -64,22 +67,33 @@ function CheckStatuses({ nav, ownerScope }: { nav: Navigation; ownerScope: strin
+     let live = true;
+     const current = () => live && scope(nav) === ownerScope;
+     const update = (source: Source, value: Status) => setStatus(prev => ({ ...prev, [source]: value }));
++    const pending = new Set(sources.filter(({ kind }) => !unsupported.current.has(kind)).map(({ kind }) => kind));
++    if (!pending.size) return;
++    const deadline = setTimeout(() => {
++      if (current()) for (const kind of pending) update(kind, "timeout");
++      pending.clear();
++    }, 5_000);
++    const settled = (kind: Source) => {
++      if (!current() || !pending.delete(kind)) return false;
++      if (!pending.size) clearTimeout(deadline);
++      return true;
++    };
+     for (const { kind, op } of sources) {
+-      if (unsupported.current.has(kind)) continue;
++      if (!pending.has(kind)) continue;
+       update(kind, "loading");
+       void nav.cap<{ status?: unknown }>("shell.views", op, { expectedContext: { ...context } })
+         .then(reply => {
+-          if (!current()) return;
++          if (!settled(kind)) return;
+           const result = reply?.status;
+           update(kind, result === "pending" || result === "clear" || result === "unknown"
+             || (kind === "browser" && result === "preparation") ? result : "unavailable");
+         }, (error: { code?: string } | null) => {
+-          if (!current()) return;
++          if (!settled(kind)) return;
+           if (error?.code === "not_found") unsupported.current.add(kind);
+           update(kind, unsupported.current.has(kind) ? "unsupported" : "unavailable");
+         });
+     }
+-    return () => { live = false; };
++    return () => { live = false; clearTimeout(deadline); };
+   }, [active, nav, ownerScope, refresh]);
+ 
+   return <div>
+diff --git a/apps/dashboard/test/send-checks.test.tsx b/apps/dashboard/test/send-checks.test.tsx
+index 3de0946f..fd963045 100644
+--- a/apps/dashboard/test/send-checks.test.tsx
++++ b/apps/dashboard/test/send-checks.test.tsx
+@@ -295,3 +295,30 @@ it("P168 distinguishes a private packet preparation from a send and discards a s
+   await vi.waitFor(() => expect(root.textContent).toContain("No status yet"));
+   expect(root.textContent).not.toContain("preparation needs a check");
+ });
++
++it("lets a stalled Browser status expire without hiding Agent or accepting an old result", async () => {
++  vi.useFakeTimers();
++  try {
++    let stale!: (reply: unknown) => void;
++    let send: unknown = new Promise(resolve => { stale = resolve; });
++    const { cap, open } = await mounted({ read: () => send, readAgent: () => ({ status: "pending" }) });
++    expect(root.textContent).toContain("Checking saved Browser status");
++    expect(root.textContent).toContain("An Agent plan needs a send check.");
++    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
++    expect(root.textContent).toContain("Browser status check timed out.");
++    expect(root.textContent).toContain("An Agent plan needs a send check.");
++    expect(need(button("Refresh check status"), "refresh button").disabled).toBe(false);
++    await act(async () => stale({ status: "preparation" }));
++    expect(root.textContent).not.toContain("preparation needs a check");
++    expect(root.textContent).toContain("Browser status check timed out.");
++    send = { status: "clear" };
++    await click("Refresh check status");
++    expect(root.textContent).toContain("No saved Browser packet needs a send check here.");
++    expect(open).not.toHaveBeenCalled();
++    expect(cap.mock.calls.map(c => c[1])).toEqual([
++      "readPacketCheck", "readAgentCheck", "readPlaybookCheck", "readPacketCheck", "readAgentCheck", "readPlaybookCheck",
++    ]);
++  } finally {
++    vi.useRealTimers();
++  }
++});

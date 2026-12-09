@@ -1,0 +1,54 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.53s
+     Running tests/agent_answer_share.rs (target/debug/deps/agent_answer_share-670ec0ad9c6d229b)
+
+running 5 tests
+test answer_share_does_not_accept_extra_transcript_fields_or_unscoped_visibility ... ok
+test reviewed_answer_recovers_the_exact_saved_snapshot_without_writing_again ... ok
+test an_old_missing_attempt_cannot_recreate_an_answer ... ok
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+stderr | test/chat-answer-share.test.tsx > shares one rendered Agent chat answer on a real Portal
+GET http://127.0.0.1:60396/portal/v1/snapshots/snap_3fc21777f701372df2412a3d7d281dd4aa477ef2cd21af183b7e7ddfa9e4a8b3 404 (Not Found)
+
+ ✓ test/chat-answer-share.test.tsx (4 tests | 3 skipped) 318ms
+   ✓ shares one rendered Agent chat answer on a real Portal  317ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 3 skipped (4)
+   Start at  14:10:50
+   Duration  3.42s (transform 1.50s, setup 0ms, collect 2.25s, tests 318ms, environment 181ms, prepare 48ms)
+
+test rendered_agent_chat_shares_one_answer_with_the_project ... ok
+stderr | test/composer-handoff.test.tsx > joins Browser selection, scripted Agent turn and real Portal share
+GET http://127.0.0.1:60395/portal/v1/snapshots/snap_c527b0fb2a5d29e3a5200124e6aa18cec5c2744fd96c9276207731551d961be6 404 (Not Found)
+
+ ✓ test/composer-handoff.test.tsx (5 tests | 4 skipped) 702ms
+   ✓ joins Browser selection, scripted Agent turn and real Portal share  702ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 4 skipped (5)
+   Start at  14:10:50
+   Duration  4.55s (transform 2.34s, setup 0ms, collect 3.00s, tests 702ms, environment 172ms, prepare 61ms)
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+stderr | src/packet-history-ui.test.ts > reads only the exact project Agent answer fixture
+GET http://127.0.0.1:60395/portal/v1/snapshots/snap_c527b0fb2a5d29e3a5200124e6aa18cec5c2744fd96c9276207731551d961be6 404 (Not Found)
+
+ ✓ src/packet-history-ui.test.ts (18 tests | 17 skipped) 187ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 17 skipped (18)
+   Start at  14:10:56
+   Duration  2.26s (transform 999ms, setup 0ms, collect 1.55s, tests 187ms, environment 153ms, prepare 82ms)
+
+test browser_selection_reaches_a_teammate_through_agent_chat ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.61s
+

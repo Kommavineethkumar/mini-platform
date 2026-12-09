@@ -1,0 +1,20 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests collab.ui brief.ui
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/brief.ui.test.tsx (19 tests | 4 skipped) 816ms
+ ✓ test/collab.ui.test.tsx (10 tests) 1200ms
+   ✓ Notes in a team workspace > shows who is here and who is editing, and tells teammates what I have open  486ms
+
+ Test Files  2 passed (2)
+      Tests  25 passed | 4 skipped (29)
+   Start at  23:16:04
+   Duration  1.96s (transform 436ms, setup 0ms, collect 939ms, tests 2.02s, environment 186ms, prepare 66ms)
+
+
+> @mini-app/notes@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,1 @@
+Error: The rehearsal Host needs a new private temporary fixture home and profile

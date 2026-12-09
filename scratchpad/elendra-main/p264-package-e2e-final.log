@@ -1,0 +1,3 @@
+  ok   a stale Save compares disk and recovers to a new sibling only
+
+all passed

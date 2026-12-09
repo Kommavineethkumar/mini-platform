@@ -1,0 +1,141 @@
+diff --git a/apps/terminal/src/App.tsx b/apps/terminal/src/App.tsx
+index d78325c37..f9e86018e 100644
+--- a/apps/terminal/src/App.tsx
++++ b/apps/terminal/src/App.tsx
+@@ -317,6 +317,7 @@ export function App() {
+   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
+   const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {
+     if (!screen.current) return null;
++    const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
+     const prof = profilesRef.current.find((p) => p.id === opts.profile) ?? DEFAULT_PROFILE;
+     setBusy(true);
+     const s = newLive(prof.scheme || undefined, opts.cwd || prof.cwd || undefined);
+@@ -334,22 +335,30 @@ export function App() {
+       live.current.set(id, s);
+       if (prof.scheme) schemes.current[id] = prof.scheme;
+       let next = closePane(tabsRef.current, id);
+-      const cur = next.find((t) => t.key === activeTabRef.current);
+       let active = activeTabRef.current;
++      const cur = next.find((t) => t.key === active);
++      const splitTarget = splitFrom && next.find((t) => t.key === splitFrom.key && panes(t.layout).includes(splitFrom.focus));
++      const followSplit = !cur || (cur.key === splitFrom?.key && cur.focus === splitFrom.focus);
+       const into = opts.into;
+       const home = into ? tabOf(next, into) : undefined;
+       if (into && home) {
+         next = next.map((t) => (t.key === home.key ? { ...t, layout: replace(t.layout, into, id), focus: id } : t));
+         active = home.key;
+         forgetEnded(into);
+-      } else if (opts.split && cur && panes(cur.layout).length < MAX_PANES) {
+-        next = next.map((t) => (t.key === cur.key ? { ...t, layout: split(t.layout, t.focus, id, opts.split!), focus: id } : t));
++      } else if (opts.split && splitFrom && splitTarget && panes(splitTarget.layout).length < MAX_PANES) {
++        next = next.map((t) => (t.key === splitTarget.key
++          ? { ...t, layout: split(t.layout, splitFrom.focus, id, opts.split!), focus: followSplit ? id : t.focus }
++          : t));
++        if (followSplit) active = splitTarget.key;
+       } else {
+-        if (opts.split) mini.ui.toast(`A tab holds at most ${MAX_PANES} panes: opened a new tab`);
++        if (opts.split) mini.ui.toast(splitTarget
++          ? `A tab holds at most ${MAX_PANES} panes: opened a new tab`
++          : "The original pane is no longer available. Opened a new tab.");
+         const t: Tab = { key: newTabKey(), name: "", layout: pane(id), focus: id };
+-        const at = cur ? next.indexOf(cur) + 1 : next.length;
++        const beside = splitTarget ?? cur;
++        const at = beside ? next.indexOf(beside) + 1 : next.length;
+         next = [...next.slice(0, at), t, ...next.slice(at)];
+-        active = t.key;
++        if (!opts.split || followSplit) active = t.key;
+       }
+       setTabs(next, active);
+       await refresh();
+diff --git a/apps/terminal/test/paste-scope.ui.test.tsx b/apps/terminal/test/paste-scope.ui.test.tsx
+index 994651411..f92792143 100644
+--- a/apps/terminal/test/paste-scope.ui.test.tsx
++++ b/apps/terminal/test/paste-scope.ui.test.tsx
+@@ -7,6 +7,11 @@ import type { LiveHooks } from "../src/live";
+ const fixture = vi.hoisted(() => ({
+   panes: new Map<string, LiveHooks>(),
+   settings: vi.fn(async () => {}),
++  spawn: vi.fn<() => Promise<{ id: string }>>(),
++  sessions: [
++    { id: "one", customName: "First terminal", status: "running" },
++    { id: "two", customName: "Second terminal", status: "running" },
++  ],
+   toast: vi.fn<(message: string) => void>(),
+   snapshot: vi.fn<(id: string) => Promise<{ text: string }>>(),
+   visible: null as null | ((value: boolean) => void),
+@@ -22,10 +27,8 @@ vi.mock("@mini/sdk", () => ({
+       notify(true);
+       return () => { fixture.visible = null; };
+     },
+-    pty: { snapshot: fixture.snapshot, list: async () => [
+-      { id: "one", customName: "First terminal", status: "running" },
+-      { id: "two", customName: "Second terminal", status: "running" },
+-    ] },
++    pty: { snapshot: fixture.snapshot, spawn: fixture.spawn, list: async () => [...fixture.sessions],
++      kill: async (id: string) => { const index = fixture.sessions.findIndex(s => s.id === id); if (index >= 0) fixture.sessions.splice(index, 1); } },
+     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
+     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast },
+     updateSettings: fixture.settings,
+@@ -38,7 +41,7 @@ vi.mock("../src/live", async (actual) => {
+     shown = false;
+     constructor(_: HTMLElement, private o: { hooks: LiveHooks }) {}
+     bind(id: string) { this.id = id; fixture.panes.set(id, this.o.hooks); }
+-    term = { getSelection: () => "" };
++    term = { getSelection: () => "", cols: 80, rows: 24 };
+     fullText() { return ""; }
+     preloadFind() {}
+     async find() { return true; }
+@@ -64,6 +67,10 @@ afterEach(async () => {
+   fixture.settings.mockClear();
+   fixture.toast.mockClear();
+   fixture.snapshot.mockReset();
++  fixture.spawn.mockReset();
++  fixture.sessions.splice(0, fixture.sessions.length,
++    { id: "one", customName: "First terminal", status: "running" },
++    { id: "two", customName: "Second terminal", status: "running" });
+ });
+ const dialog = () => document.querySelector('[role="dialog"]');
+ const pasteButton = () => [...(dialog()?.querySelectorAll("button") ?? [])].find(el => el.textContent === "Paste");
+@@ -95,6 +102,42 @@ it.each(["tab", "hidden"])("dismisses a paste approval when Terminal changes %s"
+   expect(fixture.settings).not.toHaveBeenCalled();
+ });
+ 
++it.each([false, true])("keeps a split out of the newer selection (original pane closed: %s)", async (closeOriginal) => {
++  let release!: () => void;
++  const pending = new Promise<{ id: string }>((resolve) => {
++    release = () => {
++      fixture.sessions.push({ id: "three", customName: "Split session", status: "running" });
++      resolve({ id: "three" });
++    };
++  });
++  fixture.spawn.mockReturnValue(pending);
++  document.body.append(root);
++  await act(async () => { render(<App />, root); });
++  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
++  const split = root.querySelector<HTMLButtonElement>('button[aria-label^="Split right"]')!;
++  await act(() => split.click());
++  expect(fixture.spawn).toHaveBeenCalledTimes(1);
++  await act(() => tab()!.click());
++  expect(tab()?.getAttribute("aria-selected")).toBe("true");
++  if (closeOriginal) {
++    await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Close First terminal"]')!.click());
++    await vi.waitFor(() => expect(root.querySelectorAll('[role="tab"]')).toHaveLength(1));
++  }
++  await act(async () => { release(); await pending; });
++  await vi.waitFor(() => expect(fixture.panes.has("three")).toBe(true));
++  const tabs = [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
++  expect(tabs).toHaveLength(2);
++  const selected = tabs.find(t => t.getAttribute("aria-selected") === "true");
++  expect(selected?.textContent).toContain("Second terminal");
++  expect(selected?.querySelector(".tcount")).toBeNull();
++  if (closeOriginal) {
++    expect(tabs[1]?.textContent).toContain("Split session");
++    expect(fixture.toast).toHaveBeenCalledWith("The original pane is no longer available. Opened a new tab.");
++  } else {
++    expect(tabs[0]?.querySelector(".tcount")?.textContent).toBe("2");
++  }
++});
++
+ it("starts a fresh Find when switching panes and rejects late background pane counts", async () => {
+   document.body.append(root);
+   await act(async () => { render(<App />, root); });

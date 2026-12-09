@@ -1,0 +1,57 @@
+$ vitest run --passWithNoTests test/quick-open.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/quick-open.test.tsx (5 tests | 1 failed) 16ms
+   ✓ selects the first result when indexing finishes after Arrow Down 7ms
+   ✓ lets the input method handle its keys and opens a file only on fresh Enter 1ms
+   ✓ exposes the current keyboard result to assistive technology and removes stale references 2ms
+   ✓ never opens the old result when the query and the selection arrive before repaint 2ms
+   × will not open a Quick Open result while the input method owns the search 3ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "first.txt",
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/quick-open.test.tsx > will not open a Quick Open result while the input method owns the search
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "first.txt",
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/quick-open.test.tsx:125:22
+    123|       key("Escape");
+    124|     });
+    125|     expect(pick).not.toHaveBeenCalled();
+       |                      ^
+    126|     expect(close).not.toHaveBeenCalled();
+    127|     act(() => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 passed (5)
+   Start at  14:50:54
+   Duration  650ms (transform 200ms, setup 0ms, collect 262ms, tests 16ms, environment 164ms, prepare 40ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,554 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.reader",
+  "name": "Reader",
+  "version": "1.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. The agent can read, search and cite what you are reading.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Reader",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel"
+      ],
+      "default": "full-page"
+    }
+  ],
+  "actions": [
+    {
+      "id": "reader.library.list.v1",
+      "title": "List recent PDFs",
+      "description": "The PDFs opened in the Reader, newest first, with the page where the person stopped.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "reader.progress.save.v1",
+      "title": "Remember reading position",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pages": {
+            "type": "integer"
+          },
+          "rotation": {
+            "type": "integer",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "page",
+          "pages"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "reader.forget.v1",
+      "title": "Forget a recent PDF",
+      "description": "Removes the PDF from the recent list. The file itself is never touched.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "reader.prefs.get.v1",
+      "title": "Get reading preferences",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "reader.prefs.save.v1",
+      "title": "Save reading preferences",
+      "input": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "light",
+              "dark",
+              "sepia"
+            ]
+          },
+          "hdr": {
+            "type": "boolean"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "page",
+              "reflow"
+            ]
+          },
+          "fontPx": {
+            "type": "integer"
+          },
+          "lineHeight": {
+            "type": "number"
+          },
+          "zoom": {
+            "type": "number"
+          },
+          "fit": {
+            "type": "string",
+            "enum": [
+              "width",
+              "page",
+              "actual"
+            ]
+          },
+          "scroll": {
+            "type": "string",
+            "enum": [
+              "vertical",
+              "horizontal",
+              "page"
+            ]
+          },
+          "spread": {
+            "type": "string",
+            "enum": [
+              "none",
+              "two",
+              "cover"
+            ]
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "select",
+              "hand"
+            ]
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "reader.widget.continue.v1",
+      "title": "Continue reading widget",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "reader.open.v1",
+      "title": "Open a PDF in the Reader",
+      "description": "Opens a workspace PDF, reads its text and returns its title, page count and whether it has selectable text.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+          },
+          "page": {
+            "type": "integer",
+            "description": "1-based page to show"
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "reader.info.v1",
+      "title": "About the open PDF",
+      "description": "Title, author, page count, current page, reading mode and whether the text could be read (scanned PDFs have none).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "reader.outline.v1",
+      "title": "PDF outline",
+      "description": "The PDF's bookmarks with page numbers, or the headings found in the text when it has none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "reader.text.v1",
+      "title": "Read PDF text",
+      "description": "Plain text of a page range in reading order (columns untangled, running heads and page numbers removed, lists, code and tables kept), with each page's printed label.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+          },
+          "fromPage": {
+            "type": "integer"
+          },
+          "toPage": {
+            "type": "integer"
+          },
+          "maxChars": {
+            "type": "integer",
+            "description": "Default 20000, at most 200000. The result says where to continue when it is cut."
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "reader.search.v1",
+      "title": "Search the PDF",
+      "description": "Finds a phrase in the PDF text; every hit has its page, block id and a snippet.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+          },
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "reader.selection.v1",
+      "title": "What the person is looking at",
+      "description": "The current page, its text, the chapter and any text the person selected.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "reader.cite.v1",
+      "title": "Cite a page",
+      "description": "A citation like [Title, p. 12] with an optional quote, ready to paste into a note.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+          },
+          "page": {
+            "type": "integer"
+          },
+          "quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "page"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "reader.goto.v1",
+      "title": "Go to a page or passage",
+      "description": "Scrolls the Reader to a page or a block id from reader.search.v1, so the person sees what you refer to.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+          },
+          "page": {
+            "type": "integer"
+          },
+          "blockId": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "reader.open.picker.v1",
+      "title": "Open a PDF file\u2026",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "reader.find.open.v1",
+      "title": "Find in PDF",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "reader.reflow.toggle.v1",
+      "title": "Toggle the reading view",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "continue",
+      "title": "Continue reading",
+      "description": "Pick up your PDFs where you stopped",
+      "action": "reader.widget.continue.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 120,
+      "privacy": "private",
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Continue reading",
+        "updatedAt": 1794400000000,
+        "items": [
+          {
+            "id": "paper",
+            "title": "Attention Is All You Need",
+            "subtitle": "Page 6 of 15 \u00b7 36%",
+            "icon": "reader",
+            "time": 1794400000000,
+            "open": {
+              "app": "dev.mini.reader",
+              "view": "main",
+              "params": {
+                "path": "papers/attention.pdf",
+                "page": 6
+              }
+            },
+            "private": true
+          }
+        ],
+        "subtitle": "Reading \u00b7 36%",
+        "private": false,
+        "glance": {
+          "text": "Reading \u00b7 36%",
+          "icon": "reader"
+        }
+      }
+    }
+  ],
+  "topbar": {
+    "actions": [
+      {
+        "id": "open",
+        "title": "Open a PDF",
+        "icon": "plus",
+        "action": "reader.open.picker.v1"
+      },
+      {
+        "id": "find",
+        "title": "Find in PDF",
+        "icon": "search",
+        "action": "reader.find.open.v1"
+      },
+      {
+        "id": "reflow",
+        "title": "Reading view",
+        "icon": "reader",
+        "action": "reader.reflow.toggle.v1"
+      }
+    ]
+  },
+  "intents": [
+    {
+      "intent": "open.file",
+      "title": "Open in Reader",
+      "view": "main",
+      "types": [
+        "application/pdf"
+      ],
+      "extensions": [
+        "pdf"
+      ]
+    },
+    {
+      "intent": "open.pdf",
+      "title": "Open in Reader",
+      "view": "main"
+    },
+    {
+      "intent": "open.review",
+      "title": "Open review in Reader",
+      "view": "main"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "host.fs",
+      "roots": [
+        "${workspace}"
+      ],
+      "mode": "r",
+      "reason": "Open the PDFs in your workspace (read only)"
+    },
+    {
+      "id": "storage.kv",
+      "reason": "Remember your recent PDFs, reading position and reading preferences on this device"
+    },
+    {
+      "id": "portal.api",
+      "reason": "Share a PDF you choose for review in a Portal project, and open teammates' review links with their comments (optional: reading PDFs works without it)"
+    }
+  ]
+}

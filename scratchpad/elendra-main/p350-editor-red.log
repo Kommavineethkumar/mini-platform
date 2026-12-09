@@ -1,0 +1,52 @@
+$ vitest run --passWithNoTests test/refresh.test.tsx -t "keeps Quick Open on the new workspace" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/refresh.test.tsx (14 tests | 1 failed | 13 skipped) 223ms
+   ↓ one return to the app probes each open file once and lists each shown folder once
+   ↓ returns while a probe is still running share it instead of piling up
+   ↓ does not probe or list while hidden, and catches up when shown again
+   ↓ reloads a clean file changed outside and flags a dirty one without touching its buffer
+   ↓ keeps what was typed while the probe was in flight
+   ↓ lists a folder one at a time and shows the newest listing
+   ↓ drops a listing that finishes after the workspace changed
+   ↓ keeps the draft and disk contents when saving after an external edit
+   ↓ creates a copy without replacing the disk version or losing newer typing
+   ↓ dismisses a pending file copy when the workspace switches
+   ↓ checks disk contents immediately before saving even when no change was announced
+   ↓ compares the disk version, then preserves a newer disk change when Save is attempted
+   ↓ ignores a late disk comparison after switching away and returning to the same tab
+   × keeps Quick Open on the new workspace when a previous index arrives late 222ms
+     → expected [ 'abandoned.txt', …(1) ] to deeply equal [ 'current.txt' ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/refresh.test.tsx > keeps Quick Open on the new workspace when a previous index arrives late
+AssertionError: expected [ 'abandoned.txt', …(1) ] to deeply equal [ 'current.txt' ]
+
+- Expected
++ Received
+
+  [
+-   "current.txt",
++   "abandoned.txt",
++   "current.txtold-only",
+  ]
+
+ ❯ test/refresh.test.tsx:280:21
+    278|   await act(async () => { old.resolve([{ name: "abandoned.txt", kind: …
+    279|   await flush();
+    280|   expect(results()).toEqual(["current.txt"]);
+       |                     ^
+    281|   expect(mocks.list.mock.calls.some(([path]) => String(path).endsWith(…
+    282| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  09:32:54
+   Duration  1.45s (transform 552ms, setup 0ms, collect 662ms, tests 223ms, environment 300ms, prepare 86ms)
+
+error: script "test" exited with code 1

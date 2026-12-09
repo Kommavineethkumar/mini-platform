@@ -1,0 +1,10 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/jointRun-ui.test.ts (2 tests) 231ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  02:10:46
+   Duration  994ms (transform 376ms, setup 0ms, collect 509ms, tests 231ms, environment 79ms, prepare 29ms)
+

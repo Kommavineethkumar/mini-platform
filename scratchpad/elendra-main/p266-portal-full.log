@@ -1,0 +1,128 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/policy-enforcement.test.ts (1 test | 1 failed) 31ms
+   × fixture_c_ac4_portal_policy_enforcement_labels 31ms
+     → spawn cargo ENOENT
+ ✓ src/lazy-sections.test.ts (7 tests) 1276ms
+   ✓ entry > loads only the island for the island view  474ms
+ ✓ src/agent-rehearsal-review.test.ts (5 tests) 698ms
+   ✓ keeps an unconfirmed reviewer decision locked across reopening and reads back a late receipt before dismissing  369ms
+ ✓ src/compute.test.ts (25 tests | 3 skipped) 1067ms
+   ✓ reopens an exact locally saved submission check without sending the numeric input again  371ms
+ ✓ src/collaboration-inbox-scope.test.ts (14 tests | 1 skipped) 677ms
+ ✓ src/idp-impact-ui.test.ts (9 tests | 2 skipped) 1110ms
+   ✓ checks and explicitly closes an expired prepared application without retrying it  310ms
+ ✓ src/packet-history-ui.test.ts (14 tests | 3 skipped) 1225ms
+ ✓ src/agent-services-directory.test.ts (8 tests) 1273ms
+ ✓ src/messages-ui.test.ts (17 tests) 516ms
+ ✓ src/gateway-budget-ui.test.ts (14 tests | 2 skipped) 1380ms
+ ✓ src/invite-recovery-ui.test.ts (12 tests) 1603ms
+   ✓ resumes an interrupted batch without replay, hides it from another admin, and forgets locally  315ms
+ ✓ src/control-room-ui.test.ts (4 tests) 527ms
+ ✓ src/document-reviews-ui.test.ts (2 tests) 382ms
+ ✓ src/people-ui.test.ts (7 tests) 423ms
+ ✓ src/workspace-access-ui.test.ts (7 tests) 470ms
+ ✓ src/handoff-review-ui.test.ts (5 tests | 1 skipped) 331ms
+ ✓ src/workspaces-home-ui.test.ts (9 tests) 520ms
+ ✓ src/shared-action-fixtures-ui.test.ts (4 tests | 1 skipped) 326ms
+ ✓ src/approvals-queue.test.ts (11 tests) 321ms
+ ✓ src/work-order-deliverable.test.ts (1 test) 270ms
+ ✓ src/strategy-rehearsal-ui.test.ts (6 tests) 287ms
+ ✓ src/appsettings.test.ts (14 tests | 1 skipped) 234ms
+ ✓ src/work-order-evidence-lifecycle.test.ts (1 test) 269ms
+ ✓ src/jointRun-ui.test.ts (2 tests) 231ms
+ ✓ src/botidentity.test.ts (22 tests) 116ms
+ ✓ src/goal-reviews.test.ts (1 test) 164ms
+ ✓ src/policyImpact-ui.test.ts (4 tests) 221ms
+ ✓ src/rollouts-ui.test.ts (19 tests | 1 skipped) 2524ms
+   ✓ closes only the reviewed pending attempt after reopen without blocking another rollout  469ms
+ ✓ src/version-block-ui.test.ts (5 tests) 134ms
+ ✓ src/myrequests.test.tsx (6 tests) 218ms
+ ✓ src/server-health-ui.test.ts (26 tests | 4 skipped) 141ms
+ ✓ src/name-dialog.test.ts (3 tests | 1 skipped) 67ms
+ ✓ src/projects-search-debounce.test.ts (7 tests | 1 skipped) 85ms
+ ✓ src/accessnotice.test.tsx (7 tests) 57ms
+ ✓ src/botface.test.ts (3 tests) 63ms
+ ✓ src/escalation.test.ts (15 tests | 1 skipped) 22ms
+ ✓ src/parked-timers.test.ts (4 tests) 18ms
+ ✓ src/rollouts.test.tsx (3 tests) 58ms
+ ✓ src/release-readiness-hidden.test.ts (7 tests | 1 skipped) 35ms
+ ✓ src/submissionfilter.test.tsx (2 tests) 19ms
+ ✓ src/received-partner-proposal.test.ts (29 tests | 5 skipped) 3089ms
+   ✓ P125 rechecks both decisions before dismissing a local change check: empty  316ms
+ ✓ src/templatepreview.test.tsx (3 tests) 19ms
+ ✓ src/session-ended.test.ts (6 tests) 15ms
+ ✓ src/sections/HomeSummary.test.ts (4 tests) 10ms
+ ✓ src/jointRun.test.ts (7 tests) 9ms
+ ✓ src/live-refresh-parked.test.ts (3 tests) 3ms
+ ✓ src/live.test.ts (10 tests) 86ms
+ ✓ src/projects.test.ts (21 tests) 10ms
+ ✓ src/live-reload-count.test.ts (6 tests) 3ms
+ ✓ src/projectHome.test.ts (15 tests) 8ms
+ ✓ src/orgchart.test.ts (5 tests) 6ms
+ ✓ src/projectsearch.test.ts (18 tests) 4ms
+ ✓ src/util.test.ts (22 tests) 4ms
+ ✓ src/perms.test.ts (17 tests) 5ms
+ ✓ src/policy.test.ts (29 tests) 7ms
+ ✓ src/bots.test.ts (14 tests) 4ms
+ ✓ src/network.test.ts (17 tests) 10ms
+ ✓ src/gateway.test.ts (12 tests) 11ms
+ ✓ src/member-paging-ui.test.ts (11 tests | 1 skipped) 3636ms
+   ✓ never displays late results from an old search or org, and accepts an older unpaged server  1530ms
+   ✓ can go back to the previous member page while the next page is slow or unavailable  774ms
+ ✓ src/collab.test.ts (25 tests) 5ms
+ ✓ src/host.test.ts (4 tests) 411ms
+   ✓ standalone dev mode > boots from the query string with the dev token, context and theme  325ms
+ ✓ src/knowledge.test.ts (55 tests) 427ms
+   ✓ requests > encodes each entry path segment on its own and keeps the slashes  335ms
+ ✓ src/roadmap.test.ts (8 tests) 4ms
+ ✓ src/inviteBatchJournal.test.ts (4 tests) 8ms
+ ✓ src/partnerShare.test.ts (6 tests) 2ms
+ ✓ src/messages.test.ts (11 tests) 4ms
+ ✓ src/live-refresh.test.ts (2 tests) 3ms
+ ✓ src/portfolioLinks.test.ts (5 tests) 3ms
+ ✓ src/docReview.test.ts (5 tests) 3ms
+ ✓ src/widgets.test.ts (23 tests) 7ms
+ ✓ src/csv.test.ts (11 tests) 3ms
+ ✓ src/projectmove.test.ts (11 tests) 2ms
+ ✓ src/gatewayRequests.test.ts (6 tests) 3ms
+ ✓ src/governance.test.ts (12 tests) 3ms
+ ✓ src/policyImpact.test.ts (8 tests) 3ms
+ ✓ src/projectaccess.test.ts (8 tests) 2ms
+ ✓ src/sla.test.ts (6 tests) 2ms
+ ✓ src/externalReview.test.ts (4 tests) 2ms
+ ✓ src/packetHistory.test.ts (2 tests) 2ms
+ ✓ src/access.test.ts (8 tests) 2ms
+ ✓ src/avatar.test.ts (4 tests) 2ms
+ ✓ src/catalogbundle.test.ts (4 tests) 1ms
+ ✓ src/federation.test.ts (6 tests) 3ms
+ ✓ src/botlimits.test.ts (2 tests) 2ms
+ ✓ src/portal-css.test.ts (2 tests) 1ms
+ ✓ src/work-order-history.test.ts (18 tests) 4111ms
+   ✓ does not switch to the compatibility view when a timeline is hidden or access fails  314ms
+   ✓ recovers the exact verification receipt without another write after a lost reply  415ms
+   ✓ does not offer replay from a stale accepted revision after an exact receipt is absent  362ms
+   ✓ previews only the selected provider and drops an older preview response  419ms
+   ✓ previews and confirms only the acknowledged replacement and recovers its exact receipt without resending  516ms
+ ✓ src/sections/Members.test.ts (5 tests) 1ms
+ ✓ src/people-network.test.ts (5 tests) 2ms
+ ✓ src/partner-work-orders.test.ts (15 tests) 4598ms
+   ✓ P69 previews, recovers exactly one private save, isolates accounts, reopens and discards  479ms
+   ✓ P69 retries only the exact reviewed save after Portal confirms it was not recorded  364ms
+   ✓ P69 sends only the displayed proposal and recovers delivery after a lost reply without resending  465ms
+   ✓ sender attaches one reviewed existing result and recovers the receipt  367ms
+   ✓ P126 sender saves the exact reviewed revision privately and checks without another submission  1146ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/policy-enforcement.test.ts > fixture_c_ac4_portal_policy_enforcement_labels
+Error: spawn cargo ENOENT
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 88 passed (89)
+      Tests  1 failed | 837 passed | 29 skipped (867)
+   Start at  02:11:25
+   Duration  5.92s (transform 4.73s, setup 0ms, collect 18.62s, tests 35.95s, environment 7.52s, prepare 3.13s)
+

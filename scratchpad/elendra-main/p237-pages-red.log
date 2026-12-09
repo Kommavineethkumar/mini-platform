@@ -1,0 +1,80 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests Pages.test.tsx -t 'accepting another file'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Pages.test.tsx (27 tests | 1 failed | 26 skipped) 18ms
+   ↓ safeBookmarkUrl > keeps http(s) and rejects every other scheme, including disguised ones
+   ↓ parseBookmarkHtml > reads a Chrome export: toolbar contents unfiled, the first real folder kept for nested ones, entities decoded
+   ↓ parseBookmarkHtml > reads a Safari export: Favorites unfiled, Reading List kept, quirky attributes, unsafe links dropped
+   ↓ parseBookmarkHtml > skips URLs already stored, ignoring www, scheme and trailing slash
+   ↓ parseBookmarkHtml > caps the import, 1000 by default
+   ↓ parseBookmarkHtml > does not recognise a file with no links, and survives unclosed tags
+   ↓ mergeBookmarkImport > reuses folders by name, creates the rest, and never adds a stored URL twice
+   ↓ mergeBookmarkImport > does not leave empty folders behind
+   ↓ resolveStartInput > opens addresses as they are and searches everything else with the scope
+   ↓ StartPage > has a labelled search form that opens an address on Return
+   ↓ StartPage > searches with the person's engine for Web, and on the site of the chosen scope pill
+   ↓ StartPage > moves between scope pills with arrow keys
+   ↓ StartPage > does nothing for an empty field
+   ↓ StartPage > never shows 'Nothing here yet' on a fresh install: starter tiles and an import instead
+   ↓ StartPage > pins a starter to bookmarks in one click, and unpins it again
+   ↓ StartPage > hides suggestions and remembers it
+   ↓ StartPage > shows recent pages instead of suggestions once there is history
+   ↓ StartPage > imports a bookmarks file and announces the count
+   ↓ StartPage > says so when the file holds no bookmarks
+   ↓ StartPage > in a private tab: a shield card and the address field, no suggestions or import
+   ↓ StartPage > keeps the new folder name in the field until one bookmark write is confirmed
+   ↓ StartPage > does not show a folder that failed to save and lets the user retry its name
+   ↓ StartPage > keeps the selected bookmark folder until deletion is saved
+   ↓ StartPage > does not leave a selected bookmark folder when deletion fails
+   ↓ StartPage > puts Import bookmarks… in the Bookmarks page header
+   ↓ importSummary > counts in words a person reads
+   × finishes the selected bookmarks import before accepting another file 18ms
+     → expected "text" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st text call:
+
+    Array []
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Pages.test.tsx > finishes the selected bookmarks import before accepting another file
+AssertionError: expected "text" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st text call:
+
+    Array []
+
+
+Number of calls: 1
+
+ ❯ src/ui/Pages.test.tsx:447:28
+    445|     await act(() => { pick(first); pick(second); });
+    446|     expect(readFirst).toHaveBeenCalledTimes(1);
+    447|     expect(readSecond).not.toHaveBeenCalled();
+       |                            ^
+    448|     expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    449|     expect(q(".imp-status")?.textContent).toBe("Importing bookmarks…");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 26 skipped (27)
+   Start at  22:45:44
+   Duration  741ms (transform 222ms, setup 0ms, collect 313ms, tests 18ms, environment 152ms, prepare 49ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/browser@1.0.0 test: `vitest run --passWithNoTests Pages.test.tsx -t 'accepting another file'`
+Exit status 1

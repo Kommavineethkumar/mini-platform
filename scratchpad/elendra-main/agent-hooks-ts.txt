@@ -1,0 +1,70 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/hooks-hardening.test.ts (38 tests | 2 failed) 86ms
+   ✓ harness hardening > denies delegate before any child starts 20ms
+   ✓ harness hardening > rechecks rewritten paths before invoke 2ms
+   ✓ harness hardening > rejects rewritten invalid schemas 2ms
+   ✓ harness hardening > fails closed on a pre-tool callback error 2ms
+   ✓ harness hardening > times out a hung pre-tool hook without invoking 3ms
+   ✓ harness hardening > releases a hung observer on abort 1ms
+   ✓ harness hardening > does not allocate exhausted budget 0ms
+   ✓ harness hardening > caps child model output by the remaining grant 3ms
+   ✓ harness hardening > forwards resolved project instructions into children 3ms
+   ✓ harness hardening > forwards team rules so denied reads never invoke 6ms
+   ✓ configured hooks > merges user then project with provenance 0ms
+   ✓ configured hooks > rejects malformed config and output 0ms
+   ✓ configured hooks > limits Stop continuation to three retries 0ms
+   ✓ configured hooks > runs command hooks through the host capability with JSON stdin and ordered events 0ms
+   ✓ configured hooks > re-gates a configured command rewrite 2ms
+   ✓ hook lifecycle integration > runs SessionStart once, submits before tools, and bounds Stop continuations 2ms
+   ✓ hook lifecycle integration > blocks a prompt before admitting it to history 0ms
+   ✓ hook lifecycle integration > runs SubagentStop before delivering the child report 2ms
+   ✓ hook lifecycle integration > loads user and project sources in order through the platform 1ms
+   ✓ hook lifecycle integration > denies a configured command timeout 2ms
+   ✓ refuses to start a child when the parent budget is exhausted 4ms
+   ✓ keeps configured user hooks on team reads 4ms
+   ✓ emits Notification when a host approval is requested 2ms
+   ✓ a hung post-tool observer cannot block Stop 2ms
+   ✓ times out a hung settled observer 3ms
+   ✓ runs PreCompact at the manual compaction entry 0ms
+   ✓ does not invoke if a pre-tool hook aborts the run while returning allow 1ms
+   ✓ hook robustness (integration review) > runs user command hooks outside full access, but not project ones 0ms
+   ✓ broken hooks config > keeps the chat working, runs reads, and blocks writes with the reason 2ms
+   ✓ hook review fixes > treats a missing .mini/hooks.json as no project hooks 2ms
+   ✓ hook review fixes > fails closed when .mini/hooks.json exists but cannot be read 1ms
+   × hook review fixes > uses personal hooks when the Portal workspace has no local folder (returned error) 4ms
+     → expected 'ok' to be 'done' // Object.is equality
+   × hook review fixes > uses personal hooks when the Portal workspace has no local folder (thrown error) 3ms
+     → expected 'ok' to be 'done' // Object.is equality
+   ✓ hook review fixes > still blocks writes when the configured folder or its grants cannot be read 1ms
+   ✓ hook review fixes > cuts each command to the time left in the sequence 0ms
+   ✓ hook review fixes > keeps a child's report when a SubagentStop observer throws 2ms
+   ✓ hook review fixes > keeps team runs working with a broken hooks setting 2ms
+   ✓ approval wording for the agent's own tools > names the command or task instead of an internal action id 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/hooks-hardening.test.ts > hook review fixes > uses personal hooks when the Portal workspace has no local folder (returned error)
+ FAIL  test/hooks-hardening.test.ts > hook review fixes > uses personal hooks when the Portal workspace has no local folder (thrown error)
+AssertionError: expected 'ok' to be 'done' // Object.is equality
+
+Expected: "done"
+Received: "ok"
+
+ ❯ test/hooks-hardening.test.ts:264:75
+    262|     } }) });
+    263|     const r = await runTurn(p, { text: "go", options: opts({ mode: "fu…
+    264|     expect(r.run.steps.find(s => s.action === "notes.create.v1")?.stat…
+       |                                                                           ^
+    265|     expect(r.run.steps.find(s => s.action === "notes.edit.v1")?.error)…
+    266|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 36 passed (38)
+   Start at  01:35:36
+   Duration  671ms (transform 311ms, setup 0ms, collect 403ms, tests 86ms, environment 0ms, prepare 37ms)
+

@@ -1,0 +1,126 @@
+diff --git a/apps/files/src/App.tsx b/apps/files/src/App.tsx
+index e22be46ab..21985ab36 100644
+--- a/apps/files/src/App.tsx
++++ b/apps/files/src/App.tsx
+@@ -109,7 +109,7 @@ export function App() {
+   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
+   const [showPreview, setShowPreview] = useState(false);
+   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
+-  const [nameDialog, setNameDialog] = useState<{ mode: NameMode; target: string } | null>(null);
++  const [nameDialog, setNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
+   const [nameValue, setNameValue] = useState("");
+   const [namePending, setNamePending] = useState(false);
+   const submittingName = useRef(false);
+@@ -262,7 +262,7 @@ export function App() {
+   checkpointAction.current = createCheckpoint;
+   const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => () => {}); else { setEdit(false); setDraft(rawText(preview) ?? ""); } };
+   const discardAndGo = () => { const go = pendingNav; setPendingNav(null); setEdit(false); setDraft(rawText(preview) ?? ""); dirtyRef.current = false; go?.(); };
+-  const openNameDialog = (mode: NameMode, target: string) => { setNameDialog({ mode, target }); setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : ""); setNameError(""); };
++  const openNameDialog = (mode: NameMode, target: string) => { setNameDialog({ mode, target, workspace: mini.context?.workspace }); setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : ""); setNameError(""); };
+   const restoreNow = async ({ checkpoint: target, review }: RestoreChoice) => {
+     if (restoreFlight.current) return;
+     restoreFlight.current = true;
+@@ -280,8 +280,22 @@ export function App() {
+     try {
+       const name = requireLeafName(nameValue);
+       if (nameDialog.mode === "create") {
+-        const created = await api.create(joinPath(path, name));
+-        setNameDialog(null); await loadFolder(path, true); void openFile(created.path, true);
++        const folder = nameDialog.target;
++        const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
++        const workspace = nameDialog.workspace;
++        if (workspace !== mini.context?.workspace) throw new Error("The workspace changed. Reopen New file in the folder you want.");
++        const samePreview = () => workspace === mini.context?.workspace && originalPreview === previewRequest.current;
++        const created = await api.create(joinPath(folder, name));
++        setNameDialog(null);
++        if (folder !== path || originalFolder !== folderRequest.current || !samePreview()) {
++          if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
++          return;
++        }
++        const refresh = loadFolder(folder, true);
++        const refreshRequest = folderRequest.current;
++        await refresh;
++        if (refreshRequest === folderRequest.current && samePreview()) void openFile(created.path, true);
++        else if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
+       } else if (nameDialog.mode === "copy") {
+         const original = nameDialog.target;
+         if (!edit || selection !== original) throw new Error("Reopen Save a copy from the file you are editing.");
+@@ -427,7 +441,7 @@ export function App() {
+ 
+   const shell = inShell();
+   const rootSwitch = <label class="root-switch"><Icon name="folder" size={14} /><select aria-label="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(e) => { const next = e.currentTarget.value; void loadFolder(next); }}><option value="">Active workspace</option>{bookmarks.map((b) => <option key={b} value={b}>{b || "Workspace root"}</option>)}</select></label>;
+-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", ""))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} onClick={() => void toggleBookmark()} /></>;
++  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} onClick={() => void toggleBookmark()} /></>;
+   const crumbs = <><Button icon="chevron-left" label="Go to parent folder" size="sm" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
+   const count = <span class="location-count">{shown.length} items</span>;
+   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
+@@ -467,7 +481,7 @@ export function App() {
+       {"pending" in diskReview ? <p role="status">Reading the current file…</p> : <div class="diff-panel"><pre aria-label="Disk comparison" aria-live="polite" tabIndex={0}>{diskReview.text}</pre></div>}
+     </Dialog>}
+     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
+-    {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${path || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName()}>{nameDialog.mode === "copy" ? "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(); } }} />{namePending && <p class="muted" role="status">Waiting for Files to confirm…</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
++    {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName()}>{nameDialog.mode === "copy" ? "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(); } }} />{namePending && <p class="muted" role="status">Waiting for Files to confirm…</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
+     {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
+       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
+       <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+diff --git a/apps/files/test/ui.test.tsx b/apps/files/test/ui.test.tsx
+index 830cdc46b..b0a7f6384 100644
+--- a/apps/files/test/ui.test.tsx
++++ b/apps/files/test/ui.test.tsx
+@@ -18,8 +18,8 @@ const apiMocks = vi.hoisted(() => ({
+   rename: vi.fn(async (path: string, name: string) => ({ path: name, from: path })),
+ }));
+ vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
+-const sdkMocks = vi.hoisted(() => ({ setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
+-vi.mock("@mini/sdk", () => ({ mini: { view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
++const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
++vi.mock("@mini/sdk", () => ({ mini: { get context() { return { workspace: sdkMocks.currentWorkspace }; }, view: { params: {}, slot: "full-page" }, on: (_event: string, fn: typeof sdkMocks.command) => { sdkMocks.command = fn; return () => { sdkMocks.command = undefined; }; }, handle: () => () => {}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
+ const host = document.createElement("div");
+ document.body.append(host);
+ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+@@ -78,6 +78,45 @@ describe("Files view", () => {
+     expect(host.querySelector('[aria-label="Breadcrumbs"]')?.textContent).toContain("Fast");
+   });
+ 
++  it("keeps a file opened by the shell while New file is saving", async () => {
++    let finish!: (result: { path: string; bytes: number }) => void;
++    const pending = new Promise<{ path: string; bytes: number }>(resolve => { finish = resolve; });
++    apiMocks.create.mockReturnValueOnce(pending);
++    await mount();
++    const button = (label: string) => [...host.querySelectorAll("button")].find(el => el.textContent?.trim() === label)!;
++    await act(() => { host.querySelector<HTMLButtonElement>('[aria-label="New file"]')!.click(); });
++    const field = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
++    await act(() => { field.value = "created.md"; field.dispatchEvent(new Event("input", { bubbles: true })); });
++    try {
++      await act(() => { button("Create file").click(); });
++      expect(apiMocks.create).toHaveBeenLastCalledWith("created.md");
++      await act(async () => { sdkMocks.command?.({ name: "view.params", args: { path: "another/current.md" } }); });
++      expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md");
++      const before = apiMocks.list.mock.calls.length;
++      await act(async () => { finish({ path: "created.md", bytes: 0 }); await pending; });
++      for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); });
++      expect(apiMocks.list.mock.calls).toHaveLength(before);
++      expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md");
++      expect(apiMocks.read).not.toHaveBeenCalledWith("created.md");
++      expect(host.querySelector('[role="dialog"][aria-label="New file"]')).toBeNull();
++    } finally { await act(async () => { finish({ path: "created.md", bytes: 0 }); }); }
++  });
++
++  it("does not create in a different workspace from the one that opened New file", async () => {
++    await mount();
++    await act(() => { host.querySelector<HTMLButtonElement>('[aria-label="New file"]')!.click(); });
++    const input = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
++    await act(() => { input.value = "draft.md"; input.dispatchEvent(new Event("input", { bubbles: true })); });
++    const count = apiMocks.create.mock.calls.length;
++    sdkMocks.currentWorkspace = "fixture-two";
++    try {
++      await act(async () => { [...host.querySelectorAll("button")].find(el => el.textContent?.trim() === "Create file")!.click(); });
++      expect(apiMocks.create).toHaveBeenCalledTimes(count);
++      expect(host.textContent).toContain("The workspace changed");
++      expect(input.value).toBe("draft.md");
++    } finally { sdkMocks.currentWorkspace = "fixture-one"; }
++  });
++
+   it("renders line numbers for code and a collapsible JSON tree", async () => {
+     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "code", content: "first\nsecond", size: 12 } } as any);
+     await mount();

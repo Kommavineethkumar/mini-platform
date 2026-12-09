@@ -1,0 +1,17 @@
+$ vitest run "test/ui-v3-workspace.test.tsx"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/ui-v3-workspace.test.tsx (28 tests) 3511ms
+   ✓ 3 · Full output viewer > loads the spilled output, searches all of it, and says honestly what was cut  654ms
+   ✓ shares one in-flight page read between Load more and a concurrent search jump  351ms
+   ✓ distinguishes a failed output search from no matches and ignores an older query failure  743ms
+   ✓ retries the same failed output search without retyping or running anything  418ms
+   ✓ keeps the latest search when an earlier output jump finishes late  483ms
+
+ Test Files  1 passed (1)
+      Tests  28 passed (28)
+   Start at  07:47:21
+   Duration  11.29s (transform 8.11s, setup 0ms, collect 6.12s, tests 3.51s, environment 445ms, prepare 87ms)
+
+$ tsc -p tsconfig.json --noEmit

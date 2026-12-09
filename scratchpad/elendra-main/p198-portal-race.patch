@@ -1,0 +1,57 @@
+diff --git a/crates/mini-portal/tests/workspace_access.rs b/crates/mini-portal/tests/workspace_access.rs
+index a3ec06988..c07d68654 100644
+--- a/crates/mini-portal/tests/workspace_access.rs
++++ b/crates/mini-portal/tests/workspace_access.rs
+@@ -212,3 +212,52 @@ fn the_requester_never_learns_who_decided_their_workspace_request() {
+     assert!(mine.get("decidedBy").is_none(), "{mine}");
+     assert!(!mine.to_string().contains("priya"), "{mine}");
+ }
++
++#[test]
++fn competing_managers_and_requester_leave_one_workspace_access_outcome() {
++    let p = start();
++    let c = crew(&p);
++    let requested = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
++    let id = requested["request"]["id"].as_str().unwrap();
++    for manager in [&c.priya, &c.w.op] {
++        assert_eq!(overview(&p, &c.w.org, manager)["toDecide"][0]["id"], id);
++    }
++
++    let decision_path = decide(&c.w.eng, id);
++    let withdrawal_path = withdraw(&c.w.eng, id);
++    let gate = std::sync::Barrier::new(3);
++    let mutate = |path: &str, token: &str, body: Value| {
++        gate.wait();
++        p.post(path, token, body).0
++    };
++    let (approve, deny, withdrawn) = std::thread::scope(|scope| {
++        let a = scope.spawn(|| mutate(&decision_path, &c.priya, json!({"decision": "approve"})));
++        let d = scope.spawn(|| mutate(&decision_path, &c.w.op, json!({"decision": "deny"})));
++        let w = scope.spawn(|| mutate(&withdrawal_path, &c.outsider, json!({})));
++        (a.join().unwrap(), d.join().unwrap(), w.join().unwrap())
++    });
++    let statuses = [approve, deny, withdrawn];
++    assert_eq!(statuses.into_iter().filter(|&status| status == 200).count(), 1, "{statuses:?}");
++    assert!(statuses.into_iter().all(|status| matches!(status, 200 | 404 | 409)), "{statuses:?}");
++
++    // Look up state independently, without using any response body from the writes.
++    let seen = overview(&p, &c.w.org, &c.outsider);
++    let row = seen["mine"].as_array().unwrap().iter().find(|r| r["id"] == id);
++    if withdrawn == 200 {
++        assert!(row.is_none(), "legacy withdrawal leaves no requester receipt");
++    } else {
++        let row = row.unwrap();
++        assert_eq!(row["status"], if approve == 200 { "approved" } else { "denied" });
++        assert!(row.get("decidedBy").is_none());
++    }
++    let workspace = p.get(&format!("/workspaces/{}", c.w.eng), &c.outsider).0;
++    assert_eq!(workspace, if approve == 200 { 200 } else { 404 });
++    for manager in [&c.priya, &c.w.op] {
++        assert!(overview(&p, &c.w.org, manager)["toDecide"].as_array().unwrap().is_empty());
++    }
++    let count = |suffix: &str| {
++        let v = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.{suffix}&limit=10", c.w.org), &c.w.op));
++        v["audit"].as_array().unwrap().iter().filter(|r| r["detail"]["requestId"] == id).count()
++    };
++    assert_eq!(count("decide") + count("withdraw"), 1);
++}

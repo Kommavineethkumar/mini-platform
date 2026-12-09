@@ -1,0 +1,5 @@
+2026-12-08 01:52:47.130 swift-frontend[1930:103240793] IOPMScheduleUserActivityLevelNotification returned 0
+2026-12-08 01:52:47.130 swift-frontend[1930:103240793] IOPMScheduleUserActivityLevelNotification returned 0
+sandbox_extension_issue_mach failed for com.apple.coreservices.launchservicesd: 1 (Operation not permitted)
+Could not create a 'com.apple.coreservices.launchservicesd' sandbox extension
+30 hidden AppKit/WKWebView mount, resize, hide and detach cycles passed.

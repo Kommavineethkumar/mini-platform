@@ -1,0 +1,47 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.test.tsx (11 tests | 1 failed) 722ms
+   ✓ drafts and hands the live text to the Agent 11ms
+   ✓ standalone keeps the Check-ins heading 2ms
+   ✓ in the shell hides the duplicate heading and retitles when switching to release gates 3ms
+   ✓ keeps newer typing when a requested task draft arrives late 105ms
+   ✓ ignores task draft success from the previous workspace 105ms
+   ✓ ignores task draft failure from the previous workspace 105ms
+   ✓ keeps an explicitly chosen health when a task draft arrives late 106ms
+   ✓ keeps a newer draft after the previous check-in is posted 106ms
+   ✓ keeps a late post confirmation out of the next workspace 108ms
+   ✓ keeps the posted check-in and newer draft when the snapshot is refused 60ms
+   × requires choosing the snapshot audience again after switching projects 10ms
+     → expected true to be false // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > requires choosing the snapshot audience again after switching projects
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/ui.test.tsx:211:30
+    209|   expect(checkbox().checked).toBe(true);
+    210|   await act(async () => { listeners.get("context")?.({ ...scope, proje…
+    211|   expect(checkbox().checked).toBe(false);
+       |                              ^
+    212|   expect(mocks.portalRequest.mock.calls.filter(([, method]) => method …
+    213| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 passed (11)
+   Start at  14:45:41
+   Duration  1.60s (transform 220ms, setup 0ms, collect 264ms, tests 722ms, environment 253ms, prepare 88ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/ui.test.tsx

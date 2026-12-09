@@ -1,0 +1,35 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/jointRun-ui.test.ts (2 tests | 1 failed | 1 skipped) 122ms
+   ↓ does not show or submit a delayed order from a workspace the requester left
+   × keeps the submitted proposal fixed while its confirmation is delayed or unconfirmed 122ms
+     → Requesting workspace: expected false to be true // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/jointRun-ui.test.ts > keeps the submitted proposal fixed while its confirmation is delayed or unconfirmed
+AssertionError: Requesting workspace: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/jointRun-ui.test.ts:119:79
+    117|   for (const name of ["Requesting workspace", "Accepted work order", "…
+    118|     "Model (for the estimate)", "Expected input tokens", "Expected out…
+    119|     expect(field<HTMLInputElement | HTMLSelectElement>(name)?.disabled…
+       |                                                                               ^
+    120|   }
+    121|   expect(button("Cancel")?.disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 skipped (2)
+   Start at  02:10:44
+   Duration  1.10s (transform 469ms, setup 0ms, collect 625ms, tests 122ms, environment 141ms, prepare 40ms)
+

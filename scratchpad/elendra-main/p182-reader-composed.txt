@@ -1,0 +1,17 @@
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/review-panel.test.tsx (17 tests | 16 skipped) 3119ms
+   ✓ P164 real Portal confirms a lost reply on its original thread after Reader reopens  3119ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 16 skipped (17)
+   Start at  05:41:06
+   Duration  5.17s (transform 491ms, setup 0ms, collect 1.48s, tests 3.12s, environment 278ms, prepare 64ms)
+
+test rendered_reader_checks_a_saved_reply_without_reposting ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 7.85s
+

@@ -1,0 +1,111 @@
+diff --git a/apps/terminal/src/FindBar.tsx b/apps/terminal/src/FindBar.tsx
+index be6ea3a44..4193199fd 100644
+--- a/apps/terminal/src/FindBar.tsx
++++ b/apps/terminal/src/FindBar.tsx
+@@ -1,4 +1,4 @@
+-import { useEffect, useRef } from "preact/hooks";
++import { useEffect, useRef, useState } from "preact/hooks";
+ import { IconButton } from "@mini/kit";
+ 
+ export interface FindState { open: boolean; query: string; caseSensitive: boolean; regex: boolean; index: number; count: number }
+@@ -21,6 +21,15 @@ export function FindBar(props: {
+ }) {
+   const { state: f } = props;
+   const input = useRef<HTMLInputElement>(null);
++  const composing = useRef(false);
++  const [composition, setComposition] = useState<string | null>(null);
++  const sent = useRef(f.query);
++  useEffect(() => { sent.current = f.query; }, [f.query]);
++  const changeQuery = (query: string) => {
++    if (query === sent.current) return;
++    sent.current = query;
++    props.onChange({ query });
++  };
+   useEffect(() => { input.current?.focus(); input.current?.select(); }, [props.focusTick]);
+   const label = findLabel(f);
+   return (
+@@ -29,14 +38,25 @@ export function FindBar(props: {
+         ref={input}
+         class="inp findq"
+         type="text"
+-        value={f.query}
++        value={composition ?? f.query}
+         placeholder="Find"
+         aria-label="Find in terminal output"
+         spellcheck={false}
+         autocomplete="off"
+-        onInput={(e) => props.onChange({ query: (e.target as HTMLInputElement).value })}
++        onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
++        onCompositionEnd={(e) => {
++          composing.current = false;
++          setComposition(null);
++          changeQuery(e.currentTarget.value);
++        }}
++        onInput={(e) => {
++          const value = e.currentTarget.value;
++          if (composing.current) setComposition(value);
++          else changeQuery(value);
++        }}
+         onKeyDown={(e) => {
+-          if (e.key === "Enter") { e.preventDefault(); props.onStep(e.shiftKey ? -1 : 1); }
++          if (composing.current || e.isComposing || e.keyCode === 229) return;
++          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) props.onStep(e.shiftKey ? -1 : 1); }
+           else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); props.onClose(); }
+         }}
+       />
+diff --git a/apps/terminal/test/find-bar.ui.test.tsx b/apps/terminal/test/find-bar.ui.test.tsx
+new file mode 100644
+index 000000000..45ea933d0
+--- /dev/null
++++ b/apps/terminal/test/find-bar.ui.test.tsx
+@@ -0,0 +1,50 @@
++// @vitest-environment happy-dom
++import { afterEach, expect, it, vi } from "vitest";
++import { render } from "preact";
++import { useState } from "preact/hooks";
++import { act } from "preact/test-utils";
++import { FIND_CLOSED, FindBar, type FindState } from "../src/FindBar";
++
++const root = document.createElement("div");
++document.body.append(root);
++afterEach(() => { render(null, root); });
++
++it("does not search unfinished composition or let its keypresses move or close Find", async () => {
++  const change = vi.fn(), step = vi.fn(), close = vi.fn();
++  function Fixture() {
++    const [state, setState] = useState<FindState>({ ...FIND_CLOSED, open: true });
++    return <FindBar state={state} focusTick={0} onStep={step} onClose={close}
++      onChange={(patch) => { change(patch); setState(prev => ({ ...prev, ...patch })); }} />;
++  }
++  await act(() => { render(<Fixture />, root); });
++  const input = root.querySelector("input")!;
++  const press = (key: string, extra: KeyboardEventInit = {}, fallback = false) => {
++    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra });
++    if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
++    input.dispatchEvent(event);
++    return event;
++  };
++  await act(() => {
++    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
++    input.value = "設計";
++    input.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++  expect(change).not.toHaveBeenCalled();
++  expect(input.value).toBe("設計");
++  await act(() => {
++    expect(press("Enter", { isComposing: true }).defaultPrevented).toBe(false);
++    expect(press("Escape", { isComposing: true }).defaultPrevented).toBe(false);
++    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
++    input.dispatchEvent(new Event("input", { bubbles: true }));
++    expect(press("Enter", {}, true).defaultPrevented).toBe(false);
++    expect(press("Escape", {}, true).defaultPrevented).toBe(false);
++    expect(press("Enter", { repeat: true }).defaultPrevented).toBe(true);
++  });
++  expect(change).toHaveBeenCalledExactlyOnceWith({ query: "設計" });
++  expect(step).not.toHaveBeenCalled();
++  expect(close).not.toHaveBeenCalled();
++  expect(document.activeElement).toBe(input);
++  await act(() => { press("Enter", { shiftKey: true }); press("Escape"); });
++  expect(step).toHaveBeenCalledExactlyOnceWith(-1);
++  expect(close).toHaveBeenCalledTimes(1);
++});

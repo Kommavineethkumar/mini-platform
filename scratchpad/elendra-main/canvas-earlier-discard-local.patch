@@ -1,0 +1,46 @@
+diff --git a/apps/canvas/src/WorkshopPanel.tsx b/apps/canvas/src/WorkshopPanel.tsx
+index b3463c384f17acf50610c7e7b49faa070acff369..a8818a87ce86eff9726b7efb6f087bf95b5e20df 100644
+--- a/apps/canvas/src/WorkshopPanel.tsx
++++ b/apps/canvas/src/WorkshopPanel.tsx
+@@ -354,6 +354,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
+   const [problem, setProblem] = useState<string | null>(null);
+   const [review, setReview] = useState<{ session: string; draft: Draft } | null>(null);
+   const [discarding, setDiscarding] = useState(false);
++  const discardPending = useRef(false);
+   const [refresh, setRefresh] = useState(0);
+   useEffect(() => {
+     if (page === null) return;
+@@ -365,12 +366,14 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
+   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
+   const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setPage(next); };
+   const confirmDiscard = async () => {
+-    if (!review || discarding || review.session === p.session) return;
++    if (!review || discardPending.current || review.session === p.session) return;
++    discardPending.current = true;
+     setDiscarding(true);
+     setProblem(null);
+     try { await discardEarlierDraft(p.kv, p.workspace, p.scope, p.author, review.session, review.draft); }
+     catch (e) { setProblem(explain(e)); }
+     finally {
++      discardPending.current = false;
+       setDiscarding(false);
+       setReview(null);
+       setResult(null);
+diff --git a/apps/canvas/test/workshop.ui.test.tsx b/apps/canvas/test/workshop.ui.test.tsx
+index caeb705b47f7e156755302df21db1e56ed3f6c00..3590583cbcbe389635678ef3e90257b8c6584618 100644
+--- a/apps/canvas/test/workshop.ui.test.tsx
++++ b/apps/canvas/test/workshop.ui.test.tsx
+@@ -377,7 +377,12 @@ it("discards only the confirmed earlier local idea and leaves the shared worksho
+   await b.click("Cancel discard");
+   expect(await b.kv.get(key)).toEqual([first, sibling, waiting]);
+   await b.click("Discard saved idea 1");
+-  await b.click("Discard local copy");
++  const swap = vi.spyOn(b.kv, "compareExchange");
++  const confirm = must(b.button("Discard local copy"), "discard confirmation");
++  await act(async () => { confirm.click(); confirm.click(); });
++  await vi.waitFor(() => expect([...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value)).toEqual([sibling.text, waiting.text]));
++  expect(swap).toHaveBeenCalledTimes(1);
++  expect(b.text()).not.toContain("The saved idea changed");
+   expect(await b.kv.get(key)).toEqual([sibling, waiting]);
+   await b.click("Hide earlier drafts");
+   await b.click("View earlier drafts");

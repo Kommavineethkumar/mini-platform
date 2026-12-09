@@ -1,0 +1,82 @@
+diff --git a/apps/browser/src/ui/Walkthrough.test.tsx b/apps/browser/src/ui/Walkthrough.test.tsx
+index 77b68474f..f02f32ace 100644
+--- a/apps/browser/src/ui/Walkthrough.test.tsx
++++ b/apps/browser/src/ui/Walkthrough.test.tsx
+@@ -710,6 +710,24 @@ describe("presenter", () => {
+     expect(toast).toHaveBeenCalledWith("Invite code copied");
+   });
+ 
++  it("keeps a guest refusal separate from page sharing and clears it on a successful retry", async () => {
++    presenter.waitingList = [guest];
++    await start();
++    let decline!: (error: Error) => void;
++    const firstInvite = new Promise<void>((_, reject) => { decline = reject; });
++    vi.mocked(presenter.invite).mockReturnValueOnce(firstInvite);
++    await act(async () => { press("Invite Ben"); press("Share this page"); });
++    await flush();
++    expect(root.textContent).toContain("Shared docs.example.");
++    await act(async () => { decline(new Error("Portal refused this invitation")); });
++    expect(root.textContent).toContain("Portal refused this invitation");
++    expect(root.textContent).toContain("Shared docs.example.");
++    await act(async () => { press("Invite Ben"); });
++    expect(presenter.invite).toHaveBeenCalledTimes(2);
++    expect(root.textContent).not.toContain("Portal refused this invitation");
++    expect(root.textContent).toContain("Shared docs.example.");
++  });
++
+   it.each([true, false])("drops stale walkthrough invite copy feedback after switching project (%s)", async copied => {
+     await start();
+     let finish!: (ok: boolean) => void;
+diff --git a/apps/browser/src/ui/Walkthrough.tsx b/apps/browser/src/ui/Walkthrough.tsx
+index 1eaf64b2f..0603e6916 100644
+--- a/apps/browser/src/ui/Walkthrough.tsx
++++ b/apps/browser/src/ui/Walkthrough.tsx
+@@ -874,6 +874,8 @@ function PresenterBar({ s }: { s: PresenterSession }) {
+   const { presenter } = s;
+   const [, setTick] = useState(0);
+   const [note, setNote] = useState<string | null>(null);
++  const [guestNotes, setGuestNotes] = useState<Record<string, string>>({});
++  const changingGuests = useRef(new Set<string>());
+   const [ending, setEnding] = useState(false);
+   const sharing = useRef(false);
+   const remembering = useRef(false);
+@@ -905,6 +907,21 @@ function PresenterBar({ s }: { s: PresenterSession }) {
+     return () => { off(); stop(); };
+   }, [queuedEnd, presenter, s]);
+ 
++  async function changeGuest(id: string, change: () => Promise<void>) {
++    if (!isCurrent() || changingGuests.current.has(id)) return;
++    changingGuests.current.add(id);
++    setGuestNotes((previous) => {
++      if (!Object.hasOwn(previous, id)) return previous;
++      const next = { ...previous };
++      delete next[id];
++      return next;
++    });
++    try { await change(); }
++    catch (error) {
++      if (isCurrent()) setGuestNotes((previous) => ({ ...previous, [id]: error instanceof Error ? error.message : "Could not change guest access." }));
++    } finally { changingGuests.current.delete(id); }
++  }
++
+   async function share() {
+     if (!tab || sharing.current || !isCurrent()) return;
+     sharing.current = true;
+@@ -999,13 +1016,15 @@ function PresenterBar({ s }: { s: PresenterSession }) {
+           {waiting.map((p) => (
+             <li key={p.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+               <span>{p.name} <span class="muted">wants to join</span></span>
+-              <Button size="sm" disabled={ending || queuedEnd || endRefused} label={`Invite ${p.name}`} onClick={() => { if (isCurrent()) void presenter.invite([p]).catch((e: Error) => setNote(e.message)); }}>Invite</Button>
++              <Button size="sm" disabled={ending || queuedEnd || endRefused} label={`Invite ${p.name}`} onClick={() => void changeGuest(p.id, () => presenter.invite([p]))}>Invite</Button>
++              {Object.hasOwn(guestNotes, p.id) && <span role="status">{guestNotes[p.id]}</span>}
+             </li>
+           ))}
+           {followers.map((f) => (
+             <li key={f.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+               <span>{f.name} <span class="muted">{followerText(f)}</span></span>
+-              <Button size="sm" label={`Remove ${f.name}`} onClick={() => { if (isCurrent()) void presenter.revoke(f.id).catch((e: Error) => setNote(e.message)); }}>Remove</Button>
++              <Button size="sm" label={`Remove ${f.name}`} onClick={() => void changeGuest(f.id, () => presenter.revoke(f.id))}>Remove</Button>
++              {Object.hasOwn(guestNotes, f.id) && <span role="status">{guestNotes[f.id]}</span>}
+             </li>
+           ))}
+         </ul>

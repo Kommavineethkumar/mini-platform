@@ -1,0 +1,251 @@
+diff --git a/apps/reader/src/ReviewPanel.tsx b/apps/reader/src/ReviewPanel.tsx
+index 43d9f33e..602bb57a 100644
+--- a/apps/reader/src/ReviewPanel.tsx
++++ b/apps/reader/src/ReviewPanel.tsx
+@@ -6,7 +6,7 @@ import { Icon } from "@mini/kit";
+ import { MiniApiError } from "@mini/sdk";
+ import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionPages } from "./review";
+ import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
+-import { replyReceiptStore, type PendingReply } from "./replyReceipts";
++import { matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
+ 
+ export interface ActiveReview {
+   view: ReviewView;
+@@ -52,6 +52,10 @@ type ReplyDrafts = {
+   pendingReply: (id: string) => PendingReply | undefined;
+   replyBlock: string;
+   checkReply: (pending: PendingReply) => void;
++  savedReply: (note: Note) => SavedReply | undefined;
++  keepReply: ((note: Note) => void) | undefined;
++  restoreReply: (note: Note) => void;
++  removeReply: (note: Note) => void;
+ };
+ const replyKey = (reviewId: string, noteId: string) => JSON.stringify([reviewId, noteId]);
+ 
+@@ -81,6 +85,22 @@ function ReviewPane(p: ReviewPanelProps) {
+   const scopeCurrent = () => !!account && !!workspace && (p.isDraftScopeCurrent?.(account, workspace) ?? true);
+   const replyStorage = useMemo(() => p.draftKv && account && workspace ? replyReceiptStore(p.draftKv, account, workspace) : null,
+     [p.draftKv, account, workspace]);
++  const savedReplyStorage = useMemo(() => p.draftKv && account && workspace ? savedReplyStore(p.draftKv, account, workspace) : null,
++    [p.draftKv, account, workspace]);
++  const [savedReplies, setSavedReplies] = useState<SavedReply[]>([]);
++  const [readySavedReplyStore, setReadySavedReplyStore] = useState<typeof savedReplyStorage>(null);
++  const savedReplyReady = !!savedReplyStorage && readySavedReplyStore === savedReplyStorage;
++  const replyAnchor = (note: Note) => ({ reviewId, commentId:note.id, revision:note.revision, contentHash:note.contentHash, page:note.anchor.page });
++  const savedReply = (note: Note) => savedReplyReady && scopeCurrent() ? savedReplies.find(row => matchesReplyDraft(row, replyAnchor(note))) : undefined;
++  useEffect(() => {
++    if (!savedReplyStorage) return;
++    let live = true;
++    void savedReplyStorage.list().then(rows => {
++      if (live && scopeCurrent()) { setSavedReplies(rows); setReadySavedReplyStore(savedReplyStorage); }
++    }, () => { if (live && scopeCurrent()) setError("Reader couldn't check saved reply drafts."); });
++    return () => { live = false; };
++  }, [savedReplyStorage]);
++
+   const [pendingReplies, setPendingReplies] = useState<PendingReply[]>([]);
+   const [readyReplyStore, setReadyReplyStore] = useState<typeof replyStorage>(null);
+   const replyReady = !!replyStorage && readyReplyStore === replyStorage;
+@@ -135,6 +155,43 @@ function ReviewPane(p: ReviewPanelProps) {
+     finally { submitting.current = false; setBusy(false); }
+   };
+ 
++  const keepReply = (note: Note) => run(async () => {
++    const body = getReply(note.id);
++    if (!savedReplyStorage || !savedReplyReady || !scopeCurrent() || visibleKey.current !== key
++        || !body.trim() || savedReply(note) || !mayEditReply(note.id)) return;
++    await savedReplyStorage.keep({ ...replyAnchor(note), body });
++    if (!scopeCurrent() || !visibleKey.current) return;
++    const rows = await savedReplyStorage.list();
++    if (!scopeCurrent() || !visibleKey.current) return;
++    setSavedReplies(rows);
++    setReplies(previous => {
++      const slot = replyKey(reviewId, note.id);
++      if (previous.get(slot) !== body) return previous;
++      const next = new Map(previous);
++      next.delete(slot);
++      return next;
++    });
++  });
++  const restoreReply = (note: Note) => run(async () => {
++    const saved = savedReply(note);
++    if (!saved || !savedReplyStorage || getReply(note.id) || visibleKey.current !== key || !mayEditReply(note.id)) return;
++    const rows = await savedReplyStorage.list();
++    if (!scopeCurrent() || visibleKey.current !== key) return;
++    setSavedReplies(rows);
++    const exact = rows.find(row => row.id === saved.id && matchesReplyDraft(row, replyAnchor(note)));
++    if (exact) setReplies(previous => {
++      const slot = replyKey(reviewId, note.id);
++      if (previous.has(slot) || previous.size >= MAX_REPLY_DRAFTS) return previous;
++      return new Map(previous).set(slot, exact.body);
++    });
++  });
++  const removeReply = (note: Note) => run(async () => {
++    const saved = savedReply(note);
++    if (!saved || !savedReplyStorage || visibleKey.current !== key) return;
++    await savedReplyStorage.remove(saved);
++    if (scopeCurrent() && visibleKey.current) setSavedReplies(await savedReplyStorage.list());
++  });
++
+   const replyStatusKey = (id: string) => replyKey(reviewId, id);
+   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
+   const sendReply = (note: Note) => run(async () => {
+@@ -283,6 +340,7 @@ function ReviewPane(p: ReviewPanelProps) {
+             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} submit={submitComment}
+             getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
+             checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
++            savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
+             busy={busy} />
+           : p.local ? <Share {...p} local={p.local} client={p.client} busy={busy} run={run} />
+           : <p class="empty">Open a PDF to share it for review, or open a review link.</p>}
+@@ -368,6 +426,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
+     <ul class="notes">
+       {p.notes.map((n) => {
+         const pending = p.pendingReply(n.id);
++        const saved = p.savedReply(n);
+         const message = p.replyMessage(n.id);
+         return (
+           <li key={n.id} class={n.outdated ? "note old" : "note"}>
+@@ -383,6 +442,13 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
+               <button type="button" class="link" disabled={p.busy} onClick={() => p.checkReply(pending)}>Check reply in Portal</button>
+               <details><summary>View private reply</summary><p class="note-body">{pending.body}</p></details>
+             </div> : !p.mayEditReply(n.id) && <p class="note-status">{p.replyBlock || "Finish an open reply before starting another."}</p>}
++            {!pending && (saved ? <div aria-label="Saved reply draft">
++              <p class="note-status">Saved privately on this device. Nothing was sent.</p>
++              <button type="button" class="link" disabled={p.busy || !!p.getReply(n.id) || !p.mayEditReply(n.id)}
++                onClick={() => p.restoreReply(n)}>Restore saved reply</button>
++              <button type="button" class="link" disabled={p.busy} onClick={() => p.removeReply(n)}>Remove saved reply</button>
++            </div> : p.keepReply && p.getReply(n.id).trim() && <button type="button" class="link" disabled={p.busy || !p.mayEditReply(n.id)}
++              onClick={() => p.keepReply?.(n)}>Keep reply draft</button>)}
+             {message && <p class="note-status" role="status">{message}</p>}
+           </li>
+         );
+diff --git a/apps/reader/src/replyReceipts.ts b/apps/reader/src/replyReceipts.ts
+index 04bcbe68..4fa07cad 100644
+--- a/apps/reader/src/replyReceipts.ts
++++ b/apps/reader/src/replyReceipts.ts
+@@ -8,14 +8,57 @@ const validId = (id: unknown): id is string => typeof id === "string" && /^[A-Za
+ const sameThread = (a: PendingReply, b: PendingReply) => a.reviewId === b.reviewId && a.commentId === b.commentId;
+ const positiveInt = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
+ 
+-function isPending(value: unknown): value is PendingReply {
++export type ReplyDraft = Omit<PendingReply, "requestId">;
++export type SavedReply = ReplyDraft & { id: string };
++
++function isDraft(value: unknown): value is ReplyDraft {
+   if (!value || typeof value !== "object") return false;
+-  const p = value as Partial<PendingReply>;
+-  return validId(p.reviewId) && validId(p.commentId) && validId(p.requestId) && p.requestId.length >= 16
++  const p = value as Partial<ReplyDraft>;
++  return validId(p.reviewId) && validId(p.commentId)
+     && positiveInt(p.revision) && positiveInt(p.page) && typeof p.contentHash === "string" && /^[a-f0-9]{64}$/.test(p.contentHash)
+     && typeof p.body === "string" && p.body.length <= 4000 && !!p.body.trim();
+ }
+ 
++function isPending(value: unknown): value is PendingReply {
++  if (!isDraft(value)) return false;
++  const id = (value as Partial<PendingReply>).requestId;
++  return validId(id) && id.length >= 16;
++}
++
++export const matchesReplyDraft = (a: ReplyDraft, b: Omit<ReplyDraft, "body">) =>
++  a.reviewId === b.reviewId && a.commentId === b.commentId && a.revision === b.revision
++    && a.contentHash === b.contentHash && a.page === b.page;
++
++export function savedReplyStore(kv: DraftKv, account: string, workspace: string) {
++  const key = `reader.saved-reply-drafts.v1:${encodeURIComponent(account)}`;
++  async function read(): Promise<SavedReply[] | undefined> {
++    const rows = await kv.get(key, workspace);
++    if (rows === undefined) return undefined;
++    if (Array.isArray(rows) && rows.length <= MAX_PENDING_REPLIES
++        && rows.every(row => isDraft(row) && validId((row as Partial<SavedReply>).id))) return rows;
++    throw new Error("Reader couldn't read the reply drafts saved on this device.");
++  }
++  async function replace(before: SavedReply[] | undefined, after: SavedReply[]) {
++    if (await kv.compareExchange?.(key, before, after.length ? after : undefined, workspace) !== true) {
++      throw new Error("Saved replies changed in another Reader view. Reopen this panel to check.");
++    }
++  }
++  return {
++    list: async () => (await read()) ?? [],
++    async keep(draft: ReplyDraft) {
++      if (!isDraft(draft)) throw new Error("Reader couldn't save this exact reply draft.");
++      const before = await read(), rows = before ?? [];
++      if (rows.some(row => matchesReplyDraft(row, draft))) throw new Error("A draft for this comment is already saved here.");
++      if (rows.length >= MAX_PENDING_REPLIES) throw new Error("Remove a saved reply before keeping another.");
++      await replace(before, [...rows, { ...draft, id: crypto.randomUUID() }]);
++    },
++    async remove(draft: SavedReply) {
++      const before = await read();
++      if (before?.some(row => row.id === draft.id)) await replace(before, before.filter(row => row.id !== draft.id));
++    },
++  };
++}
++
+ export function matchesReply(pending: PendingReply, receipt: ReplyReceipt | undefined) {
+   return !!receipt && validId(receipt.replyId) && pending.requestId === receipt.requestId
+     && pending.commentId === receipt.commentId && pending.revision === receipt.revision
+diff --git a/apps/reader/test/review-panel.test.tsx b/apps/reader/test/review-panel.test.tsx
+index 87a5596c..d53883cd 100644
+--- a/apps/reader/test/review-panel.test.tsx
++++ b/apps/reader/test/review-panel.test.tsx
+@@ -250,6 +250,60 @@ describe("review panel", () => {
+     expect(posts()).toHaveLength(1);
+   });
+ 
++  it("keeps an unsent reply privately and restores it only to the original review and comment", async () => {
++    const hash = "a".repeat(64);
++    const note: Note = { id:"note_saved", revision:1, contentHash:hash, body:"Original comment", author:meta.createdBy, createdAt:1,
++      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
++      onLatest:{ revision:2, state:"same_page", pages:[2] },
++      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
++      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
++    const device = draftDevice();
++    const { request } = client();
++    const show = (account = "acct", workspace = "workspace", reviewId = "drv_1", contentHash = hash) => act(() => {
++      const c = new ReviewClient({ request } as unknown as PortalApi, account);
++      const v = { ...view, review:{ ...view.review, id:reviewId }, revisions:[{ ...meta, sha256:contentHash }, must(view.revisions[1])],
++        comments:[{ ...note, contentHash, reference:{ ...note.reference, reviewId } }] };
++      render(<ReviewPanel {...base} client={c} active={active({ view:v })} selection={() => ""}
++        draftKv={device} draftWorkspace={workspace} />, host);
++    });
++    const field = () => must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'));
++    await show();
++    await vi.waitFor(() => expect(field().readOnly).toBe(false));
++    await type(field(), "Only my unsent reply");
++    await press("Keep reply draft");
++    await vi.waitFor(() => expect(control("Restore saved reply")).toBeDefined());
++    expect(field().value).toBe("");
++    expect(request).not.toHaveBeenCalled();
++    await act(() => render(null, host));
++    for (const scope of [
++      ["other", "workspace", "drv_1", hash],
++      ["acct", "other-workspace", "drv_1", hash],
++      ["acct", "workspace", "drv_2", hash],
++      ["acct", "workspace", "drv_1", "b".repeat(64)],
++    ]) {
++      await show(...scope as [string, string, string, string]);
++      expect(control("Restore saved reply")).toBeUndefined();
++      expect(field().value).toBe("");
++    }
++    await show();
++    await vi.waitFor(() => expect(control("Restore saved reply")).toBeDefined());
++    expect(field().value).toBe("");
++    await type(field(), "A newer unsaved reply");
++    expect(control("Restore saved reply")?.disabled).toBe(true);
++    expect(field().value).toBe("A newer unsaved reply");
++    await type(field(), "");
++    await press("Restore saved reply");
++    await vi.waitFor(() => expect(field().value).toBe("Only my unsent reply"));
++    await press("Remove saved reply");
++    await vi.waitFor(() => expect(control("Remove saved reply")).toBeUndefined());
++    expect(field().value).toBe("Only my unsent reply");
++    await act(() => render(null, host));
++    await show();
++    await vi.waitFor(() => expect(field().readOnly).toBe(false));
++    expect(control("Restore saved reply")).toBeUndefined();
++    expect(request).not.toHaveBeenCalled();
++  });
++
+   it("P164 checks one exact saved reply after reopening and never posts it again", async () => {
+     const hash = "a".repeat(64);
+     const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,

@@ -1,0 +1,21 @@
+$ vitest run --passWithNoTests src/ui/Omnibox.test.tsx src/ui/Main.toolbar.test.ts src/ui/Main.shortcuts.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stdout | src/ui/Omnibox.test.tsx > Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed
+[measure] suggest() runs for 7 keys typed 15 ms apart: 3
+
+ ✓ src/ui/Omnibox.test.tsx (9 tests) 138ms
+ ✓ src/ui/Main.shortcuts.test.ts (3 tests) 467ms
+   ✓ closes the currently selected tab after tabs change  338ms
+ ✓ src/ui/Main.toolbar.test.ts (13 tests) 2648ms
+   ✓ does not find after the user closes Find during the debounce delay  350ms
+   ✓ ignores a late Find error and runs a new query once when Enter beats debounce  349ms
+   ✓ waits for Find composition and ignores a held Enter before running one fresh search  578ms
+
+ Test Files  3 passed (3)
+      Tests  25 passed (25)
+   Start at  16:16:48
+   Duration  4.04s (transform 933ms, setup 0ms, collect 2.21s, tests 3.25s, environment 573ms, prepare 116ms)
+
+$ tsc -p tsconfig.json --noEmit

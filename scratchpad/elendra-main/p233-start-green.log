@@ -1,0 +1,69 @@
+
+> @mini-app/focus@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ✓ test/worker.test.ts (13 tests) 16ms
+ ✓ test/schedule.test.ts (11 tests) 17ms
+ ✓ test/digest-validation.test.ts (31 tests) 18ms
+ ❯ test/ui.test.tsx (20 tests | 1 failed) 163ms
+   ✓ Focus chrome > standalone keeps the Focus masthead 8ms
+   ✓ Focus chrome > in the shell omits the duplicate masthead and titles the timer session 3ms
+   ✓ Focus chrome > idle setup previews the chosen preset on the dial and in the start CTA 1ms
+   ✓ Focus chrome > names paused and completed sessions 0ms
+   ✓ Focus chrome > shows a designed refusal as its plain message 7ms
+   ✓ counts down locally and settles at the deadline without per-second host calls 4ms
+   ✓ skips hidden countdown redraws while still settling the deadline 5ms
+   ✓ reconciles remote session changes, later digests and reconnect gaps 5ms
+   ✓ reads nothing for a storage change while parked, and catches up when shown again 1ms
+   ✓ reloads on workspace switch and filters old workspace events 1ms
+   ✓ discards an old workspace response and serializes the replacement read 53ms
+   ✓ uses a slow idle fallback and counts down an old status without endsAt 3ms
+   ✓ counts down correctly when the host clock differs by -3600000 milliseconds 2ms
+   ✓ counts down correctly when the host clock differs by 3600000 milliseconds 1ms
+   × keeps unsent setup and preset drafts with their original workspace 5ms
+     → expected [ …(3) ] to deeply equal [ '', '', '25' ]
+   ✓ keeps a chosen preset when the list order changes 1ms
+   ✓ does not announce an old workspace's delayed completion 54ms
+   ✓ does not start a Focus block on IME confirmation or a repeated Enter 3ms
+   ✓ does not keep toggling a Focus timer when Space is held 2ms
+   ✓ submits one Focus start for rapid Enter and click, keeping the intention if refused 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > keeps unsent setup and preset drafts with their original workspace
+AssertionError: expected [ …(3) ] to deeply equal [ '', '', '25' ]
+
+- Expected
++ Received
+
+  [
+-   "",
+-   "",
+-   "25",
++   "Draft only for first workspace",
++   "Original preset draft",
++   "65",
+  ]
+
+ ❯ test/ui.test.tsx:220:60
+    218|   mocks.context.workspace = "local:two";
+    219|   await emit("context");
+    220|   expect([title().value, preset().value, minutes().value]).toEqual([""…
+       |                                                            ^
+    221|   await fill(title(), "Second workspace task");
+    222|   await act(async () => host.querySelector<HTMLButtonElement>(".cta")!…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 3 passed (4)
+      Tests  1 failed | 74 passed (75)
+   Start at  22:16:17
+   Duration  1.13s (transform 424ms, setup 0ms, collect 610ms, tests 213ms, environment 187ms, prepare 183ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/focus@0.1.0 test: `vitest run --passWithNoTests`
+Exit status 1

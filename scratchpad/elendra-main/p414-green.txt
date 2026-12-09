@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests src/ui/Offscreen.test.tsx src/integrations.test.ts src/integrations.private.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/integrations.test.ts (11 tests) 4ms
+ ✓ src/integrations.private.test.ts (10 tests) 4ms
+ ✓ src/ui/Offscreen.test.tsx (10 tests) 629ms
+
+ Test Files  3 passed (3)
+      Tests  31 passed (31)
+   Start at  13:21:41
+   Duration  2.18s (transform 330ms, setup 0ms, collect 1.25s, tests 637ms, environment 554ms, prepare 273ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,37 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.test.tsx (4 tests | 1 failed) 125ms
+   ✓ drafts and hands the live text to the Agent 11ms
+   ✓ standalone keeps the Check-ins heading 2ms
+   ✓ in the shell hides the duplicate heading and retitles when switching to release gates 3ms
+   × keeps newer typing when a requested task draft arrives late 109ms
+     → expected '- Done work' to be 'A newer manual check-in' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > keeps newer typing when a requested task draft arrives late
+AssertionError: expected '- Done work' to be 'A newer manual check-in' // Object.is equality
+
+Expected: "A newer manual check-in"
+Received: "- Done work"
+
+ ❯ test/ui.test.tsx:60:49
+     58|   await act(async () => { finish(board); });
+     59|   await vi.waitFor(() => expect(draft.disabled).toBe(false));
+     60|   expect(host.querySelector("textarea")?.value).toBe("A newer manual c…
+       |                                                 ^
+     61|   expect(host.textContent).toContain("Your draft has changed");
+     62| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  13:56:23
+   Duration  728ms (transform 168ms, setup 0ms, collect 207ms, tests 125ms, environment 182ms, prepare 37ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/ui.test.tsx

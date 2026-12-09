@@ -1,0 +1,269 @@
+$ vitest run --passWithNoTests test/review-panel.test.tsx -t "keeps the current PDF when a comment refresh"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/review-panel.test.tsx (24 tests | 2 failed | 22 skipped) 15ms
+   ↓ review panel > quotes the passage picked in the document, tied to the revision and hash on screen
+   × review panel > keeps the current PDF when a comment refresh returns a different review or project: {"id":"drv_other","projectId":"prj_1"} 12ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "comments": Array [],
+        "review": Object {
+          "canRevise": false,
+          "id": "drv_other",
+          "latestRevision": 2,
+          "projectId": "prj_1",
+          "title": "Wrong fixture review",
+        },
+        "revisions": Array [
+          Object {
+            "bytes": 10,
+            "createdAt": 1,
+            "createdBy": Object {
+              "id": "u1",
+              "name": "Rahul",
+            },
+            "fileName": "plan.pdf",
+            "pages": 2,
+            "readable": true,
+            "revision": 1,
+            "sha256": "abc",
+            "textPages": 2,
+          },
+          Object {
+            "bytes": 10,
+            "createdAt": 1,
+            "createdBy": Object {
+              "id": "u1",
+              "name": "Rahul",
+            },
+            "fileName": "plan.pdf",
+            "pages": 2,
+            "readable": true,
+            "revision": 2,
+            "sha256": "def",
+            "textPages": 2,
+          },
+        ],
+      },
+    ]
+
+
+Number of calls: 1
+
+   × review panel > keeps the current PDF when a comment refresh returns a different review or project: {"id":"drv_1","projectId":"prj_other"} 3ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "comments": Array [],
+        "review": Object {
+          "canRevise": false,
+          "id": "drv_1",
+          "latestRevision": 2,
+          "projectId": "prj_other",
+          "title": "Wrong fixture review",
+        },
+        "revisions": Array [
+          Object {
+            "bytes": 10,
+            "createdAt": 1,
+            "createdBy": Object {
+              "id": "u1",
+              "name": "Rahul",
+            },
+            "fileName": "plan.pdf",
+            "pages": 2,
+            "readable": true,
+            "revision": 1,
+            "sha256": "abc",
+            "textPages": 2,
+          },
+          Object {
+            "bytes": 10,
+            "createdAt": 1,
+            "createdBy": Object {
+              "id": "u1",
+              "name": "Rahul",
+            },
+            "fileName": "plan.pdf",
+            "pages": 2,
+            "readable": true,
+            "revision": 2,
+            "sha256": "def",
+            "textPages": 2,
+          },
+        ],
+      },
+    ]
+
+
+Number of calls: 1
+
+   ↓ review panel > P105 keeps an unsent comment on its original page and passage
+   ↓ review panel > P105 does not show a private draft after switching Portal accounts
+   ↓ review panel > P105 keeps a private draft across reopen without replacing newer text or auto-sending
+   ↓ review panel > keeps a confirmed comment separate from a failed review refresh
+   ↓ review panel > keeps a confirmed reply separate from a failed review refresh
+   ↓ review panel > keeps a delayed send error and its unsent text with the originating review
+   ↓ review panel > sends one review comment while its first submission is still pending
+   ↓ review panel > keeps a reply with its original thread across revision and review changes without posting
+   ↓ review panel > keeps an unsent reply privately and restores it only to the original review and comment
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)
+   ↓ review panel > a selection that is not on the page's text becomes a page note and says so
+   ↓ review panel > a page without a text layer shows the text fallback in place of a passage
+   ↓ review panel > waits for the text before sharing, then lists exactly what leaves
+   ↓ review panel > without a Portal, explains that reading still works
+   ↓ share a review to the selected project > clears the selected revision immediately when the project changes
+   ↓ share a review to the selected project > distinguishes an unavailable project directory from a confirmed empty one
+   ↓ share a review to the selected project > retries the exact project after a failed review list before allowing publication
+   ↓ share a review to the selected project > ignores a late project response and revises only the matching selected review
+   ↓ P105 real Portal keeps a draft on the reviewed passage while two people change revisions
+   ↓ P164 real Portal confirms a lost reply on its original thread after Reader reopens
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-panel.test.tsx > review panel > keeps the current PDF when a comment refresh returns a different review or project: {"id":"drv_other","projectId":"prj_1"}
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "comments": Array [],
+        "review": Object {
+          "canRevise": false,
+          "id": "drv_other",
+          "latestRevision": 2,
+          "projectId": "prj_1",
+          "title": "Wrong fixture review",
+        },
+        "revisions": Array [
+          Object {
+            "bytes": 10,
+            "createdAt": 1,
+            "createdBy": Object {
+              "id": "u1",
+              "name": "Rahul",
+            },
+            "fileName": "plan.pdf",
+            "pages": 2,
+            "readable": true,
+            "revision": 1,
+            "sha256": "abc",
+            "textPages": 2,
+          },
+          Object {
+            "bytes": 10,
+            "createdAt": 1,
+            "createdBy": Object {
+              "id": "u1",
+              "name": "Rahul",
+            },
+            "fileName": "plan.pdf",
+            "pages": 2,
+            "readable": true,
+            "revision": 2,
+            "sha256": "def",
+            "textPages": 2,
+          },
+        ],
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/review-panel.test.tsx:84:27
+     82|     await submit(must(host.querySelector<HTMLFormElement>(".note-form"…
+     83|     expect(request.mock.calls.filter(([, method]) => method === "POST"…
+     84|     expect(onChanged).not.toHaveBeenCalled();
+       |                           ^
+     85|     await vi.waitFor(() => expect(host.textContent).toContain("Comment…
+     86|     expect(host.textContent).not.toContain("Wrong fixture review");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/review-panel.test.tsx > review panel > keeps the current PDF when a comment refresh returns a different review or project: {"id":"drv_1","projectId":"prj_other"}
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "comments": Array [],
+        "review": Object {
+          "canRevise": false,
+          "id": "drv_1",
+          "latestRevision": 2,
+          "projectId": "prj_other",
+          "title": "Wrong fixture review",
+        },
+        "revisions": Array [
+          Object {
+            "bytes": 10,
+            "createdAt": 1,
+            "createdBy": Object {
+              "id": "u1",
+              "name": "Rahul",
+            },
+            "fileName": "plan.pdf",
+            "pages": 2,
+            "readable": true,
+            "revision": 1,
+            "sha256": "abc",
+            "textPages": 2,
+          },
+          Object {
+            "bytes": 10,
+            "createdAt": 1,
+            "createdBy": Object {
+              "id": "u1",
+              "name": "Rahul",
+            },
+            "fileName": "plan.pdf",
+            "pages": 2,
+            "readable": true,
+            "revision": 2,
+            "sha256": "def",
+            "textPages": 2,
+          },
+        ],
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/review-panel.test.tsx:84:27
+     82|     await submit(must(host.querySelector<HTMLFormElement>(".note-form"…
+     83|     expect(request.mock.calls.filter(([, method]) => method === "POST"…
+     84|     expect(onChanged).not.toHaveBeenCalled();
+       |                           ^
+     85|     await vi.waitFor(() => expect(host.textContent).toContain("Comment…
+     86|     expect(host.textContent).not.toContain("Wrong fixture review");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 22 skipped (24)
+   Start at  16:01:04
+   Duration  818ms (transform 370ms, setup 0ms, collect 495ms, tests 15ms, environment 128ms, prepare 37ms)
+
+error: script "test" exited with code 1

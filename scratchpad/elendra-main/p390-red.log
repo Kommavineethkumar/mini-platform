@@ -1,0 +1,64 @@
+$ vitest run --passWithNoTests src/workspaces-home-ui.test.ts -t "keeps a late workspace access"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/workspaces-home-ui.test.ts (15 tests | 2 failed | 13 skipped) 175ms
+   ↓ splits the member's workspaces into Mine and Available with people and project counts
+   ↓ opens a workspace from its row and offers a way back
+   ↓ still lists a workspace when its counts cannot be read, and omits Available when empty
+   ↓ says so when the member is in no workspace
+   ↓ keeps the working view for organisation admins
+   ↓ helpers: role labels, sub line, split
+   ↓ offers Request access on a workspace the member is not in, names who it goes to, and shows Requested afterwards
+   ↓ still shows Requested after a reload, from the server's pending request
+   ↓ keeps the button and says why when the request fails
+   ↓ offers a read-only access-list retry after an outage (member: false)
+   ↓ offers a read-only access-list retry after an outage (member: true)
+   ↓ keeps the existing empty view for an older Portal without access requests
+   ↓ sends one access request while pending and allows a separate retry after refusal
+   × keeps a late workspace access success off the workspace detail 96ms
+     → expected 'at:workspaces:productAll your workspa…' not to contain 'Request sent to Priya Nair'
+   × keeps a late workspace access refusal off the workspace detail 78ms
+     → expected 'at:workspaces:productAll your workspa…' not to contain 'down'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/workspaces-home-ui.test.ts > keeps a late workspace access success off the workspace detail
+AssertionError: expected 'at:workspaces:productAll your workspa…' not to contain 'Request sent to Priya Nair'
+
+Expected: "Request sent to Priya Nair"
+Received: "at:workspaces:productAll your workspacesWorkspacesWhere your organisation works together.ProductproductProductYou are not a member of this workspaceProjectsMembersRequest sent to Priya NairDismiss"
+
+ ❯ src/workspaces-home-ui.test.ts:229:32
+    227|   const previousReads = reads().length;
+    228|   await act(async () => { release(); await waiting; await new Promise(…
+    229|   expect(root.textContent).not.toContain("Request sent to Priya Nair");
+       |                                ^
+    230|   expect(root.textContent).not.toContain("down");
+    231|   expect(reads()).toHaveLength(previousReads);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/workspaces-home-ui.test.ts > keeps a late workspace access refusal off the workspace detail
+AssertionError: expected 'at:workspaces:productAll your workspa…' not to contain 'down'
+
+Expected: "down"
+Received: "at:workspaces:productAll your workspacesWorkspacesWhere your organisation works together.ProductproductProductYou are not a member of this workspaceProjectsMembersdownDismiss"
+
+ ❯ src/workspaces-home-ui.test.ts:230:32
+    228|   await act(async () => { release(); await waiting; await new Promise(…
+    229|   expect(root.textContent).not.toContain("Request sent to Priya Nair");
+    230|   expect(root.textContent).not.toContain("down");
+       |                                ^
+    231|   expect(reads()).toHaveLength(previousReads);
+    232|   expect(writes()).toHaveLength(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 13 skipped (15)
+   Start at  11:21:06
+   Duration  2.12s (transform 1.01s, setup 0ms, collect 1.44s, tests 175ms, environment 198ms, prepare 46ms)
+
+error: script "test" exited with code 1

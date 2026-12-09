@@ -1,0 +1,21 @@
+
+> @mini-app/focus@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ✓ test/worker.test.ts (13 tests) 16ms
+ ✓ test/schedule.test.ts (11 tests) 17ms
+ ✓ test/digest-validation.test.ts (31 tests) 17ms
+ ✓ test/ui.test.tsx (19 tests) 150ms
+
+ Test Files  4 passed (4)
+      Tests  74 passed (74)
+   Start at  22:11:28
+   Duration  920ms (transform 384ms, setup 0ms, collect 545ms, tests 200ms, environment 128ms, prepare 159ms)
+
+
+> @mini-app/focus@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+> tsc -p tsconfig.json --noEmit
+

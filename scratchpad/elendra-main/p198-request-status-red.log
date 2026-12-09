@@ -1,0 +1,30 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.28s
+     Running tests/workspace_access.rs (target/debug/deps/workspace_access-e1fc2f2d3eef5bb0)
+
+running 1 test
+test requester_reads_the_exact_workspace_request_without_replaying_a_decision ... FAILED
+
+failures:
+
+---- requester_reads_the_exact_workspace_request_without_replaying_a_decision stdout ----
+
+This portal has no operator yet.
+  Setup code: V9BQZ-TCKJ3-T8W9Q-QSV5T-DYV3X
+  Open http://127.0.0.1:61446 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+thread 'requester_reads_the_exact_workspace_request_without_replaying_a_decision' (1734497) panicked at crates/mini-portal/tests/common/mod.rs:236:9:
+assertion `left == right` failed: unexpected response: {"error":{"code":"not_found","message":"No such endpoint."}}
+  left: 404
+ right: 200
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    requester_reads_the_exact_workspace_request_without_replaying_a_decision
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.27s
+
+error: test failed, to rerun pass `-p mini-portal --test workspace_access`

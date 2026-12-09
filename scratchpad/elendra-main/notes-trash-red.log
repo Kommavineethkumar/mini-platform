@@ -1,0 +1,52 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests test/notes2.ui.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/notes2.ui.test.tsx (12 tests | 1 failed) 186ms
+   ✓ Write / Split / Preview > renders Markdown as elements, with only safe links, and no editor in Preview 44ms
+   ✓ Write / Split / Preview > ticking a box rewrites exactly that line of the note and saves it 24ms
+   ✓ tags and backlinks > lists tag pills that filter the list 7ms
+   ✓ tags and backlinks > a [[link]] opens the matching note, which shows what links to it 18ms
+   ✓ tags and backlinks > a [[link]] to a note that does not exist offers to create it 12ms
+   ✓ tags and backlinks > view params open a tag filter and a mode 9ms
+   ✓ Trash > delete moves the note to Trash and the toast's Undo restores it 15ms
+   ✓ Trash > the Trash view shows deleted notes read-only, with Restore and Delete permanently 10ms
+   ✓ Trash > does not resurrect a Trash row from a read that predates restore 11ms
+   ✓ Trash > does not resurrect a Trash row from a read that predates permanent delete 5ms
+   × Trash > sends one restore while a double click waits for confirmation 16ms
+     → expected 2 to be 1 // Object.is equality
+   ✓ Trash > restores from Trash, and Empty Trash deletes everything in it for good 15ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/notes2.ui.test.tsx > Trash > sends one restore while a double click waits for confirmation
+AssertionError: expected 2 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ test/notes2.ui.test.tsx:213:31
+    211|     await act(async () => { finish({ ...PLAN, id: GONE.id, text: GONE.…
+    212|     await tick();
+    213|     expect(callsWhileWaiting).toBe(1);
+       |                               ^
+    214|     expect(sdk.toast.mock.calls.filter(([message]) => message === "Not…
+    215|     expect(host.querySelector("textarea")?.value).toBe(GONE.text);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 passed (12)
+   Start at  17:21:01
+   Duration  1.43s (transform 391ms, setup 0ms, collect 532ms, tests 186ms, environment 303ms, prepare 116ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/notes@1.0.0 test: `vitest run --passWithNoTests test/notes2.ui.test.tsx`
+Exit status 1

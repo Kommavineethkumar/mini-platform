@@ -1,0 +1,23 @@
+
+running 1 test
+
+This portal has no operator yet.
+  Setup code: [disposable value removed]
+  Open http://127.0.0.1:55733 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/appsettings.test.ts (14 tests | 13 skipped) 445ms
+   ✓ Portal app settings form > keeps same-named projects on a disposable Portal separate  445ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 13 skipped (14)
+   Start at  10:31:08
+   Duration  1.47s (transform 418ms, setup 0ms, collect 583ms, tests 445ms, environment 171ms, prepare 42ms)
+
+test rendered_app_settings_keep_two_disposable_project_scopes_separate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 2.35s
+

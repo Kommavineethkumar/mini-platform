@@ -1,0 +1,10 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.16s
+     Running tests/bot_work.rs (target/debug/deps/bot_work-cbb31191bc0096c0)
+
+running 2 tests
+test a_held_report_is_kept_for_its_owner_alone_until_it_is_let_go_or_turned_down ... ok
+test a_held_report_that_waited_a_week_is_dropped_and_its_task_fails ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.53s
+

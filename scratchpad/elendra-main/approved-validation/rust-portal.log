@@ -1,0 +1,81 @@
+    Blocking waiting for file lock on build directory
+   Compiling mini-contract v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/crates/mini-contract)
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 02s
+     Running tests/bot_work.rs (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/debug/deps/bot_work-cbb31191bc0096c0)
+
+running 23 tests
+test a_held_report_is_kept_for_its_owner_alone_until_it_is_let_go_or_turned_down ... ok
+test a_lead_bot_splits_its_own_task_among_its_owners_registered_bots_three_levels_deep ... ok
+test a_stale_claim_is_taken_back_by_another_host ... ok
+test rendered_agent_reviews_the_exact_held_report_before_posting ... ignored, requires offline-installed Agent UI dependencies and Corepack
+test a_bot_reports_back_as_itself_and_only_its_owner_can_write_as_it ... ok
+test every_board_reader_sees_a_code_and_a_fixed_message_never_free_text ... ok
+test a_claim_lives_while_it_is_renewed_and_a_report_lands_only_with_the_claims_move_to_done ... ok
+test deferred_work_is_not_claimed_before_its_time_and_a_give_back_names_its_host ... ok
+test a_held_report_that_waited_a_week_is_dropped_and_its_task_fails ... ok
+test only_the_report_waiting_now_can_be_let_go_and_a_declined_one_never ... ok
+test bots_are_their_owners_alone_unless_shared ... ok
+test colleagues_assign_registered_bots_and_hear_how_the_work_went ... ok
+test a_subtask_of_someone_elses_task_is_theirs_too ... ok
+test a_bots_result_goes_to_a_teammates_review_and_the_decision_comes_back ... ok
+test only_the_owner_registers_and_the_list_shows_whose_work_starts_at_once ... ok
+test a_blocked_task_does_not_start_until_its_blocker_is_done_and_then_waits_for_a_start ... ok
+test reassigning_between_bots_cannot_flood_an_inbox ... ok
+test registering_a_bot_adopts_its_owners_free_text_agent_tasks_of_that_name ... ok
+test the_portals_default_shares_bots_until_an_org_chooses ... ok
+test the_work_view_names_who_shaped_a_task_for_the_owners_rules ... ok
+test whose_work_a_task_is_follows_who_wrote_its_title_and_notes ... ok
+test work_moves_only_along_the_table_by_compare_and_set_for_the_owner ... ok
+test work_a_report_hands_to_their_bot_reports_back_to_whoever_gave_them_the_task ... ok
+
+test result: ok. 22 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.86s
+
+     Running tests/checkin_snapshot_client.rs (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/debug/deps/checkin_snapshot_client-0298a98b1840a79d)
+
+running 3 tests
+test check_in_snapshot_is_visible_only_in_its_project ... ignored, requires offline-installed Check-ins UI dependencies and Corepack
+test check_in_stays_posted_when_snapshot_is_refused ... ignored, requires offline-installed Check-ins UI dependencies and Corepack
+test release_report_uses_only_reviewed_readiness_and_exact_scope ... ignored, requires offline-installed Check-ins UI dependencies and Corepack
+
+test result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/my_tasks_quick_add.rs (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/debug/deps/my_tasks_quick_add-e5066b4100b96596)
+
+running 1 test
+test one_composed_quick_add_is_visible_to_a_teammate ... ignored, requires offline-installed Team Board JS dependencies and Corepack
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/project_management.rs (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/debug/deps/project_management-ffd172e613adb09d)
+
+running 10 tests
+test rendered_checkin_retries_before_delayed_original_without_duplicate_or_snapshot ... ignored, requires offline-installed Check-ins UI dependencies and Corepack
+test rendered_checkin_uses_earlier_portal_without_automatically_reposting ... ignored, requires pinned earlier Mini CLI and offline Check-ins UI dependencies
+test rendered_workspace_and_check_in_each_post_once_to_a_disposable_portal ... ignored, requires offline-installed Portal UI dependencies and Corepack
+test summaries_scope_dependency_reads_and_follow_cross_workspace_blockers ... ok
+test summaries_hide_projects_the_caller_cannot_view ... ok
+test project_updates_redact_secrets_and_stream_only_to_project_members ... ok
+test migration_and_project_metadata_follow_project_roles ... ok
+test only_project_managers_and_admins_can_force_past_blockers ... ok
+test milestones_dependencies_and_project_rollups_stay_consistent ... ok
+test manual_checkin_operation_is_exact_and_removed_operation_cannot_recreate_update ... ok
+
+test result: ok. 7 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 1.95s
+
+     Running tests/schedule_reviewed_event.rs (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/debug/deps/schedule_reviewed_event-8b2c4fc8dd0a871a)
+
+running 2 tests
+test delayed_schedule_save_refuses_newer_event ... ignored, requires offline-installed Schedule UI dependencies and Corepack
+test delayed_schedule_series_deletion_refuses_newer_event ... ignored, requires offline-installed Schedule UI dependencies and Corepack
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/task_sheet_save.rs (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/debug/deps/task_sheet_save-4f4ea15cf9bc76b7)
+
+running 2 tests
+test conflicting_shared_edit_keeps_the_teammates_title ... ignored, requires offline-installed Team Board JS dependencies and Corepack
+test one_shared_edit_is_visible_to_a_teammate ... ignored, requires offline-installed Team Board JS dependencies and Corepack
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

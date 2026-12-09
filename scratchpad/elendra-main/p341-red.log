@@ -1,0 +1,103 @@
+$ vitest run --passWithNoTests src/template-actions.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/template-actions.test.tsx (2 tests | 2 failed) 49ms
+   × does not start a Save while the exact Catalog template Delete is being reviewed 42ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "template-org",
+      Object {
+        "items": Array [],
+        "name": "Fixture defaults",
+        "scopeId": "fixture",
+        "scopeKind": "org",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × drops a queued Delete confirmation after switching Catalog template targets 7ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "template-org",
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/template-actions.test.tsx > does not start a Save while the exact Catalog template Delete is being reviewed
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "template-org",
+      Object {
+        "items": Array [],
+        "name": "Fixture defaults",
+        "scopeId": "fixture",
+        "scopeKind": "org",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/template-actions.test.tsx:39:28
+     37|     await act(() => { button("Delete").click(); save.click(); });
+     38|     expect(world.confirm).toHaveBeenCalledTimes(1);
+     39|     expect(world.save).not.toHaveBeenCalled();
+       |                            ^
+     40|     expect(world.remove).not.toHaveBeenCalled();
+     41|     expect(save.disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/template-actions.test.tsx > drops a queued Delete confirmation after switching Catalog template targets
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "template-org",
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/template-actions.test.tsx:59:30
+     57|     await paint("ws-pilot");
+     58|     await act(async () => { answer(true); await review; });
+     59|     expect(world.remove).not.toHaveBeenCalled();
+       |                              ^
+     60|     expect(world.toast).not.toHaveBeenCalled();
+     61|     expect(button("Delete").disabled).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  08:27:23
+   Duration  2.53s (transform 965ms, setup 0ms, collect 1.47s, tests 49ms, environment 523ms, prepare 96ms)
+
+error: script "test" exited with code 1

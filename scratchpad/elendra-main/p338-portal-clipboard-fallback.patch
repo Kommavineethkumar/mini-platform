@@ -1,0 +1,72 @@
+diff --git a/apps/portal/src/clipboard-fallback.test.ts b/apps/portal/src/clipboard-fallback.test.ts
+new file mode 100644
+index 000000000..d98f17234
+--- /dev/null
++++ b/apps/portal/src/clipboard-fallback.test.ts
+@@ -0,0 +1,38 @@
++// @vitest-environment happy-dom
++import { expect, it, vi } from "vitest";
++import { copyText } from "./kitx";
++
++it.each(["success", "refused", "throws", "new focus"] as const)("cleans up the Portal copy fallback after %s", async outcome => {
++  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
++  const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
++  const exportButton = document.createElement("button");
++  const other = document.createElement("input");
++  document.body.append(exportButton, other);
++  exportButton.focus();
++  const writeText = vi.fn(async () => { throw new Error("Sandboxed clipboard"); });
++  const copy = vi.fn(() => {
++    const field = document.querySelector("textarea");
++    expect(field?.value).toBe("action\nfixture.export");
++    field?.focus();
++    if (outcome === "throws") throw new Error("Copy blocked too");
++    if (outcome === "new focus") other.focus();
++    return outcome !== "refused";
++  });
++  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
++  Object.defineProperty(document, "execCommand", { configurable: true, value: copy });
++  try {
++    expect(await copyText("action\nfixture.export")).toBe(outcome === "success" || outcome === "new focus");
++    expect(writeText).toHaveBeenCalledExactlyOnceWith("action\nfixture.export");
++    expect(copy).toHaveBeenCalledExactlyOnceWith("copy");
++    expect(document.querySelector("textarea")).toBeNull();
++    expect(document.activeElement).toBe(outcome === "new focus" ? other : exportButton);
++  } finally {
++    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
++    else Reflect.deleteProperty(navigator, "clipboard");
++    if (exec) Object.defineProperty(document, "execCommand", exec);
++    else Reflect.deleteProperty(document, "execCommand");
++    document.querySelector("textarea")?.remove();
++    exportButton.remove();
++    other.remove();
++  }
++});
+diff --git a/apps/portal/src/kitx.tsx b/apps/portal/src/kitx.tsx
+index 55f05e59d..5ca8aa55f 100644
+--- a/apps/portal/src/kitx.tsx
++++ b/apps/portal/src/kitx.tsx
+@@ -190,14 +190,19 @@ export function useBusy(): [boolean, <T>(fn: () => Promise<T>) => Promise<T | un
+ 
+ export async function copyText(text: string): Promise<boolean> {
+   try { await navigator.clipboard.writeText(text); return true; } catch { /* sandboxed frames may refuse; fall back below */ }
++  if (typeof document === "undefined") return false;
++  const previousFocus = document.activeElement;
++  const ta = document.createElement("textarea");
+   try {
+-    const ta = document.createElement("textarea");
+     ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+     document.body.appendChild(ta); ta.select();
+-    const ok = document.execCommand("copy");
+-    ta.remove();
+-    return ok;
++    return document.execCommand("copy");
+   } catch { return false; }
++  finally {
++    const hadFocus = document.activeElement === ta;
++    ta.remove();
++    if (hadFocus && previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
++  }
+ }
+ 
+ export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {

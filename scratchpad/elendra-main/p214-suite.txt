@@ -1,0 +1,48 @@
+
+> @mini-app/canvas@0.2.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/tools.test.ts (8 tests) 4ms
+ ✓ test/chat.test.ts (6 tests) 9ms
+ ✓ test/spatial.test.ts (5 tests) 9ms
+ ✓ test/model.test.ts (14 tests) 19ms
+ ✓ test/collab.test.ts (4 tests) 5ms
+ ✓ test/feedback.test.ts (10 tests) 7ms
+ ✓ test/workshop.test.ts (26 tests) 7ms
+ ✓ test/widgets.test.ts (7 tests) 10ms
+ ✓ test/workshop.ui.test.tsx (22 tests | 5 skipped) 4763ms
+   ✓ recovers only the author's private drafts after the facilitator starts another workshop  417ms
+   ✓ a facilitated workshop > a second teammate on the same device cannot see or share the first teammate's unfinished ideas  314ms
+   ✓ a facilitated workshop > takes two teammates from private ideas to a published decision with assigned tasks, in the list view  454ms
+   ✓ a facilitated workshop > keeps a draft the portal refused, says so, and shares it after a reconnect without trying in a loop  361ms
+   ✓ a facilitated workshop > recovers the complete publication after a lost reply, without adding tasks  399ms
+ ✓ test/collab.ui.test.tsx (60 tests | 3 skipped) 18811ms
+   ✓ Canvas in a team workspace > a drawn rectangle reaches a teammate, and theirs shows up here  326ms
+   ✓ Canvas in a team workspace > a drag travels live on presence and lands as one durable write on release  399ms
+   ✓ Canvas in a team workspace > shows teammates' cursors and their in-flight drags  418ms
+   ✓ Canvas in a team workspace > moving a frame is one write whatever it holds, and its live drag carries only the frame  685ms
+   ✓ Canvas in a team workspace > a teammate's live drag of a frame moves what it holds here, from the frame's id alone  355ms
+   ✓ Canvas in a team workspace > shapes drawn, resized and written inside a frame are stored relative to it  955ms
+   ✓ Canvas in a team workspace > concurrent edits of different properties merge; the same property shows a conflict toast  459ms
+   ✓ Canvas in a team workspace > an undo issued while the delete is still on its way brings the shape back, and history matches the canvas  358ms
+   ✓ A canvas the first Canvas wrote, in canvas coordinates > the first writer to open it converts it once: the marker first, then each shape inside a frame  474ms
+   ✓ A canvas the first Canvas wrote, in canvas coordinates > two writers opening it at once both convert, and nothing moves twice  397ms
+   ✓ A canvas the first Canvas wrote, in canvas coordinates > a conversion the portal refuses part of (while it opens) is shown as the room holds it, and the next writer finishes it  484ms
+   ✓ A canvas the first Canvas wrote, in canvas coordinates > a conversion the portal refuses part of (once it is open) is shown as the room holds it, and the next writer finishes it  483ms
+   ✓ Canvas chat > restores an explicitly saved chat draft for its author and conversation without sending  318ms
+   ✓ Comments on frames > restores a local unsent draft on reopen, only for the same stable frame, board and writer  1039ms
+   ✓ Comments on frames > lets only the author copy a private draft after its frame is removed and Canvas reopens  464ms
+   ✓ Comments on frames > lets the original reviewer copy an unsent frame draft after becoming view-only  1102ms
+   ✓ Comments on frames > does not offer a second send after the panel is closed while a persisted submission is in flight  720ms
+   ✓ Comments on frames > restores unsent replies by exact thread and author, without posting when the panel reopens  659ms
+   ✓ Comments on frames > checks a pending comment's acknowledgement only while the frame is on screen, and once at once on show  1420ms
+   ✓ Comments on frames > a marker follows its frame when moved; a deleted frame keeps its thread as frame removed, and undo brings it back  472ms
+
+ Test Files  10 passed (10)
+      Tests  154 passed | 8 skipped (162)
+   Start at  10:32:49
+   Duration  20.29s (transform 1.58s, setup 0ms, collect 3.95s, tests 23.64s, environment 653ms, prepare 565ms)
+

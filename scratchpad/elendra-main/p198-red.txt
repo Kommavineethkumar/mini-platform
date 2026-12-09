@@ -1,0 +1,69 @@
+
+> @mini-app/teamboard@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+> vitest run --passWithNoTests test/task-refresh.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/task-refresh.test.tsx (13 tests | 3 failed | 1 skipped) 77ms
+   ✓ onTaskChanges > is one refetch for a burst, for this org's tasks scope only 4ms
+   ✓ onTaskChanges > ignores other scopes and other orgs, and follows a resync or an event with no scope list 1ms
+   ✓ onTaskChanges > holds events while the frame is parked and refetches once when it is shown 1ms
+   ✓ onTaskChanges > stops: no listener and no timer is left 0ms
+   ✓ task sheet comments > refetches once for a burst of 20 events, not once per event 20ms
+   ✓ task sheet comments > renders the committed reply only once when refresh wins the race against the post response 14ms
+   ✓ task sheet comments > locks all comment composition while sending and refuses a duplicate Enter 6ms
+   × task sheet comments > does not let a stale old list replace newer comments 11ms
+     → expected ' To do · EngineeringBlocked byNothing…' to contain 'New teammate reply'
+   × task sheet comments > does not let a stale old error replace newer comments 8ms
+     → expected ' To do · EngineeringBlocked byNothing…' to contain 'New teammate reply'
+   × task sheet comments > keeps the last loaded comments when a refresh fails and retries with only a read 6ms
+     → expected ' To do · EngineeringBlocked byNothing…' to contain 'First comment'
+   ✓ task sheet comments > does not refetch on a personal board 4ms
+   ✓ board mentions > refetches the inbox once for a burst of 20 events while it is open 2ms
+   ↓ keeps one reply on a real Portal when a teammate reacts before confirmation arrives
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/task-refresh.test.tsx > task sheet comments > does not let a stale old list replace newer comments
+ FAIL  test/task-refresh.test.tsx > task sheet comments > does not let a stale old error replace newer comments
+AssertionError: expected ' To do · EngineeringBlocked byNothing…' to contain 'New teammate reply'
+
+Expected: "New teammate reply"
+Received: " To do · EngineeringBlocked byNothing is holding this task up.StatusTo doAssigneeUnassignedDueRiskNot setLowMediumHighLabelsCreated byPriya · Jan 1Mark as decisionInsert decision templateNotesComments · 1PPriyaJan 1First commentReply👍 ❤️ 🎉 👀 ✅ Mention a teammate Choose a person…DeleteCloseSave"
+
+ ❯ test/task-refresh.test.tsx:198:30
+    196|       await vi.advanceTimersByTimeAsync(0);
+    197|     });
+    198|     expect(root.textContent).toContain(reply.body);
+       |                              ^
+    199|     expect(root.textContent).not.toContain("Old connection timed out."…
+    200|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/task-refresh.test.tsx > task sheet comments > keeps the last loaded comments when a refresh fails and retries with only a read
+AssertionError: expected ' To do · EngineeringBlocked byNothing…' to contain 'First comment'
+
+Expected: "First comment"
+Received: " To do · EngineeringBlocked byNothing is holding this task up.StatusTo doAssigneeUnassignedDueRiskNot setLowMediumHighLabelsCreated byPriya · Jan 1Mark as decisionInsert decision templateNotesTemporary connection issue.CommentsNo comments yet.Mention a teammate Choose a person…DeleteCloseSave"
+
+ ❯ test/task-refresh.test.tsx:211:30
+    209|     });
+    210|     await burst();
+    211|     expect(root.textContent).toContain(original.body);
+       |                              ^
+    212|     expect(root.textContent).not.toContain("No comments yet.");
+    213|     const retry = [...root.querySelectorAll("button")].find(el => el.t…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 9 passed | 1 skipped (13)
+   Start at  10:05:51
+   Duration  1.27s (transform 587ms, setup 0ms, collect 783ms, tests 77ms, environment 176ms, prepare 51ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/teamboard@0.1.0 test: `vitest run --passWithNoTests test/task-refresh.test.tsx`
+Exit status 1

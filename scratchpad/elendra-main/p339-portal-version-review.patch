@@ -1,0 +1,135 @@
+diff --git a/apps/portal/src/sections/Server.tsx b/apps/portal/src/sections/Server.tsx
+index ea5538f61..4ccc3056e 100644
+--- a/apps/portal/src/sections/Server.tsx
++++ b/apps/portal/src/sections/Server.tsx
+@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
+ import { Button, Card, Field, Pill, Stat, Table } from "@mini/kit";
+ import { mini } from "@mini/sdk";
+ import * as api from "../portal";
+-import { Async, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, run, useBusy, useResource, PageHead } from "../kitx";
++import { Async, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
+ import { useSession, type Session } from "../session";
+ import { toPortalError } from "../host";
+ import { fmtDate, fmtTime } from "../util";
+@@ -319,17 +319,40 @@ export function VersionBlock() {
+   const [pkg, setPkg] = useState("");
+   const [version, setVersion] = useState("");
+   const [note, setNote] = useState("");
+-  const [busy, wrap] = useBusy();
++  const [busy, setBusy] = useState(false);
++  const pending = useRef<AbortController>();
++  useEffect(() => () => { pending.current?.abort(); }, []);
+   const ready = pkg.trim() !== "" && version.trim() !== "";
+   const act = async (block: boolean) => {
+-    if (!ready || busy) return;
+-    const id = pkg.trim(), v = version.trim();
+-    const ok = await confirmDialog(block
+-      ? { title: `Block ${id} ${v}?`, body: "The version is blocked in every organisation on this portal. It can no longer be installed or updated to, and members see it as blocked.", confirmLabel: "Block version", danger: true }
+-      : { title: `Unblock ${id} ${v}?`, body: "Members can install and update to this version again wherever it is still approved.", confirmLabel: "Unblock version" });
+-    if (!ok) return;
+-    await wrap(() => run({ doing: block ? "Blocking…" : "Unblocking…", done: block ? `Blocked ${id} ${v}` : `Unblocked ${id} ${v}` },
+-      () => (block ? api.blockVersion : api.unblockVersion)(id, v, note), () => setNote("")));
++    if (!ready || pending.current) return;
++    const account = api.getAccount();
++    const id = pkg.trim(), v = version.trim(), reason = note.trim();
++    const review = new AbortController();
++    pending.current = review;
++    setBusy(true);
++    const current = () => !review.signal.aborted && api.getAccount() === account;
++    try {
++      const description = block
++        ? "The version is blocked in every organisation on this portal. It can no longer be installed or updated to, and members see it as blocked."
++        : "Members can install and update to this version again wherever it is still approved.";
++      const ok = await confirmDialog({
++        title: `${block ? "Block" : "Unblock"} ${id} ${v}?`,
++        body: <>{description}{reason && <p>Audit reason: {reason}</p>}</>,
++        confirmLabel: block ? "Block version" : "Unblock version",
++        danger: block, signal: review.signal,
++      });
++      if (!ok || !current()) return;
++      await (block ? api.blockVersion : api.unblockVersion)(id, v, reason);
++      if (current()) {
++        toast(`${block ? "Blocked" : "Unblocked"} ${id} ${v}`);
++        setNote("");
++      }
++    } catch (e) {
++      if (current()) toast(toPortalError(e).message, "error");
++    } finally {
++      pending.current = undefined;
++      if (!review.signal.aborted) setBusy(false);
++    }
+   };
+   return <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+     <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>Block a package version</div>
+diff --git a/apps/portal/src/server-version-action.test.tsx b/apps/portal/src/server-version-action.test.tsx
+new file mode 100644
+index 000000000..ae2e33eb2
+--- /dev/null
++++ b/apps/portal/src/server-version-action.test.tsx
+@@ -0,0 +1,66 @@
++// @vitest-environment happy-dom
++import { h, render } from "preact";
++import { act } from "preact/test-utils";
++import { afterEach, expect, it, vi } from "vitest";
++
++const fixture = vi.hoisted(() => ({ account: "first", confirm: vi.fn(), block: vi.fn(), unblock: vi.fn(), toast: vi.fn() }));
++vi.mock("./kitx", async (orig) => ({
++  ...(await orig<typeof import("./kitx")>()), confirmDialog: fixture.confirm, toast: fixture.toast,
++}));
++vi.mock("./portal", async (orig) => ({
++  ...(await orig<typeof import("./portal")>()), getAccount: () => fixture.account, blockVersion: fixture.block, unblockVersion: fixture.unblock,
++}));
++
++const { VersionBlock } = await import("./sections/Server");
++const root = document.createElement("div");
++document.body.append(root);
++afterEach(async () => { await act(() => render(null, root)); vi.resetAllMocks(); fixture.account = "first"; });
++const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
++async function fill() {
++  await act(() => render(h(VersionBlock, {}), root));
++  await act(() => {
++    const inputs = [...root.querySelectorAll("input")];
++    ["com.fixture.notes", "1.2.0", "Fixture reason"].forEach((value, i) => {
++      inputs[i]!.value = value;
++      inputs[i]!.dispatchEvent(new Event("input", { bubbles: true }));
++    });
++  });
++}
++
++it("keeps one exact Server package action under review and through completion", async () => {
++  let approve!: (answer: boolean) => void;
++  let finish!: () => void;
++  const review = new Promise<boolean>(resolve => { approve = resolve; });
++  const writing = new Promise<void>(resolve => { finish = resolve; });
++  fixture.confirm.mockReturnValueOnce(review).mockResolvedValue(false);
++  fixture.block.mockReturnValueOnce(writing);
++  try {
++    await fill();
++    await act(() => { button("Block version").click(); button("Unblock version").click(); });
++    expect(fixture.confirm).toHaveBeenCalledTimes(1);
++    expect(fixture.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Block com.fixture.notes 1.2.0?" }));
++    expect([...root.querySelectorAll("input")].every(i => i.disabled)).toBe(true);
++    expect(fixture.block).not.toHaveBeenCalled();
++    await act(async () => { approve(true); await review; });
++    await vi.waitFor(() => expect(fixture.block).toHaveBeenCalledExactlyOnceWith("com.fixture.notes", "1.2.0", "Fixture reason"));
++    expect(button("Unblock version").disabled).toBe(true);
++    await act(async () => { finish(); await writing; });
++    expect(fixture.unblock).not.toHaveBeenCalled();
++    expect(fixture.toast).toHaveBeenCalledExactlyOnceWith("Blocked com.fixture.notes 1.2.0");
++    expect(button("Block version").disabled).toBe(false);
++  } finally { approve(false); finish(); }
++});
++
++it("drops an old Server version confirmation after changing Portal account", async () => {
++  let approve!: (answer: boolean) => void;
++  const review = new Promise<boolean>(resolve => { approve = resolve; });
++  fixture.confirm.mockReturnValueOnce(review);
++  try {
++    await fill();
++    await act(() => button("Unblock version").click());
++    fixture.account = "second";
++    await act(async () => { approve(true); await review; });
++    expect(fixture.unblock).not.toHaveBeenCalled();
++    expect(fixture.toast).not.toHaveBeenCalled();
++  } finally { approve(false); }
++});

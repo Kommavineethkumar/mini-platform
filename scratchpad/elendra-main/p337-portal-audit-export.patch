@@ -1,0 +1,94 @@
+diff --git a/apps/portal/src/audit-export-scope.test.ts b/apps/portal/src/audit-export-scope.test.ts
+index 87d62bffe..da9e57486 100644
+--- a/apps/portal/src/audit-export-scope.test.ts
++++ b/apps/portal/src/audit-export-scope.test.ts
+@@ -68,3 +68,38 @@ it("does not export the previous audit rows while a changed filter is waiting to
+   expect(csv).toContain("new.audit.event");
+   expect(csv).not.toContain("old.audit.event");
+ });
++
++it("starts one audit export before repaint and waits through the clipboard fallback", async () => {
++  fixture.account = "first";
++  const row = { id: "fixture-one", action: "fixture.export.once", at: Date.now(), actorKind: "system", targetKind: "fixture", targetId: "one" };
++  fixture.list.mockResolvedValue([row]);
++  let result!: (csv: string | null) => void;
++  const waiting = new Promise<string | null>(resolve => { result = resolve; });
++  let copied!: (ok: boolean) => void;
++  const clipboard = new Promise<boolean>(resolve => { copied = resolve; });
++  fixture.export.mockReturnValueOnce(waiting).mockResolvedValue("action\nfixture.export.once");
++  fixture.download.mockReturnValueOnce(false).mockReturnValue(true);
++  fixture.copy.mockReturnValueOnce(clipboard);
++  try {
++    await paint();
++    await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
++    const original = button("Export CSV");
++    await act(() => { original.click(); original.click(); });
++    expect(fixture.export).toHaveBeenCalledTimes(1);
++    expect(button("Exporting…")?.disabled).toBe(true);
++    await act(async () => { result(null); await waiting; });
++    await vi.waitFor(() => expect(fixture.copy).toHaveBeenCalledTimes(1));
++    expect(fixture.download).toHaveBeenCalledTimes(1);
++    expect(button("Exporting…")?.disabled).toBe(true);
++    expect(fixture.toast).not.toHaveBeenCalled();
++    await act(async () => { copied(true); await clipboard; });
++    await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
++    expect(fixture.toast).toHaveBeenCalledTimes(1);
++    await act(async () => { button("Export CSV").click(); });
++    expect(fixture.export).toHaveBeenCalledTimes(2);
++    expect(fixture.download).toHaveBeenCalledTimes(2);
++    expect(fixture.copy).toHaveBeenCalledTimes(1);
++  } finally {
++    result(null); copied(false);
++  }
++});
+diff --git a/apps/portal/src/sections/Audit.tsx b/apps/portal/src/sections/Audit.tsx
+index 4216fbae9..1dd01cfd8 100644
+--- a/apps/portal/src/sections/Audit.tsx
++++ b/apps/portal/src/sections/Audit.tsx
+@@ -36,6 +36,7 @@ function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> })
+   const dTarget = useDebounced(target, 200);
+   const ms = RANGES.find((r) => r.value === range)!.ms;
+   const [exporting, wrapExport] = useBusy();
++  const exportInFlight = useRef(false);
+   const filter = () => ({ actor: actor || undefined, action: dAction.trim() || undefined, target: dTarget.trim() || undefined, since: ms ? Date.now() - ms : undefined });
+   // Newer portals filter by target too (PO5); older ones ignore it, so the loaded rows are filtered here as well.
+   const queryKey = JSON.stringify([actor, dAction, dTarget, range]);
+@@ -58,20 +59,24 @@ function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> })
+   const cutOff = (res.data?.length ?? 0) >= AUDIT_LIMIT;
+ 
+   /** The portal's own export (up to AUDIT_EXPORT_MAX rows) when it has one, otherwise the rows shown. */
+-  const exportCsv = () => wrapExport(async () => {
+-    const isCurrent = () => active.current && renderedRevision === filterRevision.current;
+-    if (!isCurrent() || !current || !rows.length) return;
+-    const name = csvFileName("audit", s.org.name);
+-    let csv: string | null = null, server = false;
+-    try { csv = await api.auditCsvExport(org, { ...filter(), limit: AUDIT_EXPORT_MAX }); server = csv !== null; } catch { /* fall back to the rows on screen */ }
+-    if (!isCurrent()) return;
+-    if (csv === null) csv = auditCsv(rows, s.nameOf);
+-    const count = server ? Math.max(0, csvRecords(csv) - 1) : rows.length;
+-    const what = `${count} event${count === 1 ? "" : "s"}`;
+-    if (downloadText(name, csv)) { toast(server ? `Exported ${what} to ${name}` : `Exported the ${what} shown to ${name}`); return; }
+-    const copied = await copyText(csv);
+-    if (isCurrent()) toast(copied ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
+-  });
++  const exportCsv = () => {
++    if (exportInFlight.current) return;
++    exportInFlight.current = true;
++    return wrapExport(async () => {
++      const isCurrent = () => active.current && renderedRevision === filterRevision.current;
++      if (!isCurrent() || !current || !rows.length) return;
++      const name = csvFileName("audit", s.org.name);
++      let csv: string | null = null, server = false;
++      try { csv = await api.auditCsvExport(org, { ...filter(), limit: AUDIT_EXPORT_MAX }); server = csv !== null; } catch { /* fall back to the rows on screen */ }
++      if (!isCurrent()) return;
++      if (csv === null) csv = auditCsv(rows, s.nameOf);
++      const count = server ? Math.max(0, csvRecords(csv) - 1) : rows.length;
++      const what = `${count} event${count === 1 ? "" : "s"}`;
++      if (downloadText(name, csv)) { toast(server ? `Exported ${what} to ${name}` : `Exported the ${what} shown to ${name}`); return; }
++      const copied = await copyText(csv);
++      if (isCurrent()) toast(copied ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
++    }).finally(() => { exportInFlight.current = false; });
++  };
+ 
+   const hourly = useMemo(() => hourlyBuckets(rows.map((r) => r.at)), [rows]);
+   const peak = Math.max(0, ...hourly);

@@ -1,0 +1,12 @@
+$ vitest run test/composer-handoff.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/composer-handoff.test.tsx (6 tests | 1 skipped) 286ms
+
+ Test Files  1 passed (1)
+      Tests  5 passed | 1 skipped (6)
+   Start at  14:26:17
+   Duration  1.72s (transform 969ms, setup 0ms, collect 1.09s, tests 286ms, environment 138ms, prepare 37ms)
+
+$ tsc -p tsconfig.json --noEmit

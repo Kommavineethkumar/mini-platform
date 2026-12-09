@@ -1,0 +1,20 @@
+
+> @mini-app/files@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ✓ test/policy.test.ts (4 tests) 3ms
+ ✓ test/handoff.test.ts (4 tests) 3ms
+ ✓ test/core.test.ts (7 tests) 4ms
+ ✓ test/restore-disk-probe.test.ts (1 test) 9ms
+ ✓ test/worker.test.ts (24 tests) 48ms
+ ✓ test/search-flight.test.tsx (3 tests) 28ms
+ ✓ test/ui.test.tsx (27 tests) 195ms
+
+ Test Files  7 passed (7)
+      Tests  70 passed (70)
+   Start at  15:40:51
+   Duration  860ms (transform 339ms, setup 0ms, collect 709ms, tests 289ms, environment 458ms, prepare 359ms)
+

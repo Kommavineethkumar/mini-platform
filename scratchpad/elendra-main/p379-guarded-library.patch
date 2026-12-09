@@ -1,0 +1,208 @@
+diff --git a/ui/shell/src/api/client.ts b/ui/shell/src/api/client.ts
+index 5f230785b..e83e3a149 100644
+--- a/ui/shell/src/api/client.ts
++++ b/ui/shell/src/api/client.ts
+@@ -509,7 +509,7 @@ export const api = {
+     q.set("view", "slim");
+     return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
+   },
+-  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number }>("GET", `/api/v1/apps/${id}`),
++  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string } }>("GET", `/api/v1/apps/${id}`),
+   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
+   catalogWithStatus: async (): Promise<CatalogWithStatus> => {
+     const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", "/api/v1/catalog?context=current&includeStatus=1");
+@@ -555,6 +555,8 @@ export const api = {
+       scope: app.scope, sha256: app.sha256, installedAt: app.installedAt, ok, error,
+     }),
+   uninstall: (id: string, scope?: string, purge = false) => req("DELETE", `/api/v1/apps/${id}${q({ scope, purge: purge ? 1 : undefined })}`),
++  uninstallReviewed: (id: string, scope: string, review: string, purge: boolean) =>
++    req("POST", `/api/v1/apps/${encodeURIComponent(id)}/uninstall-reviewed`, { scope, review, purge }),
+   /** End the app's running worker calls, terminals and tokens without turning it off (CR F5). */
+   stopApp: (id: string) => req<{ id: string; stopped: { workerCalls: number; terminals: number; uiInvocations: number; tokens: number } }>("POST", `/api/v1/apps/${id}/stop`),
+   /** Running sessions (terminals) of the apps in the active context (CR F4). */
+diff --git a/ui/shell/src/pages/library/AppSettings.tsx b/ui/shell/src/pages/library/AppSettings.tsx
+index 0abb55998..50ce7f7ad 100644
+--- a/ui/shell/src/pages/library/AppSettings.tsx
++++ b/ui/shell/src/pages/library/AppSettings.tsx
+@@ -26,6 +26,7 @@ export function AppSettings(props: {
+   const [errors, setErrors] = useState<Record<string, string>>({});
+   const [reviewedInstall, setReviewedInstall] = useState<string | null>(null);
+   const uninstalling = useRef(false);
++  const [uninstallNeedsCheck, setUninstallNeedsCheck] = useState(false);
+   const [purge, setPurge] = useState(false);
+   const save = useAction();
+   const toggle = useAction();
+@@ -35,8 +36,9 @@ export function AppSettings(props: {
+ 
+   const a = app.data;
+   const active = props.tree?.active;
+-  const installKey = a?.id === props.appId && !a.required
+-    ? JSON.stringify([a.id, scopeParam(a.scope), a.version, a.source, a.sha256, a.installedAt, active?.account, active?.org, active?.workspace, active?.project])
++  const removalReview = a?.uninstallReview;
++  const installKey = a?.id === props.appId && !a.required && !app.error && removalReview?.keep && removalReview.purge
++    ? JSON.stringify([a.id, scopeParam(a.scope), removalReview.keep, removalReview.purge, active?.account, active?.org, active?.workspace, active?.project])
+     : null;
+   const liveInstall = useRef(installKey);
+   liveInstall.current = installKey;
+@@ -72,15 +74,16 @@ export function AppSettings(props: {
+   };
+ 
+   const doUninstall = async () => {
+-    if (!reviewedInstall || reviewedInstall !== liveInstall.current || uninstalling.current) return;
++    const proof = purge ? removalReview?.purge : removalReview?.keep;
++    if (!proof || !reviewedInstall || reviewedInstall !== liveInstall.current || uninstalling.current || uninstallNeedsCheck) return;
+     uninstalling.current = true;
+     try {
+-      const ok = await uninstall.run(() => api.uninstall(a.id, scopeParam(a.scope), purge));
+-      if (ok !== undefined && liveInstall.current === reviewedInstall) {
+-        setReviewedInstall(null);
+-        props.toast(purge ? `${m.name} and its data were removed` : `${m.name} uninstalled. Its data is kept for 30 days.`);
+-        props.onGone();
+-      }
++      const ok = await uninstall.run(() => api.uninstallReviewed(a.id, scopeParam(a.scope), proof, purge));
++      if (liveInstall.current !== reviewedInstall) return;
++      if (ok === undefined) { setUninstallNeedsCheck(true); return; }
++      setReviewedInstall(null);
++      props.toast(purge ? `${m.name} and its data were removed` : `${m.name} uninstalled. Its data is kept for 30 days.`);
++      props.onGone();
+     } finally { uninstalling.current = false; }
+   };
+ 
+@@ -97,11 +100,12 @@ export function AppSettings(props: {
+           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
+           {!a.enabled && <Pill>Disabled</Pill>}
+           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
+-          {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || uninstall.busy} onClick={() => {
++          {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
+             if (!installKey || uninstalling.current) return;
+-            setPurge(false); uninstall.setError(undefined); setReviewedInstall(installKey);
++            setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
+           }}>Uninstall</Button>}
+         </div>
++        {!a.required && !app.loading && !installKey && <div class="muted">This Host did not provide a removal review. Refresh app settings or update Mini before uninstalling.</div>}
+         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
+ 
+         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
+@@ -181,12 +185,16 @@ export function AppSettings(props: {
+       </Body>
+ 
+       {reviewedInstall && reviewedInstall === installKey && (
+-        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} error={uninstall.error}
++        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} disabled={uninstallNeedsCheck} error={uninstall.error}
+           onConfirm={doUninstall} onClose={() => { if (!uninstalling.current) setReviewedInstall(null); }}>
+-          <fieldset disabled={uninstall.busy} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", margin: 0, padding: 0, border: 0 }}>
++          <fieldset disabled={uninstall.busy || uninstallNeedsCheck} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", margin: 0, padding: 0, border: 0 }}>
+             <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />
+             <Radio name="purge" checked={purge} onChange={() => { if (!uninstalling.current) setPurge(true); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />
+           </fieldset>
++          {uninstallNeedsCheck && <Button size="sm" onClick={() => {
++            setReviewedInstall(null);
++            void app.reload();
++          }}>Check installation</Button>}
+         </ConfirmDialog>
+       )}
+     </Page>
+diff --git a/ui/shell/src/pages/tests/library.uninstall.ui.test.ts b/ui/shell/src/pages/tests/library.uninstall.ui.test.ts
+index fc7599878..42cdc6d9d 100644
+--- a/ui/shell/src/pages/tests/library.uninstall.ui.test.ts
++++ b/ui/shell/src/pages/tests/library.uninstall.ui.test.ts
+@@ -3,11 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
+ import { h, render } from "preact";
+ import { act } from "preact/test-utils";
+ import { AppSettings } from "../library/AppSettings";
+-import { api } from "../../api/client";
++import { api, HostError } from "../../api/client";
+ 
+-const fixture = (id: string, name: string, version = "1.0.0", workspace = "test-a") => ({
++const fixture = (id: string, name: string, version = "1.0.0", workspace = "test-a", reviewed = true) => ({
+   id, version, scope: { kind: "workspace", id: workspace }, source: "local", sha256: version,
+   installedAt: 1, enabled: true, required: false, settings: {}, grants: [],
++  ...(reviewed ? { uninstallReview: { keep: "keep-" + id, purge: "purge-" + id } } : {}),
+   manifest: { id, name, version, publisher: { name: "Fixture" }, actions: [], views: [], capabilities: [] },
+ }) as unknown as Awaited<ReturnType<typeof api.app>>;
+ 
+@@ -35,7 +36,7 @@ it("does not carry an uninstall confirmation over to a different app", async ()
+   const first = fixture("dev.fixture.first", "First fixture");
+   const second = fixture("dev.fixture.second", "Second fixture", "1.0.0", "test-b");
+   vi.spyOn(api, "app").mockImplementation(async id => id === first.id ? first : second);
+-  const uninstall = vi.spyOn(api, "uninstall").mockResolvedValue({ ok: true });
++  const uninstall = vi.spyOn(api, "uninstallReviewed").mockResolvedValue({ ok: true });
+   await mount(first.id);
+   await openReview();
+   expect(dialog()?.textContent).toContain("Uninstall First fixture?");
+@@ -45,7 +46,7 @@ it("does not carry an uninstall confirmation over to a different app", async ()
+   expect(uninstall).not.toHaveBeenCalled();
+   await openReview();
+   await act(() => button("Uninstall", dialog()!)!.click());
+-  expect(uninstall).toHaveBeenCalledExactlyOnceWith(second.id, "workspace:test-b", false);
++  expect(uninstall).toHaveBeenCalledExactlyOnceWith(second.id, "workspace:test-b", "keep-" + second.id, false);
+ });
+ 
+ it("sends only one uninstall when Confirm is pressed twice before repaint", async () => {
+@@ -53,13 +54,13 @@ it("sends only one uninstall when Confirm is pressed twice before repaint", asyn
+   vi.spyOn(api, "app").mockResolvedValue(app);
+   let finish!: (v: { ok: boolean }) => void;
+   const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });
+-  const uninstall = vi.spyOn(api, "uninstall").mockReturnValue(pending);
++  const uninstall = vi.spyOn(api, "uninstallReviewed").mockReturnValue(pending);
+   const gone = vi.fn();
+   await mount(app.id, gone);
+   await openReview();
+   const confirm = button("Uninstall", dialog()!)!;
+   await act(() => { confirm.click(); confirm.click(); });
+-  expect(uninstall).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", false);
++  expect(uninstall).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", "keep-" + app.id, false);
+   await act(async () => { finish({ ok: true }); await pending; });
+   expect(gone).toHaveBeenCalledTimes(1);
+ });
+@@ -70,12 +71,12 @@ it("does not navigate away from a replacement app when the original removal fini
+   vi.spyOn(api, "app").mockImplementation(async id => id === first.id ? first : second);
+   let finish!: (v: { ok: boolean }) => void;
+   const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });
+-  const uninstall = vi.spyOn(api, "uninstall").mockReturnValue(pending);
++  const uninstall = vi.spyOn(api, "uninstallReviewed").mockReturnValue(pending);
+   const gone = vi.fn();
+   await mount(first.id, gone);
+   await openReview();
+   await act(() => button("Uninstall", dialog()!)!.click());
+-  expect(uninstall).toHaveBeenCalledExactlyOnceWith(first.id, "workspace:test-a", false);
++  expect(uninstall).toHaveBeenCalledExactlyOnceWith(first.id, "workspace:test-a", "keep-" + first.id, false);
+   await mount(second.id, gone);
+   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Second fixture"));
+   await act(async () => { finish({ ok: true }); await pending; });
+@@ -83,3 +84,35 @@ it("does not navigate away from a replacement app when the original removal fini
+   expect(gone).not.toHaveBeenCalled();
+   expect(root.querySelector("h1")?.textContent).toBe("Second fixture");
+ });
++
++it("never sends removal from a Host that does not offer reviewed removal", async () => {
++  const app = fixture("dev.fixture.legacy", "Legacy fixture", "1.0.0", "test-a", false);
++  vi.spyOn(api, "app").mockResolvedValue(app);
++  const legacy = vi.spyOn(api, "uninstall");
++  await mount(app.id);
++  await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Legacy fixture"));
++  expect(button("Uninstall")?.disabled).toBe(true);
++  expect(root.textContent).toContain("This Host did not provide a removal review");
++  await act(() => button("Uninstall")!.click());
++  expect(dialog()).toBeNull();
++  expect(legacy).not.toHaveBeenCalled();
++});
++
++it.each([409, 404])("uses the exact Delete data proof and requires a read after Host status %s", async (status) => {
++  const app = fixture("dev.fixture.first", "First fixture");
++  const read = vi.spyOn(api, "app").mockResolvedValue(app);
++  const legacy = vi.spyOn(api, "uninstall");
++  const guarded = vi.spyOn(api, "uninstallReviewed").mockRejectedValue(new HostError(status, { code: status === 409 ? "conflict" : "not_found", message: "Removal was not confirmed." }));
++  await mount(app.id);
++  await openReview();
++  await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
++  await act(() => button("Uninstall", dialog()!)!.click());
++  expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", "purge-" + app.id, true);
++  await vi.waitFor(() => expect(button("Check installation", dialog()!)).toBeDefined());
++  expect(button("Uninstall", dialog()!)?.disabled).toBe(true);
++  expect(legacy).not.toHaveBeenCalled();
++  await act(() => button("Check installation", dialog()!)!.click());
++  expect(dialog()).toBeNull();
++  expect(read).toHaveBeenCalledTimes(2);
++  expect(guarded).toHaveBeenCalledTimes(1);
++});

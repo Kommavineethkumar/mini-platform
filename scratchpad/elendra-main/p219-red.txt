@@ -1,0 +1,67 @@
+
+> @mini-app/agent@1.5.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> vitest run test/ui-threads.test.tsx -t 'form and button fire'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/ui-threads.test.tsx (17 tests | 1 failed | 16 skipped) 53ms
+   ↓ worktree threads and the Changes pane > makes a worktree thread, shows its branch, and its runs are told where to work
+   ↓ worktree threads and the Changes pane > lists changed files with their diff, stages one and commits
+   ↓ worktree threads and the Changes pane > removes the worktree and keeps the chat
+   ↓ worktree threads and the Changes pane > refuses to remove a worktree a running fork shares, and clears it from every fork once removed
+   ↓ worktree threads and the Changes pane > shows the timeline of a chat
+   ↓ clears discard and remove confirmations on switching chats
+   ↓ ignores a deferred checkout A response after checkout B loads
+   ↓ keeps an explicit discard target and compares immutable or legacy bases
+   ↓ groups equal project names by workspace identity and keeps pinned first
+   ↓ labels shared fork checkout and renders partial diffs honestly
+   ↓ offers branches and preserves a custom base revision
+   × asks once for a worktree thread even if the form and button fire in the same tick 53ms
+     → expected [ …(2) ] to deeply equal [ [ { title: 'Review a draft' } ] ]
+   ↓ loads only opened patches, caches them, invalidates scope and stages the chosen hunk
+   ↓ comments on a deleted line and cancel creates no comment
+   ↓ pushes before returning a prefilled compare URL
+   ↓ marks refreshed comments stale and sends one context block to their chat without running
+   ↓ renders binary and renamed rows and expands their patches
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui-threads.test.tsx > asks once for a worktree thread even if the form and button fire in the same tick
+AssertionError: expected [ …(2) ] to deeply equal [ [ { title: 'Review a draft' } ] ]
+
+- Expected
++ Received
+
+@@ -2,6 +2,11 @@
+    [
+      {
+        "title": "Review a draft",
+      },
+    ],
++   [
++     {
++       "title": "Review a draft",
++     },
++   ],
+  ]
+
+ ❯ test/ui-threads.test.tsx:305:31
+    303|       submit();
+    304|     });
+    305|     expect(create.mock.calls).toEqual([[{ title:"Review a draft" }]]);
+       |                               ^
+    306|     expect(title.disabled).toBe(true);
+    307|     expect([...root.querySelectorAll("button")].find(b => b.textConten…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 16 skipped (17)
+   Start at  10:41:07
+   Duration  2.44s (transform 4.01s, setup 0ms, collect 1.87s, tests 53ms, environment 256ms, prepare 47ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/agent@1.5.0 test: `vitest run test/ui-threads.test.tsx -t 'form and button fire'`
+Exit status 1

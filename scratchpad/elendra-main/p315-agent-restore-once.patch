@@ -1,0 +1,69 @@
+diff --git a/apps/agent/src/ui/bots/History.tsx b/apps/agent/src/ui/bots/History.tsx
+index 3a50cd5df..ea201cbb0 100644
+--- a/apps/agent/src/ui/bots/History.tsx
++++ b/apps/agent/src/ui/bots/History.tsx
+@@ -19,6 +19,7 @@ function whatChanged(v: BotVersion, older: BotVersion | undefined): string {
+ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv: Conversation; versions: readonly BotVersion[] | undefined; running: boolean }) {
+   const id = useFieldId("bs-history");
+   const [failed, setFailed] = useState("");
++  const restoring = useRef(false);
+   const [busy, setBusy] = useState<number | undefined>();
+   const [error, setError] = useState("");
+   const [restored, setRestored] = useState(false);
+@@ -43,7 +44,8 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
+   }, [load]);
+ 
+   const restore = async (v: BotVersion) => {
+-    if (busy !== undefined || running) return;
++    if (restoring.current || running) return;
++    restoring.current = true;
+     setBusy(v.at);
+     setError("");
+     setRestored(false);
+@@ -53,6 +55,7 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
+     } catch (e) {
+       setError(saveErrorText(e, conv.title));
+     } finally {
++      restoring.current = false;
+       setBusy(undefined);
+     }
+   };
+diff --git a/apps/agent/test/bot-history-studio.test.tsx b/apps/agent/test/bot-history-studio.test.tsx
+index fcd998467..4aa5c6121 100644
+--- a/apps/agent/test/bot-history-studio.test.tsx
++++ b/apps/agent/test/bot-history-studio.test.tsx
+@@ -3,7 +3,7 @@
+ // the Profile tab lists the last ones with what changed in plain words, and Restore puts one back as a new version
+ // (so a restore can itself be undone). Schedules, triggers, handoffs and the picture are not versioned.
+ import { act } from "preact/test-utils";
+-import { describe, expect, it } from "vitest";
++import { describe, expect, it, vi } from "vitest";
+ import type { BotVersion } from "../src/core/bot-history";
+ import { K, convKeys } from "../src/core/store";
+ import { studioHarness } from "./studioHarness";
+@@ -201,3 +201,25 @@ describe("restoring a version", () => {
+     expect(h.stored(data, scout)?.botRole).toBe("Editor");
+   });
+ });
++
++it("restores a bot version once when the same control receives rapid clicks", async () => {
++  const { c, data, scout } = await h.setup();
++  await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
++  await h.open(c, scout);
++  const restore = c.restoreBotVersion.bind(c);
++  let release!: () => void;
++  const pending = new Promise<void>(resolve => { release = resolve; });
++  const spy = vi.spyOn(c, "restoreBotVersion").mockImplementation(async (...args) => {
++    await pending;
++    await restore(...args);
++  });
++  const button = restoreIn(rows()[1])!;
++  try {
++    await act(() => { button.click(); button.click(); });
++    expect(spy).toHaveBeenCalledTimes(1);
++    expect(button.disabled).toBe(true);
++    await act(async () => { release(); await pending; });
++    await vi.waitFor(() => expect(kept(data, scout)).toHaveLength(3));
++    expect(h.stored(data, scout)?.botRole).toBe("Researcher");
++  } finally { release(); spy.mockRestore(); }
++});

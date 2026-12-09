@@ -1,0 +1,14 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/ui/DownloadsAudio.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/ui/DownloadsAudio.test.tsx (7 tests) 130ms
+
+ Test Files  1 passed (1)
+      Tests  7 passed (7)
+   Start at  08:40:56
+   Duration  1.28s (transform 522ms, setup 0ms, collect 728ms, tests 130ms, environment 176ms, prepare 47ms)
+

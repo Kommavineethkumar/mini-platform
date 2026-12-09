@@ -1,0 +1,61 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.check.test.tsx (10 tests | 1 failed) 48ms
+   ✓ shows when it runs, what each run gathered, what failed and who saw it 15ms
+   ✓ previews the inputs and audience before scheduling with the previewed scope 4ms
+   ✓ discards an old preview if the schedule is edited while it loads 4ms
+   ✓ reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'publishing' } 5ms
+   ✓ reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'blocked_access' } 3ms
+   ✓ reports the actual confirmation from the reviewed run: { period: '2026-W49', status: 'published', publication: { updateId: 'other' } } 3ms
+   ✓ reports the actual confirmation from the reviewed run: { period: '2026-W48', status: 'published', publication: { updateId: 'fixture-update' } } 3ms
+   ✓ asks for a project outside one 0ms
+   ✓ does not carry a Weekly Check or a late approval into another signed-in account 6ms
+   × accepts one Weekly Check decision when Approve and Remove arrive before repaint 5ms
+     → expected [ [ …(2) ], [ …(2) ], [ …(2) ] ] to deeply equal [ Array(1) ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.check.test.tsx > accepts one Weekly Check decision when Approve and Remove arrive before repaint
+AssertionError: expected [ [ …(2) ], [ …(2) ], [ …(2) ] ] to deeply equal [ Array(1) ]
+
+- Expected
++ Received
+
+@@ -4,6 +4,19 @@
+      {
+        "checkId": "chk1",
+        "period": "2026-W48",
+      },
+    ],
++   [
++     "checkin.check.approve.v1",
++     {
++       "checkId": "chk1",
++       "period": "2026-W48",
++     },
++   ],
++   [
++     "checkin.check.remove.v1",
++     {
++       "checkId": "chk1",
++     },
++   ],
+  ]
+
+ ❯ test/ui.check.test.tsx:153:23
+    151|   try {
+    152|     await act(() => { button("Approve and publish").click(); button("A…
+    153|     expect(actions()).toEqual([["checkin.check.approve.v1", { checkId:…
+       |                       ^
+    154|     expect(button("Remove").disabled).toBe(true);
+    155|     await act(async () => { finish({ run: { period: "2026-W48", status…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 passed (10)
+   Start at  05:02:20
+   Duration  682ms (transform 204ms, setup 0ms, collect 261ms, tests 48ms, environment 147ms, prepare 41ms)
+

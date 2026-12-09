@@ -1,0 +1,58 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/notes2.ui.test.tsx (20 tests | 1 failed | 19 skipped) 21ms
+   ↓ Write / Split / Preview > renders Markdown as elements, with only safe links, and no editor in Preview
+   ↓ Write / Split / Preview > ticking a box rewrites exactly that line of the note and saves it
+   ↓ tags and backlinks > lists tag pills that filter the list
+   ↓ tags and backlinks > a [[link]] opens the matching note, which shows what links to it
+   ↓ tags and backlinks > a [[link]] to a note that does not exist offers to create it
+   ↓ tags and backlinks > view params open a tag filter and a mode
+   ↓ Trash > does not call Trash empty when its read failed and retries only that list
+   ↓ Trash > keeps last confirmed Trash rows but blocks Empty Trash after a failed refresh
+   ↓ Trash > delete moves the note to Trash and the toast's Undo restores it
+   × Trash > does not permanently delete a note restored after the single-note review opened 20ms
+     → expected [] to deeply equal [ ObjectContaining{…} ]
+   ↓ Trash > the Trash view shows deleted notes read-only, with Restore and Delete permanently
+   ↓ Trash > does not resurrect a Trash row from a read that predates restore
+   ↓ Trash > does not resurrect a Trash row from a read that predates permanent delete
+   ↓ Trash > sends one restore while a double click waits for confirmation
+   ↓ Trash > restores one exact note through the worker while the reply is held
+   ↓ Trash > lets the user retry a refused restore without retrying automatically
+   ↓ Trash > lets a second note restore while the first waits, without replacing the editor
+   ↓ Trash > requires a fresh Empty Trash review if another note arrives before confirmation
+   ↓ Trash > stops Empty Trash at an unconfirmed delete and rechecks without removing anything else
+   ↓ Trash > restores from Trash, and Empty Trash deletes everything in it for good
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/notes2.ui.test.tsx > Trash > does not permanently delete a note restored after the single-note review opened
+AssertionError: expected [] to deeply equal [ ObjectContaining{…} ]
+
+- Expected
++ Received
+
+- [
+-   ObjectContaining {
+-     "id": "n_mxf7tq2427m7",
+-     "text": "Keep my returned draft",
+-   },
+- ]
++ []
+
+ ❯ test/notes2.ui.test.tsx:210:67
+    208| 
+    209|     await click(buttons(/^Delete permanently$/).pop());
+    210|     expect((await worker["notes.list.v1"](undefined, ctx)).notes).toEq…
+       |                                                                   ^
+    211|     expect(host.textContent).toContain("Confirmed 0 of 1 permanent del…
+    212|     expect(sdk.toast).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 19 skipped (20)
+   Start at  03:02:43
+   Duration  790ms (transform 275ms, setup 0ms, collect 334ms, tests 21ms, environment 169ms, prepare 48ms)
+

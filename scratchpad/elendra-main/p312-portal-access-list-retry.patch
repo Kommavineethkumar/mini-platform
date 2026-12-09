@@ -1,0 +1,101 @@
+diff --git a/apps/portal/src/sections/WorkspacesHome.tsx b/apps/portal/src/sections/WorkspacesHome.tsx
+index 963b71416..cde83b0ec 100644
+--- a/apps/portal/src/sections/WorkspacesHome.tsx
++++ b/apps/portal/src/sections/WorkspacesHome.tsx
+@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
+ import { Banner, Chip, LinkButton, ListRow, Section } from "@mini/kit";
+ import type { ChipTone } from "@mini/kit";
+ import * as api from "../portal";
++import { PortalError } from "../host";
+ import { Async, EmptyState, Page, PageHead, run, useResource } from "../kitx";
+ import { useSession } from "../session";
+ import { bare, plural } from "../util";
+@@ -46,7 +47,13 @@ function MemberWorkspaces() {
+   const s = useSession();
+   const org = bare(s.org.id);
+   // Workspaces this member is not in are invisible to the server's list; the access endpoint names the ones they may ask for.
+-  const asks = useResource<AccessOption[]>(async () => (await workspaceAccess(s.account, org).catch(() => undefined))?.available ?? [], [s.account, org]);
++  const asks = useResource<AccessOption[]>(async () => {
++    try { return (await workspaceAccess(s.account, org)).available; }
++    catch (e) {
++      if (e instanceof PortalError && e.status === 404) return []; // Older Portals lack this route.
++      throw e;
++    }
++  }, [s.account, org]);
+   const [sent, setSent] = useState<Record<string, string[]>>({});
+   const request = (o: AccessOption) => run({ done: (r: { approvers: string[] }) => sentWords(r.approvers.length ? r.approvers : o.approvers) },
+     async () => {
+@@ -90,11 +97,13 @@ function MemberWorkspaces() {
+       ))}
+     </ul>
+   );
+-  const askable = (asks.data ?? []).filter((o) => !res.data?.some((r) => bare(r.ws.id) === bare(o.workspaceId)));
++  const askable = (asks.loading || asks.error ? [] : asks.data ?? []).filter((o) => !res.data?.some((r) => bare(r.ws.id) === bare(o.workspaceId)));
+   return (
+     <Page>
+       <PageHead title="Workspaces" sub="Where your organisation works together." />
+-      <Async res={res} isEmpty={(d) => d.length === 0 && askable.length === 0}
++      {asks.loading && <div role="status">Checking workspace access…</div>}
++      {asks.error && <Banner tone="warn">Could not check which workspaces you can request access to. <LinkButton onClick={asks.reload}>Retry workspace access</LinkButton></Banner>}
++      <Async res={res} isEmpty={(d) => d.length === 0 && askable.length === 0 && !asks.loading && !asks.error}
+         empty={<EmptyState icon="layers" title="No workspaces yet" sub="You are not in a workspace yet. An admin can add you to one." />}>
+         {(items) => {
+           const { mine, available } = splitWorkspaces(items);
+diff --git a/apps/portal/src/workspaces-home-ui.test.ts b/apps/portal/src/workspaces-home-ui.test.ts
+index d589a002c..98ace8095 100644
+--- a/apps/portal/src/workspaces-home-ui.test.ts
++++ b/apps/portal/src/workspaces-home-ui.test.ts
+@@ -6,7 +6,7 @@ import { WorkspacesHome, roleLabel, splitWorkspaces, workspaceSub } from "./sect
+ import { SessionProvider, useBoot } from "./session";
+ import { ToastHost } from "./kitx";
+ 
+-const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, requests: [] as string[], asked: false, askFails: false, offer: false }));
++const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, requests: [] as string[], asked: false, askFails: false, offer: false }));
+ 
+ vi.mock("./host", async (orig) => {
+   const real = await orig<typeof import("./host")>();
+@@ -26,6 +26,7 @@ vi.mock("./host", async (orig) => {
+           const u = new URL(path, "https://test.invalid").pathname;
+           if (u === "/orgs/acme/workspaces") return { workspaces: state.workspaces };
+           if (u === "/orgs/acme/workspace-access") {
++            if (state.accessStatus !== 200) throw { status: state.accessStatus, message: "fixture access read failed" };
+             return { available: !state.offer ? [] : [{ workspaceId: "platform", name: "Platform", slug: "platform", approvers: ["Priya Nair"], request: state.asked ? { id: "war_1", status: "pending" } : null }] };
+           }
+           if (method === "POST" && u === "/workspaces/platform/access-requests") {
+@@ -58,7 +59,7 @@ function Harness() {
+   return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), h(WorkspacesHome, {}), h(ToastHost, {}));
+ }
+ const ws = (id: string, name: string, role?: string) => ({ id, slug: id, name, ...(role ? { role } : {}) });
+-beforeEach(() => { state.role = "member"; state.failCounts = false; state.asked = false; state.askFails = false; state.offer = false; state.requests.length = 0; document.body.append(root); });
++beforeEach(() => { state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.asked = false; state.askFails = false; state.offer = false; state.requests.length = 0; document.body.append(root); });
+ afterEach(() => { act(() => render(null, root)); root.remove(); });
+ const mount = () => act(() => render(h(Harness, {}), root));
+ 
+@@ -156,3 +157,27 @@ it("keeps the button and says why when the request fails", async () => {
+   expect(root.textContent).toContain("Needs access");
+   expect(root.textContent).not.toContain("Requested");
+ });
++
++it.each([false, true])("offers a read-only access-list retry after an outage (member: %s)", async (member) => {
++  state.workspaces = member ? [ws("product", "Product", "member")] : [];
++  state.accessStatus = 503;
++  state.offer = true;
++  mount();
++  await findText("Could not check which workspaces you can request access to.");
++  if (member) await findText("Product");
++  expect(root.textContent).not.toContain("No workspaces yet");
++  expect(root.textContent).not.toContain("Request access");
++  const from = state.requests.length;
++  state.accessStatus = 200;
++  click("Retry workspace access");
++  await findText("Request goes to Priya Nair");
++  expect(state.requests.slice(from)).toEqual(["GET /orgs/acme/workspace-access"]);
++});
++
++it("keeps the existing empty view for an older Portal without access requests", async () => {
++  state.workspaces = [];
++  state.accessStatus = 404;
++  mount();
++  await findText("No workspaces yet");
++  expect(root.textContent).not.toContain("Retry workspace access");
++});

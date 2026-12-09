@@ -1,0 +1,88 @@
+$ vitest run test/work-view.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/work-view.test.tsx (17 tests | 2 failed) 623ms
+   × Bot Studio work settings > keeps the saved audience after a refusal and uses it for the next action 15ms
+     → expected 'WorkCan take workYou can assign tasks…' to contain 'Not saved: Not available'
+   × Bot Studio work settings > does not change delegation while registration is pending or show its result on another bot 7ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "Scout",
+      true,
+    ]
+
+
+Number of calls: 1
+
+   ✓ the Work page's scheduled runs > does not dismiss a scheduled run while its Start action is pending 120ms
+   ✓ the Work page's scheduled runs > explains an unconfirmed Start even if the run leaves the waiting list 106ms
+   ✓ the Work page's scheduled runs > explains an unconfirmed Dismiss even if the run leaves the waiting list 107ms
+   ✓ the Work page's scheduled runs > offers a read-only retry when the scheduled queue could not be loaded 107ms
+   ✓ the Work page's scheduled runs > can find a newly waiting run without closing an initially empty Work page 106ms
+   ✓ the Work page's scheduled runs > lists a bot's schedules that wait for the owner, and starts or drops each from there 8ms
+   ✓ the Work page's held report > shows the whole report as it will be posted, and posts exactly what the box holds 3ms
+   ✓ the Work page's held report > offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting) 3ms
+   ✓ Bot Studio's work rules > shows every row with today's defaults, and notices as never 6ms
+   ✓ Bot Studio's work rules > saves a row as it is changed, and an app's own row 6ms
+   ✓ Bot Studio's work rules > accepts one reviewed Agent work rules confirmation before repaint 6ms
+   ✓ Bot Studio's work rules > does not offer an earlier bot's work rule confirmation on a replacement bot 7ms
+   ✓ Bot Studio's work rules > asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway 6ms
+   ✓ keeps edited held report text private when a same-text replacement run arrives 6ms
+   ✓ sends one reviewed report when Post is clicked twice before repaint 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/work-view.test.tsx > Bot Studio work settings > keeps the saved audience after a refusal and uses it for the next action
+AssertionError: expected 'WorkCan take workYou can assign tasks…' to contain 'Not saved: Not available'
+
+Expected: "Not saved: Not available"
+Received: "WorkCan take workYou can assign tasks to Scout on the team's boards; so can colleagues, if your organization shares bots. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. Its work rules below say which start on their own; the rest wait for you on the Work page.Colleagues who can see it and give it work (while your organization shares bots)Only meMy teams (people in my workspaces)Anyone in the organizationMay assign workA lead bot: it may split a task it is given into subtasks for your other bots that take work, at most three levels deep."
+
+ ❯ test/work-view.test.tsx:74:30
+     72|     setBotTakesWork.mockRejectedValueOnce(new Error("Not available"));
+     73|     await act(() => changeAudience("org"));
+     74|     expect(root.textContent).toContain("Not saved: Not available");
+       |                              ^
+     75|     expect(select().value).toBe("owner");
+     76|     await act(() => root.querySelector<HTMLInputElement>('input[type="…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/work-view.test.tsx > Bot Studio work settings > does not change delegation while registration is pending or show its result on another bot
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "Scout",
+      true,
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/work-view.test.tsx:90:35
+     88|       });
+     89|       expect(setBotTakesWork).toHaveBeenCalledExactlyOnceWith("Scout",…
+     90|       expect(setBotMayAssign).not.toHaveBeenCalled();
+       |                                   ^
+     91|       show("Reader");
+     92|     } finally { await act(() => finish()); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 15 passed (17)
+   Start at  09:01:30
+   Duration  2.16s (transform 653ms, setup 0ms, collect 924ms, tests 623ms, environment 370ms, prepare 59ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,233 @@
+diff --git a/apps/agent/src/core/work-run.ts b/apps/agent/src/core/work-run.ts
+index 401ea9f4be08bbf9aa2111ac07ecce2dfc950195..7cc1e26cae6bfcdb21ef827119acaa57f6b62f38 100644
+--- a/apps/agent/src/core/work-run.ts
++++ b/apps/agent/src/core/work-run.ts
+@@ -73,6 +73,7 @@ export type WorkOutcome =
+  * never is. The device that ran it keeps a copy too (`work-held:<task>`), for a portal that does not keep the text.
+  */
+ export interface HeldReport { taskId: string; botId: string; runId: string; text: string; hash: string; at: number }
++export type HeldReportReview = { run: string; hash: string };
+ export const heldKey = (taskId: string) => `work-held:${taskId}`;
+ export const reportHash = (text: string) => sha256Hex(text);
+ 
+@@ -282,10 +283,13 @@ export const MAX_REPORT = 4000;
+  * (less the surrounding whitespace a comment never keeps), and the work is done. Only the report waiting now, from this device,
+  * can be let go.
+  */
+-export async function postHeld(h: WorkHost, taskId: string, host: string, text: string): Promise<WorkOutcome> {
++export async function postHeld(h: WorkHost, taskId: string, host: string, text: string, reviewed?: HeldReportReview): Promise<WorkOutcome> {
+   const body = typeof text === "string" ? text.trim() : "";
+   if (!body || body.length > MAX_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_REPORT} characters.`), { code: "invalid_input" });
+   const t = await h.portal.task(taskId);
++  if (reviewed && (reviewed.run !== t.work?.held?.run || reviewed.hash !== t.work?.held?.hash)) {
++    return { outcome: "skipped", reason: "The held report changed. Review the current report before posting." };
++  }
+   if (t.work?.state !== "waiting_owner" || t.work.wait !== "result") {
+     await h.kv.delete?.(heldKey(taskId));
+     return { outcome: "skipped", reason: "No report waits for you on this task." };
+diff --git a/apps/agent/src/ui/WorkView.tsx b/apps/agent/src/ui/WorkView.tsx
+index 0cc6b2f5ca93ea9ce013a19b007692027a5da49b..159b71b0accc19deaf49b58156b95bca76e9c14a 100644
+--- a/apps/agent/src/ui/WorkView.tsx
++++ b/apps/agent/src/ui/WorkView.tsx
+@@ -3,7 +3,7 @@
+ // or Turn down for what waits for the owner.
+ import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
+ import { BotFaceOf } from "./BotFace";
+-import { useEffect, useState } from "preact/hooks";
++import { useEffect, useRef, useState } from "preact/hooks";
+ import { ACCEPTS_FROM, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, resolveRules, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
+ import { MAX_REPORT, workLine } from "../core/work-run";
+ import type { Conversation } from "../core/types";
+@@ -189,32 +189,52 @@ function tone(t: WorkTask): "ok" | "warn" | "neutral" | "danger" | "agent" {
+ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string }) {
+   const [busy, setBusy] = useState(false);
+   const [note, setNote] = useState("");
+-  const [draft, setDraft] = useState(held ?? "");
+-  useEffect(() => { setDraft(held ?? ""); }, [held]);
++  const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
++  const [priorDraft, setPriorDraft] = useState("");
++  const running = useRef(false);
++  const revision = t.work?.held;
++  const key = revision ? JSON.stringify([revision.run, revision.hash]) : "";
++  const previousEdit = editing && editing.key !== key ? editing.text : "";
++  const draft = editing?.key === key ? editing.text : held ?? "";
+   const act = async (op: "start" | "post" | "decline" | "retry", text?: string) => {
++    if (running.current || (op === "post" && (!revision || previousEdit))) return;
++    running.current = true;
+     setBusy(true);
+     setNote("");
+     try {
+-      const out = await c.workAct(op, t.id, text);
++      const out = await (op === "post" && revision
++        ? c.workAct(op, t.id, text, { run: revision.run, hash: revision.hash })
++        : c.workAct(op, t.id, text));
+       if (out.outcome === "skipped") setNote(out.reason);
+       if (out.outcome === "failed") setNote(out.error);
+     } catch (e) {
+       setNote(e instanceof Error ? e.message : String(e));
+-    } finally { setBusy(false); }
++    } finally { running.current = false; setBusy(false); }
+   };
+   const w = t.work;
+   const id = `work-report-${t.id}`;
+-  const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined;
++  const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined && !!revision;
+   return (
+     <span class="ag-mail-acts">
+       {showReport && (
+         <span class="ag-work-report">
+           <label class="lbl" for={id}>The report, as it will be posted on the task (you can edit it)</label>
+-          <textarea id={id} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} onInput={(e) => setDraft((e.target as HTMLTextAreaElement).value)} />
++          <textarea id={id} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} readOnly={!!previousEdit} onInput={(e) => {
++            const text = (e.target as HTMLTextAreaElement).value;
++            setEditing(text === held ? null : { key, text });
++          }} />
+         </span>
+       )}
++      {(previousEdit || priorDraft) && <span class="ag-work-report">
++        <label for={id + "-private"}>Your unsent edits to an earlier report</label>
++        <textarea id={id + "-private"} class="inp" rows={3} readOnly value={previousEdit || priorDraft} />
++      </span>}
++      {showReport && previousEdit && <Button size="sm" disabled={busy} onClick={() => {
++        setPriorDraft(previousEdit);
++        setEditing(null);
++      }}>Review current report</Button>}
+       {w?.state === "waiting_owner" && w.wait !== "result" && <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{busy ? "Working…" : "Start"}</Button>}
+-      {showReport && <Button size="sm" kind="primary" disabled={busy || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
++      {showReport && <Button size="sm" kind="primary" disabled={busy || !!previousEdit || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
+       {w?.state === "waiting_owner" && <Button size="sm" disabled={busy} onClick={() => void act("decline")}>Turn down</Button>}
+       {w?.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act("retry")}>Try again</Button>}
+       {note && <span class="muted" role="status">{note}</span>}
+diff --git a/apps/agent/src/ui/controllerWork.ts b/apps/agent/src/ui/controllerWork.ts
+index bfbc7944cc6c8f90006a815be32d456e3fbf4f65..365befcaf9eb6f6a08b1bf0336dc2e971ff65009 100644
+--- a/apps/agent/src/ui/controllerWork.ts
++++ b/apps/agent/src/ui/controllerWork.ts
+@@ -7,7 +7,7 @@ import { loadEngine } from "../core/session";
+ import type { AgentStore } from "../core/store";
+ import type { AgentPlatform, BotMemberInfo, Conversation, RunOptions } from "../core/types";
+ import { resolveRules, syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
+-import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
++import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type HeldReportReview, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
+ import { assignPort, membersOf, mirrorColleagues, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
+ import type { UiState, WorkViewState } from "./uiState";
+ import { teamScope, type TeamScope } from "./workScope";
+@@ -135,7 +135,7 @@ export class ControllerWork {
+   }
+ 
+   /** Start, post or turn down one task that waits for the owner, then show the queue again. `text`: the report to post, as shown. */
+-  async act(op: "start" | "post" | "decline" | "retry", task: Pick<WorkTask, "id">, text?: string): Promise<WorkOutcome | { outcome: "retried" }> {
++  async act(op: "start" | "post" | "decline" | "retry", task: Pick<WorkTask, "id">, text?: string, reviewed?: HeldReportReview): Promise<WorkOutcome | { outcome: "retried" }> {
+     const sc = this.scope();
+     if (!sc) throw new Error("Bot work needs a team workspace.");
+     const host = await this.hostId();
+@@ -145,8 +145,8 @@ export class ControllerWork {
+         await wh.portal.move(task.id, { from: "failed", to: "queued", host });
+         return { outcome: "retried" };
+       }
+-      if (op === "post" && typeof text !== "string") throw new Error("Post the report as it is shown.");
+-      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!) : await declineWaiting(wh, task.id, host);
++      if (op === "post" && (typeof text !== "string" || !reviewed)) throw new Error("Post the report as it is shown.");
++      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!, reviewed) : await declineWaiting(wh, task.id, host);
+     } finally {
+       void this.load();
+     }
+diff --git a/apps/agent/test/bot-work.test.ts b/apps/agent/test/bot-work.test.ts
+index e7335d188be4eb075c124b9a4318b3ea860c7ddf..44135804014870b778eaf8641994b21e6bda6b34 100644
+--- a/apps/agent/test/bot-work.test.ts
++++ b/apps/agent/test/bot-work.test.ts
+@@ -727,3 +727,16 @@ describe("agent.bot.work.v1 mail, headless", () => {
+ 
+ const _types: Address[] = [];
+ void _types;
++
++it("keeps the current held report waiting when the supplied review names another run", async () => {
++  const x = host(wt({ trust: "trusted" }), { runId: "current_run" });
++  expect(await runTask(x.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result" });
++  const current = x.task.work!.held!;
++  const history = [...x.log];
++  const outcome = await postHeld(x.h, "t1", "h1", "Reviewed draft", { run: "earlier_run", hash: current.hash });
++  expect(outcome).toMatchObject({ outcome: "skipped", reason: expect.stringContaining("held report changed") });
++  expect(x.log).toEqual(history);
++  expect(x.comments).toEqual([]);
++  expect(x.task.work?.held).toEqual(current);
++  expect(x.held.has(heldKey("t1"))).toBe(true);
++});
+diff --git a/apps/agent/test/work-view.test.tsx b/apps/agent/test/work-view.test.tsx
+index d9b7158a5c072af06d7418ae73f95312de8aa657..7a7f0b862171cc68736b28975a826b949d0e4676 100644
+--- a/apps/agent/test/work-view.test.tsx
++++ b/apps/agent/test/work-view.test.tsx
+@@ -37,7 +37,12 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = []) {
+     work: { loading: false, team: true, bots: [{ id: "b1", title: "Triage", address: BOT, registered: true, tasks: [t], ...(held !== undefined ? { held: { [t.id]: held } } : {}) }] },
+   } as unknown as UiState;
+   act(() => render(<WorkView c={c} s={s} />, root));
+-  return { root, workAct, startScheduledRun, dismissScheduledRun };
++  const recover = (next: WorkTask, body: string) => {
++    const row = s.work!.bots[0]!;
++    const nextState = { ...s, work: { ...s.work!, bots: [{ ...row, tasks: [next], held: { [next.id]: body } }] } };
++    act(() => render(<WorkView c={c} s={nextState} />, root));
++  };
++  return { root, workAct, startScheduledRun, dismissScheduledRun, recover };
+ }
+ 
+ const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+@@ -73,7 +78,7 @@ describe("the Work page's held report", () => {
+     expect(box.maxLength).toBe(4000);
+     // as shown
+     await act(async () => { button(root, "Post report")!.click(); });
+-    expect(workAct).toHaveBeenLastCalledWith("post", "t1", report);
++    expect(workAct).toHaveBeenLastCalledWith("post", "t1", report, { run: "run_1", hash: "x" });
+     // edited by the owner first
+     const edited = "Checked: the notes are fine.";
+     await act(async () => {
+@@ -81,7 +86,7 @@ describe("the Work page's held report", () => {
+       box.dispatchEvent(new Event("input", { bubbles: true }));
+     });
+     await act(async () => { button(root, "Post report")!.click(); });
+-    expect(workAct).toHaveBeenLastCalledWith("post", "t1", edited);
++    expect(workAct).toHaveBeenLastCalledWith("post", "t1", edited, { run: "run_1", hash: "x" });
+   });
+ 
+   it("offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)", () => {
+@@ -146,3 +151,24 @@ describe("Bot Studio's work rules", () => {
+     expect(root.querySelector("[role=alert]")).toBeNull();
+   });
+ });
++
++it("keeps edited held report text private when a same-text replacement run arrives", async () => {
++  const original = task();
++  const { root, workAct, recover } = page(original, "Same report text");
++  await act(async () => {
++    const box = root.querySelector("textarea")!;
++    box.value = "My unpublished change";
++    box.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++  const replacement = task({ work: { ...original.work!, held: { run: "run_2", hash: "x" } } });
++  recover(replacement, "Same report text");
++  expect(root.querySelector("textarea")?.value).toBe("Same report text");
++  expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("My unpublished change");
++  expect(button(root, "Post report")?.disabled).toBe(true);
++  expect(workAct).not.toHaveBeenCalled();
++  await act(async () => { button(root, "Review current report")!.click(); });
++  expect(workAct).not.toHaveBeenCalled();
++  expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("My unpublished change");
++  await act(async () => { button(root, "Post report")!.click(); });
++  expect(workAct.mock.calls).toEqual([["post", "t1", "Same report text", { run: "run_2", hash: "x" }]]);
++});
+--- a/apps/agent/src/ui/controller.ts
++++ b/apps/agent/src/ui/controller.ts
+@@ -1,3 +1,4 @@
++import type { HeldReportReview } from "../core/work-run";
+ import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
+ import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
+ import type * as reviews from "./controllerContextReview";
+@@ -3701,8 +3702,8 @@
+    * Start, post, turn down or retry one task of the Work page. Start runs it here, where Mini can ask about each action; post
+    * posts `text`, the report as the Work page shows it (and the owner perhaps edited it).
+    */
+-  workAct(op: "start" | "post" | "decline" | "retry", taskId: string, text?: string) {
+-    return this.withWork((work) => work.act(op, { id: taskId }, text));
++  workAct(op: "start" | "post" | "decline" | "retry", taskId: string, text?: string, reviewed?: HeldReportReview) {
++    return this.withWork((work) => work.act(op, { id: taskId }, text, reviewed));
+   }
+ 
+   /** Whether bot work is possible here (a team workspace, signed in). Read on every render: it loads and starts nothing. */

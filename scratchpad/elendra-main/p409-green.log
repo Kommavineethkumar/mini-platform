@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests src/messages-ui.test.ts -t "real disposable Portal"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/messages-ui.test.ts (22 tests | 21 skipped) 1182ms
+   ✓ creates the exact project channel once on a real disposable Portal  1182ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 21 skipped (22)
+   Start at  13:01:53
+   Duration  1.66s (transform 789ms, setup 0ms, collect 66ms, tests 1.18s, environment 136ms, prepare 46ms)
+
+PASS: exact project channel and excluded control

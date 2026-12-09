@@ -1,0 +1,79 @@
+diff --git a/apps/reader/src/App.tsx b/apps/reader/src/App.tsx
+index 39b8ec170..e141e3233 100644
+--- a/apps/reader/src/App.tsx
++++ b/apps/reader/src/App.tsx
+@@ -89,7 +89,7 @@ export function App() {
+   // Presentation (Task 18): the generation of the document being presented, or null. It is the document's own, so a closed
+   // or replaced document ends the presentation without a second state to keep in step.
+   const [presentGen, setPresentGen] = useState<number | null>(null);
+-  const [query, setQuery] = useState("");
++  const [settledFind, setQuery] = useState("");
+   const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
+   // measured in. Display only: the zoom itself lives in prefs.
+@@ -448,6 +448,9 @@ export function App() {
+ 
+   // ---- find --------------------------------------------------------------------------------------------------
+   const [findText, setFindText] = useState("");
++  const typedFind = findText.trim();
++  const findPending = !!typedFind && typedFind !== settledFind;
++  const query = findOpen && typedFind === settledFind ? settledFind : "";
+   useEffect(() => { const t = setTimeout(() => setQuery(findText.trim()), 160); return () => clearTimeout(t); }, [findText]);
+   const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
+   const [cursor, setCursor] = useState(0);
+@@ -481,6 +484,7 @@ export function App() {
+     observePage(g.page);
+   }, [pf.go]);
+   const stepFind = (dir: 1 | -1) => {
++    if (!query || (findRef.current && findRef.current.value.trim() !== query)) return;
+     if (view !== "page") { stepHit(dir); return; }
+     const r = pf.step(dir);
+     if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${r.hit.page}`);
+@@ -725,11 +729,12 @@ export function App() {
+                 if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
+               }} />
+             {view === "page"
+-              ? <span class="count" aria-live="polite" aria-busy={pf.searching ? "true" : undefined}>{pf.count}</span>
++              ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{pf.count}</span>
+               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>}
+             <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
+             <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
+             <button type="button" class="tool plain" aria-label="Close find" onClick={() => { setFindOpen(false); setFindText(""); }}><Icon name="x" size={14} /></button>
++            {findPending && <span class="searching">Searching…</span>}
+             {view === "page" && <div class="opts">
+               <label class="opt"><Toggle on={matchCase} onChange={setMatchCase} label="Match case" /><span aria-hidden="true">Match case</span></label>
+               <label class="opt"><Toggle on={wholeWord} onChange={setWholeWord} label="Whole words" /><span aria-hidden="true">Whole words</span></label>
+diff --git a/apps/reader/test/app-keys.test.tsx b/apps/reader/test/app-keys.test.tsx
+index 18c7fbe88..b6efceab5 100644
+--- a/apps/reader/test/app-keys.test.tsx
++++ b/apps/reader/test/app-keys.test.tsx
+@@ -463,3 +463,29 @@ it("keeps Reader Find open and on the same match for composition or held Enter",
+     expect(host.contains(input)).toBe(false);
+   } finally { search.mockRestore(); }
+ });
++
++it("does not show or step through the previous Find results while newer text debounces", async () => {
++  const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockImplementation((q) => ({
++    hits: [{ page: 1, ordinal: 0, snippet: q }, ...(q === "first" ? [{ page: 2, ordinal: 0, snippet: q }] : [])],
++    searched: 300, total: 300, truncated: false,
++  }));
++  try {
++    await act(() => { key("f", { ctrlKey: true }); });
++    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
++    const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
++    const count = () => host.querySelector(".findbar .count")?.textContent;
++    const next = () => host.querySelector<HTMLButtonElement>('button[aria-label="Next match"]')!;
++    await act(() => { type("first"); });
++    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
++    await act(() => {
++      type("second");
++      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
++    });
++    expect(count()).toBe("");
++    expect(next().disabled).toBe(true);
++    expect(host.querySelector(".findbar")?.textContent).toContain("Searching");
++    await vi.waitFor(() => expect(count()).toBe("1 of 1"));
++    expect(next().disabled).toBe(false);
++    expect(search.mock.calls.map(([query]) => query)).toEqual(["first", "second"]);
++  } finally { search.mockRestore(); }
++});

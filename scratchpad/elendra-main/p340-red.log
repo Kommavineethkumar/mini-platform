@@ -1,0 +1,66 @@
+$ vitest run --passWithNoTests src/version-block-ui.test.ts -t "only one Catalog|old Unblock confirmation"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/version-block-ui.test.ts (7 tests | 2 failed | 5 skipped) 1655ms
+   ↓ a blocked version in the listing sheet > tells a member it is blocked and that only the operator can unblock it, with no Unblock control
+   ↓ a blocked version in the listing sheet > shows no notice for a version that is not blocked
+   ↓ a blocked version in the listing sheet > lets the operator unblock after confirming, then refreshes
+   ↓ a blocked version in the listing sheet > does nothing when the operator cancels the confirmation
+   ↓ a blocked version in the listing sheet > on a refusal keeps the sheet as it was, does not refresh, and the button works again
+   × sends only one Catalog decision when Approve and Reject are pressed before repaint 1637ms
+     → expected [ 'decide lst_1 approve', …(1) ] to deeply equal [ 'decide lst_1 approve' ]
+   × does not apply an old Unblock confirmation after the listing sheet is replaced 17ms
+     → expected [ Array(2) ] to deeply equal [ 'confirm Unblock Notes 1.2.0?' ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/version-block-ui.test.ts > sends only one Catalog decision when Approve and Reject are pressed before repaint
+AssertionError: expected [ 'decide lst_1 approve', …(1) ] to deeply equal [ 'decide lst_1 approve' ]
+
+- Expected
++ Received
+
+  [
+    "decide lst_1 approve",
++   "decide lst_1 reject",
+  ]
+
+ ❯ src/version-block-ui.test.ts:98:25
+     96|     const reject = buttons.find(b => b.textContent === "Reject")!;
+     97|     await act(() => { approve.click(); reject.click(); });
+     98|     expect(world.calls).toEqual(["decide lst_1 approve"]);
+       |                         ^
+     99|     expect(approve.disabled).toBe(true);
+    100|     expect(reject.disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/version-block-ui.test.ts > does not apply an old Unblock confirmation after the listing sheet is replaced
+AssertionError: expected [ Array(2) ] to deeply equal [ 'confirm Unblock Notes 1.2.0?' ]
+
+- Expected
++ Received
+
+  [
+    "confirm Unblock Notes 1.2.0?",
++   "unblock dev.acme.notes 1.2.0",
+  ]
+
+ ❯ src/version-block-ui.test.ts:115:25
+    113|     const next = await open(listing({ id: "lst_2", packageId: "dev.fix…
+    114|     await act(async () => { release(true); await world.holdReview; });
+    115|     expect(world.calls).toEqual(["confirm Unblock Notes 1.2.0?"]);
+       |                         ^
+    116|     expect(first.decided()).toBe(0);
+    117|     expect(next.decided()).toBe(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 5 skipped (7)
+   Start at  08:26:03
+   Duration  3.18s (transform 1.16s, setup 0ms, collect 37ms, tests 1.65s, environment 470ms, prepare 179ms)
+
+error: script "test" exited with code 1

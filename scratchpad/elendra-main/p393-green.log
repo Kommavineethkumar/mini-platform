@@ -1,0 +1,13 @@
+$ vitest run test/context-review-ui.test.tsx test/context-preview.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/context-preview.test.ts (10 tests) 37ms
+ ✓ test/context-review-ui.test.tsx (11 tests) 155ms
+
+ Test Files  2 passed (2)
+      Tests  21 passed (21)
+   Start at  11:36:40
+   Duration  1.41s (transform 1.07s, setup 0ms, collect 1.59s, tests 191ms, environment 110ms, prepare 81ms)
+
+$ tsc -p tsconfig.json --noEmit

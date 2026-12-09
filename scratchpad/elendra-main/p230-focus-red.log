@@ -1,0 +1,58 @@
+
+> @mini-app/schedule@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+> vitest run --passWithNoTests event-dialog.ui
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ❯ test/event-dialog.ui.test.tsx (5 tests | 1 failed) 74ms
+   ✓ submits one event for Enter and a quick button click without unlocking the audience 27ms
+   ✓ does not repeat an occurrence delete or close a replacement dialog after a late reply 24ms
+   ✓ keeps the original event and audience when its reply cannot be confirmed 8ms
+   ✓ does not save an edited event while deciding whether to delete it 8ms
+   × Escape leaves delete review instead of dropping the draft, and returns focus to editing 7ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array []
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/event-dialog.ui.test.tsx > Escape leaves delete review instead of dropping the draft, and returns focus to editing
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array []
+
+
+Number of calls: 1
+
+ ❯ test/event-dialog.ui.test.tsx:115:23
+    113|     document.activeElement?.dispatchEvent(new KeyboardEvent("keydown",…
+    114|   });
+    115|   expect(onClose).not.toHaveBeenCalled();
+       |                       ^
+    116|   expect(onSave).not.toHaveBeenCalled();
+    117|   expect(onDelete).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 passed (5)
+   Start at  21:30:41
+   Duration  1.14s (transform 447ms, setup 0ms, collect 613ms, tests 74ms, environment 194ms, prepare 45ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/schedule@0.1.0 test: `vitest run --passWithNoTests event-dialog.ui`
+Exit status 1

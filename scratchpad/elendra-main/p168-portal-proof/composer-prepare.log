@@ -1,0 +1,10 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/ui/PacketDialog.test.tsx (33 tests | 32 skipped) 174ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 32 skipped (33)
+   Start at  01:41:43
+   Duration  701ms (transform 175ms, setup 0ms, collect 221ms, tests 174ms, environment 125ms, prepare 37ms)
+

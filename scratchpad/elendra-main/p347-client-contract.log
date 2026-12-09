@@ -1,0 +1,12 @@
+$ vitest run --passWithNoTests src/template-creation-api.test.ts "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/template-creation-api.test.ts (6 tests) 11ms
+
+ Test Files  1 passed (1)
+      Tests  6 passed (6)
+   Start at  09:14:15
+   Duration  1.68s (transform 1.01s, setup 0ms, collect 1.39s, tests 11ms, environment 0ms, prepare 67ms)
+
+$ tsc -p tsconfig.json --noEmit

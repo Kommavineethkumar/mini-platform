@@ -1,0 +1,164 @@
+diff --git a/apps/portal/src/name-dialog.test.ts b/apps/portal/src/name-dialog.test.ts
+index a858dac2913bcaae1a6bc2aa9d5f00ee1f834c24..c0bb64cc3a1d591586bcc2a9731c638f3779ebb1 100644
+--- a/apps/portal/src/name-dialog.test.ts
++++ b/apps/portal/src/name-dialog.test.ts
+@@ -44,3 +44,26 @@ it("keeps the reviewed name when the submit result is unconfirmed", async () =>
+   expect(onClose).not.toHaveBeenCalled();
+   expect(submit).toHaveBeenCalledTimes(1);
+ });
++
++it.skipIf(!process.env.MINI_P196_URL)("creates one workspace on the disposable Portal", async () => {
++  const base = new URL(process.env.MINI_P196_URL!);
++  expect(base.origin).toBe(`http://127.0.0.1:${base.port}`);
++  expect(base.pathname).toBe("/portal/v1");
++  const { MINI_P196_ADMIN:admin, MINI_P196_ORG:org } = process.env;
++  if (!admin || !org) throw new Error("Missing disposable Portal fixture values");
++  const submit = vi.fn(async (value: {name:string; slug:string}) => {
++    const response = await fetch(`${base.href}/orgs/${encodeURIComponent(org)}/workspaces`, {
++      method:"POST", headers:{ Authorization:`Bearer ${admin}`, "Content-Type":"application/json" },
++      body:JSON.stringify(value), signal:AbortSignal.timeout(3000),
++    });
++    if (!response.ok) throw new Error(`Workspace fixture returned ${response.status}`);
++    return true;
++  });
++  const { name, onClose } = await mount(submit);
++  await act(() => {
++    name.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
++    button("Create workspace").click();
++  });
++  await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
++  expect(submit).toHaveBeenCalledExactlyOnceWith({ name:"Design team", slug:"design-team" });
++});
+diff --git a/apps/portal/src/projects-search-debounce.test.ts b/apps/portal/src/projects-search-debounce.test.ts
+index 5a20cc2d3c0e94f8896fd750cfc8b80cb46f74d9..e499b7cd28bf91516ff0b63c4f424c4a71984fc1 100644
+--- a/apps/portal/src/projects-search-debounce.test.ts
++++ b/apps/portal/src/projects-search-debounce.test.ts
+@@ -106,3 +106,64 @@ it("requires a fresh check-in after the sheet switches to another project", asyn
+   await act(() => { [...root.querySelectorAll('[role="dialog"]')].at(-1)!.querySelector<HTMLButtonElement>("button.primary")!.click(); });
+   expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith("p2", expect.objectContaining({ body:"Fresh update for support" }));
+ });
++
++it.skipIf(!process.env.MINI_P196_URL)("keeps a delayed check-in on its disposable Portal project", async () => {
++  vi.useRealTimers();
++  const base = new URL(process.env.MINI_P196_URL!);
++  expect(base.origin).toBe(`http://127.0.0.1:${base.port}`);
++  expect(base.pathname).toBe("/portal/v1");
++  const { MINI_P196_ADMIN:admin, MINI_P196_ENG:eng, MINI_P196_SUPPORT:support,
++    MINI_P196_PROJECT:primary, MINI_P196_OTHER:secondary } = process.env;
++  if (!admin || !eng || !support || !primary || !secondary) throw new Error("Missing disposable Portal fixture values");
++  const rows = rollupProjects({ workspaces:[
++    { id:eng, name:"Engineering", role:"admin", projects:[{ id:primary, name:"Mini 1.4", role:"manager" }] },
++    { id:support, name:"Support", role:"admin", projects:[{ id:secondary, name:"Mini 1.4", role:"manager" }] },
++  ], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true });
++  const update = "One recorded synthetic check-in";
++  let release!: () => void;
++  let committed = false;
++  const gate = new Promise<void>(resolve => { release = resolve; });
++  spy.postCheckIn.mockImplementation(async (id: string, body: Record<string, unknown>) => {
++    const response = await fetch(`${base.href}/projects/${encodeURIComponent(id)}/updates`, {
++      method:"POST", headers:{ Authorization:`Bearer ${admin}`, "Content-Type":"application/json" },
++      body:JSON.stringify({ ...body, syncProjectHealth:false }), signal:AbortSignal.timeout(3000),
++    });
++    if (!response.ok) throw new Error(`Check-in fixture returned ${response.status}`);
++    committed = true;
++    await gate;
++    throw new Error("Simulated missing confirmation");
++  });
++  const draw = (id: string) => act(() => render(h(ProjectSheet, { row:rows.find(row => row.projectId === id)!,
++    initialTab:"updates", tasks:[], today:"2026-12-08", onClose:() => {}, onChanged:async () => {} }), root));
++  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
++  const begin = async () => {
++    await vi.waitFor(() => expect(button("Post the first check-in")).toBeTruthy());
++    await act(() => button("Post the first check-in")!.click());
++  };
++  const fill = (value: string) => act(() => {
++    const input = root.querySelector("textarea")!;
++    input.value = value;
++    input.dispatchEvent(new Event("input", { bubbles:true }));
++  });
++  try {
++    await draw(secondary);
++    await begin();
++    await fill("Private draft for support");
++    await draw(primary);
++    expect(root.querySelector("textarea")).toBeNull();
++    await begin();
++    expect(root.querySelector("textarea")?.value).toBe("");
++    await fill(update);
++    await act(() => {
++      const post = [...root.querySelectorAll('[role="dialog"]')].at(-1)!.querySelector<HTMLButtonElement>("button.primary")!;
++      post.click();
++      post.click();
++    });
++    await vi.waitFor(() => expect(committed).toBe(true));
++    expect(root.querySelector("textarea")?.disabled).toBe(true);
++    await act(async () => { release(); await gate; });
++    await vi.waitFor(() => expect(root.querySelector("textarea")?.disabled).toBe(false));
++    expect(root.querySelector("textarea")?.value).toBe(update);
++    expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith(primary, expect.objectContaining({ body:update }));
++  } finally { release(); }
++});
+diff --git a/crates/mini-portal/tests/project_management.rs b/crates/mini-portal/tests/project_management.rs
+index 7ccce06c7bc627a690d61a0f4d634fee3d8c44f6..45102dc8efbff1c0aa417f0d187229e54ead4f61 100644
+--- a/crates/mini-portal/tests/project_management.rs
++++ b/crates/mini-portal/tests/project_management.rs
+@@ -584,3 +584,59 @@ fn only_project_managers_and_admins_can_force_past_blockers() {
+     // a guest reads the board but neither writes nor forces
+     assert_eq!(can_force(&c.lena), false);
+ }
++
++#[test]
++#[ignore = "requires offline-installed Portal UI dependencies and Corepack"]
++fn rendered_workspace_and_check_in_each_post_once_to_a_disposable_portal() {
++    let p = start();
++    let c = crew(&p);
++    let w = &c.w;
++    let other = p.ok(p.post(
++        &format!("/workspaces/{}/projects", w.support),
++        &w.op,
++        json!({"name": "Mini 1.4"}),
++    ));
++    let other_id = other["project"]["id"].as_str().unwrap();
++    let status = std::process::Command::new("corepack")
++        .args([
++            "pnpm",
++            "--filter",
++            "@mini-app/portal",
++            "exec",
++            "vitest",
++            "run",
++            "src/name-dialog.test.ts",
++            "src/projects-search-debounce.test.ts",
++            "-t",
++            "disposable Portal",
++        ])
++        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
++        .env("MINI_P196_URL", &p.base)
++        .env("MINI_P196_ADMIN", &w.op)
++        .env("MINI_P196_ORG", &w.org)
++        .env("MINI_P196_ENG", &w.eng)
++        .env("MINI_P196_SUPPORT", &w.support)
++        .env("MINI_P196_PROJECT", &w.project)
++        .env("MINI_P196_OTHER", other_id)
++        .status()
++        .unwrap();
++    assert!(status.success());
++
++    let list = p.ok(p.get(&format!("/orgs/{}/workspaces", w.org), &w.op));
++    assert_eq!(
++        list["workspaces"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .filter(|workspace| workspace["name"] == "Design team"
++                && workspace["slug"] == "design-team")
++            .count(),
++        1
++    );
++    let updates = p.ok(p.get(&format!("/projects/{}/updates", w.project), &w.op));
++    let updates = updates["updates"].as_array().unwrap();
++    assert_eq!(updates.len(), 1);
++    assert_eq!(updates[0]["body"], "One recorded synthetic check-in");
++    let neighbour = p.ok(p.get(&format!("/projects/{other_id}/updates"), &w.op));
++    assert!(neighbour["updates"].as_array().unwrap().is_empty());
++}

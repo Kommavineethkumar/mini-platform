@@ -1,0 +1,59 @@
+--- a/apps/files/src/App.tsx
++++ b/apps/files/src/App.tsx
+@@ -88,6 +88,8 @@
+   const [diffText, setDiffText] = useState("");
+   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
+   const [restoreTarget, setRestoreTarget] = useState<Checkpoint | null>(null);
++  const [restoring, setRestoring] = useState(false);
++  const restoreFlight = useRef(false);
+   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
+   const [showPreview, setShowPreview] = useState(false);
+   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
+@@ -229,8 +231,12 @@
+   const discardAndGo = () => { const go = pendingNav; setPendingNav(null); setEdit(false); setDraft(rawText(preview) ?? ""); dirtyRef.current = false; go?.(); };
+   const openNameDialog = (mode: "create" | "rename", target: string) => { setNameDialog({ mode, target }); setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : ""); setNameError(""); };
+   const restoreNow = async (target: Checkpoint) => {
++    if (restoreFlight.current) return;
++    restoreFlight.current = true;
++    setRestoring(true);
+     try { await api.restore(target.id); setRestoreTarget(null); await openFile(target.path, true); await loadCheckpointList(target.path); mini.ui.toast("Checkpoint restored"); }
+     catch (e) { setRestoreTarget(null); setError(explain(e)); }
++    finally { restoreFlight.current = false; setRestoring(false); }
+   };
+   const submitName = async () => {
+     if (!nameDialog) return;
+@@ -361,6 +367,6 @@
+       <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => setRestoreTarget(cp)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
+     </Sheet>}
+-    {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => setRestoreTarget(null)} footer={<><Button onClick={() => setRestoreTarget(null)}>Cancel</Button><Button kind="danger" onClick={() => { const target = restoreTarget; if (dirtyRef.current) { setRestoreTarget(null); guard(() => void restoreNow(target)); } else void restoreNow(target); }}>Restore file</Button></>}><p class="restore-copy">You can compare or restore this file snapshot from the Checkpoints panel.</p></Dialog>}
++    {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => { const target = restoreTarget; if (dirtyRef.current) { setRestoreTarget(null); guard(() => void restoreNow(target)); } else void restoreNow(target); }}>Restore file</Button></>}><p class="restore-copy">You can compare or restore this file snapshot from the Checkpoints panel.</p></Dialog>}
+   </main>;
+ }
+--- a/apps/files/test/ui.test.tsx
++++ b/apps/files/test/ui.test.tsx
+@@ -389,3 +389,24 @@
+   expect(host.querySelector(".checkpoint-main")?.textContent).toContain("Manual checkpoint");
+   expect(host.querySelector(".checkpoint-list")?.textContent).not.toContain("Before write");
+ });
++
++it("restores a checkpoint once on repeated confirmation before repaint", async () => {
++  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
++  let finish!: (result: Awaited<ReturnType<typeof apiMocks.restore>>) => void;
++  apiMocks.restore.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++  const calls = apiMocks.restore.mock.calls.length;
++  await mount();
++  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
++  const restore = host.querySelector<HTMLButtonElement>(".checkpoint-card .checkpoint-main")!.parentElement!.querySelectorAll("button")[1]!;
++  await act(async () => { restore.click(); });
++  const confirm = [...host.querySelectorAll("button")].find(b => b.textContent === "Restore file")!;
++  try {
++    await act(() => { confirm.click(); confirm.click(); });
++    expect(apiMocks.restore.mock.calls.slice(calls)).toEqual([["cp_a"]]);
++    expect(confirm.disabled).toBe(true);
++  } finally {
++    await act(async () => { finish?.({ restored: true, path: "README.md", checkpointId: "cp_a" }); });
++  }
++  await vi.waitFor(() => expect(host.textContent).not.toContain("Restore this checkpoint?"));
++  await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenLastCalledWith("Checkpoint restored"));
++});

@@ -1,0 +1,35 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/history.host.test.ts -t 'clears real Browser history'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stderr | src/history.host.test.ts > clears real Browser history before older reads or queued visits can return, including after restart
+Error: connect ECONNREFUSED 127.0.0.1:65533
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16) {
+  errno: -61,
+  code: 'ECONNREFUSED',
+  syscall: 'connect',
+  address: '127.0.0.1',
+  port: 65533
+}
+
+stderr | src/history.host.test.ts > clears real Browser history before older reads or queued visits can return, including after restart
+Error: connect ECONNREFUSED 127.0.0.1:65533
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16) {
+  errno: -61,
+  code: 'ECONNREFUSED',
+  syscall: 'connect',
+  address: '127.0.0.1',
+  port: 65533
+}
+
+ ✓ src/history.host.test.ts (17 tests | 16 skipped) 397ms
+   ✓ clears real Browser history before older reads or queued visits can return, including after restart  396ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 16 skipped (17)
+   Start at  10:21:11
+   Duration  1.39s (transform 457ms, setup 0ms, collect 613ms, tests 397ms, environment 181ms, prepare 36ms)
+

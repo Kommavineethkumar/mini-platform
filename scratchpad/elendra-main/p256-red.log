@@ -1,0 +1,44 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/work-view.test.tsx (12 tests | 1 failed | 11 skipped) 1019ms
+   ↓ the Work page's scheduled runs > does not dismiss a scheduled run while its Start action is pending
+   ↓ the Work page's scheduled runs > explains an unconfirmed Start even if the run leaves the waiting list
+   ↓ the Work page's scheduled runs > explains an unconfirmed Dismiss even if the run leaves the waiting list
+   × the Work page's scheduled runs > offers a read-only retry when the scheduled queue could not be loaded 1018ms
+     → expected '' to contain 'Could not load scheduled runs'
+   ↓ the Work page's scheduled runs > lists a bot's schedules that wait for the owner, and starts or drops each from there
+   ↓ the Work page's held report > shows the whole report as it will be posted, and posts exactly what the box holds
+   ↓ the Work page's held report > offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)
+   ↓ Bot Studio's work rules > shows every row with today's defaults, and notices as never
+   ↓ Bot Studio's work rules > saves a row as it is changed, and an app's own row
+   ↓ Bot Studio's work rules > asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway
+   ↓ keeps edited held report text private when a same-text replacement run arrives
+   ↓ sends one reviewed report when Post is clicked twice before repaint
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/work-view.test.tsx > the Work page's scheduled runs > offers a read-only retry when the scheduled queue could not be loaded
+AssertionError: expected '' to contain 'Could not load scheduled runs'
+
+- Expected
++ Received
+
+- Could not load scheduled runs
+
+ ❯ test/work-view.test.tsx:99:63
+     97|     const { root, startScheduledRun, dismissScheduledRun } = page(task…
+     98|     const queue = () => root.querySelector('[aria-label="Scheduled run…
+     99|     await vi.waitFor(() => expect(queue()?.textContent ?? "").toContai…
+       |                                                               ^
+    100|     expect(button(root, "Start")).toBeUndefined();
+    101|     expect(button(root, "Dismiss")).toBeUndefined();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 skipped (12)
+   Start at  00:50:57
+   Duration  2.85s (transform 435ms, setup 0ms, collect 1.19s, tests 1.02s, environment 256ms, prepare 86ms)
+

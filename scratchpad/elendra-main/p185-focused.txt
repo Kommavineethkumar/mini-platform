@@ -1,0 +1,11 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (56 tests | 54 skipped) 725ms
+   ✓ Comments on frames > lets only the author copy a private draft after its frame is removed and Canvas reopens  496ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed | 54 skipped (56)
+   Start at  07:22:01
+   Duration  2.08s (transform 632ms, setup 0ms, collect 887ms, tests 725ms, environment 176ms, prepare 53ms)
+

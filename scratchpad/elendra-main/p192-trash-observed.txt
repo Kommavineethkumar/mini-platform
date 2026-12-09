@@ -1,0 +1,65 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests test/notes2.ui.test.tsx -t 'resurrect a Trash row'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/notes2.ui.test.tsx (11 tests | 2 failed | 9 skipped) 34ms
+   ↓ Write / Split / Preview > renders Markdown as elements, with only safe links, and no editor in Preview
+   ↓ Write / Split / Preview > ticking a box rewrites exactly that line of the note and saves it
+   ↓ tags and backlinks > lists tag pills that filter the list
+   ↓ tags and backlinks > a [[link]] opens the matching note, which shows what links to it
+   ↓ tags and backlinks > a [[link]] to a note that does not exist offers to create it
+   ↓ tags and backlinks > view params open a tag filter and a mode
+   ↓ Trash > delete moves the note to Trash and the toast's Undo restores it
+   ↓ Trash > the Trash view shows deleted notes read-only, with Restore and Delete permanently
+   × Trash > does not resurrect a Trash row from a read that predates restore 24ms
+     → expected 'Trash1' to be 'Trash' // Object.is equality
+   × Trash > does not resurrect a Trash row from a read that predates permanent delete 9ms
+     → expected ' TrashEmpty TrashOld ideadeleted Jan …' to contain 'Trash is empty'
+   ↓ Trash > restores from Trash, and Empty Trash deletes everything in it for good
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/notes2.ui.test.tsx > Trash > does not resurrect a Trash row from a read that predates restore
+AssertionError: expected 'Trash1' to be 'Trash' // Object.is equality
+
+Expected: "Trash"
+Received: "Trash1"
+
+ ❯ test/notes2.ui.test.tsx:193:86
+    191|     await act(async () => { finish([GONE]); await delayed; });
+    192|     await tick();
+    193|     if (action === "restore") expect(host.querySelector(".trash-open")…
+       |                                                                                      ^
+    194|     else expect(host.textContent).toContain("Trash is empty");
+    195|     expect(apiMocks.restore).toHaveBeenCalledTimes(action === "restore…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/notes2.ui.test.tsx > Trash > does not resurrect a Trash row from a read that predates permanent delete
+AssertionError: expected ' TrashEmpty TrashOld ideadeleted Jan …' to contain 'Trash is empty'
+
+Expected: "Trash is empty"
+Received: " TrashEmpty TrashOld ideadeleted Jan 1- [ ] neverPick a deleted note to look at it, restore it, or delete it for good."
+
+ ❯ test/notes2.ui.test.tsx:194:35
+    192|     await tick();
+    193|     if (action === "restore") expect(host.querySelector(".trash-open")…
+    194|     else expect(host.textContent).toContain("Trash is empty");
+       |                                   ^
+    195|     expect(apiMocks.restore).toHaveBeenCalledTimes(action === "restore…
+    196|     expect(apiMocks.remove).toHaveBeenCalledTimes(action === "permanen…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 9 skipped (11)
+   Start at  09:56:25
+   Duration  816ms (transform 247ms, setup 0ms, collect 312ms, tests 34ms, environment 189ms, prepare 61ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/notes@1.0.0 test: `vitest run --passWithNoTests test/notes2.ui.test.tsx -t 'resurrect a Trash row'`
+Exit status 1

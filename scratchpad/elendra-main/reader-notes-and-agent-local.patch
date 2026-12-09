@@ -1,0 +1,226 @@
+diff --git a/apps/reader/src/App.tsx b/apps/reader/src/App.tsx
+index b3e33bdecaa4c226d37681791ea81f1580ad2148..78c57919302f23bd494e5092e530badf14935e5e 100644
+--- a/apps/reader/src/App.tsx
++++ b/apps/reader/src/App.tsx
+@@ -96,6 +96,10 @@ export function App() {
+   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
+   const [recent, setRecent] = useState<DocRecord[]>([]);
+   const [notice, setNotice] = useState("");
++  const agentPending = useRef(false);
++  const [sendingToAgent, setSendingToAgent] = useState(false);
++  const notesPending = useRef(false);
++  const [savingToNotes, setSavingToNotes] = useState(false);
+   const [announce, setAnnounce] = useState("");
+   const [dragging, setDragging] = useState(false);
+   const [reviewOpen, setReviewOpen] = useState(false);
+@@ -511,20 +515,51 @@ export function App() {
+   const openByPath = async (path: string) => { setNotice(""); try { await session.openPath(path); } catch (e) { setNotice(explain(e)); } };
+ 
+   const sendToAgent = async () => {
+-    if (!model) return;
++    if (!model || agentPending.current || s.generation !== session.state.generation) return;
+     const page = model.pages[s.page - 1];
+     const sel = selectionText().trim();
+     const text = sel || page?.text || "";
+-    const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${s.page}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${s.page}`, text: text.slice(0, 12_000) }] } }).catch(() => null);
+-    setPopover(""); if (r && !r.ok) setNotice("No Agent is installed to send this to.");
++    agentPending.current = true;
++    setSendingToAgent(true);
++    setPopover("");
++    setNotice("");
++    const unconfirmed = "Could not confirm the handoff. Check Agent before trying again.";
++    try {
++      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${s.page}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${s.page}`, text: text.slice(0, 12_000) }] } });
++      if (s.generation !== session.state.generation || r.ok) return;
++      if (r.status === "pending") setNotice("Sending to Agent is waiting for approval in Requests.");
++      else if (r.status === "none") setNotice("No Agent is installed to send this to.");
++      else if (r.status !== "cancelled") setNotice(unconfirmed);
++    } catch {
++      if (s.generation === session.state.generation) setNotice(unconfirmed);
++    } finally {
++      agentPending.current = false;
++      setSendingToAgent(false);
++    }
+   };
+   const sendToNotes = async () => {
+-    if (!model) return;
++    if (!model || notesPending.current || s.generation !== session.state.generation) return;
+     const sel = selectionText().trim();
+     const c = citation(s.title, model, s.page, sel || undefined);
+     const body = sel ? `${c.text}` : `${c.text}\n\n${(model.pages[s.page - 1]?.text ?? "").slice(0, 1500)}`;
+-    const r = await mini.intents.send({ intent: "create.note", data: { title: `Reader: ${s.title}`, text: body } }).catch(() => null);
+-    setPopover(""); if (r?.ok) mini.ui.toast("Saved to Notes"); else if (r) setNotice("No Notes app is installed to save this to.");
++    notesPending.current = true;
++    setSavingToNotes(true);
++    setPopover("");
++    setNotice("");
++    const unconfirmed = "Could not confirm the save. Check Notes before trying again.";
++    try {
++      const r = await mini.intents.send({ intent: "create.note", data: { title: `Reader: ${s.title}`, text: body } });
++      if (s.generation !== session.state.generation) return;
++      if (r.ok) mini.ui.toast("Saved to Notes");
++      else if (r.status === "pending") setNotice("Saving to Notes is waiting for approval in Requests.");
++      else if (r.status === "none") setNotice("No Notes app is installed to save this to.");
++      else if (r.status !== "cancelled") setNotice(unconfirmed);
++    } catch {
++      if (s.generation === session.state.generation) setNotice(unconfirmed);
++    } finally {
++      notesPending.current = false;
++      setSavingToNotes(false);
++    }
+   };
+   const copyCitation = async () => {
+     if (!model) return;
+@@ -696,8 +731,8 @@ export function App() {
+       {ready && !presenting && popover === "more" && (
+         <Menu name="more" label="More" opener='button[aria-label="More"]'>
+           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
+-          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
+-          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
++          <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
++          <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
+           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+           {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
+           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
+diff --git a/apps/reader/test/app-keys.test.tsx b/apps/reader/test/app-keys.test.tsx
+index cc0884b5a3451417647686f7f52b6e14f622924e..5022bee8eb692141d9ff77a895a259058fc827a9 100644
+--- a/apps/reader/test/app-keys.test.tsx
++++ b/apps/reader/test/app-keys.test.tsx
+@@ -11,6 +11,7 @@ import type { ReaderSession } from "../src/session";
+ import type { PageScrollerHandle } from "../src/view/PageScroller";
+ import type { LinkTarget } from "../src/view/links";
+ import type { PdfDocument } from "../src/pdf";
++import { buildModel } from "../src/reading/model";
+ 
+ const h = vi.hoisted(() => ({
+   sessions: [] as ReaderSession[],
+@@ -23,7 +24,7 @@ const h = vi.hoisted(() => ({
+   /** Every toast the shell was asked to show. */
+   toasts: [] as string[],
+   /** What sending an intent gives back; a test may replace it. */
+-  send: (async () => ({ ok: true })) as () => Promise<unknown>,
++  send: (async () => ({ ok: true })) as (_input?: unknown) => Promise<unknown>,
+   /** Every page the page view reported, in order. */
+   reports: [] as number[],
+   /** The page view's `onLink`, as the App last passed it: how a test follows a link. */
+@@ -40,7 +41,7 @@ vi.mock("@mini/sdk", () => ({
+     },
+     handle: () => () => {},
+     ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
+-    intents: { initial: () => null, send: () => h.send() },
++    intents: { initial: () => null, send: (input: unknown) => h.send(input) },
+     typed: () => ({ call: () => new Promise(() => {}) }),
+   },
+ }));
+@@ -312,6 +313,111 @@ describe("a link to a destination", () => {
+   });
+ });
+ 
++const prepareNotesPage = async () => {
++  const model = buildModel([{ pageNumber: 1, width: 612, height: 792, items: [
++    { str: "A synthetic passage", width: 90, transform: [12, 0, 0, 12, 20, 700] },
++  ] }]);
++  await act(() => {
++    session().state = { ...session().state, model, title: "Long" };
++    session().goto(1);
++  });
++};
++const more = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
++const saveToNotes = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("to Notes"))!;
++
++it("sends Save to Notes once and does not close a reopened menu when it finishes", async () => {
++  await prepareNotesPage();
++  let finish!: (value: { ok: boolean }) => void;
++  const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });
++  const send = vi.fn(() => pending);
++  h.send = send;
++  await act(() => more().click());
++  expect(saveToNotes().disabled).toBe(false);
++  await act(() => { const item = saveToNotes(); item.click(); item.click(); });
++  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "create.note", data: { title: "Reader: Long", text: "[Long, p. 1]\n\nA synthetic passage" } });
++  expect(saveToNotes()).toBeUndefined();
++
++  await act(() => more().click());
++  expect(saveToNotes().disabled).toBe(true);
++  await act(async () => { finish({ ok: true }); await pending; });
++  expect(saveToNotes().disabled).toBe(false);
++  expect(h.toasts).toEqual(["Saved to Notes"]);
++});
++
++it.each([false, true])("does not claim a save or retry when its reply is lost (new document: %s)", async (replace) => {
++  await prepareNotesPage();
++  let fail!: (e: Error) => void;
++  const send = vi.fn(() => new Promise((_, reject) => { fail = reject; }));
++  h.send = send;
++  await act(() => more().click());
++  await act(() => saveToNotes().click());
++  if (replace) {
++    await act(() => {
++      session().state = { ...session().state, title: "Next PDF", generation: session().state.generation + 1 };
++      session().goto(2);
++    });
++  }
++  await act(() => more().click());
++  await act(async () => { fail(new Error("reply dropped")); });
++  expect(send).toHaveBeenCalledTimes(1);
++  expect(h.toasts).toEqual([]);
++  const warning = "Could not confirm the save. Check Notes before trying again.";
++  if (replace) expect(host.textContent).not.toContain(warning);
++  else expect(host.textContent).toContain(warning);
++  expect(saveToNotes().disabled).toBe(false);
++});
++
++it.each([
++  ["cancelled", ""],
++  ["pending", "Saving to Notes is waiting for approval in Requests."],
++  ["none", "No Notes app is installed to save this to."],
++  ["error", "Could not confirm the save. Check Notes before trying again."],
++])("uses the Shell's %s outcome without claiming that Notes saved", async (status, message) => {
++  await prepareNotesPage();
++  const response = Promise.resolve({ ok: false, status });
++  const send = vi.fn(() => response);
++  h.send = send;
++  await act(() => more().click());
++  await act(async () => { saveToNotes().click(); await response; });
++  await act(async () => {});
++  expect(send).toHaveBeenCalledTimes(1);
++  expect(h.toasts).toEqual([]);
++  if (message) expect(host.textContent).toContain(message);
++  if (status !== "none") expect(host.textContent).not.toContain("No Notes app is installed");
++  if (status === "cancelled") expect(host.textContent).not.toContain("Could not confirm the save");
++});
++
++const askFromPage = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("Ask the Agent"))!;
++
++it.each([false, true])("hands the original PDF passage to Agent once (new PDF: %s)", async replace => {
++  await prepareNotesPage();
++  let finish!: (value: { ok: boolean; status: string }) => void;
++  const pending = new Promise<{ ok: boolean; status: string }>(resolve => { finish = resolve; });
++  const send = vi.fn(() => pending);
++  h.send = send;
++  await act(() => more().click());
++  await act(() => { const item = askFromPage(); item.click(); item.click(); });
++  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
++    prompt: "Summarize page 1 of “Long”.",
++    attachments: [{ kind: "text", title: "Long, p. 1", text: "A synthetic passage" }],
++  } });
++  if (replace) {
++    await act(() => {
++      session().state = { ...session().state, title: "Next PDF", generation: session().state.generation + 1 };
++      session().goto(2);
++    });
++  }
++  await act(() => more().click());
++  expect(askFromPage().disabled).toBe(true);
++  expect(saveToNotes().disabled).toBe(false);
++  await act(async () => { finish({ ok: false, status: "pending" }); await pending; });
++  expect(askFromPage().disabled).toBe(false);
++  const waiting = "Sending to Agent is waiting for approval in Requests.";
++  if (replace) expect(host.textContent).not.toContain(waiting);
++  else expect(host.textContent).toContain(waiting);
++  expect(host.textContent).not.toContain("No Agent is installed");
++});
++
+ describe("a web link", () => {
+   it("whose send fails after another document has opened is neither copied nor toasted", async () => {
+     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();

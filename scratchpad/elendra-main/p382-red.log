@@ -1,0 +1,42 @@
+$ vitest run --passWithNoTests test/paste-scope.ui.test.tsx -t "splits the original terminal tab"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ❯ test/paste-scope.ui.test.tsx (7 tests | 1 failed | 6 skipped) 69ms
+   ↓ dismisses a paste approval when Terminal changes tab
+   ↓ dismisses a paste approval when Terminal changes hidden
+   × splits the original terminal tab without pulling focus from a newer selection 68ms
+     → expected undefined to be '2' // Object.is equality
+   ↓ starts a fresh Find when switching panes and rejects late background pane counts
+   ↓ drops a delayed Terminal export after a pane switch
+   ↓ drops a delayed Terminal export after a pane hide
+   ↓ reports unavailable scrollback without exporting a blank file and permits a fresh export
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/paste-scope.ui.test.tsx > splits the original terminal tab without pulling focus from a newer selection
+AssertionError: expected undefined to be '2' // Object.is equality
+
+- Expected: 
+"2"
+
++ Received: 
+undefined
+
+ ❯ test/paste-scope.ui.test.tsx:123:58
+    121|   const tabs = [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
+    122|   expect(tabs).toHaveLength(2);
+    123|   expect(tabs[0]?.querySelector(".tcount")?.textContent).toBe("2");
+       |                                                          ^
+    124|   expect(tabs[1]?.querySelector(".tcount")).toBeNull();
+    125|   expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  10:56:05
+   Duration  749ms (transform 248ms, setup 0ms, collect 339ms, tests 69ms, environment 141ms, prepare 42ms)
+
+error: script "test" exited with code 1

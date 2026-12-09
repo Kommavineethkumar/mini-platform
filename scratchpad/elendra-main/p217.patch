@@ -1,0 +1,99 @@
+diff --git a/apps/dashboard/src/host.ts b/apps/dashboard/src/host.ts
+index 3f14df5b6ad2e4bc566e5d2637017ac8e7c30d0a..b1d3c50975c7975b5fdbebe1ab95173134cc59c9 100644
+--- a/apps/dashboard/src/host.ts
++++ b/apps/dashboard/src/host.ts
+@@ -96,14 +96,16 @@ export function createHost(bridge: Bridge): HostApi {
+     openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.params !== undefined ? { params: a.params } : {}) }); },
+     async askAgent(prompt, attachments) {
+       // The shell's chooser decides who takes `ask.agent`; "Always use this" is remembered there.
+-      try {
+-        const r = await mini.intents.send({ intent: "ask.agent", data: { prompt, ...(attachments?.length ? { attachments } : {}) } });
+-        if (r.ok) return "intent";
+-        if (r.status === "cancelled") return "cancelled";
+-        if (r.status === "pending") return "pending";
+-      } catch { /* an older shell without intents: fall through */ }
+-      // No app handles it (or this shell has no intents): open the Agent's own panel with the question. The shell answers an unknown app
+-      // with nothing the page can see, so ask the host first; a list that cannot be read is no reason to refuse.
++      const unconfirmed = () => new DashError("handoff_unconfirmed", "Couldn’t confirm the handoff. Check Agent and Requests before trying again.");
++      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt, ...(attachments?.length ? { attachments } : {}) } })
++        .catch(() => { throw unconfirmed(); });
++      if (r.ok) return "intent";
++      if (r.status === "cancelled") return "cancelled";
++      if (r.status === "pending") return "pending";
++      if (r.status === "denied") throw new DashError("request_denied", "The Agent request wasn’t approved.");
++      if (r.status !== "none") throw unconfirmed();
++      // The chooser explicitly found no handler. Only then is it safe to open the Agent directly.
++      // Ask the host if Agent is installed; a list that cannot be read is no reason to refuse.
+       let apps: unknown = null;
+       try { apps = await get("/api/v1/apps?context=current"); } catch { /* unreadable: try to open it anyway */ }
+       if (Array.isArray(apps) && !hasApp(apps, "dev.mini.agent")) throw new DashError("not_found", "The Agent is not installed.");
+diff --git a/apps/dashboard/src/ui/builtins.tsx b/apps/dashboard/src/ui/builtins.tsx
+index 68296c36e3f02c19aa2b0b38c1f98cafd5c5d727..bdbfe30409fbe48d6f9a0de2198fbbd6ba899484 100644
+--- a/apps/dashboard/src/ui/builtins.tsx
++++ b/apps/dashboard/src/ui/builtins.tsx
+@@ -3,7 +3,7 @@ import { mini } from "@mini/sdk";
+ import { useEffect, useRef, useState } from "preact/hooks";
+ import { Button, Icon, Pill, Stat, ago } from "@mini/kit";
+ import type { RequestsResult, ActivityRow, AppSummary } from "../client";
+-import { activityTitle } from "../client";
++import { activityTitle, asDashError } from "../client";
+ import type { QuickLink } from "../core/builtins";
+ import { clock } from "../core/format";
+ import type { Instance } from "../core/types";
+@@ -109,7 +109,10 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
+       setStatus(how === "intent" ? "Sent to the Agent." : how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : "Opened the Agent with your question.");
+     } catch (e) {
+       if (!active.current) return;
+-      setStatus((e as { code?: string })?.code === "not_found" ? "The Agent isn't installed. Install it from the Library to ask." : "Couldn't reach the Agent. Try again.");
++      const error = asDashError(e);
++      setStatus(error.code === "not_found" ? "The Agent isn't installed. Install it from the Library to ask."
++        : error.code === "handoff_unconfirmed" ? error.message
++        : error.code === "request_denied" ? "The Agent request wasn’t approved." : "Couldn't reach the Agent. Try again.");
+       restore();
+     } finally {
+       sending.current = false;
+diff --git a/apps/dashboard/test/links.test.tsx b/apps/dashboard/test/links.test.tsx
+index 823e5389f16ceca93c13c72ee40dbb955b382823..bb655d6ec70c1e6906881ef99b7c8d6f3d14f0c6 100644
+--- a/apps/dashboard/test/links.test.tsx
++++ b/apps/dashboard/test/links.test.tsx
+@@ -6,6 +6,13 @@ import { mini, type IntentResult } from "@mini/sdk";
+ import { BuiltinView, openLink } from "../src/ui/builtins";
+ import { StoreCtx } from "../src/ui/ctx";
+ import type { Store } from "../src/store";
++import { createHost } from "../src/host";
++import { createBridge } from "../src/bridge";
++
++vi.mock("@mini/sdk", async (original) => {
++  const sdk = await original<typeof import("@mini/sdk")>();
++  return { ...sdk, mini:Object.create(sdk.mini, { ui:{ value:{ openView:() => {} } } }) };
++});
+ 
+ const root = document.createElement("div");
+ document.body.append(root);
+@@ -48,3 +55,26 @@ it("retains app links and rejects unsafe or malformed URLs", async () => {
+   expect(external).not.toHaveBeenCalled();
+   expect(store.say).toHaveBeenCalledWith("That link is not a valid web address.");
+ });
++
++
++it.each(["denied", "error", "lost reply"] as const)("does not send another Ask handoff when routing returns %s", async status => {
++  const send = vi.spyOn(mini.intents, "send");
++  if (status === "lost reply") send.mockRejectedValue(Object.assign(new Error("Connection closed"), { code:"timeout" }));
++  else send.mockResolvedValue({ ok:false, handler:null, status });
++  const fallback = vi.spyOn(mini.ui, "openView").mockImplementation(() => {});
++  const host = createHost(createBridge({ parent:null, listen:() => () => {} }));
++  const result = host.askAgent("My private question");
++  await expect(result).rejects.toMatchObject({ code:status === "denied" ? "request_denied" : "handoff_unconfirmed" });
++  expect(send).toHaveBeenCalledTimes(1);
++  expect(fallback).not.toHaveBeenCalled();
++});
++
++it("opens the Agent once when routing explicitly reports that no handler is installed", async () => {
++  const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok:false, handler:null, status:"none" });
++  const fallback = vi.spyOn(mini.ui, "openView").mockImplementation(() => {});
++  const host = createHost(createBridge({ parent:null, listen:() => () => {} }));
++  await expect(host.askAgent("Open this question")).resolves.toBe("view");
++  expect(send).toHaveBeenCalledTimes(1);
++  expect(fallback.mock.calls).toEqual([[{ app:"dev.mini.agent", view:"panel", slot:"sidebar-panel",
++    params:{ prompt:"Open this question", send:true, source:"dashboard" } }]]);
++});

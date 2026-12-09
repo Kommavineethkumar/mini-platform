@@ -1,0 +1,85 @@
+diff --git a/apps/agent/src/ui/WorkView.tsx b/apps/agent/src/ui/WorkView.tsx
+index 1f94dba01..80ec923d2 100644
+--- a/apps/agent/src/ui/WorkView.tsx
++++ b/apps/agent/src/ui/WorkView.tsx
+@@ -217,7 +217,7 @@ function tone(t: WorkTask): "ok" | "warn" | "neutral" | "danger" | "agent" {
+  */
+ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string }) {
+   const [busy, setBusy] = useState(false);
+-  const [note, setNote] = useState("");
++  const [note, setNote] = useState<{ report?: string; text: string } | null>(null);
+   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
+   const [priorDraft, setPriorDraft] = useState("");
+   const running = useRef(false);
+@@ -229,15 +229,16 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
+     if (running.current || (op === "post" && (!revision || previousEdit))) return;
+     running.current = true;
+     setBusy(true);
+-    setNote("");
++    setNote(null);
++    const report = op === "post" ? key : undefined;
+     try {
+       const out = await (op === "post" && revision
+         ? c.workAct(op, t.id, text, { run: revision.run, hash: revision.hash })
+         : c.workAct(op, t.id, text));
+-      if (out.outcome === "skipped") setNote(out.reason);
+-      if (out.outcome === "failed") setNote(out.error);
++      if (out.outcome === "skipped") setNote({ report, text: out.reason });
++      if (out.outcome === "failed") setNote({ report, text: out.error });
+     } catch (e) {
+-      setNote(e instanceof Error ? e.message : String(e));
++      setNote({ report, text: e instanceof Error ? e.message : String(e) });
+     } finally { running.current = false; setBusy(false); }
+   };
+   const w = t.work;
+@@ -266,7 +267,7 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
+       {showReport && <Button size="sm" kind="primary" disabled={busy || !!previousEdit || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
+       {w?.state === "waiting_owner" && <Button size="sm" disabled={busy} onClick={() => void act("decline")}>Turn down</Button>}
+       {w?.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act("retry")}>Try again</Button>}
+-      {note && <span class="muted" role="status">{note}</span>}
++      {note && (note.report === undefined || (showReport && note.report === key)) && <span class="muted" role="status">{note.text}</span>}
+     </span>
+   );
+ }
+diff --git a/apps/agent/test/work-view.test.tsx b/apps/agent/test/work-view.test.tsx
+index e43aca0ca..bdcff279f 100644
+--- a/apps/agent/test/work-view.test.tsx
++++ b/apps/agent/test/work-view.test.tsx
+@@ -216,6 +216,37 @@ describe("the Work page's held report", () => {
+     expect(workAct).toHaveBeenLastCalledWith("post", "t1", edited, { run: "run_1", hash: "x" });
+   });
+ 
++  it("does not put an earlier posting refusal under a newer report", async () => {
++    const initial = task();
++    const { root, workAct, recover } = page(initial, "Original report");
++    let fail!: (reason: Error) => void;
++    workAct.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
++    const box = root.querySelector("textarea")!;
++    await act(() => {
++      box.value = "My private edits";
++      box.dispatchEvent(new Event("input", { bubbles: true }));
++    });
++    await act(() => { button(root, "Post report")!.click(); });
++    const next = task({ work: { ...initial.work!, held: { run: "run_2", hash: "y" } } });
++    recover(next, "Replacement report");
++    expect(button(root, "Review current report")?.disabled).toBe(true);
++    await act(async () => { fail(new Error("Could not post the original report")); });
++    await vi.waitFor(() => expect(button(root, "Review current report")?.disabled).toBe(false));
++    expect(root.textContent).not.toContain("Could not post the original report");
++    expect([...root.querySelectorAll("textarea")].map(node => node.value)).toEqual(["Replacement report", "My private edits"]);
++    expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "My private edits", { run: "run_1", hash: "x" });
++    await act(() => { button(root, "Review current report")!.click(); });
++    await act(() => { button(root, "Post report")!.click(); });
++    expect(workAct).toHaveBeenLastCalledWith("post", "t1", "Replacement report", { run: "run_2", hash: "y" });
++  });
++
++  it("shows a posting refusal when the reviewed report is still current", async () => {
++    const { root, workAct } = page(task(), "Original report");
++    workAct.mockRejectedValueOnce(new Error("Could not post this report"));
++    await act(() => { button(root, "Post report")!.click(); });
++    await vi.waitFor(() => expect(root.textContent).toContain("Could not post this report"));
++  });
++
+   it("offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)", () => {
+     const { root } = page(task());
+     expect(root.querySelector("textarea")).toBeNull();

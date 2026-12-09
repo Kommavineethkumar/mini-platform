@@ -1,0 +1,60 @@
+$ vitest run --passWithNoTests src/workspace-access-ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/workspace-access-ui.test.ts (11 tests | 2 failed) 2755ms
+   ✓ lists who is asking to join which workspace 54ms
+   ✓ keeps Approve and Deny visible without hover: the row is marked and the stylesheet shows its actions 55ms
+   ✓ renders nothing when no request is waiting 31ms
+   ✓ approves after a confirmation and clears the row 107ms
+   ✓ denies after a confirmation, and Cancel decides nothing 130ms
+   ✓ says why a decision was refused and keeps the request 104ms
+   ✓ words who the request goes to, and copes with a portal that does not know the endpoint 1ms
+   ✓ offers approval-list recovery without recording a decision 104ms
+   ✓ keeps the approval section hidden when an older Portal lacks the route 53ms
+   × dismisses the old approval once the reviewed row is withdrawn 1061ms
+     → expected 'Add Ines Ferreira to Platform?Ines Fe…' not to contain 'Add Ines Ferreira to Platform?'
+   × dismisses the old approval once the reviewed row is changed 1056ms
+     → expected 'Workspace accessInes Ferreira wants t…' to contain 'Add Ines Ferreira to Platform?'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/workspace-access-ui.test.ts > dismisses the old approval once the reviewed row is withdrawn
+AssertionError: expected 'Add Ines Ferreira to Platform?Ines Fe…' not to contain 'Add Ines Ferreira to Platform?'
+
+Expected: "Add Ines Ferreira to Platform?"
+Received: "Add Ines Ferreira to Platform?Ines Ferreira will join Platform as a member.CancelApproveInes Ferreira added to PlatformDismissRequest from Ines Ferreira deniedDismissThis request was already approved.Dismiss"
+
+ ❯ src/workspace-access-ui.test.ts:153:55
+    151|   state.waiting = change === "withdrawn" ? [] : [{ ...waiting()[0], wo…
+    152|   act(() => window.dispatchEvent(new CustomEvent("mini:portal.invalida…
+    153|   await vi.waitFor(() => expect(root.textContent).not.toContain("Add I…
+       |                                                       ^
+    154|   act(() => oldConfirm.click());
+    155|   expect(state.posts).toHaveLength(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/workspace-access-ui.test.ts > dismisses the old approval once the reviewed row is changed
+AssertionError: expected 'Workspace accessInes Ferreira wants t…' to contain 'Add Ines Ferreira to Platform?'
+
+Expected: "Add Ines Ferreira to Platform?"
+Received: "Workspace accessInes Ferreira wants to join PlatformAsked 1 min agoDenyApproveInes Ferreira added to PlatformDismissRequest from Ines Ferreira deniedDismissThis request was already approved.DismissInes Ferreira added to PlatformDismiss"
+
+ ❯ src/workspace-access-ui.test.ts:47:75
+     45| 
+     46| const root = document.createElement("div");
+     47| const findText = (t: string) => vi.waitFor(() => expect(root.textConte…
+       |                                                                           ^
+     48| const press = (label: string) => act(() => { [...root.querySelectorAll…
+     49| function Harness() {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 9 passed (11)
+   Start at  06:20:54
+   Duration  3.65s (transform 398ms, setup 0ms, collect 530ms, tests 2.75s, environment 180ms, prepare 35ms)
+
+error: script "test" exited with code 1

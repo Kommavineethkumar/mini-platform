@@ -1,0 +1,97 @@
+
+> @mini-app/dashboard@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+> vitest run --passWithNoTests test/catalog.test.tsx -t 'custom widget preview'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+
+ ❯ test/catalog.test.tsx (21 tests | 2 failed | 19 skipped) 167ms
+   ↓ the glass preset > defines every widget token for light and dark
+   ↓ catalog entries > offers built-ins, every installed widget (any placement) and the Library's, without duplicates
+   ↓ catalog entries > filters by search words and by app
+   ↓ placing from the catalog (store) > puts a dropped widget where the cell says, clamps its size to the declared ones, and says so
+   ↓ placing from the catalog (store) > refuses a widget with no Dashboard placement, a Library widget and a fixed dashboard
+   ↓ placing from the catalog (store) > saves a tile's theme and puts the default look back
+   ↓ the Catalog panel > draws every widget from its static preview, without reading any widget
+   ↓ the Catalog panel > filters with the search box and the app chips
+   ↓ the Catalog panel > limits the size switcher to the declared sizes and redraws the preview at the chosen size
+   ↓ the Catalog panel > adds with the Add button and with Enter on a focused card, and announces it
+   ↓ the Catalog panel > shows 'not available' for a widget without a Dashboard placement and offers the sidebar instead
+   ↓ dragging a catalog card > shows the ghost and the drop slot, and drops at the index the cell gives
+   ↓ dragging a catalog card > refuses a widget that is not available here: no slot, no drop
+   ↓ dragging a catalog card > cancels on Escape without the Escape reaching anything else (edit mode stays on)
+   ↓ dragging a catalog card > drops on the sidebar edge when the widget may go there
+   ↓ dragging a catalog card > centres the widget under the pointer when it picks a cell
+   ↓ Edit widget > opens on right click, offers only the declared sizes, and pins the theme of that tile only
+   ↓ what the catalog reads > keeps a widget's static preview from the host, normalized, and drops one that is too big
+   ↓ what the catalog reads > hears the Library's widgets from the shell, even when they arrive before it listens
+   × custom widget preview > does not show a completed preview for a previously selected action 100ms
+     → expected <details class="raw" open>…(2)</details> to be null
+   × custom widget preview > keeps an old preview or error from appearing after the action input changes 67ms
+     → expected 'Build a widgetPick what to read, see …' not to contain 'Read failed for my first project'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/catalog.test.tsx > custom widget preview > does not show a completed preview for a previously selected action
+AssertionError: expected <details class="raw" open>…(2)</details> to be null
+
+- Expected: 
+null
+
++ Received: 
+<details
+  class="raw"
+  open=""
+>
+  <summary>
+    Raw output
+  </summary>
+  <pre
+    class="mono"
+    tabindex="0"
+  >
+    {
+  "items": [
+    {
+      "title": "Notes result from a previous selection"
+    }
+  ]
+}
+  </pre>
+</details>
+
+ ❯ test/catalog.test.tsx:315:49
+    313|       await act(async () => { finish({ items:[{ title:"Notes result fr…
+    314|       await settle();
+    315|       expect(root.querySelector("details.raw")).toBeNull();
+       |                                                 ^
+    316|       expect(btn("Add to dashboard")?.disabled).toBe(true);
+    317|       expect(invoke.mock.calls).toEqual([["notes.read", {}]]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/catalog.test.tsx > custom widget preview > keeps an old preview or error from appearing after the action input changes
+AssertionError: expected 'Build a widgetPick what to read, see …' not to contain 'Read failed for my first project'
+
+Expected: "Read failed for my first project"
+Received: "Build a widgetPick what to read, see what it returns, then choose how to show it.Ask the agent to build this widget1Pick what to readSample notesnotes.readSample taskstasks.read2Fill in its inputProject name (optional)Run and see the outputRead failed for my first project4Name itTitleRefreshEvery 30 secondsEvery minuteEvery 5 minutesEvery 15 minutesEvery hourOnly when I refreshPreviewAppears after you run the actionRun the action to see your widget here.Run the action to see its output.CancelAdd to dashboard"
+
+ ❯ test/catalog.test.tsx:335:36
+    333|       await settle();
+    334|       expect(input.value).toBe("Second project");
+    335|       expect(root.textContent).not.toContain("Read failed for my first…
+       |                                    ^
+    336|       expect(btn("Run and see the output")?.disabled).toBe(false);
+    337|       expect(invoke.mock.calls).toEqual([["tasks.read", { project:"Fir…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 19 skipped (21)
+   Start at  10:36:22
+   Duration  1.81s (transform 678ms, setup 0ms, collect 939ms, tests 167ms, environment 342ms, prepare 122ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/dashboard@0.1.0 test: `vitest run --passWithNoTests test/catalog.test.tsx -t 'custom widget preview'`
+Exit status 1

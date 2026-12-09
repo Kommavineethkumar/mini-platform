@@ -1,0 +1,15 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/memory-reads.test.ts (4 tests) 30ms
+ ✓ test/memory-sheet.test.tsx (9 tests) 75ms
+
+ Test Files  2 passed (2)
+      Tests  13 passed (13)
+   Start at  05:22:21
+   Duration  4.54s (transform 2.62s, setup 0ms, collect 3.98s, tests 104ms, environment 302ms, prepare 211ms)
+
+
+> @mini-app/agent@1.5.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> tsc -p tsconfig.json --noEmit
+

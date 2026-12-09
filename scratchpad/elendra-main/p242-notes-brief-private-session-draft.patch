@@ -1,0 +1,124 @@
+--- a/apps/notes/src/App.tsx
++++ b/apps/notes/src/App.tsx
+@@ -10,6 +10,7 @@
+ import { Markdown } from "./markdown";
+ import { NoteRow } from "./NoteRow";
+ import type { BriefArrangement, BriefRoom, Section } from "./brief";
++import type { BriefEdit } from "./BriefPanel";
+ 
+ const loadBriefPanel = () => import("./BriefPanel");
+ let cachedBriefMod: Awaited<ReturnType<typeof loadBriefPanel>> | null = null;
+@@ -137,6 +138,14 @@
+   const briefIdentity = JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project, scope?.key]);
+   const [briefOwner, setBriefOwner] = useState<string | null>(null);
+   const briefOpen = briefOwner === briefIdentity;
++  const briefEdits = useRef(new Map<string, BriefEdit>());
++  const rememberBriefEdit = (previous: BriefEdit, next: BriefEdit | null) => {
++    if (next && (next.heading !== next.base?.heading || next.body !== next.base?.body)) {
++      briefEdits.current.set(briefIdentity, next);
++    } else if (briefEdits.current.get(briefIdentity) === previous) {
++      briefEdits.current.delete(briefIdentity);
++    }
++  };
+   const [briefShare, setBriefShare] = useState<{ title: string; text: string } | null>(null);
+   const closeBrief = () => { setBriefOwner(null); setBriefShare(null); };
+   useEffect(() => {
+@@ -961,6 +970,7 @@
+       )}
+       {team && briefOpen && briefMod && (
+         <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
++          initialEdit={briefEdits.current.get(briefIdentity)} onEditChange={rememberBriefEdit}
+           onShareDone={(outcome) => {
+             setBriefShare(current => current === briefShare ? null : current);
+             if (outcome === "cancelled") announce("Not shared. The note is still personal.");
+--- a/apps/notes/src/BriefPanel.tsx
++++ b/apps/notes/src/BriefPanel.tsx
+@@ -14,21 +14,24 @@
+   share?: { title: string; text: string } | null;
+   onShareDone?: (outcome: "cancelled" | "shared" | "pending" | "unconfirmed") => void;
+   onClose?: () => void;
++  initialEdit?: BriefEdit;
++  onEditChange?(previous: BriefEdit, next: BriefEdit | null): void;
+ }
+ 
+-type Editing = { id: string; base: Section | undefined; heading: string; body: string };
++export type BriefEdit = { id: string; base: Section | undefined; heading: string; body: string };
+ type DeleteReview = { section: Section; seq: number; open: BriefPanelProps["open"]; scopeKey: string };
+ 
+ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+ const names = (peers: { name: string }[]) => peers.map((p) => p.name).join(", ");
+ 
+-export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanelProps) {
++export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit, onEditChange }: BriefPanelProps) {
+   const [room, setRoom] = useState<BriefRoom | null>(null);
+   const [session, setSession] = useState<BriefSession | null>(null);
+   const [error, setError] = useState<string | null>(null);
+   const [drafts, setDrafts] = useState<Draft[]>([]);
+   const [sel, setSel] = useState<string | null>(null);
+-  const [edit, setEdit] = useState<Editing | null>(null);
++  const [edit, setEdit] = useState<BriefEdit | null>(null);
++  const restoringEdit = useRef(initialEdit);
+   const [busy, setBusy] = useState(false);
+   const sharing = useRef(false);
+   const adding = useRef(false);
+@@ -71,7 +74,21 @@
+   useEffect(() => {
+     if (!edit && !sections.some(s => s.id === sel)) setSel(sections[0]?.id ?? null);
+   }, [sections, sel, edit]);
++
++  useEffect(() => {
++    const saved = restoringEdit.current;
++    if (!saved || !room?.capabilities.canRead || !session || state.status === "loading") return;
++    restoringEdit.current = undefined;
++    setSel(saved.id);
++    setEdit(saved);
++  }, [room, session, state.status]);
+ 
++  const updateEdit = (next: BriefEdit) => {
++    if (!edit || busy) return;
++    onEditChange?.(edit, next);
++    setEdit(next);
++  };
++
+   const startEdit = (s: Section) => {
+     if (readOnly || !session || edit || busy) return;
+     setSel(s.id);
+@@ -79,6 +96,7 @@
+     session.focus(s.id);
+   };
+   const stopEdit = (focusId?: string) => {
++    if (edit) onEditChange?.(edit, null);
+     setEdit(null); session?.focus(null);
+     const id = focusId ?? sel;
+     requestAnimationFrame(() => {
+@@ -237,8 +255,8 @@
+             <li key={s.id} class={`brief-section${sel === s.id ? " sel" : ""}`}>
+               {mine && edit ? (
+                 <div class="brief-editor" role="group" aria-label={`Editing ${s.heading || "section"}`} onKeyDown={onEditorKey}>
+-                  <label>Heading <input value={edit.heading} maxLength={MAX_HEADING} autoFocus readOnly={busy} onInput={(e) => { if (!busy) setEdit({ ...edit, heading: (e.target as HTMLInputElement).value }); }} /></label>
+-                  <label>Text <textarea rows={6} value={edit.body} readOnly={busy} onInput={(e) => { if (!busy) setEdit({ ...edit, body: (e.target as HTMLTextAreaElement).value }); }} /></label>
++                  <label>Heading <input value={edit.heading} maxLength={MAX_HEADING} autoFocus readOnly={busy} onInput={(e) => { updateEdit({ ...edit, heading: (e.target as HTMLInputElement).value }); }} /></label>
++                  <label>Text <textarea rows={6} value={edit.body} readOnly={busy} onInput={(e) => { updateEdit({ ...edit, body: (e.target as HTMLTextAreaElement).value }); }} /></label>
+                   {busy ? <p class="brief-note" role="status">{deletedEdit ? "Keeping your draft on this device…" : "Saving this version…"}</p> : null}
+                   {deletedEdit ? <p class="brief-note" role="status">This section was deleted from the shared brief. You can keep your text as a draft on this device.</p> : null}
+                   {!deletedEdit && editing.length ? <p class="brief-note" role="note">{names(editing)} {editing.length === 1 ? "is" : "are"} editing this section too. Edits to the same lines will not overwrite each other: the later one is kept as a draft.</p> : null}
+--- a/apps/notes/test/collab.ui.test.tsx
++++ b/apps/notes/test/collab.ui.test.tsx
+@@ -361,4 +361,17 @@
+   expect(host.textContent).not.toContain("Only this first project.");
+   expect(host.querySelector("textarea")?.value).not.toBe(draft);
+   expect(net.log.some(op => JSON.stringify(op).includes(draft))).toBe(false);
++  await click(byText("Project brief"));
++  await vi.waitFor(() => expect(host.querySelector(".brief h2")).not.toBeNull());
++  expect(host.querySelector(".brief-editor textarea")).toBeNull();
++  await act(() => { c.setScope(initial); });
++  await vi.waitFor(() => expect(host.querySelector(".brief")).toBeNull());
++  await click(byText("Project brief"));
++  await vi.waitFor(() => expect(host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")?.value).toBe(draft));
++  expect(net.log.some(op => JSON.stringify(op).includes(draft))).toBe(false);
++  await click(byText("Cancel"));
++  await click(byText("Back to notes"));
++  await click(byText("Project brief"));
++  await vi.waitFor(() => expect(byLabel("Edit Original project plan")).toBeTruthy());
++  expect(host.querySelector(".brief-editor textarea")).toBeNull();
+ });

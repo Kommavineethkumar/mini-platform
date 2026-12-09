@@ -1,0 +1,4 @@
+[2m2026-12-07T20:11:42.532433Z[0m [32m INFO[0m portal 0.1.1-beta.2 starting, log folder /var/folders/sf/r41n2db118z7nsfv0xr3z9bh0000gp/T/mini-packet-e2e-9OqcGb/portal-home/logs [3mpid[0m[2m=[0m76484 [3mos[0m[2m=[0m"macos" [3march[0m[2m=[0m"aarch64"
+[2m2026-12-07T20:11:42.552243Z[0m [32m INFO[0m portal listening [3maddr[0m[2m=[0m127.0.0.1:55416
+Mini portal running at http://127.0.0.1:55416  (data /var/folders/sf/r41n2db118z7nsfv0xr3z9bh0000gp/T/mini-packet-e2e-9OqcGb/portal-data)
+[2m2026-12-07T20:11:46.575878Z[0m [32m INFO[0m shutting down portal at http://127.0.0.1:55416

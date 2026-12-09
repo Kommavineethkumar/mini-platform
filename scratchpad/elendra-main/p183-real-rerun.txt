@@ -1,0 +1,41 @@
+
+running 3 tests
+test rendered_notes_keeps_delayed_conflict_private ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/brief.ui.test.tsx (14 tests | 13 skipped) 647ms
+   ✓ P163 real Portal preserves the submitted text when a teammate wins the same-line edit  647ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 13 skipped (14)
+   Start at  06:14:49
+   Duration  28.18s (transform 10.28s, setup 0ms, collect 25.48s, tests 647ms, environment 898ms, prepare 626ms)
+
+ok
+test rendered_notes_keeps_deleted_section_private_until_explicit_restore ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/brief.ui.test.tsx (14 tests | 13 skipped) 567ms
+   ✓ P31 real Portal leaves a deleted section gone until the author explicitly restores it  567ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 13 skipped (14)
+   Start at  06:15:27
+   Duration  18.75s (transform 6.56s, setup 0ms, collect 16.70s, tests 567ms, environment 809ms, prepare 181ms)
+
+ok
+test rendered_notes_rechecks_shared_section_before_delete ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/brief.ui.test.tsx (14 tests | 13 skipped) 2715ms
+   ✓ P183 real Portal keeps a teammate's latest brief section until fresh confirmation  2693ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 13 skipped (14)
+   Start at  06:15:52
+   Duration  38.76s (transform 16.84s, setup 0ms, collect 31.69s, tests 2.71s, environment 1.17s, prepare 159ms)
+
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 133.55s
+

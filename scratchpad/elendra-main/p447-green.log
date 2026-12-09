@@ -1,0 +1,97 @@
+$ vitest run --passWithNoTests src/pages/tests/shellLive.ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+stderr | src/pages/tests/shellLive.ui.test.ts > workspace identity > parks by canonical context and install generation and keeps every token and collab scope bound
+DOMException [NotSupportedError]: Failed to load iframe page "http://localhost/apps/dev.test.shared/1.0.0~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ui/index.html?view=main&instance=v_mxfykk0n1tab". Iframe page loading is disabled.
+    at HTMLIFrameElement.#loadPage (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:418:18)
+    at HTMLIFrameElement.[connectedToDocument] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:273:17)
+    at HTMLIFrameElement.[connectedToNode] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:1024:44)
+    at HTMLDivElement.[appendChild] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:556:39)
+    at HTMLDivElement.[appendChild] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1505:56)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:696:36)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1527:57)
+    at HTMLDivElement.insertBefore (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:447:43)
+    at insert (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:366:22)
+    at L (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:125:13)
+
+stdout | src/pages/tests/shellLive.ui.test.ts > workspace identity > parks by canonical context and install generation and keeps every token and collab scope bound
+[mini] frame ready v_mxfykk0n1tab (dev.test.shared)
+
+stderr | src/pages/tests/shellLive.ui.test.ts > workspace identity > parks by canonical context and install generation and keeps every token and collab scope bound
+DOMException [NotSupportedError]: Failed to load iframe page "http://localhost/apps/dev.test.shared/1.0.0~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ui/index.html?view=main&instance=v_mxfykk0n2hb4". Iframe page loading is disabled.
+    at HTMLIFrameElement.#loadPage (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:418:18)
+    at HTMLIFrameElement.[connectedToDocument] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:273:17)
+    at HTMLIFrameElement.[connectedToNode] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:1024:44)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:740:42)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1527:57)
+    at HTMLDivElement.insertBefore (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:447:43)
+    at insert (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:366:22)
+    at diffChildren (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:125:13)
+    at diff (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/index.js:264:13)
+    at L (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:94:16)
+
+stdout | src/pages/tests/shellLive.ui.test.ts > workspace identity > parks by canonical context and install generation and keeps every token and collab scope bound
+[mini] frame ready v_mxfykk0n2hb4 (dev.test.shared)
+
+stdout | src/pages/tests/shellLive.ui.test.ts > workspace identity > parks by canonical context and install generation and keeps every token and collab scope bound
+[mini] frame ready v_mxfykk0n1tab (dev.test.shared)
+
+stderr | src/pages/tests/shellLive.ui.test.ts > workspace identity > parks by canonical context and install generation and keeps every token and collab scope bound
+DOMException [NotSupportedError]: Failed to load iframe page "http://localhost/apps/dev.test.shared/1.0.0~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ui/index.html?view=main&instance=v_mxfykk0n2hb4". Iframe page loading is disabled.
+    at HTMLIFrameElement.#loadPage (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:418:18)
+    at HTMLIFrameElement.[connectedToDocument] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:273:17)
+    at HTMLIFrameElement.[connectedToNode] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:1024:44)
+    at HTMLDivElement.[appendChild] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:556:39)
+    at HTMLDivElement.[appendChild] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1505:56)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:696:36)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1527:57)
+    at HTMLDivElement.insertBefore (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:447:43)
+    at insert (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:366:22)
+    at j (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:357:14)
+
+stderr | src/pages/tests/shellLive.ui.test.ts > workspace identity > parks by canonical context and install generation and keeps every token and collab scope bound
+DOMException [NotSupportedError]: Failed to load iframe page "http://localhost/apps/dev.test.shared/1.0.0~bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/ui/index.html?view=main&instance=v_mxfylubb48fw". Iframe page loading is disabled.
+    at HTMLIFrameElement.#loadPage (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:418:18)
+    at HTMLIFrameElement.[connectedToDocument] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:273:17)
+    at HTMLIFrameElement.[connectedToNode] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:1024:44)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:740:42)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1527:57)
+    at HTMLDivElement.insertBefore (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:447:43)
+    at insert (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:366:22)
+    at diffChildren (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:125:13)
+    at diff (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/index.js:264:13)
+    at L (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:94:16)
+DOMException [NotSupportedError]: Failed to load iframe page "http://localhost/apps/dev.test.shared/1.0.0~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ui/index.html?view=main&instance=v_mxfykk0n1tab". Iframe page loading is disabled.
+    at HTMLIFrameElement.#loadPage (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:418:18)
+    at HTMLIFrameElement.[connectedToDocument] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:273:17)
+    at HTMLIFrameElement.[connectedToNode] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:1024:44)
+    at HTMLDivElement.[appendChild] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:556:39)
+    at HTMLDivElement.[appendChild] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1505:56)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:696:36)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1527:57)
+    at HTMLDivElement.insertBefore (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:447:43)
+    at insert (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:366:22)
+    at j (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:357:14)
+
+stderr | src/pages/tests/shellLive.ui.test.ts > workspace identity > parks by canonical context and install generation and keeps every token and collab scope bound
+DOMException [NotSupportedError]: Failed to load iframe page "http://localhost/apps/dev.test.shared/1.0.0~bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/ui/index.html?view=main&instance=v_mxfylubb48fw". Iframe page loading is disabled.
+    at HTMLIFrameElement.#loadPage (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:418:18)
+    at HTMLIFrameElement.[connectedToDocument] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/html-iframe-element/HTMLIFrameElement.ts:273:17)
+    at HTMLIFrameElement.[connectedToNode] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:1024:44)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:740:42)
+    at HTMLDivElement.[insertBefore] (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/element/Element.ts:1527:57)
+    at HTMLDivElement.insertBefore (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/nodes/node/Node.ts:447:43)
+    at insert (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:366:22)
+    at diffChildren (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:125:13)
+    at diff (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/index.js:264:13)
+    at L (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/src/diff/children.js:94:16)
+
+ ✓ src/pages/tests/shellLive.ui.test.ts (10 tests) 460ms
+
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+   Start at  15:31:24
+   Duration  1.51s (transform 566ms, setup 0ms, collect 780ms, tests 460ms, environment 80ms, prepare 27ms)
+
+$ tsc -p tsconfig.json --noEmit

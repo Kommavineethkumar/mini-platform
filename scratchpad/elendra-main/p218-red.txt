@@ -1,0 +1,55 @@
+
+> @mini-app/dashboard@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+> vitest run --passWithNoTests test/catalog.test.tsx -t 'widget-building request'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+
+ ❯ test/catalog.test.tsx (22 tests | 1 failed | 21 skipped) 73ms
+   ↓ the glass preset > defines every widget token for light and dark
+   ↓ catalog entries > offers built-ins, every installed widget (any placement) and the Library's, without duplicates
+   ↓ catalog entries > filters by search words and by app
+   ↓ placing from the catalog (store) > puts a dropped widget where the cell says, clamps its size to the declared ones, and says so
+   ↓ placing from the catalog (store) > refuses a widget with no Dashboard placement, a Library widget and a fixed dashboard
+   ↓ placing from the catalog (store) > saves a tile's theme and puts the default look back
+   ↓ the Catalog panel > draws every widget from its static preview, without reading any widget
+   ↓ the Catalog panel > filters with the search box and the app chips
+   ↓ the Catalog panel > limits the size switcher to the declared sizes and redraws the preview at the chosen size
+   ↓ the Catalog panel > adds with the Add button and with Enter on a focused card, and announces it
+   ↓ the Catalog panel > shows 'not available' for a widget without a Dashboard placement and offers the sidebar instead
+   ↓ dragging a catalog card > shows the ghost and the drop slot, and drops at the index the cell gives
+   ↓ dragging a catalog card > refuses a widget that is not available here: no slot, no drop
+   ↓ dragging a catalog card > cancels on Escape without the Escape reaching anything else (edit mode stays on)
+   ↓ dragging a catalog card > drops on the sidebar edge when the widget may go there
+   ↓ dragging a catalog card > centres the widget under the pointer when it picks a cell
+   ↓ Edit widget > opens on right click, offers only the declared sizes, and pins the theme of that tile only
+   ↓ what the catalog reads > keeps a widget's static preview from the host, normalized, and drops one that is too big
+   ↓ what the catalog reads > hears the Library's widgets from the shell, even when they arrive before it listens
+   × custom widget preview > sends a widget-building request to the Agent only once while the chooser waits 73ms
+     → expected "spy" to be called 1 times, but got 2 times
+   ↓ custom widget preview > does not show a completed preview for a previously selected action
+   ↓ custom widget preview > keeps an old preview or error from appearing after the action input changes
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/catalog.test.tsx > custom widget preview > sends a widget-building request to the Agent only once while the chooser waits
+AssertionError: expected "spy" to be called 1 times, but got 2 times
+ ❯ test/catalog.test.tsx:317:21
+    315|       try {
+    316|         await act(() => { const button = btn("Ask the agent")!; button…
+    317|         expect(ask).toHaveBeenCalledTimes(1);
+       |                     ^
+    318|         expect(root.textContent).toContain("Asking the Agent");
+    319|       } finally { await act(async () => { finish("pending"); await Pro…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  10:38:41
+   Duration  1.30s (transform 586ms, setup 0ms, collect 813ms, tests 73ms, environment 115ms, prepare 42ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/dashboard@0.1.0 test: `vitest run --passWithNoTests test/catalog.test.tsx -t 'widget-building request'`
+Exit status 1

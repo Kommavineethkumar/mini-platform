@@ -1,0 +1,46 @@
+diff --git a/apps/teamboard/src/MyTasks.tsx b/apps/teamboard/src/MyTasks.tsx
+index e7e28d361..0af80273a 100644
+--- a/apps/teamboard/src/MyTasks.tsx
++++ b/apps/teamboard/src/MyTasks.tsx
+@@ -88,7 +88,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
+       await api.createTask({ title, assignee: userAddress(meId) });
+       if (!scope.active) return;
+       setText("");
+-      await load();
++      mini.ui.toast("Task added.");
++      void load();
+     } catch (e) { if (scope.active) mini.ui.toast(explain(e)); }
+     finally { submission.current = false; setAdding(false); }
+   };
+diff --git a/apps/teamboard/test/my-tasks-quick-add.test.tsx b/apps/teamboard/test/my-tasks-quick-add.test.tsx
+index ed27e39ff..1ff29d041 100644
+--- a/apps/teamboard/test/my-tasks-quick-add.test.tsx
++++ b/apps/teamboard/test/my-tasks-quick-add.test.tsx
+@@ -71,6 +71,27 @@ it("sends one exact task on two rapid Enter events and keeps the input on a refu
+   expect(input.value).toBe("");
+ });
+ 
++it("unlocks quick add after confirmed creation without waiting for the refreshed list", async () => {
++  const input = await mount();
++  await inputText(input, "First fixture task");
++  let release!: (rows: []) => void;
++  const oldRead = new Promise<[]>((yes) => { release = yes; });
++  test.orgTasks.mockReturnValueOnce(oldRead);
++  test.create.mockResolvedValueOnce({ id: "created-fixture-task" });
++  try {
++    await act(async () => { enter(input); });
++    expect(test.create).toHaveBeenCalledTimes(1);
++    expect(input.value).toBe("");
++    expect(input.readOnly).toBe(false);
++    expect(test.toast).toHaveBeenCalledWith("Task added.");
++
++    await inputText(input, "Next draft");
++    await act(async () => { release([]); });
++    expect(input.value).toBe("Next draft");
++    expect(test.create).toHaveBeenCalledTimes(1);
++  } finally { await act(async () => { release([]); }); }
++});
++
+ it.skipIf(!process.env.MINI_MY_TASKS_PORTAL)("creates one self-assigned task against disposable Portal", async () => {
+   const { MINI_MY_TASKS_PORTAL: url, MINI_MY_TASKS_TOKEN: token, MINI_MY_TASKS_ORG: org,
+     MINI_MY_TASKS_WORKSPACE: workspace, MINI_MY_TASKS_PROJECT: project } = process.env;

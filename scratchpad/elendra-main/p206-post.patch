@@ -1,0 +1,73 @@
+--- a/apps/checkin/src/App.tsx
++++ b/apps/checkin/src/App.tsx
+@@ -129,7 +129,26 @@
+       <TextArea label="Blockers" value={form.blockers} onInput={v => patch("blockers", v)} rows={3} />
+       <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; setHealthTouched(true); setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
+       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share as snapshot" />}
+-      <Button kind="primary" disabled={busy} onClick={() => void run(async () => { const u = await post(client, ctx, { ...form, health }); setFeed(f => [u, ...f]); setForm(empty); if (share) { try { await snapshot(client, ctx, "note", "Project check-in", { health, body: u.body }); } catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); } } setNotice("Check-in posted."); })}>Post check-in</Button>
++      <Button kind="primary" disabled={busy} onClick={() => {
++        const revision = draftRevision.current, scope = contextRevision.current;
++        const isCurrent = () => scope === contextRevision.current;
++        void run(async () => {
++          try {
++            const u = await post(client, ctx, { ...form, health });
++            if (isCurrent()) {
++              setFeed(f => f.some(x => x.id === u.id) ? f : [u, ...f]);
++              if (revision === draftRevision.current) setForm(empty);
++            }
++            if (share) {
++              try { await snapshot(client, ctx, "note", "Project check-in", { health, body: u.body }); }
++              catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
++            }
++            if (isCurrent()) setNotice("Check-in posted.");
++          } catch (e) {
++            if (isCurrent()) throw e;
++          }
++        });
++      }}>Post check-in</Button>
+       </div>
+       <h2>Recent check-ins</h2>{!feed.length && <p class="muted">No check-ins yet.</p>}
+       {feed.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
+--- a/apps/checkin/test/ui.test.tsx
++++ b/apps/checkin/test/ui.test.tsx
+@@ -3,12 +3,12 @@
+ import { render } from "preact";
+ import { act } from "preact/test-utils";
+ const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
+-const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
++const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), beforeSet: vi.fn<() => Promise<void>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
+ vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; value?: unknown }) => {
+   if (capability === "actions.invoke" && op === "list") return { actions: [{ id: "teamboard.tasks.list.v1" }] };
+   if (capability !== "storage.kv") throw new Error("Unexpected capability: " + capability);
+   if (op === "get") return { value: mocks.store.get(a.key) };
+-  if (op === "set") { mocks.store.set(a.key, a.value); return {}; }
++  if (op === "set") { await mocks.beforeSet(); mocks.store.set(a.key, a.value); return {}; }
+   throw new Error("Unexpected storage operation: " + op);
+ }, call: mocks.call } }));
+ import { App } from "../src/App";
+@@ -112,3 +112,25 @@
+   expect(host.textContent).toContain("Your draft has changed");
+   expect(mocks.store.size).toBe(0);
+ });
++
++it("keeps a newer draft after the previous check-in is posted", async () => {
++  await act(async () => { render(<App />, host); });
++  const write = (text: string) => act(async () => {
++    const field = host.querySelector("textarea")!;
++    field.value = text;
++    field.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++  await write("Previously submitted check-in");
++  let finish!: () => void;
++  mocks.beforeSet.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++  const post = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
++  await act(() => post.click());
++  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
++  await write("Still writing the next check-in");
++  await act(async () => { finish(); });
++  await vi.waitFor(() => expect(post.disabled).toBe(false));
++  expect(host.querySelector("textarea")?.value).toBe("Still writing the next check-in");
++  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
++  expect([...mocks.store.values()]).toEqual([[expect.objectContaining({ body: expect.stringContaining("Previously submitted check-in") })]]);
++  expect(host.textContent).toContain("Check-in posted.");
++});

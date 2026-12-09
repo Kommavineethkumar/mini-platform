@@ -1,0 +1,59 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ❯ test/worker.test.ts (23 tests | 1 failed | 22 skipped) 4ms
+   ↓ focus sessions > starts, pauses, resumes and completes a linked session
+   ↓ focus sessions > rejects invalid duration and workspace and redacts the widget
+   ↓ focus sessions > starts a session with the requested duration
+   ↓ focus sessions > rejects a second active session
+   ↓ focus sessions > preserves paused time
+   ↓ focus sessions > resumes with the remaining duration
+   ↓ focus sessions > completes expired sessions during a headless status check
+   ↓ focus sessions > notifies and counts an expired session only once across concurrent checks
+   ↓ focus sessions > saves and lists custom presets
+   ↓ focus sessions > rejects invalid custom presets
+   ↓ focus sessions > falls back when guarded storage is unsupported
+   ↓ focus sessions > does not fall back on a guarded storage failure
+   ↓ focus sessions > cancels a session without a completion notification
+   ↓ claims an idle Focus session once across concurrent worker callers
+   ↓ does not apply a delayed pause to a replaced Focus block
+   ↓ does not apply a delayed resume to a replaced Focus block
+   ↓ does not apply a delayed cancel to a replaced Focus block
+   ↓ refuses pause from a view still showing a replaced block
+   ↓ refuses resume from a view still showing a replaced block
+   ↓ refuses cancel from a view still showing a replaced block
+   ↓ refuses complete from a view still showing a replaced block
+   × lets only one preset list change win if two views loaded the same list 4ms
+     → expected [ 'fulfilled', 'fulfilled' ] to deeply equal [ 'fulfilled', 'rejected' ]
+   ↓ does not overwrite newer presets or fall back to an unguarded write
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/worker.test.ts > lets only one preset list change win if two views loaded the same list
+AssertionError: expected [ 'fulfilled', 'fulfilled' ] to deeply equal [ 'fulfilled', 'rejected' ]
+
+- Expected
++ Received
+
+  [
+    "fulfilled",
+-   "rejected",
++   "fulfilled",
+  ]
+
+ ❯ test/worker.test.ts:92:38
+     90|     save({ presets: [...reviewed, second], expectedPresets: reviewed, …
+     91|   ]);
+     92|   expect(results.map(r => r.status)).toEqual(["fulfilled", "rejected"]…
+       |                                      ^
+     93|   expect(results[1]).toMatchObject({ reason: { code: "conflict" } });
+     94|   expect(c.store.get("focus.presets")).toEqual([...reviewed, first]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 22 skipped (23)
+   Start at  03:45:54
+   Duration  284ms (transform 32ms, setup 0ms, collect 32ms, tests 4ms, environment 0ms, prepare 43ms)
+

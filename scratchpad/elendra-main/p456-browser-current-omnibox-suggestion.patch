@@ -1,0 +1,100 @@
+diff --git a/apps/browser/src/ui/Omnibox.test.tsx b/apps/browser/src/ui/Omnibox.test.tsx
+index 9aa802b15..b43c66d6c 100644
+--- a/apps/browser/src/ui/Omnibox.test.tsx
++++ b/apps/browser/src/ui/Omnibox.test.tsx
+@@ -137,3 +137,34 @@ it("releases the in-pane address field on an outside pointer even when the surfa
+   expect(input().value).toBe("example.com");
+   expect(onGo).not.toHaveBeenCalled();
+ });
++
++it("does not open a stale address suggestion or navigate again after the field blurs", async () => {
++  const onGo = vi.fn();
++  await show("https://example.com/current", onGo);
++  await act(async () => { input().focus(); });
++  await type("https://old.example.test/old");
++  const old = root.querySelector<HTMLElement>('[role="option"]');
++  if (!old) throw new Error("Expected the old suggestion to be rendered");
++  const enter = () => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
++  await act(async () => {
++    input().value = "https://new.example.test/latest";
++    input().dispatchEvent(new Event("input", { bubbles: true }));
++    old.click();
++    enter();
++    enter();
++  });
++  expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.test/latest");
++  expect(document.activeElement).not.toBe(input());
++});
++
++it("still accepts a current suggestion when its row rather than the field has focus", async () => {
++  const onGo = vi.fn();
++  await show("https://example.com/current", onGo);
++  await act(async () => { input().focus(); });
++  await type("https://new.example.test/latest");
++  await vi.waitFor(() => expect(shownRows().join(" ")).toContain("new.example.test"));
++  const row = root.querySelector<HTMLElement>('[role="option"]');
++  if (!row) throw new Error("Expected a suggestion");
++  await act(() => { row.focus(); expect(document.activeElement).toBe(row); row.click(); });
++  expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.test/latest");
++});
+diff --git a/apps/browser/src/ui/Omnibox.tsx b/apps/browser/src/ui/Omnibox.tsx
+index 3c9f0908b..b91b08171 100644
+--- a/apps/browser/src/ui/Omnibox.tsx
++++ b/apps/browser/src/ui/Omnibox.tsx
+@@ -42,6 +42,7 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
+   const [edited, setEdited] = useState(false);
+   const [sel, setSel] = useState(0);
+   const moved = useRef(false);
++  const committed = useRef(false);
+   const url = tab?.url ?? "";
+   const blank = !url || url === "mini://newtab";
+ 
+@@ -101,10 +102,13 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
+   const sec = securityOf(url);
+   const shown = focused ? text : fieldText(url);
+ 
+-  const commit = (r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
+-    const raw = text.trim();
+-    input.current?.blur();
+-    const c = resolveCommit(text, r, mods, settings.value.searchEngine, tab?.id);
++  const commit = (value: string, r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
++    const el = input.current;
++    if (!el || committed.current || !box.current?.contains(document.activeElement)) return;
++    committed.current = true;
++    const raw = value.trim();
++    el.blur();
++    const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
+     if (!c) return;
+     if (c.kind === "ask") onAsk(raw);
+     else if (c.kind === "switch") onSwitch(c.tabId);
+@@ -121,8 +125,10 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
+       if (c) { e.preventDefault(); setText(c); setEdited(true); }
+     } else if (e.key === "Enter") {
+       e.preventDefault();
+-      const pick = enterPick(text, rowsNow(), sel, moved.current, settings.value.searchEngine);
+-      commit(pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
++      const value = input.current?.value ?? text;
++      const liveRows = value === text ? rowsNow() : listFor(value);
++      const pick = enterPick(value, liveRows, sel, moved.current && query === value, settings.value.searchEngine);
++      commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
+     } else if (e.key === "Escape") {
+       if (open) { setEdited(false); } else { input.current?.blur(); }
+       e.stopPropagation();
+@@ -143,7 +149,7 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
+           aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
+           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
+           class={focused ? "" : "idle"}
+-          onFocus={(e) => { clearTimeout(blurTimer.current); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
++          onFocus={(e) => { committed.current = false; clearTimeout(blurTimer.current); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
+           onBlur={() => {
+             clearTimeout(blurTimer.current);
+             blurTimer.current = setTimeout(() => { setFocused(false); setEdited(false); }, 120);
+@@ -159,7 +165,7 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
+       {open && (
+         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
+           {rows.map((r, i) => (
+-            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
++            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (input.current?.value === query) commit(query, r, { alt: e.altKey }); }}
+               lead={r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
+               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
+               meta={r.label} />

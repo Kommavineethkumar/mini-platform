@@ -1,0 +1,211 @@
+diff --git a/ui/shell/src/pages/onboarding/index.tsx b/ui/shell/src/pages/onboarding/index.tsx
+index 9dd27e27..8cd650b3 100644
+--- a/ui/shell/src/pages/onboarding/index.tsx
++++ b/ui/shell/src/pages/onboarding/index.tsx
+@@ -661,6 +661,10 @@ function PasteInvite({ onPaste }: { onPaste: (text: string) => boolean }) {
+ 
+ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnected(id: string, destination?: JoinedDestination): void }) {
+   const [busyAfter, setBusyAfter] = useState(false);
++  const [opening, setOpening] = useState(false);
++  const live = useRef(true);
++  const activationSent = useRef(false);
++  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+   const [problem, setProblem] = useState<string | undefined>();
+   const [offline, setOffline] = useState(typeof navigator !== "undefined" && navigator.onLine === false);
+   useEffect(() => {
+@@ -670,9 +674,11 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnec
+   }, []);
+   const before = (contextsSignal.value?.accounts ?? []).map((a) => a.id);
+   const conn = useConnect({ portal: c.initialPortal ?? "", setupCode: c.setupCode, mode: c.setupCode ? "create" : c.start === "portal" ? "signin" : "invite" }, async (_msg, res) => {
++    if (!live.current) return;
+     setBusyAfter(true);
+     try {
+       const tree = await api.contexts();
++      if (!live.current) return;
+       const rid = (res as any)?.id as string | undefined;
+       const id = rid ?? newAccountId(before, tree.accounts, (res as { portalUrl?: string } | null | undefined)?.portalUrl);
+       const acct = tree.accounts.find((a) => a.id === id && a.status !== "signed_out");
+@@ -680,31 +686,48 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnec
+       const destinations = teamDestinations(acct);
+       const only = !portalUnavailable(acct) && destinations.length === 1 ? destinations[0] : undefined;
+       await refreshContexts();
++      if (!live.current) return;
+       // A context switch can apply required apps. Recheck the account and the same sole destination at that boundary.
+       let opened: JoinedDestination | undefined;
+       if (only) {
+         let requested = false;
+         await switchContext((latest) => {
++          if (!live.current) return undefined;
+           const current = latest.accounts.find((a) => a.id === acct.id && a.user.id === acct.user.id && a.status !== "signed_out");
+           if (!current || portalUnavailable(current)) return undefined;
+           const available = teamDestinations(current);
+           if (available.length !== 1 || !available[0] || destinationKey(available[0]) !== destinationKey(only)) return undefined;
+           requested = true;
++          activationSent.current = true;
++          setOpening(true);
+           return { account: acct.id, org: only.org, workspace: only.workspace };
+         });
++        if (!live.current) return;
+         if (requested && inDestination(acct.id, only)) { await refreshApps(); opened = only; }
+       }
++      if (!live.current) return;
+       c.onConnected(acct.id, opened);
+       c.next();
+-    } catch (e) { setProblem(humanError(e)); } finally { setBusyAfter(false); }
++    } catch (e) { if (live.current) setProblem(humanError(e)); } finally {
++      activationSent.current = false;
++      if (live.current) { setBusyAfter(false); setOpening(false); }
++    }
+   });
++  const back = () => {
++    // Leaving abandons setup, not any connection the Portal already accepted.
++    if (activationSent.current) return;
++    live.current = false;
++    if (conn.busy) conn.cancel();
++    c.back();
++  };
+   return (
+     <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : "Sign in to your portal"}
+       sub={conn.f.mode === "create" && conn.f.setupCode ? "Your portal is running. The first account you create becomes its operator." : "Use the invite you were sent, sign in with your work account, or create an account if the portal allows it."} left={stepText(c)}
+-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => { setProblem(undefined); void conn.go(); }} disabled={conn.busy || busyAfter}>{connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
+-      {conn.f.mode === "invite" && <PasteInvite onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
++      right={<><Button kind="ghost" disabled={opening} onClick={back}>Back</Button><Button kind="primary" onClick={() => { setProblem(undefined); void conn.go(); }} disabled={conn.busy || busyAfter}>{connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
++      {conn.f.mode === "invite" && !busyAfter && <PasteInvite onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
+       {offline && <StatePanel kind="offline" title="You are offline" message="Connect to the internet, then try again. What you typed is kept." action={{ label: "Try again", onClick: () => setOffline(!navigator.onLine) }} />}
+-      <ConnectFields c={conn} />
++      <fieldset disabled={busyAfter} style={{ display: "contents" }}><ConnectFields c={conn} /></fieldset>
++      {busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>}
+       <ErrorNote error={problem} />
+     </Frame>
+   );
+diff --git a/ui/shell/src/pages/settings/Accounts.tsx b/ui/shell/src/pages/settings/Accounts.tsx
+index 9db94efd..b14b2a5a 100644
+--- a/ui/shell/src/pages/settings/Accounts.tsx
++++ b/ui/shell/src/pages/settings/Accounts.tsx
+@@ -92,7 +92,13 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
+   const [errs, setErrs] = useState<ReturnType<typeof validateConnect>>({});
+   const [busy, setBusy] = useState(false);
+   const [failure, setFailure] = useState<ConnectFailure | undefined>();
+-  const attempt = useRef<{ id: number; abort?: AbortController }>({ id: 0 });
++  const attempt = useRef<{ id: number; pending?: boolean; abort?: AbortController }>({ id: 0 });
++  const abandon = () => {
++    const { abort, id } = attempt.current;
++    attempt.current = { id: id + 1 };
++    abort?.abort();
++  };
++  useEffect(() => abandon, []);
+   /** Wraps the fields, so focus can be moved to the first field, an invalid one, or the one an error names. */
+   const root = useRef<HTMLDivElement>(null);
+   const [focusReq, setFocusReq] = useState<{ n: number; field?: ConnectFailure["field"] | "invalid" | "first" }>({ n: 1, field: "first" });
+@@ -114,14 +120,14 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
+     setFailure(undefined);
+   };
+   const go = async () => {
+-    if (attempt.current.id && busy) return;
++    if (attempt.current.pending) return;
+     const e = validateConnect(f);
+     setErrs(e);
+     if (Object.keys(e).length) { askFocus("invalid"); return; }
+     const body = connectBody(f);
+     const id = attempt.current.id + 1;
+     const abort = typeof AbortController === "undefined" ? undefined : new AbortController();
+-    attempt.current = { id, abort };
++    attempt.current = { id, pending: true, abort };
+     setFailure(undefined);
+     setBusy(true);
+     try {
+@@ -141,13 +147,15 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
+         if (failed.field) askFocus(failed.field);
+       }
+     } finally {
+-      if (attempt.current.id === id) setBusy(false);
++      if (attempt.current.id === id) {
++        attempt.current = { id };
++        setBusy(false);
++      }
+     }
+   };
+   /** Stop waiting; this cannot undo a recovery that already reached Portal. */
+   const cancel = () => {
+-    attempt.current.abort?.abort();
+-    attempt.current = { id: attempt.current.id + 1 };
++    abandon();
+     setBusy(false);
+     if (f.mode === "recover") {
+       setF((x) => ({ ...x, recoveryCode: "" }));
+diff --git a/ui/shell/src/pages/tests/onboarding.join.ui.test.ts b/ui/shell/src/pages/tests/onboarding.join.ui.test.ts
+index 5138a334..b869f3be 100644
+--- a/ui/shell/src/pages/tests/onboarding.join.ui.test.ts
++++ b/ui/shell/src/pages/tests/onboarding.join.ui.test.ts
+@@ -93,7 +93,7 @@ describe("join step: focus and keyboard", () => {
+     expect(document.querySelector('[role="alert"]')?.textContent).toMatch(/your name/i);
+   });
+ 
+-  it("Enter in any field sends a valid form", async () => {
++  it("rapid Enter presses in a field send a valid form only once", async () => {
+     mockHost();
+     const connect = vi.spyOn(api, "connectAccount").mockImplementation(() => new Promise(() => {}));
+     await openJoin();
+@@ -101,7 +101,9 @@ describe("join step: focus and keyboard", () => {
+     await fill("name", "Sam");
+     await fill("email", "sam@example.test");
+     await fill("password", "hunter2-hunter2");
+-    await key(input("email"), "Enter");
++    await act(() => {
++      for (let i = 0; i < 2; i++) input("email").dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true, cancelable:true }));
++    });
+     expect(connect).toHaveBeenCalledTimes(1);
+     expect(connect.mock.calls[0]?.[0]).toMatchObject({ portalUrl: "https://team.example.test", inviteToken: "abcdefghijklmnop1234" });
+   });
+@@ -166,6 +168,51 @@ describe("join step: focus and keyboard", () => {
+     expect(connect).toHaveBeenCalledTimes(1);
+   });
+ 
++  it.each(["sign-in reply", "workspace check"] as const)("Back fences a late %s without switching workspaces", async (phase) => {
++    mockHost();
++    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
++      if (String(url).includes("/api/v1/apps?")) return new Response("[]", { headers: { "Content-Type": "application/json" } });
++      throw new TypeError("Failed to fetch");
++    }));
++    const workspace = { account:"acct_late", org:"late", workspace:"acct_late/ws_team" };
++    const previous = { workspace:"local:ws_1" };
++    const local = [{ id:previous.workspace, name:"Personal" }];
++    const account = { id:workspace.account, status:"online", portalUrl:"https://team.example.test",
++      user:{ id:"u_joined", email:"sam@example.test", name:"Sam" },
++      orgs:[{ id:workspace.org, name:"Team", role:"member", workspaces:[{ id:workspace.workspace, name:"Work" }] }] };
++    let connected = false;
++    let waitingForContexts = false;
++    const settled = () => ({ local, accounts:connected ? [account] : [], active:previous }) as Awaited<ReturnType<typeof api.contexts>>;
++    let release!: () => void;
++    const gate = new Promise<void>(r => { release = r; });
++    vi.mocked(api.contexts).mockImplementation(async () => {
++      if (phase === "workspace check" && connected) { waitingForContexts = true; await gate; }
++      return settled();
++    });
++    const connect = vi.spyOn(api, "connectAccount").mockImplementation(async () => {
++      if (phase === "sign-in reply") await gate;
++      connected = true; return { id:account.id };
++    });
++    const change = vi.spyOn(api, "setActive").mockResolvedValue(workspace);
++    const rules = vi.spyOn(api, "rules").mockResolvedValue([]);
++    await act(async () => { await refreshContexts(); });
++    await openJoin();
++    await fill("invite", INVITE); await fill("name", "Sam"); await fill("email", "sam@example.test"); await fill("password", "hunter2-hunter2");
++    await click(button("Join and register"));
++    if (phase === "workspace check") await vi.waitFor(() => expect(waitingForContexts).toBe(true));
++    expect(connect).toHaveBeenCalledTimes(1);
++    await click(button("Back"));
++    expect(root.querySelector("h1")?.textContent).not.toContain("Join your organisation");
++    const aborted = connect.mock.calls[0]?.[1]?.signal?.aborted;
++    release();
++    await settle();
++    expect(change).not.toHaveBeenCalled();
++    if (phase === "sign-in reply") expect(aborted).toBe(true);
++    expect(rules).not.toHaveBeenCalled();
++    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({ step:"team" });
++    expect(localStorage.getItem(PROGRESS_KEY)).not.toContain(account.id);
++  });
++
+   it("Escape does nothing when no check is in flight", async () => {
+     mockHost();
+     await openJoin();

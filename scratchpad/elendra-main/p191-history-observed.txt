@@ -1,0 +1,59 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests test/history.ui.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/history.ui.test.tsx (5 tests | 2 failed) 54ms
+   ✓ Notes history > toggles a RewindScrubber, previews an earlier version read-only, and restores it 24ms
+   ✓ Notes history > saves unsaved typing before restoring, so it is never lost 7ms
+   × Notes history > does not replace a newer revision list after History reopens (older result) 10ms
+     → expected '1' to be '2' // Object.is equality
+   × Notes history > does not replace a newer revision list after History reopens (older error) 5ms
+     → expected 'The old History request failed.Try ag…' not to contain 'The old History request failed.'
+   ✓ Notes history > says so when a note has no earlier versions 8ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/history.ui.test.tsx > Notes history > does not replace a newer revision list after History reopens (older result)
+AssertionError: expected '1' to be '2' // Object.is equality
+
+Expected: "2"
+Received: "1"
+
+ ❯ test/history.ui.test.tsx:108:21
+    106|     });
+    107|     await tick();
+    108|     expect(count()).toBe("2");
+       |                     ^
+    109|     expect(host.textContent).not.toContain("The old History request fa…
+    110|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/history.ui.test.tsx > Notes history > does not replace a newer revision list after History reopens (older error)
+AssertionError: expected 'The old History request failed.Try ag…' not to contain 'The old History request failed.'
+
+Expected: "The old History request failed."
+Received: "The old History request failed.Try againPlanJan 1now textTrashPlanWriteSplitPreviewHistoryCurrent version05:30 · Jan 13 words · what you see now3/3Current Saved3 words"
+
+ ❯ test/history.ui.test.tsx:109:34
+    107|     await tick();
+    108|     expect(count()).toBe("2");
+    109|     expect(host.textContent).not.toContain("The old History request fa…
+       |                                  ^
+    110|   });
+    111| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 3 passed (5)
+   Start at  09:55:49
+   Duration  696ms (transform 230ms, setup 0ms, collect 307ms, tests 54ms, environment 108ms, prepare 38ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/notes@1.0.0 test: `vitest run --passWithNoTests test/history.ui.test.tsx`
+Exit status 1

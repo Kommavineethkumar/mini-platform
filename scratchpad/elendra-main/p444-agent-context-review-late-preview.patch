@@ -1,0 +1,74 @@
+diff --git a/apps/agent/src/ui/controllerContextReview.ts b/apps/agent/src/ui/controllerContextReview.ts
+index 17a1e19d4..e996db189 100644
+--- a/apps/agent/src/ui/controllerContextReview.ts
++++ b/apps/agent/src/ui/controllerContextReview.ts
+@@ -25,6 +25,7 @@ function toDraft(r: ContextReviewState): ContextDraft {
+ 
+ const persisted = new WeakMap<ContextReviewState, ContextDraft>();
+ const launching = new WeakSet<ContextReviewState>();
++const opening = new WeakMap<AgentPlatform, symbol>();
+ 
+ function persist(h: ContextReviewHost, r: ContextReviewState): Promise<void> {
+   const draft = toDraft(r);
+@@ -41,14 +42,19 @@ async function build(h: ContextReviewHost, text: string, attachments: ContextAtt
+ /** Open the review for what is in the composer now. */
+ export async function openReview(h: ContextReviewHost, text: string): Promise<void> {
+   const conv = h.state.conv;
++  const request = Symbol();
++  opening.set(h.platform, request);
++  let shown = h.state.contextReview;
++  const current = () => opening.get(h.platform) === request && openId(h) === conv?.id && h.state.contextReview === shown;
+   if (!text.trim()) { h.set({ contextReview: { convId: conv?.id, text, attachments: [], preview: { scope: {}, destination: {}, items: [], denied: [], createdAt: 0 }, removed: [], error: "Type a message first: what the run reads depends on it." } }); return; }
+   try {
+     const r = await build(h, text, [...h.state.attachments], conv, []);
+-    if (openId(h) !== conv?.id) return;
++    if (!current()) return;
++    shown = r;
+     h.set({ contextReview: r });
+     await persist(h, r);
+   } catch (e) {
+-    h.set({ error: `Could not preview the run's context: ${errText(e)}` });
++    if (current()) h.set({ error: `Could not preview the run's context: ${errText(e)}` });
+   }
+ }
+ 
+@@ -100,6 +106,7 @@ export async function launchReview(h: ContextReviewHost, onProblem: ContextRevie
+ 
+ /** Close the review and forget its draft. */
+ export async function discardReview(h: ContextReviewHost): Promise<void> {
++  opening.delete(h.platform);
+   const r = h.state.contextReview;
+   h.set({ contextReview: undefined });
+   if (r) await clearContextDraft(h.platform, r.convId).catch(() => undefined);
+diff --git a/apps/agent/test/context-review-ui.test.tsx b/apps/agent/test/context-review-ui.test.tsx
+index 23bde2d46..c60be96e5 100644
+--- a/apps/agent/test/context-review-ui.test.tsx
++++ b/apps/agent/test/context-review-ui.test.tsx
+@@ -192,6 +192,27 @@ describe("controller review steps (Prompt 35)", () => {
+   const conv = { id: "c1", title: "", createdAt: 1, updatedAt: 1, items: [], history: [], projectId: "alpha" } as unknown as Conversation;
+   const brief: ContextAttachment = { kind: "text", label: "brief", text: "BRIEF" };
+ 
++  it("keeps the newest context review when an earlier preview arrives late", async () => {
++    const p = agentsHost({ current: "ALPHA-RULES" });
++    const { h, sent } = fakeHost(p, conv, [brief]);
++    let release!: () => void;
++    const held = new Promise<void>(resolve => { release = resolve; });
++    const list = vi.spyOn(p, "listTools").mockImplementationOnce(async () => { await held; return p.actions; });
++    const pending = reviews.openReview(h, "Earlier draft");
++    try {
++      await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
++      await reviews.openReview(h, "Replacement draft");
++    } finally {
++      release();
++      await pending;
++    }
++    expect(h.state.contextReview?.text).toBe("Replacement draft");
++    h.set({ contextReview: undefined });
++    await reviews.restoreReview(h, "c1");
++    expect(h.state.contextReview?.text).toBe("Replacement draft");
++    expect(sent).toHaveLength(0);
++  });
++
+   it("opens, removes an item, and launches with exactly the kept items; the draft is cleared", async () => {
+     const body = { current: "ALPHA-RULES" };
+     const p = agentsHost(body);

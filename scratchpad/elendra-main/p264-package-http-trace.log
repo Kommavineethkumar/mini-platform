@@ -1,0 +1,7 @@
+fixture response 500 /api/v1/actions/invoke {"action":"files.write.v1","input":{"path":"original.txt","content":"My private draft\n","expectedRevision":"b38bde0e4f9d297a"},"waitMs":0}
+fixture response 500 /api/v1/actions/invoke {"action":"files.create.v1","input":{"path":"taken.txt","content":"My private draft\n"},"waitMs":0}
+  ok   a stale Save compares disk and recovers to a new sibling only
+browser console problems:
+  [dev.mini.files] error: Failed to load resource: the server responded with a status of 500 (Internal Server Error)
+
+1 failed

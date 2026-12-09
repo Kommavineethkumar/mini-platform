@@ -1,0 +1,94 @@
+
+> @mini-app/editor@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor
+> tsc -p tsconfig.json --noEmit
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor
+
+stderr | test/reopen.test.tsx > a write that lands after a workspace switch is refused, never stored under the new workspace
+[editor] could not save the open tabs of ws-a Error: storage.kv workspace changed; retry in the original workspace
+    at check (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/test/reopen.test.tsx:17:68)
+    at Object.<anonymous> (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/test/reopen.test.tsx:21:116)
+    at Object.mockCall (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+spy@3.2.7/node_modules/@vitest/spy/dist/index.js:96:15)
+    at Object.spy (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/tinyspy@4.0.6/node_modules/tinyspy/dist/index.js:47:80)
+    at run (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/src/session.ts:85:33)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/src/session.ts:87:73
+    at SessionStore.flush (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/src/session.ts:87:77)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/src/App.tsx:749:16
+    at cb (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/test/reopen.test.tsx:129:50)
+    at Module.u (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12)
+
+stderr | test/reopen.test.tsx > a kv failure leaves the editor working with no restore
+[editor] could not save the open tabs of ws-a Error: kv unavailable
+    at Object.<anonymous> (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/test/reopen.test.tsx:21:87)
+    at Object.mockCall (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+spy@3.2.7/node_modules/@vitest/spy/dist/index.js:96:15)
+    at Object.spy (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/tinyspy@4.0.6/node_modules/tinyspy/dist/index.js:47:80)
+    at run (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/src/session.ts:85:33)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/src/session.ts:87:73
+    at SessionStore.flush (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/src/session.ts:87:77)
+    at cleanup (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/editor/src/App.tsx:788:44)
+    at invokeCleanup (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/hooks/src/index.js:509:3)
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/hooks/src/index.js:123:5
+    at Array.some (<anonymous>)
+
+ ✓ test/reopen.test.tsx (10 tests) 2203ms
+   ✓ keeps each workspace's tabs apart across a switch  404ms
+   ✓ a late restore does not close or displace tabs the user opened meanwhile  330ms
+ ❯ test/refresh.test.tsx (13 tests | 1 failed) 2883ms
+   ✓ one return to the app probes each open file once and lists each shown folder once 133ms
+   ✓ returns while a probe is still running share it instead of piling up 121ms
+   ✓ does not probe or list while hidden, and catches up when shown again 126ms
+   ✓ reloads a clean file changed outside and flags a dirty one without touching its buffer 156ms
+   ✓ keeps what was typed while the probe was in flight 149ms
+   ✓ lists a folder one at a time and shows the newest listing 154ms
+   ✓ drops a listing that finishes after the workspace changed 134ms
+   × keeps the draft and disk contents when saving after an external edit 1150ms
+     → the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+   ✓ creates a copy without replacing the disk version or losing newer typing 145ms
+   ✓ dismisses a pending file copy when the workspace switches 144ms
+   ✓ checks disk contents immediately before saving even when no change was announced 148ms
+   ✓ compares the disk version, then preserves a newer disk change when Save is attempted 149ms
+   ✓ ignores a late disk comparison after switching away and returning to the same tab 175ms
+stdout | test/refresh-cost.test.tsx > a short park probes the open files but does not list the tree again
+[editor show cost] short park, nothing changed: stat=8 list=0 read=0 treeRenders=0
+
+stdout | test/refresh-cost.test.tsx > a long park lists the folder and every expanded one, and an equal listing leaves the tree alone
+[editor show cost] long park, nothing changed: stat=8 list=6 read=0 treeRenders=0
+
+ ✓ test/refresh-cost.test.tsx (6 tests) 1446ms
+ ✓ test/save.test.tsx (8 tests) 1021ms
+ ✓ test/preview.test.tsx (3 tests) 244ms
+ ✓ test/handoff.test.tsx (10 tests) 189ms
+ ✓ test/resize-renders.test.tsx (1 test) 74ms
+ ✓ test/review.test.tsx (8 tests) 54ms
+ ✓ test/search.test.ts (12 tests) 12ms
+ ✓ test/quick-open.test.tsx (1 test) 10ms
+ ✓ test/ask.test.ts (10 tests) 11ms
+ ✓ test/session.test.ts (13 tests) 9ms
+ ✓ test/editor.test.ts (17 tests) 7ms
+ ✓ test/widgets.test.ts (13 tests) 8ms
+ ✓ test/markdown.test.ts (10 tests) 6ms
+ ✓ test/diff.test.ts (10 tests) 4ms
+ ✓ test/drafts.test.ts (10 tests) 4ms
+ ✓ test/intent.test.ts (3 tests) 3ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/refresh.test.tsx > keeps the draft and disk contents when saving after an external edit
+AssertionError: the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ test/refresh.test.tsx:141:89
+    139|   disk["a.txt"] = { text:"newer disk version", mtime:2 };
+    140|   await comeBack();
+    141|   await vi.waitFor(() => expect(root.querySelector(".ed-ext[role=alert…
+       |                                                                                         ^
+    142|   const save = [...root.querySelectorAll("button")].find(b => b.textCo…
+    143|   await act(async () => save.click());
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 17 passed (18)
+      Tests  1 failed | 157 passed (158)
+   Start at  23:30:45
+   Duration  8.65s (transform 1.15s, setup 0ms, collect 3.46s, tests 8.19s, environment 1.67s, prepare 658ms)
+

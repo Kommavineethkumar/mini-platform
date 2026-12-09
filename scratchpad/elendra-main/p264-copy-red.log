@@ -1,0 +1,39 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/restore-disk.test.tsx (3 tests | 1 failed) 621ms
+   ✓ refuses a stale restore and accepts a fresh comparison on disposable bytes 283ms
+   ✓ keeps a private edit when an external save changes the opened file 217ms
+   × saves a rejected draft only to a deliberately named new file 120ms
+     → expected undefined to be truthy
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/restore-disk.test.tsx > saves a rejected draft only to a deliberately named new file
+AssertionError: expected undefined to be truthy
+
+- Expected: 
+true
+
++ Received: 
+undefined
+
+ ❯ cb test/restore-disk.test.tsx:81:20
+     79|   const press = (label: string) => act(async () => {
+     80|     const target = [...rootEl.querySelectorAll("button")].find(b => b.…
+     81|     expect(target).toBeTruthy();
+       |                    ^
+     82|     target!.click();
+     83|   });
+ ❯ Module.u ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12
+ ❯ press test/restore-disk.test.tsx:79:36
+ ❯ test/restore-disk.test.tsx:202:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed (3)
+   Start at  01:56:28
+   Duration  1.30s (transform 235ms, setup 0ms, collect 296ms, tests 621ms, environment 165ms, prepare 41ms)
+

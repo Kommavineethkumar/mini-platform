@@ -1,0 +1,49 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/projects-search-debounce.test.ts (6 tests | 2 failed | 4 skipped) 40ms
+   ↓ filters once for a burst of keystrokes, after the pause
+   ↓ posts a project check-in only once and locks its reviewed contents until the reply
+   ↓ requires a fresh check-in after the sheet switches to another project
+   ↓ keeps a delayed check-in on its disposable Portal project
+   × cancels the old updates delete when the project changes 28ms
+     → expected <button type="button" …(1)></button> to be undefined
+   × cancels the old milestones delete when the project changes 11ms
+     → expected <button type="button" …(1)></button> to be undefined
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/projects-search-debounce.test.ts > cancels the old updates delete when the project changes
+ FAIL  src/projects-search-debounce.test.ts > cancels the old milestones delete when the project changes
+AssertionError: expected <button type="button" …(1)></button> to be undefined
+
+- Expected: 
+undefined
+
++ Received: 
+<button
+  class="btn danger"
+  type="button"
+>
+  Delete check-in
+</button>
+
+ ❯ src/projects-search-debounce.test.ts:195:23
+    193|     expect(confirm()).toBeTruthy();
+    194|     await draw("p2");
+    195|     expect(confirm()).toBeUndefined();
+       |                       ^
+    196|     expect(remove).not.toHaveBeenCalled();
+    197| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 4 skipped (6)
+   Start at  10:55:27
+   Duration  1.94s (transform 937ms, setup 0ms, collect 1.30s, tests 40ms, environment 227ms, prepare 47ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/projects-search-debounce.test.ts -t cancels the old

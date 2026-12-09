@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests src/collab.test.ts src/packet-history-ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/collab.test.ts (26 tests) 6ms
+ ✓ src/packet-history-ui.test.ts (20 tests | 5 skipped) 1614ms
+
+ Test Files  2 passed (2)
+      Tests  41 passed | 5 skipped (46)
+   Start at  15:50:56
+   Duration  2.98s (transform 689ms, setup 0ms, collect 948ms, tests 1.62s, environment 239ms, prepare 84ms)
+
+$ tsc -p tsconfig.json --noEmit

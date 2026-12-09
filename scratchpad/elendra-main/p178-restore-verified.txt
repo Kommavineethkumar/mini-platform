@@ -1,0 +1,10 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/server-health-ui.test.ts (26 tests | 4 skipped) 84ms
+
+ Test Files  1 passed (1)
+      Tests  22 passed | 4 skipped (26)
+   Start at  04:51:13
+   Duration  873ms (transform 374ms, setup 0ms, collect 520ms, tests 84ms, environment 89ms, prepare 32ms)
+

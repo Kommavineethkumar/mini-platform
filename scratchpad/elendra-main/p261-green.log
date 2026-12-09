@@ -1,0 +1,12 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/inviteBatchJournal.test.ts (4 tests) 4ms
+ ✓ src/invite-recovery-ui.test.ts (12 tests) 1685ms
+   ✓ resumes an interrupted batch without replay, hides it from another admin, and forgets locally  335ms
+
+ Test Files  2 passed (2)
+      Tests  16 passed (16)
+   Start at  01:20:52
+   Duration  2.49s (transform 393ms, setup 0ms, collect 548ms, tests 1.69s, environment 85ms, prepare 63ms)
+

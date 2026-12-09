@@ -1,0 +1,128 @@
+diff --git a/apps/portal/src/collab.test.ts b/apps/portal/src/collab.test.ts
+index 8208bef78..1eb550179 100644
+--- a/apps/portal/src/collab.test.ts
++++ b/apps/portal/src/collab.test.ts
+@@ -66,6 +66,17 @@ describe("viewOfSnapshot", () => {
+     const v = viewOfSnapshot({ columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }], tasks: [{ title: "A", column: "todo" }, { title: "B", column: "done" }, { title: "C", column: "todo" }] });
+     expect(v).toEqual({ kind: "columns", columns: [{ name: "To do", items: ["A", "C"] }, { name: "Done", items: ["B"] }] });
+   });
++  it("shows a saved Team Board report by column without reinterpreting other JSON reports", () => {
++    const board = { id: "board", columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] };
++    const tasks = [{ title: "First task", column: "todo" }, { title: "Finished task", column: "done", notes: "Shared note" }];
++    const saved = { board, view: "board", filter: {}, counts: { shown: 2, total: 3 }, tasks };
++    expect(viewOfSnapshot(JSON.stringify(saved))).toEqual({ kind: "board", columns: [
++      { name: "To do", tasks: [{ title: "First task", notes: null }] },
++      { name: "Done", tasks: [{ title: "Finished task", notes: "Shared note" }] },
++    ] });
++    const unrelated = JSON.stringify({ board, tasks, output: "Ordinary report text" });
++    expect(viewOfSnapshot(unrelated)).toEqual({ kind: "text", text: unrelated });
++  });
+   it("lists items and flat records", () => {
+     expect(viewOfSnapshot({ widgets: [{ name: "Spend" }, { title: "Runs" }] })).toEqual({ kind: "list", items: ["Spend", "Runs"] });
+     expect(viewOfSnapshot({ runs: 4, ok: true })).toEqual({ kind: "pairs", rows: [["runs", "4"], ["ok", "true"]] });
+diff --git a/apps/portal/src/collab.ts b/apps/portal/src/collab.ts
+index 6b1c62e48..bf55d89d8 100644
+--- a/apps/portal/src/collab.ts
++++ b/apps/portal/src/collab.ts
+@@ -46,6 +46,7 @@ export function snapshotWhere(s: Pick<SnapshotMeta, "workspaceId" | "projectId">
+ export type SnapshotView =
+   | { kind: "text"; text: string }
+   | { kind: "columns"; columns: { name: string; items: string[] }[] }
++  | { kind: "board"; columns: { name: string; tasks: { title: string; notes: string | null }[] }[] }
+   | { kind: "list"; items: string[] }
+   | { kind: "pairs"; rows: [string, string][] }
+   | { kind: "json"; text: string }
+@@ -128,13 +129,37 @@ const titleOf = (v: any): string => str(v?.title) ?? str(v?.name) ?? str(v?.labe
+  * A readable picture of a snapshot body. Bodies are free-form JSON written by the sharing app, so this recognises the
+  * common shapes (text, a board's columns and tasks, a list of items, flat key-value data) and falls back to JSON.
+  */
++function boardReport(text: string): Extract<SnapshotView, { kind: "board" }> | null {
++  let parsed: unknown;
++  try { parsed = JSON.parse(text); } catch { return null; }
++  const record = (value: unknown): Record<string, unknown> | undefined =>
++    value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
++  const data = record(parsed), board = record(data?.board);
++  if (!data || (data.view !== "board" && data.view !== "table") || !record(data.filter) ||
++      !str(board?.id) || !Array.isArray(board?.columns) || !Array.isArray(data.tasks) ||
++      record(data.counts)?.shown !== data.tasks.length) return null;
++  const groups = new Map<string, { name: string; tasks: { title: string; notes: string | null }[] }>();
++  for (const column of board.columns) {
++    const meta = record(column), id = str(meta?.id), name = str(meta?.name);
++    if (!id || !name || groups.has(id)) return null;
++    groups.set(id, { name, tasks: [] });
++  }
++  const other: { name: string; tasks: { title: string; notes: string | null }[] } = { name: "Other tasks", tasks: [] };
++  for (const task of data.tasks) {
++    const item = record(task), title = str(item?.title), column = str(item?.column);
++    if (!title || !column) return null;
++    (groups.get(column) ?? other).tasks.push({ title, notes: str(item?.notes) });
++  }
++  return { kind: "board", columns: [...groups.values(), ...(other.tasks.length ? [other] : [])] };
++}
++
+ export function viewOfSnapshot(body: unknown): SnapshotView {
+   const packet = packetOf(body);
+   if (packet) return packet;
+   if (typeof body === "string" && body.startsWith("{") && body.includes('"type":"pdf-revision"')) {
+     try { return viewOfSnapshot(JSON.parse(body)); } catch { /* not JSON after all: shown as text below */ }
+   }
+-  if (typeof body === "string") return { kind: "text", text: body };
++  if (typeof body === "string") return boardReport(body) ?? { kind: "text", text: body };
+   if (body && typeof body === "object" && !Array.isArray(body)) {
+     const b = body as Record<string, any>;
+     // A document-review revision (Prompt 32): show its page text, never the base64 PDF it also carries.
+diff --git a/apps/portal/src/packet-history-ui.test.ts b/apps/portal/src/packet-history-ui.test.ts
+index 488d6a7e7..ee3c264fc 100644
+--- a/apps/portal/src/packet-history-ui.test.ts
++++ b/apps/portal/src/packet-history-ui.test.ts
+@@ -845,3 +845,25 @@ it("does not reopen a dismissed snapshot launch when a list filter changes", asy
+   await act(async () => { render(h(Shared, {}), root); });
+   await waitText("Exact excerpt number 1");
+ });
++
++it("opens a shared Team Board report as readable columns and shows only its saved notes", async () => {
++  fx.navParams = { tab: "snapshots", snapshot: "saved-board" };
++  const base = fixtureRequest();
++  fx.request.mockImplementation(async (account, method, path) => path === "/snapshots/saved-board" ? {
++    snapshot: { id: "saved-board", title: "Reviewed board", kind: "report", projectId: "project", createdBy: { id: "author", name: "Author" } },
++    content: JSON.stringify({
++      board: { id: "board", columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, view: "board",
++      filter: { who: "everyone" }, counts: { shown: 2, total: 2 },
++      tasks: [{ title: "No notes shared", column: "todo" }, { title: "Completed handoff", column: "done", notes: "A readable saved note." }],
++    }),
++  } : base(account, method, path));
++  await act(async () => { render(h(Shared, {}), root); });
++  await waitText("Reviewed board");
++  const saved = need(root.querySelector('[aria-label="Shared board tasks"]'), "structured board snapshot");
++  expect(saved.textContent).toContain("To do");
++  expect(saved.textContent).toContain("Done");
++  expect(saved.querySelectorAll("li")).toHaveLength(2);
++  expect(saved.querySelector("li")?.textContent).toBe("No notes shared");
++  expect(saved.textContent).toContain("A readable saved note.");
++  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
++});
+diff --git a/apps/portal/src/sections/Shared.tsx b/apps/portal/src/sections/Shared.tsx
+index 3584b9e4b..1abc4ad67 100644
+--- a/apps/portal/src/sections/Shared.tsx
++++ b/apps/portal/src/sections/Shared.tsx
+@@ -236,6 +236,20 @@ export function SnapshotSheet({ id, onOpen, onClose, onDelete }: { id: string; o
+ export function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: Map<number, ReviewView[]> }) {
+   switch (view.kind) {
+     case "text": return <p class="portal-prose">{view.text}</p>;
++    case "board": return (
++      <div role="region" aria-label="Shared board tasks" style={{ display: "grid", gap: "var(--sp-3)" }}>
++        {view.columns.map((column, index) => (
++          <Section key={index} title={column.name} sub={plural(column.tasks.length, "task")} gap={4}>
++            {column.tasks.length ? <ul class="portal-list">{column.tasks.map((task, row) => (
++              <li key={row} style={{ padding: "var(--sp-15) 0" }}>
++                <strong>{task.title}</strong>
++                {task.notes && <p class="muted" style={{ margin: "var(--sp-05) 0", whiteSpace: "pre-wrap" }}>{task.notes}</p>}
++              </li>
++            ))}</ul> : <p class="muted">No shared tasks in this column.</p>}
++          </Section>
++        ))}
++      </div>
++    );
+     case "columns": return (
+       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+         {view.columns.map((c) => (

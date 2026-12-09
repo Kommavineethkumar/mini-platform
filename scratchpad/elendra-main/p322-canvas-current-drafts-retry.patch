@@ -1,0 +1,87 @@
+diff --git a/apps/canvas/src/WorkshopPanel.tsx b/apps/canvas/src/WorkshopPanel.tsx
+index d2f53f772..0843fc202 100644
+--- a/apps/canvas/src/WorkshopPanel.tsx
++++ b/apps/canvas/src/WorkshopPanel.tsx
+@@ -252,6 +252,8 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
+ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean }) {
+   const { session: s, kv, storageKey, workspace } = p;
+   const [drafts, setDrafts] = useState<Draft[] | null>(null);
++  const [readProblem, setReadProblem] = useState<string | null>(null);
++  const [readAttempt, setReadAttempt] = useState(0);
+   const [text, setText] = useState("");
+   const [problem, setProblem] = useState<string | null>(null);
+   const [revealing, setRevealing] = useState(false);
+@@ -264,11 +266,12 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom;
+ 
+   useEffect(() => {
+     setDrafts(null);
++    setReadProblem(null);
+     if (!kv) { setDrafts([]); return; }
+     let live = true;
+-    loadDrafts(kv, storageKey, workspace).then((d) => { if (live) setDrafts(d); }, (e) => { if (live) { setDrafts([]); setProblem(`Your drafts could not be read: ${explain(e)}`); } });
++    loadDrafts(kv, storageKey, workspace).then((d) => { if (live) setDrafts(d); }, (e) => { if (live) setReadProblem(`Your drafts could not be read: ${explain(e)}`); });
+     return () => { live = false; };
+-  }, [kv, storageKey, workspace]);
++  }, [kv, storageKey, workspace, readAttempt]);
+ 
+   useEffect(() => {
+     if (p.state.status !== "live") { checkedVote.current = false; setStalled(false); }
+@@ -307,6 +310,11 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom;
+     }))) setText("");
+   };
+   const remove = (ids: string[]) => save(store => removeDrafts(store, storageKey, workspace, ids));
++  if (readProblem) return <section class="wk-section" aria-label="Your workshop drafts">
++    <ErrorNote error={readProblem} />
++    <Button size="sm" kind="ghost" disabled={s.stage === "vote" && (p.readOnly || p.state.status !== "live")}
++      onClick={() => setReadAttempt(v => v + 1)}>{s.stage === "vote" ? "Retry loading and sharing drafts" : "Retry loading drafts"}</Button>
++  </section>;
+   if (!drafts) return null;
+   const mine = s.stage === "decide" || s.stage === "published"
+     ? drafts.filter(d => !s.results?.some(r => r.idea === ideaId(s.id, d.id) && r.text === d.text && r.author.id === p.me.id))
+diff --git a/apps/canvas/test/workshop.ui.test.tsx b/apps/canvas/test/workshop.ui.test.tsx
+index eecdc5535..7fe63b9bc 100644
+--- a/apps/canvas/test/workshop.ui.test.tsx
++++ b/apps/canvas/test/workshop.ui.test.tsx
+@@ -1624,3 +1624,42 @@ it("does not carry a pending workshop start or its refusal to another workspace"
+     expect(newNet.room(WORKSHOP_ROOM).log).toHaveLength(1);
+   } finally { oldRoom.resume(); }
+ });
++
++it.each([false, true])("keeps unavailable workshop drafts until deliberate recovery (voting: %s)", async voting => {
++  const net = relay();
++  const { a, b } = await startWorkshop(net);
++  const id = must(sessionIn(net), "session").id;
++  const key = draftKey(id, b.room.scope.key, ben.id);
++  await b.kv.set(key, [{ id: "abcdefg12345", text: "Saved private idea", at: 1 }]);
++  const get = b.kv.get.bind(b.kv);
++  let refuse = true;
++  const reads: string[] = [];
++  vi.spyOn(b.kv, "get").mockImplementation(async keyToRead => {
++    reads.push(keyToRead);
++    if (keyToRead === key && refuse) throw new Error("fixture read unavailable");
++    return get(keyToRead);
++  });
++  const swap = vi.spyOn(b.kv, "compareExchange");
++  const writes = net.room(WORKSHOP_ROOM).log.length;
++  await act(() => render(null, b.host));
++  const reopened = await mountWorkshop(b.room, b.kv, ben);
++  expect(reopened.text()).toContain("Your drafts could not be read");
++  expect(reopened.button("Add idea")).toBeNull();
++  expect(reopened.text()).not.toContain("Saved private idea");
++  if (voting) {
++    await a.click("Open review and vote");
++    expect(a.ideas()).not.toContain("Saved private idea");
++    refuse = false;
++    await reopened.click("Retry loading and sharing drafts");
++    await vi.waitFor(() => expect(a.ideas()).toEqual(["Saved private idea"]));
++    return;
++  }
++  refuse = false;
++  await reopened.click("Retry loading drafts");
++  await vi.waitFor(() => expect(reopened.text()).toContain("Saved private idea"));
++  expect(reopened.button("Add idea")).not.toBeNull();
++  expect(reads).toEqual([key, key]);
++  expect(swap).not.toHaveBeenCalled();
++  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
++  expect(a.text()).not.toContain("Saved private idea");
++});

@@ -1,0 +1,50 @@
+diff --git a/apps/reader/test/printDialog.test.tsx b/apps/reader/test/printDialog.test.tsx
+index 288b2763e..f6a687ea7 100644
+--- a/apps/reader/test/printDialog.test.tsx
++++ b/apps/reader/test/printDialog.test.tsx
+@@ -115,6 +115,28 @@ describe("PrintDialog: choosing", () => {
+     expect(printBtn().disabled).toBe(false);
+   });
+ 
++  it("leaves composition Enter alone and prints only on a separate deliberate keypress", async () => {
++    await type("2-3");
++    const input = field();
++    input.focus();
++    const enter = async (init: KeyboardEventInit, fallback = false) => {
++      const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
++      if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
++      await act(async () => { input.dispatchEvent(event); });
++      return event;
++    };
++    expect((await enter({ isComposing: true })).defaultPrevented).toBe(false);
++    expect(onPrint).not.toHaveBeenCalled();
++    expect((await enter({}, true)).defaultPrevented).toBe(false);
++    expect(onPrint).not.toHaveBeenCalled();
++    expect((await enter({ repeat: true })).defaultPrevented).toBe(true);
++    expect(onPrint).not.toHaveBeenCalled();
++    expect(document.activeElement).toBe(input);
++    expect(input.value).toBe("2-3");
++    await enter({});
++    expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3]);
++  });
++
+   it("Enter in the field prints when valid and not when invalid", async () => {
+     await type("2-3");
+     await key("Enter", field());
+diff --git a/ui/kit/src/components.tsx b/ui/kit/src/components.tsx
+index 7530ed681..566f393e8 100644
+--- a/ui/kit/src/components.tsx
++++ b/ui/kit/src/components.tsx
+@@ -191,7 +191,11 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
+         <input id={id} name={props.name} class="inp" type={props.type ?? "text"} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
+           aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
+           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
+-          onKeyDown={(e) => { if (e.key === "Enter") props.onEnter?.(); }}
++          onKeyDown={(e) => {
++            if (e.key !== "Enter" || !props.onEnter || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
++            if (e.repeat) { e.preventDefault(); return; }
++            props.onEnter();
++          }}
+           style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error || props.invalid ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? 0.55 : 1 }} />
+         {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
+       </div>

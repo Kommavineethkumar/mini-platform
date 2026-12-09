@@ -1,0 +1,16 @@
+$ vitest run --passWithNoTests src/sidebar.test.ts src/engines/registry.test.ts "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stdout | src/sidebar.test.ts > publishing tabs as shell.sidebar entries > a host without shell.sidebar does not break the Browser: it backs off and later resyncs in full
+[browser] sidebar entries not published: not available
+
+ ✓ src/sidebar.test.ts (18 tests) 157ms
+ ✓ src/engines/registry.test.ts (4 tests) 3ms
+
+ Test Files  2 passed (2)
+      Tests  22 passed (22)
+   Start at  09:53:49
+   Duration  2.20s (transform 789ms, setup 0ms, collect 1.15s, tests 160ms, environment 405ms, prepare 116ms)
+
+$ tsc -p tsconfig.json --noEmit

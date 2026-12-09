@@ -1,0 +1,13 @@
+2026-12-08T04:20Z	2	d37b4a90,59e12e0b	51 relevant Browser tests; typecheck
+2026-12-08T04:25Z	3	a749245f,4fcf4864,38342bca	199 Notes tests for first two; 28 focused last; typecheck
+2026-12-08T04:30:00Z	3	e4672b63 99e06e93 cd6cb7d1	Notes 202 full; Reader 30 focused; typechecks; 5 opt-in skips across final suites; exact upstream verified.
+2026-12-08T04:35:00Z	4	9bbc7dd1 ef3b1511 12fdb25d 2655c1eb	Team Board 351 full after second commit, 14 focused at final + typechecks, two-member disposable Portal test at final.
+2026-12-08T04:40:00Z	3	c260cc41 3a96913a b33a4287	Canvas 151 full through second commit, 5 focused final, typechecks and red evidence.
+2026-12-08T04:45:00Z	3	f9296bab 9e664ba1 88f3858a	Browser 1356 tracked tests + types; 3 opt-ins skipped. Exact upstream verified.
+2026-12-08T04:50:00Z	1	3640589f	One user-facing fix; also test-only 926d4894, real guarded Browser Host restart; 51 focus + types.
+2026-12-08T04:55:00Z	4	08510777 5a1db96f d644397a bfae280e	Browser 37 focused + types; Portal 21 focused, 764 offline + types; 25 opt-ins and separate Cargo policy not exercised.
+2026-12-08T05:00:00Z	1	5fdc5c62	Also test-only 2e4d8fe4 P193: ten real local appconfig tests, 13 offline + types. Canvas 154 full, 8 opt-ins skipped + types.
+2026-12-08T05:05:00Z	4	2d28188a e0e6b42f 6242fb7a eef5c370	Dashboard 321 full offline tests + types, rendered and stub transport. P194 added.
+2026-12-08T05:10:00Z	3	15b670a8 d0637f4c 1065f550	Agent 42 focused offline UI + types; synthetic stubs only, P195 added.
+2026-12-08T05:15:00Z	3	532abb7a 77486471 a2884b39	Portal 768 offline + typecheck; 26 opt-ins skipped; separate Cargo policy not run.
+05:25	1	35	Portal closes stale check-in/milestone deletion confirmations	f4022c60

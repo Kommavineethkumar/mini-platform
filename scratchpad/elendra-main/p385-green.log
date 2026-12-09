@@ -1,0 +1,42 @@
+$ vitest run --passWithNoTests test/save.test.tsx test/reopen.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ✓ test/save.test.tsx (12 tests) 1415ms
+   ✓ creates one reviewed new file and keeps its name when the Host refuses  484ms
+stderr | test/reopen.test.tsx > a write that lands after a workspace switch is refused, never stored under the new workspace
+[editor] could not save the open tabs of ws-a Error: storage.kv workspace changed; retry in the original workspace
+    at check (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/test/reopen.test.tsx:17:68)
+    at Object.<anonymous> (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/test/reopen.test.tsx:21:116)
+    at Object.mockCall (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+spy@3.2.7/node_modules/@vitest/spy/dist/index.js:96:15)
+    at Object.spy (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/tinyspy@4.0.6/node_modules/tinyspy/dist/index.js:47:80)
+    at run (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:85:33)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:87:73
+    at SessionStore.flush (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:87:77)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/App.tsx:792:16
+    at cb (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/test/reopen.test.tsx:129:50)
+    at Module.u (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12)
+
+stderr | test/reopen.test.tsx > a kv failure leaves the editor working with no restore
+[editor] could not save the open tabs of ws-a Error: kv unavailable
+    at Object.<anonymous> (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/test/reopen.test.tsx:21:87)
+    at Object.mockCall (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+spy@3.2.7/node_modules/@vitest/spy/dist/index.js:96:15)
+    at Object.spy (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/tinyspy@4.0.6/node_modules/tinyspy/dist/index.js:47:80)
+    at run (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:85:33)
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:87:73
+    at SessionStore.flush (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/session.ts:87:77)
+    at cleanup (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor/src/App.tsx:832:44)
+    at invokeCleanup (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/hooks/src/index.js:509:3)
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/preact@10.29.8/node_modules/preact/hooks/src/index.js:123:5
+    at Array.some (<anonymous>)
+
+ ✓ test/reopen.test.tsx (10 tests) 1989ms
+   ✓ keeps each workspace's tabs apart across a switch  361ms
+   ✓ a late restore does not close or displace tabs the user opened meanwhile  320ms
+
+ Test Files  2 passed (2)
+      Tests  22 passed (22)
+   Start at  11:03:24
+   Duration  3.05s (transform 461ms, setup 0ms, collect 514ms, tests 3.40s, environment 533ms, prepare 149ms)
+
+$ tsc -p tsconfig.json --noEmit

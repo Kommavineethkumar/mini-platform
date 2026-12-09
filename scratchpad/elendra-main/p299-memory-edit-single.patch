@@ -1,0 +1,103 @@
+diff --git a/apps/agent/src/ui/MemorySheet.tsx b/apps/agent/src/ui/MemorySheet.tsx
+index ad2d154a2..e58ec66dc 100644
+--- a/apps/agent/src/ui/MemorySheet.tsx
++++ b/apps/agent/src/ui/MemorySheet.tsx
+@@ -31,6 +31,31 @@ function download(name: string, text: string, mime: string) {
+ 
+ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
+   const [edit, setEdit] = useState<string | undefined>();
++  const [saving, setSaving] = useState(false);
++  const [editError, setEditError] = useState<string>();
++  const savingEdit = useRef(false);
++  const revision = useRef(0);
++  const changeEdit = (text: string | undefined) => {
++    revision.current++;
++    setEdit(text);
++    setEditError(undefined);
++  };
++  const saveEdit = async () => {
++    if (edit === undefined || savingEdit.current) return;
++    const reviewed = revision.current;
++    savingEdit.current = true;
++    setSaving(true);
++    setEditError(undefined);
++    try {
++      if (await c.editMemory(it.id, edit) && revision.current === reviewed) changeEdit(undefined);
++    } catch {
++      setEditError("Could not save this note. Your edit is still here.");
++    } finally {
++      savingEdit.current = false;
++      setSaving(false);
++    }
++  };
++  const cancelEdit = () => { if (!savingEdit.current) changeEdit(undefined); };
+   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
+   const m = s.memory;
+   const moves: { value: ScopeKind | ""; label: string }[] = [
+@@ -46,7 +71,8 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
+         {edit === undefined ? (
+           <div class="mem-text">{it.text}</div>
+         ) : (
+-          <Field value={edit} onInput={setEdit} autoFocus onEnter={() => void c.editMemory(it.id, edit).then((ok) => ok && setEdit(undefined))} trailing={<><Button size="sm" kind="primary" onClick={() => void c.editMemory(it.id, edit).then((ok) => ok && setEdit(undefined))}>Save</Button><Button size="sm" onClick={() => setEdit(undefined)}>Cancel</Button></>} />
++          <Field value={edit} onInput={changeEdit} autoFocus onEnter={() => void saveEdit()} error={editError}
++            trailing={<><Button size="sm" kind="primary" onClick={() => void saveEdit()} disabled={saving}>{saving ? "Saving…" : "Save"}</Button><Button size="sm" onClick={cancelEdit} disabled={saving}>Cancel</Button></>} />
+         )}
+         {it.type === "episode" && it.detail && <div class="mem-sub">{it.detail.slice(0, 160)}</div>}
+         <div class="mem-chips">
+@@ -78,7 +104,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
+             ) : (
+               <IconButton icon="pin" size={13} label={it.pinned ? `Unpin: ${it.text}` : `Pin: ${it.text}`} active={it.pinned} onClick={() => void c.pinMemory(it.id, !it.pinned)} />
+             )}
+-            {it.type !== "episode" && it.status !== "superseded" && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => setEdit(it.text)} />}
++            {it.type !== "episode" && it.status !== "superseded" && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => { if (!savingEdit.current) changeEdit(it.text); }} />}
+             {moves.length > 1 && it.type !== "episode" && it.status !== "superseded" && <Select<ScopeKind | ""> value="" options={moves} onChange={(v) => v && void c.moveMemory(it.id, v)} width={112} />}
+             <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
+           </>
+diff --git a/apps/agent/test/memory-sheet.test.tsx b/apps/agent/test/memory-sheet.test.tsx
+index ad0ebaa9a..8914b4b99 100644
+--- a/apps/agent/test/memory-sheet.test.tsx
++++ b/apps/agent/test/memory-sheet.test.tsx
+@@ -25,7 +25,7 @@ const commits: Commit[] = [
+ ];
+ 
+ function make(settings: Record<string, unknown> = {}, memory: Partial<UiState["memory"]> = {}) {
+-  const c = { mini: { settings }, addMemory: vi.fn<(text: string, opts: unknown) => Promise<boolean>>(), exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
++  const c = { mini: { settings }, editMemory: vi.fn<(id: string, text: string) => Promise<boolean>>(), addMemory: vi.fn<(text: string, opts: unknown) => Promise<boolean>>(), exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
+   const s = { memory: { open: true, loading: false, items: [], files, commits, personWide: false, ctx: {}, ...memory }, convs: [] };
+   return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
+ }
+@@ -102,6 +102,34 @@ describe("the Memory sheet's Files and History tabs", () => {
+     } finally { await act(async () => { finish?.(false); }); }
+   });
+ 
++  it("saves one existing Memory edit and keeps newer text in that editor", async () => {
++    const item = { id: "fixture", text: "Original synthetic note", type: "fact", scope: "workspace", status: "active",
++      author: "person", importance: 0.5, uses: 0, createdAt: T0, updatedAt: T0, source: { kind: "run" }, origin: {} };
++    const { c, ui } = make({}, { items: [item] } as unknown as Partial<UiState["memory"]>);
++    let finish!: (ok: boolean) => void;
++    const pending = new Promise<boolean>(resolve => { finish = resolve; });
++    c.editMemory.mockReturnValueOnce(pending).mockResolvedValueOnce(true);
++    await show(ui);
++    await click(root.querySelector('button[aria-label="Edit: Original synthetic note"]'));
++    const field = root.querySelector<HTMLInputElement>(".mem-item input")!;
++    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
++    await type("Reviewed replacement");
++    try {
++      await act(() => {
++        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
++        button("Save")!.click();
++      });
++      expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("fixture", "Reviewed replacement");
++      expect(button("Cancel")?.disabled).toBe(true);
++      await type("Newer revision still private");
++      await act(async () => { finish(true); });
++      expect(root.querySelector(".mem-item input")).toBe(field);
++      expect(field.value).toBe("Newer revision still private");
++      await click(button("Save"));
++      expect(c.editMemory.mock.calls).toEqual([["fixture", "Reviewed replacement"], ["fixture", "Newer revision still private"]]);
++    } finally { await act(async () => { finish(false); }); }
++  });
++
+   it("marks a note the tidy pass wrote as Tidied, and no other", async () => {
+     const note = (id: string, text: string, author: string) => ({
+       id, text, type: "fact", scope: "workspace", status: "active", author, importance: 0.5, uses: 0,

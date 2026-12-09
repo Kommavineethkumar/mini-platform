@@ -1,0 +1,117 @@
+diff --git a/apps/browser/src/history.host.test.ts b/apps/browser/src/history.host.test.ts
+index f41253faa900ffea2512c3125d3c3d794890796d..6e0a380a492ce8077c84b72ae3bbdb0769df961b 100644
+--- a/apps/browser/src/history.host.test.ts
++++ b/apps/browser/src/history.host.test.ts
+@@ -191,6 +191,26 @@ describe("the History page", () => {
+     expect(text()).not.toContain("Fares");
+   });
+ 
++  it("keeps one clear in progress until the host responds and explains an unconfirmed deletion", async () => {
++    await seed();
++    let reject!: (error: Error) => void;
++    request.mockImplementationOnce(async (method, path) => {
++      expect([method, path]).toEqual(["POST", "/api/v1/data/clear-browsing"]);
++      return await new Promise<never>((_resolve, fail) => { reject = fail; });
++    });
++    await act(() => { buttons().find(b => /Clear history/.test(b.textContent ?? ""))?.click(); });
++    const remove = buttons().find(b => b.textContent === "Delete")!;
++    await act(() => { remove.click(); remove.click(); });
++    await settle();
++    expect(text()).toContain("Deleting history");
++    expect(remove.disabled).toBe(true);
++    await act(async () => { reject(new Error("Lost confirmation")); });
++    await settle();
++    expect(root.querySelector('[role="alert"]')?.textContent).toContain("couldn’t confirm the deletion");
++    expect(text()).toContain("Fares");
++    expect(request.mock.calls.filter(c => c[1] === "/api/v1/data/clear-browsing")).toHaveLength(1);
++  });
++
+   it("removing one row deletes that row on the host too", async () => {
+     await seed();
+     await act(() => { (root.querySelector('button[aria-label="Remove Fares from history"]') as HTMLButtonElement).click(); });
+diff --git a/apps/browser/src/state.ts b/apps/browser/src/state.ts
+index ee1a54b41a2f2b019084ac9bbc0aa6dc4fd0d7d7..fdc28d0ad0995dc8a3b91c9d36f91f979713c375 100644
+--- a/apps/browser/src/state.ts
++++ b/apps/browser/src/state.ts
+@@ -280,15 +280,15 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
+   return enqueue(async () => {
+     const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
+     const next = pred ? cur.filter((h) => !pred(h)) : [];
+-    history.value = next;
+     await mini.kv.set(KV.history, next);
++    history.value = next;
+     if (!pred) {
+       try {
+         await mini.request("POST", "/api/v1/data/clear-browsing", {});
+         hostHistoryRead++;
+         hostHistory.value = [];
+-      } catch { /* the host list stays; the page still shows it */ }
+-      return;
++        return true;
++      } catch { return false; }
+     }
+     const gone = hostHistory.value.filter(pred);
+     for (const g of gone) {
+@@ -297,8 +297,9 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
+         await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`);
+         hostHistoryRead++;
+         hostHistory.value = hostHistory.value.filter(h => h.id !== g.id);
+-      } catch { return; }
++      } catch { return false; }
+     }
++    return true;
+   });
+ }
+ 
+diff --git a/apps/browser/src/ui/Pages.tsx b/apps/browser/src/ui/Pages.tsx
+index 6dca73fd7423077fd584df6e5300fb77c17fbe22..ddb17afad94eee9b71ba62949b8df0367f58d1d5 100644
+--- a/apps/browser/src/ui/Pages.tsx
++++ b/apps/browser/src/ui/Pages.tsx
+@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+ import { Badge, Button, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
+ import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml } from "../core/bookmarkImport";
+ import { groupByDay, searchHistory } from "../core/history";
+-import type { SearchEngine } from "../core/types";
++import type { HistoryEntry, SearchEngine } from "../core/types";
+ import { hostOf, parseInput, urlKey } from "../core/url";
+ import { mini } from "../mini";
+ import { allHistory, bm, bookmarks, clearHistory, history, loadHostHistory, mutateBookmarks, settings, uid } from "../state";
+@@ -236,6 +236,18 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
+   const [q, setQ] = useState("");
+   const [by, setBy] = useState<"all" | "you" | "agent">("all");
+   const [confirm, setConfirm] = useState(false);
++  const deleting = useRef(false);
++  const [busy, setBusy] = useState(false);
++  const [deleteProblem, setDeleteProblem] = useState(false);
++  const remove = async (pred?: (entry: HistoryEntry) => boolean) => {
++    if (deleting.current) return;
++    deleting.current = true;
++    setBusy(true);
++    setDeleteProblem(false);
++    try { setDeleteProblem(!await clearHistory(pred)); }
++    catch { setDeleteProblem(true); }
++    finally { deleting.current = false; setBusy(false); setConfirm(false); }
++  };
+   // The host keeps who opened each page (and for the agent, which run): read it again whenever the page is opened.
+   useEffect(() => { void loadHostHistory(); }, []);
+   const rows = useMemo(() => searchHistory(allHistory.value, q, 400, by === "all" ? undefined : by), [allHistory.value, q, by]);
+@@ -244,7 +256,9 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
+   return (
+     <div class="int"><div class="int-in">
+       <PageHead icon="history" title="History" sub={`mini://history · ${allHistory.value.length.toLocaleString()} pages`}
+-        right={confirm ? <span style={{ display: "flex", gap: 6, alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" onClick={() => { void clearHistory(); setConfirm(false); }}>Delete</Button><Button size="sm" onClick={() => setConfirm(false)}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => setConfirm(true)} disabled={!allHistory.value.length}>Clear history</Button>} />
++        right={confirm ? <span style={{ display: "flex", gap: 6, alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" disabled={busy} onClick={() => void remove()}>Delete</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => setConfirm(true)} disabled={busy || !allHistory.value.length}>Clear history</Button>} />
++      {busy && <p role="status">Deleting history…</p>}
++      {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
+       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+         <div style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
+         <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />
+@@ -260,7 +274,7 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
+               <button type="button" class="lnk" onClick={() => onOpen(h.url, h.by === "you" ? h.profile : undefined)} title={h.url}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span></button>
+               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
+               {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
+-              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} onClick={() => void clearHistory((x) => x.url === h.url && x.visitedAt === h.visitedAt)} />
++              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => void remove(x => x.url === h.url && x.visitedAt === h.visitedAt)} />
+             </div>
+           ))}
+         </section>

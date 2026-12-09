@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests src/messages-ui.test.ts src/messages.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/messages.test.ts (11 tests) 3ms
+ ✓ src/messages-ui.test.ts (20 tests) 1203ms
+   ✓ the list > lists channels, DMs and mail with unread counts and last lines, aimed at the org Portal shows  486ms
+
+ Test Files  2 passed (2)
+      Tests  31 passed (31)
+   Start at  12:51:07
+   Duration  1.50s (transform 436ms, setup 0ms, collect 125ms, tests 1.21s, environment 87ms, prepare 59ms)
+
+$ tsc -p tsconfig.json --noEmit

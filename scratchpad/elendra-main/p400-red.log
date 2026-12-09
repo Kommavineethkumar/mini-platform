@@ -1,0 +1,48 @@
+$ vitest run --passWithNoTests src/pages/tests/library.publish.ui.test.ts -t "first account's rows"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ❯ src/pages/tests/library.publish.ui.test.ts (16 tests | 1 failed | 15 skipped) 68ms
+   ↓ publish flow > asks to connect a portal when there is no account
+   ↓ publish flow > blocks Continue on a bad package path
+   ↓ publish flow > walks forward and back
+   ↓ publish flow > submits and shows the status
+   ↓ publish flow > submits one reviewed listing and stays open until its confirmation
+   ↓ publish flow > treats a response without a listing status as unconfirmed
+   ↓ publish flow > shows the error on the last step and stays there
+   ↓ publish flow > offers the scopes as option cards and moves with the arrow keys
+   ↓ publish flow > shows what the package can use and names the submit after it
+   ↓ publish flow > carries on when the package cannot be read
+   ↓ publish flow > hands over to My listings after a submit
+   ↓ my listings > keeps only the caller's rows, newest first, and counts them by status
+   ↓ my listings > shows chips with counts and rows, and filters by chip
+   ↓ my listings > checks listings without implying an unconfirmed publication succeeded or failed
+   × my listings > hides the first account's rows and publication notice while checking another account 67ms
+     → expected 'My listingsWhat you have sent to a po…' not to contain 'Focus timer'
+   ↓ my listings > says so when nothing was published, and when the portal fails
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/pages/tests/library.publish.ui.test.ts > my listings > hides the first account's rows and publication notice while checking another account
+AssertionError: expected 'My listingsWhat you have sent to a po…' not to contain 'Focus timer'
+
+Expected: "Focus timer"
+Received: "My listingsWhat you have sent to a portal, and what came of it.Warning: Sent for approvalFirst account submitted.Portal accountfirst@fixture.test · first.examplesecond@fixture.test · second.examplePending 1Approved 1Sent back 1Withdrawn 0Focus timer 0.1.0PlatformPendingQuick commands 0.1.0Organisation · Remove Run programsSent backGradient charts 0.7.0OrganisationApprovedDone"
+
+ ❯ src/pages/tests/library.publish.ui.test.ts:221:26
+    219|     await act(() => { account.value = "acc2"; account.dispatchEvent(ne…
+    220|     try {
+    221|       expect(text()).not.toContain("Focus timer");
+       |                          ^
+    222|       expect(text()).not.toContain("First account submitted.");
+    223|     } finally { await act(() => finish()); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 15 skipped (16)
+   Start at  12:10:45
+   Duration  894ms (transform 320ms, setup 0ms, collect 429ms, tests 68ms, environment 145ms, prepare 40ms)
+
+error: script "test" exited with code 1

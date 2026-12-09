@@ -1,0 +1,14 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/list-render.ui.test.tsx (14 tests) 95ms
+
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+   Start at  05:46:58
+   Duration  657ms (transform 229ms, setup 0ms, collect 297ms, tests 95ms, environment 82ms, prepare 28ms)
+
+
+> @mini-app/notes@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> tsc -p tsconfig.json --noEmit
+

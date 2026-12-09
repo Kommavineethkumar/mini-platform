@@ -1,0 +1,19 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/member-paging-ui.test.ts -t 'joins accessible'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/member-paging-ui.test.ts (11 tests | 10 skipped) 921ms
+   ✓ joins accessible same-name review to the exact stored role on a disposable Portal  921ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 10 skipped (11)
+   Start at  18:41:12
+   Duration  2.20s (transform 570ms, setup 0ms, collect 765ms, tests 921ms, environment 197ms, prepare 55ms)
+
+
+> @mini-app/portal@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> tsc -p tsconfig.json --noEmit
+

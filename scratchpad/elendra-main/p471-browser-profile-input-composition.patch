@@ -1,0 +1,49 @@
+diff --git a/apps/browser/src/ui/Identity.test.tsx b/apps/browser/src/ui/Identity.test.tsx
+index a55b64c8d..b15c48040 100644
+--- a/apps/browser/src/ui/Identity.test.tsx
++++ b/apps/browser/src/ui/Identity.test.tsx
+@@ -68,6 +68,28 @@ describe("picking the profile for new tabs with the keyboard", () => {
+     expect(chose).toHaveBeenCalledWith({ kind: "project", key: "prj-acme" });
+   });
+ 
++  it("does not switch the default profile from composing or held keys", async () => {
++    const chose = vi.fn();
++    await show(h(ProfilePicker, { onChose: chose }));
++    const list = root.querySelector('[role="listbox"]')!;
++    const press = (key: string, init: KeyboardEventInit) => {
++      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
++      list.dispatchEvent(event);
++      return event.defaultPrevented;
++    };
++    await act(() => {
++      expect(press("3", { isComposing: true })).toBe(false);
++      expect(press("Enter", { keyCode: 229 })).toBe(false);
++      press("2", { repeat: true });
++      press("Enter", { repeat: true });
++    });
++    expect(chose).not.toHaveBeenCalled();
++    await act(() => { press("ArrowDown", { repeat: true }); });
++    expect(list.getAttribute("aria-activedescendant")).toBe("id-opt-1");
++    await key(list, "Enter");
++    expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-acme" });
++  });
++
+   it("a digit picks directly", async () => {
+     const chose = vi.fn();
+     await show(h(ProfilePicker, { onChose: chose }));
+diff --git a/apps/browser/src/ui/Identity.tsx b/apps/browser/src/ui/Identity.tsx
+index 849123c2e..a7aecf37b 100644
+--- a/apps/browser/src/ui/Identity.tsx
++++ b/apps/browser/src/ui/Identity.tsx
+@@ -26,9 +26,11 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void })
+   const ref = useRef<HTMLDivElement>(null);
+   useEffect(() => { ref.current?.focus(); }, []);
+   const onKey = (e: KeyboardEvent) => {
++    if (e.isComposing || e.keyCode === 229) return;
+     const r = pickerKey(s, e.key, choices.length);
+     if (!r.handled) return;
+     e.preventDefault(); e.stopPropagation();
++    if (e.repeat && r.chose !== undefined) return;
+     setS({ ...r.state, open: true });
+     if (r.chose !== undefined) onChose(choices[r.chose]!);
+   };

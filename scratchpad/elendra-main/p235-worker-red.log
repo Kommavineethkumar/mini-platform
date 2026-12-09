@@ -1,0 +1,71 @@
+
+> @mini-app/focus@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+> vitest run --passWithNoTests worker -t 'replaced Focus block'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ❯ test/worker.test.ts (17 tests | 3 failed | 14 skipped) 61ms
+   ↓ focus sessions > starts, pauses, resumes and completes a linked session
+   ↓ focus sessions > rejects invalid duration and workspace and redacts the widget
+   ↓ focus sessions > starts a session with the requested duration
+   ↓ focus sessions > rejects a second active session
+   ↓ focus sessions > preserves paused time
+   ↓ focus sessions > resumes with the remaining duration
+   ↓ focus sessions > completes expired sessions during a headless status check
+   ↓ focus sessions > notifies and counts an expired session only once across concurrent checks
+   ↓ focus sessions > saves and lists custom presets
+   ↓ focus sessions > rejects invalid custom presets
+   ↓ focus sessions > falls back when guarded storage is unsupported
+   ↓ focus sessions > does not fall back on a guarded storage failure
+   ↓ focus sessions > cancels a session without a completion notification
+   ↓ claims an idle Focus session once across concurrent worker callers
+   × does not apply a delayed pause to a replaced Focus block 59ms
+     → promise resolved "{ session: { …(6) } }" instead of rejecting
+   × does not apply a delayed resume to a replaced Focus block 1ms
+     → promise resolved "{ session: { …(6) } }" instead of rejecting
+   × does not apply a delayed cancel to a replaced Focus block 1ms
+     → promise resolved "{ session: { …(6) } }" instead of rejecting
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/worker.test.ts > does not apply a delayed pause to a replaced Focus block
+ FAIL  test/worker.test.ts > does not apply a delayed resume to a replaced Focus block
+ FAIL  test/worker.test.ts > does not apply a delayed cancel to a replaced Focus block
+AssertionError: promise resolved "{ session: { …(6) } }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "session": {
++     "durationMin": 25,
++     "endsAt": "2026-12-08T17:20:37.292Z",
++     "remainingMs": 1499999,
++     "startedAt": "2026-12-08T16:55:37.292Z",
++     "status": "paused",
++     "title": "Old block",
++   },
+  }
+
+ ❯ test/worker.test.ts:61:91
+     59|     return snapshot;
+     60|   });
+     61|   await expect(worker[`focus.session.${action}.v1`]({ expectedWorkspac…
+       |                                                                                           ^
+     62|     .rejects.toMatchObject({ code: "conflict", message: "The focus blo…
+     63|   expect(replaced).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 14 skipped (17)
+   Start at  22:25:36
+   Duration  567ms (transform 68ms, setup 0ms, collect 50ms, tests 61ms, environment 0ms, prepare 117ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/focus@0.1.0 test: `vitest run --passWithNoTests worker -t 'replaced Focus block'`
+Exit status 1

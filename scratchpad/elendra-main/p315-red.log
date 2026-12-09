@@ -1,0 +1,46 @@
+$ vitest run test/bot-history-studio.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/bot-history-studio.test.tsx (18 tests | 1 failed) 2293ms
+   ✓ what keeps a version > saving the profile: history starts with the bot as it was, then the save  850ms
+   ✓ what keeps a version > saving how it behaves 3ms
+   ✓ what keeps a version > not a save that changed nothing 2ms
+   ✓ what keeps a version > not its triggers: they are not part of a version 3ms
+   ✓ what keeps a version > the save stands when history cannot be read or written, and nothing is said to have failed 108ms
+   ✓ what keeps a version > is deleted with the bot 1ms
+   ✓ the Profile tab's history > sits between the preview and the export, and says there is none yet for a bot never saved 61ms
+   ✓ the Profile tab's history > lists the saves newest first, each with what changed, and marks the one the bot is on 144ms
+   ✓ the Profile tab's history > ties each Restore to the version it puts back 109ms
+   ✓ the Profile tab's history > marks none as current when the bot was changed some other way since 149ms
+   ✓ the Profile tab's history > says it could not load, with a Retry, when the read fails; never that there is none 128ms
+   ✓ restoring a version > puts the bot back, shows it in the fields, and is itself a new version that names the one restored 152ms
+   ✓ restoring a version > can be undone by restoring the version before it 182ms
+   ✓ restoring a version > clears a setting the bot did not have then 105ms
+   ✓ restoring a version > leaves its triggers as they are now 84ms
+   ✓ restoring a version > waits for a run to finish, and says so beside the buttons 72ms
+   ✓ restoring a version > says why, and changes nothing, when the version is no longer kept 84ms
+   × restores a bot version once when the same control receives rapid clicks 56ms
+     → expected "restoreBotVersion" to be called 1 times, but got 2 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/bot-history-studio.test.tsx > restores a bot version once when the same control receives rapid clicks
+AssertionError: expected "restoreBotVersion" to be called 1 times, but got 2 times
+ ❯ test/bot-history-studio.test.tsx:219:17
+    217|   try {
+    218|     await act(() => { button.click(); button.click(); });
+    219|     expect(spy).toHaveBeenCalledTimes(1);
+       |                 ^
+    220|     expect(button.disabled).toBe(true);
+    221|     await act(async () => { release(); await pending; });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 17 passed (18)
+   Start at  06:30:47
+   Duration  7.71s (transform 1.83s, setup 0ms, collect 4.73s, tests 2.29s, environment 288ms, prepare 89ms)
+
+error: script "test" exited with code 1

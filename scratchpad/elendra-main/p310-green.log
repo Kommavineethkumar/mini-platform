@@ -1,0 +1,34 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ✓ test/ptylink.test.ts (12 tests) 5ms
+ ✓ test/history.test.ts (8 tests) 6ms
+ ✓ test/profiles.test.ts (10 tests) 5ms
+ ✓ test/pack-ground.test.ts (20 tests) 5ms
+ ✓ test/renderer.test.ts (12 tests) 4ms
+ ✓ test/settings.test.ts (14 tests) 4ms
+ ✓ src/reattach.test.ts (17 tests) 26ms
+ ✓ test/paste.test.ts (4 tests) 2ms
+ ✓ test/keys.test.ts (9 tests) 3ms
+ ✓ test/shellint.test.ts (8 tests) 4ms
+ ✓ test/theme.test.ts (12 tests) 3ms
+ ✓ test/layout.test.ts (10 tests) 3ms
+ ✓ test/input.test.ts (11 tests) 5ms
+ ✓ test/alerts.test.ts (5 tests) 4ms
+ ✓ test/typeahead.test.ts (10 tests) 95ms
+ ✓ test/sidebar.test.ts (1 test) 1ms
+ ✓ test/find-bar.ui.test.tsx (1 test) 10ms
+ ✓ test/terminal.test.ts (12 tests) 4ms
+ ✓ test/linetrack.test.ts (8 tests) 4ms
+ ✓ test/live.test.ts (15 tests) 58ms
+ ✓ test/paste-scope.ui.test.tsx (5 tests) 339ms
+
+ Test Files  21 passed (21)
+      Tests  204 passed (204)
+   Start at  06:00:42
+   Duration  1.36s (transform 1.92s, setup 0ms, collect 5.02s, tests 588ms, environment 407ms, prepare 1.07s)
+
+
+> @mini-app/terminal@1.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+> tsc -p tsconfig.json --noEmit
+

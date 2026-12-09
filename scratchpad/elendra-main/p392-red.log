@@ -1,0 +1,99 @@
+$ vitest run --passWithNoTests test/chat-panel.ui.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ❯ test/chat-panel.ui.test.tsx (2 tests | 2 failed) 15ms
+   × sends exactly what is in the Canvas composer after typing before repaint 12ms
+     → expected "spy" to be called once with arguments: [ 'Revised wording', undefined ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "Revised wording",
++   "Old wording",
+    undefined,
+  ]
+
+
+Number of calls: 1
+
+   × sends exactly what is in the Canvas composer after choosing a teammate before repaint 2ms
+     → expected "spy" to be called once with arguments: [ …(2) ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "Ready for @{user:usr_reviewer}",
++   "Ready for @Rev",
+    undefined,
+  ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/chat-panel.ui.test.tsx > sends exactly what is in the Canvas composer after typing before repaint
+AssertionError: expected "spy" to be called once with arguments: [ 'Revised wording', undefined ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "Revised wording",
++   "Old wording",
+    undefined,
+  ]
+
+
+Number of calls: 1
+
+ ❯ test/chat-panel.ui.test.tsx:36:16
+     34|   });
+     35|   const expected = edit === "typing" ? "Revised wording" : encodeMenti…
+     36|   expect(send).toHaveBeenCalledExactlyOnceWith(expected, undefined);
+       |                ^
+     37| });
+     38| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/chat-panel.ui.test.tsx > sends exactly what is in the Canvas composer after choosing a teammate before repaint
+AssertionError: expected "spy" to be called once with arguments: [ …(2) ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "Ready for @{user:usr_reviewer}",
++   "Ready for @Rev",
+    undefined,
+  ]
+
+
+Number of calls: 1
+
+ ❯ test/chat-panel.ui.test.tsx:36:16
+     34|   });
+     35|   const expected = edit === "typing" ? "Revised wording" : encodeMenti…
+     36|   expect(send).toHaveBeenCalledExactlyOnceWith(expected, undefined);
+       |                ^
+     37| });
+     38| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  11:31:03
+   Duration  749ms (transform 276ms, setup 0ms, collect 360ms, tests 15ms, environment 153ms, prepare 39ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,39 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/list-render.ui.test.tsx (13 tests | 1 failed | 12 skipped) 20ms
+   ↓ the note list while the open note is typed in > does no per-row work for a keystroke, and no list, search or trash requests
+   ↓ the note list while the open note is typed in > a save refreshes only the saved note's row, with its freshest preview
+   ↓ the note list while the open note is typed in > selecting a note refreshes only the row it leaves and the row it opens
+   ↓ the note list while the open note is typed in > an open search is re-run once per save (so its hits stay fresh), never per keystroke
+   ↓ an open search while notes are saved > keeps the same query's results on screen while a save refreshes them, then reconciles
+   ↓ an open search while notes are saved > never shows another query's results: a changed query waits on a skeleton, and going back does not resurface old hits
+   ↓ an open search while notes are saved > shows the latest refresh even when an earlier one answers last
+   ↓ an open search while notes are saved > makes a failed refresh visible and does not keep the results it could not confirm
+   × an open search while notes are saved > retries the same failed search without refreshing notes or Trash 20ms
+     → expected undefined to be defined
+   ↓ an open search while notes are saved > drops a late answer that belongs to the workspace the person has left
+   ↓ an open search while the shell moves to another workspace > does not show the other workspace's search results over the list of the one still held for unsaved typing
+   ↓ returning to the app > a new return can refresh past a stalled request without an old completion unlocking it
+   ↓ returning to the app > one return (focus and visibility together) reads the list and Trash once; the next return reads them again
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/list-render.ui.test.tsx > an open search while notes are saved > retries the same failed search without refreshing notes or Trash
+AssertionError: expected undefined to be defined
+ ❯ test/list-render.ui.test.tsx:242:19
+    240|     const before = [apiMocks.list.mock.calls.length, apiMocks.trash.mo…
+    241|     const retry = [...host.querySelectorAll("button")].find(b => b.tex…
+    242|     expect(retry).toBeDefined();
+       |                   ^
+    243|     apiMocks.search.mockResolvedValueOnce([hit(3)]);
+    244|     await act(() => { retry!.click(); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  05:46:02
+   Duration  658ms (transform 235ms, setup 0ms, collect 299ms, tests 20ms, environment 160ms, prepare 33ms)
+

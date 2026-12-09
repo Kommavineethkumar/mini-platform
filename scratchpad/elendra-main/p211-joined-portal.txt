@@ -1,0 +1,19 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.01s
+     Running tests/bot_work.rs (target/debug/deps/bot_work-cbb31191bc0096c0)
+
+running 1 test
+test rendered_agent_reviews_the_exact_held_report_before_posting ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/held-report-portal.test.tsx (1 test) 182ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  16:40:36
+   Duration  1.88s (transform 862ms, setup 0ms, collect 1.19s, tests 182ms, environment 220ms, prepare 59ms)
+
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 3.12s
+

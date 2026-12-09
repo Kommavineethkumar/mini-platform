@@ -1,0 +1,13 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ✓ test/drafts.test.ts (10 tests) 2ms
+ ✓ test/save.test.tsx (8 tests) 1143ms
+   ✓ keeps a dirty tab open when save fails, and after edits during save  499ms
+ ✓ test/refresh.test.tsx (8 tests) 1047ms
+
+ Test Files  3 passed (3)
+      Tests  26 passed (26)
+   Start at  13:15:40
+   Duration  1.81s (transform 397ms, setup 0ms, collect 429ms, tests 2.19s, environment 339ms, prepare 137ms)
+

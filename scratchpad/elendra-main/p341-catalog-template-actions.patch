@@ -1,0 +1,207 @@
+diff --git a/apps/portal/src/sections/Catalog.tsx b/apps/portal/src/sections/Catalog.tsx
+index 86a1e11f6..dc9730b34 100644
+--- a/apps/portal/src/sections/Catalog.tsx
++++ b/apps/portal/src/sections/Catalog.tsx
+@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+ import { Button, Dialog, Field, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
+ import * as api from "../portal";
+ import { mini, publishPackage, toPortalError, uploadPackage } from "../host";
+-import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
++import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useBusy, useResource, PageHead } from "../kitx";
+ import { can, mayTry } from "../perms";
+ import { useSession } from "../session";
+ import { bare, fmtDate, plural } from "../util";
+@@ -90,28 +90,10 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
+ // ---------------------------------------------------------------- review sheet (PA6 right side)
+ 
+ 
+-type ReviewSheetProps = { listing: Listing; onClose: () => void; onDecided: () => unknown };
+-
+-export function ReviewSheet(props: ReviewSheetProps) {
+-  const s = useSession();
+-  const account = api.getAccount();
+-  const l = props.listing;
+-  return <ScopedReviewSheet key={JSON.stringify([account, s.role, s.isOperator, l.id, l.packageId, l.version, l.status, l.versionBlockedAt])}
+-    {...props} account={account} />;
+-}
+-
+-function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheetProps & { account: string }) {
+-  const s = useSession();
+-  const [availability, setAvailability] = useState<"available" | "required">(listing.availability);
+-  const [note, setNote] = useState("");
++function useCatalogMutation(account: string, refresh: () => unknown) {
+   const [busy, setBusy] = useState(false);
+   const inFlight = useRef<AbortController>();
+   useLayoutEffect(() => () => { inFlight.current?.abort(); }, []);
+-  const pending = listing.status === "pending";
+-  const name = listing.name ?? listing.packageId;
+-  const canRequire = listing.scopeKind === "org" || listing.scopeKind === "workspace";
+-  const scopeName = scopeLabel(s, listing.scopeKind, listing.scopeId);
+-
+   const mutate = async (done: string, apply: () => Promise<unknown>, review?: Parameters<typeof confirmDialog>[0]) => {
+     if (inFlight.current || api.getAccount() !== account) return;
+     const scope = new AbortController();
+@@ -124,7 +106,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
+       await apply();
+       if (!current()) return;
+       toast(done);
+-      try { await onDecided(); } catch { /* A failed refresh is shown by its own resource. */ }
++      try { await refresh(); } catch { /* A failed refresh is shown by its own resource. */ }
+     } catch (e) {
+       if (current()) toast(toPortalError(e).message, "error");
+     } finally {
+@@ -132,6 +114,29 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
+       if (!scope.signal.aborted) setBusy(false);
+     }
+   };
++  return { busy, mutate, editingLocked: () => !!inFlight.current };
++}
++
++type ReviewSheetProps = { listing: Listing; onClose: () => void; onDecided: () => unknown };
++
++export function ReviewSheet(props: ReviewSheetProps) {
++  const s = useSession();
++  const account = api.getAccount();
++  const l = props.listing;
++  return <ScopedReviewSheet key={JSON.stringify([account, s.role, s.isOperator, l.id, l.packageId, l.version, l.status, l.versionBlockedAt])}
++    {...props} account={account} />;
++}
++
++function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheetProps & { account: string }) {
++  const s = useSession();
++  const [availability, setAvailability] = useState<"available" | "required">(listing.availability);
++  const [note, setNote] = useState("");
++  const { busy, mutate } = useCatalogMutation(account, onDecided);
++  const pending = listing.status === "pending";
++  const name = listing.name ?? listing.packageId;
++  const canRequire = listing.scopeKind === "org" || listing.scopeKind === "workspace";
++  const scopeName = scopeLabel(s, listing.scopeKind, listing.scopeId);
++
+   const decide = (decision: "approve" | "reject" | "block") => {
+     const label = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "blocked";
+     return mutate(`${name} ${label}`, () => api.decideListing(listing.id, {
+@@ -272,12 +277,19 @@ function Templates() {
+   );
+ }
+ 
+-export function TemplateEditor({ target, targetName, existing, catalog, onSaved }: { target: string; targetName: string; existing?: Template; catalog: { id: string; name: string }[]; onSaved: () => Promise<void> }) {
++type TemplateEditorProps = { target: string; targetName: string; existing?: Template; catalog: { id: string; name: string }[]; onSaved: () => Promise<void> };
++
++export function TemplateEditor(props: TemplateEditorProps) {
+   const s = useSession();
+-  const org = bare(s.org.id);
++  const account = api.getAccount(), org = bare(s.org.id);
++  return <ScopedTemplateEditor key={JSON.stringify([account, org, props.target, props.existing?.id, props.existing?.updatedAt])}
++    {...props} account={account} org={org} />;
++}
++
++function ScopedTemplateEditor({ target, targetName, existing, catalog, onSaved, account, org }: TemplateEditorProps & { account: string; org: string }) {
+   const [items, setItems] = useState<TemplateItem[]>(existing?.items ?? []);
+   const [add, setAdd] = useState("");
+-  const [busy, wrap] = useBusy();
++  const { busy, mutate, editingLocked } = useCatalogMutation(account, onSaved);
+   const nameOf = (id: string) => catalog.find((c) => c.id === id)?.name ?? id;
+   const dirty = JSON.stringify(items.map(({ packageId, required }) => ({ packageId, required }))) !== JSON.stringify((existing?.items ?? []).map(({ packageId, required }) => ({ packageId, required })));
+   const addable = catalog.filter((c) => !items.some((i) => i.packageId === c.id));
+@@ -288,8 +300,8 @@ export function TemplateEditor({ target, targetName, existing, catalog, onSaved
+       {items.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
+         <Table rows={items} columns={[
+           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Tile icon="box" size={24} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(i.packageId)}</b></span> },
+-          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => setItems(items.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x)))} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
+-          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} onClick={() => setItems(items.filter((x) => x.packageId !== i.packageId))}>Remove</Button> },
++          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editingLocked()) setItems(items.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
++          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editingLocked()) setItems(items.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
+         ]} />
+       )}
+       {items.length > 0 && (
+@@ -302,14 +314,14 @@ export function TemplateEditor({ target, targetName, existing, catalog, onSaved
+         </Section>
+       )}
+       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
+-        <Select label="Add an app" width={260} value={add} disabled={!addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={setAdd} />
+-        <Button disabled={!add} onClick={() => { setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
++        <Select label="Add an app" width={260} value={add} disabled={busy || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editingLocked()) setAdd(value); }} />
++        <Button disabled={busy || !add} onClick={() => { if (editingLocked()) return; setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
+         <span style={{ flex: 1 }} />
+-        {existing && <Button kind="danger" disabled={busy} onClick={async () => {
+-          if (!(await confirmDialog({ title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template" }))) return;
+-          await wrap(() => run({ done: "Template deleted" }, () => api.deleteTemplate(existing.id), onSaved));
+-        }}>Delete</Button>}
+-        <Button kind="primary" disabled={busy || !dirty} onClick={() => wrap(() => run({ done: `Template saved for ${targetName.replace(/ \(everyone\)$/, "")}` }, () => existing ? api.putTemplate(existing.id, body) : api.createTemplate(org, body), onSaved))}>Save template</Button>
++        {existing && <Button kind="danger" disabled={busy} onClick={() => mutate("Template deleted", () => api.deleteTemplate(existing.id), {
++          title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template",
++        })}>Delete</Button>}
++        <Button kind="primary" disabled={busy || !dirty} onClick={() => mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}`,
++          () => existing ? api.putTemplate(existing.id, body) : api.createTemplate(org, body))}>Save template</Button>
+       </div>
+     </div>
+   );
+diff --git a/apps/portal/src/template-actions.test.tsx b/apps/portal/src/template-actions.test.tsx
+new file mode 100644
+index 000000000..7e3f2f88f
+--- /dev/null
++++ b/apps/portal/src/template-actions.test.tsx
+@@ -0,0 +1,63 @@
++// @vitest-environment happy-dom
++import { h, render } from "preact";
++import { act } from "preact/test-utils";
++import { afterEach, expect, it, vi } from "vitest";
++import type { Template } from "./types";
++
++const world = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
++vi.mock("./session", () => ({ useSession: () => ({ org: { id: "org/fixture", name: "Fixture" } }) }));
++vi.mock("./portal", async (orig) => ({
++  ...(await orig<typeof import("./portal")>()), getAccount: () => "fixture", putTemplate: world.save, deleteTemplate: world.remove,
++}));
++vi.mock("./kitx", async (orig) => ({
++  ...(await orig<typeof import("./kitx")>()), confirmDialog: world.confirm, toast: world.toast,
++}));
++
++const { TemplateEditor } = await import("./sections/Catalog");
++const root = document.createElement("div");
++document.body.append(root);
++afterEach(async () => { await act(() => render(null, root)); vi.resetAllMocks(); });
++const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
++const paint = (target = "org") => {
++  const existing = { id: `template-${target}`, items: [{ packageId: "dev.fixture.notes", required: true }] } as Template;
++  return act(() => render(h(TemplateEditor, {
++    target, targetName: target === "org" ? "Fixture (everyone)" : "Pilot",
++    existing, catalog: [{ id: "dev.fixture.notes", name: "Notes" }], onSaved: async () => {},
++  }), root));
++};
++
++it("does not start a Save while the exact Catalog template Delete is being reviewed", async () => {
++  let answer!: (ok: boolean) => void;
++  const review = new Promise<boolean>(resolve => { answer = resolve; });
++  world.confirm.mockReturnValueOnce(review);
++  try {
++    await paint();
++    await act(() => button("Remove").click());
++    const save = button("Save template");
++    await act(() => { button("Delete").click(); save.click(); });
++    expect(world.confirm).toHaveBeenCalledTimes(1);
++    expect(world.save).not.toHaveBeenCalled();
++    expect(world.remove).not.toHaveBeenCalled();
++    expect(save.disabled).toBe(true);
++    await act(async () => { answer(false); await review; });
++    expect(button("Save template").disabled).toBe(false);
++    await act(async () => { button("Save template").click(); });
++    expect(world.save).toHaveBeenCalledExactlyOnceWith("template-org", expect.objectContaining({ items: [] }));
++    expect(world.remove).not.toHaveBeenCalled();
++  } finally { answer(false); }
++});
++
++it("drops a queued Delete confirmation after switching Catalog template targets", async () => {
++  let answer!: (ok: boolean) => void;
++  const review = new Promise<boolean>(resolve => { answer = resolve; });
++  world.confirm.mockReturnValueOnce(review);
++  try {
++    await paint();
++    await act(() => button("Delete").click());
++    await paint("ws-pilot");
++    await act(async () => { answer(true); await review; });
++    expect(world.remove).not.toHaveBeenCalled();
++    expect(world.toast).not.toHaveBeenCalled();
++    expect(button("Delete").disabled).toBe(false);
++  } finally { answer(false); }
++});

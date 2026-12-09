@@ -1,0 +1,13 @@
+$ vitest run test/answer-share.test.ts test/answer-share-journal.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/answer-share-journal.test.ts (2 tests) 6ms
+ ✓ test/answer-share.test.ts (2 tests) 6ms
+
+ Test Files  2 passed (2)
+      Tests  4 passed (4)
+   Start at  13:53:16
+   Duration  604ms (transform 249ms, setup 0ms, collect 637ms, tests 13ms, environment 0ms, prepare 106ms)
+
+$ tsc -p tsconfig.json --noEmit

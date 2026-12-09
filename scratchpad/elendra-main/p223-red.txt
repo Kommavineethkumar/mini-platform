@@ -1,0 +1,54 @@
+
+> @mini-app/portal@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+> vitest run --passWithNoTests src/projects-search-debounce.test.ts -t 'only once and locks'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/projects-search-debounce.test.ts (2 tests | 1 failed | 1 skipped) 19ms
+   ↓ filters once for a burst of keystrokes, after the pause
+   × posts a project check-in only once and locks its reviewed contents until the reply 19ms
+     → expected [ [ 'p1', …(1) ], [ 'p1', …(1) ] ] to deeply equal [ [ 'p1', { …(2) } ] ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/projects-search-debounce.test.ts > posts a project check-in only once and locks its reviewed contents until the reply
+AssertionError: expected [ [ 'p1', …(1) ], [ 'p1', …(1) ] ] to deeply equal [ [ 'p1', { …(2) } ] ]
+
+- Expected
++ Received
+
+@@ -4,6 +4,13 @@
+      {
+        "body": "Finished the synthetic review.",
+        "health": "on_track",
+      },
+    ],
++   [
++     "p1",
++     {
++       "body": "Finished the synthetic review.",
++       "health": "on_track",
++     },
++   ],
+  ]
+
+ ❯ src/projects-search-debounce.test.ts:76:40
+     74|       post.click(); post.click();
+     75|     });
+     76|     expect(spy.postCheckIn.mock.calls).toEqual([["p1", { body:"Finishe…
+       |                                        ^
+     77|     expect(input.disabled).toBe(true);
+     78|   } finally { await act(async () => { finish(); await gate; }); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 skipped (2)
+   Start at  10:47:09
+   Duration  1.26s (transform 511ms, setup 0ms, collect 817ms, tests 19ms, environment 180ms, prepare 45ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/portal@0.1.0 test: `vitest run --passWithNoTests src/projects-search-debounce.test.ts -t 'only once and locks'`
+Exit status 1

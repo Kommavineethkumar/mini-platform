@@ -1,0 +1,169 @@
+diff --git a/apps/portal/src/myrequests.test.tsx b/apps/portal/src/myrequests.test.tsx
+index b898ca5c0..979cf3810 100644
+--- a/apps/portal/src/myrequests.test.tsx
++++ b/apps/portal/src/myrequests.test.tsx
+@@ -10,7 +10,7 @@ import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFi
+ import type { Listing } from "./types";
+ 
+ const DAY = 86_400_000;
+-const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, loseWithdrawal: false }));
++const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+ vi.mock("./host", async (orig) => ({
+   ...(await orig<typeof import("./host")>()),
+   hostStatus: async () => ({ portals: [] }),
+@@ -22,7 +22,7 @@ vi.mock("./host", async (orig) => ({
+         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
+         if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [] }; }
+         if (path === "/me/devices") return { devices: state.devices };
+-        if (method === "POST") { state.posts.push(path); if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
++        if (method === "POST") { state.posts.push(path); await state.holdWithdrawal; if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
+         return {};
+       },
+     },
+@@ -75,6 +75,7 @@ beforeEach(() => {
+   state.posts.length = 0;
+   state.reads = 0;
+   state.loseWithdrawal = false;
++  state.holdWithdrawal = null;
+   document.body.append(root);
+ });
+ afterEach(() => { press("Cancel"); press("Dismiss"); act(() => render(null, root)); root.remove(); });
+@@ -148,3 +149,44 @@ it.each(["approved", "absent"] as const)("checks the exact workspace request rea
+   expect(state.posts).toHaveLength(1);
+   expect(root.textContent).not.toContain("Request withdrawn");
+ });
++
++it("keeps only the original withdrawal on hold when reopening details", async () => {
++  state.loseWithdrawal = true;
++  state.mine.push({ ...state.mine[0], id: "war_2", workspaceId: "ws_q", workspaceName: "Quality" });
++  act(() => render(h(Harness, {}), root));
++  await findText("Access to Platform");
++  press("Access to Platform");
++  await findText("Priya Nair");
++  press("Withdraw");
++  await findText("It leaves the queue");
++  press("Withdraw");
++  await findText("Portal did not confirm the withdrawal.");
++  press("Access to Quality");
++  await vi.waitFor(() => expect(root.textContent).not.toContain("Portal did not confirm the withdrawal."));
++  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(true);
++  press("Access to Platform");
++  await findText("Check request status");
++  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(false);
++  expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]);
++});
++
++it("does not offer a second withdrawal while its first reply is pending or after late success", async () => {
++  let release!: () => void;
++  state.holdWithdrawal = new Promise<void>(resolve => { release = resolve; });
++  state.mine.push({ ...state.mine[0], id: "war_2", workspaceId: "ws_q", workspaceName: "Quality" });
++  act(() => render(h(Harness, {}), root));
++  await findText("Access to Platform");
++  press("Access to Platform");
++  await findText("Priya Nair");
++  press("Withdraw");
++  await findText("It leaves the queue");
++  press("Withdraw");
++  await findText("Waiting for Portal to confirm");
++  press("Access to Quality");
++  await vi.waitFor(() => expect(root.textContent).not.toContain("Waiting for Portal to confirm"));
++  await act(async () => { release(); await state.holdWithdrawal; });
++  press("Access to Platform");
++  await findText("Portal confirmed this request was withdrawn.");
++  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(false);
++  expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]);
++});
+diff --git a/apps/portal/src/sections/MyRequests.tsx b/apps/portal/src/sections/MyRequests.tsx
+index 16d1f25a1..b4ad943d8 100644
+--- a/apps/portal/src/sections/MyRequests.tsx
++++ b/apps/portal/src/sections/MyRequests.tsx
+@@ -21,6 +21,8 @@ function ScopedMyRequests() {
+   const org = bare(s.org.id);
+   const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">("all");
+   const [filter, setFilter] = useState<SubmissionFilter>("all");
++  const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
++  const rememberWithdrawal = (key: string, notice: string) => setWithdrawalChecks(current => ({ ...current, [key]: notice }));
+   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
+   const agent = useResource(async () => (await api.agentRequests(org)).filter((r) => r.userId === s.me.user.id).sort((a, b) => b.createdAt - a.createdAt), [org]);
+   // Each source may fail on its own (an older portal, a signed-out device list) without blanking the rest.
+@@ -44,7 +46,7 @@ function ScopedMyRequests() {
+         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
+       {tab === "all" ? (
+         <Async res={asked} isEmpty={(d) => everything(d).length === 0} empty={<EmptyState icon="send" title="Nothing asked yet" sub="Requests to join a workspace, apps you submit and devices waiting for approval show up here." />}>
+-          {(d) => <AllRequests rows={everything(d)} account={s.account} org={org} onChanged={reloadAll} />}
++          {(d) => <AllRequests rows={everything(d)} account={s.account} org={org} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} onChanged={reloadAll} />}
+         </Async>
+       ) : tab === "submissions" ? (
+         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
+@@ -86,9 +88,10 @@ function ScopedMyRequests() {
+ }
+ 
+ /** Everything the person asked, newest first; choosing one shows what is known about it and what they can do. */
+-function AllRequests({ rows, account, org, onChanged }: { rows: MyRequest[]; account: string; org: string; onChanged: () => Promise<void> }) {
++function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal, onChanged }: { rows: MyRequest[]; account: string; org: string; withdrawalChecks: Record<string, string>; rememberWithdrawal: (key: string, notice: string) => void; onChanged: () => Promise<void> }) {
+   const [open, setOpen] = useState<string | null>(null);
+   const chosen = rows.find((r) => r.key === open);
++  const checkKey = chosen?.withdraw?.kind === "workspace" ? JSON.stringify([chosen.withdraw.workspaceId, chosen.withdraw.id]) : "";
+   return (<>
+     <ul class="portal-list gap" role="list" aria-label="My requests">
+       {rows.map((r) => (
+@@ -99,12 +102,14 @@ function AllRequests({ rows, account, org, onChanged }: { rows: MyRequest[]; acc
+         </li>
+       ))}
+     </ul>
+-    {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} onChanged={async () => { setOpen(null); await onChanged(); }} />}
++    {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} />}
+   </>);
+ }
+ 
+-function RequestDetail({ r, account, org, onChanged }: { r: MyRequest; account: string; org: string; onChanged: () => Promise<void> }) {
+-  const [uncertain, setUncertain] = useState("");
++const WAITING_FOR_WITHDRAWAL = "Waiting for Portal to confirm the withdrawal.";
++const WITHDRAWAL_CONFIRMED = "Portal confirmed this request was withdrawn.";
++
++function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: { r: MyRequest; account: string; org: string; uncertain: string; setUncertain: (notice: string) => void; onChanged: () => Promise<void> }) {
+   const [checking, setChecking] = useState(false);
+   const facts: [string, ComponentChildren][] = [["Asked", fmtDate(r.askedAt) || "—"]];
+   if (!uncertain && r.decider) facts.push([r.state === "pending" ? "Decider" : "Decided by", r.decider]);
+@@ -124,11 +129,13 @@ function RequestDetail({ r, account, org, onChanged }: { r: MyRequest; account:
+         await run({ done: "Request withdrawn" }, () => api.withdrawListing(w.id), () => { if (!scope.signal.aborted) return onChanged(); });
+         return;
+       }
++      setUncertain(WAITING_FOR_WITHDRAWAL);
+       try { await withdrawWorkspaceAccess(account, bare(w.workspaceId), w.id); }
+       catch {
+-        if (!scope.signal.aborted) setUncertain("Portal did not confirm the withdrawal.");
++        setUncertain("Portal did not confirm the withdrawal.");
+         return;
+       }
++      setUncertain(WITHDRAWAL_CONFIRMED);
+       if (!scope.signal.aborted) {
+         toast("Request withdrawn", "ok");
+         await onChanged();
+@@ -136,7 +143,7 @@ function RequestDetail({ r, account, org, onChanged }: { r: MyRequest; account:
+     } finally { review.current = null; }
+   });
+   const check = async () => {
+-    if (review.current || w?.kind !== "workspace") return;
++    if (review.current || (uncertain === WAITING_FOR_WITHDRAWAL || uncertain === WITHDRAWAL_CONFIRMED) || w?.kind !== "workspace") return;
+     const scope = new AbortController();
+     review.current = scope;
+     setChecking(true);
+@@ -147,7 +154,7 @@ function RequestDetail({ r, account, org, onChanged }: { r: MyRequest; account:
+       switch (match?.status) {
+         case "approved": setUncertain("This workspace request was approved."); break;
+         case "denied": setUncertain("This workspace request was denied."); break;
+-        case "withdrawn": setUncertain("Portal confirmed this request was withdrawn."); break;
++        case "withdrawn": setUncertain(WITHDRAWAL_CONFIRMED); break;
+         default: setUncertain(match ? "Portal has not confirmed this withdrawal." : "Portal did not return this request. Withdrawal is still unconfirmed.");
+       }
+     } catch {
+@@ -159,7 +166,7 @@ function RequestDetail({ r, account, org, onChanged }: { r: MyRequest; account:
+   };
+   return (
+     <Section title={r.title} right={withdraw && !uncertain ? <Button size="sm" onClick={() => void withdraw()}>Withdraw</Button> : undefined}>
+-      {uncertain && <Banner tone="warn">{uncertain} <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button></Banner>}
++      {uncertain && <Banner tone="warn">{uncertain} {uncertain !== WAITING_FOR_WITHDRAWAL && uncertain !== WITHDRAWAL_CONFIRMED && <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button>}</Banner>}
+       <KV keyWidth={96} rows={facts} />
+       {!uncertain && r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
+     </Section>

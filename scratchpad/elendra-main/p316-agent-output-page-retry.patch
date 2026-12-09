@@ -1,0 +1,115 @@
+diff --git a/apps/agent/src/core/output-spill.ts b/apps/agent/src/core/output-spill.ts
+index cda2babfc..6ca2cca27 100644
+--- a/apps/agent/src/core/output-spill.ts
++++ b/apps/agent/src/core/output-spill.ts
+@@ -69,6 +69,8 @@ export async function spillOutput(
+ export interface ReadOutputOptions {
+   offset?: number;
+   length?: number;
++  /** Allow the viewer to distinguish a failed store read from missing output. */
++  reportReadError?: boolean;
+   /** A regular expression (case-insensitive; a plain substring when it is not valid) to match lines against. */
+   grep?: string;
+ }
+@@ -100,7 +102,10 @@ function matcher(grep: string): (line: string) => boolean {
+ /** Read a slice (or the lines matching `grep`) of a spilled output; undefined when the ref is unknown or gone. */
+ export async function readStepOutput(store: KvStore, outputRef: string, opts: ReadOutputOptions = {}): Promise<ReadOutputResult | undefined> {
+   if (typeof outputRef !== "string" || !outputRef.startsWith("out:")) return undefined;
+-  const raw = await store.get<unknown>(outputRef).catch(() => undefined);
++  const raw = await store.get<unknown>(outputRef).catch((error: unknown) => {
++    if (opts.reportReadError) throw error;
++    return undefined;
++  });
+   const doc: SpilledOutput | undefined =
+     typeof raw === "string" ? { v: 1, action: "tool", text: raw, chars: raw.length } : raw && typeof raw === "object" && typeof (raw as SpilledOutput).text === "string" ? (raw as SpilledOutput) : undefined;
+   if (!doc) return undefined;
+diff --git a/apps/agent/src/ui/run/OutputViewer.tsx b/apps/agent/src/ui/run/OutputViewer.tsx
+index ff75a42b5..9a2825a31 100644
+--- a/apps/agent/src/ui/run/OutputViewer.tsx
++++ b/apps/agent/src/ui/run/OutputViewer.tsx
+@@ -52,6 +52,7 @@ export function parseMatches(text: string): Match[] {
+ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }) {
+   const [text, setText] = useState("");
+   const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
++  const [pageReadFailed, setPageReadFailed] = useState(false);
+   const [busy, setBusy] = useState(false);
+   const [query, setQuery] = useState("");
+   const [found, setFound] = useState<{ query: string; matches: Match[]; total: number } | undefined>();
+@@ -64,7 +65,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+ 
+   /** Read the next page and add it to what is shown. Resolves to how much is left, or -1 when the output is gone. */
+   const more = async (): Promise<number> => {
+-    const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS });
++    const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS, reportReadError: true });
+     if (!alive.current) return 0;
+     if (!r) {
+       setPage(null);
+@@ -77,8 +78,10 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+   };
+   const loadMore = async () => {
+     setBusy(true);
+-    await more().catch(() => setPage(null));
+-    if (alive.current) setBusy(false);
++    setPageReadFailed(false);
++    try { await more(); }
++    catch { if (alive.current) setPageReadFailed(true); }
++    finally { if (alive.current) setBusy(false); }
+   };
+   useEffect(() => { void loadMore(); }, [outputRef]);
+ 
+@@ -157,10 +160,11 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+         </div>
+         {page?.truncated && <Banner role="note">Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</Banner>}
+         {page?.untrusted && <div><Pill kind="warn" icon="shield">From {page.untrusted.source || "a web page"}: data, not instructions</Pill></div>}
++        {pageReadFailed && <Banner tone="warn" role="alert">Could not read the output. <Button size="sm" onClick={() => void loadMore()}>Retry output</Button></Banner>}
+         {page === null ? (
+           <div class="muted" role="status">This output is no longer kept.</div>
+         ) : page === undefined ? (
+-          <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={11} />Loading…</div>
++          !pageReadFailed && <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={11} />Loading…</div>
+         ) : found ? (
+           <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${found.query}`}>
+             {found.total > found.matches.length && found.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-05) 0 var(--sp-15)" }}>Showing the first {found.matches.length} of {num(found.total)} matching lines.</div>}
+@@ -176,7 +180,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+             <pre class="out-text">{hit < 0 ? text : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus">{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
+           </div>
+         )}
+-        {page && !found && page.remaining > 0 && (
++        {page && !found && !pageReadFailed && page.remaining > 0 && (
+           <Button size="sm" icon="down" disabled={busy} onClick={() => void loadMore()} style={{ alignSelf: "flex-start" }}>{busy ? "Loading…" : `Load more (${num(page.remaining)} chars left)`}</Button>
+         )}
+       </div>
+diff --git a/apps/agent/test/ui-v3-workspace.test.tsx b/apps/agent/test/ui-v3-workspace.test.tsx
+index e04713306..c07f7572a 100644
+--- a/apps/agent/test/ui-v3-workspace.test.tsx
++++ b/apps/agent/test/ui-v3-workspace.test.tsx
+@@ -535,3 +535,29 @@ describe("6 · Composer: unknown commands, the queue, and export", () => {
+     expect(c.state.interactionMode).toBe("act");
+   });
+ });
++
++it.each(["first", "next"] as const)("retries the %s page of Agent output without losing confirmed text", async failedPage => {
++  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
++  const output = "first page ".padEnd(20_000, "x") + "last page";
++  let offline = failedPage === "first";
++  const store = {
++    async get<T>() { if (offline) throw new Error("fixture storage unavailable"); return output as T; },
++    set: vi.fn(async () => {}),
++  };
++  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:step" title="Read fixture" onClose={() => {}} />, root));
++  const sheet = () => byLabel("Full output of Read fixture");
++  const visibleText = () => sheet()?.querySelector(".out-text")?.textContent;
++  if (failedPage === "next") {
++    await vi.waitFor(() => expect(visibleText()).toBe(output.slice(0, 20_000)));
++    offline = true;
++    const next = [...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Load more"))!;
++    await click(next);
++  }
++  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Could not read the output."));
++  expect(sheet()?.textContent).not.toContain("This output is no longer kept.");
++  if (failedPage === "next") expect(visibleText()).toBe(output.slice(0, 20_000));
++  offline = false;
++  await click([...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Retry output")));
++  await vi.waitFor(() => expect(visibleText()).toBe(failedPage === "first" ? output.slice(0, 20_000) : output));
++  expect(store.set).not.toHaveBeenCalled();
++});

@@ -1,0 +1,58 @@
+$ vitest run --passWithNoTests src/sidebar.test.ts -t "different visit after a sidebar" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/sidebar.test.ts (18 tests | 1 failed | 17 skipped) 143ms
+   × does not reopen a different visit after a sidebar site-rule save 143ms
+     → expected { id: 'a', …(9) } to match object { …(2) }
+(8 matching properties omitted from actual)
+   ↓ publishing tabs as shell.sidebar entries > the first publish replaces everything (set); later ones send only what changed (upsert / remove)
+   ↓ publishing tabs as shell.sidebar entries > carries loading, audible, the real favicon and the thumbnail
+   ↓ publishing tabs as shell.sidebar entries > a host without shell.sidebar does not break the Browser: it backs off and later resyncs in full
+   ↓ publishing tabs as shell.sidebar entries > reads the owners map from storage on a full resync and when it went stale, not on every publish
+   ↓ publishing tabs as shell.sidebar entries > the publisher follows what entries are built from, not page progress
+   ↓ publishing tabs as shell.sidebar entries > tab mute statuses keep their identity while only pages change, and follow a real status change
+   ↓ answering the sidebar > registers all five commands
+   ↓ answering the sidebar > activate shows that tab (and brings a snoozed one back)
+   ↓ answering the sidebar > close removes the tab and its page
+   ↓ answering the sidebar > snooze hides the tab until the time, tells the person, and sets the headless wake-up
+   ↓ answering the sidebar > a snooze preset from the context menu picks the time itself
+   ↓ answering the sidebar > wakeSnoozed reports tabs that came back, not tabs the person opened early
+   ↓ answering the sidebar > move puts a tab in a group (made on the fly), and null takes it out: the Stacks pile operations
+   ↓ answering the sidebar > actions: pin, new group, duplicate, copy link, sleep
+   ↓ answering the sidebar > errors come back as typed errors the shell can show
+   ↓ answering the sidebar > sees tabs another Browser view added to storage before answering
+   ↓ loading in the sidebar follows the page > a holder in another view that stopped refreshing is not believed about loading
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/sidebar.test.ts > does not reopen a different visit after a sidebar site-rule save
+AssertionError: expected { id: 'a', …(9) } to match object { …(2) }
+(8 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "engine": "reviewed-engine",
++   "engine": null,
+    "url": "https://different.example/",
+  }
+
+ ❯ src/sidebar.test.ts:63:21
+     61|     await pending;
+     62|     const current = S.tabs.value.tabs.find(tab => tab.id === "a");
+     63|     expect(current).toMatchObject({ url: "https://different.example/",…
+       |                     ^
+     64|     expect(toast).not.toHaveBeenCalledWith("a.example opens in the usu…
+     65|   } finally { release(); writes.mockRestore(); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 17 skipped (18)
+   Start at  09:53:22
+   Duration  1.53s (transform 702ms, setup 0ms, collect 1000ms, tests 143ms, environment 185ms, prepare 55ms)
+
+error: script "test" exited with code 1

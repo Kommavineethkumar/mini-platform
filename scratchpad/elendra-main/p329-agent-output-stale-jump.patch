@@ -1,0 +1,90 @@
+diff --git a/apps/agent/src/ui/run/OutputViewer.tsx b/apps/agent/src/ui/run/OutputViewer.tsx
+index 5250c792a..9f6974d91 100644
+--- a/apps/agent/src/ui/run/OutputViewer.tsx
++++ b/apps/agent/src/ui/run/OutputViewer.tsx
+@@ -55,6 +55,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+   const [pageReadFailed, setPageReadFailed] = useState(false);
+   const [busy, setBusy] = useState(false);
+   const [query, setQuery] = useState("");
++  const queryRevision = useRef(0);
+   const [searchAttempt, setSearchAttempt] = useState(0);
+   const searchInput = useRef<HTMLInputElement>(null);
+   const [found, setFound] = useState<{ query: string; matches: Match[]; total: number } | undefined>();
+@@ -138,14 +139,16 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+ 
+   /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
+   const jump = async (line: number) => {
++    const revision = queryRevision.current;
+     setBusy(true);
+     try {
+-      while (loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
++      while (queryRevision.current === revision && loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
+     } catch {
+       // what is loaded so far is shown
+     }
+     if (!alive.current) return;
+     setBusy(false);
++    if (queryRevision.current !== revision) return;
+     setQuery("");
+     setFocusLine(line);
+   };
+@@ -170,7 +173,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
+           <Icon name="search" size={13} color="var(--muted)" />
+           <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
+-            onInput={(e) => setQuery(e.currentTarget.value)}
++            onInput={(e) => { queryRevision.current++; setQuery(e.currentTarget.value); }}
+             onKeyDown={(e) => {
+               if (e.key !== "Enter" || e.isComposing) return;
+               e.preventDefault();
+diff --git a/apps/agent/test/ui-v3-workspace.test.tsx b/apps/agent/test/ui-v3-workspace.test.tsx
+index 649b27c14..7929e7ddc 100644
+--- a/apps/agent/test/ui-v3-workspace.test.tsx
++++ b/apps/agent/test/ui-v3-workspace.test.tsx
+@@ -672,3 +672,46 @@ it("retries the same failed output search without retyping or running anything",
+   expect(reads).toBe(3);
+   expect(store.set).not.toHaveBeenCalled();
+ });
++
++it("keeps the latest search when an earlier output jump finishes late", async () => {
++  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
++  const output = `new target\n${"x\n".repeat(10_000)}old target\n`;
++  let hold = false;
++  let held = false;
++  let release!: () => void;
++  const gate = new Promise<void>(resolve => { release = resolve; });
++  const store = {
++    async get<T>() {
++      if (hold) {
++        hold = false;
++        held = true;
++        await gate;
++      }
++      return output as T;
++    },
++    set: vi.fn(async () => {}),
++  };
++  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:jump" title="Late jump" onClose={() => {}} />, root));
++  const sheet = () => byLabel("Full output of Late jump");
++  const input = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
++  try {
++    await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
++    await type(input(), "old target");
++    await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("old target"));
++    hold = true;
++    await click(sheet()?.querySelector(".out-match"));
++    await vi.waitFor(() => expect(held).toBe(true));
++    await type(input(), "new target");
++    await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("new target"));
++    await act(async () => { release(); await gate; });
++    await settle(50);
++    expect(input().value).toBe("new target");
++    expect(sheet()?.querySelector(".out-match")?.textContent).toContain("new target");
++    expect(sheet()?.querySelector(".out-focus")).toBeNull();
++    await click(sheet()?.querySelector(".out-match"));
++    await vi.waitFor(() => expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("new target"));
++    expect(store.set).not.toHaveBeenCalled();
++  } finally {
++    release();
++  }
++});

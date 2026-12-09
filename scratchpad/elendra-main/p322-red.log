@@ -1,0 +1,69 @@
+$ vitest run --passWithNoTests test/workshop.ui.test.tsx -t "current workshop drafts unavailable"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ❯ test/workshop.ui.test.tsx (28 tests | 1 failed | 27 skipped) 141ms
+   ↓ recovers only the author's private drafts after the facilitator starts another workshop
+   ↓ pages earlier drafts on request without loading current-session or other-author drafts
+   ↓ can retry an unavailable earlier workshop draft page without writing or exposing a teammate's draft
+   ↓ discards only the confirmed earlier local idea and leaves the shared workshop intact
+   ↓ does not discard a newer copy saved by another pane after review
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: open
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: closed
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: in transit
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: replaced
+   ↓ workshops on installed Canvas > recovers a workshop after a host restart: publication
+   ↓ a facilitated workshop > a second teammate on the same device cannot see or share the first teammate's unfinished ideas
+   ↓ a facilitated workshop > does not show optimistic selections as shared voting totals
+   ↓ a facilitated workshop > keeps two rapid votes and does not toggle off a repeated Add vote click
+   ↓ a facilitated workshop > distinguishes my saved ballot from the frozen totals after a late change and reconnect
+   ↓ a facilitated workshop > takes two teammates from private ideas to a published decision with assigned tasks, in the list view
+   ↓ a facilitated workshop > keeps two private ideas written in separate panes of the same device and reveals each once
+   ↓ a facilitated workshop > keeps both ballots consistent when a held draft save finishes with voting open
+   ↓ a facilitated workshop > keeps both ballots consistent when a held draft save finishes with voting closed
+   ↓ a facilitated workshop > shares a teammate's drafts once after a reconnect across the stage change, and lets a late joiner vote
+   ↓ a facilitated workshop > keeps a draft the portal refused, says so, and shares it after a reconnect without trying in a loop
+   ↓ a facilitated workshop > keeps drafts that missed the vote on the device, marked as too late, until their author discards them
+   ↓ a facilitated workshop > leaves the reviewed draft editable when the connected Portal cannot publish atomically
+   ↓ a facilitated workshop > recovers the complete publication after a lost reply, without adding tasks
+   ↓ refuses a stale facilitator pane reopening voting after a newer stage
+   ↓ keeps an offline workshop title private until a fresh start
+   ↓ keeps a private workshop title when the optimistic start is refused
+   ↓ does not carry a pending workshop start or its refusal to another workspace
+   × keeps the current workshop drafts unavailable until an exact failed read can be retried 140ms
+     → expected <button type="submit" …(2)></button> to be null
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/workshop.ui.test.tsx > keeps the current workshop drafts unavailable until an exact failed read can be retried
+AssertionError: expected <button type="submit" …(2)></button> to be null
+
+- Expected: 
+null
+
++ Received: 
+<button
+  class="btn sm"
+  disabled=""
+  type="submit"
+>
+  Add idea
+</button>
+
+ ❯ test/workshop.ui.test.tsx:1647:39
+    1645|   const reopened = await mountWorkshop(b.room, b.kv, ben);
+    1646|   expect(reopened.text()).toContain("Your drafts could not be read");
+    1647|   expect(reopened.button("Add idea")).toBeNull();
+       |                                       ^
+    1648|   expect(reopened.text()).not.toContain("Saved private idea");
+    1649|   refuse = false;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 27 skipped (28)
+   Start at  07:27:06
+   Duration  2.40s (transform 942ms, setup 0ms, collect 1.28s, tests 141ms, environment 378ms, prepare 84ms)
+
+error: script "test" exited with code 1

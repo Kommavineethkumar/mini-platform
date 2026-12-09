@@ -1,0 +1,167 @@
+
+running 3 tests
+test rendered_notes_keeps_delayed_conflict_private ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/brief.ui.test.tsx (14 tests | 1 failed | 13 skipped) 74ms
+   ↓ brief screen > is usable from the keyboard: choose a section, edit, save, cancel
+   ↓ brief screen > shows that an in-flight save cannot take more typing and opens fresh editing when it settles
+   ↓ brief screen > keeps the active edit until it is saved or cancelled before another section opens
+   ↓ brief screen > keeps a section editor open when a teammate deletes the section, then saves only a private draft
+   ↓ brief screen > requires a fresh delete confirmation after a teammate edits the section
+   ↓ brief screen > refuses a reviewed delete when an unseen teammate edit arrives at Portal first
+   ↓ brief screen > shows who is editing which section
+   ↓ brief screen > keeps a same-lines clash as a draft and recovers it with Keep both
+   ↓ brief screen > keeps a conflict draft when a teammate changes the shared text during comparison
+   ↓ brief screen > lets a read-only member read the brief and see editors but not write
+   ↓ brief screen > shares a personal note only after the person confirms
+   ↓ P31 real Portal leaves a deleted section gone until the author explicitly restores it
+   × P163 real Portal preserves the submitted text when a teammate wins the same-line edit 74ms
+     → no button "Edit Goal" in: Project brief Opening the brief…
+   ↓ P183 real Portal keeps a teammate's latest brief section until fresh confirmation
+stderr | Fetch.onError (file:/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/fetch/Fetch.ts:698:35)
+DOMException [AbortError]: The operation was aborted.
+    at Fetch.onAsyncTaskManagerAbort (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/fetch/Fetch.ts:711:17)
+    at Object.<anonymous> (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/fetch/Fetch.ts:545:10)
+    at AsyncTaskManager.abortAll (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/async-task-manager/AsyncTaskManager.ts:331:21)
+    at AsyncTaskManager.abort (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/async-task-manager/AsyncTaskManager.ts:61:15)
+    at DetachedBrowserFrame.abort (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/browser/detached-browser/DetachedBrowserFrame.ts:139:49)
+    at DetachedWindowAPI.abort (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/window/DetachedWindowAPI.ts:62:29)
+    at teardownWindow (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/index.CmSc2RE5.js:336:22)
+    at Object.teardown (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/index.CmSc2RE5.js:391:10)
+    at withEnv (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/runBaseTests.9Ij9_de-.js:89:13)
+    at run (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/runBaseTests.9Ij9_de-.js:109:2)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/brief.ui.test.tsx > P163 real Portal preserves the submitted text when a teammate wins the same-line edit
+Error: no button "Edit Goal" in: Project brief Opening the brief…
+ ❯ button test/brief.ui.test.tsx:25:97
+     23| const heartbeat = async () => { await act(async () => { await new Prom…
+     24| const buttons = (h: HTMLElement, text: string) => [...h.querySelectorA…
+     25| const button = (h: HTMLElement, text: string) => { const b = buttons(h…
+       |                                                                                                 ^
+     26| const key = (el: Element, k: string, mods: KeyboardEventInit = {}) => …
+     27| const type = (el: HTMLInputElement | HTMLTextAreaElement, value: strin…
+ ❯ cb test/brief.ui.test.tsx:429:21
+ ❯ u ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12
+ ❯ test/brief.ui.test.tsx:429:9
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  06:12:44
+   Duration  37.23s (transform 14.34s, setup 0ms, collect 34.35s, tests 74ms, environment 802ms, prepare 1.62s)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/brief.ui.test.tsx -t P163 real Portal
+FAILED
+test rendered_notes_keeps_deleted_section_private_until_explicit_restore ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/brief.ui.test.tsx (14 tests | 1 failed | 13 skipped) 77ms
+   ↓ brief screen > is usable from the keyboard: choose a section, edit, save, cancel
+   ↓ brief screen > shows that an in-flight save cannot take more typing and opens fresh editing when it settles
+   ↓ brief screen > keeps the active edit until it is saved or cancelled before another section opens
+   ↓ brief screen > keeps a section editor open when a teammate deletes the section, then saves only a private draft
+   ↓ brief screen > requires a fresh delete confirmation after a teammate edits the section
+   ↓ brief screen > refuses a reviewed delete when an unseen teammate edit arrives at Portal first
+   ↓ brief screen > shows who is editing which section
+   ↓ brief screen > keeps a same-lines clash as a draft and recovers it with Keep both
+   ↓ brief screen > keeps a conflict draft when a teammate changes the shared text during comparison
+   ↓ brief screen > lets a read-only member read the brief and see editors but not write
+   ↓ brief screen > shares a personal note only after the person confirms
+   × P31 real Portal leaves a deleted section gone until the author explicitly restores it 76ms
+     → no button "Edit Goal" in: Project brief Opening the brief…
+   ↓ P163 real Portal preserves the submitted text when a teammate wins the same-line edit
+   ↓ P183 real Portal keeps a teammate's latest brief section until fresh confirmation
+stderr | Fetch.onError (file:/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/fetch/Fetch.ts:698:35)
+DOMException [AbortError]: The operation was aborted.
+    at Fetch.onAsyncTaskManagerAbort (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/fetch/Fetch.ts:711:17)
+    at Object.<anonymous> (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/fetch/Fetch.ts:545:10)
+    at AsyncTaskManager.abortAll (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/async-task-manager/AsyncTaskManager.ts:331:21)
+    at AsyncTaskManager.abort (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/async-task-manager/AsyncTaskManager.ts:61:15)
+    at DetachedBrowserFrame.abort (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/browser/detached-browser/DetachedBrowserFrame.ts:139:49)
+    at DetachedWindowAPI.abort (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/src/window/DetachedWindowAPI.ts:62:29)
+    at teardownWindow (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/index.CmSc2RE5.js:336:22)
+    at Object.teardown (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/index.CmSc2RE5.js:391:10)
+    at withEnv (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/runBaseTests.9Ij9_de-.js:89:13)
+    at run (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/vitest@3.2.7_@types+node@26.6.6_happy-dom@21.0.4/node_modules/vitest/dist/chunks/runBaseTests.9Ij9_de-.js:109:2)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/brief.ui.test.tsx > P31 real Portal leaves a deleted section gone until the author explicitly restores it
+Error: no button "Edit Goal" in: Project brief Opening the brief…
+ ❯ button test/brief.ui.test.tsx:25:97
+     23| const heartbeat = async () => { await act(async () => { await new Prom…
+     24| const buttons = (h: HTMLElement, text: string) => [...h.querySelectorA…
+     25| const button = (h: HTMLElement, text: string) => { const b = buttons(h…
+       |                                                                                                 ^
+     26| const key = (el: Element, k: string, mods: KeyboardEventInit = {}) => …
+     27| const type = (el: HTMLInputElement | HTMLTextAreaElement, value: strin…
+ ❯ cb test/brief.ui.test.tsx:393:27
+ ❯ u ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12
+ ❯ test/brief.ui.test.tsx:393:9
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  06:13:28
+   Duration  10.55s (transform 985ms, setup 0ms, collect 5.89s, tests 77ms, environment 776ms, prepare 560ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/brief.ui.test.tsx -t P31 real Portal
+FAILED
+test rendered_notes_rechecks_shared_section_before_delete ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/brief.ui.test.tsx (14 tests | 13 skipped) 1891ms
+   ✓ P183 real Portal keeps a teammate's latest brief section until fresh confirmation  1889ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 13 skipped (14)
+   Start at  06:13:46
+   Duration  8.07s (transform 1.03s, setup 0ms, collect 4.13s, tests 1.89s, environment 829ms, prepare 408ms)
+
+ok
+
+failures:
+
+---- rendered_notes_keeps_delayed_conflict_private stdout ----
+
+This portal has no operator yet.
+  Setup code: E9Q4M-2HWHZ-C6A69-W8TPB-FDNAE
+  Open http://127.0.0.1:53920 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+thread 'rendered_notes_keeps_delayed_conflict_private' (106965638) panicked at crates/mini-portal/tests/collab.rs:404:5:
+rendered Notes fixture failed: P163 real Portal
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- rendered_notes_keeps_deleted_section_private_until_explicit_restore stdout ----
+
+This portal has no operator yet.
+  Setup code: SCK7P-AP2U4-7WYX5-U9S9W-LTRGL
+  Open http://127.0.0.1:54212 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+thread 'rendered_notes_keeps_deleted_section_private_until_explicit_restore' (106969230) panicked at crates/mini-portal/tests/collab.rs:404:5:
+rendered Notes fixture failed: P31 real Portal
+
+
+failures:
+    rendered_notes_keeps_delayed_conflict_private
+    rendered_notes_keeps_deleted_section_private_until_explicit_restore
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 21 filtered out; finished in 100.09s
+

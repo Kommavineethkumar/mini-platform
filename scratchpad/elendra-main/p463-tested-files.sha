@@ -1,0 +1,4 @@
+ed24e2a6671738bf2483ec8a4ef4785762964d55c9b4490b60daaef13b9e84dd  apps/voice/src/core/debrief.ts
+b3667c4debd889ce44829f34383ca3c3f3edb5eb023ddb7c0af7dc6bee5ba2e9  apps/voice/src/session/debrief.ts
+4968f5278f45527daacbba41f6c0180f9fbbb09b830d64269ccdfba6303de42b  apps/voice/src/ui/Debrief.tsx
+1fdd5a056b119bd4e3e7cdb90adc267a068157b481c67ecae9ad9b768d11c3fc  apps/voice/test/debrief.test.ts

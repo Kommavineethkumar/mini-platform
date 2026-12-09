@@ -1,0 +1,186 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule
+
+ ❯ test/reviewed-event.ui.test.tsx (3 tests | 3 failed) 193ms
+   × requires a fresh review after a teammate changes the event before save 74ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-event",
+      Object {
+        "attendees": Array [],
+        "end": 1796711400000,
+        "host": Object {
+          "id": "a",
+          "name": "Author",
+        },
+        "kind": "meeting",
+        "repeat": "daily",
+        "start": 1796707800000,
+        "title": "Original reviewed draft",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × requires a fresh review after a teammate changes the event before skip 61ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-event",
+      Object {
+        "attendees": Array [],
+        "end": 1796711400000,
+        "host": Object {
+          "id": "a",
+          "name": "Author",
+        },
+        "kind": "meeting",
+        "notes": "Keep this note",
+        "repeat": "daily",
+        "skipped": Array [
+          "2026-12-08",
+        ],
+        "start": 1796707800000,
+        "title": "Teammate changed it",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × requires a fresh review after a teammate changes the event before remove 58ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-event",
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/reviewed-event.ui.test.tsx > requires a fresh review after a teammate changes the event before save
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-event",
+      Object {
+        "attendees": Array [],
+        "end": 1796711400000,
+        "host": Object {
+          "id": "a",
+          "name": "Author",
+        },
+        "kind": "meeting",
+        "repeat": "daily",
+        "start": 1796707800000,
+        "title": "Original reviewed draft",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/reviewed-event.ui.test.tsx:63:22
+     61|   await act(async () => { render(<App />, root); });
+     62|   await choose(action === "save" ? "Save" : action === "skip" ? "This …
+     63|   expect(update).not.toHaveBeenCalled();
+       |                      ^
+     64|   expect(remove).not.toHaveBeenCalled();
+     65|   expect(root.textContent).toContain("Look at it again");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/reviewed-event.ui.test.tsx > requires a fresh review after a teammate changes the event before skip
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-event",
+      Object {
+        "attendees": Array [],
+        "end": 1796711400000,
+        "host": Object {
+          "id": "a",
+          "name": "Author",
+        },
+        "kind": "meeting",
+        "notes": "Keep this note",
+        "repeat": "daily",
+        "skipped": Array [
+          "2026-12-08",
+        ],
+        "start": 1796707800000,
+        "title": "Teammate changed it",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/reviewed-event.ui.test.tsx:63:22
+     61|   await act(async () => { render(<App />, root); });
+     62|   await choose(action === "save" ? "Save" : action === "skip" ? "This …
+     63|   expect(update).not.toHaveBeenCalled();
+       |                      ^
+     64|   expect(remove).not.toHaveBeenCalled();
+     65|   expect(root.textContent).toContain("Look at it again");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  test/reviewed-event.ui.test.tsx > requires a fresh review after a teammate changes the event before remove
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "fixture-event",
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/reviewed-event.ui.test.tsx:64:22
+     62|   await choose(action === "save" ? "Save" : action === "skip" ? "This …
+     63|   expect(update).not.toHaveBeenCalled();
+     64|   expect(remove).not.toHaveBeenCalled();
+       |                      ^
+     65|   expect(root.textContent).toContain("Look at it again");
+     66|   if (action === "save") expect(selected().value).toBe("Original revie…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed (3)
+   Start at  21:15:47
+   Duration  1.32s (transform 517ms, setup 0ms, collect 683ms, tests 193ms, environment 180ms, prepare 50ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/schedule:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/reviewed-event.ui.test.tsx

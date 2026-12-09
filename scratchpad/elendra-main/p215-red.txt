@@ -1,0 +1,72 @@
+
+> @mini-app/dashboard@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+> vitest run --passWithNoTests test/today.test.tsx -t 'Dashboard Ask the Agent'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+
+ ❯ test/today.test.tsx (7 tests | 2 failed | 5 skipped) 18ms
+   × Dashboard Ask the Agent > sends only one request and does not replace a newer draft when the old handoff is cancelled 15ms
+     → expected [ [ 'My first question' ], …(1) ] to deeply equal [ [ 'My first question' ] ]
+   × Dashboard Ask the Agent > does not discard a typed draft when a suggestion is selected 3ms
+     → expected '' to be 'Leave this draft here' // Object.is equality
+   ↓ Today card > draws six labelled lines with a status badge each
+   ↓ Today card > opens things, and never offers to approve or deny
+   ↓ Today card > keeps private things back while presenting, but still counts requests
+   ↓ Today card > draws nothing before its data arrives, and a calm card when nothing is installed
+   ↓ Layouts dialog > switches to a preset and adds the briefing cards from edit mode
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/today.test.tsx > Dashboard Ask the Agent > sends only one request and does not replace a newer draft when the old handoff is cancelled
+AssertionError: expected [ [ 'My first question' ], …(1) ] to deeply equal [ [ 'My first question' ] ]
+
+- Expected
++ Received
+
+  [
+    [
+      "My first question",
+    ],
++   [
++     "My first question",
++   ],
+  ]
+
+ ❯ test/today.test.tsx:75:30
+     73|       await type("My first question");
+     74|       await act(() => { submit(); submit(); });
+     75|       expect(ask.mock.calls).toEqual([["My first question"]]);
+       |                              ^
+     76|       await type("My next private question");
+     77|       await act(async () => { finish("cancelled"); await Promise.resol…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/today.test.tsx > Dashboard Ask the Agent > does not discard a typed draft when a suggestion is selected
+AssertionError: expected '' to be 'Leave this draft here' // Object.is equality
+
+- Expected
++ Received
+
+- Leave this draft here
+
+ ❯ test/today.test.tsx:89:29
+     87|       await type("Leave this draft here");
+     88|       await act(() => button(/^What needs my attention today/)!.click(…
+     89|       expect(input().value).toBe("Leave this draft here");
+       |                             ^
+     90|       expect(ask.mock.calls).toEqual([["What needs my attention today?…
+     91|     } finally { s.dispose(); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 5 skipped (7)
+   Start at  10:35:31
+   Duration  1.11s (transform 431ms, setup 0ms, collect 574ms, tests 18ms, environment 230ms, prepare 53ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/dashboard@0.1.0 test: `vitest run --passWithNoTests test/today.test.tsx -t 'Dashboard Ask the Agent'`
+Exit status 1

@@ -1,0 +1,118 @@
+diff --git a/apps/browser/src/integrations.private.test.ts b/apps/browser/src/integrations.private.test.ts
+index 430e2ada..45cf0925 100644
+--- a/apps/browser/src/integrations.private.test.ts
++++ b/apps/browser/src/integrations.private.test.ts
+@@ -11,7 +11,7 @@ const OWN = { profile: "PRIVATE-PROFILE-MARKER", wvId: 987654, engine: "PRIVATE-
+ const tabs = signal<{ tabs: Array<Record<string, unknown>> }>({ tabs: [] });
+ const send = vi.fn(), openView = vi.fn(), call = vi.fn(), evalIn = vi.fn(), quietToast = vi.fn();
+ vi.mock("./mini", () => ({ mini: { intents: { send }, ui: { openView }, call } }));
+-vi.mock("./pages", () => ({ evalIn }));
++vi.mock("./pages", () => ({ evalIn, pages: signal({}) }));
+ vi.mock("./state", () => ({ tabs }));
+ vi.mock("./live", () => ({ quietToast }));
+ const { sharePageAction } = await import("./integrations");
+diff --git a/apps/browser/src/integrations.test.ts b/apps/browser/src/integrations.test.ts
+index 7877839f..36bc63ea 100644
+--- a/apps/browser/src/integrations.test.ts
++++ b/apps/browser/src/integrations.test.ts
+@@ -2,13 +2,21 @@ import { beforeEach, expect, it, vi } from "vitest";
+ import { signal } from "@preact/signals";
+ 
+ const tabs = signal({ tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] });
++const pages = signal<Record<string, { wvId?: string; loading?: boolean; loadStart?: number; loadCompletion?: number }>>({});
++const scope = { account: "fixture", workspace: "fixture/engineering", project: "fixture/project" };
+ const send = vi.fn(), openView = vi.fn(), call = vi.fn(), evalIn = vi.fn(), quietToast = vi.fn();
+-vi.mock("./mini", () => ({ mini: { intents: { send }, ui: { openView }, call } }));
+-vi.mock("./pages", () => ({ evalIn }));
++vi.mock("./mini", () => ({ mini: { context: scope, intents: { send }, ui: { openView }, call } }));
++vi.mock("./pages", () => ({ evalIn, pages }));
+ vi.mock("./state", () => ({ tabs }));
+ vi.mock("./live", () => ({ quietToast }));
+ const { sharePageAction } = await import("./integrations");
+-beforeEach(() => { vi.resetAllMocks(); send.mockResolvedValue({ ok: true }); evalIn.mockResolvedValue("Page text"); });
++beforeEach(() => {
++  vi.resetAllMocks();
++  tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] };
++  pages.value = { a: { wvId: "view-a", loading: false, loadStart: 1, loadCompletion: 1 } };
++  scope.workspace = "fixture/engineering";
++  send.mockResolvedValue({ ok: true }); evalIn.mockResolvedValue("Page text");
++});
+ 
+ it("attaches page context when asking the Agent", async () => {
+   await sharePageAction("a", "askPage");
+@@ -36,3 +44,41 @@ it("limits Voice requests and reports an unavailable Voice app quietly", async (
+   expect(call).toHaveBeenCalledWith("voice.speak.v1", { text: "Read this" });
+   expect(quietToast).toHaveBeenLastCalledWith("Voice is unavailable right now.");
+ });
++
++it.each([
++  ["askPage", "same-address reload"],
++  ["askSelection", "new address"],
++  ["notePage", "workspace switch"],
++  ["editor", "replaced view"],
++] as const)("does not send stale page evidence to another app (%s, %s)", async (action, change) => {
++  let finish!: (text: string) => void;
++  evalIn.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; }));
++  const sharing = sharePageAction("a", action);
++  expect(evalIn).toHaveBeenCalledOnce();
++  if (change === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
++  else if (change === "new address") tabs.value = { tabs: [{ id: "a", title: "Different", url: "https://other.example/" }] };
++  else if (change === "workspace switch") scope.workspace = "fixture/operations";
++  else pages.value = { a: { ...pages.value.a, wvId: "view-replacement" } };
++  finish("Text from an abandoned page visit");
++  await sharing;
++  expect(send).not.toHaveBeenCalled();
++  expect(openView).not.toHaveBeenCalled();
++  expect(call).not.toHaveBeenCalled();
++  expect(quietToast).toHaveBeenCalledWith("The page or workspace changed. Select the content again.");
++});
++
++it("does not read page text while the document is loading", async () => {
++  pages.value = { a: { ...pages.value.a, loading: true } };
++  await sharePageAction("a", "askPage");
++  expect(evalIn).not.toHaveBeenCalled();
++  expect(send).not.toHaveBeenCalled();
++  expect(quietToast).toHaveBeenCalledWith("Wait for this page to finish loading before sharing.");
++});
++
++it("can hand off a fresh selection after a same-address reload", async () => {
++  pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
++  evalIn.mockResolvedValue("Exact words from the second visit");
++  await sharePageAction("a", "askSelection");
++  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Explain this selection from Source",
++    attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "Exact words from the second visit" }] } });
++});
+diff --git a/apps/browser/src/integrations.ts b/apps/browser/src/integrations.ts
+index 385dc9cf..bb79f006 100644
+--- a/apps/browser/src/integrations.ts
++++ b/apps/browser/src/integrations.ts
+@@ -1,5 +1,5 @@
+ import { mini } from "./mini";
+-import { evalIn } from "./pages";
++import { evalIn, pages } from "./pages";
+ import { tabs } from "./state";
+ import { clipText } from "./core/share";
+ import { quietToast } from "./live";
+@@ -14,9 +14,22 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
+   if (tab.private) { quietToast("Private pages are not shared with other apps."); return; }
+   try {
+     if (action === "recipe") { mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "summarise-page", inputs: { url: tab.url } } }); return; }
++    const page = pages.value[tabId];
++    if (page?.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
++    const { account, workspace, project } = mini.context ?? {};
+     const title = tab.title || tab.url;
+     const text = action === "askPage" || action === "notePage"
+       ? await evalIn<string>(tabId, 'String(document.body?.innerText ?? "").slice(0, 4000)').catch(() => "") : selected ?? await readPageSelection(tabId).catch(() => "");
++    const current = tabs.value.tabs.find(t => t.id === tabId);
++    const now = pages.value[tabId];
++    const context = mini.context;
++    // A reload may preserve both the URL and webview ID but replaces the document behind the pending read.
++    if (!current || current.private || current.url !== tab.url ||
++      now?.loading || now?.wvId !== page?.wvId || now?.loadStart !== page?.loadStart || now?.loadCompletion !== page?.loadCompletion ||
++      context?.account !== account || context?.workspace !== workspace || context?.project !== project) {
++      quietToast("The page or workspace changed. Select the content again.");
++      return;
++    }
+     if (["askSelection", "noteSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
+     if (action === "speak") {
+       if (text.length > 2000) { quietToast("Select up to 2,000 characters to read aloud."); return; }

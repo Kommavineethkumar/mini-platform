@@ -1,0 +1,15 @@
+$ vitest run --passWithNoTests
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ✓ test/schedule.test.ts (11 tests) 17ms
+ ✓ test/digest-validation.test.ts (31 tests) 17ms
+ ✓ test/worker.test.ts (23 tests) 18ms
+ ✓ test/ui.test.tsx (25 tests) 374ms
+
+ Test Files  4 passed (4)
+      Tests  90 passed (90)
+   Start at  11:56:00
+   Duration  2.68s (transform 512ms, setup 0ms, collect 2.12s, tests 426ms, environment 117ms, prepare 225ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,85 @@
+diff --git a/apps/voice/src/core/debrief.ts b/apps/voice/src/core/debrief.ts
+index 530228cf3..eb08cc28b 100644
+--- a/apps/voice/src/core/debrief.ts
++++ b/apps/voice/src/core/debrief.ts
+@@ -155,7 +155,14 @@ function reassign(d: Draft): Draft {
+ }
+ 
+ export function setProject(d: Draft, project: Project | null, members: Member[]): Draft {
+-  return reassign({ ...d, project, members });
++  const sameProject = d.project?.id === project?.id;
++  const tasks = d.tasks.map((task) => {
++    const picked = task.assignee;
++    if (!picked.manual || !picked.member) return task;
++    const member = sameProject ? (members.find((candidate) => candidate.id === picked.member?.id) ?? null) : null;
++    return { ...task, assignee: { ...picked, member } };
++  });
++  return reassign({ ...d, project, members, tasks });
+ }
+ 
+ export function setExcerptRemoved(d: Draft, id: string, removed: boolean): Draft {
+diff --git a/apps/voice/src/session/debrief.ts b/apps/voice/src/session/debrief.ts
+index f367d98a1..d2552e629 100644
+--- a/apps/voice/src/session/debrief.ts
++++ b/apps/voice/src/session/debrief.ts
+@@ -191,7 +191,7 @@ export class DebriefSession {
+   setExcerptRemoved(id: string, removed: boolean) { this.edit((d) => setExcerptRemoved(d, id, removed)); }
+   editLine(group: "summary" | "questions" | "tasks", id: string, patch: { text?: string; included?: boolean }) { this.edit((d) => editLine(d, group, id, patch)); }
+   addLine(group: "summary" | "questions" | "tasks", text: string) { this.edit((d) => addLine(d, group, text, this.nextId)); }
+-  setAssignee(taskId: string, memberId: string | null) { this.edit((d) => setTaskAssignee(d, taskId, memberId)); }
++  setAssignee(taskId: string, memberId: string | null) { if (this.s.projectPending) return; this.edit((d) => setTaskAssignee(d, taskId, memberId)); }
+   setKeepTranscript(keep: boolean) { this.edit((d) => setKeepTranscript(d, keep)); }
+ 
+   listProjects(): Promise<Project[]> { return this.p.projects(); }
+@@ -202,7 +202,7 @@ export class DebriefSession {
+     if (!draft || (phase !== "draft" && phase !== "previewing")) return;
+     const mine = this.token;
+     const choice = ++this.projectChoice;
+-    this.set({ draft: setProject(draft, project, []), phase: "draft", preview: null, error: null, projectPending: !!project });
++    this.set({ draft: project && draft.project?.id === project.id ? draft : setProject(draft, project, []), phase: "draft", preview: null, error: null, projectPending: !!project });
+     if (!project) return;
+ 
+     let members: Member[] = [];
+diff --git a/apps/voice/src/ui/Debrief.tsx b/apps/voice/src/ui/Debrief.tsx
+index 927240733..3ac2fb1d6 100644
+--- a/apps/voice/src/ui/Debrief.tsx
++++ b/apps/voice/src/ui/Debrief.tsx
+@@ -84,7 +84,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
+             <div key={t.id} class="task-row">
+               <LineRow text={t.text} included={t.included} onText={(x) => s.editLine("tasks", t.id, { text: x })} onInclude={(v) => s.editLine("tasks", t.id, { included: v })} />
+               {t.assignee.heard && !t.assignee.member && <p class="muted" role="note">{t.assignee.note ?? `Heard "${t.assignee.heard}". Pick who it is, or leave it unassigned.`}</p>}
+-              <select aria-label={`Assignee for ${t.text}`} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
++              <select aria-label={`Assignee for ${t.text}`} disabled={st.projectPending} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
+                 <option value="">Unassigned</option>
+                 {d.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+               </select>
+diff --git a/apps/voice/test/debrief.test.ts b/apps/voice/test/debrief.test.ts
+index 9f7a50268..2ccaf0048 100644
+--- a/apps/voice/test/debrief.test.ts
++++ b/apps/voice/test/debrief.test.ts
+@@ -281,6 +281,25 @@ describe("debrief session", () => {
+     expect(f.s.state.error?.kind).toBe("empty");
+   });
+ 
++  it("does not share an assignee reviewed for another project", async () => {
++    const other = { id: "p2", name: "Cedar" };
++    const f = fixture({ members: async (id) => id === PROJECT.id
++      ? MEMBERS
++      : [{ id: "u3", name: "Sam Ito" }, { id: "u_new", name: "Priya Nair" }] });
++    f.s.submitTranscript(FIXTURE);
++    await f.s.chooseProject(PROJECT);
++    f.s.setAssignee("t1", "u3");
++    await f.s.chooseProject(PROJECT);
++    expect(f.s.state.draft?.tasks[0].assignee.member?.id).toBe("u3");
++    await f.s.chooseProject(other);
++    expect(f.s.showPreview()).toBe(true);
++    expect(f.s.state.preview?.items.find((item) => item.key.endsWith(":t1"))?.assignee).toBeNull();
++    expect(await f.s.publish()).toBe(true);
++    const sent = f.calls.created.find((item) => item.key.endsWith(":t1"));
++    expect(sent?.project).toBe(other.id);
++    expect(sent?.payload).toContain('"assignee":null');
++  });
++
+   it("a cancelled draft leaves nothing behind and sends nothing", async () => {
+     const f = fixture();
+     await f.s.start();

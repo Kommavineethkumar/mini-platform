@@ -1,0 +1,93 @@
+diff --git a/apps/browser/src/ui/Walkthrough.test.tsx b/apps/browser/src/ui/Walkthrough.test.tsx
+index 444a51da0..eb8a35c85 100644
+--- a/apps/browser/src/ui/Walkthrough.test.tsx
++++ b/apps/browser/src/ui/Walkthrough.test.tsx
+@@ -935,6 +935,33 @@ describe("teammate", () => {
+     }
+   });
+ 
++  it("does not remember a room that ends during the local bookmark read", async () => {
++    const meta = { by: "u-asha", seq: 1, value: { title: "Walkthrough", started: 17 } };
++    room.get.mockReturnValue(meta);
++    await join();
++    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
++    await flush();
++    localWalkthrough.get.mockClear();
++    let release!: (entry: undefined) => void;
++    const held = new Promise<undefined>(resolve => { release = resolve; });
++    localWalkthrough.get.mockReturnValueOnce(held);
++    try {
++      await act(async () => { press("Remember walkthrough"); });
++      await vi.waitFor(() => expect(localWalkthrough.get).toHaveBeenCalledTimes(1));
++      room.get.mockReturnValue({ ...meta, seq: 2, value: { ...meta.value, ended: 18 } });
++      await act(async () => { release(undefined); await held; });
++      await vi.waitFor(() => expect(toast).toHaveBeenCalled());
++      expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
++      expect(savedWalkthroughs.size).toBe(0);
++      expect(toast).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough.");
++      expect(checkWalkthrough).not.toHaveBeenCalled();
++      expect(openRoom).toHaveBeenCalledTimes(1);
++      expect(openTab).not.toHaveBeenCalled();
++    } finally {
++      release(undefined);
++    }
++  });
++
+   it("rechecks a saved invitation before explicitly resuming paused and opens only the latest step when asked", async () => {
+     const me = { id: "u-me", name: "Me" };
+     const meta = { by: "u-asha", seq: 1, value: { title: "Walkthrough", started: 17 } };
+diff --git a/apps/browser/src/ui/Walkthrough.tsx b/apps/browser/src/ui/Walkthrough.tsx
+index 08d2a7417..be4d3962a 100644
+--- a/apps/browser/src/ui/Walkthrough.tsx
++++ b/apps/browser/src/ui/Walkthrough.tsx
+@@ -1035,12 +1035,19 @@ function TeammateBar({ s }: { s: TeammateSession }) {
+     setSaving(true);
+     const current = () => following(follower) && sameWalkthroughBinding(binding) &&
+       follower.state().access === "invited" && !follower.state().ended;
+-    try {
++    const activeStart = () => {
+       const meta = s.room.get("meta");
+-      if (!meta || meta.pending || meta.by !== s.invite.presenter || walkthroughProblem("meta", meta.value) !== null
+-          || (meta.value as WalkthroughMeta).ended !== undefined) throw new Error("The walkthrough could not be verified.");
+-      await walkthroughResumeStore(mini.kv, binding).remember(s.invite, (meta.value as WalkthroughMeta).started, current);
+-      if (current()) mini.ui.toast("Walkthrough remembered in this project.");
++      if (!meta || meta.pending || meta.seq <= 0 || meta.by !== s.invite.presenter ||
++          walkthroughProblem("meta", meta.value) !== null) return undefined;
++      const value = meta.value as WalkthroughMeta;
++      return value.ended === undefined ? value.started : undefined;
++    };
++    try {
++      const started = activeStart();
++      if (started === undefined) throw new Error("The walkthrough could not be verified.");
++      const canSave = () => current() && activeStart() === started;
++      await walkthroughResumeStore(mini.kv, binding).remember(s.invite, started, canSave);
++      if (canSave()) mini.ui.toast("Walkthrough remembered in this project.");
+     } catch {
+       if (current()) mini.ui.toast("Mini could not remember this walkthrough.");
+     } finally {
+diff --git a/apps/browser/src/walkthroughResume.ts b/apps/browser/src/walkthroughResume.ts
+index 2aa5aa12d..4729d8e4e 100644
+--- a/apps/browser/src/walkthroughResume.ts
++++ b/apps/browser/src/walkthroughResume.ts
+@@ -41,8 +41,9 @@ export function walkthroughResumeStore(kv: Store, binding: WalkthroughBinding, r
+     const raw = await kv.get(await key(), binding.workspace);
+     return raw === undefined ? undefined : verify(raw);
+   };
+-  const exchange = async (old: SavedWalkthrough | undefined, next: SavedWalkthrough | undefined) => {
+-    if (await kv.compareExchange?.(await key(), old, next, binding.workspace) !== true) throw failure();
++  const exchange = async (old: SavedWalkthrough | undefined, next: SavedWalkthrough | undefined, isCurrent?: () => boolean) => {
++    const storageKey = await key();
++    if ((isCurrent && !isCurrent()) || await kv.compareExchange?.(storageKey, old, next, binding.workspace) !== true) throw failure();
+   };
+   return {
+     async read(now = Date.now()) {
+@@ -52,8 +53,7 @@ export function walkthroughResumeStore(kv: Store, binding: WalkthroughBinding, r
+     async remember(invite: WalkthroughInvite, started: number, isCurrent: () => boolean) {
+       const next = verify({ v: 1, owner, room: invite.room, presenter: invite.presenter, started, savedAt: Date.now() });
+       const prior = await stored();
+-      if (!isCurrent()) throw failure();
+-      await exchange(prior, next);
++      await exchange(prior, next, isCurrent);
+     },
+     async forget(saved: SavedWalkthrough) { await exchange(verify(saved), undefined); },
+   };

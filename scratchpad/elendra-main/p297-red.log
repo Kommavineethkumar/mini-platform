@@ -1,0 +1,53 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/memory-sheet.test.tsx (7 tests | 1 failed) 70ms
+   × the Memory sheet's Files and History tabs > drops the pending private Memory export after the sheet is closed 26ms
+     → expected "click" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st click call:
+
+    Array []
+
+
+Number of calls: 1
+
+   ✓ the Memory sheet's Files and History tabs > marks a note the tidy pass wrote as Tidied, and no other 15ms
+   ✓ the Memory sheet's Files and History tabs > says who or what a note is about and the other words it is found by, and neither on a note without them 6ms
+   ✓ the Memory sheet's Files and History tabs > lists the files the agent reads, opens one as plain text, and goes back 7ms
+   ✓ the Memory sheet's Files and History tabs > shows what changed and who changed it, opens a commit, and offers undo only on a tidy 7ms
+   ✓ the Memory sheet's Files and History tabs > Tidy now runs a pass, waits while one runs, and is unavailable when tidying or memory is off 5ms
+   ✓ the Memory sheet's Files and History tabs > says when there is nothing to show yet 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/memory-sheet.test.tsx > the Memory sheet's Files and History tabs > drops the pending private Memory export after the sheet is closed
+AssertionError: expected "click" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st click call:
+
+    Array []
+
+
+Number of calls: 1
+
+ ❯ test/memory-sheet.test.tsx:60:28
+     58|       await show(null);
+     59|       await act(async () => { finish("Synthetic private memory, not a …
+     60|       expect(download).not.toHaveBeenCalled();
+       |                            ^
+     61|     } finally { download.mockRestore(); }
+     62|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 passed (7)
+   Start at  05:20:44
+   Duration  3.80s (transform 1.94s, setup 0ms, collect 2.78s, tests 70ms, environment 437ms, prepare 68ms)
+

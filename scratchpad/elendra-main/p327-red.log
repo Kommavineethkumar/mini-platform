@@ -1,0 +1,98 @@
+$ vitest run --passWithNoTests test/search.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/editor
+
+ ❯ test/search.test.ts (13 tests | 2 failed) 250ms
+   ✓ findInText > finds matching lines with 1-based line and column and highlight ranges 1ms
+   ✓ findInText > can match case 0ms
+   ✓ findInText > treats the query as plain text, not a pattern 0ms
+   ✓ findInText > stops at the per-file limit and says there are more 2ms
+   ✓ snippet > shortens a long line around the match and moves the ranges with it 0ms
+   ✓ groupResults > groups matches by file in path order, with name-only matches 195ms
+   ✓ groupResults > flattens to one target per row 3ms
+   ✓ groupResults > caps the total and reports that it was cut 14ms
+   ✓ searchWorkspace > uses files.search.v1 for candidates, reads them, and prefers unsaved buffers 4ms
+   ✓ searchWorkspace > falls back to scanning the workspace when the Files app is not available 2ms
+   ✓ searchWorkspace > does not search for a query shorter than two characters 0ms
+   × searchWorkspace > does not query Files when the search was already cancelled 24ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "foo",
+    ]
+
+
+Number of calls: 1
+
+   × searchWorkspace > does not scan after a late Files failure on a cancelled query 1ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array []
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/search.test.ts > searchWorkspace > does not query Files when the search was already cancelled
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "foo",
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/search.test.ts:112:24
+    110|     const remote = vi.fn(async () => null);
+    111|     expect(await searchWorkspace("foo", {}, deps({ remote }), () => tr…
+    112|     expect(remote).not.toHaveBeenCalled();
+       |                        ^
+    113|   });
+    114| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/search.test.ts > searchWorkspace > does not scan after a late Files failure on a cancelled query
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array []
+
+
+Number of calls: 1
+
+ ❯ test/search.test.ts:126:22
+    124|     fail(new Error("fixture Files unavailable"));
+    125|     expect(await pending).toBeNull();
+    126|     expect(walk).not.toHaveBeenCalled();
+       |                      ^
+    127|     expect(read).not.toHaveBeenCalled();
+    128|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 11 passed (13)
+   Start at  07:42:49
+   Duration  911ms (transform 107ms, setup 0ms, collect 120ms, tests 250ms, environment 0ms, prepare 128ms)
+
+error: script "test" exited with code 1

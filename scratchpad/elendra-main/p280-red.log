@@ -1,0 +1,48 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/kit
+
+ ❯ src/a11y.test.tsx (14 tests | 1 failed) 23ms
+   ✓ Sheet > is a labelled modal dialog that takes focus, keeps Tab inside, closes on Escape and gives focus back 8ms
+   × Sheet > lets the input method handle Escape without dismissing the sheet 4ms
+     → expected true to be false // Object.is equality
+   ✓ Sheet > can be a non-modal panel, and its scrim closes it 1ms
+   ✓ Tabs and Segmented > tabs have one tab stop and follow arrow keys, Home and End 1ms
+   ✓ Tabs and Segmented > segmented controls take Home and End too 1ms
+   ✓ Tabs and Segmented > rovingNext ignores other keys and empty lists 0ms
+   ✓ fields and controls > a field keeps its id across renders and points at its hint or error 1ms
+   ✓ fields and controls > switches, checkboxes and toggle buttons expose state and a focus hook 2ms
+   ✓ density, contrast and motion tokens > mouse density by default, finger targets under a coarse pointer, safe areas from env() 0ms
+   ✓ density, contrast and motion tokens > forced colours, more contrast and reduced motion are all handled 0ms
+   ✓ density, contrast and motion tokens > dialogs and sheets fit a phone screen 0ms
+   ✓ collaboration indicators > no interactive element is nested in another, in the pill, its popover or the stack 3ms
+   ✓ collaboration indicators > every decorative mark is hidden, every list item is in a list, and peers add no tab stops 1ms
+   ✓ collaboration indicators > the collaboration styles handle forced colours and reduced motion 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/a11y.test.tsx > Sheet > lets the input method handle Escape without dismissing the sheet
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ escape src/a11y.test.tsx:60:38
+     58|       if (fallback) Object.defineProperty(event, "keyCode", { value: 2…
+     59|       act(() => input.dispatchEvent(event));
+     60|       expect(event.defaultPrevented).toBe(false);
+       |                                      ^
+     61|       expect(root.contains(input)).toBe(true);
+     62|       expect(document.activeElement).toBe(input);
+ ❯ src/a11y.test.tsx:65:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 passed (14)
+   Start at  03:56:33
+   Duration  701ms (transform 195ms, setup 0ms, collect 299ms, tests 23ms, environment 154ms, prepare 44ms)
+

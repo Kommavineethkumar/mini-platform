@@ -1,0 +1,4 @@
+e9e686b6b03e843dccf3313ffffcf20a4931bc1a649393bba8527b16973328b4  tools/e2e/portal-channel-scope.e2e.mjs
+8efcde0824f6eb67eb8865727309633330d6658044275cae0016c9d3c308dc36  apps/teamboard/src/portal.ts
+f86c80fa1e1b0725feffa49e56f06da418e3993be2b0c182b48a883bd77eec3e  apps/teamboard/test/collab-ui.test.ts
+99b19a1b94bd4744b1094675696c656939e207e480baf0d747362e950a140921  apps/teamboard/test/snapshot-portal.test.tsx

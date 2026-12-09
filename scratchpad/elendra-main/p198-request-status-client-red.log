@@ -1,0 +1,109 @@
+$ vitest run --passWithNoTests src/myrequests.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/myrequests.test.tsx (14 tests | 5 failed) 3384ms
+   ✓ building the rows > names who may decide a pending access request, never who decided it 3ms
+   ✓ building the rows > never says who blocked a version, nor any note on it 1ms
+   ✓ building the rows > shows devices without a decider and orders newest first 1ms
+   ✓ All requests > mixes workspace access, listings and devices in one list 53ms
+   ✓ All requests > opens a detail with who may decide, and withdraws the request after a confirmation 113ms
+   ✓ All requests > offers no Withdraw on a device 66ms
+   ✓ dismisses a withdrawal confirmation when the workspace request is decided by a teammate 110ms
+   × checks the exact workspace request read-only after a lost reply (approved) 166ms
+     → expected [] to deeply equal [ Array(1) ]
+   × checks the exact workspace request read-only after a lost reply (absent) 161ms
+     → expected [] to deeply equal [ Array(1) ]
+   ✓ keeps only the original withdrawal on hold when reopening details 113ms
+   ✓ does not offer a second withdrawal while its first reply is pending or after late success 162ms
+   × uses the exact current Portal status without falling back to the list (approved) 1148ms
+     → expected 'My requests2 waiting on an adminAll r…' to contain 'This workspace request was approved.'
+   × uses the exact current Portal status without falling back to the list (absent) 163ms
+     → expected [] to deeply equal [ Array(1) ]
+   × uses the exact current Portal status without falling back to the list (mismatch) 1121ms
+     → expected 'My requests2 waiting on an adminAll r…' to contain 'Could not check this request. Withdra…'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/myrequests.test.tsx > checks the exact workspace request read-only after a lost reply (approved)
+ FAIL  src/myrequests.test.tsx > checks the exact workspace request read-only after a lost reply (absent)
+AssertionError: expected [] to deeply equal [ Array(1) ]
+
+- Expected
++ Received
+
+- [
+-   "/workspaces/ws_p/access-requests/war_1",
+- ]
++ []
+
+ ❯ src/myrequests.test.tsx:157:28
+    155|   await findText(outcome === "approved" ? "This workspace request was …
+    156|   expect(state.reads).toBe(from + 1);
+    157|   expect(state.exactReads).toEqual(["/workspaces/ws_p/access-requests/…
+       |                            ^
+    158|   expect(state.posts).toHaveLength(1);
+    159|   expect(root.textContent).not.toContain("Request withdrawn");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  src/myrequests.test.tsx > uses the exact current Portal status without falling back to the list (approved)
+AssertionError: expected 'My requests2 waiting on an adminAll r…' to contain 'This workspace request was approved.'
+
+Expected: "This workspace request was approved."
+Received: "My requests2 waiting on an adminAll requestsMy submissionsAgent requestsRun handoffsLedger listingListing · YesterdayPendingAccess to PlatformWorkspace · Dec 7PendingNew laptopDevice · Dec 6ApprovedAccess to PlatformWarning: Portal did not return this request. Withdrawal is still unconfirmed. Check request statusAskedDec 7, 2026Before withdrawalPendingNoteNo reason needed"
+
+ ❯ src/myrequests.test.tsx:70:75
+     68| 
+     69| const root = document.createElement("div");
+     70| const findText = (t: string) => vi.waitFor(() => expect(root.textConte…
+       |                                                                           ^
+     71| const press = (label: string) => act(() => { [...root.querySelectorAll…
+     72| function Harness() {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  src/myrequests.test.tsx > uses the exact current Portal status without falling back to the list (absent)
+AssertionError: expected [] to deeply equal [ Array(1) ]
+
+- Expected
++ Received
+
+- [
+-   "/workspaces/ws_p/access-requests/war_1",
+- ]
++ []
+
+ ❯ src/myrequests.test.tsx:221:28
+    219|     outcome === "absent" ? "Portal did not return this request. Withdr…
+    220|       "Could not check this request. Withdrawal is still unconfirmed."…
+    221|   expect(state.exactReads).toEqual(["/workspaces/ws_p/access-requests/…
+       |                            ^
+    222|   expect(state.reads).toBe(from);
+    223|   expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  src/myrequests.test.tsx > uses the exact current Portal status without falling back to the list (mismatch)
+AssertionError: expected 'My requests2 waiting on an adminAll r…' to contain 'Could not check this request. Withdra…'
+
+Expected: "Could not check this request. Withdrawal is still unconfirmed."
+Received: "My requests2 waiting on an adminAll requestsMy submissionsAgent requestsRun handoffsLedger listingListing · YesterdayPendingAccess to PlatformWorkspace · Dec 7PendingNew laptopDevice · Dec 6ApprovedAccess to PlatformWarning: Portal did not return this request. Withdrawal is still unconfirmed. Check request statusAskedDec 7, 2026Before withdrawalPendingNoteNo reason needed"
+
+ ❯ src/myrequests.test.tsx:70:75
+     68| 
+     69| const root = document.createElement("div");
+     70| const findText = (t: string) => vi.waitFor(() => expect(root.textConte…
+       |                                                                           ^
+     71| const press = (label: string) => act(() => { [...root.querySelectorAll…
+     72| function Harness() {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 9 passed (14)
+   Start at  07:06:41
+   Duration  6.24s (transform 1.20s, setup 0ms, collect 1.67s, tests 3.38s, environment 419ms, prepare 148ms)
+
+error: script "test" exited with code 1

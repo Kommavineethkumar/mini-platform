@@ -1,0 +1,90 @@
+diff --git a/apps/files/src/App.tsx b/apps/files/src/App.tsx
+index be2bce05f..bc983e1c1 100644
+--- a/apps/files/src/App.tsx
++++ b/apps/files/src/App.tsx
+@@ -111,7 +111,12 @@ export function App() {
+   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
+   const [showPreview, setShowPreview] = useState(false);
+   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
+-  const [nameDialog, setNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
++  const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
++  const activeNameDialog = useRef<typeof nameDialog>(null);
++  const setNameDialog = (next: typeof nameDialog) => {
++    activeNameDialog.current = next;
++    showNameDialog(next);
++  };
+   const [nameValue, setNameValue] = useState("");
+   const [namePending, setNamePending] = useState(false);
+   const submittingName = useRef(false);
+@@ -278,12 +283,12 @@ export function App() {
+   };
+   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
+   const submitName = async () => {
+-    if (!nameDialog || submittingName.current) return;
++    if (!nameDialog || activeNameDialog.current !== nameDialog || submittingName.current) return;
+     submittingName.current = true;
+     setNamePending(true);
+     setNameError("");
+     try {
+-      const name = requireLeafName(nameValue);
++      const name = requireLeafName(nameRef.current?.value ?? nameValue);
+       if (nameDialog.mode === "create") {
+         const folder = nameDialog.target;
+         const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
+diff --git a/apps/files/test/name-review.test.tsx b/apps/files/test/name-review.test.tsx
+new file mode 100644
+index 000000000..05c13d1d1
+--- /dev/null
++++ b/apps/files/test/name-review.test.tsx
+@@ -0,0 +1,51 @@
++// @vitest-environment happy-dom
++import { render } from "preact";
++import { act } from "preact/test-utils";
++import { expect, it, vi } from "vitest";
++import { App } from "../src/App";
++
++const api = vi.hoisted(() => ({
++  list: async () => ({ path: "", entries: [] }),
++  recent: async () => ({ items: [] }),
++  bookmarks: async () => ({ bookmarks: [] }),
++  read: async () => ({ preview: { kind: "text", content: "" } }),
++  create: vi.fn(async (path: string) => ({ path, bytes: 0 })),
++  checkpoints: async () => ({ checkpoints: [] }),
++}));
++vi.mock("../src/api", () => ({ api, explain: String }));
++vi.mock("@mini/sdk", () => ({ mini: {
++  context: { workspace: "fixture" }, view: { params: {}, slot: "full-page" },
++  on: () => () => {}, handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {} },
++} }));
++
++it("keeps a cancelled file creation closed and uses the latest name on a fresh submission", async () => {
++  const root = document.createElement("div");
++  document.body.append(root);
++  function required<T>(control: T | undefined | null): T {
++    if (!control) throw new Error("Files control not rendered");
++    return control;
++  }
++  const button = (text: string) => required([...root.querySelectorAll("button")].find(b => b.textContent === text));
++  const input = () => required(root.querySelector<HTMLInputElement>('input[aria-label="Name"]'));
++  const type = (name: string) => {
++    input().value = name;
++    input().dispatchEvent(new Event("input", { bubbles: true }));
++  };
++  const reopen = () => act(() => required(root.querySelector<HTMLButtonElement>('[aria-label="New file"]')).click());
++  try {
++    await act(() => render(<App />, root));
++    await reopen();
++    await act(() => type("cancelled.md"));
++    await act(() => { const stale = button("Create file"); button("Cancel").click(); stale.click(); });
++    expect(api.create).not.toHaveBeenCalled();
++    expect(root.querySelector('input[aria-label="Name"]')).toBeNull();
++
++    await reopen();
++    await act(() => type("obsolete.md"));
++    await act(() => { type("reviewed.md"); button("Create file").click(); });
++    expect(api.create).toHaveBeenCalledExactlyOnceWith("reviewed.md");
++  } finally {
++    await act(() => render(null, root));
++    root.remove();
++  }
++});

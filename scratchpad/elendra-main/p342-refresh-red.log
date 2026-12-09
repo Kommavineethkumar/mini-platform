@@ -1,0 +1,44 @@
+$ vitest run --passWithNoTests src/template-actions.test.tsx -t "refreshes a conflicting"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/template-actions.test.tsx (9 tests | 1 failed | 8 skipped) 63ms
+   ↓ does not start a Save while the exact Catalog template Delete is being reviewed
+   ↓ drops a queued Delete confirmation after switching Catalog template targets
+   ↓ uses the reviewed revision for a Catalog template Delete
+   ↓ keeps the editor usable but never writes an existing template without a review revision
+   ↓ keeps an edited template and never falls back after conflict
+   ↓ keeps an edited template and never falls back after not_found
+   ↓ keeps the draft through a newer Catalog revision and requires a fresh review
+   ↓ does not submit a Delete held across a newer revision arriving in the same target
+   × refreshes a conflicting Catalog template without retrying the write 61ms
+     → expected false to be true // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/template-actions.test.tsx > refreshes a conflicting Catalog template without retrying the write
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/template-actions.test.tsx:141:44
+    139|   await act(() => button("Remove").click());
+    140|   await act(async () => { button("Save template").click(); });
+    141|   expect(button("Save template").disabled).toBe(true);
+       |                                            ^
+    142|   expect(button("Delete").disabled).toBe(true);
+    143|   const refresh = button("Refresh current template");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  08:46:14
+   Duration  6.30s (transform 2.48s, setup 0ms, collect 3.93s, tests 63ms, environment 1.46s, prepare 143ms)
+
+error: script "test" exited with code 1

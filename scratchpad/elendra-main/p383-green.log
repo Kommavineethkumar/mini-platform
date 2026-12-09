@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests test/paste-scope.ui.test.tsx test/layout.test.ts test/terminal.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/terminal
+
+ ✓ test/layout.test.ts (10 tests) 3ms
+ ✓ test/terminal.test.ts (12 tests) 3ms
+ ✓ test/paste-scope.ui.test.tsx (9 tests) 678ms
+
+ Test Files  3 passed (3)
+      Tests  31 passed (31)
+   Start at  10:58:22
+   Duration  1.41s (transform 568ms, setup 0ms, collect 804ms, tests 683ms, environment 165ms, prepare 120ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,3 @@
+PASS: the exact packaged Agent initialized and sent its title to the shell in a hidden window
+PASS: the exact packaged Agent initialized and sent its title to the shell in a hidden window
+PASS: packaged shell and three native page occlusion cycles in a hidden window

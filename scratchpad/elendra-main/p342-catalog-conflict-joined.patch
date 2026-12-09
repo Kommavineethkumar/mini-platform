@@ -1,0 +1,166 @@
+diff --git a/apps/portal/src/template-conflict-live.test.tsx b/apps/portal/src/template-conflict-live.test.tsx
+new file mode 100644
+index 000000000..38b44694a
+--- /dev/null
++++ b/apps/portal/src/template-conflict-live.test.tsx
+@@ -0,0 +1,110 @@
++// @vitest-environment happy-dom
++// Opt-in: an actual disposable loopback Portal, real Catalog component and Portal API client, synthetic accounts.
++import { request as http } from "node:http";
++import { h, render } from "preact";
++import { useEffect, useState } from "preact/hooks";
++import { act } from "preact/test-utils";
++import { afterEach, expect, it, vi } from "vitest";
++import * as api from "./portal";
++import { TemplateEditor } from "./sections/Catalog";
++import type { Template } from "./types";
++
++const fixture = vi.hoisted(() => ({
++  base: process.env.MINI_P342_BASE ?? "",
++  org: process.env.MINI_P342_ORG ?? "",
++  template: process.env.MINI_P342_TEMPLATE ?? "",
++  first: process.env.MINI_P342_FIRST ?? "",
++  second: process.env.MINI_P342_SECOND ?? "",
++  calls: [] as { account: string; method: string; path: string; stamp?: number; status?: number }[],
++}));
++vi.mock("./session", () => ({ useSession: () => ({ org: { id: fixture.org, name: "Fixture team" } }) }));
++vi.mock("./host", async orig => {
++  const real = await orig<typeof import("./host")>();
++  const call = (account: string, method: string, path: string, body?: Record<string, unknown>) => {
++    const base = new URL(fixture.base);
++    const token = account === "first" ? fixture.first : account === "second" ? fixture.second : "";
++    const list = `/orgs/${encodeURIComponent(fixture.org)}/templates`;
++    const write = `/templates/${encodeURIComponent(fixture.template)}/reviewed`;
++    if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port || base.username || base.password ||
++        base.pathname !== "/portal/v1" || !token ||
++        !((method === "GET" && path === list) || (method === "PUT" && path === write))) throw new Error("Not an authorized loopback fixture route");
++    const entry = { account, method, path, stamp: body?.expectedUpdatedAt as number | undefined, status: 0 };
++    fixture.calls.push(entry);
++    return new Promise<unknown>((resolve, reject) => {
++      const req = http(new URL(base.pathname + path, base), {
++        method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
++      }, res => {
++        let raw = "";
++        res.setEncoding("utf8");
++        res.on("data", chunk => { raw += chunk; });
++        res.on("end", () => {
++          try {
++            entry.status = res.statusCode ?? 0;
++            const parsed = JSON.parse(raw);
++            if (entry.status >= 200 && entry.status < 300) resolve(parsed);
++            else reject({ ...parsed.error, status: entry.status });
++          } catch (error) { reject(error); }
++        });
++      });
++      req.setTimeout(5000, () => req.destroy(new Error("fixture timeout")));
++      req.on("error", reject);
++      req.end(body ? JSON.stringify(body) : undefined);
++    });
++  };
++  return { ...real, mini: { portal: { request: call } } };
++});
++
++const root = document.createElement("div");
++afterEach(async () => { await act(() => render(null, root)); root.remove(); api.setAccount(""); });
++function Harness() {
++  const [template, setTemplate] = useState<Template>();
++  const refresh = async () => {
++    const templates = await api.templates(fixture.org);
++    const exact = templates.find(t => t.id === fixture.template);
++    if (!exact) throw new Error("Fixture template is missing");
++    setTemplate(exact);
++  };
++  useEffect(() => { void refresh(); }, []);
++  return template ? h(TemplateEditor, {
++    target: "org", targetName: "Fixture",
++    existing: template, catalog: [{ id: "dev.fixture.notes", name: "Notes" }, { id: "dev.fixture.archive", name: "Archive" }],
++    onSaved: refresh,
++  }) : null;
++}
++const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label)!;
++const click = (label: string) => act(() => { expect(button(label)).toBeTruthy(); button(label).click(); });
++const writes = () => fixture.calls.filter(call => call.method === "PUT");
++
++it.skipIf(!fixture.base)("preserves a stale draft, refreshes read-only and submits the explicitly reviewed newer template", async () => {
++  api.setAccount("second");
++  document.body.append(root);
++  await act(() => render(h(Harness, {}), root));
++  await vi.waitFor(() => expect(button("Remove Archive")).toBeTruthy());
++  await click("Remove Archive");
++  const original = (await api.templates(fixture.org)).find(t => t.id === fixture.template)!;
++  const originalStamp = original.updatedAt!;
++  await api.putReviewedTemplate("first", original.id, originalStamp, {
++    name: original.name, items: original.items.map(item => item.packageId === "dev.fixture.notes" ? { ...item, required: true } : item),
++  });
++  await click("Save template");
++  await vi.waitFor(() => expect(button("Refresh current template")).toBeTruthy());
++  expect(writes().map(({ account, stamp, status }) => [account, stamp, status])).toEqual([
++    ["first", originalStamp, 200], ["second", originalStamp, 409],
++  ]);
++  expect(button("Remove Archive")).toBeUndefined();
++  const reads = fixture.calls.length;
++  await click("Refresh current template");
++  await vi.waitFor(() => expect(button("Keep my draft against this revision")?.disabled).toBe(false));
++  expect(fixture.calls.slice(reads).map(call => call.method)).toEqual(["GET"]);
++  expect(root.querySelector('[aria-label="Current Portal template"]')?.textContent).toContain("dev.fixture.notes · Required");
++  await click("Keep my draft against this revision");
++  expect(writes()).toHaveLength(2);
++  const required = [...root.querySelectorAll('[aria-label="Notes availability"] button')].find(b => b.textContent === "Required") as HTMLButtonElement;
++  await act(() => { expect(required).toBeTruthy(); required.click(); });
++  await click("Save template");
++  await vi.waitFor(() => expect(writes().at(-1)?.status).toBe(200));
++  expect(writes()).toHaveLength(3);
++  expect(writes().at(-1)?.account).toBe("second");
++  expect(writes().at(-1)?.stamp).toBeGreaterThan(originalStamp);
++  expect(button("Remove Archive")).toBeUndefined();
++});
+diff --git a/crates/mini-portal/tests/api.rs b/crates/mini-portal/tests/api.rs
+index 2763a34d9..22fdfde01 100644
+--- a/crates/mini-portal/tests/api.rs
++++ b/crates/mini-portal/tests/api.rs
+@@ -891,6 +891,45 @@ fn reviewed_template_mutations_reject_stale_administrators() {
+     assert!(list()["templates"].as_array().unwrap().iter().all(|row| row["id"] != id));
+ }
+ 
++#[test]
++#[ignore = "requires offline Portal JS test dependencies"]
++fn rendered_catalog_reconciles_two_admin_template_conflict() {
++    let p = start();
++    let w = world(&p);
++    let (second, _) = p.join(&w.op, &w.org, "other-admin@acme.test", "admin", &[]);
++    let (member, _) = p.join(&w.op, &w.org, "new-member@acme.test", "member", &[&w.eng]);
++    for app in ["dev.fixture.notes", "dev.fixture.archive"] {
++        p.ok(p.upload(&w.op, &package(app, "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
++    }
++    let created = p.ok(p.post(&format!("/orgs/{}/templates", w.org), &w.op, json!({
++        "name": "Fixture onboarding", "items": [{"packageId": "dev.fixture.notes"}, {"packageId": "dev.fixture.archive"}]
++    })));
++    let id = created["template"]["id"].as_str().unwrap();
++    let status = std::process::Command::new("bun")
++        .args(["run", "test", "src/template-conflict-live.test.tsx", "--maxWorkers=1", "--testTimeout=15000"])
++        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/portal"))
++        .env("MINI_P342_BASE", &p.base)
++        .env("MINI_P342_ORG", &w.org)
++        .env("MINI_P342_TEMPLATE", id)
++        .env("MINI_P342_FIRST", &w.op)
++        .env("MINI_P342_SECOND", &second)
++        .status().expect("run offline rendered Catalog test");
++    assert!(status.success(), "rendered Catalog conflict check failed");
++    let all = p.ok(p.get(&format!("/orgs/{}/templates", w.org), &member));
++    let saved = all["templates"].as_array().unwrap().iter().find(|row| row["id"] == id).unwrap();
++    assert_eq!(saved["items"].as_array().unwrap().len(), 1);
++    assert_eq!(saved["items"][0]["packageId"], "dev.fixture.notes");
++    assert_eq!(saved["items"][0]["required"], true);
++    let eff = p.ok(p.get(&format!("/orgs/{}/templates/effective?workspace={}", w.org, w.eng), &member));
++    let apps = eff["items"].as_array().unwrap();
++    assert!(apps.iter().any(|app| app["packageId"] == "dev.fixture.notes" && app["required"] == true));
++    assert!(!apps.iter().any(|app| app["packageId"] == "dev.fixture.archive"));
++    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &w.op));
++    let events = audit["audit"].as_array().unwrap();
++    assert_eq!(events.iter().filter(|row| row["action"] == "template.update").count(), 2);
++    assert_eq!(events.iter().filter(|row| row["action"] == "template.delete").count(), 0);
++}
++
+ #[test]
+ fn scan_blocks_unsafe_zip_and_duplicate_versions_conflict() {
+     let p = start();

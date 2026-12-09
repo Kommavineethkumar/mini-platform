@@ -1,0 +1,19 @@
+   Compiling mini-host v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.98s
+     Running tests/uninstall_owned_work.rs (target/debug/deps/uninstall_owned_work-f38aa746ab3c3319)
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ✓ src/pages/tests/library.uninstall.ui.test.ts (7 tests | 6 skipped) 261ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 6 skipped (7)
+   Start at  10:51:42
+   Duration  1.83s (transform 681ms, setup 0ms, collect 950ms, tests 261ms, environment 218ms, prepare 76ms)
+
+test rendered_library_removal_preserves_a_replacement ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 2.78s
+

@@ -1,0 +1,52 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/dashboard
+
+ ✓ test/main-parked.test.ts (5 tests) 74ms
+ ✓ test/tiles.test.ts (14 tests) 26ms
+stdout | test/resume-cost.test.ts > 20 quick show/hide cycles with nothing changed: no forced widget reads, the org read once per show
+[resume-cost] 20 cycles: 0 widget reads (0 forced), 162 host+kv calls, 8.1 per resume; widgets() 2, policy 20
+
+stdout | test/resume-cost.test.ts > a long park still refreshes the widgets that went stale, from the host's cache
+[resume-cost] long park: 6 reads (0 forced)
+
+ ✓ test/store.test.ts (19 tests) 48ms
+stdout | test/resume-cost.test.ts > a `context` event while parked in the same workspace owes one widgets-list ask, no reload
+[resume-cost] parked context, same workspace: 8 calls, 0 reads (0 forced), widgets() 1, policy 1, kv.get 1
+
+stdout | test/resume-cost.test.ts > a `context` event that switched workspace while parked reloads once, without the resume's own reads on top
+[resume-cost] parked context, new workspace: 11 calls, 1 reads (0 forced), widgets() 1, policy 1
+
+ ✓ test/resume-cost.test.ts (9 tests) 719ms
+ ✓ test/setup-pulse.test.tsx (1 test) 3ms
+ ✓ test/suggested.test.tsx (7 tests) 18ms
+ ✓ test/render.test.tsx (10 tests) 60ms
+ ✓ test/redacted.test.tsx (5 tests) 15ms
+ ✓ test/data.test.ts (15 tests) 10ms
+ ✓ test/tileStyle.test.ts (18 tests) 9ms
+ ✓ test/orgPolicy.test.ts (11 tests) 15ms
+ ✓ test/presets.test.ts (17 tests) 14ms
+ ✓ test/today.test.tsx (5 tests) 219ms
+ ✓ test/doc.test.ts (16 tests) 8ms
+ ✓ test/chart.test.ts (11 tests) 7ms
+ ✓ test/mapping.test.ts (17 tests) 8ms
+ ✓ test/briefing.test.ts (12 tests) 5ms
+ ✓ test/scheduler.test.ts (13 tests) 4ms
+ ✓ test/links.test.tsx (8 tests) 13ms
+ ✓ test/org-pulse.test.tsx (5 tests) 39ms
+ ✓ test/markdown.test.ts (5 tests) 4ms
+ ✓ test/send-checks.test.tsx (18 tests) 237ms
+ ✓ test/layoutPart.test.ts (4 tests) 5ms
+ ✓ test/needsyou.test.tsx (6 tests) 77ms
+ ✓ test/client.test.ts (8 tests) 3ms
+ ✓ test/schemaForm.test.ts (6 tests) 6ms
+ ✓ test/grid.test.ts (13 tests) 4ms
+ ✓ test/inbox-worker.test.ts (1 test) 3ms
+ ✓ test/tactile.test.tsx (11 tests) 450ms
+ ✓ test/catalog.test.tsx (19 tests) 696ms
+ ✓ test/activityWidget.test.ts (3 tests) 2ms
+
+ Test Files  31 passed (31)
+      Tests  312 passed (312)
+   Start at  04:01:29
+   Duration  3.46s (transform 4.06s, setup 0ms, collect 18.60s, tests 2.80s, environment 7.05s, prepare 2.59s)
+

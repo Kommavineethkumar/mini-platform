@@ -1,0 +1,12 @@
+$ vitest run --passWithNoTests test/collab.ui.test.tsx -t "saved literal|saved Canvas draft|newer private draft" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/collab.ui.test.tsx (69 tests | 66 skipped) 629ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed | 66 skipped (69)
+   Start at  09:33:52
+   Duration  3.05s (transform 1.16s, setup 0ms, collect 1.56s, tests 629ms, environment 385ms, prepare 90ms)
+
+$ tsc -p tsconfig.json --noEmit

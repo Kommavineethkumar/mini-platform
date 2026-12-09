@@ -1,0 +1,49 @@
+diff --git a/apps/browser/src/history.host.test.ts b/apps/browser/src/history.host.test.ts
+index ec8c18dd8b372ef6e21b084562907809452fa7ba..f41253faa900ffea2512c3125d3c3d794890796d 100644
+--- a/apps/browser/src/history.host.test.ts
++++ b/apps/browser/src/history.host.test.ts
+@@ -93,6 +93,27 @@ describe("a visit is saved at once, not after the flush delay", () => {
+   });
+ });
+ 
++describe("history deletion while visits are waiting to sync", () => {
++  it.each(["all history", "one entry"] as const)("does not send deleted visits after clearing %s", async (kind) => {
++    const gone = "https://cleared.example/";
++    const keep = "https://other.example/";
++    const fresh = "https://visited-after-clear.example/";
++    S.noteVisit(tab(), gone, "To delete");
++    S.noteVisit(tab({ id:"t2" }), keep, "Other prior visit");
++    await vi.waitFor(() => expect(S.history.value).toHaveLength(2));
++    expect(posts()).toHaveLength(0);
++    const removed = S.history.value.find(v => v.url === gone)!;
++    const clear = S.clearHistory(kind === "all history" ? undefined : h => h.url === removed.url && h.visitedAt === removed.visitedAt);
++    S.noteVisit(tab({ id:"t3" }), fresh, "After clear");
++    await clear;
++    await S.flushHistory();
++    const expected = kind === "all history" ? [fresh] : [keep, fresh];
++    expect(posts().map(c => c.body.url)).toEqual(expected);
++    expect(hostRows.map(row => row.url)).toEqual(expected);
++    expect(S.allHistory.value.map(row => row.url).sort()).toEqual([...expected].sort());
++  });
++});
++
+ describe("the History page", () => {
+   let root: HTMLDivElement;
+   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+diff --git a/apps/browser/src/state.ts b/apps/browser/src/state.ts
+index 3b92398be27be8946629279f2607715c312717c4..ee1a54b41a2f2b019084ac9bbc0aa6dc4fd0d7d7 100644
+--- a/apps/browser/src/state.ts
++++ b/apps/browser/src/state.ts
+@@ -271,6 +271,12 @@ export async function loadHostHistory() {
+  * data, Delete Browsing Data); with one, the matching entries of the Browser's own list and the host's rows with those ids.
+  */
+ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
++  // Visits still waiting locally must not be sent to the host after the deletion.
++  const keep = ({ at, title, ...visit }: PendingVisit) =>
++    !!pred && !pred({ ...visit, title: title ?? "", visitedAt: at });
++  unsavedVisits = unsavedVisits.filter(keep);
++  pendingVisits = pendingVisits.filter(keep);
++  if (!pred) pendingTitles = [];
+   return enqueue(async () => {
+     const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
+     const next = pred ? cur.filter((h) => !pred(h)) : [];

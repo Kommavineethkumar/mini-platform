@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests src/document-reviews-ui.test.ts src/docReview.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/docReview.test.ts (5 tests) 3ms
+ ✓ src/document-reviews-ui.test.ts (4 tests) 1145ms
+   ✓ a review with no notes yet > opens in Reader at the latest revision, page 1  724ms
+
+ Test Files  2 passed (2)
+      Tests  9 passed (9)
+   Start at  16:36:08
+   Duration  1.44s (transform 452ms, setup 0ms, collect 46ms, tests 1.15s, environment 97ms, prepare 66ms)
+
+$ tsc -p tsconfig.json --noEmit

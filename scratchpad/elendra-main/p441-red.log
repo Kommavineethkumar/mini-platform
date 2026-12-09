@@ -1,0 +1,91 @@
+$ vitest run --passWithNoTests src/projectsearch-handoff.ui.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/projectsearch-handoff.ui.test.tsx (1 test | 1 failed) 16ms
+   × only hands project search picks to Agent while their search is open 16ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "app": "dev.mini.agent",
+        "params": Object {
+          "attachments": Array [
+            Object {
+              "kind": "text",
+              "label": "Note: A shared note",
+              "text": "Source: shared note "A shared note" (s1)
+    Project "Pilot" in workspace "Team"
+    CURRENT: the newest shared revision in this project.
+    
+    Synthetic source",
+            },
+          ],
+          "prefill": "Using only the attached sources from project "Pilot": ",
+          "source": "portal-search",
+        },
+        "slot": "full-page",
+        "view": "main",
+      },
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/projectsearch-handoff.ui.test.tsx > only hands project search picks to Agent while their search is open
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "app": "dev.mini.agent",
+        "params": Object {
+          "attachments": Array [
+            Object {
+              "kind": "text",
+              "label": "Note: A shared note",
+              "text": "Source: shared note "A shared note" (s1)
+    Project "Pilot" in workspace "Team"
+    CURRENT: the newest shared revision in this project.
+    
+    Synthetic source",
+            },
+          ],
+          "prefill": "Using only the attached sources from project "Pilot": ",
+          "source": "portal-search",
+        },
+        "slot": "full-page",
+        "view": "main",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/projectsearch-handoff.ui.test.tsx:39:32
+     37|     act(draw);
+     38|     await act(async () => { finish(snap); await new Promise(resolve =>…
+     39|     expect(mocks.openView).not.toHaveBeenCalled();
+       |                                ^
+     40|     await choose();
+     41|     expect(mocks.openView).toHaveBeenCalledExactlyOnceWith(expect.obje…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  15:01:14
+   Duration  1.15s (transform 551ms, setup 0ms, collect 794ms, tests 16ms, environment 115ms, prepare 34ms)
+
+error: script "test" exited with code 1

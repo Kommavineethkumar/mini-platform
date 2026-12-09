@@ -1,0 +1,117 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/ui/Offscreen.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Offscreen.test.tsx (7 tests | 2 failed) 513ms
+   ✓ maps the context point to page pixels and includes the host hit result 59ms
+   ✓ opens a fallback menu within 250ms when the page is busy 274ms
+   ✓ blocks context interactions and keyboard binding while the agent drives 3ms
+   ✓ drops a delayed hit test after the same-address document reloads 1ms
+   × keeps an open context menu's selection bound to its source (same-address reload) 63ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Deliberately selected text",
+              "title": "A",
+              "url": "https://a.example/",
+            },
+          ],
+          "prompt": "Explain this selection from A",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × keeps an open context menu's selection bound to its source (workspace change) 56ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Deliberately selected text",
+              "title": "A",
+              "url": "https://a.example/",
+            },
+          ],
+          "prompt": "Explain this selection from A",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+   ✓ keeps an open context menu's selection bound to its source (current visit) 57ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Offscreen.test.tsx > keeps an open context menu's selection bound to its source (same-address reload)
+ FAIL  src/ui/Offscreen.test.tsx > keeps an open context menu's selection bound to its source (workspace change)
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Deliberately selected text",
+              "title": "A",
+              "url": "https://a.example/",
+            },
+          ],
+          "prompt": "Explain this selection from A",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/ui/Offscreen.test.tsx:93:22
+     91|       attachments: [{ kind: "page", title: "A", url: "https://a.exampl…
+     92|   } else {
+     93|     expect(send).not.toHaveBeenCalled();
+       |                      ^
+     94|     expect(quietToast).toHaveBeenCalledWith("The page or workspace cha…
+     95|   }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 5 passed (7)
+   Start at  09:50:41
+   Duration  1.36s (transform 220ms, setup 0ms, collect 332ms, tests 513ms, environment 232ms, prepare 63ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/browser@1.0.0 test: `vitest run --passWithNoTests src/ui/Offscreen.test.tsx`
+Exit status 1

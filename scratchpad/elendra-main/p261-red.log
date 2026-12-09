@@ -1,0 +1,42 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/invite-recovery-ui.test.ts (12 tests | 1 failed | 11 skipped) 70ms
+   ↓ explains the available invite handoff without guessing the Portal address (link: true)
+   ↓ explains the available invite handoff without guessing the Portal address (link: false)
+   ↓ checks an uncertain create without guessing after a 404 from an older Portal
+   ↓ locks the reviewed invitation fields while creation is pending
+   × shows partial batch progress without calling an unconfirmed invite created 69ms
+     → expected 'Invitation statusCodes are shown once…' to contain 'Processed 1 of 2 recipients'
+   ↓ stops the remaining batch and hides an old invite code on an account switch
+   ↓ does not issue invitations when the same account is now another human
+   ↓ recovers a lost replacement reply without retrying it or revealing a code
+   ↓ resumes an interrupted batch without replay, hides it from another admin, and forgets locally
+   ↓ opens invitation checks without opening a composer, fetching receipts, or changing the batch
+   ↓ does not fall back to a different organisation when opening invitation checks
+   ↓ finds the exact live replacement when a saved batch is reopened, never resending or showing a code
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/invite-recovery-ui.test.ts > shows partial batch progress without calling an unconfirmed invite created
+AssertionError: expected 'Invitation statusCodes are shown once…' to contain 'Processed 1 of 2 recipients'
+
+Expected: "Processed 1 of 2 recipients"
+Received: "Invitation statusCodes are shown once. Check an uncertain invitation without sending it again.one@acme.testCreation not confirmed.Fixture withheld the first confirmationCheck invitationForget and closeDone"
+
+ ❯ src/invite-recovery-ui.test.ts:150:30
+    148|   await vi.waitFor(() => expect(finish).toBeDefined());
+    149|   try {
+    150|     expect(root.textContent).toContain("Processed 1 of 2 recipients");
+       |                              ^
+    151|     expect(root.textContent).toContain("Creation not confirmed.");
+    152|     expect(root.textContent).not.toContain("2 invitations created");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 skipped (12)
+   Start at  01:20:51
+   Duration  1.03s (transform 427ms, setup 0ms, collect 579ms, tests 70ms, environment 153ms, prepare 36ms)
+

@@ -1,0 +1,161 @@
+$ vitest run --passWithNoTests src/template-actions.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/template-actions.test.tsx (6 tests | 5 failed) 134ms
+   × does not start a Save while the exact Catalog template Delete is being reviewed 74ms
+     → expected "spy" to be called once with arguments: [ 'fixture', 'template-org', 17, …(1) ]
+
+Number of calls: 0
+
+   ✓ drops a queued Delete confirmation after switching Catalog template targets 19ms
+   × uses the reviewed revision for a Catalog template Delete 6ms
+     → expected "spy" to be called once with arguments: [ 'fixture', 'template-org', 17 ]
+
+Number of calls: 0
+
+   × keeps the editor usable but never writes an existing template without a review revision 17ms
+     → expected false to be true // Object.is equality
+   × keeps an edited template and never falls back after conflict 7ms
+     → expected "spy" to be called once with arguments: [ …(2) ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "Review its current apps before trying again.",
+-   "error",
++   "Template saved for Fixture",
+  ]
+
+
+Number of calls: 1
+
+   × keeps an edited template and never falls back after not_found 9ms
+     → expected "spy" to be called once with arguments: [ …(2) ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "This Portal does not support guarded template changes.",
+-   "error",
++   "Template saved for Fixture",
+  ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/template-actions.test.tsx > does not start a Save while the exact Catalog template Delete is being reviewed
+AssertionError: expected "spy" to be called once with arguments: [ 'fixture', 'template-org', 17, …(1) ]
+
+Number of calls: 0
+
+ ❯ src/template-actions.test.tsx:46:31
+     44|     expect(button("Save template").disabled).toBe(false);
+     45|     await act(async () => { button("Save template").click(); });
+     46|     expect(world.guardedSave).toHaveBeenCalledExactlyOnceWith("fixture…
+       |                               ^
+     47|     expect(world.save).not.toHaveBeenCalled();
+     48|     expect(world.remove).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  src/template-actions.test.tsx > uses the reviewed revision for a Catalog template Delete
+AssertionError: expected "spy" to be called once with arguments: [ 'fixture', 'template-org', 17 ]
+
+Number of calls: 0
+
+ ❯ src/template-actions.test.tsx:72:31
+     70|   await paint();
+     71|   await act(async () => { button("Delete").click(); });
+     72|   expect(world.guardedRemove).toHaveBeenCalledExactlyOnceWith("fixture…
+       |                               ^
+     73|   expect(world.remove).not.toHaveBeenCalled();
+     74| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  src/template-actions.test.tsx > keeps the editor usable but never writes an existing template without a review revision
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/template-actions.test.tsx:79:44
+     77|   await paint("org", null);
+     78|   await act(() => button("Remove").click());
+     79|   expect(button("Save template").disabled).toBe(true);
+       |                                            ^
+     80|   expect(button("Delete").disabled).toBe(true);
+     81|   expect(root.textContent).toContain("does not expose a review revisio…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  src/template-actions.test.tsx > keeps an edited template and never falls back after conflict
+AssertionError: expected "spy" to be called once with arguments: [ …(2) ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "Review its current apps before trying again.",
+-   "error",
++   "Template saved for Fixture",
+  ]
+
+
+Number of calls: 1
+
+ ❯ src/template-actions.test.tsx:92:23
+     90|   await act(() => button("Remove").click());
+     91|   await act(async () => { button("Save template").click(); });
+     92|   expect(world.toast).toHaveBeenCalledExactlyOnceWith(message, "error"…
+       |                       ^
+     93|   expect(root.textContent).toContain("This template has no apps.");
+     94|   expect(button("Save template").disabled).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  src/template-actions.test.tsx > keeps an edited template and never falls back after not_found
+AssertionError: expected "spy" to be called once with arguments: [ …(2) ]
+
+Received: 
+
+  1st spy call:
+
+  [
+-   "This Portal does not support guarded template changes.",
+-   "error",
++   "Template saved for Fixture",
+  ]
+
+
+Number of calls: 1
+
+ ❯ src/template-actions.test.tsx:92:23
+     90|   await act(() => button("Remove").click());
+     91|   await act(async () => { button("Save template").click(); });
+     92|   expect(world.toast).toHaveBeenCalledExactlyOnceWith(message, "error"…
+       |                       ^
+     93|   expect(root.textContent).toContain("This template has no apps.");
+     94|   expect(button("Save template").disabled).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 1 passed (6)
+   Start at  08:37:22
+   Duration  2.49s (transform 1.15s, setup 0ms, collect 1.69s, tests 134ms, environment 328ms, prepare 69ms)
+
+error: script "test" exited with code 1

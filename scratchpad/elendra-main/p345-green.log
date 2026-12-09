@@ -1,0 +1,13 @@
+$ vitest run test/work-view.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/work-view.test.tsx (17 tests) 908ms
+   ✓ the Work page's scheduled runs > does not dismiss a scheduled run while its Start action is pending  309ms
+
+ Test Files  1 passed (1)
+      Tests  17 passed (17)
+   Start at  09:01:51
+   Duration  3.04s (transform 953ms, setup 0ms, collect 1.35s, tests 908ms, environment 382ms, prepare 69ms)
+
+$ tsc -p tsconfig.json --noEmit

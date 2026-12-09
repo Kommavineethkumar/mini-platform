@@ -1,0 +1,24 @@
+
+> @mini-app/canvas@0.2.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+> vitest run --passWithNoTests workshop.ui
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/workshop.ui.test.tsx (24 tests | 5 skipped) 5227ms
+   ✓ recovers only the author's private drafts after the facilitator starts another workshop  426ms
+   ✓ discards only the confirmed earlier local idea and leaves the shared workshop intact  316ms
+   ✓ a facilitated workshop > a second teammate on the same device cannot see or share the first teammate's unfinished ideas  327ms
+   ✓ a facilitated workshop > takes two teammates from private ideas to a published decision with assigned tasks, in the list view  476ms
+   ✓ a facilitated workshop > keeps a draft the portal refused, says so, and shares it after a reconnect without trying in a loop  372ms
+   ✓ a facilitated workshop > recovers the complete publication after a lost reply, without adding tasks  414ms
+
+ Test Files  1 passed (1)
+      Tests  19 passed | 5 skipped (24)
+   Start at  22:01:01
+   Duration  6.04s (transform 374ms, setup 0ms, collect 508ms, tests 5.23s, environment 91ms, prepare 32ms)
+
+
+> @mini-app/canvas@0.2.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,15 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/ui/DownloadsAudio.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/ui/DownloadsAudio.test.tsx (8 tests) 1215ms
+   ✓ keeps dismissed Browser history out of a restarted on-disk profile  1087ms
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  08:51:51
+   Duration  3.83s (transform 516ms, setup 0ms, collect 2.12s, tests 1.21s, environment 231ms, prepare 58ms)
+

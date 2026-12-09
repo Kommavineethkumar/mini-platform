@@ -1,0 +1,88 @@
+$ vitest run --passWithNoTests test/ui.test.tsx -t "deliberate preset choice"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ❯ test/ui.test.tsx (25 tests | 2 failed | 23 skipped) 25ms
+   ↓ Focus chrome > standalone keeps the Focus masthead
+   ↓ Focus chrome > in the shell omits the duplicate masthead and titles the timer session
+   ↓ Focus chrome > idle setup previews the chosen preset on the dial and in the start CTA
+   ↓ Focus chrome > names paused and completed sessions
+   ↓ Focus chrome > shows a designed refusal as its plain message
+   ↓ counts down locally and settles at the deadline without per-second host calls
+   ↓ skips hidden countdown redraws while still settling the deadline
+   ↓ reconciles remote session changes, later digests and reconnect gaps
+   ↓ reads nothing for a storage change while parked, and catches up when shown again
+   ↓ reloads on workspace switch and filters old workspace events
+   ↓ discards an old workspace response and serializes the replacement read
+   ↓ uses a slow idle fallback and counts down an old status without endsAt
+   ↓ counts down correctly when the host clock differs by -3600000 milliseconds
+   ↓ counts down correctly when the host clock differs by 3600000 milliseconds
+   ↓ keeps unsent setup and preset drafts with their original workspace
+   ↓ keeps a chosen preset when the list order changes
+   ↓ does not announce an old workspace's delayed completion
+   ↓ does not start a Focus block on IME confirmation or a repeated Enter
+   ↓ does not keep toggling a Focus timer when Space is held
+   ↓ submits one Focus start for rapid Enter and click, keeping the intention if refused
+   ↓ sends the displayed Focus block with Cancel and refreshes if it changed
+   ↓ keeps a typed preset private until saving can build on a verified list
+   ↓ preserves the custom preset if another view changed the saved list
+   × uses the deliberate preset choice after a held save (new choice: false) 21ms
+     → expected [ { …(2) } ] to deeply equal [ ObjectContaining{…} ]
+   × uses the deliberate preset choice after a held save (new choice: true) 3ms
+     → expected 'Saved custom' to be 'Long' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > uses the deliberate preset choice after a held save (new choice: false)
+AssertionError: expected [ { …(2) } ] to deeply equal [ ObjectContaining{…} ]
+
+- Expected
++ Received
+
+  [
+-   ObjectContaining {
+-     "input": ObjectContaining {
+-       "durationMin": 35,
++   {
++     "input": {
++       "expectedWorkspace": "local:one",
++       "minutes": 35,
++       "title": "Saved custom",
+      },
++     "name": "focus.session.start.v1",
+    },
+  ]
+
+ ❯ test/ui.test.tsx:420:79
+    418|   expect(name.value).toBe("");
+    419|   await act(() => click(`Start ${chosen}m focus`).click());
+    420|   expect(mocks.inputs.filter(call => call.name === "focus.session.star…
+       |                                                                               ^
+    421|     expect.objectContaining({ input: expect.objectContaining({ duratio…
+    422|   ]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/ui.test.tsx > uses the deliberate preset choice after a held save (new choice: true)
+AssertionError: expected 'Saved custom' to be 'Long' // Object.is equality
+
+Expected: "Long"
+Received: "Saved custom"
+
+ ❯ test/ui.test.tsx:417:87
+    415|   await vi.waitFor(() => expect(host.textContent).toContain("35m"));
+    416|   const chosen = changed ? 50 : 35;
+    417|   expect(host.querySelector<HTMLButtonElement>('button[aria-pressed="t…
+       |                                                                                       ^
+    418|   expect(name.value).toBe("");
+    419|   await act(() => click(`Start ${chosen}m focus`).click());
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 23 skipped (25)
+   Start at  11:55:47
+   Duration  2.55s (transform 522ms, setup 0ms, collect 1.75s, tests 25ms, environment 351ms, prepare 88ms)
+
+error: script "test" exited with code 1

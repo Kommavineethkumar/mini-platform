@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests src/frame/browserBand.ui.test.ts src/state/toolbar.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ✓ src/state/toolbar.test.ts (11 tests) 3ms
+ ✓ src/frame/browserBand.ui.test.ts (20 tests) 3089ms
+   ✓ does not repeat itself once the app reports that it heard  1514ms
+
+ Test Files  2 passed (2)
+      Tests  31 passed (31)
+   Start at  06:33:49
+   Duration  5.90s (transform 1.69s, setup 0ms, collect 2.30s, tests 3.09s, environment 168ms, prepare 114ms)
+
+$ tsc -p tsconfig.json --noEmit

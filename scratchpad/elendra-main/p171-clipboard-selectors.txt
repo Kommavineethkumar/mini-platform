@@ -1,0 +1,6 @@
+_setEnabled:forFeature: true
+_isEnabledForFeature: true
+_setJavaScriptCanAccessClipboard: true
+_javaScriptCanAccessClipboard true
+_setDOMPasteAllowed: true
+_domPasteAllowed true

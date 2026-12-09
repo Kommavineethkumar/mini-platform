@@ -1,0 +1,151 @@
+$ vitest run test/controller.test.ts -t "loads Team Board work for the current bot roster" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/controller.test.ts (116 tests | 1 failed | 115 skipped) 467ms
+   ↓ P83 pinned shared launch > launches the fresh pinned revision with the teammate's data and leaves a durable receipt, but not after retirement
+   ↓ P42 playbook launch navigation > does not send a playbook if its project changes during preparation (returns = false)
+   ↓ P42 playbook launch navigation > does not send a playbook if its project changes during preparation (returns = true)
+   ↓ P42 playbook launch navigation > keeps the chat chosen during a delayed preparation save and sends nothing
+   ↓ playbook and change set actions load on first use > gives every caller one instance from one load
+   ↓ playbook and change set actions load on first use > asks again after a load that failed, and the failure reaches every caller of that load
+   ↓ playbook and change set actions load on first use > gives a view closed during the load nothing, and a shared launch from it writes nothing
+   ↓ playbook and change set actions load on first use > a shared launch whose actions cannot be loaded starts nothing
+   ↓ playbook and change set actions load on first use > answers a change set action it could not load without throwing, and loads it the next time
+   ↓ playbook and change set actions load on first use > writes nothing for a change set action asked of a view that closed while it loaded
+   ↓ bots' mail and work load apart from the view > starts mail once for the view's load and everyone who asked meanwhile
+   ↓ bots' mail and work load apart from the view > starts no mail for a view closed while the watcher loaded, and answers what was asked of it quietly
+   ↓ bots' mail and work load apart from the view > opens the chats when the mail watcher cannot be loaded, says so to who asks, and starts it the next time
+   ↓ bots' mail and work load apart from the view > gives every work caller one controller, with one set of watchers, and its own answers
+   × bots' mail and work load apart from the view > loads Team Board work for the current bot roster without reusing an older in-flight request 467ms
+     → expected 2 to be 3 // Object.is equality
+   ↓ bots' mail and work load apart from the view > gives a view closed while the work controller loaded nothing: no watchers, no Work page
+   ↓ bots' mail and work load apart from the view > asks again for a work controller that could not be loaded, and the failure reaches every caller of that load
+   ↓ bots' mail and work load apart from the view > says whether work is possible here from the scope alone: asking loads and starts nothing
+   ↓ bots' mail and work load apart from the view > saves a bot's work rules outside a team without loading the work controller, and brings its registration in line inside one
+   ↓ context review steps load on first use > opening chats that have no saved review never asks for the review steps
+   ↓ context review steps load on first use > a review whose steps cannot be loaded is said on screen without rejecting, and asked again next time
+   ↓ context review steps load on first use > brings a saved review back re-checked when its chat is opened, writing nothing
+   ↓ context review steps load on first use > a saved review still loading when another chat is opened is not shown in that chat
+   ↓ context review steps load on first use > a saved review still loading when its view closes is not shown, and nothing is written
+   ↓ context review steps load on first use > a review asked for in a chat that was left while the steps loaded is not opened in the next one
+   ↓ Browser hand-off (B4) > prefills the prompt and sends both page URL and text from page context
+   ↓ Browser hand-off (B4) > prefills the prompt and sends both page URL and text from intent context
+   ↓ Terminal hand-off (SA8) > shows terminal output as a chip and includes it in the run context
+   ↓ Terminal hand-off (SA8) > consumePrefill clears only the hand-off it was given, and a second hand-off replaces the first
+   ↓ Terminal hand-off (SA8) > keeps different captures from the same page as separate chips
+   ↓ send on request > send: true sends right away with the context and leaves the composer empty
+   ↓ send on request > with no model it keeps the prompt in the composer instead of losing it
+   ↓ send on request > does nothing for an empty hand-off
+   ↓ hand-offs to an open view > palette.ask sends the text; view.params prefills
+   ↓ named bots > serializes competing deletion and journal admission when send is delayed
+   ↓ named bots > serializes competing deletion and journal admission when delete is delayed
+   ↓ named bots > fails closed if deletion admission storage fails
+   ↓ named bots > recovers an unacknowledged deletion claim explicitly without replay
+   ↓ named bots > does not create a bot on a host without atomic storage
+   ↓ named bots > keeps unsent text and attachment across reload on conflict
+   ↓ named bots > keeps unsent text and attachment across reload on storage error
+   ↓ named bots > atomically keeps two concurrent failed sends and recovers each without replay
+   ↓ named bots > fails closed if journal write failsfalse
+   ↓ named bots > fails closed if journal write failstrue
+   ↓ named bots > creates distinct persistent chats and continues them with the real agent loop
+   ↓ team search in the composer > sends the opt-in command through Controller and the actual session
+   ↓ reviewed bot journal hazards > refuses unjournaled external file deletion before changing bot data
+   ↓ reviewed bot journal hazards > does not dispatch even an unjournaled turn while deletion is pending
+   ↓ reviewed bot journal hazards > does not dispatch an admitted message cleared before its run claim
+   ↓ reviewed bot journal hazards > refuses clear while dispatch holds the claim
+   ↓ reviewed bot journal hazards > retries deletion after stop:child storage failure
+   ↓ reviewed bot journal hazards > retries deletion after ctl:child storage failure
+   ↓ reviewed bot journal hazards > retries deletion after run:child storage failure
+   ↓ reviewed bot journal hazards > retries deletion after run:parent storage failure
+   ↓ reviewed bot journal hazards > retries deletion after memory-index storage failure
+   ↓ reviewed bot journal hazards > retries deletion after memory-read storage failure
+   ↓ reviewed bot journal hazards > retries deletion after draft storage failure
+   ↓ reviewed bot journal hazards > retries deletion after conv storage failure
+   ↓ reviewed bot journal hazards > retries deletion after conv-after storage failure
+   ↓ reviewed bot journal hazards > retries deletion after runs storage failure
+   ↓ reviewed bot journal hazards > retries deletion after conversations storage failure
+   ↓ reviewed bot journal hazards > cancels a queued bot message under the bot's claim: it never runs and leaves the journal
+   ↓ reviewed bot journal hazards > a cancel of a message its run already admitted reports an unknown outcome and keeps its journal entry
+   ↓ reviewed bot journal hazards > another view's cancel of a message this view's run admitted reports unknown, from the durable mark
+   ↓ reviewed bot journal hazards > a message admitted by a failed run is shown as possibly sent: never restored, replayed or cancelled without the person's word
+   ↓ reviewed bot journal hazards > a possibly-sent message the person says was sent is cleared, and an unadmitted one ahead of it does not hide it
+   ↓ reviewed bot journal hazards > settling the shown unsent message across awaits > restoring a possibly-sent message keeps it durably before its journal entry goes, then fills the composer
+   ↓ reviewed bot journal hazards > settling the shown unsent message across awaits > restoring while another chat is opened loses nothing and never touches the chat on screen
+   ↓ reviewed bot journal hazards > settling the shown unsent message across awaits > restoring a message another view settled while it waited keeps no copy and says so
+   ↓ reviewed bot journal hazards > settling the shown unsent message across awaits > clearing a stale unadmitted view never erases the record a run admitted meanwhile
+   ↓ reviewed bot journal hazards > settling the shown unsent message across awaits > a clear that finishes after another chat is opened settles its own chat only
+   ↓ reviewed bot journal hazards > a cancel that takes the claim right after the run let it go (before its view cleaned up) never says cancelled
+   ↓ reviewed bot journal hazards > a cancel whose journal write fails ambiguously after landing is settled by readback: cancelled
+   ↓ reviewed bot journal hazards > closing the view stops its queued bot messages from draining; the next view offers them as unsent
+   ↓ reviewed bot journal hazards > a message dequeued but not yet admitted when the view closes is refused at admission
+   ↓ reviewed bot journal hazards > does not clear a saved copy while another view owns the bot
+   ↓ reviewed bot journal hazards > keeps the bot accessible when deleting a run fails
+   ↓ cross-view settling of a bot's journaled message (real controllers, gated storage) > a delivered message its run could not settle never undoes a restore another view kept under the claim
+   ↓ cross-view settling of a bot's journaled message (real controllers, gated storage) > a delivered message its run could not settle is taken out afterwards, under the claim, as that run's
+   ↓ cross-view settling of a bot's journaled message (real controllers, gated storage) > a message shown unadmitted and admitted by a run since is never handed back as unsent
+   ↓ cross-view settling of a bot's journaled message (real controllers, gated storage) > a message shown unadmitted is not restored while another view's run holds the claim, so it runs once
+   ↓ cross-view settling of a bot's journaled message (real controllers, gated storage) > a failed run's delayed journal read never shows over a newer state after the chat was left and reopened
+   ↓ cross-view settling of a bot's journaled message (real controllers, gated storage) > a failed run's delayed journal read never shows over what this view showed since
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a new chat's message is durably saved before its session gets it: a crash at the hand-off leaves it, as possibly sent, never auto-restored
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a new chat's message whose record cannot be saved first is not sent
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a send from a record this view lost to a take-over, already reconciled away before the reservation, is refused: a missing token is a tombstone
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a view suspended after its reservation, whose attempt another view took over meanwhile, never sends it: its admission fails
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a send whose attempt nobody took goes out however long the view was suspended: no clock decides it
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > two sends of the same draft from one view, begun together, send it once
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a steering message stays saved until its run saved it with the chat: a crash before then leaves it for that chat
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a steer still being admitted when a new chat's first save fails is kept, with its chips, as possibly sent: never dropped
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a steer admitted while a new chat's first save is held, which the run never took, is kept with its chips when that save fails
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a steer sent into a new chat stopped before its first save is kept with its chips, never sent on its own
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > messages queued in a new chat behind its first are saved for that chat once it exists
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a bot message not sent here is not said to be cleared while another dispatch holds the bot's claim, and stays in the journal
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a bot message whose journal write is paused while another view takes its draft over is not sent, and leaves the journal
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a send from a draft this view held through atomic writes fails closed once storage stops supporting them
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > words kept for a chat that has a different draft of its own are kept as a message of their own for that chat
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > chips kept for a chat that turned up while it already had chips stay that chat's: never handed to a new chat, restored into the chat
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > an attempt admitted into a run is not taken over on a lapsed lease while its stale view runs it, and goes once
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > an admitted attempt left by a view that died is restored or discarded only when the person resolves it
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > an admitted attempt its view never let go of is resolved only under the explicit warning; one let go of needs no more than the resolution
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a message stopped while it waits for a run slot keeps its saved copy
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > an open chat's typed words alone, sent twice at once, go once
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a new chat's typed words, sent twice at once before their first save, go once
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a message kept for a chat is not put into another chat opened while that chat's draft is read
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > closing a view while its run goes on keeps the steer that run took as the view's own until the run is done: never offered unowned meanwhile
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a steer still being admitted when its view closes stays that view's: its admission lands, it goes once, and then it is let go
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a view closed while its run goes on releases what is still queued behind it at once: never admitted, it does not go
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a new chat saved with its first message whose run could not be saved keeps that chat, and the message as possibly sent: never as unsent
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > an open chat's message saved with the chat whose run could not be saved is kept as possibly sent, not as a failed send to retry
+   ↓ sends are reserved in storage before they go out, and kept unsent messages stay with their chat > a message whose images are too large for the shared 1 MiB value still goes whole; its saved copy keeps the chips without the data and says so on restore
+   ↓ opening run history > bounds concurrent reads, drops old chats, and keeps updates made while loading
+   ↓ Sending before the model list arrives > waits for the list instead of saying no model is set up
+   ↓ Sending before the model list arrives > a new chat started while the view loads is not replaced by the restored last chat
+   ↓ Sending before the model list arrives > still says so when the list arrives empty
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/controller.test.ts > bots' mail and work load apart from the view > loads Team Board work for the current bot roster without reusing an older in-flight request
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ vi.waitFor.timeout test/controller.test.ts:412:46
+    410|       m.c.state.convs = [{ ...before, id: "replacement-bot", title: "R…
+    411|       const current = m.c.loadWork();
+    412|       await vi.waitFor(() => expect(queries).toBe(3), { timeout: 400 }…
+       |                                              ^
+    413|       await current;
+    414|       expect(m.c.state.work?.bots.map(bot => bot.id)).toEqual(["replac…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 115 skipped (116)
+   Start at  09:51:18
+   Duration  2.35s (transform 1.25s, setup 0ms, collect 1.67s, tests 467ms, environment 0ms, prepare 54ms)
+
+error: script "test" exited with code 1

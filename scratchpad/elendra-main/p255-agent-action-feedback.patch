@@ -1,0 +1,78 @@
+diff --git a/apps/agent/src/ui/WorkView.tsx b/apps/agent/src/ui/WorkView.tsx
+index 3945ba653..219785676 100644
+--- a/apps/agent/src/ui/WorkView.tsx
++++ b/apps/agent/src/ui/WorkView.tsx
+@@ -252,25 +252,27 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number })
+   const [runs, setRuns] = useState<ScheduledRun[]>([]);
+   const [busy, setBusy] = useState(false);
+   const acting = useRef(false);
+-  const [failure, setFailure] = useState<{ id: string; text: string } | undefined>();
++  const [failure, setFailure] = useState<string>();
+   const load = () => c.scheduledRuns().then(setRuns, () => setRuns([]));
+   useEffect(() => { void load(); }, [bots]);
+-  if (!runs.length) return null;
++  if (!runs.length && !failure) return null;
+   const act = async (r: ScheduledRun, start: boolean) => {
+     if (acting.current) return;
+     acting.current = true;
+     setBusy(true);
+     setFailure(undefined);
+     try {
+-      await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
++      const confirmed = await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
++      if (!confirmed) setFailure(`Could not confirm ${start ? "start" : "dismiss"} for “${r.label}”.`);
+     } catch (e) {
+-      setFailure({ id: r.id, text: `${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}` });
++      setFailure(`${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}`);
+     } finally { await load(); acting.current = false; setBusy(false); }
+   };
+   return (
+     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
+       <header><h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3><Pill kind="agent">{runs.length}</Pill></header>
+-      <ul class="ag-mail-list">
++      {failure && <p class="bs-error" role="alert">{failure}</p>}
++      {!!runs.length && <ul class="ag-mail-list">
+         {runs.map((r) => (
+           <li key={`${r.botId}:${r.id}`}>
+             <span class="ag-mail-from">{c.state.convs.find((x) => x.id === r.botId)?.title ?? "A bot"}</span>
+@@ -279,10 +281,9 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number })
+             <span class="muted">due {ago(r.scheduledAt)}</span>
+             <Button size="sm" kind="primary" disabled={busy} onClick={() => void act(r, true)}>Start</Button>
+             <Button size="sm" kind="ghost" disabled={busy} onClick={() => void act(r, false)}>Dismiss</Button>
+-            {failure?.id === r.id && <span class="bs-error" role="alert">{failure.text}</span>}
+           </li>
+         ))}
+-      </ul>
++      </ul>}
+     </section>
+   );
+ }
+diff --git a/apps/agent/test/work-view.test.tsx b/apps/agent/test/work-view.test.tsx
+index 5d651c245..1b3284d46 100644
+--- a/apps/agent/test/work-view.test.tsx
++++ b/apps/agent/test/work-view.test.tsx
+@@ -70,6 +70,24 @@ describe("the Work page's scheduled runs", () => {
+     expect(dismissScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
+   });
+ 
++  it.each(["Start", "Dismiss"])("explains an unconfirmed %s even if the run leaves the waiting list", async (action) => {
++    const due = Date.now() - 60_000;
++    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
++    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run]);
++    const actOnRun = action === "Start" ? startScheduledRun : dismissScheduledRun;
++    const removeFromQueue = actOnRun.getMockImplementation()!;
++    actOnRun.mockImplementationOnce(async (bot, id) => {
++      await removeFromQueue(bot, id);
++      return false;
++    });
++    await vi.waitFor(() => expect(button(root, action)).toBeDefined());
++    await act(() => { button(root, action)!.click(); });
++    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain(`Could not confirm ${action.toLowerCase()} for “Daily check”`));
++    expect(button(root, "Start")).toBeUndefined();
++    expect(button(root, "Dismiss")).toBeUndefined();
++    expect(actOnRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
++  });
++
+   it("lists a bot's schedules that wait for the owner, and starts or drops each from there", async () => {
+     const due = Date.now() - 60_000;
+     const runs: ScheduledRun[] = [

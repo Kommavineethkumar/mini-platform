@@ -1,0 +1,30 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.83s
+     Running tests/api.rs (target/debug/deps/api-39257c2efb8fd26a)
+
+running 1 test
+test reviewed_template_mutations_reject_stale_administrators ... FAILED
+
+failures:
+
+---- reviewed_template_mutations_reject_stale_administrators stdout ----
+
+This portal has no operator yet.
+  Setup code: JKJH5-B2KAZ-R78UM-UK4XY-AC5F9
+  Open http://127.0.0.1:50625 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+thread 'reviewed_template_mutations_reject_stale_administrators' (3794431) panicked at crates/mini-portal/tests/api.rs:111:9:
+assertion `left == right` failed: unexpected response: {"error":{"code":"not_found","message":"No such endpoint."}}
+  left: 404
+ right: 200
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    reviewed_template_mutations_reject_stale_administrators
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 35 filtered out; finished in 0.42s
+
+error: test failed, to rerun pass `-p mini-portal --test api`

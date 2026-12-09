@@ -1,0 +1,1 @@
+Agent hooks hotfix signed 1e8912c4 verified on origin/main: 58 Agent tests, 13 filesystem tests, typecheck passed. Requires updated Host and Agent; production unchanged. P168 Portal rehearsal remains next.

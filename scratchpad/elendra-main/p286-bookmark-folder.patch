@@ -1,0 +1,123 @@
+diff --git a/apps/browser/src/ui/BookmarkDialog.tsx b/apps/browser/src/ui/BookmarkDialog.tsx
+index d0953702d..072a0dea1 100644
+--- a/apps/browser/src/ui/BookmarkDialog.tsx
++++ b/apps/browser/src/ui/BookmarkDialog.tsx
+@@ -16,22 +16,24 @@ export function bookmarkedToast(title: string, folderName: string | null): strin
+   return folderName ? `Bookmarked “${name}” in ${folderName}` : `Bookmarked “${name}”`;
+ }
+ 
+-export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void>; onClose: () => void }) {
++export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | "folder-missing">; onClose: () => void }) {
+   useOcclusion(true, "bookmark");
+   const [name, setName] = useState(props.title);
+   const [folder, setFolder] = useState<string>(NO_FOLDER);
++  const folderMissing = folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder);
+   const saving = useRef(false);
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState("");
+   const close = () => { if (!saving.current) props.onClose(); };
+   const save = async () => {
+-    if (saving.current) return;
++    if (saving.current || folderMissing) return;
+     saving.current = true;
+     setBusy(true);
+     setError("");
+     const title = name.trim() || props.title;
+     try {
+-      await props.onSave({ title, folder: folder === NO_FOLDER ? null : folder });
++      const result = await props.onSave({ title, folder: folder === NO_FOLDER ? null : folder });
++      if (result === "folder-missing") setError("That bookmark folder no longer exists. Choose a current folder.");
+     } catch {
+       setError("Could not confirm this bookmark. Check Bookmarks before trying again.");
+     } finally {
+@@ -41,10 +43,10 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
+   };
+   return (
+     <Dialog title="Add bookmark" width={360} onClose={close}
+-      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
++      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
+       <Field label="Name" value={name} onInput={setName} onEnter={save} disabled={busy} autoFocus />
+-      <Select label="Folder" value={folder} onChange={setFolder} disabled={busy}
+-        options={[{ value: NO_FOLDER, label: "No folder" }, ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
++      <Select label="Folder" value={folder} onChange={(next) => { setFolder(next); setError(""); }} disabled={busy}
++        options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
+       {error && <ErrorNote error={error} />}
+     </Dialog>
+   );
+diff --git a/apps/browser/src/ui/Main.toolbar.test.ts b/apps/browser/src/ui/Main.toolbar.test.ts
+index 854c5e432..a679d1f05 100644
+--- a/apps/browser/src/ui/Main.toolbar.test.ts
++++ b/apps/browser/src/ui/Main.toolbar.test.ts
+@@ -11,7 +11,7 @@ vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>
+ 
+ import { Main } from "./Main";
+ import { ready as init, mini } from "../mini";
+-import { boot, tabs } from "../state";
++import { bookmarks, boot, tabs } from "../state";
+ 
+ const handlers = new Map<string, (input: any) => any>();
+ let root: HTMLElement;
+@@ -186,3 +186,45 @@ it("waits for Find composition and ignores a held Enter before running one fresh
+   expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(["確認"]);
+   expect(count()).toBe("1 of 2");
+ });
++
++it("does not save a new bookmark to a folder another Browser view removed", async () => {
++  const key = "browser.bookmarks";
++  const original = await mini.kv.get(key);
++  const removed = { id: "removed-fixture-folder", name: "Travel" };
++  const current = { id: "current-fixture-folder", name: "Travel" };
++  try {
++    bookmarks.value = { folders: [removed], items: [] };
++    await mini.kv.set(key, bookmarks.value);
++    await call("toolbar.commit", { text: "https://bookmark-fixture.example/", row: null, alt: false, meta: false });
++    const dialog = () => root.querySelector('[role="dialog"][aria-label="Add bookmark"]')!;
++    const save = () => [...dialog().querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
++    const choose = (id: string) => act(() => {
++      const select = dialog().querySelector("select")!;
++      select.value = id;
++      select.dispatchEvent(new Event("change", { bubbles: true }));
++    });
++    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, cancelable: true })); });
++    const name = dialog().querySelector("input")!;
++    await act(() => { name.value = "Reviewed directions"; name.dispatchEvent(new Event("input", { bubbles: true })); });
++    await choose(removed.id);
++    const latest = { folders: [current], items: [] };
++    await mini.kv.set(key, latest); // Other view replaced the folder, but has the same display name.
++    await act(async () => { save().click(); });
++    await vi.waitFor(() => expect(!dialog() || !!dialog().querySelector('[role="alert"]')).toBe(true));
++    expect(await mini.kv.get(key)).toEqual(latest);
++    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Choose a current folder");
++    expect(name.value).toBe("Reviewed directions");
++    expect(save().disabled).toBe(true);
++
++    await choose(current.id);
++    await act(async () => { save().click(); });
++    await vi.waitFor(() => expect(dialog()).toBeNull());
++    expect(await mini.kv.get(key)).toEqual({ folders: [current], items: [
++      expect.objectContaining({ title: "Reviewed directions", folder: current.id, url: "https://bookmark-fixture.example/" }),
++    ] });
++  } finally {
++    if (original === undefined) await mini.kv.delete(key);
++    else await mini.kv.set(key, original);
++    bookmarks.value = { folders: [], items: [] };
++  }
++});
+diff --git a/apps/browser/src/ui/Main.tsx b/apps/browser/src/ui/Main.tsx
+index b4b84cccc..ff812311f 100644
+--- a/apps/browser/src/ui/Main.tsx
++++ b/apps/browser/src/ui/Main.tsx
+@@ -376,7 +376,12 @@ export function Main() {
+     mini.ui.toast("Bookmark removed");
+   }
+   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
+-    await mutateBookmarks((s) => bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now() }));
++    let missing = false;
++    await mutateBookmarks((s) => {
++      missing = choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder);
++      return missing ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now() });
++    });
++    if (missing) return "folder-missing" as const;
+     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
+     setBookmarkAsk((current) => current === ask ? null : current);
+     mini.ui.toast(bookmarkedToast(choice.title, folder));

@@ -1,0 +1,52 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ❯ test/ui.test.tsx (17 tests | 2 failed | 15 skipped) 173ms
+   ↓ drafts and hands the live text to the Agent
+   ↓ standalone keeps the Check-ins heading
+   ↓ in the shell hides the duplicate heading and retitles when switching to release gates
+   × protects saved release sign-offs when the checklist read is pending 67ms
+     → expected false to be true // Object.is equality
+   × protects saved release sign-offs when the checklist read is failed 105ms
+     → expected false to be true // Object.is equality
+   ↓ keeps newer typing when a requested task draft arrives late
+   ↓ ignores task draft success from the previous workspace
+   ↓ ignores task draft failure from the previous workspace
+   ↓ ignores pulled draft sources that arrive after a workspace switch
+   ↓ keeps an explicitly chosen health when a task draft arrives late
+   ↓ keeps a newer draft after the previous check-in is posted
+   ↓ keeps a late post confirmation out of the next workspace
+   ↓ keeps the posted check-in and newer draft when the snapshot is refused
+   ↓ requires choosing the snapshot audience again after switching projects
+   ↓ does not share a release report without a confirmed board
+   ↓ hides the old check-in feed immediately after switching project
+   ↓ hides the old check-in feed immediately after switching account
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > protects saved release sign-offs when the checklist read is pending
+ FAIL  test/ui.test.tsx > protects saved release sign-offs when the checklist read is failed
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ test/ui.test.tsx:81:26
+     79|     await vi.waitFor(() => expect(host.textContent).toContain("Checkli…
+     80|   }
+     81|   expect(add().disabled).toBe(true);
+       |                          ^
+     82|   await act(() => add().click());
+     83|   expect(mocks.beforeSet).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 15 skipped (17)
+   Start at  00:00:55
+   Duration  939ms (transform 219ms, setup 0ms, collect 323ms, tests 173ms, environment 191ms, prepare 48ms)
+

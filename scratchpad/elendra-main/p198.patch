@@ -1,0 +1,106 @@
+diff --git a/apps/teamboard/src/TaskSheet.tsx b/apps/teamboard/src/TaskSheet.tsx
+index cf4e42cbf0c124db0ddf44c0a9784e636436b778..c96da23977f6f291a8cf764538f6d8dfa61b70b6 100644
+--- a/apps/teamboard/src/TaskSheet.tsx
++++ b/apps/teamboard/src/TaskSheet.tsx
+@@ -118,6 +118,8 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
+   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
+   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
+   const [comments, setComments] = useState<Comment[] | null>(null);
++  const [commentLoadError, setCommentLoadError] = useState<string | null>(null);
++  const [commentRetry, setCommentRetry] = useState(0);
+   const [replyTo,setReplyTo] = useState<string | null>(null);
+   const [text, setText] = useState("");
+   const [posting, setPosting] = useState(false);
+@@ -142,11 +144,22 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
+ 
+   useEffect(() => {
+     let live = true;
+-    const refresh=()=>api.comments(task.id).then(c=>{if(live)setComments(c);}).catch(e=>{if(live){setComments([]);setError(explain(e));}});
++    let latest = 0;
++    const refresh = async () => {
++      const request = ++latest;
++      try {
++        const rows = await api.comments(task.id);
++        if (!live || request !== latest) return;
++        setComments(rows);
++        setCommentLoadError(null);
++      } catch (e) {
++        if (live && request === latest) setCommentLoadError(explain(e));
++      }
++    };
+     void refresh();
+-    const off=data.board.personal?undefined:onTaskChanges(()=>void refresh());
++    const off = data.board.personal ? undefined : onTaskChanges(() => void refresh());
+     return () => { live = false; off?.(); };
+-  }, [task.id,task.commentCount]);
++  }, [api, task.id, task.commentCount, data.board.personal, commentRetry]);
+ 
+   // everything that is not "unchanged" goes into one patch
+   const patch = useMemo(() => {
+@@ -473,7 +486,11 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
+ 
+           <div class="comments">
+             <div class="cap">Comments{comments && comments.length > 0 ? ` · ${comments.length}` : ""}</div>
+-            {comments === null && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
++            {commentLoadError && <div class="cm">
++              <div role="status">Could not load comments. {comments ? "Showing the last loaded comments. " : ""}{commentLoadError}</div>
++              <Button size="sm" onClick={() => { setCommentLoadError(null); setCommentRetry(value => value + 1); }}>Retry comments</Button>
++            </div>}
++            {comments === null && !commentLoadError && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
+             {comments?.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>No comments yet.</div>}
+             {comments?.map((c) => (
+               <div class="cm" key={c.id}>
+diff --git a/apps/teamboard/test/task-refresh.test.tsx b/apps/teamboard/test/task-refresh.test.tsx
+index 992e52fbdfc69128a09f415c6e92a351e16312a5..41223f4e93dd415f80402b0d751c643413aa0b22 100644
+--- a/apps/teamboard/test/task-refresh.test.tsx
++++ b/apps/teamboard/test/task-refresh.test.tsx
+@@ -175,6 +175,49 @@ describe("task sheet comments", () => {
+     expect(mention.disabled).toBe(false);
+   });
+ 
++  it.each(["old list", "old error"] as const)("does not let a stale %s replace newer comments", async (outcome) => {
++    const original: Comment = { id:"root", taskId:task.id, author:task.createdBy, via:null, body:"First comment", createdAt:10 };
++    const reply: Comment = { ...original, id:"next", body:"New teammate reply", createdAt:20 };
++    let finish!: (r: { comments: Comment[] }) => void;
++    let fail!: (err: Error) => void;
++    const earlier = new Promise<{ comments: Comment[] }>((resolve, reject) => { finish = resolve; fail = reject; });
++    let gets = 0;
++    const request = await show(false, async (method, path) => {
++      if (method !== "GET" || !path.endsWith("/comments")) return { members:[] };
++      return ++gets === 1 ? { comments:[original] } : gets === 2 ? earlier : { comments:[original, reply] };
++    });
++    await burst();
++    await burst();
++    expect(reads(request)).toBe(3);
++    expect(root.textContent).toContain(reply.body);
++    await act(async () => {
++      if (outcome === "old error") fail(new Error("Old connection timed out."));
++      else finish({ comments:[original] });
++      await vi.advanceTimersByTimeAsync(0);
++    });
++    expect(root.textContent).toContain(reply.body);
++    expect(root.textContent).not.toContain("Old connection timed out.");
++  });
++
++  it("keeps the last loaded comments when a refresh fails and retries with only a read", async () => {
++    const original: Comment = { id:"root", taskId:task.id, author:task.createdBy, via:null, body:"First comment", createdAt:10 };
++    let gets = 0;
++    const request = await show(false, async (method, path) => {
++      if (method !== "GET" || !path.endsWith("/comments")) return { members:[] };
++      if (++gets === 2) throw new Error("Temporary connection issue.");
++      return { comments:[original] };
++    });
++    await burst();
++    expect(root.textContent).toContain(original.body);
++    expect(root.textContent).not.toContain("No comments yet.");
++    const retry = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Retry comments")!;
++    await act(async () => { retry.click(); await vi.advanceTimersByTimeAsync(0); });
++    expect(root.textContent).toContain(original.body);
++    expect(root.textContent).not.toContain("Could not load comments");
++    expect(reads(request)).toBe(3);
++    expect(request.mock.calls.every(c => c[0] === "GET")).toBe(true);
++  });
++
+   it("does not refetch on a personal board", async () => {
+     const request = await show(true);
+     await burst();

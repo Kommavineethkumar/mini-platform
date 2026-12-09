@@ -1,0 +1,57 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard
+
+ ❯ test/my-tasks-refresh.test.tsx (2 tests | 2 failed) 123ms
+   × keeps the newest assigned-task refresh on screen and in the sidebar 65ms
+     → expected 'Old task list' to be 'New task list' // Object.is equality
+   × does not publish a task refresh after leaving the account 58ms
+     → expected [ 'New account task', …(1) ] to deeply equal [ 'New account task' ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/my-tasks-refresh.test.tsx > keeps the newest assigned-task refresh on screen and in the sidebar
+AssertionError: expected 'Old task list' to be 'New task list' // Object.is equality
+
+Expected: "New task list"
+Received: "Old task list"
+
+ ❯ test/my-tasks-refresh.test.tsx:40:22
+     38|   await vi.waitFor(() => expect(listText()).toBe("New task list"));
+     39|   await act(async () => release(tasks("Old task list")));
+     40|   expect(listText()).toBe("New task list");
+       |                      ^
+     41|   expect(fixture.sidebar.mock.calls.map(([rows]) => rows[0].title)).to…
+     42| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/my-tasks-refresh.test.tsx > does not publish a task refresh after leaving the account
+AssertionError: expected [ 'New account task', …(1) ] to deeply equal [ 'New account task' ]
+
+- Expected
++ Received
+
+  [
+    "New account task",
++   "Previous account task",
+  ]
+
+ ❯ test/my-tasks-refresh.test.tsx:53:69
+     51|   await act(async () => release(tasks("Previous account task")));
+     52|   expect(listText()).toBe("New account task");
+     53|   expect(fixture.sidebar.mock.calls.map(([rows]) => rows[0].title)).to…
+       |                                                                     ^
+     54| });
+     55| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  20:10:31
+   Duration  937ms (transform 263ms, setup 0ms, collect 348ms, tests 123ms, environment 215ms, prepare 48ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/teamboard:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/my-tasks-refresh.test.tsx

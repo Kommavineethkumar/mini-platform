@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests src/myrequests.test.tsx src/myrequests-withdrawal-live.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ↓ src/myrequests-withdrawal-live.test.tsx (1 test | 1 skipped)
+ ✓ src/myrequests.test.tsx (18 tests) 1774ms
+
+ Test Files  1 passed | 1 skipped (2)
+      Tests  18 passed | 1 skipped (19)
+   Start at  16:11:06
+   Duration  2.85s (transform 525ms, setup 0ms, collect 1.40s, tests 1.77s, environment 253ms, prepare 84ms)
+
+$ tsc -p tsconfig.json --noEmit

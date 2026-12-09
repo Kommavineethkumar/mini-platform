@@ -1,0 +1,309 @@
+diff --git a/crates/mini-portal/src/http.rs b/crates/mini-portal/src/http.rs
+index 14e2cfbb3..ade2da035 100644
+--- a/crates/mini-portal/src/http.rs
++++ b/crates/mini-portal/src/http.rs
+@@ -542,6 +542,7 @@ pub fn router(state: PortalState) -> Router {
+             get(list_templates).post(create_template),
+         )
+         .route("/orgs/{org}/templates/effective", get(effective_template))
++        .route("/orgs/{org}/templates/operations/{operation}", get(read_template_creation).post(write_template_creation))
+         .route(
+             "/templates/{id}",
+             put(update_template).delete(delete_template),
+@@ -2570,6 +2571,23 @@ async fn create_template(
+     .map(|t| json!({"template": t})))
+ }
+ 
++async fn read_template_creation(
++    State(s): State<PortalState>,
++    Auth(c): Auth,
++    Path((org, operation)): Path<(String, String)>,
++) -> ApiResult {
++    read!(s, c, |tx, u| admin::read_template_creation(tx, u, &org, &operation))
++}
++
++async fn write_template_creation(
++    State(s): State<PortalState>,
++    Auth(c): Auth,
++    Path((org, operation)): Path<(String, String)>,
++    JsonIn(input): JsonIn<admin::TemplateCreationIn>,
++) -> ApiResult {
++    write!(s, c, |tx, u| admin::write_template_creation(tx, u, &org, &operation, input))
++}
++
+ async fn update_template(
+     State(s): State<PortalState>,
+     Auth(c): Auth,
+diff --git a/crates/mini-portal/src/service/admin.rs b/crates/mini-portal/src/service/admin.rs
+index 47308474d..6b149c48b 100644
+--- a/crates/mini-portal/src/service/admin.rs
++++ b/crates/mini-portal/src/service/admin.rs
+@@ -48,21 +48,29 @@ pub fn create_template(
+ ) -> MiniResult<Template> {
+     let org = find_org(tx, org_key)?;
+     perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
+-    let scope_id = match scope_kind {
+-        ScopeKind::Org => org.id.clone(),
++    let scope_id = template_scope(tx, &org.id, scope_kind, scope_id)?;
++    insert_template(tx, user, org.id, scope_kind, scope_id, name, items)
++}
++
++fn template_scope(tx: &mut dyn Tx, org: &str, scope_kind: ScopeKind, scope_id: Option<&str>) -> MiniResult<String> {
++    match scope_kind {
++        ScopeKind::Org => Ok(org.to_string()),
+         ScopeKind::Workspace => {
+             let w = orgs::find_ws(tx, scope_id.ok_or_else(|| MiniError::invalid("scopeId is required for workspace templates."))?)?;
+-            if w.org_id != org.id {
++            if w.org_id != org {
+                 return Err(MiniError::invalid("That workspace is not in this organization."));
+             }
+-            w.id
++            Ok(w.id)
+         }
+-        _ => return Err(MiniError::invalid("Templates are for an org or a workspace.")),
+-    };
++        _ => Err(MiniError::invalid("Templates are for an org or a workspace.")),
++    }
++}
++
++fn insert_template(tx: &mut dyn Tx, user: &User, org: String, scope_kind: ScopeKind, scope_id: String, name: &str, items: Vec<TemplateItem>) -> MiniResult<Template> {
+     check_items(tx, &items)?;
+     let t = Template {
+         id: new_id("tpl"),
+-        org_id: org.id.clone(),
++        org_id: org,
+         scope_kind,
+         scope_id,
+         name: clean_name(name, "Template name")?,
+@@ -71,10 +79,92 @@ pub fn create_template(
+         updated_at: now_ms(),
+     };
+     tx.insert_template(&t)?;
+-    audit(tx, Some(&org.id), Some(user), "template.create", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
++    audit(tx, Some(&t.org_id), Some(user), "template.create", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
+     Ok(t)
+ }
+ 
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++pub struct TemplateCreationIn {
++    expected_actor_id: String,
++    expected_org_id: String,
++    scope_kind: ScopeKind,
++    scope_id: String,
++    name: String,
++    items: Vec<TemplateItem>,
++}
++
++fn template_operation_org(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str) -> MiniResult<Org> {
++    if !(16..=128).contains(&operation.len())
++        || !operation.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
++    {
++        return Err(MiniError::invalid("Invalid template operation ID."));
++    }
++    let org = find_org(tx, org_key)?;
++    perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
++    Ok(org)
++}
++
++fn template_receipt(org: &str, operation: &str, state: &str) -> Value {
++    json!({"orgId": org, "operationId": operation, "state": state})
++}
++
++fn recorded_template(tx: &mut dyn Tx, org: &str, id: &str) -> MiniResult<Template> {
++    tx.template_by_id(id)?.filter(|t| t.org_id == org)
++        .ok_or_else(|| MiniError::not_found("Recorded template is unavailable."))
++}
++
++fn existing_template_receipt(t: &Template, operation: &str, created_at: i64) -> Value {
++    let mut result = template_receipt(&t.org_id, operation, if t.updated_at == created_at { "recorded" } else { "changed" });
++    result["templateId"] = json!(t.id);
++    result["scopeKind"] = json!(t.scope_kind);
++    result["scopeId"] = json!(t.scope_id);
++    result["createdAt"] = json!(created_at);
++    result
++}
++
++pub fn read_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str) -> MiniResult<Value> {
++    let org = template_operation_org(tx, user, org_key, operation)?;
++    let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? else {
++        return Ok(template_receipt(&org.id, operation, "not_recorded"));
++    };
++    let Some(id) = receipt.template_id else {
++        return Ok(template_receipt(&org.id, operation, "removed"));
++    };
++    let t = recorded_template(tx, &org.id, &id)?;
++    Ok(existing_template_receipt(&t, operation, receipt.created_at))
++}
++
++pub fn write_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str, input: TemplateCreationIn) -> MiniResult<Value> {
++    let org = template_operation_org(tx, user, org_key, operation)?;
++    if input.expected_actor_id != user.id {
++        return Err(MiniError::forbidden("The signed-in administrator changed. Review the template again."));
++    }
++    if input.expected_org_id != org.id {
++        return Err(conflict("The organization changed. Review the template again."));
++    }
++    if let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? {
++        let Some(id) = receipt.template_id else {
++            return Ok(template_receipt(&org.id, operation, "removed"));
++        };
++        let t = recorded_template(tx, &org.id, &id)?;
++        if t.updated_at != receipt.created_at {
++            return Ok(existing_template_receipt(&t, operation, receipt.created_at));
++        }
++        if t.scope_kind != input.scope_kind || t.scope_id != input.scope_id || t.name != clean_name(&input.name, "Template name")? || t.items != input.items {
++            return Err(conflict("This operation already recorded different template details."));
++        }
++        return Ok(existing_template_receipt(&t, operation, receipt.created_at));
++    }
++    let scope_id = template_scope(tx, &org.id, input.scope_kind, Some(&input.scope_id))?;
++    if scope_id != input.scope_id {
++        return Err(conflict("The template destination changed. Review it again."));
++    }
++    let t = insert_template(tx, user, org.id, input.scope_kind, scope_id, &input.name, input.items)?;
++    tx.record_template_creation(&t, operation)?;
++    Ok(existing_template_receipt(&t, operation, t.updated_at))
++}
++
+ pub fn list_templates(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+     let org = find_org(tx, org_key)?;
+     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+diff --git a/crates/mini-portal/src/store/mod.rs b/crates/mini-portal/src/store/mod.rs
+index 13c3f62fd..2897c2f6a 100644
+--- a/crates/mini-portal/src/store/mod.rs
++++ b/crates/mini-portal/src/store/mod.rs
+@@ -20,6 +20,12 @@ use std::sync::Arc;
+ /// `(request id, state, decided-at, stored reason)` of a recent request with the same idempotency key.
+ pub type GatewayIdempotencyCandidate = (String, String, i64, Option<String>);
+ 
++/// Creation identity without a copy of the template's name or contents.
++pub struct TemplateCreation {
++    pub template_id: Option<String>,
++    pub created_at: i64,
++}
++
+ /// Immutable result of one explicitly reviewed rollout promotion attempt.
+ pub struct RolloutPromotionOutcome {
+     pub review: String,
+@@ -394,6 +400,8 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
+     fn listings_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<Vec<Listing>>;
+ 
+     // templates
++    fn template_creation(&mut self, org: &str, actor: &str, operation: &str) -> MiniResult<Option<TemplateCreation>>;
++    fn record_template_creation(&mut self, t: &Template, operation: &str) -> MiniResult<()>;
+     fn insert_template(&mut self, t: &Template) -> MiniResult<()>;
+     fn template_by_id(&mut self, id: &str) -> MiniResult<Option<Template>>;
+     fn update_template(&mut self, t: &Template) -> MiniResult<()>;
+diff --git a/crates/mini-portal/src/store/sqlite.rs b/crates/mini-portal/src/store/sqlite.rs
+index c7a7f2e68..40793d5e6 100644
+--- a/crates/mini-portal/src/store/sqlite.rs
++++ b/crates/mini-portal/src/store/sqlite.rs
+@@ -1506,6 +1506,15 @@ CREATE INDEX IF NOT EXISTS project_checkin_operations_project ON project_checkin
+     Migration { name: "workspace_access_withdrawal_history_index", hooks: &[], sql: r#"
+ CREATE INDEX IF NOT EXISTS workspace_access_withdrawal_history
+ ON workspace_access_withdrawal_receipts(org_id, user_id, withdrawn_at DESC, id DESC);
++"# },
++    Migration { name: "template_creation_operations", hooks: &[], sql: r#"
++CREATE TABLE IF NOT EXISTS template_creation_operations(
++  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
++  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
++  operation_id TEXT NOT NULL,
++  template_id TEXT UNIQUE REFERENCES templates(id) ON DELETE SET NULL,
++  created_at INTEGER NOT NULL,
++  PRIMARY KEY(org_id, actor_id, operation_id));
+ "# },
+ ];
+ 
+@@ -4277,6 +4286,20 @@ impl Tx for SqliteTx<'_> {
+         )
+     }
+ 
++    fn template_creation(&mut self, org: &str, actor: &str, operation: &str) -> MiniResult<Option<super::TemplateCreation>> {
++        self.one(
++            "SELECT template_id, created_at FROM template_creation_operations WHERE org_id=?1 AND actor_id=?2 AND operation_id=?3",
++            params![org, actor, operation],
++            |r| Ok(super::TemplateCreation { template_id: r.get(0)?, created_at: r.get(1)? }),
++        )
++    }
++    fn record_template_creation(&mut self, t: &Template, operation: &str) -> MiniResult<()> {
++        self.exec(
++            "INSERT INTO template_creation_operations(org_id, actor_id, operation_id, template_id, created_at) VALUES (?1,?2,?3,?4,?5)",
++            params![t.org_id, t.updated_by, operation, t.id, t.updated_at],
++        )?;
++        Ok(())
++    }
+     fn insert_template(&mut self, t: &Template) -> MiniResult<()> {
+         self.exec(
+             "INSERT INTO templates(id, org_id, scope_kind, scope_id, name, items_json, updated_by, updated_at) \
+diff --git a/crates/mini-portal/tests/api.rs b/crates/mini-portal/tests/api.rs
+index 22fdfde01..e7350feff 100644
+--- a/crates/mini-portal/tests/api.rs
++++ b/crates/mini-portal/tests/api.rs
+@@ -843,6 +843,66 @@ fn org_required_listing_and_effective_template() {
+     assert!(ts["templates"].as_array().unwrap().iter().any(|t| t["name"] == "Default apps"));
+ }
+ 
++#[test]
++fn template_creation_receipt_survives_restart_without_recreating() {
++    let dir = tempfile::tempdir().unwrap();
++    let p = start_at(dir.path(), false, vec![]);
++    let w = world(&p);
++    let (second, second_id) = p.join(&w.op, &w.org, "receipt-admin@acme.test", "admin", &[]);
++    let (member, _) = p.join(&w.op, &w.org, "receipt-member@acme.test", "member", &[&w.eng]);
++    let actor = p.ok(p.get("/me", &w.op))["user"]["id"].clone();
++    let base = format!("/orgs/{}/templates", w.org);
++    let first = format!("{base}/operations/template-operation-first");
++    let neighbor = format!("{base}/operations/template-operation-other");
++    p.ok(p.upload(&w.op, &package("dev.fixture.notes", "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
++    let body = json!({
++        "expectedActorId": actor, "expectedOrgId": w.org, "scopeKind": "workspace", "scopeId": w.eng,
++        "name": "Fixture defaults", "items": [{"packageId": "dev.fixture.notes", "required": true}]
++    });
++    assert_eq!(p.ok(p.get(&first, &w.op))["state"], "not_recorded");
++    assert_eq!(p.get(&first, &member).0, 403);
++    assert_eq!(p.post(&first, &second, body.clone()).0, 403);
++    let response = p.agent.post(&format!("{}{first}", p.base))
++        .header("Authorization", &format!("Bearer {}", w.op)).send_json(&body).unwrap();
++    assert_eq!(response.status().as_u16(), 200);
++    drop(response);
++    let mut other = body.clone();
++    other["expectedActorId"] = json!(second_id);
++    other["items"][0]["required"] = json!(false);
++    let other = p.ok(p.post(&neighbor, &second, other));
++    assert_eq!(other["state"], "recorded");
++    drop(p);
++
++    let p = start_at(dir.path(), false, vec![]);
++    let receipt = p.ok(p.get(&first, &w.op));
++    assert_eq!(receipt["state"], "recorded");
++    assert_eq!(receipt["scopeId"], w.eng);
++    assert_ne!(receipt["templateId"], other["templateId"]);
++    assert!(receipt.get("template").is_none());
++    assert_eq!(p.ok(p.get(&first, &second))["state"], "not_recorded");
++    assert_eq!(p.ok(p.post(&first, &w.op, body.clone())), receipt);
++    let mut wrong = body.clone();
++    wrong["items"][0]["required"] = json!(false);
++    assert_eq!(p.post(&first, &w.op, wrong).0, 409);
++    let mut wrong_scope = body.clone();
++    wrong_scope["scopeId"] = json!(w.support);
++    assert_eq!(p.post(&first, &w.op, wrong_scope).0, 409);
++    let id = receipt["templateId"].as_str().unwrap();
++    let endpoint = format!("/templates/{id}");
++    p.ok(p.put(&endpoint, &second, json!({"name": "Changed defaults"})));
++    assert_eq!(p.ok(p.get(&first, &w.op))["state"], "changed");
++    assert_eq!(p.ok(p.post(&first, &w.op, body.clone()))["state"], "changed");
++    p.ok(p.call("DELETE", &endpoint, Some(&second), None));
++    assert_eq!(p.ok(p.get(&first, &w.op))["state"], "removed");
++    assert_eq!(p.ok(p.post(&first, &w.op, body))["state"], "removed");
++    assert_eq!(p.ok(p.get(&neighbor, &second)), other);
++    let all = p.ok(p.get(&base, &second));
++    assert_eq!(all["templates"].as_array().unwrap().iter().filter(|t| t["name"] == "Fixture defaults").count(), 1);
++    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &second));
++    // world() creates the built-in org template in addition to the two deliberate writes.
++    assert_eq!(audit["audit"].as_array().unwrap().iter().filter(|a| a["action"] == "template.create").count(), 3);
++}
++
+ #[test]
+ fn reviewed_template_mutations_reject_stale_administrators() {
+     let p = start();

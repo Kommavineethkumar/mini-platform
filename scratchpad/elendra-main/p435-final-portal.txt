@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests src/lazy-sections.test.ts src/packet-history-ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/lazy-sections.test.ts (9 tests) 1242ms
+   ✓ entry > loads only the island for the island view  492ms
+ ✓ src/packet-history-ui.test.ts (18 tests | 5 skipped) 1440ms
+
+ Test Files  2 passed (2)
+      Tests  22 passed | 5 skipped (27)
+   Start at  14:36:53
+   Duration  2.51s (transform 560ms, setup 0ms, collect 670ms, tests 2.68s, environment 331ms, prepare 89ms)
+
+$ tsc -p tsconfig.json --noEmit

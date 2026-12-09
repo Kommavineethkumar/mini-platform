@@ -1,0 +1,64 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/app-keys.test.tsx (29 tests | 1 failed | 28 skipped) 241ms
+   ↓ flushes reading progress when the Shell parks the view or the document hides
+   ↓ App keys act on the state the previous key left > r pressed twice with no render in between ends in the starting view
+   ↓ App keys act on the state the previous key left > N next-page presses move N pages, and stop at the last page
+   ↓ App keys act on the state the previous key left > N zoom-in presses apply N zoom steps
+   ↓ App keys act on the state the previous key left > a size key right after r acts on the view r switched to
+   ↓ App keys act on the state the previous key left > Escape right after s closes the sidebar s opened
+   ↓ App keys act on the state the previous key left > Escape right after Ctrl+F closes the find bar Ctrl+F opened
+   ↓ App keys act on the state the previous key left > typing in a field still suppresses the shortcuts
+   ↓ App keys act on the state the previous key left > listens once while mounted and not at all after unmount
+   ↓ the hand tool shortcut > Shift+H turns the hand tool on and off, and says so
+   ↓ the hand tool shortcut > two presses with no render in between end in the starting tool
+   ↓ the hand tool shortcut > plain h does not touch the tool
+   ↓ switching views keeps the page > leaving the reading view lands on the page it was on, not where the pane was scrolled
+   ↓ switching views keeps the page > entering the reading view keeps the reported page
+   ↓ a link to a destination > goes to the page and reports it
+   ↓ a link to a destination > neither scrolls nor reports when it resolves after another document has opened
+   ↓ a link to a destination > is followed in the document open now, not the one a link was first followed in
+   ↓ a link to a destination > places the point for the rotation at each follow, not the rotation at the first
+   ↓ sends Save to Notes once and does not close a reopened menu when it finishes
+   ↓ does not claim a save or retry when its reply is lost (new document: false)
+   ↓ does not claim a save or retry when its reply is lost (new document: true)
+   ↓ uses the Shell's cancelled outcome without claiming that Notes saved
+   ↓ uses the Shell's pending outcome without claiming that Notes saved
+   ↓ uses the Shell's none outcome without claiming that Notes saved
+   ↓ uses the Shell's error outcome without claiming that Notes saved
+   ↓ hands the original PDF passage to Agent once (new PDF: false)
+   ↓ hands the original PDF passage to Agent once (new PDF: true)
+   ↓ a web link > whose send fails after another document has opened is neither copied nor toasted
+   × keeps Reader Find open and on the same match for composition or held Enter 240ms
+     → expected true to be false // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/app-keys.test.tsx > keeps Reader Find open and on the same match for composition or held Enter
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ cb test/app-keys.test.tsx:455:75
+    453|     };
+    454|     await act(() => { expect(typeKey("Enter", { isComposing: true }).d…
+    455|     await act(() => { expect(typeKey("Enter", {}, true).defaultPrevent…
+       |                                                                           ^
+    456|     await act(() => { expect(typeKey("Enter", { repeat: true }).defaul…
+    457|     expect(count()).toBe("1 of 2");
+ ❯ Module.u ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12
+ ❯ test/app-keys.test.tsx:455:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 28 skipped (29)
+   Start at  05:50:37
+   Duration  2.04s (transform 346ms, setup 0ms, collect 1.30s, tests 241ms, environment 199ms, prepare 66ms)
+

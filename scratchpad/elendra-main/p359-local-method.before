@@ -1,0 +1,19 @@
+  const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
+    if (!room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    setProblem(null);
+    try {
+      const current = room.get(v.id);
+      if (current?.seq !== seq || current?.pending) {
+        setProblem("This thread changed. Review its current state before resolving or reopening it.");
+        return;
+      }
+      // Use exactly the revision rendered with the button, not a merge against a newer copy.
+      await room.update(v.id, { ...v.value, ...resolution(done ? me : null, Date.now()) }, { ifSeq: seq });
+    } catch (e) {
+      if (liveRoom.current !== room) return;
+      setProblem(e instanceof CollabConflictError ? "This thread changed. Review its current state before resolving or reopening it."
+        : isCollabPermissionError(e) ? "Your access to this canvas is view only, so the thread was not updated." : explain(e));
+    }
+  };
+
+  const shown = focus ? views.filter((v) => v.value.frame === focus) : views;

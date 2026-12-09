@@ -1,0 +1,147 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests collab.ui -t 'brief and its open editor'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/collab.ui.test.tsx (10 tests | 1 failed | 9 skipped) 120ms
+   ↓ Notes in a team workspace > syncs notes and the pinned order between teammates
+   ↓ Notes in a team workspace > shows who is here and who is editing, and tells teammates what I have open
+   ↓ Notes for a view-only role > viewer: shows the note, marks the editor read-only and sends nothing
+   ↓ Notes for a view-only role > guest: shows the note, marks the editor read-only and sends nothing
+   ↓ Notes for a view-only role > announces a change of access politely and unlocks the editor
+   ↓ Personal isolation > my personal copy starts from the team's notes and stays apart from them
+   ↓ Personal isolation > a viewer can write in their personal copy
+   ↓ Personal isolation > a personal workspace keeps its notes in local storage and opens no room
+   ↓ Personal isolation > moving from a team workspace to a personal one closes the room and announces it
+   × closes a project brief and its open editor when Notes changes project 119ms
+     → expected <section class="brief" …(2)>…(4)</section> to be null
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/collab.ui.test.tsx > closes a project brief and its open editor when Notes changes project
+AssertionError: expected <section class="brief" …(2)>…(4)</section> to be null
+
+- Expected: 
+null
+
++ Received: 
+<section
+  aria-label="Project brief"
+  class="brief"
+  data-mini-region="brief"
+>
+  <header
+    class="brief-head"
+  >
+    <h2
+      class="brief-title"
+    >
+      Project brief
+      <span
+        class="muted"
+      >
+         · 
+        Design
+      </span>
+    </h2>
+    <ul
+      aria-label="People here"
+      class="presence-stack"
+    />
+    <button
+      class="btn ghost sm"
+      type="button"
+    >
+      Back to notes
+    </button>
+  </header>
+  <div
+    aria-live="polite"
+    class="sr-only"
+    role="status"
+  >
+    
+  </div>
+  <p
+    class="brief-note"
+    role="note"
+  >
+    You can read this brief but not edit it (
+    member
+    ).
+  </p>
+  <ul
+    aria-label="Sections"
+    class="brief-sections"
+  >
+    <li
+      class="brief-section sel"
+    >
+      <div
+        aria-label="Editing Original project plan"
+        class="brief-editor"
+        role="group"
+      >
+        <label>
+          Heading 
+          <input
+            autofocus="true"
+            maxlength="200"
+          />
+        </label>
+        <label>
+          Text 
+          <textarea
+            rows="6"
+          />
+        </label>
+        <p
+          class="brief-note"
+          role="status"
+        >
+          This section was deleted from the shared brief. You can keep your text as a draft on this device.
+        </p>
+        <div
+          class="brief-actions"
+        >
+          <button
+            class="btn primary sm"
+            title="Ctrl/⌘+Enter"
+            type="button"
+          >
+            Keep local draft
+          </button>
+          <button
+            class="btn sm"
+            title="Escape"
+            type="button"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </li>
+  </ul>
+</section>
+
+ ❯ test/collab.ui.test.tsx:360:62
+    358|   await act(() => { c.setScope(changed); });
+    359|   await tick();
+    360|   expect(host.querySelector('[aria-label="Project brief"]')).toBeNull(…
+       |                                                              ^
+    361|   expect(host.textContent).not.toContain("Only this first project.");
+    362|   expect(host.querySelector("textarea")?.value).not.toBe(draft);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 skipped (10)
+   Start at  23:16:02
+   Duration  1.00s (transform 383ms, setup 0ms, collect 499ms, tests 120ms, environment 144ms, prepare 39ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/notes@1.0.0 test: `vitest run --passWithNoTests collab.ui -t 'brief and its open editor'`
+Exit status 1

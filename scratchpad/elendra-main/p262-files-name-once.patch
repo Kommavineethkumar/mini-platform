@@ -1,0 +1,84 @@
+diff --git a/apps/files/src/App.tsx b/apps/files/src/App.tsx
+index 78e982419..3b59d59c5 100644
+--- a/apps/files/src/App.tsx
++++ b/apps/files/src/App.tsx
+@@ -98,6 +98,8 @@ export function App() {
+   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
+   const [nameDialog, setNameDialog] = useState<{ mode: "create" | "rename"; target: string } | null>(null);
+   const [nameValue, setNameValue] = useState("");
++  const [namePending, setNamePending] = useState(false);
++  const submittingName = useRef(false);
+   const [nameError, setNameError] = useState("");
+   const dirtyRef = useRef(false);
+   const nameRef = useRef<HTMLInputElement>(null);
+@@ -244,8 +246,12 @@ export function App() {
+     catch (e) { restoreComparison.current = null; setRestoreTarget(null); setDiffText(""); setError(explain(e)); }
+     finally { restoreFlight.current = false; setRestoring(false); }
+   };
++  const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
+   const submitName = async () => {
+-    if (!nameDialog) return;
++    if (!nameDialog || submittingName.current) return;
++    submittingName.current = true;
++    setNamePending(true);
++    setNameError("");
+     try {
+       const name = requireLeafName(nameValue);
+       if (nameDialog.mode === "create") {
+@@ -266,6 +272,7 @@ export function App() {
+         void api.bookmarks().then((r) => setBookmarks(r.bookmarks)).catch(() => {});
+       }
+     } catch (e) { setNameError(explain(e)); }
++    finally { submittingName.current = false; setNamePending(false); }
+   };
+   const saveEdit = async () => {
+     if (!selection) return;
+@@ -383,7 +390,7 @@ export function App() {
+       </section>
+     </div>
+     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
+-    {nameDialog && <Dialog title={nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "create" ? `Created in ${path || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={() => setNameDialog(null)} footer={<><Button onClick={() => setNameDialog(null)}>Cancel</Button><Button kind="primary" onClick={() => void submitName()}>{nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} onInput={(e) => { setNameValue(e.currentTarget.value); setNameError(""); }} onKeyDown={(e) => { if (e.key === "Enter") void submitName(); }} />{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
++    {nameDialog && <Dialog title={nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "create" ? `Created in ${path || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName()}>{nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(); } }} />{namePending && <p class="muted" role="status">Waiting for Files to confirm…</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
+     {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
+       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
+       <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+diff --git a/apps/files/test/ui.test.tsx b/apps/files/test/ui.test.tsx
+index 6ad2cbc7f..c7c95bc8d 100644
+--- a/apps/files/test/ui.test.tsx
++++ b/apps/files/test/ui.test.tsx
+@@ -232,6 +232,35 @@ describe("Checkpoints rewind", () => {
+     expect(host.textContent).toContain("Discard unsaved changes?");
+   });
+ 
++  it("keeps a pending file name open and sends one create for a rapid shortcut and click", async () => {
++    apiMocks.create.mockClear();
++    let refuse!: (reason: Error) => void;
++    apiMocks.create.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
++    await mount();
++    await click(host.querySelector('[aria-label="New file"]'));
++    const name = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
++    await type(name, "pending.txt");
++    await act(() => {
++      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
++      byText("Create file")?.click();
++    });
++    try {
++      expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("pending.txt");
++      expect(name.readOnly).toBe(true);
++      await act(() => {
++        byText("Cancel")?.click();
++        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
++      });
++      expect(host.querySelector('input[aria-label="Name"]')).toBe(name);
++    } finally {
++      await act(async () => { refuse(new Error("Fixture refused the create")); await Promise.resolve(); });
++      apiMocks.create.mockClear();
++    }
++    expect(host.querySelector('[role="alert"]')?.textContent ?? "").toContain("Fixture refused");
++    expect(name.value).toBe("pending.txt");
++    expect(name.readOnly).toBe(false);
++  });
++
+   it("creates a new file from the dialog and shows the validation error for a bad name", async () => {
+     await mount();
+     await click(host.querySelector('[aria-label="New file"]'));

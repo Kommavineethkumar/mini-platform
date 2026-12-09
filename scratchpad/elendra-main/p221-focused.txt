@@ -1,0 +1,16 @@
+
+> @mini-app/agent@1.5.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> vitest run test/bot-header.test.tsx test/bot-panels-confirm.test.tsx test/ui-threads.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/bot-panels-confirm.test.tsx (7 tests) 504ms
+ ✓ test/bot-header.test.tsx (17 tests) 668ms
+ ✓ test/ui-threads.test.tsx (18 tests) 1013ms
+
+ Test Files  3 passed (3)
+      Tests  42 passed (42)
+   Start at  10:44:08
+   Duration  3.25s (transform 4.01s, setup 0ms, collect 4.36s, tests 2.18s, environment 817ms, prepare 177ms)
+

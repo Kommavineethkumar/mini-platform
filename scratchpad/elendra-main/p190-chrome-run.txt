@@ -1,0 +1,2 @@
+Running src/frame/resumeFocus.browser.mjs
+Restore focus: real typing survived before and during delayed focus; an untouched pane received focus.

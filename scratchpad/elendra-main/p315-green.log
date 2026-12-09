@@ -1,0 +1,14 @@
+$ vitest run test/bot-history-studio.test.tsx test/bot-history.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/bot-history.test.ts (23 tests) 13ms
+ ✓ test/bot-history-studio.test.tsx (18 tests) 1938ms
+   ✓ what keeps a version > saving the profile: history starts with the bot as it was, then the save  735ms
+
+ Test Files  2 passed (2)
+      Tests  41 passed (41)
+   Start at  06:30:56
+   Duration  7.01s (transform 1.98s, setup 0ms, collect 5.41s, tests 1.95s, environment 196ms, prepare 146ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,16 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/integrations.test.ts src/integrations.private.test.ts src/ui/Main.reader.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ✓ src/integrations.private.test.ts (10 tests) 6ms
+ ✓ src/integrations.test.ts (11 tests) 6ms
+ ✓ src/ui/Main.reader.test.ts (7 tests) 176ms
+
+ Test Files  3 passed (3)
+      Tests  28 passed (28)
+   Start at  09:41:14
+   Duration  1.93s (transform 914ms, setup 0ms, collect 1.47s, tests 189ms, environment 700ms, prepare 183ms)
+

@@ -1,0 +1,33 @@
+diff --git a/apps/reader/src/ReviewPanel.tsx b/apps/reader/src/ReviewPanel.tsx
+index 6b6f09a2f2f8b04579a9842f98c7f07c3b7c5278..2c9434d6f44949002f1dc93b3bd27b8316c52985 100644
+--- a/apps/reader/src/ReviewPanel.tsx
++++ b/apps/reader/src/ReviewPanel.tsx
+@@ -141,6 +141,8 @@ function ReviewPane(p: ReviewPanelProps) {
+     return next;
+   });
+   const [error, setError] = useState("");
++  const [actionError, setActionError] = useState<{ key: string; message: string }>();
++  const visibleError = actionError?.key === key ? actionError.message : error;
+   const [busy, setBusy] = useState(false);
+   const [receiptNote, setReceiptNote] = useState<{ key: string; message: string }>();
+   const submitting = useRef(false);
+@@ -150,8 +152,9 @@ function ReviewPane(p: ReviewPanelProps) {
+     submitting.current = true;
+     setBusy(true);
+     setError("");
++    setActionError(undefined);
+     try { await fn(); }
+-    catch (e) { setError(explainReview(e)); }
++    catch (e) { setActionError({ key, message:explainReview(e) }); }
+     finally { submitting.current = false; setBusy(false); }
+   };
+ 
+@@ -386,7 +389,7 @@ function ReviewPane(p: ReviewPanelProps) {
+           </button>
+         </p>)}
+         {receiptNote?.key === key && <p class="note-status" role="status">{receiptNote.message}</p>}
+-        {error && <p class="err-line" role="alert">{error}</p>}
++        {visibleError && <p class="err-line" role="alert">{visibleError}</p>}
+       </div>
+     </aside>
+   );

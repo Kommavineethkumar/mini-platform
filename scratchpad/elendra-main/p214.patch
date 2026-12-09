@@ -1,0 +1,75 @@
+diff --git a/apps/canvas/src/FeedbackPanel.tsx b/apps/canvas/src/FeedbackPanel.tsx
+index 7f0cb38500845ab8616fa23fd0a8cc0494479280..2ee71b0eabd334c28f317b4f799f79a285ed6d55 100644
+--- a/apps/canvas/src/FeedbackPanel.tsx
++++ b/apps/canvas/src/FeedbackPanel.tsx
+@@ -46,6 +46,8 @@ export function FeedbackPanel(p: FeedbackProps) {
+   const [problem, setProblem] = useState<string | null>(null);
+   const liveRoom = useRef(room);
+   liveRoom.current = room;
++  const liveFocus = useRef(focus);
++  liveFocus.current = focus;
+   const [drafts, setDrafts] = useState<{ room: FeedbackRoom; frames: Map<ShapeId, string> } | null>(null);
+   const draft = room && drafts?.room === room && focus ? drafts.frames.get(focus) ?? "" : "";
+   const setDraft = (text: string, sentDraft?: string) => {
+@@ -94,6 +96,7 @@ export function FeedbackPanel(p: FeedbackProps) {
+     if (!room) return false;
+     setProblem(null);
+     try { await go(room); return true; } catch (e) {
++      if (liveRoom.current !== room || liveFocus.current !== focus) return false;
+       setProblem(isCollabPermissionError(e) ? "Your access to this canvas is view only, so the comment was not saved." : explain(e));
+       return false;
+     }
+diff --git a/apps/canvas/test/collab.ui.test.tsx b/apps/canvas/test/collab.ui.test.tsx
+index 3ae776a8a80f3c810df8f653bd029e547723c262..7001a2c2e6ba749e2328a2584dd6ec1b0102f13b 100644
+--- a/apps/canvas/test/collab.ui.test.tsx
++++ b/apps/canvas/test/collab.ui.test.tsx
+@@ -84,7 +84,7 @@ function merge(base: any, mine: any, theirs: any): unknown | null {
+ /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
+ type Stored = { value?: unknown; seq: number; by: string; tomb?: true };
+ /** Another room in the same workspace (the canvas's comments): its own entries, log and seq. */
+-interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void; readonly waiting: number }
++interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void; readonly waiting: number }
+ function relay(name = "canvas") {
+   let head = 0, paused = false, allowed = Infinity;
+   const rooms = new Map<string, OtherRoom>();
+@@ -2241,6 +2241,40 @@ describe("Comments on frames", () => {
+       .toMatchObject([{ thread:original, text:"Submitted reply" }]);
+   });
+ 
++  it("keeps a delayed Canvas comment error off a different frame", async () => {
++    const asha = await teammate();
++    await twoFrames(asha);
++    const notes = await notesOf();
++    await mount(teamScope("member"));
++    await tick(40);
++    await pickFrame(1);
++    await vi.waitFor(() => expect(commentButton()?.disabled).toBe(false));
++    await click(commentButton());
++    await vi.waitFor(() => expect(field("Comment on Frame 1")).not.toBeNull());
++    await fillFrame(1, "First private draft");
++    const room = net.room(FEEDBACK_ROOM);
++    const send = (n: number) => click(must(field(`Comment on Frame ${n}`)?.closest("form")?.querySelector('button[type="submit"]'), "comment button"));
++    room.pause(); room.refuseAfter(0);
++    try {
++      await send(1);
++      expect(room.waiting).toBe(1);
++      await pickFrame(2);
++      await vi.waitFor(() => expect(field("Comment on Frame 2")).not.toBeNull());
++      await fillFrame(2, "Second private draft");
++    } finally { room.resume(); }
++    await tick(80);
++    expect(field("Comment on Frame 2")?.value).toBe("Second private draft");
++    expect(host.textContent).not.toContain("The portal refused these ops.");
++    expect(notes.entries()).toEqual([]);
++    await pickFrame(1);
++    expect(field("Comment on Frame 1")?.value).toBe("First private draft");
++    try {
++      await send(1);
++      await vi.waitFor(() => expect(host.textContent).toContain("The portal refused these ops."));
++      expect(notes.entries()).toEqual([]);
++    } finally { room.refuseAfter(Infinity); }
++  });
++
+   it("does not clear a different frame's draft when the first frame's send is acknowledged late", async () => {
+     const asha = await teammate();
+     await twoFrames(asha);

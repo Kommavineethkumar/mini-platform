@@ -1,0 +1,16 @@
+$ vitest run --passWithNoTests src/template-creation-ui.test.tsx src/template-actions.test.tsx src/template-creation-api.test.ts src/templatepreview.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/template-creation-ui.test.tsx (4 tests) 745ms
+   ✓ closes an unrecorded save explicitly and recovers a lost close response without repeating it  374ms
+ ✓ src/template-actions.test.tsx (9 tests) 50ms
+ ✓ src/templatepreview.test.tsx (3 tests) 23ms
+ ✓ src/template-creation-api.test.ts (7 tests) 5ms
+
+ Test Files  4 passed (4)
+      Tests  23 passed (23)
+   Start at  09:23:37
+   Duration  4.40s (transform 1.18s, setup 0ms, collect 1.95s, tests 821ms, environment 762ms, prepare 186ms)
+
+$ tsc -p tsconfig.json --noEmit

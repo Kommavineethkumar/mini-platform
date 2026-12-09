@@ -1,0 +1,505 @@
+diff --git a/apps/portal/src/portal.ts b/apps/portal/src/portal.ts
+index 2a465f7bd..1ecf8415a 100644
+--- a/apps/portal/src/portal.ts
++++ b/apps/portal/src/portal.ts
+@@ -1195,6 +1195,49 @@ export async function templates(o: string): Promise<Template[]> {
+   return asList(await req("GET", `/orgs/${enc(o)}/templates`), "templates").map(normTemplate);
+ }
+ export const createTemplate = (o: string, body: { scopeKind: string; scopeId: string; name: string; items: TemplateItem[] }) => req("POST", `/orgs/${enc(o)}/templates`, body);
++export type TemplateCreationScope = {
++  account: string;
++  actor: string;
++  org: string;
++  operation: string;
++  scopeKind: "org" | "workspace";
++  scopeId: string;
++};
++export type TemplateCreationReceipt =
++  | { state: "not_recorded" | "removed" }
++  | { state: "recorded" | "changed"; templateId: string; createdAt: number };
++
++async function templateCreation(scope: TemplateCreationScope, input?: { name: string; items: TemplateItem[] }): Promise<TemplateCreationReceipt> {
++  const { account, actor, org, operation, scopeKind, scopeId } = scope;
++  const path = `/orgs/${enc(org)}/templates/operations/${enc(operation)}`;
++  let reply: Record<string, unknown> | null;
++  try {
++    reply = await req(input ? "POST" : "GET", path, input && {
++      expectedActorId: actor, expectedOrgId: org, scopeKind, scopeId, name: input.name, items: input.items,
++    }, account);
++  } catch (e) {
++    const err = toPortalError(e);
++    if (err.code === "not_found" && err.message === "No such endpoint.") {
++      throw toPortalError({ code: "not_found", message: "This Portal does not support verified template creation. Update Portal before creating a template." });
++    }
++    throw err;
++  }
++  if (reply?.operationId === operation && reply.orgId === org) {
++    const { state, templateId, createdAt } = reply;
++    if (state === "not_recorded" || state === "removed") return { state };
++    if ((state === "recorded" || state === "changed") && reply.scopeKind === scopeKind && reply.scopeId === scopeId &&
++        typeof templateId === "string" && /^tpl_[A-Za-z0-9_-]+$/.test(templateId) &&
++        typeof createdAt === "number" && Number.isSafeInteger(createdAt) && createdAt > 0) {
++      return { state, templateId, createdAt };
++    }
++  }
++  throw toPortalError({ code: "invalid_input", message: "Portal did not confirm this exact template operation." });
++}
++
++export const createReviewedTemplate = (scope: TemplateCreationScope, input: { name: string; items: TemplateItem[] }) =>
++  templateCreation(scope, input);
++export const readTemplateCreation = (scope: TemplateCreationScope) => templateCreation(scope);
++
+ /** The server only lets a template's name and items change. */
+ export const putTemplate = (id: string, body: { name: string; items: TemplateItem[] }) => req("PUT", `/templates/${enc(id)}`, body);
+ export const deleteTemplate = (id: string) => req("DELETE", `/templates/${enc(id)}`);
+diff --git a/apps/portal/src/sections/Catalog.tsx b/apps/portal/src/sections/Catalog.tsx
+index 122af03b5..d44a364f4 100644
+--- a/apps/portal/src/sections/Catalog.tsx
++++ b/apps/portal/src/sections/Catalog.tsx
+@@ -10,6 +10,7 @@ import { scopeLabel, usePackageNames } from "./common";
+ import { StagedRollouts } from "./StagedRollouts";
+ import { CapabilitiesCard, ScanCard } from "./ListingFacts";
+ import { templatePreview } from "../templatepreview";
++import { templateCreationJournal } from "../templateCreationJournal";
+ import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
+ import type { Listing, Template, TemplateItem } from "../types";
+ 
+@@ -269,37 +270,71 @@ function Templates() {
+   const cat = useResource(() => api.catalog({ org }), [org]);
+   const [target, setTarget] = useState("org");
+   const targets = [{ value: "org", label: `${s.org.name} (everyone)` }, ...(wsRes.data ?? []).map((w) => ({ value: bare(w.id), label: w.name }))];
+-  const existing = tpls.data?.find((t) => (target === "org" ? t.scopeKind === "org" : t.scopeKind === "workspace" && bare(t.scopeId) === target));
++  const [opened, setOpened] = useState<{ target: string; id: string }>();
++  const preferred = opened?.target === target ? opened.id : undefined;
++  const existing = tpls.data?.find(t =>
++    (target === "org" ? t.scopeKind === "org" : t.scopeKind === "workspace" && bare(t.scopeId) === target) && (!preferred || t.id === preferred));
+   const targetName = targets.find((t) => t.value === target)?.label ?? "";
+ 
+   return (
+     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-end", flexWrap: "wrap" }}>
+-        <Select label="Template for" width={260} value={target} options={targets} onChange={setTarget} />
++        <Select label="Template for" width={260} value={target} options={targets} onChange={next => { setOpened(undefined); setTarget(next); }} />
+         <div class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 220 }}>Apps installed for members when they join, or when they are added to a workspace. Required apps cannot be removed by members; suggested ones are offered.</div>
+       </div>
+       <Async res={tpls} rows={3}>
+-        {() => <Async res={cat} rows={1}>{(items) => <TemplateEditor target={target} targetName={targetName} existing={existing} catalog={items.map((c) => ({ id: c.packageId, name: c.name }))} onSaved={tpls.reload} />}</Async>}
++        {() => <Async res={cat} rows={1}>{(items) => <TemplateEditor target={target} targetName={targetName} existing={existing} catalog={items.map((c) => ({ id: c.packageId, name: c.name }))} onSaved={tpls.reload} onCreated={id => setOpened({ target, id })} />}</Async>}
+       </Async>
+     </div>
+   );
+ }
+ 
+-type TemplateEditorProps = { target: string; targetName: string; existing?: Template; catalog: { id: string; name: string }[]; onSaved: () => Promise<void> };
++type TemplateEditorProps = { target: string; targetName: string; existing?: Template; catalog: { id: string; name: string }[]; onSaved: () => Promise<void>; onCreated?: (id: string) => void };
++
++function templateHostWorkspace(): string {
++  try { return mini.context?.workspace ?? ""; }
++  catch { return ""; }
++}
+ 
+ export function TemplateEditor(props: TemplateEditorProps) {
+   const s = useSession();
+   const account = api.getAccount(), org = bare(s.org.id);
+-  return <ScopedTemplateEditor key={JSON.stringify([account, org, props.target])}
+-    {...props} account={account} org={org} />;
++  const actor = bare(s.me?.user.id), hostWorkspace = templateHostWorkspace();
++  return <ScopedTemplateEditor key={JSON.stringify([account, actor, org, hostWorkspace, props.target])}
++    {...props} account={account} org={org} actor={actor} hostWorkspace={hostWorkspace} />;
+ }
+ 
+-function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog, onSaved, account, org }: TemplateEditorProps & { account: string; org: string }) {
++type CreationCheck =
++  | { kind: "loading" | "empty" | "unavailable" }
++  | { kind: "pending"; operation: string; result?: api.TemplateCreationReceipt };
++
++function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog, onSaved, onCreated, account, actor, org, hostWorkspace }: TemplateEditorProps & {
++  account: string; actor: string; org: string; hostWorkspace: string;
++}) {
+   const [existing, setReviewed] = useState(incoming);
+   const [cleanItems, setCleanItems] = useState<TemplateItem[]>(incoming?.items ?? []);
+   const [items, setItems] = useState<TemplateItem[]>(incoming?.items ?? []);
+   const [add, setAdd] = useState("");
+   const { busy, mutate, editingLocked } = useCatalogMutation(account, onSaved);
++  const journal = () => templateCreationJournal(mini.kv, { account, actor, org, hostWorkspace, target });
++  const supportsSavedCheck = !!(account && actor && hostWorkspace);
++  const [creation, setCreation] = useState<CreationCheck>({ kind: supportsSavedCheck ? "loading" : "unavailable" });
++  const live = useRef(true);
++  const sameContext = () => live.current && api.getAccount() === account && templateHostWorkspace() === hostWorkspace;
++  useLayoutEffect(() => {
++    live.current = true;
++    if (supportsSavedCheck) {
++      void journal().read().then(operation => {
++        if (sameContext()) setCreation(operation ? { kind: "pending", operation } : { kind: "empty" });
++      }).catch(() => { if (sameContext()) setCreation({ kind: "unavailable" }); });
++    }
++    return () => { live.current = false; };
++  }, []);
++  const selectedCreation = creation.kind === "pending" && creation.result && "templateId" in creation.result
++    ? creation.result.templateId : undefined;
++  const creationBlocks = creation.kind === "loading" || (supportsSavedCheck && creation.kind === "unavailable") || (creation.kind === "pending" && (!selectedCreation || incoming?.id !== selectedCreation));
++  const editLocked = () => editingLocked() || creationBlocks;
++
+   const [conflict, setConflict] = useState(false);
+   const [triedRefresh, setTriedRefresh] = useState(false);
+   const onWriteError = (error: PortalError) => {
+@@ -314,19 +349,20 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
+   const dirty = itemSignature(items) !== itemSignature(cleanItems);
+   const identity = (t?: Template) => JSON.stringify([t?.id, t?.orgId, t?.scopeKind, t?.scopeId]);
+   const changed = identity(incoming) !== identity(existing) || incoming?.updatedAt !== existing?.updatedAt;
+-  const canReviewLatest = !!existing && !!incoming && identity(incoming) === identity(existing) &&
++  const canReviewLatest = !!incoming && ((!existing && !!selectedCreation && incoming.id === selectedCreation) ||
++    (!!existing && identity(incoming) === identity(existing))) &&
+     typeof incoming.updatedAt === "number" && Number.isSafeInteger(incoming.updatedAt) &&
+     incoming.updatedAt > (conflict ? revision ?? 0 : 0);
+   const needsReview = changed || conflict;
+   const latestChanged = useRef(needsReview);
+   latestChanged.current = needsReview;
+   useLayoutEffect(() => {
+-    if (!changed || conflict || dirty || busy) return;
++    if (!changed || conflict || dirty || busy || creationBlocks) return;
+     setReviewed(incoming);
+     setCleanItems(incoming?.items ?? []);
+     setItems(incoming?.items ?? []);
+     setAdd("");
+-  }, [incoming, changed, conflict, dirty, busy]);
++  }, [incoming, changed, conflict, dirty, busy, creationBlocks]);
+   const exact = (apply: () => Promise<unknown>) => () => {
+     if (latestChanged.current) throw new Error("This template changed. Review the current Portal template first.");
+     return apply();
+@@ -334,8 +370,54 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
+   const addable = catalog.filter((c) => !items.some((i) => i.packageId === c.id));
+   const body = { scopeKind: target === "org" ? "org" : "workspace", scopeId: target === "org" ? org : target, name: existing?.name ?? `${targetName.replace(/ \(everyone\)$/, "")} defaults`, items: items.map((i) => ({ packageId: i.packageId, version: i.version, required: i.required })) };
+ 
++  const creationScope = (operation: string): api.TemplateCreationScope => ({
++    account, actor, org, operation, scopeKind: target === "org" ? "org" : "workspace", scopeId: target === "org" ? org : target,
++  });
++  const showReceipt = (operation: string, result: api.TemplateCreationReceipt, posted = false) => {
++    if (!sameContext()) return;
++    setCreation({ kind: "pending", operation, result });
++    if ("templateId" in result) {
++      if (posted && result.state === "recorded") setCleanItems(items);
++      onCreated?.(result.templateId);
++      void onSaved().catch(() => { /* The template list shows reload errors. */ });
++    }
++  };
++  const checkCreation = (operation: string) => mutate(undefined, async () => {
++    if (!sameContext()) return;
++    showReceipt(operation, await api.readTemplateCreation(creationScope(operation)));
++  });
++  const create = () => mutate(undefined, exact(async () => {
++    if (creation.kind !== "empty" || !sameContext()) return;
++    const operation = await journal().reserve();
++    if (!sameContext()) return;
++    if (!operation) {
++      const pending = await journal().read();
++      if (pending && sameContext()) setCreation({ kind: "pending", operation: pending });
++      return;
++    }
++    setCreation({ kind: "pending", operation });
++    if (latestChanged.current) throw new Error("This template changed. No new template was submitted.");
++    const result = await api.createReviewedTemplate(creationScope(operation), { name: body.name, items: body.items });
++    showReceipt(operation, result, true);
++  }));
++
+   return (
+     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
++      {creation.kind === "pending" && <div role="status">
++        <p>{creation.result?.state === "recorded" ? "Portal confirmed the template you created." :
++          creation.result?.state === "changed" ? "Portal found the template you created, but it has since changed." :
++          creation.result?.state === "removed" ? "Portal confirmed the template you created was removed." :
++          creation.result?.state === "not_recorded" ? "Portal has not recorded this creation. Checking again will not submit it." :
++          "This creation has not been confirmed. Check Portal before starting a new template."}</p>
++        <Button disabled={busy} onClick={() => checkCreation(creation.operation)}>Check template creation</Button>
++        {creation.result?.state === "removed" && <Button disabled={busy} onClick={() => mutate(undefined, async () => {
++          if (!sameContext()) return;
++          const removed = await journal().forget(creation.operation);
++          if (removed && sameContext()) setCreation({ kind: "empty" });
++        })}>Clear removed creation</Button>}
++      </div>}
++      {creation.kind === "unavailable" && (supportsSavedCheck || !existing) &&
++        <Note>This Mini cannot safely check a new template creation on this device.</Note>}
+       {conflict && <div role="status">
+         <p>{triedRefresh && !changed ? "Portal has not returned a newer revision. Your draft is still here." :
+           "Portal refused the old revision. Refresh the current template before trying again."}</p>
+@@ -348,7 +430,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
+         </ul> : <Note>The reviewed template is no longer listed for this target.</Note>}
+         {canReviewLatest
+           ? <Button disabled={busy} onClick={() => {
+-            if (editingLocked() || !incoming) return;
++            if (editLocked() || !incoming) return;
+             setReviewed(incoming);
+             setCleanItems(incoming.items);
+             setConflict(false);
+@@ -359,8 +441,8 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
+       {items.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
+         <Table rows={items} columns={[
+           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Tile icon="box" size={24} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(i.packageId)}</b></span> },
+-          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editingLocked()) setItems(items.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
+-          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editingLocked()) setItems(items.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
++          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(items.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
++          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(items.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
+         ]} />
+       )}
+       {items.length > 0 && (
+@@ -373,20 +455,22 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
+         </Section>
+       )}
+       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
+-        <Select label="Add an app" width={260} value={add} disabled={busy || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editingLocked()) setAdd(value); }} />
+-        <Button disabled={busy || !add} onClick={() => { if (editingLocked()) return; setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
++        <Select label="Add an app" width={260} value={add} disabled={busy || creationBlocks || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editLocked()) setAdd(value); }} />
++        <Button disabled={busy || creationBlocks || !add} onClick={() => { if (editLocked()) return; setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
+         <span style={{ flex: 1 }} />
+-        {existing && <Button kind="danger" disabled={busy || needsReview || revision === undefined} onClick={() => {
+-          if (needsReview || revision === undefined) return;
++        {existing && <Button kind="danger" disabled={busy || creationBlocks || needsReview || revision === undefined} onClick={() => {
++          if (creationBlocks || needsReview || revision === undefined) return;
+           return mutate("Template deleted", exact(() => api.deleteReviewedTemplate(account, existing.id, revision)), {
+             title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template",
+           }, () => setCleanItems(items), onWriteError);
+         }}>Delete</Button>}
+-        <Button kind="primary" disabled={busy || needsReview || !dirty || (!!existing && revision === undefined)} onClick={() => {
+-          if (needsReview || (existing && revision === undefined)) return;
++        <Button kind="primary" disabled={busy || creationBlocks || needsReview || !dirty || (existing ? revision === undefined : creation.kind !== "empty")} onClick={() => {
++          if (creationBlocks || needsReview) return;
++          if (!existing) return create();
++          if (revision === undefined) return;
+           return mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}`,
+-            exact(() => existing && revision !== undefined ? api.putReviewedTemplate(account, existing.id, revision, body) : api.createTemplate(org, body)),
+-            undefined, () => setCleanItems(items), existing ? onWriteError : undefined);
++            exact(() => api.putReviewedTemplate(account, existing.id, revision, body)),
++            undefined, () => setCleanItems(items), onWriteError);
+         }}>Save template</Button>
+       </div>
+       {existing && revision === undefined && <Note>This Portal does not expose a review revision for this template. Existing templates cannot be saved or deleted safely.</Note>}
+diff --git a/apps/portal/src/template-creation-api.test.ts b/apps/portal/src/template-creation-api.test.ts
+new file mode 100644
+index 000000000..d39a44052
+--- /dev/null
++++ b/apps/portal/src/template-creation-api.test.ts
+@@ -0,0 +1,41 @@
++import { afterEach, expect, it, vi } from "vitest";
++import { createReviewedTemplate, readTemplateCreation, type TemplateCreationScope } from "./portal";
++
++const request = vi.hoisted(() => vi.fn());
++vi.mock("./host", async (original) => ({
++  ...(await original<typeof import("./host")>()),
++  mini: { portal: { request } },
++}));
++afterEach(() => request.mockReset());
++
++const scope: TemplateCreationScope = {
++  account: "portal-first", actor: "usr_first", org: "org_one", operation: "operation-123456789",
++  scopeKind: "workspace", scopeId: "ws_one",
++};
++const path = "/orgs/org_one/templates/operations/operation-123456789";
++const receipt = { operationId: scope.operation, orgId: scope.org, scopeKind: scope.scopeKind, scopeId: scope.scopeId, state: "recorded", templateId: "tpl_1", createdAt: 123 };
++
++it("uses the captured account and exact operation, with no mutation on Check", async () => {
++  request.mockResolvedValue(receipt);
++  const input = { name: "Fixture", items: [] };
++  await expect(createReviewedTemplate(scope, input)).resolves.toEqual({ state: "recorded", templateId: "tpl_1", createdAt: 123 });
++  await expect(readTemplateCreation(scope)).resolves.toEqual({ state: "recorded", templateId: "tpl_1", createdAt: 123 });
++  expect(request.mock.calls).toEqual([
++    [scope.account, "POST", path, { expectedActorId: scope.actor, expectedOrgId: scope.org, scopeKind: scope.scopeKind, scopeId: scope.scopeId, ...input }],
++    [scope.account, "GET", path, undefined],
++  ]);
++});
++
++it.each([{ scopeId: "ws_other" }, { operationId: "elsewhere" }, { orgId: "org_two" }, { createdAt: 0 }])(
++  "rejects a mismatched receipt %o without retrying", async wrong => {
++    request.mockResolvedValue({ ...receipt, ...wrong });
++    await expect(readTemplateCreation(scope)).rejects.toThrow("did not confirm this exact template operation");
++    expect(request).toHaveBeenCalledExactlyOnceWith(scope.account, "GET", path, undefined);
++  },
++);
++
++it("reports an unsupported Portal without falling back to legacy creation", async () => {
++  request.mockRejectedValue({ code: "not_found", message: "No such endpoint." });
++  await expect(createReviewedTemplate(scope, { name: "Fixture", items: [] })).rejects.toThrow("does not support verified template creation");
++  expect(request).toHaveBeenCalledTimes(1);
++});
+diff --git a/apps/portal/src/template-creation-ui.test.tsx b/apps/portal/src/template-creation-ui.test.tsx
+new file mode 100644
+index 000000000..30a6add83
+--- /dev/null
++++ b/apps/portal/src/template-creation-ui.test.tsx
+@@ -0,0 +1,136 @@
++// @vitest-environment happy-dom
++import { h, render } from "preact";
++import { act } from "preact/test-utils";
++import { afterEach, expect, it, vi } from "vitest";
++import type { Template } from "./types";
++
++const fixture = vi.hoisted(() => ({
++  actor: "usr_first",
++  account: "account-first",
++  workspace: "account-first/ws_one",
++  kv: new Map<string, unknown>(),
++  create: vi.fn(), check: vi.fn(), legacy: vi.fn(),
++}));
++vi.mock("./session", () => ({ useSession: () => ({
++  org: { id: "org_one" }, me: { user: { id: fixture.actor } },
++}) }));
++vi.mock("./host", async original => ({
++  ...(await original<typeof import("./host")>()),
++  mini: {
++    get context() { return { workspace: fixture.workspace }; },
++    kv: {
++      get: async (key: string) => fixture.kv.get(key),
++      compareExchange: async (key: string, before: unknown, after: unknown) => {
++        if (fixture.kv.get(key) !== before) return false;
++        if (after === undefined) fixture.kv.delete(key);
++        else fixture.kv.set(key, after);
++        return true;
++      },
++    },
++  },
++}));
++vi.mock("./portal", async original => ({
++  ...(await original<typeof import("./portal")>()),
++  getAccount: () => fixture.account, createReviewedTemplate: fixture.create,
++  readTemplateCreation: fixture.check, createTemplate: fixture.legacy,
++}));
++const { TemplateEditor } = await import("./sections/Catalog");
++const root = document.createElement("div");
++const refresh = vi.fn(async () => {});
++const opened = vi.fn();
++const draft = { packageId: "dev.fixture.notes", required: false };
++const created = { id: "tpl_created", orgId: "org_one", scopeKind: "workspace", scopeId: "ws_one", name: "Project defaults", updatedAt: 123, items: [draft] } satisfies Template;
++const neighbor = { ...created, id: "tpl_neighbor", items: [] };
++const renderEditor = async (target = "ws_one", existing?: Template, onCreated = opened, location = root) => {
++  document.body.append(location);
++  await act(() => render(h(TemplateEditor, {
++    target, targetName: "Project", existing,
++    catalog: [{ id: draft.packageId, name: "Notes" }], onSaved: refresh, onCreated,
++  }), location));
++};
++const button = (label: string, location = root) =>
++  [...location.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label)!;
++const click = (label: string, location = root) => act(() => { expect(button(label, location)).toBeTruthy(); button(label, location).click(); });
++const addDraft = async (location = root) => {
++  const input = location.querySelector("select")!;
++  await vi.waitFor(() => expect(input.disabled).toBe(false));
++  await act(() => { input.value = draft.packageId; input.dispatchEvent(new Event("change", { bubbles: true })); });
++  await vi.waitFor(() => expect(button("Add", location).disabled).toBe(false));
++  await click("Add", location);
++  await vi.waitFor(() => expect(button("Save template", location).disabled).toBe(false));
++};
++afterEach(async () => {
++  await act(() => render(null, root));
++  root.remove(); fixture.kv.clear(); vi.clearAllMocks();
++  fixture.create.mockReset(); fixture.check.mockReset();
++  fixture.workspace = "account-first/ws_one";
++});
++
++it("recovers the exact creation through a same-name arrival and editor reopen without another post", async () => {
++  await renderEditor();
++  fixture.create.mockRejectedValueOnce(new Error("Reply was lost"));
++  await addDraft();
++  await click("Save template");
++  await vi.waitFor(() => expect(fixture.create).toHaveBeenCalledTimes(1));
++  const scope = fixture.create.mock.calls[0][0];
++  expect(fixture.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
++    account: fixture.account, actor: fixture.actor, org: "org_one", scopeKind: "workspace", scopeId: "ws_one",
++  }), { name: "Project defaults", items: [draft] });
++  expect([...fixture.kv.values()]).toEqual([scope.operation]);
++  expect(root.textContent).toContain("A new member gets");
++  await renderEditor("ws_one", neighbor);
++  expect(button("Save template").disabled).toBe(true);
++  expect(button("Check template creation")).toBeTruthy();
++  await act(() => render(null, root));
++  await renderEditor("ws_one", neighbor);
++  expect(fixture.create).toHaveBeenCalledTimes(1);
++  fixture.check.mockResolvedValueOnce({ state: "recorded", templateId: created.id, createdAt: created.updatedAt });
++  await vi.waitFor(() => expect(button("Check template creation")?.disabled).toBe(false));
++  await click("Check template creation");
++  expect(fixture.check).toHaveBeenCalledExactlyOnceWith(scope);
++  await vi.waitFor(() => expect(opened).toHaveBeenCalledExactlyOnceWith(created.id));
++  expect(opened).not.toHaveBeenCalledWith(neighbor.id);
++  expect(refresh).toHaveBeenCalledTimes(1);
++  expect(fixture.create).toHaveBeenCalledTimes(1);
++  expect(fixture.legacy).not.toHaveBeenCalled();
++  expect(button("Delete").disabled).toBe(true);
++  await renderEditor("ws_one", created);
++  await vi.waitFor(() => expect(button("Delete")?.disabled).toBe(false));
++});
++
++it("won't publish a second template if two views submit the same target at once", async () => {
++  const second = document.createElement("div");
++  fixture.create.mockRejectedValue(new Error("Reply was lost"));
++  try {
++    await renderEditor();
++    await renderEditor("ws_one", undefined, opened, second);
++    await addDraft();
++    await addDraft(second);
++    await act(() => { button("Save template").click(); button("Save template", second).click(); });
++    await vi.waitFor(() => expect(button("Check template creation", second)).toBeTruthy());
++    expect(fixture.create).toHaveBeenCalledTimes(1);
++    expect(fixture.legacy).not.toHaveBeenCalled();
++  } finally {
++    await act(() => render(null, second));
++    second.remove();
++  }
++});
++
++it("opens neither the old receipt nor its draft when the target changes during Check", async () => {
++  await renderEditor();
++  await addDraft();
++  fixture.create.mockRejectedValueOnce(new Error("Reply was lost"));
++  await click("Save template");
++  await vi.waitFor(() => expect(button("Check template creation")).toBeTruthy());
++  let finish!: (value: { state: "recorded"; templateId: string; createdAt: number }) => void;
++  fixture.check.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++  await click("Check template creation");
++  await vi.waitFor(() => expect(fixture.check).toHaveBeenCalledTimes(1));
++  await renderEditor("ws_two");
++  await act(() => finish({ state: "recorded", templateId: created.id, createdAt: created.updatedAt }));
++  expect(button("Check template creation")).toBeUndefined();
++  expect(root.textContent).not.toContain("A new member gets");
++  expect(opened).not.toHaveBeenCalled();
++  expect(refresh).not.toHaveBeenCalled();
++  expect(fixture.create).toHaveBeenCalledTimes(1);
++});
+diff --git a/apps/portal/src/templateCreationJournal.ts b/apps/portal/src/templateCreationJournal.ts
+new file mode 100644
+index 000000000..5dec26ce3
+--- /dev/null
++++ b/apps/portal/src/templateCreationJournal.ts
+@@ -0,0 +1,35 @@
++import type { Kv } from "@mini/sdk";
++
++type Storage = Pick<Kv, "get" | "compareExchange">;
++export type TemplateJournalScope = {
++  account: string; actor: string; org: string; hostWorkspace: string; target: string;
++};
++
++const operationId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
++
++// Only the operation ID is kept. The original template and its private draft are not copied here.
++export function templateCreationJournal(kv: Storage, scope: TemplateJournalScope) {
++  const { account, actor, org, hostWorkspace, target } = scope;
++  const key = "portal.template-creation.v1." + JSON.stringify([account, actor, org, hostWorkspace, target]);
++  const unavailable = () => new Error("Mini cannot safely keep a template creation reference on this device.");
++  const exchange = async (before: string | undefined, after: string | undefined) => {
++    if (!hostWorkspace || typeof kv.compareExchange !== "function") throw unavailable();
++    const changed = await kv.compareExchange(key, before, after, hostWorkspace);
++    if (typeof changed !== "boolean") throw unavailable();
++    return changed;
++  };
++  return {
++    async read(): Promise<string | undefined> {
++      if (!hostWorkspace || typeof kv.get !== "function" || typeof kv.compareExchange !== "function") throw unavailable();
++      const saved = await kv.get<unknown>(key, hostWorkspace);
++      if (saved === undefined) return undefined;
++      if (typeof saved === "string" && operationId.test(saved)) return saved;
++      throw unavailable();
++    },
++    async reserve(): Promise<string | undefined> {
++      const id = crypto.randomUUID();
++      return await exchange(undefined, id) ? id : undefined;
++    },
++    forget: (operation: string) => exchange(operation, undefined),
++  };
++}

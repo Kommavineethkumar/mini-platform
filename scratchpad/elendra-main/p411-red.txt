@@ -1,0 +1,110 @@
+$ vitest run --passWithNoTests src/ui/Identity.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Identity.test.tsx (10 tests | 2 failed) 24ms
+   ✓ the identity chip > a new tab with nothing typed already says which profile it will sign in with 4ms
+   ✓ the identity chip > an open tab shows its own profile, whatever new tabs use 1ms
+   ✓ the identity chip > a tab whose profile is gone says so instead of naming another profile 0ms
+   ✓ picking the profile for new tabs with the keyboard > the list takes focus; arrows and Enter choose 4ms
+   ✓ picking the profile for new tabs with the keyboard > a digit picks directly 1ms
+   ✓ a project link with no profile here > asks, and opens only where the person says 3ms
+   ✓ a project link with no profile here > claims one link destination and never opens a replaced link after setup 2ms
+   ✓ a project link with no profile here > where profiles cannot be kept apart it offers Personal, said plainly, and no profile 1ms
+   × clear a project profile > uses the current checkbox once and ignores a late clear after the dialog is replaced 5ms
+     → expected "spy" to be called once with arguments: [ 'prj-acme', { remove: true } ]
+
+Received: 
+
+  1st spy call:
+
+  [
+    "prj-acme",
+    {
+-     "remove": true,
++     "remove": false,
+    },
+  ]
+
+  2nd spy call:
+
+  [
+    "prj-acme",
+    {
+-     "remove": true,
++     "remove": false,
+    },
+  ]
+
+
+Number of calls: 2
+
+   × clear a project profile > preserves the checked option and requires an explicit retry after refusal 1ms
+     → expected undefined to be 'Unavailable' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Identity.test.tsx > clear a project profile > uses the current checkbox once and ignores a late clear after the dialog is replaced
+AssertionError: expected "spy" to be called once with arguments: [ 'prj-acme', { remove: true } ]
+
+Received: 
+
+  1st spy call:
+
+  [
+    "prj-acme",
+    {
+-     "remove": true,
++     "remove": false,
+    },
+  ]
+
+  2nd spy call:
+
+  [
+    "prj-acme",
+    {
+-     "remove": true,
++     "remove": false,
+    },
+  ]
+
+
+Number of calls: 2
+
+ ❯ src/ui/Identity.test.tsx:134:28
+    132|     try {
+    133|       await act(() => { checkbox().click(); button("Clear profile").cl…
+    134|       expect(clearProfile).toHaveBeenCalledExactlyOnceWith("prj-acme",…
+       |                            ^
+    135|       expect(onClose).not.toHaveBeenCalled();
+    136|       expect(checkbox().disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/ui/Identity.test.tsx > clear a project profile > preserves the checked option and requires an explicit retry after refusal
+AssertionError: expected undefined to be 'Unavailable' // Object.is equality
+
+- Expected: 
+"Unavailable"
+
++ Received: 
+undefined
+
+ ❯ src/ui/Identity.test.tsx:153:63
+    151|     await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose…
+    152|     await act(() => { checkbox().click(); button("Clear profile").clic…
+    153|     expect(root.querySelector('[role="alert"]')?.textContent).toBe("Un…
+       |                                                               ^
+    154|     expect(checkbox().checked).toBe(true);
+    155|     expect(clearProfile).toHaveBeenCalledTimes(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 8 passed (10)
+   Start at  13:10:52
+   Duration  723ms (transform 197ms, setup 0ms, collect 282ms, tests 24ms, environment 182ms, prepare 44ms)
+
+error: script "test" exited with code 1

@@ -1,0 +1,82 @@
+$ vitest run "test/ui-v3-workspace.test.tsx" -t "never copies blank output"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/ui-v3-workspace.test.tsx (30 tests | 1 failed | 29 skipped) 115ms
+   ↓ 1 · Run timeline: reads fold into one line, everything else stays a row > groupSteps batches consecutive reads and keeps edits, commands, approvals and fan-outs prominent
+   ↓ 1 · Run timeline: reads fold into one line, everything else stays a row > groupSegments orders reasoning, steps and text, with the reads of a turn batched
+   ↓ 1 · Run timeline: reads fold into one line, everything else stays a row > ExploreBatch is one line that opens to its reads; the step list keeps the rest as rows
+   ↓ 2 · Parallel sub-agents and the checklist > a fan-out shows every child's role, status, tokens and time, and opens its trace
+   ↓ 2 · Parallel sub-agents and the checklist > the checklist shows blocked items with their reason and note
+   ↓ 3 · Full output viewer > loads the spilled output, searches all of it, and says honestly what was cut
+   ↓ 3 · Full output viewer > fetches the viewer on the press: the button says so and stays put, and takes focus back on Close and on Escape
+   ↓ 3 · Full output viewer > says when the viewer could not be fetched, and the same button tries again
+   ↓ 4 · Diff: Open in Editor > opens the file at the changed line, from the header and from a hunk
+   ↓ 4 · Diff: Open in Editor > asks the shell for the Editor's view, and the Editor's own action where there is no shell
+   ↓ 4 · Diff: Open in Editor > a step's diff in the thread opens the Editor through the controller
+   ↓ 5 · Versions of a turn, rewind, per-file revert, project instructions > turnBranches finds the versions of a message at the point the chat forked
+   ↓ 5 · Versions of a turn, rewind, per-file revert, project instructions > the message shows ◀ 2/2 ▶ and steps to the other version
+   ↓ 5 · Versions of a turn, rewind, per-file revert, project instructions > Rewind previews what it would do without changing anything, and warns about files changed since
+   ↓ 5 · Versions of a turn, rewind, per-file revert, project instructions > rewindFiles through the controller: a file changed since the run is a conflict unless forced
+   ↓ 5 · Versions of a turn, rewind, per-file revert, project instructions > Inspector: a changed file can be reverted on its own, and project instruction files are listed
+   ↓ 5 · Versions of a turn, rewind, per-file revert, project instructions > Context says so when no project instructions are loaded
+   ↓ 6 · Composer: unknown commands, the queue, and export > says at once when a /word is no command, template or skill
+   ↓ 6 · Composer: unknown commands, the queue, and export > a queued message is edited in place, or sent now by interrupting the run
+   ↓ 6 · Composer: unknown commands, the queue, and export > a bot's queue is shown but cannot be edited, re-routed, interrupted or removed
+   ↓ 6 · Composer: unknown commands, the queue, and export > exports a chat and a run as Markdown, with what each run did when asked
+   ↓ 6 · Composer: unknown commands, the queue, and export > the palette and shortcuts reach export, the mode cycle and branch stepping
+   ↓ retries the first page of Agent output without losing confirmed text
+   ↓ retries the next page of Agent output without losing confirmed text
+   ↓ shares one in-flight page read between Load more and a concurrent search jump
+   ↓ distinguishes a failed output search from no matches and ignores an older query failure
+   ↓ retries the same failed output search without retyping or running anything
+   ↓ keeps the latest search when an earlier output jump finishes late
+   ↓ keeps saved-output matches and offers an exact retry when a jump cannot load its page
+   × never copies blank output while loading or unavailable and copies only the confirmed page 114ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "",
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui-v3-workspace.test.tsx > never copies blank output while loading or unavailable and copies only the confirmed page
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "",
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/ui-v3-workspace.test.tsx:770:25
+    768|   await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    769|   await click(copy("Copy output"));
+    770|   expect(clipboard).not.toHaveBeenCalled();
+       |                         ^
+    771|   expect(copy("Copy output")?.disabled).toBe(true);
+    772|   await act(() => { refuseFirst(new Error("fixture store paused")); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 29 skipped (30)
+   Start at  07:55:43
+   Duration  3.19s (transform 5.08s, setup 0ms, collect 2.34s, tests 115ms, environment 298ms, prepare 82ms)
+
+error: script "test" exited with code 1

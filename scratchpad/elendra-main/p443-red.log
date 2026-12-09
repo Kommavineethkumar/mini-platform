@@ -1,0 +1,65 @@
+$ vitest run --passWithNoTests test/ui.test.tsx -t "once while Reader"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/ui.test.tsx (37 tests | 1 failed | 36 skipped) 24ms
+   ↓ Files view > opens with a populated workspace list and accessible preview controls
+   ↓ Files view > selects a file and renders the inline preview
+   ↓ Files view > keeps the latest preview when an earlier read finishes late
+   ↓ Files view > keeps the newer folder open when an earlier listing arrives late
+   ↓ Files view > keeps a file opened by the shell while New file is saving
+   ↓ Files view > does not create in a different workspace from the one that opened New file
+   ↓ Files view > renders line numbers for code and a collapsible JSON tree
+   ↓ Checkpoints rewind > maps checkpoints to a timeline that ends at the current file
+   ↓ Checkpoints rewind > steps through checkpoints with the scrubber, shows each diff, and restores the inspected one
+   ↓ Checkpoints rewind > edits HTML as its raw markup, never the stripped text
+   ↓ Checkpoints rewind > edits JSON as the file's own text and saves it byte for byte
+   ↓ Checkpoints rewind > asks before dropping unsaved edits when another file is opened, and keeps them on request
+   ↓ Checkpoints rewind > does not ask when nothing was changed
+   ↓ Checkpoints rewind > asks before Restore overwrites unsaved edits, and restores straight away when the editor is clean
+   ↓ Checkpoints rewind > restores without a question when nothing is being edited
+   ↓ Checkpoints rewind > submits the opened revision and keeps an edit private when disk changed
+   ↓ Checkpoints rewind > does not send an unchecked write when the worker gives no revision
+   ↓ Checkpoints rewind > keeps newer typing in the Files editor after an earlier save confirms
+   ↓ Checkpoints rewind > keeps an earlier file's late save success out of the newly opened file
+   ↓ Checkpoints rewind > keeps an earlier file's late save refusal out of the newly opened file
+   ↓ Checkpoints rewind > renames the open file without losing the unsaved text or the dirty state
+   ↓ Checkpoints rewind > keeps a pending file name open and sends one create for a rapid shortcut and click
+   ↓ Checkpoints rewind > creates a new file from the dialog and shows the validation error for a bad name
+   ↓ Checkpoints rewind > renames the selected file and surfaces a conflict from the worker
+   ↓ Checkpoints rewind > Escape in the filter box clears the filter
+   ↓ Checkpoints rewind > copies the file path with an icon-swap button
+   ↓ Checkpoints rewind > offers Open in Reader for a PDF and hands it over as the standard open.file intent
+   ↓ Checkpoints rewind > tells the person to install Reader when nothing handles open.file or open.pdf
+   ↓ Files chrome in and out of Mini's shell > titles the open file, with the app name and folder as the subtitle
+   ↓ Files chrome in and out of Mini's shell > standalone keeps the folder toolbar and breadcrumb rows
+   ↓ Files chrome in and out of Mini's shell > hosted merges navigation and actions into one slim bar
+   ↓ does not replace the selected checkpoint comparison with a slower one
+   ↓ discards an old checkpoint response after Current file
+   ↓ discards an old checkpoint response after Close and reopen
+   ↓ keeps the reopened checkpoint list when the previous list arrives late
+   ↓ restores a checkpoint once on repeated confirmation before repaint
+   × opens a PDF once while Reader is busy and allows a new explicit open afterward 23ms
+     → expected "spy" to be called 1 times, but got 2 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > opens a PDF once while Reader is busy and allows a new explicit open afterward
+AssertionError: expected "spy" to be called 1 times, but got 2 times
+ ❯ test/ui.test.tsx:590:25
+    588|   const open = () => [...host.querySelectorAll("button")].find((b) => …
+    589|   await act(() => { const button = open(); button.click(); button.clic…
+    590|   expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+       |                         ^
+    591|   expect(open().disabled).toBe(true);
+    592|   await act(async () => { finish({ ok: true, handler: "dev.mini.reader…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 36 skipped (37)
+   Start at  15:10:57
+   Duration  1.41s (transform 274ms, setup 0ms, collect 915ms, tests 24ms, environment 236ms, prepare 51ms)
+
+error: script "test" exited with code 1

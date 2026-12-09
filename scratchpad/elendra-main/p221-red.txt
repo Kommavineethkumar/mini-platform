@@ -1,0 +1,57 @@
+
+> @mini-app/agent@1.5.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> vitest run test/bot-header.test.tsx -t 'cleanup preview'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/bot-header.test.tsx (17 tests | 1 failed | 16 skipped) 86ms
+   ↓ The bot's header: who it is and what it is doing > shows the avatar, the name, the role while there is no tagline, and the state in words
+   ↓ The bot's header: who it is and what it is doing > shows the bot's own tagline once it has one
+   ↓ The bot's header: who it is and what it is doing > says a failed last run in words, and draws the avatar in trouble
+   ↓ The bot's header: one menu > has the bot itself (which opens its profile), one menu button and no other header buttons
+   ↓ The bot's header: one menu > lists Start fresh, Edit profile, Open Bot Studio, Duplicate, Export and Delete, in that order
+   ↓ The bot's header: one menu > Edit profile asks the chat for the bot's settings, and closes the menu
+   ↓ The bot's header: one menu > Open Bot Studio opens the Studio on this bot
+   ↓ The bot's header: one menu > Duplicate makes a copy under its own name and opens it
+   ↓ The bot's header: one menu > says why when a copy cannot be made
+   ↓ The bot's header: one menu > Export opens the pack export for this bot alone
+   ↓ The bot's header: one menu > Delete asks about the bot by name, says what goes with it, and deletes it
+   ↓ The bot's header: one menu > Cancel leaves the bot as it was
+   ↓ Deleting from the chat list > names the bot there too
+   ↓ Deleting from the chat list > still asks about a plain chat as a chat
+   ↓ Deleting from the chat list > runs one explicit chat deletion for two confirm clicks in the same tick
+   × Deleting from the chat list > waits for the cleanup preview and never selects optional cleanup after an unreadable preview 85ms
+     → expected false to be true // Object.is equality
+   ↓ Deleting from the chat list > says a run is stopped first while one is going
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/bot-header.test.tsx > Deleting from the chat list > waits for the cleanup preview and never selects optional cleanup after an unreadable preview
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ test/bot-header.test.tsx:256:45
+    254|     const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten…
+    255|     await act(() => render(<DeleteConfirm c={c} cv={cv} running={false…
+    256|     expect(button("Delete chat")?.disabled).toBe(true);
+       |                                             ^
+    257|     expect(remove).not.toHaveBeenCalled();
+    258|     await act(() => { fail(new Error("Preview unavailable")); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 16 skipped (17)
+   Start at  10:43:43
+   Duration  2.14s (transform 3.31s, setup 0ms, collect 1.60s, tests 86ms, environment 173ms, prepare 65ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/agent@1.5.0 test: `vitest run test/bot-header.test.tsx -t 'cleanup preview'`
+Exit status 1

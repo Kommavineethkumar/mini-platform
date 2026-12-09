@@ -1,0 +1,4 @@
+
+> @mini-app/recipes@1.3.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes
+> tsc -p tsconfig.json --noEmit
+

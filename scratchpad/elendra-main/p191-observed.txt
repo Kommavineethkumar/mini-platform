@@ -1,0 +1,49 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests src/ui/DownloadsAudio.test.tsx -t 'old history read'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/DownloadsAudio.test.tsx (9 tests | 1 failed | 8 skipped) 18ms
+   ↓ shows byte progress, cancels from the button, and cancels on removal
+   ↓ offers Reader for a completed PDF with a UUID path and handles unsupported cancel
+   ↓ does not restore dismissed download history after a slow read (Clear)
+   ↓ does not restore dismissed download history after a slow read (Remove old.pdf from the list)
+   ↓ waits for a dismissal already saving when Downloads reopens
+   × counts a new download after the closed popover's old history read finishes 17ms
+     → expected +0 to be 1 // Object.is equality
+   ↓ toggles tab-strip audio, persists state, and exposes mute through the shared context/sidebar commands
+   ↓ calls the host audio and download operations with their exact contracts
+   ↓ keeps dismissed Browser history out of a restarted on-disk profile
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/DownloadsAudio.test.tsx > counts a new download after the closed popover's old history read finishes
+AssertionError: expected +0 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ src/ui/DownloadsAudio.test.tsx:107:38
+    105|   expect(live.downloadsUnseen.value).toBe(1);
+    106|   await act(async () => { finish([]); await delayed; await Promise.res…
+    107|   expect(live.downloadsUnseen.value).toBe(1);
+       |                                      ^
+    108|   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose…
+    109|   expect(live.downloadsUnseen.value).toBe(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  09:51:35
+   Duration  1.51s (transform 653ms, setup 0ms, collect 953ms, tests 18ms, environment 210ms, prepare 64ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/browser@1.0.0 test: `vitest run --passWithNoTests src/ui/DownloadsAudio.test.tsx -t 'old history read'`
+Exit status 1

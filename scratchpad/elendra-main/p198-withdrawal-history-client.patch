@@ -1,0 +1,101 @@
+diff --git a/apps/portal/src/myRequests.ts b/apps/portal/src/myRequests.ts
+index 852be7841..e716d936e 100644
+--- a/apps/portal/src/myRequests.ts
++++ b/apps/portal/src/myRequests.ts
+@@ -47,7 +47,7 @@ export function eitherOf(names: string[]): string {
+ 
+ export function fromAccess(mine: MyAccessRequest[], approversOf: (workspaceId: string) => string[]): MyRequest[] {
+   return mine.map((r) => {
+-    const state: RequestState = r.status === "approved" ? "approved" : r.status === "denied" ? "denied" : "pending";
++    const state: RequestState = r.status === "approved" ? "approved" : r.status === "denied" ? "denied" : r.status === "withdrawn" ? "withdrawn" : "pending";
+     return {
+       key: `workspace:${r.id}`, kind: "workspace", title: `Access to ${r.workspaceName}`, askedAt: r.createdAt, state,
+       decider: state === "pending" ? eitherOf(approversOf(r.workspaceId)) : "",
+diff --git a/apps/portal/src/myrequests.test.tsx b/apps/portal/src/myrequests.test.tsx
+index deb3d2f6c..9196f5836 100644
+--- a/apps/portal/src/myrequests.test.tsx
++++ b/apps/portal/src/myrequests.test.tsx
+@@ -10,7 +10,7 @@ import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFi
+ import type { Listing } from "./types";
+ 
+ const DAY = 86_400_000;
+-const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
++const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+ vi.mock("./host", async (orig) => ({
+   ...(await orig<typeof import("./host")>()),
+   hostStatus: async () => ({ portals: [] }),
+@@ -20,7 +20,7 @@ vi.mock("./host", async (orig) => ({
+     portal: {
+       async request(_: string, method: string, path: string) {
+         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
+-        if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [] }; }
++        if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [], recentWithdrawals: state.recentWithdrawals }; }
+         if (method === "GET" && path === "/workspaces/ws_p/access-requests/war_1") {
+           state.exactReads.push(path);
+           if (state.exactReply === "legacy") throw { status: 404, message: "No such endpoint." };
+@@ -76,6 +76,7 @@ function Harness() {
+ }
+ beforeEach(() => {
+   state.mine = [{ id: "war_1", workspaceId: "ws_p", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 2 * DAY }];
++  state.recentWithdrawals = [];
+   state.devices = [{ id: "d1", name: "New laptop", status: "approved", createdAt: Date.now() - 3 * DAY }];
+   state.listings = [listing({})];
+   state.posts.length = 0;
+@@ -226,3 +227,20 @@ it.each(["approved", "withdrawn", "absent", "mismatch"] as const)("uses the exac
+   expect(state.reads).toBe(from);
+   expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]);
+ });
++
++it("shows recent confirmed withdrawals on a fresh open without changing another pending request", async () => {
++  state.recentWithdrawals = [{ ...state.mine[0], id: "old-request", status: "withdrawn", createdAt: Date.now() - 3 * DAY }];
++  act(() => render(h(Harness, {}), root));
++  await findText("Withdrawn");
++  const list = root.querySelector('[aria-label="My requests"]')!;
++  const sameName = [...list.querySelectorAll("li")].filter(row => row.textContent?.includes("Access to Platform"));
++  expect(sameName).toHaveLength(2);
++  expect(sameName[0].textContent).toContain("Pending");
++  expect(sameName[1].textContent).toContain("Withdrawn");
++  const retired = [...sameName[1].querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("Access to Platform"))!;
++  act(() => retired.click());
++  await findText("Asked");
++  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(false);
++  expect(state.exactReads).toHaveLength(0);
++  expect(state.posts).toHaveLength(0);
++});
+diff --git a/apps/portal/src/sections/MyRequests.tsx b/apps/portal/src/sections/MyRequests.tsx
+index 2c4751b45..b75f3cbff 100644
+--- a/apps/portal/src/sections/MyRequests.tsx
++++ b/apps/portal/src/sections/MyRequests.tsx
+@@ -34,7 +34,7 @@ function ScopedMyRequests() {
+   const accessWaiting = (asked.data?.access?.mine ?? []).filter((r) => r.status === "pending").length;
+   const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length + accessWaiting;
+   const everything = (d: NonNullable<typeof asked.data>): MyRequest[] => newestFirst([
+-    ...fromAccess(d.access?.mine ?? [], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
++    ...fromAccess([...(d.access?.mine ?? []), ...(d.access?.recentWithdrawals ?? [])], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
+     ...fromListings(subs.data ?? [], (l) => l.name ?? nameOf(l.packageId)),
+     ...fromDevices(d.devices),
+   ]);
+diff --git a/apps/portal/src/workspaceAccess.ts b/apps/portal/src/workspaceAccess.ts
+index a638f1d37..2b8b1dace 100644
+--- a/apps/portal/src/workspaceAccess.ts
++++ b/apps/portal/src/workspaceAccess.ts
+@@ -10,7 +10,7 @@ export interface AccessOption { workspaceId: string; name: string; approvers: st
+ export interface AccessRequest { id: string; workspaceId: string; workspaceName: string; requesterId: string; requester: string; createdAt: number }
+ /** One of the caller's own requests. It never says who decided: the portal keeps that for the audit log. */
+ export interface MyAccessRequest { id: string; workspaceId: string; workspaceName: string; status: string; createdAt: number }
+-export interface WorkspaceAccess { available: AccessOption[]; mine: MyAccessRequest[]; toDecide: AccessRequest[] }
++export interface WorkspaceAccess { available: AccessOption[]; mine: MyAccessRequest[]; recentWithdrawals?: MyAccessRequest[]; toDecide: AccessRequest[] }
+ 
+ const str = (v: unknown): string => (typeof v === "string" ? v : "");
+ 
+@@ -34,6 +34,10 @@ export function normWorkspaceAccess(raw: any): WorkspaceAccess {
+       id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
+       status: str(r.status) || "pending", createdAt: Number(r.createdAt) || 0,
+     })),
++    ...(Array.isArray(raw?.recentWithdrawals) ? { recentWithdrawals: list(raw.recentWithdrawals)
++      .filter(r => str(r?.id) && str(r?.workspaceId) && r.status === "withdrawn")
++      .map(r => ({ id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
++        status: "withdrawn", createdAt: Number(r.createdAt) || 0 })) } : {}),
+     toDecide: list(raw?.toDecide).filter((r) => str(r?.id)).map((r) => ({
+       id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
+       requesterId: str(r.requester?.userId), requester: str(r.requester?.name) || str(r.requester?.email) || "Someone",

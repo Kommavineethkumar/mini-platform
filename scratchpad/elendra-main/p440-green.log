@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests test/collab.ui.test.tsx test/conflict.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/conflict.test.ts (12 tests) 2ms
+ ✓ test/collab.ui.test.tsx (11 tests) 1420ms
+   ✓ Notes in a team workspace > shows who is here and who is editing, and tells teammates what I have open  494ms
+
+ Test Files  2 passed (2)
+      Tests  23 passed (23)
+   Start at  14:56:12
+   Duration  2.36s (transform 435ms, setup 0ms, collect 681ms, tests 1.42s, environment 88ms, prepare 76ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,15 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/team-entry.test.ts (11 tests) 52ms
+ ✓ test/ui-wave2.test.tsx (154 tests | 152 skipped) 91ms
+
+ Test Files  2 passed (2)
+      Tests  13 passed | 152 skipped (165)
+   Start at  21:12:01
+   Duration  1.81s (transform 3.27s, setup 0ms, collect 1.98s, tests 144ms, environment 165ms, prepare 81ms)
+
+
+> @mini-app/agent@1.5.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> tsc -p tsconfig.json --noEmit
+

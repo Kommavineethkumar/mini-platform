@@ -1,0 +1,58 @@
+
+> @mini-app/notes@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+> vitest run --passWithNoTests brief.ui -t 'clicked twice quickly'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/brief.ui.test.tsx (18 tests | 1 failed | 17 skipped) 47ms
+   ↓ brief screen > is usable from the keyboard: choose a section, edit, save, cancel
+   ↓ brief screen > shows that an in-flight save cannot take more typing and opens fresh editing when it settles
+   ↓ brief screen > keeps the active edit until it is saved or cancelled before another section opens
+   ↓ brief screen > keeps a section editor open when a teammate deletes the section, then saves only a private draft
+   ↓ brief screen > requires a fresh delete confirmation after a teammate edits the section
+   ↓ brief screen > refuses a reviewed delete when an unseen teammate edit arrives at Portal first
+   ↓ brief screen > shows who is editing which section
+   ↓ brief screen > keeps a same-lines clash as a draft and recovers it with Keep both
+   ↓ brief screen > keeps a conflict draft when a teammate changes the shared text during comparison
+   ↓ brief screen > lets a read-only member read the brief and see editors but not write
+   ↓ brief screen > does not imply a dispatched personal-note share can still be cancelled
+   ↓ brief screen > does not say an offline brief share reached the project
+   ↓ brief screen > does not report cancellation if the brief was stored but the response failed
+   ↓ brief screen > shares a personal note only after the person confirms
+   ↓ P31 real Portal leaves a deleted section gone until the author explicitly restores it
+   ↓ P163 real Portal preserves the submitted text when a teammate wins the same-line edit
+   ↓ P183 real Portal keeps a teammate's latest brief section until fresh confirmation
+   × adds one shared brief section when Add section is clicked twice quickly 47ms
+     → expected [ …(2) ] to have a length of 1 but got 2
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/brief.ui.test.tsx > adds one shared brief section when Add section is clicked twice quickly
+AssertionError: expected [ …(2) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ test/brief.ui.test.tsx:623:16
+    621|   await settle();
+    622|   const sent = orderedSections(b.room()).filter(s => !before.includes(…
+    623|   expect(sent).toHaveLength(1);
+       |                ^
+    624|   expect(sent[0]?.heading).toBe("New section");
+    625|   const editor = a.host.querySelector('.brief-editor[aria-label="Editi…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 17 skipped (18)
+   Start at  23:05:42
+   Duration  1.11s (transform 426ms, setup 0ms, collect 580ms, tests 47ms, environment 210ms, prepare 52ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/notes@1.0.0 test: `vitest run --passWithNoTests brief.ui -t 'clicked twice quickly'`
+Exit status 1

@@ -1,0 +1,51 @@
+$ vitest run --passWithNoTests src/messages-ui.test.ts -t "keeps unread until"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/messages-ui.test.ts (19 tests | 1 failed | 18 skipped) 588ms
+   ↓ the list > lists channels, DMs and mail with unread counts and last lines, aimed at the org Portal shows
+   ↓ the list > filters by kind and searches by title or member, a remote one by its host
+   ↓ the list > moves a conversation up and shows its line when a message arrives live
+   ↓ the list > says which grant is missing when Portal may not use team messages, and tries again
+   ↓ a thread > shows the latest page with a bot's via, mentions, a send that waits, and marks it read
+   × a thread > keeps unread until Portal acknowledges the read mark and retries only deliberately 587ms
+     → expected 'Channel: design. Bea Lund: message 60' to contain '3 unread'
+   ↓ a thread > pages back to the start of the thread
+   ↓ a thread > shows the portal's notice as its own line, never as a person, and a remote sender's host
+   ↓ a thread > shows mail only the reader's bot is in as read-only, and leaves the bot's read mark alone
+   ↓ a thread > adds a message that arrives live
+   ↓ the composer > suggests people after @, sends mentions by address on Enter, and keeps Shift+Enter for a new line
+   ↓ the composer > shows a send that waits offline as pending
+   ↓ new conversations > starts a DM with a person picked by name
+   ↓ new conversations > starts a channel in a workspace or project
+   ↓ new conversations > refuses a remote address while the org does not exchange mail outside, and sends mail to it once it does
+   ↓ members and links > lets the channel's creator remove and add members
+   ↓ members and links > opens a thread at the message a notification links to, paging back to find it
+   ↓ members and links > pages back as far as it takes to reach an old message
+   ↓ sends the current Portal message only once and keeps text typed before confirmation
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/messages-ui.test.ts > a thread > keeps unread until Portal acknowledges the read mark and retries only deliberately
+AssertionError: expected 'Channel: design. Bea Lund: message 60' to contain '3 unread'
+
+Expected: "3 unread"
+Received: "Channel: design. Bea Lund: message 60"
+
+ ❯ src/messages-ui.test.ts:237:46
+    235|     const marks = () => world.calls.filter(([call]) => call === "markR…
+    236|     expect(marks()).toEqual([["markRead", "c1", { seq: 60 }]]);
+    237|     expect(row().getAttribute("aria-label")).toContain("3 unread");
+       |                                              ^
+    238|     await act(() => document.dispatchEvent(new Event("visibilitychange…
+    239|     expect(marks()).toHaveLength(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  12:45:52
+   Duration  985ms (transform 422ms, setup 0ms, collect 36ms, tests 588ms, environment 148ms, prepare 45ms)
+
+error: script "test" exited with code 1

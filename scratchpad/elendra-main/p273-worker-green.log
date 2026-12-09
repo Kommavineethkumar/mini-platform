@@ -1,0 +1,13 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/workspace.test.ts (1 test) 2ms
+ ✓ test/worker.test.ts (6 tests) 9ms
+ ✓ test/revisions.test.ts (12 tests) 10ms
+ ✓ test/notes2.test.ts (17 tests) 11ms
+
+ Test Files  4 passed (4)
+      Tests  36 passed (36)
+   Start at  03:01:33
+   Duration  227ms (transform 61ms, setup 0ms, collect 154ms, tests 32ms, environment 0ms, prepare 120ms)
+

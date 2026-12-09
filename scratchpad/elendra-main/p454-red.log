@@ -1,0 +1,77 @@
+$ vitest run --passWithNoTests test/launch.test.tsx -t "latest recipe input"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes
+
+ ❯ test/launch.test.tsx (13 tests | 1 failed | 12 skipped) 47ms
+   ↓ opens the blueprint from initial view parameters
+   ↓ starts the sheet in the bot's own mode, so an Ask bot is not quietly made Read only
+   ↓ an Open in Recipes for a recipe this view has not loaded yet reads the list again
+   ↓ prefills Browser inputs on cold launch and waits for Run
+   ↓ updates Browser inputs on a direct warm handoff, including the same recipe
+   ↓ updates Browser inputs on a wrapped warm handoff, including the same recipe
+   × runs the latest recipe input and checkbox choice before repaint 47ms
+     → expected "run" to be called once with arguments: [ 'summarise-page', …(2) ]
+
+Received: 
+
+  1st run call:
+
+  [
+    "summarise-page",
+    {
+-     "url": "https://example.org/latest",
++     "url": "https://example.org/old",
+    },
+-   true,
++   false,
+  ]
+
+
+Number of calls: 1
+
+   ↓ starts a recipe only once when Run is clicked twice before repaint
+   ↓ keeps each sidebar recipe busy until its own run finishes
+   ↓ lets the user retry a failed recipe without retrying it automatically
+   ↓ claims one routine save before a same-turn Run now click
+   ↓ keeps routine actions exclusive when Delete routine is pressed first
+   ↓ keeps routine actions exclusive when Save is pressed first
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/launch.test.tsx > runs the latest recipe input and checkbox choice before repaint
+AssertionError: expected "run" to be called once with arguments: [ 'summarise-page', …(2) ]
+
+Received: 
+
+  1st run call:
+
+  [
+    "summarise-page",
+    {
+-     "url": "https://example.org/latest",
++     "url": "https://example.org/old",
+    },
+-   true,
++   false,
+  ]
+
+
+Number of calls: 1
+
+ ❯ test/launch.test.tsx:102:17
+    100|       button.click(); button.click();
+    101|     });
+    102|     expect(run).toHaveBeenCalledExactlyOnceWith("summarise-page", { ur…
+       |                 ^
+    103|   } finally { await v.close(); }
+    104| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  16:05:55
+   Duration  1.69s (transform 776ms, setup 0ms, collect 1.07s, tests 47ms, environment 245ms, prepare 69ms)
+
+error: script "test" exited with code 1

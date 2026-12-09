@@ -1,0 +1,107 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests Pages.test.tsx worker.test.ts -t 'first storage read|two worker reads'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/worker.test.ts (15 tests | 1 failed | 14 skipped) 5ms
+   ↓ browser.tabs.list.v1 > lists tabs without private ones, with group names
+   ↓ browser.tabs.list.v1 > is empty with nothing stored
+   ↓ browser.history.search.v1 > searches newest first and honours limit
+   ↓ browser.history.search.v1 > defaults the limit and caps it
+   ↓ bookmarks > adds, dedupes and files into a folder (created on demand)
+   ↓ bookmarks > rejects non-web URLs with invalid_input
+   ↓ browser.snooze.wake.v1 > brings due tabs back with no Browser view open: tab list, sidebar entry and a toast
+   ↓ browser.snooze.wake.v1 > does not restore or announce a snoozed tab a view closed during the wake
+   ↓ browser.snooze.wake.v1 > removes its own schedule once nothing is snoozed; does nothing when nothing is due
+   ↓ browser.snooze.wake.v1 > never touches private tabs (their list is not the worker's to read)
+   ↓ browser.tabs.group.v1 > with no input it only lists titles and hosts, never full addresses or private tabs
+   ↓ browser.tabs.group.v1 > files tabs into a new group and an existing one, and says what it skipped
+   ↓ browser.tabs.group.v1 > creates a group with a valid colour, ungroups, and removes a group nobody is in
+   ↓ browser.tabs.group.v1 > rejects bad input before touching storage
+   × keeps both bookmarks when two worker reads see the same saved state 4ms
+     → expected [ 'https://fixture.test/second' ] to deeply equal [ 'https://fixture.test/first', …(1) ]
+ ❯ src/ui/Pages.test.tsx (29 tests | 1 failed | 28 skipped) 79ms
+   ↓ safeBookmarkUrl > keeps http(s) and rejects every other scheme, including disguised ones
+   ↓ parseBookmarkHtml > reads a Chrome export: toolbar contents unfiled, the first real folder kept for nested ones, entities decoded
+   ↓ parseBookmarkHtml > reads a Safari export: Favorites unfiled, Reading List kept, quirky attributes, unsafe links dropped
+   ↓ parseBookmarkHtml > skips URLs already stored, ignoring www, scheme and trailing slash
+   ↓ parseBookmarkHtml > caps the import, 1000 by default
+   ↓ parseBookmarkHtml > does not recognise a file with no links, and survives unclosed tags
+   ↓ mergeBookmarkImport > reuses folders by name, creates the rest, and never adds a stored URL twice
+   ↓ mergeBookmarkImport > does not leave empty folders behind
+   ↓ resolveStartInput > opens addresses as they are and searches everything else with the scope
+   ↓ StartPage > has a labelled search form that opens an address on Return
+   ↓ StartPage > searches with the person's engine for Web, and on the site of the chosen scope pill
+   ↓ StartPage > moves between scope pills with arrow keys
+   ↓ StartPage > does nothing for an empty field
+   ↓ StartPage > never shows 'Nothing here yet' on a fresh install: starter tiles and an import instead
+   ↓ StartPage > pins a starter to bookmarks in one click, and unpins it again
+   ↓ StartPage > hides suggestions and remembers it
+   ↓ StartPage > shows recent pages instead of suggestions once there is history
+   ↓ StartPage > imports a bookmarks file and announces the count
+   ↓ StartPage > says so when the file holds no bookmarks
+   ↓ StartPage > in a private tab: a shield card and the address field, no suggestions or import
+   ↓ StartPage > keeps the new folder name in the field until one bookmark write is confirmed
+   ↓ StartPage > does not show a folder that failed to save and lets the user retry its name
+   ↓ StartPage > keeps the selected bookmark folder until deletion is saved
+   ↓ StartPage > does not leave a selected bookmark folder when deletion fails
+   ↓ StartPage > puts Import bookmarks… in the Bookmarks page header
+   ↓ importSummary > counts in words a person reads
+   ↓ finishes the selected bookmarks import before accepting another file
+   ↓ does not overwrite saved bookmarks from the cached list when storage cannot be read
+   × merges an import with a bookmark saved after the first storage read 79ms
+     → expected [ …(4) ] to have a length of 5 but got 4
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/worker.test.ts > keeps both bookmarks when two worker reads see the same saved state
+AssertionError: expected [ 'https://fixture.test/second' ] to deeply equal [ 'https://fixture.test/first', …(1) ]
+
+- Expected
++ Received
+
+  [
+-   "https://fixture.test/first",
+    "https://fixture.test/second",
+  ]
+
+ ❯ src/worker.test.ts:204:51
+    202|   ]);
+    203|   const stored = await worker["browser.bookmarks.list.v1"]({}, c);
+    204|   expect(stored.bookmarks.map(x => x.url).sort()).toEqual(["https://fi…
+       |                                                   ^
+    205|   expect(stored.bookmarks.map(x => x.id).sort()).toEqual(results.map(x…
+    206| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/ui/Pages.test.tsx > merges an import with a bookmark saved after the first storage read
+AssertionError: expected [ …(4) ] to have a length of 5 but got 4
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ src/ui/Pages.test.tsx:506:37
+    504|     await act(() => { input.dispatchEvent(new Event("change", { bubble…
+    505|     await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe(…
+    506|     expect(S.bookmarks.value.items).toHaveLength(5);
+       |                                     ^
+    507|     expect(S.bookmarks.value.items).toContainEqual(concurrent.items[0]…
+    508|   } finally { spy.mockRestore(); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  2 failed | 42 skipped (44)
+   Start at  22:55:48
+   Duration  1.04s (transform 323ms, setup 0ms, collect 480ms, tests 84ms, environment 463ms, prepare 108ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/browser@1.0.0 test: `vitest run --passWithNoTests Pages.test.tsx worker.test.ts -t 'first storage read|two worker reads'`
+Exit status 1

@@ -1,0 +1,86 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/printDialog.test.tsx (30 tests | 1 failed) 53ms
+   ✓ PrintDialog: choosing > is a dialog named Print with a radiogroup labelled Pages 9ms
+   ✓ PrintDialog: choosing > has three radios sharing one name, All pages checked first 2ms
+   ✓ PrintDialog: choosing > shows the subs: N pages, 1 page, Page n 2ms
+   ✓ PrintDialog: choosing > has a range field with a label and a placeholder 1ms
+   ✓ PrintDialog: choosing > typing in the field selects Pages 2ms
+   ✓ PrintDialog: choosing > prints all pages from the start 2ms
+   ✓ PrintDialog: choosing > Current page gives [page] 1ms
+   ✓ PrintDialog: choosing > a valid range "3-7" prints its pages 1ms
+   ✓ PrintDialog: choosing > a valid range "5" prints its pages 2ms
+   ✓ PrintDialog: choosing > a valid range " 2 – 4 " prints its pages 1ms
+   ✓ PrintDialog: choosing > an invalid range "7-3" shows the error and disables Print 1ms
+   ✓ PrintDialog: choosing > an invalid range "0-2" shows the error and disables Print 1ms
+   ✓ PrintDialog: choosing > an invalid range "3-11" shows the error and disables Print 1ms
+   ✓ PrintDialog: choosing > an invalid range "abc" shows the error and disables Print 1ms
+   ✓ PrintDialog: choosing > a blank range shows no error and disables Print 1ms
+   ✓ PrintDialog: choosing > an invalid range shows no error while another choice is picked 1ms
+   × PrintDialog: choosing > leaves composition Enter alone and prints only on a separate deliberate keypress 8ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Array [
+        2,
+        3,
+      ],
+    ]
+
+
+Number of calls: 1
+
+   ✓ PrintDialog: choosing > Enter in the field prints when valid and not when invalid 1ms
+   ✓ PrintDialog: choosing > Cancel and Escape and the close button call onClose, not onCancel 1ms
+   ✓ PrintDialog: choosing > warns above PRINT_WARN_PAGES pages, not at it, for all pages and for a long range 2ms
+   ✓ PrintDialog: preparing > shows one status line: hidden constant text and a visible aria-hidden count 1ms
+   ✓ PrintDialog: preparing > caps the page number at the total 1ms
+   ✓ PrintDialog: preparing > the hidden text does not change as pages go by 1ms
+   ✓ PrintDialog: preparing > keeps focus inside the dialog when Print is pressed and the body is replaced 1ms
+   ✓ PrintDialog: preparing > keeps focus inside the dialog when preparing ends as unavailable 1ms
+   ✓ PrintDialog: preparing > keeps focus inside the dialog when preparing ends as failed 1ms
+   ✓ PrintDialog: preparing > has only Cancel in the footer 1ms
+   ✓ PrintDialog: preparing > Cancel, Escape, the close button and the scrim all call onCancel 1ms
+   ✓ PrintDialog: not available and failed > unavailable shows the message as an alert; Save a copy calls onSaveCopy; Close calls onClose 1ms
+   ✓ PrintDialog: not available and failed > failed shows its message as an alert and Try again returns to choosing with the choice kept 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/printDialog.test.tsx > PrintDialog: choosing > leaves composition Enter alone and prints only on a separate deliberate keypress
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Array [
+        2,
+        3,
+      ],
+    ]
+
+
+Number of calls: 1
+
+ ❯ test/printDialog.test.tsx:129:25
+    127|     };
+    128|     expect((await enter({ isComposing: true })).defaultPrevented).toBe…
+    129|     expect(onPrint).not.toHaveBeenCalled();
+       |                         ^
+    130|     expect((await enter({}, true)).defaultPrevented).toBe(false);
+    131|     expect(onPrint).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 29 passed (30)
+   Start at  04:00:46
+   Duration  828ms (transform 215ms, setup 0ms, collect 288ms, tests 53ms, environment 184ms, prepare 74ms)
+

@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/focus-handoff.test.tsx test/ui.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/capital
+
+ ✓ test/ui.test.tsx (3 tests) 12ms
+ ✓ test/focus-handoff.test.tsx (1 test) 122ms
+
+ Test Files  2 passed (2)
+      Tests  4 passed (4)
+   Start at  16:31:09
+   Duration  442ms (transform 82ms, setup 0ms, collect 112ms, tests 134ms, environment 182ms, prepare 55ms)
+
+$ tsc -p tsconfig.json --noEmit

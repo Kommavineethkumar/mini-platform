@@ -1,0 +1,8 @@
+file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/tools/e2e/onboarding-template-first-use.e2e.mjs:211
+  throw new Error(`Onboarding fixture stopped: ${stage}`);
+        ^
+
+Error: Onboarding fixture stopped: Boot a fresh provider-disabled Shell
+    at file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/tools/e2e/onboarding-template-first-use.e2e.mjs:211:9
+
+Node.js v24.16.0

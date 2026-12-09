@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/chat-panel.ui.test.tsx test/chat.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/canvas
+
+ ✓ test/chat.test.ts (6 tests) 6ms
+ ✓ test/chat-panel.ui.test.tsx (2 tests) 12ms
+
+ Test Files  2 passed (2)
+      Tests  8 passed (8)
+   Start at  11:31:04
+   Duration  676ms (transform 295ms, setup 0ms, collect 396ms, tests 18ms, environment 95ms, prepare 68ms)
+
+$ tsc -p tsconfig.json --noEmit

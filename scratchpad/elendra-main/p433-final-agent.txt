@@ -1,0 +1,13 @@
+$ vitest run test/composer-handoff.test.tsx test/chat-answer-share.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/chat-answer-share.test.tsx (5 tests | 1 skipped) 223ms
+ ✓ test/composer-handoff.test.tsx (9 tests | 1 skipped) 442ms
+
+ Test Files  2 passed (2)
+      Tests  12 passed | 2 skipped (14)
+   Start at  14:32:00
+   Duration  1.87s (transform 1.07s, setup 0ms, collect 1.66s, tests 665ms, environment 447ms, prepare 109ms)
+
+$ tsc -p tsconfig.json --noEmit

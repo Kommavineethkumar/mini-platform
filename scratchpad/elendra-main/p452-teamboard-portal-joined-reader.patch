@@ -1,0 +1,85 @@
+diff --git a/apps/portal/src/packet-history-ui.test.ts b/apps/portal/src/packet-history-ui.test.ts
+index ee3c264fc..4be900de5 100644
+--- a/apps/portal/src/packet-history-ui.test.ts
++++ b/apps/portal/src/packet-history-ui.test.ts
+@@ -867,3 +867,36 @@ it("opens a shared Team Board report as readable columns and shows only its save
+   expect(saved.textContent).toContain("A readable saved note.");
+   expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+ });
++
++const boardReaderFixture = process.env.MINI_TEAMBOARD_SNAPSHOT_READER;
++it.skipIf(!boardReaderFixture)("opens the saved Team Board snapshot as the intended teammate", async () => {
++  const { f, raw } = snapshotScenario(boardReaderFixture ?? "{}");
++  const { id, title, content: taskTitle } = need(f.existing, "the sender's saved snapshot");
++  fx.orgId = f.org;
++  fx.user = f.peer.id;
++  fx.navParams = {};
++  fx.request.mockImplementation(async (account, method, path) => {
++    expect(method).toBe("GET");
++    return raw(account === "reader-account" ? f.peer.token : f.control.token, method, path);
++  });
++  const draw = () => act(async () => { render(h(Shared, {}), root); });
++  await draw();
++  const open = () => [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label")?.startsWith(title + ", Report"));
++  await vi.waitFor(() => expect(open()).toBeTruthy());
++  await act(async () => { need(open(), "exact report row").click(); });
++  await waitText(taskTitle);
++  const board = need(root.querySelector('[aria-label="Shared board tasks"]'), "the saved board columns");
++  expect(board.textContent).toContain("To do");
++  expect(board.textContent).toContain(taskTitle);
++  expect(board.textContent).not.toContain("PRIVATE-FIXTURE-NOTE");
++  expect(root.textContent).toContain("A read-only copy of what was shared");
++  expect(fx.request.mock.calls.filter(([, , path]) => path === `/snapshots/${id}`)).toHaveLength(1);
++  fx.account = "outside-account";
++  fx.user = f.control.id;
++  setAccount(fx.account);
++  await draw();
++  await waitText("Nothing shared yet");
++  expect(open()).toBeUndefined();
++  expect(root.textContent).not.toContain(taskTitle);
++  expect(fx.request.mock.calls.some(([account, , path]) => account === "outside-account" && path === `/snapshots/${id}`)).toBe(false);
++}, 10000);
+diff --git a/apps/teamboard/test/snapshot-portal.test.tsx b/apps/teamboard/test/snapshot-portal.test.tsx
+index d07e29ee0..868c97931 100644
+--- a/apps/teamboard/test/snapshot-portal.test.tsx
++++ b/apps/teamboard/test/snapshot-portal.test.tsx
+@@ -1,4 +1,5 @@
+ // @vitest-environment happy-dom
++import { execFileSync } from "node:child_process";
+ import { render } from "preact";
+ import { act } from "preact/test-utils";
+ import { expect, it, vi } from "vitest";
+@@ -88,9 +89,20 @@ it.skipIf(!fixture)("shares one reviewed board snapshot on a disposable Portal",
+     expect((await list.json()).snapshots).toHaveLength(1);
+     await act(async () => { release(); });
+     await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
++
++    const bun = process.env.MINI_TEAMBOARD_READER_BUN;
++    if (!bun?.startsWith("/")) throw new Error("Use the disposable Portal runner for the teammate view.");
++    const vars = { ...process.env };
++    delete vars.MINI_TEAMBOARD_SNAPSHOT_FIXTURE;
++    execFileSync(bun, ["run", "test", "src/packet-history-ui.test.ts", "-t", "opens the saved Team Board snapshot as the intended teammate"], {
++      cwd: "../portal", timeout: 15000, stdio: "inherit",
++      env: { ...vars, MINI_TEAMBOARD_SNAPSHOT_READER: JSON.stringify({
++        base: f.base, org: f.org, project: f.project, peer: f.peer, control: f.control, existing: { id, title: exactTitle, content: task.title },
++      }) },
++    });
+   } finally {
+     release();
+     act(() => render(null, root));
+     root.remove();
+   }
+-}, 10000);
++}, 23000);
+diff --git a/tools/e2e/portal-channel-scope.e2e.mjs b/tools/e2e/portal-channel-scope.e2e.mjs
+index f5c6f9c6c..23a89471f 100644
+--- a/tools/e2e/portal-channel-scope.e2e.mjs
++++ b/tools/e2e/portal-channel-scope.e2e.mjs
+@@ -61,6 +61,7 @@ try {
+   const [file,pattern,key,workdir="apps/portal"]=cases[scenario];
+   const test=spawn(resolve(bun),['run','test',file,'-t',pattern],{cwd:resolve(workdir),stdio:'inherit',env:{
+     ...env,[key]:JSON.stringify({base:base+'/portal/v1',org,workspace,project,author,peer,control}),
++    ...(scenario === 'teamboard-snapshot' ? { MINI_TEAMBOARD_READER_BUN: resolve(bun) } : {}),
+   }});
+   const [status]=await once(test,'exit');
+   assert.equal(status,0);

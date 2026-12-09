@@ -1,0 +1,37 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/review-panel.test.tsx (16 tests | 2 skipped) 545ms
+   ✓ review panel > quotes the passage picked in the document, tied to the revision and hash on screen 13ms
+   ✓ review panel > P105 keeps an unsent comment on its original page and passage 6ms
+   ✓ review panel > P105 does not show a private draft after switching Portal accounts 4ms
+   ✓ review panel > P105 keeps a private draft across reopen without replacing newer text or auto-sending 164ms
+   ✓ review panel > sends one review comment while its first submission is still pending 6ms
+   ✓ review panel > keeps a reply with its original thread across revision and review changes without posting 8ms
+     review panel > keeps an unsent reply privately and restores it only to the original review and comment
+   · review panel > P164 checks one exact saved reply after reopening and never posts it again
+   · review panel > a selection that is not on the page's text becomes a page note and says so
+   · review panel > a page without a text layer shows the text fallback in place of a passage
+   · review panel > waits for the text before sharing, then lists exactly what leaves
+   · review panel > without a Portal, explains that reading still works
+   ✓ share a review to the selected project > clears the selected revision immediately when the project changes 58ms
+   ✓ share a review to the selected project > ignores a late project response and revises only the matching selected review 109ms
+   ↓ P105 real Portal keeps a draft on the reviewed passage while two people change revisions
+   ↓ P164 real Portal confirms a lost reply on its original thread after Reader reopens
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-panel.test.tsx > review panel
+PrettyFormatPluginError: Invalid Chai property: $$typeof
+ ❯ Object.test ../../node_modules/.pnpm/@vitest+pretty-format@3.2.7/node_modules/@vitest/pretty-format/dist/index.js:1060:34
+ ❯ findPlugin ../../node_modules/.pnpm/@vitest+pretty-format@3.2.7/node_modules/@vitest/pretty-format/dist/index.js:1252:15
+ ❯ format ../../node_modules/.pnpm/@vitest+pretty-format@3.2.7/node_modules/@vitest/pretty-format/dist/index.js:1365:19
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  8 passed | 2 skipped (16)
+   Start at  05:00:33
+   Duration  1.58s (transform 431ms, setup 0ms, collect 575ms, tests 545ms, environment 212ms, prepare 44ms)
+

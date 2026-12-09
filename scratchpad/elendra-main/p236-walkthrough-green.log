@@ -1,0 +1,301 @@
+
+> @mini-app/browser@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stdout | src/pages.parked.test.ts > page effects while parked > keeps only the background timers (ownership lease, audio, tab lifecycle) awake over 10 minutes parked
+[measure] page-effect interval callbacks per 10 min: parked=301 shown=331
+
+stderr | src/viewHandoff.e2e.test.ts > a failed apply (the page could not be created) is not counted done: the next document applies it, once
+[mini] view.params listener failed Error: The page could not be created.
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.e2e.test.ts:280:55
+    at mockCall (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+spy@3.2.7/node_modules/@vitest/spy/dist/index.js:96:15)
+    at spy (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/tinyspy@4.0.6/node_modules/tinyspy/dist/index.js:47:80)
+    at applyViewParams (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:139:13)
+    at applyOnce (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:69:3)
+
+stderr | src/viewHandoff.e2e.test.ts > a failed apply (the page could not be created) is not counted done: the next document applies it, once
+[mini] view.params listener failed Error: The page could not be created.
+    at /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.e2e.test.ts:289:55
+    at mockCall (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/@vitest+spy@3.2.7/node_modules/@vitest/spy/dist/index.js:96:15)
+    at spy (file:///Users/vineeth-14679/Documents/Vinny/projects/mini-platform/node_modules/.pnpm/tinyspy@4.0.6/node_modules/tinyspy/dist/index.js:47:80)
+    at applyViewParams (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:139:13)
+    at applyOnce (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:69:3)
+
+stderr | src/viewHandoff.e2e.test.ts > storage loss while applying fails closed: nothing moves, the hand-off stays owed, and applies once storage is back
+[mini] view.params listener failed Error: storage offline
+    at Object.kvGet [as get] (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.e2e.test.ts:36:21)
+    at Object.get (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/handoffClaim.ts:69:25)
+    at beginTransition (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/handoffClaim.ts:243:28)
+    at applyViewParams (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:127:25)
+    at applyOnce (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:69:3)
+
+stderr | src/pages.handoff.test.ts > native page handoff across frames > adopts before publishing the new owner and detaches the source without closing
+[browser] this host does not fence page adoption; later moves make a new page instead
+
+ ✓ src/viewHandoff.e2e.test.ts (11 tests) 920ms
+ ✓ src/tabs-restore.test.ts (14 tests) 1953ms
+   ✓ tabs come back after a restart > restores the tab list in order, each tab's URL and title, and the active tab  814ms
+ ✓ src/ui/Offscreen.test.tsx (7 tests) 503ms
+ ✓ src/ui/Main.shortcuts.test.ts (3 tests) 483ms
+   ✓ closes the currently selected tab after tabs change  348ms
+ ✓ src/orgPolicy.test.ts (23 tests) 2133ms
+   ✓ an agent's tabs > agent.domains limits agent tabs only  323ms
+   ✓ an agent's tabs > a link the agent followed into a blocked site stops its next action with the reason, and navigating away works  479ms
+ ✓ src/ui/Main.toolbar.test.ts (11 tests) 1935ms
+   ✓ does not find after the user closes Find during the debounce delay  352ms
+   ✓ ignores a late Find error and runs a new query once when Enter beats debounce  352ms
+stderr | src/viewHandoff.test.ts > moves with a hand-off id (pop-out windows) > records the id only once the move committed, so a redelivery after the tab went back is not applied again
+[browser] could not record an applied hand-off in this view; a redelivered move is still checked against the tab's hand-off record Error: no app KV
+    at Object.set (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.test.ts:15:59)
+    at recordHandoff (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:57:19)
+    at applyOnce (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:70:3)
+
+stderr | src/viewHandoff.test.ts > moves with a hand-off id (pop-out windows) > records the id only once the move committed, so a redelivery after the tab went back is not applied again
+[browser] could not record an applied hand-off in this view; a redelivered move is still checked against the tab's hand-off record Error: no app KV
+    at Object.set (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.test.ts:15:59)
+    at recordHandoff (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:57:19)
+    at applyOnce (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:70:3)
+
+stderr | src/viewHandoff.test.ts > moves with a hand-off id (pop-out windows) > a move whose page could not be created rejects, is not recorded, and applies on a later delivery
+[browser] could not record an applied hand-off in this view; a redelivered move is still checked against the tab's hand-off record Error: no app KV
+    at Object.set (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.test.ts:15:59)
+    at recordHandoff (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:57:19)
+    at applyOnce (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:70:3)
+
+ ✓ src/ui/Pages.test.tsx (26 tests) 446ms
+ ✓ src/features.test.ts (22 tests) 2552ms
+   ✓ Inspect element > passes pick and point options and keeps inspected tabs awake until closed  614ms
+   ✓ what a page asks, and the answer going back > fixture_c_ac2_remembered_permissions_respect_site_and_profile  371ms
+stderr | src/viewHandoff.test.ts > moves with a hand-off id (pop-out windows) > waits for another view's live lease, then leaves a tab that view took
+[browser] could not record an applied hand-off in this view; a redelivered move is still checked against the tab's hand-off record Error: no app KV
+    at Object.set (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.test.ts:15:59)
+    at recordHandoff (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:57:19)
+    at applyOnce (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:70:3)
+
+stderr | src/viewHandoff.test.ts > moves with a hand-off id (pop-out windows) > a move preempted while it ran (another view's explicit take) is fenced: it rejects, is not recorded, and its redelivery is superseded
+[browser] could not record an applied hand-off in this view; a redelivered move is still checked against the tab's hand-off record Error: no app KV
+    at Object.set (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.test.ts:15:59)
+    at recordHandoff (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:57:19)
+    at applyOnce (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser/src/viewHandoff.ts:70:3)
+
+ ✓ src/siteLayoutRelay.test.ts (6 tests) 401ms
+ ✓ src/viewHandoff.test.ts (20 tests) 369ms
+stderr | src/pages.handoff.test.ts > native page handoff across frames > broadcasts ownership changes and closes the channel on cleanup
+[browser] this host does not fence page adoption; later moves make a new page instead
+
+ ✓ src/history.host.test.ts (17 tests | 1 skipped) 357ms
+stdout | src/pages.parked.test.ts > per-tab bookkeeping > keeps no page generation for tabs that were closed
+[measure] page generations kept after 30 tabs opened and closed: 0
+
+ ✓ src/pages.parked.test.ts (3 tests) 3115ms
+   ✓ per-tab bookkeeping > keeps no page generation for tabs that were closed  3100ms
+ ✓ src/engines/offscreen.test.ts (36 tests) 289ms
+ ✓ src/engines/switch.test.ts (8 tests) 261ms
+ ✓ src/siteLayoutLive.test.ts (8 tests) 161ms
+ ✓ src/pageAudio.test.ts (38 tests) 224ms
+stdout | src/sidebar.test.ts > publishing tabs as shell.sidebar entries > a host without shell.sidebar does not break the Browser: it backs off and later resyncs in full
+[browser] sidebar entries not published: not available
+
+ ✓ src/state.persistence.test.ts (11 tests) 172ms
+ ✓ src/sidebar.test.ts (17 tests) 112ms
+ ✓ src/ui/DownloadsAudio.test.tsx (9 tests | 1 skipped) 152ms
+ ✓ src/ui/Main.reader.test.ts (7 tests) 118ms
+ ✓ src/core/suggest.index.test.ts (3 tests) 102ms
+ ✓ src/ui/Prompts.test.ts (16 tests) 96ms
+ ✓ src/elementPop.test.ts (15 tests) 76ms
+stderr | src/handoffClaim.test.ts > tab owner record: transactions > fails closed on storage errors and unreadable records
+[browser] unreadable owner record for tab t; this move is not applied
+
+ ✓ src/engines/input.test.ts (29 tests) 71ms
+ ✓ src/handoffClaim.test.ts (33 tests) 75ms
+ ✓ src/liveTabs.test.ts (3 tests) 57ms
+ ✓ src/mini.test.ts (7 tests) 82ms
+stdout | src/ui/Omnibox.test.tsx > Omnibox typing > searches a burst of keystrokes at its first and last key, and ends on what was typed
+[measure] suggest() runs for 7 keys typed 15 ms apart: 3
+
+ ✓ src/ui/Omnibox.test.tsx (6 tests) 43ms
+ ✓ src/pageLoads.test.ts (4 tests) 46ms
+stdout | src/core/suggest.work.test.ts > address bar work > parses each history page once across keystrokes, not on every key
+[measure] URL parses per keystroke over 5000 visits: 3000, 0, 0, 0, 0, 0 (rows 1056,1058,1060,1062,1064,1066,)
+
+stdout | src/core/suggest.work.test.ts > address bar work > ranks exactly as before the parse cache (fingerprint of many queries)
+[measure] ranking fingerprint e9fc8c7d6f596bec (9318 chars)
+
+stdout | src/core/suggest.work.test.ts > address bar work > re-merges host history after a push without re-parsing every entry
+[measure] mergeHistory parses: first=5400 after one push=1
+
+ ✓ src/core/suggest.work.test.ts (4 tests) 38ms
+ ✓ src/core/scripts.test.ts (13 tests) 45ms
+ ✓ src/core/history.test.ts (14 tests) 32ms
+ ✓ src/viewHandoff.startup.test.ts (1 test) 33ms
+stdout | src/ui/ControlBar.test.ts > re-renders > none while the frame is parked, and the line is current at once on return
+[measure] ControlBar renders, 10 min parked: 0
+
+stdout | src/ui/ControlBar.test.ts > re-renders > only when what it says changes while shown
+[measure] ControlBar renders, 10 min shown, one step: 2
+
+stdout | src/ui/ControlBar.test.ts > re-renders > the take-back bar goes once the agent's step is old, and not before
+[measure] PersonalTabBar renders, 10 min shown: 1
+
+ ✓ src/ui/ControlBar.test.ts (10 tests) 30ms
+ ✓ src/ui/Identity.test.tsx (7 tests) 24ms
+ ✓ src/packetDraftJournal.test.ts (11 tests) 34ms
+ ✓ src/ui/TabStrip.test.tsx (5 tests) 26ms
+ ✓ src/core/snooze.test.ts (8 tests) 11ms
+ ✓ src/core/sidebar.test.ts (26 tests) 16ms
+stdout | src/thumbs.test.ts > thumbnails for Stacks > forgets the capture time of closed tabs too
+[measure] per-tab capture times kept after 200 tabs, 1 open: before=200 after=1
+
+ ✓ src/thumbs.test.ts (8 tests) 15ms
+stdout | src/ui/Walkthrough.test.tsx > presenter > does not poll a queued End while the Browser is parked, and checks it at once on return
+[measure] queued-End checks over 1.6 s parked: 0
+
+ ✓ src/siteLayout.test.ts (19 tests) 12ms
+ ✓ src/core/injection.test.ts (20 tests) 11ms
+ ✓ src/tabManager.test.ts (18 tests) 10ms
+ ✓ src/ui/PageNotes.test.ts (3 tests) 9ms
+ ✓ src/walkthroughRoom.test.ts (20 tests) 8ms
+ ✓ src/worker.test.ts (14 tests) 8ms
+ ✓ src/lasso.test.ts (22 tests) 9ms
+ ✓ src/core/misc.test.ts (15 tests) 7ms
+ ✓ src/ui/PacketDialog.test.tsx (32 tests) 6294ms
+   ✓ P111 sends the exact saved draft once and keeps it private until the lost receipt is confirmed  531ms
+   ✓ P114 finds only the author's held packet without the composer and preserves newer private notes  322ms
+   ✓ P114 project check does not surface another project's send or apply a late receipt after switching  424ms
+   ✓ P121 reviews closure, recovers a lost reply by reading, and keeps the newer private draft  319ms
+   ✓ P121 reopens a lost preparation, checks with GET, and sends only after an explicit fresh review  376ms
+   ✓ P121 never publishes newer notes with an older preparation and can discard only that preparation  377ms
+   ✓ P168 checks a lost preparation outside the composer without changing a newer draft or sending  482ms
+ ✓ src/core/identity.test.ts (22 tests) 6ms
+ ✓ src/core/reader.test.ts (9 tests) 5ms
+ ✓ src/portalShare.test.ts (6 tests) 6ms
+ ✓ src/core/toolbar.test.ts (19 tests) 8ms
+ ✓ src/core/packet.test.ts (8 tests) 6ms
+ ✓ src/core/walkthrough.test.ts (22 tests) 6ms
+ ✓ src/widgets.test.ts (15 tests) 6ms
+ ✓ src/profiles.test.ts (7 tests) 7ms
+ ✓ src/state.session.test.ts (2 tests) 5ms
+ ✓ src/core/saveBatch.test.ts (7 tests) 5ms
+ ✓ src/core/tabs.test.ts (24 tests) 5ms
+ ✓ src/integrations.private.test.ts (10 tests) 6ms
+ ✓ src/core/suggest.test.ts (13 tests) 6ms
+ ✓ src/prompts.agent.test.ts (35 tests) 6549ms
+ ✓ src/integrations.test.ts (11 tests) 6ms
+ ✓ src/engines/model.test.ts (25 tests) 5ms
+ ✓ src/core/evidence.test.ts (10 tests) 6ms
+ ✓ src/core/automation.test.ts (30 tests) 4ms
+ ✓ src/core/sidebar.engines.test.ts (8 tests) 5ms
+ ✓ src/core/prompts.test.ts (9 tests) 5ms
+ ✓ src/core/url.test.ts (12 tests) 5ms
+ ✓ src/core/review.test.ts (3 tests) 4ms
+ ✓ src/core/closed.test.ts (11 tests) 4ms
+ ✓ src/shell.test.ts (2 tests) 3ms
+ ✓ src/core/url.edge.test.ts (6 tests) 3ms
+ ✓ src/ui/Walkthrough.test.tsx (40 tests | 1 skipped) 7219ms
+   ✓ presenter > checks the original presenter's saved walkthrough without opening it or publishing anything  375ms
+   ✓ presenter > announces saved presenter presence only after an explicit exact check  716ms
+   ✓ presenter > requires a fresh deliberate confirmation to end the exact saved presentation and reads back a lost reply  336ms
+   ✓ presenter > reviews only the loaded public visit and checks the exact saved share after a lost reply and reopening Browser  552ms
+   ✓ presenter > reviews the exact saved guest when names match and reads back removal without retrying  331ms
+   ✓ presenter > blocks saved presenter commands when local recovery is pending at check or before confirmation  331ms
+   ✓ presenter > shows queued End until Portal confirms it, without closing or sharing again  624ms
+   ✓ presenter > does not poll a queued End while the Browser is parked, and checks it at once on return  1625ms
+   ✓ presenter > reports a refusal after an offline End without closing the walkthrough or sharing again  552ms
+   ✓ teammate > remembers one invited walkthrough locally and checks it without joining or opening a page  305ms
+   ✓ teammate > rechecks a saved invitation before explicitly resuming paused and opens only the latest step when asked  456ms
+ ✓ src/core/downloads.test.ts (3 tests) 2ms
+stderr | src/pages.handoff.test.ts > host-enforced adoption fencing > an uncertain commit keeps settling past its back-off while storage does not answer, then settles and frees the tab
+[browser] still settling the move of tab tab: storage does not answer
+
+ ✓ src/engines/frameWire.test.ts (5 tests) 3ms
+ ✓ src/core/hostHistory.test.ts (7 tests) 4ms
+ ✓ src/core/share.test.ts (8 tests) 3ms
+stderr | src/pages.handoff.test.ts > host-enforced adoption fencing > an uncertain commit the tab moved on from is abandoned: the running id is released and the same document can take the tab again
+[browser] the move of tab tab could not be confirmed; the owner record decides on the next beats
+
+ ✓ src/tabDrag.private.test.ts (4 tests) 2ms
+ ✓ src/progressGate.test.ts (5 tests) 2ms
+ ✓ src/core/trail.test.ts (4 tests) 2ms
+ ✓ src/engines/registry.test.ts (2 tests) 2ms
+ ✓ src/webview.test.ts (2 tests) 2ms
+ ↓ src/walkthroughOffline.test.ts (1 test | 1 skipped)
+ ✓ src/agent.test.ts (23 tests) 7647ms
+   ✓ lazy agent action code > registers every name at once, and the first calls wait for the code and return their own result or error  317ms
+   ✓ browser.navigate.v1 > does not take the screen from a private tab  324ms
+   ✓ browser.navigate.v1 > reuses the agent tab, or opens another with newTab  639ms
+   ✓ browser.read / click / type > click and type report page results and map failures to typed errors  1776ms
+   ✓ browser.page.compare.v1 > establishes a baseline and reports subsequent visible changes  383ms
+   ✓ take over and stop > Take over pauses every agent action on that tab with an explanation; Resume restores them  481ms
+   ✓ hidden view (no window open) > wakes the agent tab's page before reading it  329ms
+stderr | src/pages.handoff.test.ts > host-enforced adoption fencing > an adoption back whose frame stream did not restart re-shows the page (retrying a failed show) instead of leaving it blank
+[browser] page source-page was moved here but its frames did not restart: The engine refused Page.startScreencast: Target closed
+
+ ✓ src/pages.handoff.test.ts (41 tests) 11546ms
+   ✓ native page handoff across frames > transfers an iframe-only owner to another iframe view  1184ms
+   ✓ native page handoff across frames > takePageCommitted settles only when the deferred replacement commits, and rejects when it rolls back  320ms
+   ✓ native page handoff across frames > holds source alive during async initial navigation and rolls back on late loadError or commits on loaded  426ms
+   ✓ native page handoff across frames > handles overlapping reopenTab while a cross-window transfer is still uncommitted, even if heartbeats run during awaited close/create  412ms
+   ✓ owner record fencing (every take is a transaction on browser.handoff.tab.<id>) > a paused mover is fenced by another view's hand-off, once the mover's transaction is old: its late commit fails and it gives the page back  301ms
+   ✓ owner record fencing (every take is a transaction on browser.handoff.tab.<id>) > a paused mover is fenced by an explicit take (Show it here), at once: its late commit fails and it gives the page back  354ms
+   ✓ host-enforced adoption fencing > a mover paused before its adoption reaches the host cannot take the page from a later winner  302ms
+   ✓ host-enforced adoption fencing > old host: a mover delayed before its first adoption cannot take the page from a later winner  361ms
+   ✓ host-enforced adoption fencing > a tokenless (older or stale) caller cannot rebind a page from its fenced holder: it makes a replacement  305ms
+   ✓ host-enforced adoption fencing > an uncertain commit keeps settling past its back-off while storage does not answer, then settles and frees the tab  311ms
+   ✓ host-enforced adoption fencing > an adoption back whose frame stream did not restart re-shows the page (retrying a failed show) instead of leaving it blank  532ms
+   ✓ host-enforced adoption fencing > a reclaim whose adoption fails keeps the tab stranded and takes the page back on a later beat  325ms
+   ✓ shared owners map > a take that gives the tab back restores its owner without dropping one written meanwhile  315ms
+   ✓ adoption, the owners map and the record stay consistent under interleavings > a delayed rollback of an older take never restores its owner over a newer take by the same view  365ms
+ ✓ src/pages.test.ts (93 tests) 12169ms
+   ✓ native webview placement > sends bounds and visibility only when they changed  508ms
+   ✓ native webview placement > sleeping closes the webview; activating wakes it with a new one  313ms
+   ✓ pop-ups, downloads, prompts > a pop-up from a page nobody is looking at opens in the background  310ms
+ ✓ src/pages.engines.test.ts (58 tests) 13582ms
+   ✓ adapter selection > in a host without native views (mini serve) Chromium still streams its pages: navigating does not fall back to a frame  309ms
+   ✓ an engine that cannot start > shows why in the page area (never an empty page), and Try again starts it once the cause is gone  306ms
+   ✓ an engine that cannot start > "Open in Built-in" opens this tab in the built-in engine and leaves the others alone  304ms
+   ✓ an engine that cannot start > a refusal to show web pages keeps its own wording, and a failure in Built-in does not offer Built-in  326ms
+   ✓ switching engines reopens the tabs > closes every page and opens it again in the new engine at the same address, the shown tab first  369ms
+   ✓ always open this site in … > asks first, then opens there when the person agrees  306ms
+   ✓ always open this site in … > stays in the usual engine when the person says Open here, and does not ask again for that site in that tab  306ms
+   ✓ preserves offscreen and native WebAudio events during legacy audibility polling  372ms
+ ✓ src/automation.test.ts (73 tests) 25615ms
+   ✓ fixture_c_ac1_h7_injection_guard  664ms
+   ✓ click by ref > shows the target on the page first, then clicks with trusted input  443ms
+   ✓ click by ref > double click, right click and modifiers reach the engine  650ms
+   ✓ click by ref > without a ref the older selector and text click still works  1010ms
+   ✓ click by ref > tells the agent when the engine did not deliver real input  444ms
+   ✓ click by ref > reports a navigation the click caused  445ms
+   ✓ stale refs > recovers a wrapped wire error {"code":"stale_ref"}  442ms
+   ✓ stale refs > recovers a wrapped wire error {"reason":"stale_ref"}  446ms
+   ✓ stale refs > re-snapshots, finds the same button by role and name, and retries once  441ms
+   ✓ stale refs > when the element is gone it says so, and the fresh refs are usable at once  443ms
+   ✓ stale refs > keeps the order of look-alikes when their number stayed the same  443ms
+   ✓ stale refs > applies to fill, press, select, hover and scroll the same way  750ms
+   ✓ fill, press, select, hover, scroll > fill sets the text and clears what was there  391ms
+   ✓ fill, press, select, hover, scroll > fill with submit presses Enter on the same field  443ms
+   ✓ fill, press, select, hover, scroll > a settled result (or one without the field) reports outcome done  597ms
+   ✓ fill, press, select, hover, scroll > settled:false from the engine is passed on as an unknown outcome on every action, never as done  950ms
+   ✓ fill, press, select, hover, scroll > an unsettled fill with submit does not press Enter and says it did not submit  391ms
+   ✓ fill, press, select, hover, scroll > press sends a key to a ref or to whatever has focus  541ms
+   ✓ fill, press, select, hover, scroll > select passes the options; hover passes the ref  393ms
+   ✓ browser.wait_for.v1 > a DOM-change notice from another page, or after the wait, does nothing  466ms
+   ✓ browser.wait_for.v1 > disarms on timeout, and an engine without notices still finds the text by polling  1256ms
+   ✓ browser.wait_for.v1 > waits for the network to go quiet  341ms
+   ✓ browser.wait_for.v1 > gives up after the time it was given, with a sentence that says what to do  1242ms
+   ✓ the person's control comes first > an engine that cannot draw the overlay does not stop the action, and is not asked again  647ms
+   ✓ using the person's own tabs > Stop and 'Take back access' end the yes  446ms
+   ✓ using the person's own tabs > a per-task Incognito tab is a private agent tab, and the agent can use it without asking  324ms
+   ✓ using the person's own tabs > incognito leaves a normal agent tab alone and opens a new private one  643ms
+
+ Test Files  89 passed | 1 skipped (90)
+      Tests  1374 passed | 4 skipped (1378)
+   Start at  22:36:31
+   Duration  28.11s (transform 4.64s, setup 0ms, collect 19.11s, tests 108.45s, environment 17.44s, prepare 4.23s)
+
+
+> @mini-app/browser@1.0.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+> tsc -p tsconfig.json --noEmit
+

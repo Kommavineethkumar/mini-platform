@@ -1,0 +1,57 @@
+$ vitest run --passWithNoTests test/bookmark-flight.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/bookmark-flight.test.tsx (1 test | 1 failed) 79ms
+   × sends one folder bookmark change and flips the action only after confirmation 79ms
+     → expected "spy" to be called once with arguments: [ 'research' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/bookmark-flight.test.tsx > sends one folder bookmark change and flips the action only after confirmation
+AssertionError: expected "spy" to be called once with arguments: [ 'research' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ test/bookmark-flight.test.tsx:40:29
+     38|     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith("…
+     39|     act(() => { const button = add(); button.click(); button.click(); …
+     40|     expect(api.addBookmark).toHaveBeenCalledExactlyOnceWith("research"…
+       |                             ^
+     41|     expect(api.removeBookmark).not.toHaveBeenCalled();
+     42|     expect(add().disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  15:25:48
+   Duration  1.25s (transform 432ms, setup 0ms, collect 586ms, tests 79ms, environment 193ms, prepare 62ms)
+
+error: script "test" exited with code 1

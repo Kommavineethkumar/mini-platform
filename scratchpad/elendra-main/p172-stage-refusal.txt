@@ -1,0 +1,2 @@
+[stage-app] Candidate output already exists; use a new directory
+Usage: node tools/stage-app.mjs --app <name under apps/> --out <new directory>

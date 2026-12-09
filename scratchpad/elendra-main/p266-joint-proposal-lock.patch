@@ -1,0 +1,130 @@
+diff --git a/apps/portal/src/jointRun-ui.test.ts b/apps/portal/src/jointRun-ui.test.ts
+index e3144b92d..b42d49ac8 100644
+--- a/apps/portal/src/jointRun-ui.test.ts
++++ b/apps/portal/src/jointRun-ui.test.ts
+@@ -90,6 +90,51 @@ it("does not show or submit a delayed order from a workspace the requester left"
+   expect(fx.request.mock.calls.every(call => call[1] === "GET")).toBe(true);
+ });
+ 
++it("keeps the submitted proposal fixed while its confirmation is delayed or unconfirmed", async () => {
++  let loseReply!: (reason: Error) => void;
++  const pendingReply = new Promise((_, reject) => { loseReply = reject; });
++  const workspace = (id: string) => ({ id, name: id, slug: id });
++  fx.request.mockImplementation(async (_account, method, path) => {
++    if (method === "POST") return pendingReply;
++    if (path.endsWith("/workspaces")) return { workspaces: ["first", "producing", "sponsor"].map(workspace) };
++    if (path.endsWith("/joint-runs")) return { jointRuns: [] };
++    expect(path).toBe("/workspaces/first/work-orders");
++    return { sent: [{ id: "accepted-order", objective: "Joint review", status: "accepted",
++      from: workspace("first"), to: workspace("producing") }], received: [] };
++  });
++  await show();
++  await click("Propose who pays");
++  await vi.waitFor(() => expect(field<HTMLSelectElement>("Requesting workspace")?.options).toHaveLength(4));
++  await select("Requesting workspace", "first");
++  await vi.waitFor(() => expect(opts()).toEqual(["", "accepted-order"]));
++  await select("Accepted work order", "accepted-order");
++  await select("Sponsor (the one that pays)", "sponsor");
++  await type("Cost ceiling (USD)", "0.05");
++  await type("Model (for the estimate)", "fixture-model");
++  const submitted = () => fx.request.mock.calls.filter(call => call[1] === "POST");
++  await click("Propose");
++  await vi.waitFor(() => expect(submitted()).toHaveLength(1));
++  for (const name of ["Requesting workspace", "Accepted work order", "Sponsor (the one that pays)", "Cost ceiling (USD)",
++    "Model (for the estimate)", "Expected input tokens", "Expected output tokens"]) {
++    expect(field<HTMLInputElement | HTMLSelectElement>(name)?.disabled, name).toBe(true);
++  }
++  expect(button("Cancel")?.disabled).toBe(true);
++  expect(root.getElementsByTagName("main")[0]?.textContent ?? root.textContent).toContain("Sending the reviewed proposal");
++  await act(async () => { button("Cancel")?.click(); button("Propose")?.click(); });
++  expect(field<HTMLInputElement>("Cost ceiling (USD)")?.value).toBe("0.05");
++  expect(submitted()[0]?.[3]).toMatchObject({ ceilingMicros: 50_000, sponsorWorkspaceId: "sponsor",
++    workOrder: { id: "accepted-order", requestingWorkspaceId: "first", producingWorkspaceId: "producing" } });
++  await act(async () => loseReply(new Error("synthetic confirmation loss")));
++  await vi.waitFor(() => expect(button("Check proposal receipt")?.disabled).toBe(false));
++  expect(field<HTMLInputElement>("Cost ceiling (USD)")?.disabled).toBe(true);
++  expect(field<HTMLInputElement>("Cost ceiling (USD)")?.value).toBe("0.05");
++  expect(button("Propose")?.disabled).toBe(true);
++  expect(submitted()).toHaveLength(1);
++  await click("Cancel");
++  expect(button("Propose who pays")?.disabled).toBe(true);
++  expect(button("Check proposal receipt")?.disabled).toBe(false);
++});
++
+ if (process.env.MINI_P58_PORTAL) it("recovers proposal, approval and reviewed settlement on a real Portal", async () => {
+   const { MINI_P58_PORTAL: base, MINI_P58_ORG: org, MINI_P58_REQUESTER: requester, MINI_P58_SPONSOR_TOKEN: sponsorToken,
+     MINI_P58_REQUESTER_ID: requesterId, MINI_P58_SPONSOR_ID: sponsorId, MINI_P58_PRODUCER_TOKEN: producerToken, MINI_P58_FROM: from, MINI_P58_TO: to, MINI_P58_SPONSOR: sponsor, MINI_P58_ORDER: order,
+diff --git a/apps/portal/src/sections/JointRuns.tsx b/apps/portal/src/sections/JointRuns.tsx
+index fe2cc4c68..d00da34fa 100644
+--- a/apps/portal/src/sections/JointRuns.tsx
++++ b/apps/portal/src/sections/JointRuns.tsx
+@@ -30,7 +30,7 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
+   return (
+     <Page>
+       <PageHead icon="layers" title="Joint runs" sub="One job shared by two teams: agree in advance which workspace pays, then reconcile the same work order once."
+-        right={<Button kind="primary" onClick={() => setStarting(true)}>Propose who pays</Button>} />
++        right={<Button kind="primary" disabled={proposal.busy || !!proposal.pending} onClick={() => setStarting(true)}>Propose who pays</Button>} />
+       {proposal.pending && <Card>
+         <p>Saved check for work order {proposal.pending.order} · ceiling {money(proposal.pending.ceiling)}.</p>
+         <Button disabled={proposal.busy} onClick={() => void proposal.check().then(ok => { if (ok) void res.reload(); })}>Check proposal receipt</Button>
+@@ -38,6 +38,7 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
+       {proposal.error && <div role="alert">{proposal.error}</div>}
+       {proposal.receipt && <p role="status">Proposal recorded for {proposal.receipt.workOrder.id} · ceiling {money(proposal.receipt.ceilingMicros)}.</p>}
+       {starting && <Propose account={account} workspaces={wsRes.data ?? []} canSend={proposal.ready && !proposal.pending && !proposal.busy}
++        busy={proposal.busy} awaitingReceipt={!!proposal.pending}
+         onSubmit={async body => { if (await proposal.send(body)) { setStarting(false); void res.reload(); } }} onCancel={() => setStarting(false)} />}
+       <Async res={res} rows={3} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No joint runs" sub="Only the teams involved in a run see it." />}>
+         {(list) => <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>{list.map((r) => <Run key={JSON.stringify([r.id, r.roles.sponsor, r.roles.requester])} account={account} person={person} org={org} r={r} onChanged={() => void res.reload()} />)}</div>}
+@@ -46,12 +47,13 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
+   );
+ }
+ 
+-function Propose({ account, workspaces, canSend, onSubmit, onCancel }: {
+-  account: string; workspaces: Workspace[]; canSend: boolean; onSubmit: (body: ReturnType<typeof proposeBody>) => Promise<void>; onCancel: () => void;
++function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit, onCancel }: {
++  account: string; workspaces: Workspace[]; canSend: boolean; busy: boolean; awaitingReceipt: boolean; onSubmit: (body: ReturnType<typeof proposeBody>) => Promise<void>; onCancel: () => void;
+ }) {
+   const [d, setD] = useState<ProposeDraft>(blankPropose());
+   const [requesting, setRequesting] = useState("");
+   const [show, setShow] = useState(false);
++  const locked = busy || awaitingReceipt;
+   const orderRes = useResource(async () => ({
+     requesting, sent: (await api.workOrderHistory.list(account, requesting)).sent,
+   }), [account, requesting], !requesting);
+@@ -75,18 +77,18 @@ function Propose({ account, workspaces, canSend, onSubmit, onCancel }: {
+   return (
+     <Card>
+       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-35)" }}>
+-        <Select label="Requesting workspace" value={requesting} options={options} onChange={value => {
++        <Select label="Requesting workspace" disabled={locked} value={requesting} options={options} onChange={value => {
+           setRequesting(value); set("workOrderId")("");
+         }} />
+-        <Select label="Accepted work order" value={selected?.id ?? ""} disabled={!orders.length}
++        <Select label="Accepted work order" value={selected?.id ?? ""} disabled={locked || !orders.length}
+           options={[{ value: "", label: orderRes.loading ? "Loading accepted work orders…" : "Choose the exact work order…" },
+             ...orders.map(order => ({ value: order.id, label: `${order.objective} · ${order.to.name} (${order.id})` }))]}
+           onChange={set("workOrderId")} />
+-        <Select label="Sponsor (the one that pays)" value={d.sponsorId} options={options} onChange={set("sponsorId")} />
+-        <Field label="Cost ceiling (USD)" value={d.ceilingUsd} onInput={set("ceilingUsd")} error={err("ceiling")} />
+-        <Field label="Model (for the estimate)" mono value={d.model} onInput={set("model")} />
+-        <Field label="Expected input tokens" value={d.inputTokens} onInput={set("inputTokens")} error={err("inputTokens")} />
+-        <Field label="Expected output tokens" value={d.outputTokens} onInput={set("outputTokens")} error={err("outputTokens")} />
++        <Select label="Sponsor (the one that pays)" disabled={locked} value={d.sponsorId} options={options} onChange={set("sponsorId")} />
++        <Field label="Cost ceiling (USD)" disabled={locked} value={d.ceilingUsd} onInput={set("ceilingUsd")} error={err("ceiling")} />
++        <Field label="Model (for the estimate)" disabled={locked} mono value={d.model} onInput={set("model")} />
++        <Field label="Expected input tokens" disabled={locked} value={d.inputTokens} onInput={set("inputTokens")} error={err("inputTokens")} />
++        <Field label="Expected output tokens" disabled={locked} value={d.outputTokens} onInput={set("outputTokens")} error={err("outputTokens")} />
+       </div>
+       {requesting && orderRes.error && <div role="alert">Couldn’t verify work orders for this workspace.{" "}
+         <Button size="sm" onClick={() => void orderRes.reload()}>Retry work orders</Button>
+@@ -95,8 +97,9 @@ function Propose({ account, workspaces, canSend, onSubmit, onCancel }: {
+         <p>No accepted work orders sent by this workspace.</p>}
+       {show && (err("requesting") || err("workOrderId") || err("sponsorId")) && <Note icon="warn">{err("requesting") ?? err("workOrderId") ?? err("sponsorId")}</Note>}
+       <Note icon="info">Only amounts and references go in. Prompts and customer inputs stay out of the receipt.</Note>
++      {locked && <p role="status">{busy ? "Sending the reviewed proposal or checking its receipt…" : "Check the saved receipt before proposing again."}</p>}
+       <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
+-        <Button onClick={onCancel}>Cancel</Button>
++        <Button disabled={busy} onClick={onCancel}>Cancel</Button>
+         <Button kind="primary" disabled={!canSend || !selected} onClick={submit}>Propose</Button>
+       </div>
+     </Card>

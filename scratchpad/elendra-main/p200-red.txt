@@ -1,0 +1,34 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ❯ src/pages/tests/elendra-p200-catalogue.ui.test.ts (1 test | 1 failed) 65ms
+   × keeps installed inventory visible independently of a failed catalogue read 65ms
+     → expected 'LibraryApps you can add to MiniInstal…' to contain 'Fixture Calendar'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/pages/tests/elendra-p200-catalogue.ui.test.ts > keeps installed inventory visible independently of a failed catalogue read
+AssertionError: expected 'LibraryApps you can add to MiniInstal…' to contain 'Fixture Calendar'
+
+Expected: "Fixture Calendar"
+Received: "LibraryApps you can add to MiniInstall from file...Publish...DeveloperAppsInstalled · 1UpdatesMini cannot load the libraryThe disposable catalogue is offline.Try again"
+
+ ❯ src/pages/tests/elendra-p200-catalogue.ui.test.ts:26:30
+     24|     expect(apps.peek()[0]?.manifest.name).toBe("Fixture Calendar");
+     25|     await vi.waitFor(() => expect(root.textContent).toMatch(/Fixture C…
+     26|     expect(root.textContent).toContain("Fixture Calendar");
+       |                              ^
+     27|   } finally {
+     28|     await act(async () => render(null, root));
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  11:31:43
+   Duration  856ms (transform 400ms, setup 0ms, collect 533ms, tests 65ms, environment 82ms, prepare 29ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/pages/tests/elendra-p200-catalogue.ui.test.ts

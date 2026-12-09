@@ -1,0 +1,88 @@
+diff --git a/apps/agent/src/ui/MemorySheet.tsx b/apps/agent/src/ui/MemorySheet.tsx
+index bc3a3f754..ad2d154a2 100644
+--- a/apps/agent/src/ui/MemorySheet.tsx
++++ b/apps/agent/src/ui/MemorySheet.tsx
+@@ -162,6 +162,9 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
+   const m = s.memory;
+   const [tab, setTab] = useState<Tab>("items");
+   const [note, setNote] = useState("");
++  const noteRevision = useRef(0);
++  const savingNote = useRef(false);
++  const [adding, setAdding] = useState(false);
+   const [type, setType] = useState<MemoryType>("fact");
+   const [scope, setScope] = useState<ScopeKind>("workspace");
+   const [file, setFile] = useState<string | undefined>();
+@@ -214,8 +217,16 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
+   const tasks = m.items.filter((i) => i.type === "episode" && i.status !== "proposed");
+   const faded = m.items.filter((i) => i.status === "dormant" || i.status === "superseded");
+   const add = async () => {
+-    if (!note.trim()) return;
+-    if (await c.addMemory(note, { type, scope })) setNote("");
++    if (!note.trim() || savingNote.current) return;
++    const revision = noteRevision.current;
++    savingNote.current = true;
++    setAdding(true);
++    try {
++      if (await c.addMemory(note, { type, scope }) && noteRevision.current === revision) setNote("");
++    } finally {
++      savingNote.current = false;
++      setAdding(false);
++    }
+   };
+   const scopes: { value: ScopeKind; label: string }[] = [
+     ...(m.personWide ? [{ value: "person" as const, label: "Follows me everywhere" }] : []),
+@@ -268,10 +279,10 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
+         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
+       ) : tab === "items" ? (
+         <>
+-          <Field label="Add something" value={note} onInput={setNote} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={!note.trim()}>Add</Button>} hint="One short line. Passwords and keys are refused." />
++          <Field label="Add something" value={note} onInput={value => { noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint="One short line. Passwords and keys are refused." />
+           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+-            <Select<MemoryType> value={type} onChange={setType} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
+-            <Select<ScopeKind> value={scope} onChange={setScope} options={scopes} width={190} />
++            <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
++            <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
+           </div>
+           {list(live, "Remembered", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
+         </>
+diff --git a/apps/agent/test/memory-sheet.test.tsx b/apps/agent/test/memory-sheet.test.tsx
+index 7224c4b3a..ad0ebaa9a 100644
+--- a/apps/agent/test/memory-sheet.test.tsx
++++ b/apps/agent/test/memory-sheet.test.tsx
+@@ -25,7 +25,7 @@ const commits: Commit[] = [
+ ];
+ 
+ function make(settings: Record<string, unknown> = {}, memory: Partial<UiState["memory"]> = {}) {
+-  const c = { mini: { settings }, exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
++  const c = { mini: { settings }, addMemory: vi.fn<(text: string, opts: unknown) => Promise<boolean>>(), exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
+   const s = { memory: { open: true, loading: false, items: [], files, commits, personWide: false, ctx: {}, ...memory }, convs: [] };
+   return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
+ }
+@@ -81,6 +81,27 @@ describe("the Memory sheet's Files and History tabs", () => {
+     } finally { download.mockRestore(); }
+   });
+ 
++  it("adds one reviewed Memory note and does not clear later typing on confirmation", async () => {
++    const { c, ui } = make();
++    let finish!: (ok: boolean) => void;
++    c.addMemory.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
++    await show(ui);
++    const field = root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]')!;
++    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
++    await type("First synthetic preference");
++    try {
++      await act(() => {
++        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
++        button("Add")!.click();
++      });
++      expect(c.addMemory).toHaveBeenCalledExactlyOnceWith("First synthetic preference", { type: "fact", scope: "workspace" });
++      await type("New private draft");
++      await act(async () => { finish(true); });
++      expect(field.value).toBe("New private draft");
++      expect(button("Add")?.disabled).toBe(false);
++    } finally { await act(async () => { finish?.(false); }); }
++  });
++
+   it("marks a note the tidy pass wrote as Tidied, and no other", async () => {
+     const note = (id: string, text: string, author: string) => ({
+       id, text, type: "fact", scope: "workspace", status: "active", author, importance: 0.5, uses: 0,

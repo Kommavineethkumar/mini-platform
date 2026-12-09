@@ -1,0 +1,226 @@
+// The Browser's side of Mini's sidebar: publish every tab as a `shell.sidebar` entry and answer what the person does there
+// (`sidebar.activate/close/snooze/move/action`). The shell draws the list; this file only keeps the entries true.
+import { computed, effect } from "@preact/signals";
+import { MiniApiError } from "@mini/sdk";
+import { buildEntries, CommandError, diffEntries, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { KV } from "./core/types";
+import { OWNER_TTL, type Owners } from "./core/ownership";
+import { snoozeLabel } from "./core/snooze";
+import { pageTitle } from "./core/url";
+import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
+import { audible, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
+import { reportsUnsupported } from "./core/automation";
+import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
+import { shortName, siteOf } from "./engines/model";
+import { siteIcons } from "./icons";
+import { mini, standalone, viewInstance } from "./mini";
+import { sidebarCap } from "./shell";
+import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
+import { closeTab, copyText, duplicateTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
+import { thumbs } from "./thumbs";
+import { pauseAgent, resume, takeOver } from "./agent";
+
+export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
+export const WAKE_SCHEDULE = "snooze.wake";
+
+// ---------------------------------------------------------------- publishing
+
+/** id -> what the host holds from us; null = the host's copy is unknown, send everything with `set`. */
+let sent: Map<string, SentEntry> | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let inflight = false, again = false;
+let backoffUntil = 0;
+export const publishStats = { sets: 0, upserts: 0, removes: 0, errors: 0, ownerReads: 0 };
+
+/**
+ * How long a known owners map is trusted before a publish reads it from storage again. Other views' claims reach
+ * `owners` through the ownership beat (every 3.5 s, and at once over the BroadcastChannel), so reading storage on every
+ * publish only paid a host round trip per page event; a publish still reads when the map has gone this long unchanged.
+ */
+export const OWNERS_FRESH_MS = 3000;
+let ownersSeen: Owners | undefined;
+let ownersSeenAt = 0;
+
+async function freshOwners(now: number, force: boolean): Promise<void> {
+  if (owners.value !== ownersSeen) { ownersSeen = owners.value; ownersSeenAt = now; }
+  if (!force && now - ownersSeenAt < OWNERS_FRESH_MS) return;
+  publishStats.ownerReads++;
+  const latest = await mini.kv.get<Owners>(KV.owners).catch(() => undefined);
+  ownersSeenAt = Date.now();
+  if (latest && JSON.stringify(latest) !== JSON.stringify(owners.value)) owners.value = latest;
+  ownersSeen = owners.value;
+}
+
+/**
+ * The parts of `pages` an entry is built from (holder, engine, spinner). Progress, titles and load timestamps change
+ * far more often and show nowhere in the sidebar, so the publisher follows this key rather than `pages` itself.
+ */
+const pagesShape = computed(() => {
+  let key = "";
+  for (const [id, p] of Object.entries(pages.value)) key += `${id}\u0001${p.wvId ?? ""}\u0001${p.engine ?? ""}\u0001${p.loading ? 1 : 0}\u0002`;
+  return key;
+});
+
+/**
+ * What the sidebar is told about each tab's holder. A page held here reports its own live state; a holder that stopped
+ * refreshing (closed, crashed) is not believed about loading any more, so its last "loading" cannot spin for good.
+ */
+function entryOwners(now: number) {
+  const me = viewInstance();
+  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean }> = {};
+  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined };
+  for (const [id, p] of Object.entries(pages.value)) {
+    if (!p.wvId) continue;
+    const o = owners.value[id];
+    if (o && o.instance !== me && now - o.at < OWNER_TTL) continue;
+    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id) };
+  }
+  return out;
+}
+
+export const currentEntries = (now = Date.now()): SidebarEntry[] =>
+  buildEntries(tabs.value, {
+    now,
+    activeId: activeTab.value?.id ?? null,
+    owners: entryOwners(now),
+    loading: new Set(Object.entries(pages.value).filter(([, p]) => p.loading).map(([id]) => id)),
+    audible: audible.value,
+    icons: siteIcons.value,
+    thumbs: thumbs.value,
+    engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
+    inspect: (id) => !!pages.value[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
+    mute: tabMuteStatus.value,
+  });
+
+/** Send what changed since the last publish. Safe to call often; calls coalesce. */
+export async function publishNow(): Promise<void> {
+  if (inflight) { again = true; return; }
+  if (Date.now() < backoffUntil) { schedulePublish(backoffUntil - Date.now() + 50); return; }
+  inflight = true;
+  try {
+    do {
+      again = false;
+      // A full resync (first publish, new workspace, after an error) starts from storage's owners map.
+      await freshOwners(Date.now(), sent === null);
+      const next = currentEntries();
+      if (sent === null) {
+        await sidebarCap("set", { entries: next });
+        publishStats.sets++;
+        sent = diffEntries(new Map(), next).json;
+      } else {
+        const d = diffEntries(sent, next);
+        if (d.upsert.length) { await sidebarCap("upsert", { entries: d.upsert }); publishStats.upserts++; }
+        if (d.remove.length) { await sidebarCap("remove", { ids: d.remove }); publishStats.removes++; }
+        sent = d.json;
+      }
+    } while (again);
+  } catch (e) {
+    // The host may not offer shell.sidebar yet (an older host, a plain browser): stay quiet, retry later, resync in full.
+    publishStats.errors++;
+    sent = null;
+    backoffUntil = Date.now() + 15_000;
+    if (publishStats.errors === 1) console.info("[browser] sidebar entries not published:", (e as Error).message);
+  } finally { inflight = false; }
+}
+
+export function schedulePublish(ms = 300) {
+  if (timer) return;
+  timer = setTimeout(() => { timer = null; void publishNow(); }, ms);
+}
+
+/** Publish on every change that shows in the sidebar. Returns a stop function. */
+export function startSidebarPublisher(): () => void {
+  if (standalone && !hasHost()) return () => {};
+  const stop = effect(() => {
+    // Read everything an entry is built from so the effect re-runs when any of it changes.
+    void [tabs.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
+    schedulePublish();
+  });
+  // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
+  const offCtx = mini.on("context", () => { sent = null; schedulePublish(0); });
+  return () => { stop(); offCtx(); if (timer) { clearTimeout(timer); timer = null; } };
+}
+
+/** Standalone previews with a dev host (`?host=&token=`) can publish; a bare localStorage preview cannot. */
+const hasHost = () => typeof location !== "undefined" && new URLSearchParams(location.search).has("host");
+
+/** Forget what the host holds (tests, and after the host restarts). */
+export const resetPublished = () => { sent = null; backoffUntil = 0; ownersSeen = undefined; ownersSeenAt = 0; };
+
+// ---------------------------------------------------------------- snooze wake-up (headless worker + this view)
+
+export async function ensureWakeSchedule(): Promise<void> {
+  try { await mini.cap("schedule", "set", { id: WAKE_SCHEDULE, action: "browser.snooze.wake.v1", every: "1m", label: "Bring snoozed tabs back" }); } catch { /* this view's own timer still brings them back */ }
+}
+export async function dropWakeScheduleIfIdle(): Promise<void> {
+  if (tabs.value.tabs.some((t) => t.snoozedUntil)) return;
+  try { await mini.cap("schedule", "remove", { id: WAKE_SCHEDULE }); } catch { /* none */ }
+}
+
+// ---------------------------------------------------------------- commands
+
+async function perform(e: Effect): Promise<void> {
+  const tab = tabs.value.tabs.find((t) => t.id === e.id);
+  switch (e.kind) {
+    case "activate": mini.ui.focus(); break;
+    case "close": await closeTab(e.id); break;
+    case "mute": await setTabMuted(e.id, e.muted); break;
+    case "retryMute": await retryTabMute(e.id); break;
+    case "duplicate": await duplicateTab(e.id); break;
+    case "splitTab": await splitTab(e.id); break;
+    case "windowTab": windowTab(e.id); break;
+    case "copyLink": if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); break;
+    case "sleep": await sleepNow(e.id); break;
+    case "takeover": await takeOver(e.id); break;
+    case "pause": await pauseAgent(e.id); break;
+    case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toast((err as Error).message)); break;
+    case "resume": await resume(e.id); break;
+    case "home": await reopenOrNavigate(e.id, e.url); break;
+    case "reopen": {
+      await reopenTab(e.id, { engine: e.engine });
+      mini.ui.toast(`Reopened in ${shortName(engineById(e.engine))}. Some sites may ask you to sign in again.`);
+      break;
+    }
+    case "siteRule": {
+      const host = tab ? siteOf(tab.url) : "";
+      if (!host) break;
+      const source = capturePageActionSource(e.id);
+      if (!source || source.private) break;
+      await saveRule(host, e.engine);
+      if (!isCurrentPageActionSource(source)) break;
+      if (e.engine === null) { await reopenTab(e.id, { engine: null }); mini.ui.toast(`${host} opens in the usual engine again`); break; }
+      if (engineOfTab(e.id) !== e.engine) {
+        await reopenTab(e.id, { engine: e.engine });
+        await dispatch({ type: "update", id: e.id, patch: { engine: null } }); // the rule keeps it there now
+      }
+      mini.ui.toast(`${host} will open in ${shortName(engineById(e.engine))}`);
+      break;
+    }
+    case "snoozed":
+      noteSnoozed();
+      void ensureWakeSchedule();
+      mini.ui.toast(`${tab ? pageTitle(tab).slice(0, 40) : "Tab"} snoozed until ${snoozeLabel(e.until)}`);
+      break;
+  }
+}
+
+/** One sidebar command from the shell. Returns what the shell gets back in `commandResult`. */
+export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true }> {
+  // Another Browser view may have changed the tab list since this one looked.
+  await refreshTabs().catch(() => {});
+  let plan;
+  try { plan = planCommand(tabs.value, name, args, { now: Date.now(), uid }); }
+  catch (e) {
+    if (e instanceof CommandError) throw new MiniApiError(e.code, e.message);
+    throw e;
+  }
+  if (plan.actions.length) await dispatch(...plan.actions);
+  for (const e of plan.effects) await perform(e);
+  // The tab list changed on disk: publish without waiting for the effect's debounce so the sidebar answers at once.
+  schedulePublish(0);
+  return { ok: true };
+}
+
+export function registerSidebarCommands() {
+  for (const name of SIDEBAR_COMMANDS) mini.handle(name, (args: unknown) => handleSidebarCommand(name, args));
+}

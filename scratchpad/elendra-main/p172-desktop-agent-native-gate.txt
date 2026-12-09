@@ -1,0 +1,1 @@
+PASS: the exact packaged Agent initialized and sent its title to the shell in a hidden window

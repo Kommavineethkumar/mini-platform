@@ -1,0 +1,30 @@
+
+> @mini-app/checkin@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ✓ test/checkin-journal.test.ts (4 tests) 11ms
+ ✓ test/guarded-invoke.test.ts (2 tests) 3ms
+ ✓ test/core.test.ts (9 tests) 4ms
+ ✓ test/checkin-receipt.test.ts (12 tests) 4ms
+ ✓ test/service.test.ts (4 tests) 5ms
+ ✓ test/worker.test.ts (6 tests) 4ms
+ ✓ test/projectcheck.test.ts (32 tests) 52ms
+ ↓ test/portal-snapshot.integration.test.tsx (1 test | 1 skipped)
+ ✓ test/ui.check.test.tsx (3 tests) 25ms
+ ✓ test/ui.board-missing.test.tsx (2 tests) 25ms
+ ✓ test/ui.picker.test.tsx (3 tests) 35ms
+ ✓ test/receipt-recovery.ui.test.tsx (8 tests | 2 skipped) 720ms
+ ✓ test/ui.test.tsx (14 tests) 1101ms
+
+ Test Files  12 passed | 1 skipped (13)
+      Tests  97 passed | 3 skipped (100)
+   Start at  20:01:06
+   Duration  1.97s (transform 652ms, setup 0ms, collect 2.15s, tests 1.99s, environment 1.91s, prepare 858ms)
+
+
+> @mini-app/checkin@0.1.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,57 @@
+--- a/apps/focus/src/App.tsx
++++ b/apps/focus/src/App.tsx
+@@ -235,7 +235,7 @@
+       : <header class="masthead"><h1>{APP_NAME}</h1><p>Timed single-task sessions</p></header>}
+     {error && <p role="alert" class="error">{error}</p>}
+     <p class="sr-only" aria-live="polite">{announcement}</p>
+-    {active ? <section class="stage-card timer" data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget) { e.preventDefault(); toggle(); } }}>
++    {active ? <section class="stage-card timer" data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
+       <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
+       <TimerDial
+         paused={paused}
+@@ -257,7 +257,7 @@
+       <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />
+       <label class="intention">
+         <span class="sr-only">Intention (optional)</span>
+-        <input value={title} placeholder="Task or intention (optional)" onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); start(); } }} />
++        <input value={title} placeholder="Task or intention (optional)" onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) start(); } }} />
+       </label>
+       {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
+         {presets.map((p, i) => <button type="button" class="duration" aria-pressed={i === index} title={p.title} onClick={() => updateDraft({ chosen: p })}>
+--- a/apps/focus/test/ui.test.tsx
++++ b/apps/focus/test/ui.test.tsx
+@@ -261,3 +261,34 @@
+   expect(host.textContent).not.toContain("Old block finished");
+   expect(host.querySelector(".done")).toBeNull();
+ });
++
++it("does not start a Focus block on IME confirmation or a repeated Enter", async () => {
++  await mount();
++  const input = host.querySelector<HTMLInputElement>("input[placeholder^='Task or intention']")!;
++  const count = () => mocks.inputs.filter(x => x.name === "focus.session.start.v1");
++  await act(() => {
++    input.value = "日本語で作業";
++    input.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++  await act(() => {
++    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
++    const confirming = new KeyboardEvent("keydown", { key: "Enter", isComposing: false, bubbles: true });
++    Object.defineProperty(confirming, "keyCode", { value: 229 });
++    input.dispatchEvent(confirming);
++    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true }));
++  });
++  expect(count()).toHaveLength(0);
++  await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
++  expect(count()).toEqual([{ name: "focus.session.start.v1", input: { title: "日本語で作業", minutes: 50, expectedWorkspace: "local:one" } }]);
++});
++
++it("does not keep toggling a Focus timer when Space is held", async () => {
++  mocks.status = { status: "active", remainingSeconds: 600, progress: 0.2, todayCount: 1, session: { title: "Test block", status: "active" } };
++  await mount();
++  const timer = host.querySelector<HTMLElement>("[aria-label='Focus timer']")!;
++  await act(() => {
++    timer.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", key: " ", bubbles: true, cancelable: true }));
++    timer.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", key: " ", repeat: true, bubbles: true, cancelable: true }));
++  });
++  expect(mocks.calls.filter(name => name === "focus.session.pause.v1")).toHaveLength(1);
++});

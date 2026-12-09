@@ -1,0 +1,14 @@
+
+> @mini-app/agent@1.5.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+> vitest run test/ui-threads.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/ui-threads.test.tsx (18 tests) 943ms
+
+ Test Files  1 passed (1)
+      Tests  18 passed (18)
+   Start at  10:41:22
+   Duration  3.25s (transform 3.86s, setup 0ms, collect 1.74s, tests 943ms, environment 233ms, prepare 65ms)
+

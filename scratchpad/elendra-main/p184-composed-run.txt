@@ -1,0 +1,97 @@
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+stderr | src/ui/Walkthrough.test.tsx > teammate > reopens the installed Browser profiles for read-only presenter checks and latest-only follower rejoin
+POST http://127.0.0.1:64584/api/v1/apps/install 403 (Forbidden)
+
+ ❯ src/ui/Walkthrough.test.tsx (38 tests | 1 failed | 37 skipped) 687ms
+   ↓ private saved share reference > admits one competing window, preserves a newer marker and isolates the exact owner
+   ↓ presenter > checks the original presenter's saved walkthrough without opening it or publishing anything
+   ↓ presenter > announces saved presenter presence only after an explicit exact check
+   ↓ presenter > requires a fresh deliberate confirmation to end the exact saved presentation and reads back a lost reply
+   ↓ presenter > reviews only the loaded public visit and checks the exact saved share after a lost reply and reopening Browser
+   ↓ presenter > reviews the exact saved guest when names match and reads back removal without retrying
+   ↓ presenter > finds only reviewed candidates and invites one exact same-name teammate without replay
+   ↓ presenter > blocks saved presenter commands when local recovery is pending at check or before confirmation
+   ↓ presenter > closes a presenter that finishes starting after the dialog was dismissed
+   ↓ presenter > closes the original presenter after switching project without ending it for teammates
+   ↓ presenter > closes a delayed room connection after Mini switches workspace, even if the user switches back
+   ↓ presenter > shares the current page and selected text only when asked, and copies a code with no address in it
+   ↓ presenter > does not publish a highlight that finished reading after its tab navigated
+   ↓ presenter > does not publish a selection captured during a same-address reload
+   ↓ presenter > refuses a foreign document address even before the tab observes the change, then lets the presenter retry
+   ↓ presenter > never reads a private tab and says why it was not shared
+   ↓ presenter > keeps the presenter bar open when End fails so End can be attempted again
+   ↓ presenter > shows queued End until Portal confirms it, without closing or sharing again
+   ↓ presenter > does not poll a queued End while the Browser is parked, and checks it at once on return
+   ↓ presenter > reports a refusal after an offline End without closing the walkthrough or sharing again
+   ↓ presenter > invites people from the waiting list and removes followers, showing a page they could not open
+   ↓ teammate > remembers one invited walkthrough locally and checks it without joining or opening a page
+   ↓ teammate > rechecks a saved invitation before explicitly resuming paused and opens only the latest step when asked
+   × teammate > reopens the installed Browser profiles for read-only presenter checks and latest-only follower rejoin 686ms
+     → Browser claims the app id dev.mini.browser, which is reserved for apps that come with Mini. It came from a file, so it was not installed.
+   ↓ teammate > stops an active follower when switching account, and does not open later old-room steps
+   ↓ teammate > does not activate a late join after the teammate cancels
+   ↓ teammate > refuses something that is not an invite code
+   ↓ teammate > opens nothing until invited, then opens each step in its own normal tab and finds the highlight
+   ↓ teammate > shows a page it cannot open, never retries it on its own, and lets the teammate explore and rejoin
+   ↓ teammate > counts a page that loaded with 401 or 403 as not opened, reading only the status the host logged after navigating
+   ↓ teammate > does not acknowledge a stale walkthrough visit after another page during status inspection
+   ↓ teammate > does not acknowledge a stale walkthrough visit after same-address reload during status inspection
+   ↓ teammate > does not acknowledge a stale walkthrough visit after closed tab during status inspection
+   ↓ teammate > counts a redirect to another site or to a sign-in page as not opened, and never retries it
+   ↓ teammate > starts a new walkthrough while a step from the previous walkthrough is still loading
+   ↓ teammate > does not apply the presenter's highlight after the teammate pauses during a page load
+   ↓ teammate > defers a late step and highlight while the presenter is known away, then follows only the latest step
+   ↓ teammate > stops at once when the presenter takes the teammate off
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Walkthrough.test.tsx > teammate > reopens the installed Browser profiles for read-only presenter checks and latest-only follower rejoin
+MiniApiError: Browser claims the app id dev.mini.browser, which is reserved for apps that come with Mini. It came from a file, so it was not installed.
+ ❯ fault src/ui/Walkthrough.test.tsx:972:70
+    970|         || createHash("sha256").update(readFileSync(appPath)).digest("…
+    971|     const app = "dev.mini.browser";
+    972|     const fault = (code: string, message: string, status: number) => n…
+       |                                                                      ^
+    973|     const guideHost = await guardedHostFixture(binary, app, fault);
+    974|     const guestHost = await guardedHostFixture(binary, app, fault);
+ ❯ call ../../tools/e2e/guarded-host-fixture.ts:65:26
+ ❯ install src/ui/Walkthrough.test.tsx:993:25
+ ❯ src/ui/Walkthrough.test.tsx:1040:24
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 37 skipped (38)
+   Start at  07:11:57
+   Duration  2.88s (transform 493ms, setup 0ms, collect 1.66s, tests 687ms, environment 205ms, prepare 58ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/ui/Walkthrough.test.tsx -t reopens the installed Browser profiles
+test rendered_browser_recovers_walkthrough_share_after_restart ... FAILED
+
+failures:
+
+---- rendered_browser_recovers_walkthrough_share_after_restart stdout ----
+
+This portal has no operator yet.
+  Setup code: LJ9PU-4PQ5Y-BBTAU-ZXM7E-DCTS4
+  Open http://127.0.0.1:64560 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+thread 'rendered_browser_recovers_walkthrough_share_after_restart' (107741936) panicked at crates/mini-portal/tests/collab.rs:419:5:
+installed Browser share recovery rehearsal failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    rendered_browser_recovers_walkthrough_share_after_restart
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 25 filtered out; finished in 5.10s
+

@@ -1,0 +1,248 @@
+
+> @mini-app/agent@1.5.0 typecheck /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/agent
+> tsc -p tsconfig.json --noEmit
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/agent
+
+ ✓ test/task-graph.test.ts (18 tests) 4538ms
+   ✓ task graph on a disposable repository > cancellation: stopping the parent leaves a running child stopped and retryable, finished work kept  1130ms
+   ✓ task graph on a disposable repository > child jobs: each node that ran is a Prompt 12 child job of the proposing run, with the same run and status  1062ms
+   ✓ task graph on a disposable repository > does not offer a retry when a stopped apply worker may already have changed the file  1149ms
+ ✓ test/parent-workers.test.ts (7 tests) 3426ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > surfaces both reports, sends the worktree patch to Editor review, and leaves the original repo untouched  593ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > reports a worker failure as failure, and retries only the failed worker  429ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > reports a timed-out wait as still running (uncertain), then cancels the active worker without leftovers  875ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > does not widen permissions: a read-only parent's worktree child cannot write, even when it asks for full  348ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > does not widen permissions: a child cannot use an action outside the parent's allowed actions  332ms
+   ✓ Prompt 12: parent with two workers on a disposable repo > bounds children at four, and cancelling the parent stops active workers and removes their worktrees  695ms
+ ✓ test/bot-safety.test.ts (24 tests) 2227ms
+   ✓ ends in the usual refusal when a metadata claim never clears  2012ms
+ ✓ test/worker.test.ts (57 tests) 2135ms
+   ✓ a bot's mode caps every caller > does not write trigger metadata over a concurrent locked save  2011ms
+ ✓ test/bot-schedules.test.ts (32 tests) 2110ms
+   ✓ a personal board's run and its driver's claim > stops at once when its driver lost the claim (personal_stop), not at the end of its time  2005ms
+ ✓ test/child-jobs.test.ts (24 tests) 2098ms
+   ✓ linked child controls > honors child pause/resume and inherited parent pause  502ms
+   ✓ cancels a live async child and records its stopped state before parent done  507ms
+   ✓ cancels outstanding children when the run's limit expires  1004ms
+ ✓ test/bot-transfer.test.ts (23 tests) 1724ms
+   ✓ moving a bot's journaled message into Unsent messages > a marked entry is no run's to admit and no view's to clear or cancel  510ms
+ ✓ test/harness-eval/live-gating.test.ts (9 tests) 21810ms
+   ✓ live eval opt-in > skips without live opt-in and never calls fetch or spawns codex  1689ms
+   ✓ live eval opt-in > skips when no backend is approved, even with an API key present  1725ms
+   ✓ live eval opt-in > skips without a budget (anthropic) and makes no call  1559ms
+   ✓ live eval opt-in > skips without a budget (codex) and makes no call  1554ms
+   ✓ live eval opt-in > rejects an invalid budget  1374ms
+   ✓ live eval opt-in > runs the four shared scenarios against a scripted streaming endpoint and records model, effort, commit and skips  1575ms
+   ✓ live eval opt-in > skips remaining scenarios once the budget is exhausted  1482ms
+   ✓ live eval opt-in > keeps the host backend off, with no host or network call, unless every gate is set  10836ms
+ ✓ test/lane-f5.test.ts (15 tests) 1573ms
+   ✓ headless control > a headless run holds at its next step when paused through agent.run.pause.v1, reports pausing then paused, and carries on when resumed  1507ms
+ ✓ test/admission-fencing.test.ts (48 tests) 1736ms
+   ✓ dead-letter retention fails closed: no fence or unresolved entry is ever forgotten > a writer paused at its swap across more than 500 later fences still finds its id fenced  320ms
+   ✓ dead-letter retention fails closed: no fence or unresolved entry is ever forgotten > a writer paused between reading the dead letters and reading its tombstone never lands a fence moved out meanwhile  323ms
+   ✓ dead-letter retention fails closed: no fence or unresolved entry is ever forgotten > an evicted dead letter whose eviction fence was moved out still reads as landed to a held key's recovery  865ms
+ ✓ test/controller.test.ts (115 tests) 1376ms
+ ✓ test/change-set.test.ts (18 tests) 1667ms
+ ✓ test/harness-eval/harness-eval.test.ts (62 tests) 949ms
+   ✓ agent harness eval > children / cancellation stops named child  507ms
+ ✓ test/harness-v2-bots-branches.test.ts (57 tests) 943ms
+   ✓ store > deletes the records of finished runs that fall out of the run index  367ms
+ ✓ test/chats.test.ts (14 tests) 832ms
+   ✓ Controller: chat list > starts several chats and keeps their sessions apart while they run; deletes one chat completely  713ms
+ ✓ test/hooks-hardening.test.ts (51 tests) 515ms
+ ✓ test/dlq-storage-boundary.test.ts (11 tests) 508ms
+ ✓ test/resume.test.ts (36 tests) 255ms
+ ✓ test/session.test.ts (18 tests) 212ms
+ ✓ test/harness-v2-core.test.ts (65 tests) 229ms
+ ✓ test/memory-dream-run.test.ts (12 tests) 197ms
+ ✓ test/bot-work.test.ts (39 tests) 194ms
+ ✓ test/memory.test.ts (45 tests) 189ms
+ ✓ test/wave2-remediation.test.ts (9 tests) 206ms
+ ✓ test/bot-engine-v3.test.ts (30 tests) 195ms
+ ✓ test/loop.test.ts (26 tests) 124ms
+ ✓ test/bot-picture.test.ts (18 tests) 134ms
+ ✓ test/store-interleavings.test.ts (35 tests) 120ms
+ ✓ test/harness-eval/shadow-comparison.test.ts (4 tests) 122ms
+ ✓ test/harness-v3-core.test.ts (29 tests) 132ms
+ ✓ test/search-loading.test.ts (28 tests) 132ms
+ ✓ test/playbook-run.test.ts (12 tests) 113ms
+ ✓ test/goal.test.ts (27 tests) 103ms
+ ✓ test/virtual.test.ts (24 tests) 88ms
+ ✓ test/harness-upgrades.test.ts (17 tests) 92ms
+ ✓ test/scheduler.test.ts (10 tests) 81ms
+ ✓ test/guard.test.ts (17 tests) 87ms
+ ✓ test/memory-eval/memory-eval.test.ts (5 tests) 84ms
+ ✓ test/prompts.test.ts (11 tests) 87ms
+ ✓ test/compact.test.ts (21 tests) 83ms
+ ✓ test/team-search.test.ts (7 tests) 67ms
+ ✓ test/harness-eval/codex-model.test.ts (7 tests) 65ms
+ ✓ test/cost-observability.test.ts (27 tests) 88ms
+ ✓ test/vision-and-ensemble.test.ts (9 tests) 73ms
+ ✓ test/review-fixes.test.ts (7 tests) 64ms
+ ✓ test/unsent-fences.test.ts (9 tests) 57ms
+ ✓ test/harness-eval/host-backend.test.ts (13 tests) 64ms
+ ✓ test/stop-pending-approval.test.ts (10 tests) 67ms
+ ✓ test/bot-mail.test.ts (17 tests) 64ms
+ ✓ test/team-entry.test.ts (11 tests) 66ms
+ ✓ test/skill-versions.test.ts (21 tests | 1 skipped) 56ms
+ ✓ test/unresolved.test.ts (20 tests) 59ms
+ ✓ test/thinking.test.ts (12 tests) 60ms
+ ✓ test/dispatch-claims.test.ts (9 tests) 46ms
+ ✓ test/file-agents.test.ts (26 tests) 49ms
+ ✓ test/deletion-hardening.test.ts (20 tests) 58ms
+ ✓ test/memory-files.test.ts (26 tests) 49ms
+ ✓ test/memory-dream.test.ts (21 tests) 35ms
+ ✓ test/host-key-order.test.ts (3 tests) 36ms
+ ✓ test/context-preview.test.ts (10 tests) 33ms
+ ✓ test/bg-tasks.test.ts (7 tests) 34ms
+ ✓ test/honest-finish.test.ts (14 tests) 34ms
+ ✓ test/ui-platform-wait.test.ts (20 tests) 33ms
+ ✓ test/async-children-review.test.ts (13 tests) 39ms
+ ✓ test/bot-identity-save.test.ts (16 tests) 36ms
+ ✓ test/context-review-run.test.ts (7 tests) 35ms
+ ✓ test/memory-history.test.ts (20 tests) 29ms
+ ✓ test/skills.test.ts (14 tests) 33ms
+ ✓ test/reviewed-edit.test.ts (10 tests) 29ms
+ ✓ test/bot-duplicate.test.ts (13 tests) 29ms
+ ✓ test/bot-started-load.test.ts (7 tests) 25ms
+ ✓ test/memory-digest.test.ts (29 tests) 19ms
+ ✓ test/local-agent-activity.test.ts (10 tests) 26ms
+ ✓ test/write-outcome.test.ts (8 tests) 24ms
+ ✓ test/cache-tail.test.ts (1 test) 23ms
+ ✓ test/memory-kv-runtime.test.ts (1 test) 26ms
+ ✓ test/bot-fresh.test.ts (27 tests) 23ms
+ ✓ test/launch-source-identity.test.ts (4 tests) 25ms
+ ✓ test/chat-durability.test.ts (24 tests) 21ms
+ ✓ test/bot-draft-call.test.ts (6 tests) 20ms
+ ✓ test/memory-reads.test.ts (4 tests) 17ms
+ ✓ test/bot-draft.test.ts (34 tests) 15ms
+ ✓ test/context-review.test.ts (8 tests) 6ms
+ ✓ test/work-rules.test.ts (19 tests) 7ms
+ ✓ test/widgets.test.ts (15 tests) 15ms
+ ✓ test/memory-onepager.test.ts (16 tests) 13ms
+ ✓ test/bot-drafting.test.ts (27 tests) 13ms
+ ✓ test/playbooks.test.ts (16 tests) 14ms
+ ✓ test/bot-mail-watch.test.ts (15 tests) 11ms
+ ✓ test/bot-styles.test.ts (8 tests) 6ms
+ ✓ test/bot-identity-pack.test.ts (19 tests) 12ms
+ ✓ test/deletion-manifest.test.ts (6 tests) 13ms
+ ✓ test/harness-eval/anthropic-stream.test.ts (6 tests) 10ms
+ ✓ test/dlq-mixed-version-deletion.test.ts (7 tests) 8ms
+ ✓ test/tool-names.test.ts (5 tests) 7ms
+ ✓ test/bot-history.test.ts (23 tests) 10ms
+ ✓ test/launch-image.test.ts (4 tests) 2ms
+ ✓ test/bot-identity.test.ts (14 tests) 10ms
+ ✓ test/playbook-method-publication.test.ts (4 tests) 6ms
+ ✓ test/task-graph-owner.test.ts (5 tests) 4ms
+ ✓ test/threads-changes.test.ts (14 tests) 6ms
+ ✓ test/bot-identity-defaults.test.ts (7 tests) 8ms
+ ✓ test/bot-roster.test.ts (28 tests) 9ms
+ ✓ test/federation-gate.test.ts (9 tests) 7ms
+ ✓ test/deletion-adapter.test.ts (4 tests) 8ms
+ ✓ test/bot-import-atomic.test.ts (6 tests) 4ms
+ ✓ test/diff-review.test.ts (3 tests) 4ms
+ ✓ test/launch.test.ts (13 tests) 5ms
+ ✓ test/file-commands.test.ts (4 tests) 5ms
+ ✓ test/model-providers.test.ts (6 tests) 7ms
+ ✓ test/compact-facts.test.ts (3 tests) 4ms
+ ✓ test/bot-profile.test.ts (17 tests) 3ms
+ ✓ test/editor-review.test.ts (16 tests) 5ms
+ ✓ test/bot-activity.test.ts (17 tests) 4ms
+ ✓ test/bot-chat-words.test.ts (12 tests) 2ms
+ ✓ test/kv-batch-adapter.test.ts (3 tests) 3ms
+ ✓ test/bot-started.test.ts (23 tests) 3ms
+ ✓ test/restore-selection.test.ts (6 tests) 2ms
+ ✓ test/stall.test.ts (11 tests) 3ms
+ ✓ test/subagent-outcome.test.ts (8 tests) 3ms
+ ✓ test/redact.test.ts (3 tests) 3ms
+ ✓ test/bot-fields.test.ts (6 tests) 3ms
+ ✓ test/bot-fleet.test.ts (6 tests) 2ms
+ ✓ test/ui-platform-island.test.ts (3 tests) 1ms
+ ✓ test/shared-action-fixture.test.ts (5 tests) 2ms
+ ✓ test/sidebar.test.ts (6 tests) 2ms
+ ✓ test/project-context-denied.test.ts (2 tests) 2ms
+ ↓ test/project-hooks-host.test.ts (2 tests | 2 skipped)
+ ↓ test/task-graph-crash-child.test.ts (1 test | 1 skipped)
+ ↓ test/task-graph-park-host.test.ts (1 test | 1 skipped)
+ ↓ test/harness-eval/host-live.test.ts (1 test | 1 skipped)
+ ↓ test/harness-eval/live.test.ts (4 tests | 4 skipped)
+ ✓ test/task-graph-app.test.tsx (29 tests) 5718ms
+   ✓ task graph in the Agent app > an already-open Plan follows another pane from idle through ownership to review  3051ms
+   ✓ task graph in the Agent app > recovers an unconfirmed progress send after reopening without submitting it again  483ms
+   ✓ task graph in the Agent app > clears only a confirmed revoked progress send without sending again  369ms
+   ✓ task graph in the Agent app > clears only a confirmed expired progress send without sending again  367ms
+   ✓ task graph in the Agent app > can inspect both lost-result snapshots without dispatching an apply again  328ms
+ ✓ test/ui-wave2.test.tsx (154 tests) 7687ms
+   ✓ 1 · Tasks: loaded when it opens, refreshed by events, no timer while idle > a run started here shows up in the open Tasks view without any polling interval  452ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a restored message stays saved, held by its view, until it is sent; a reload before that still has it  522ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a claimed or discarded message leaves every other view's Unsent messages at once, and a crashed view's lease is noticed when it lapses  564ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > stores a bound chat's words and the edits after them in order, even when the first write is slow  777ms
+   ✓ unsent messages: one durable owner at a time, across reloads, competing views and storage failures > a failed read of the chat its new chat became keeps the composer on that chat: edits and sends go to it, then it shows  351ms
+   ✓ the Night Shift backdrop behind a new chat and an open thread > hero: the full, opaque scene in many dithered moss and olive tones  403ms
+ ✓ test/ui-v3-bot-studio.test.tsx (14 tests) 3983ms
+   ✓ Bot Studio 2.0: Fleet Home > adds a ready-made bot through the create flow, with its triggers, test cases and starter memory  335ms
+   ✓ Bot Studio 2.0: packs > previews an import (new and updated bots, scopes gained) and changes nothing until it is applied  301ms
+   ✓ Bot Studio 2.0: packs > imports a pack whole or not at all: a busy bot is named, no new bot stays, and the same pack goes in once it is idle  353ms
+   ✓ Bot Studio 2.0: sandbox Test Bench > says why a filtered payload is skipped, then shows the match, prompt, simulated writes, memory diff and handoff  472ms
+   ✓ Bot Studio 2.0: sandbox Test Bench > saves the bench as a regression test case and runs it against its expectations  723ms
+   ✓ Bot Studio 2.0: working memory inspector > adds, edits and deletes keys of bot-mem:<id>  320ms
+   ✓ Bot Studio 2.0: workflow > adds a handoff with whenContains, whenJson and a prompt template  421ms
+ ✓ test/bot-create.test.tsx (27 tests) 3077ms
+ ✓ test/playbooks-ui.test.tsx (41 tests | 2 skipped) 2444ms
+ ✓ test/bot-studio-saving.test.tsx (24 tests) 2279ms
+ ✓ test/bot-studio-truth.test.tsx (24 tests) 2039ms
+ ✓ test/ui-v2-bot-studio.test.tsx (23 tests) 1944ms
+   ✓ Bot Studio v2: Triggers & Handoffs > adds webhook and event triggers with a filter, stop condition and policies; toggles and deletes them  361ms
+ ✓ test/bot-home.test.tsx (11 tests) 1609ms
+ ✓ test/bot-studio-profile.test.tsx (11 tests) 1544ms
+   ✓ Bot Studio's Profile tab > shows a chosen picture in the preview, keeps it on Save, and takes it away again  382ms
+ ✓ test/bot-history-studio.test.tsx (17 tests) 1283ms
+ ✓ test/ui-v2-workspace.test.tsx (33 tests) 1227ms
+ ✓ test/bot-studio-words.test.tsx (16 tests) 1154ms
+   ✓ the Studio's words > shows a bot that has everything set without a single engine word on any of its five tabs  351ms
+ ✓ test/bot-thread.test.tsx (10 tests) 975ms
+ ✓ test/bot-profile-open.test.tsx (7 tests) 910ms
+ ✓ test/ui-threads.test.tsx (18 tests) 850ms
+ ✓ test/bot-hero.test.tsx (7 tests) 842ms
+ ✓ test/ui-v3-workspace.test.tsx (22 tests) 813ms
+   ✓ 3 · Full output viewer > loads the spilled output, searches all of it, and says honestly what was cut  572ms
+ ✓ test/bot-entry.test.tsx (6 tests) 659ms
+ ✓ test/ui-dlq-recovery.test.tsx (7 tests) 662ms
+ ✓ test/bot-past-chats.test.tsx (18 tests) 583ms
+ ✓ test/handoff-preview.test.tsx (8 tests) 583ms
+ ✓ test/bot-run-header.test.tsx (10 tests) 511ms
+ ✓ test/ui-polish.test.tsx (28 tests) 486ms
+ ✓ test/bot-header.test.tsx (17 tests) 518ms
+ ✓ test/bot-mail-ui.test.tsx (7 tests) 469ms
+ ✓ test/bot-panels-confirm.test.tsx (7 tests) 489ms
+ ✓ test/bot-working.test.tsx (14 tests) 451ms
+ ✓ test/bot-profile-sheet.test.tsx (10 tests) 440ms
+ ✓ test/bot-studio-tabs.test.tsx (7 tests) 424ms
+ ✓ test/bot-panels-truth.test.tsx (7 tests) 375ms
+ ✓ test/task-proposal-draft.test.tsx (4 tests) 378ms
+ ✓ test/goal-model-route.test.ts (3 tests) 324ms
+ ✓ test/assigned-task-plan.test.tsx (3 tests) 269ms
+ ✓ test/restore-reopen.test.tsx (4 tests | 1 skipped) 182ms
+ ✓ test/context-review-ui.test.tsx (9 tests) 145ms
+ ✓ test/bot-ui.test.tsx (1 test) 98ms
+ ✓ test/reserve-close-index.test.tsx (4 tests) 116ms
+ ✓ test/composer-handoff.test.tsx (3 tests) 108ms
+ ✓ test/graph-handoff-offer.test.tsx (6 tests | 1 skipped) 116ms
+ ✓ test/composer.test.tsx (22 tests) 79ms
+ ✓ test/stream-render.test.tsx (1 test) 53ms
+ ✓ test/effort.test.tsx (13 tests) 90ms
+ ✓ test/work-view.test.tsx (8 tests) 41ms
+ ✓ test/bot-face-sites.test.tsx (7 tests) 45ms
+ ✓ test/memory-sheet.test.tsx (6 tests) 43ms
+ ✓ test/bg-tasks-ui.test.tsx (1 test) 16ms
+ ✓ test/change-set-ui.test.tsx (5 tests) 17ms
+ ✓ test/child-jobs-ui.test.tsx (1 test) 15ms
+ ↓ test/held-report-portal.test.tsx (1 test | 1 skipped)
+
+ Test Files  176 passed | 6 skipped (182)
+      Tests  2885 passed | 15 skipped (2900)
+   Start at  23:30:54
+   Duration  81.57s (transform 5.70s, setup 0ms, collect 23.69s, tests 104.61s, environment 5.32s, prepare 5.38s)
+

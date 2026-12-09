@@ -1,0 +1,32 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 56.02s
+     Running tests/bot_work.rs (target/debug/deps/bot_work-cbb31191bc0096c0)
+
+running 24 tests
+test deferred_work_is_not_claimed_before_its_time_and_a_give_back_names_its_host ... ok
+test a_held_report_that_waited_a_week_is_dropped_and_its_task_fails ... ok
+test bots_are_their_owners_alone_unless_shared ... ok
+test every_board_reader_sees_a_code_and_a_fixed_message_never_free_text ... ok
+test rendered_agent_reviews_the_exact_held_report_before_posting ... ignored, requires offline-installed Agent UI dependencies and Corepack
+test a_bot_reports_back_as_itself_and_only_its_owner_can_write_as_it ... ok
+test a_claim_lives_while_it_is_renewed_and_a_report_lands_only_with_the_claims_move_to_done ... ok
+test a_stale_claim_is_taken_back_by_another_host ... ok
+test a_held_report_is_kept_for_its_owner_alone_until_it_is_let_go_or_turned_down ... ok
+test exact_report_decline_leaves_a_replacement_with_identical_text_waiting ... ok
+test only_the_owner_registers_and_the_list_shows_whose_work_starts_at_once ... ok
+test a_bots_result_goes_to_a_teammates_review_and_the_decision_comes_back ... ok
+test a_subtask_of_someone_elses_task_is_theirs_too ... ok
+test colleagues_assign_registered_bots_and_hear_how_the_work_went ... ok
+test a_blocked_task_does_not_start_until_its_blocker_is_done_and_then_waits_for_a_start ... ok
+test a_lead_bot_splits_its_own_task_among_its_owners_registered_bots_three_levels_deep ... ok
+test only_the_report_waiting_now_can_be_let_go_and_a_declined_one_never ... ok
+test reassigning_between_bots_cannot_flood_an_inbox ... ok
+test registering_a_bot_adopts_its_owners_free_text_agent_tasks_of_that_name ... ok
+test the_portals_default_shares_bots_until_an_org_chooses ... ok
+test work_moves_only_along_the_table_by_compare_and_set_for_the_owner ... ok
+test the_work_view_names_who_shaped_a_task_for_the_owners_rules ... ok
+test work_a_report_hands_to_their_bot_reports_back_to_whoever_gave_them_the_task ... ok
+test whose_work_a_task_is_follows_who_wrote_its_title_and_notes ... ok
+
+test result: ok. 23 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 8.20s
+

@@ -1,0 +1,151 @@
+diff --git a/apps/agent/src/core/answer-share.ts b/apps/agent/src/core/answer-share.ts
+new file mode 100644
+index 000000000..c76267ec8
+--- /dev/null
++++ b/apps/agent/src/core/answer-share.ts
+@@ -0,0 +1,68 @@
++import { sha256Hex } from "./store";
++
++export interface AnswerShareScope { account: string; org: string; workspace: string; project: string }
++export interface AnswerShareTarget extends AnswerShareScope { author: string; projectName: string }
++export interface AnswerSharePortal {
++  request(account: string, method: "GET" | "POST", path: string, body?: unknown): Promise<unknown>;
++}
++export interface AnswerShareAttempt extends AnswerShareScope {
++  author: string;
++  key: string;
++  contentSha256: string;
++}
++export type AnswerShareReceipt = { state: "shared" | "unavailable"; snapshotId: string; projectId: string; contentSha256: string };
++export type AnswerShareSupport =
++  | { state: "supported"; target: AnswerShareTarget }
++  | { state: "unsupported" | "out-of-scope" | "unconfirmed" };
++type PortalProject = { id?: string; name?: string };
++type PortalWorkspace = { id?: string; projects?: PortalProject[] };
++type PortalOrg = { id?: string; workspaces?: PortalWorkspace[] };
++type PortalIdentity = { projectAnswerSharing?: unknown; user?: { id?: string }; orgs?: PortalOrg[] };
++
++/** An older server is not a failed receipt lookup. Read the selected account and require its exact project. */
++export async function answerShareSupport(portal: AnswerSharePortal, scope: AnswerShareScope): Promise<AnswerShareSupport> {
++  if (!scope.account || !scope.org || !scope.workspace || !scope.project) return { state: "out-of-scope" };
++  try {
++    const reply = await portal.request(scope.account, "GET", "/me") as PortalIdentity | null;
++    if (!reply || typeof reply.user?.id !== "string" || !reply.user.id || !Array.isArray(reply.orgs)) return { state: "unconfirmed" };
++    if (reply.projectAnswerSharing !== 1) return { state: "unsupported" };
++    const org = reply.orgs.find(value => value?.id === scope.org);
++    const ws = Array.isArray(org?.workspaces) ? org.workspaces.find(value => value?.id === scope.workspace) : undefined;
++    const project = Array.isArray(ws?.projects) ? ws.projects.find(value => value?.id === scope.project) : undefined;
++    if (typeof project?.name !== "string" || !project.name.trim()) return { state: "out-of-scope" };
++    return { state: "supported", target: { ...scope, author: reply.user.id, projectName: project.name } };
++  } catch {
++    return { state: "unconfirmed" };
++  }
++}
++
++/** Persist this attempt (no answer text) before the network write. Only use it for the reviewed content and target. */
++export function newAnswerShareAttempt(target: AnswerShareTarget, content: string): AnswerShareAttempt {
++  const { account, org, workspace, project, author } = target;
++  const nonce = globalThis.crypto.randomUUID().replaceAll("-", "");
++  return { account, org, workspace, project, author, key: `${Date.now()}.${nonce}`, contentSha256: sha256Hex(content) };
++}
++
++function attemptPath(attempt: AnswerShareAttempt) {
++  if (!/^\d{13}\.[0-9a-f]{32}$/.test(attempt.key)) throw new Error("Invalid original answer-share attempt.");
++  return `/projects/${encodeURIComponent(attempt.project)}/answer-shares/${attempt.key}`;
++}
++
++function exactReceipt(value: unknown, attempt: AnswerShareAttempt): AnswerShareReceipt | undefined {
++  const expectedId = "snap_" + sha256Hex(`agent-answer-v1\0${attempt.author}\0${attempt.key}`);
++  const receipt = value as Partial<AnswerShareReceipt> | null;
++  if (!receipt || receipt.snapshotId !== expectedId || receipt.projectId !== attempt.project
++    || receipt.contentSha256 !== attempt.contentSha256 || (receipt.state !== "shared" && receipt.state !== "unavailable")) return undefined;
++  return { state: receipt.state, snapshotId: expectedId, projectId: attempt.project, contentSha256: attempt.contentSha256 };
++}
++
++/** One explicit caller-controlled POST. An uncertain response does not call a fallback route or resend. */
++export async function postReviewedAnswer(portal: AnswerSharePortal, attempt: AnswerShareAttempt, title: string, content: string) {
++  if (!content.trim() || sha256Hex(content) !== attempt.contentSha256) throw new Error("The reviewed answer changed.");
++  return exactReceipt(await portal.request(attempt.account, "POST", attemptPath(attempt), { title, content }), attempt);
++}
++
++/** Recovery is a read of the exact attempt; a missing response is never a reason to POST. */
++export async function readAnswerShareReceipt(portal: AnswerSharePortal, attempt: AnswerShareAttempt) {
++  return exactReceipt(await portal.request(attempt.account, "GET", attemptPath(attempt)), attempt);
++}
+diff --git a/apps/agent/test/answer-share.test.ts b/apps/agent/test/answer-share.test.ts
+new file mode 100644
+index 000000000..087c6c3bb
+--- /dev/null
++++ b/apps/agent/test/answer-share.test.ts
+@@ -0,0 +1,46 @@
++import { describe, expect, it, vi } from "vitest";
++import { answerShareSupport, newAnswerShareAttempt, postReviewedAnswer, readAnswerShareReceipt } from "../src/core/answer-share";
++import { sha256Hex } from "../src/core/store";
++
++const scope = { account: "account-a", org: "org-a", workspace: "workspace-a", project: "project-a" };
++const target = { ...scope, projectName: "Brief review", author: "member-a" };
++const who = { user: { id: target.author }, orgs: [{ id: scope.org, workspaces: [{ id: scope.workspace,
++  projects: [{ id: scope.project, name: target.projectName }] }] }] };
++
++describe("reviewed Agent answer", () => {
++  it("distinguishes an older Portal, unavailable check, and exact eligible project", async () => {
++    const request = vi.fn().mockResolvedValueOnce(who).mockRejectedValueOnce(new Error("offline"))
++      .mockResolvedValue({ ...who, projectAnswerSharing: 1 });
++    const api = { request };
++    await expect(answerShareSupport(api, scope)).resolves.toEqual({ state: "unsupported" });
++    await expect(answerShareSupport(api, scope)).resolves.toEqual({ state: "unconfirmed" });
++    await expect(answerShareSupport(api, { ...scope, project: "same-name-other-project" })).resolves.toEqual({ state: "out-of-scope" });
++    await expect(answerShareSupport(api, scope)).resolves.toEqual({ state: "supported", target });
++    expect(request.mock.calls).toEqual(Array.from({ length: 4 }, () => [scope.account, "GET", "/me"]));
++  });
++
++  it("posts just the prepared answer once, then checks the same receipt using only GET", async () => {
++    const content = "The exact approved answer.";
++    const attempt = newAnswerShareAttempt(target, content);
++    expect(attempt.key).toMatch(/^\d{13}\.[0-9a-f]{32}$/);
++    expect(JSON.stringify(attempt)).not.toContain(content);
++    const path = `/projects/${scope.project}/answer-shares/${attempt.key}`;
++    const receipt = { state: "shared", snapshotId: "snap_" + sha256Hex(`agent-answer-v1\0${target.author}\0${attempt.key}`),
++      projectId: scope.project, contentSha256: attempt.contentSha256 };
++    const request = vi.fn().mockRejectedValueOnce(new Error("Reply lost"))
++      .mockResolvedValueOnce({ ...receipt, contentSha256: "wrong digest" })
++      .mockResolvedValueOnce({ ...receipt, snapshotId: "snap_other" })
++      .mockResolvedValueOnce({ ...receipt, projectId: "other-project" })
++      .mockResolvedValueOnce(receipt);
++    const api = { request };
++    await expect(postReviewedAnswer(api, attempt, "Answer", "Different")).rejects.toThrow("changed");
++    expect(request).not.toHaveBeenCalled();
++    await expect(postReviewedAnswer(api, attempt, "Answer", content)).rejects.toThrow("Reply lost");
++    await expect(readAnswerShareReceipt(api, attempt)).resolves.toBeUndefined();
++    await expect(readAnswerShareReceipt(api, attempt)).resolves.toBeUndefined();
++    await expect(readAnswerShareReceipt(api, attempt)).resolves.toBeUndefined();
++    await expect(readAnswerShareReceipt(api, attempt)).resolves.toEqual(receipt);
++    expect(request.mock.calls).toEqual([[scope.account, "POST", path, { title: "Answer", content }],
++      ...Array.from({ length: 4 }, () => [scope.account, "GET", path])]);
++  });
++});
+diff --git a/crates/mini-portal/src/service/mod.rs b/crates/mini-portal/src/service/mod.rs
+index b5e1535f5..15dbc8ae5 100644
+--- a/crates/mini-portal/src/service/mod.rs
++++ b/crates/mini-portal/src/service/mod.rs
+@@ -657,7 +657,7 @@ pub fn me(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+             "role": m.role, "status": m.status, "workspaces": wss,
+         }));
+     }
+-    Ok(json!({"user": user, "orgs": orgs, "researchPacketRevisions": true, "researchPacketClosure": 1, "researchPacketPrepareReceipt": 1, "workshopPublication": 1, "workshopPublicationReceipt": 1, "rolloutPortalChecks": 2}))
++    Ok(json!({"user": user, "orgs": orgs, "researchPacketRevisions": true, "researchPacketClosure": 1, "researchPacketPrepareReceipt": 1, "projectAnswerSharing": 1, "workshopPublication": 1, "workshopPublicationReceipt": 1, "rolloutPortalChecks": 2}))
+ }
+ 
+ pub fn my_devices(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+diff --git a/crates/mini-portal/tests/agent_answer_share.rs b/crates/mini-portal/tests/agent_answer_share.rs
+index 5a77956ed..3e83bee53 100644
+--- a/crates/mini-portal/tests/agent_answer_share.rs
++++ b/crates/mini-portal/tests/agent_answer_share.rs
+@@ -13,6 +13,7 @@ fn reviewed_answer_recovers_the_exact_saved_snapshot_without_writing_again() {
+     let c = crew(&p);
+     let org = &c.w.org;
+     let project = &c.w.project;
++    assert_eq!(p.ok(p.get("/me", &c.rahul))["projectAnswerSharing"], 1);
+     let op = attempt(mini_contract::now_ms());
+     let path = format!("/projects/{project}/answer-shares/{op}");
+     let body = json!({"title":"Reviewed Agent answer", "content":"Exact synthetic answer."});

@@ -1,0 +1,112 @@
+diff --git a/apps/portal/src/audit-export-scope.test.ts b/apps/portal/src/audit-export-scope.test.ts
+index 684db7861..87d62bffe 100644
+--- a/apps/portal/src/audit-export-scope.test.ts
++++ b/apps/portal/src/audit-export-scope.test.ts
+@@ -41,3 +41,30 @@ it("never downloads or copies an old account's export after switching accounts o
+   expect(root.textContent).not.toContain("fixture.account.first");
+   expect(fixture.list).toHaveBeenCalledTimes(2);
+ });
++
++it("does not export the previous audit rows while a changed filter is waiting to load", async () => {
++  fixture.account = "first";
++  const event = (name: string) => ({ id: name, action: name, at: Date.now(), actorKind: "system", targetKind: "fixture", targetId: name });
++  let release!: (rows: ReturnType<typeof event>[]) => void;
++  fixture.list.mockResolvedValueOnce([event("old.audit.event")])
++    .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
++  fixture.export.mockResolvedValue(null);
++  fixture.download.mockReturnValue(true);
++  await paint();
++  await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
++  const input = root.querySelector<HTMLInputElement>('input[placeholder^="Action,"]')!;
++  await act(() => { input.value = "new.audit"; input.dispatchEvent(new Event("input", { bubbles: true })); });
++  expect(button("Export CSV").disabled).toBe(true);
++  await vi.waitFor(() => expect(release).toBeTypeOf("function"));
++  expect(button("Export CSV").disabled).toBe(true);
++  expect(root.textContent).not.toContain("old.audit.event");
++  expect(fixture.export).not.toHaveBeenCalled();
++  await act(async () => { release([event("new.audit.event")]); });
++  await vi.waitFor(() => expect(button("Export CSV").disabled).toBe(false));
++  await act(async () => { button("Export CSV").click(); });
++  expect(fixture.export).toHaveBeenCalledExactlyOnceWith("org_fixture", expect.objectContaining({ action: "new.audit" }));
++  expect(fixture.download).toHaveBeenCalledTimes(1);
++  const csv = fixture.download.mock.calls[0]?.[1];
++  expect(csv).toContain("new.audit.event");
++  expect(csv).not.toContain("old.audit.event");
++});
+diff --git a/apps/portal/src/sections/Audit.tsx b/apps/portal/src/sections/Audit.tsx
+index 225144f55..4216fbae9 100644
+--- a/apps/portal/src/sections/Audit.tsx
++++ b/apps/portal/src/sections/Audit.tsx
+@@ -38,23 +38,39 @@ function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> })
+   const [exporting, wrapExport] = useBusy();
+   const filter = () => ({ actor: actor || undefined, action: dAction.trim() || undefined, target: dTarget.trim() || undefined, since: ms ? Date.now() - ms : undefined });
+   // Newer portals filter by target too (PO5); older ones ignore it, so the loaded rows are filtered here as well.
+-  const res = useResource(() => api.audit(org, { ...filter(), limit: AUDIT_LIMIT }), [org, actor, dAction, dTarget, range]);
++  const queryKey = JSON.stringify([actor, dAction, dTarget, range]);
++  const filterRevision = useRef(0);
++  const renderedRevision = filterRevision.current;
++  const changeFilter = (set: (value: string) => void) => (value: string) => {
++    filterRevision.current++;
++    set(value);
++  };
++  const audit = useResource(async () => ({ queryKey, rows: await api.audit(org, { ...filter(), limit: AUDIT_LIMIT }) }), [org, queryKey]);
++  const settling = action !== dAction || target !== dTarget;
++  const res = {
++    ...audit,
++    data: !settling && audit.data?.queryKey === queryKey ? audit.data.rows : undefined,
++    error: settling ? null : audit.error,
++    set: (value: AuditRow[]) => audit.set({ queryKey, rows: value }),
++  };
++  const current = !settling && !res.loading && !res.error && res.data !== undefined;
+   const rows = useMemo(() => (res.data ?? []).filter((r) => auditMatchesTarget(r, dTarget)), [res.data, dTarget]);
+   const cutOff = (res.data?.length ?? 0) >= AUDIT_LIMIT;
+ 
+   /** The portal's own export (up to AUDIT_EXPORT_MAX rows) when it has one, otherwise the rows shown. */
+   const exportCsv = () => wrapExport(async () => {
+-    if (!active.current) return;
++    const isCurrent = () => active.current && renderedRevision === filterRevision.current;
++    if (!isCurrent() || !current || !rows.length) return;
+     const name = csvFileName("audit", s.org.name);
+     let csv: string | null = null, server = false;
+     try { csv = await api.auditCsvExport(org, { ...filter(), limit: AUDIT_EXPORT_MAX }); server = csv !== null; } catch { /* fall back to the rows on screen */ }
+-    if (!active.current) return;
++    if (!isCurrent()) return;
+     if (csv === null) csv = auditCsv(rows, s.nameOf);
+     const count = server ? Math.max(0, csvRecords(csv) - 1) : rows.length;
+     const what = `${count} event${count === 1 ? "" : "s"}`;
+     if (downloadText(name, csv)) { toast(server ? `Exported ${what} to ${name}` : `Exported the ${what} shown to ${name}`); return; }
+     const copied = await copyText(csv);
+-    if (active.current) toast(copied ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
++    if (isCurrent()) toast(copied ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
+   });
+ 
+   const hourly = useMemo(() => hourlyBuckets(rows.map((r) => r.at)), [rows]);
+@@ -68,21 +84,21 @@ function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> })
+     <Page>
+       <PageHead title="Audit log" sub="Every admin, member, agent and system action in this organisation. No secret values are ever logged." />
+       <div class="portal-toolbar" role="search" aria-label="Filter the audit log">
+-        <Select label="" width={190} value={actor} options={actorOptions} onChange={setActor} />
+-        <SearchBox value={action} onInput={setAction} placeholder="Action, for example member. or policy.publish" />
+-        <SearchBox value={target} onInput={setTarget} placeholder="Target, for example an email or app id" />
+-        <Select label="" width={160} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={setRange} />
++        <Select label="" width={190} value={actor} options={actorOptions} onChange={changeFilter(setActor)} />
++        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Action, for example member. or policy.publish" />
++        <SearchBox value={target} onInput={changeFilter(setTarget)} placeholder="Target, for example an email or app id" />
++        <Select label="" width={160} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
+         <Button icon="refresh" onClick={() => res.reload()}>Refresh</Button>
+-        <Button icon="download" disabled={!rows.length || exporting} onClick={exportCsv} title={`Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button>
++        <Button icon="download" disabled={!current || !rows.length || exporting} onClick={exportCsv} title={`Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button>
+       </div>
+       <Card style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", alignItems: "center", gap: "var(--sp-2) 18px", flexWrap: "wrap" }}>
+         <div class="cap" style={{ width: 90 }}>Events per hour</div>
+         <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden" }}><Bars values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
+-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{peak > 0 ? `Peak ${peak} at ${peakHour.getHours().toString().padStart(2, "0")}:00` : "No events in the last 24 hours"}</div>
++        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{!current ? "Event count not confirmed" : peak > 0 ? `Peak ${peak} at ${peakHour.getHours().toString().padStart(2, "0")}:00` : "No events in the last 24 hours"}</div>
+       </Card>
+       {cutOff && <Note icon="info">Showing the latest <span class="num">{AUDIT_LIMIT}</span> events. Older ones match too: narrow the time range or the filters to reach them.</Note>}
+       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub="Widen the time range or clear the filters." />}>
+-        {() => rows.length === 0 ? <EmptyState icon="filter" title="No events about that target" sub={`None of the ${res.data?.length ?? 0} events loaded mention “${dTarget}”.`} action={<Button onClick={() => setTarget("")}>Clear target filter</Button>} /> : (
++        {() => rows.length === 0 ? <EmptyState icon="filter" title="No events about that target" sub={`None of the ${res.data?.length ?? 0} events loaded mention “${dTarget}”.`} action={<Button onClick={() => changeFilter(setTarget)("")}>Clear target filter</Button>} /> : (
+           <div class="portal-table portal-audit">
+           <div class="muted" aria-live="polite" style={{ fontSize: 11.5, marginBottom: "var(--sp-15)" }}><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
+           <Table rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[

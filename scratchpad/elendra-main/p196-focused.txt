@@ -1,0 +1,57 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests test/review-panel.test.tsx test/review.test.ts test/review-open-race.test.tsx
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ✓ test/review.test.ts (9 tests) 345ms
+   ✓ sharing a PDF for review > sends this one file under its name alone, with its page text  328ms
+ ✓ test/review-open-race.test.tsx (3 tests) 639ms
+   ✓ keeps the last requested revision open when the first download arrives late  440ms
+ ❯ test/review-panel.test.tsx (20 tests | 1 failed | 2 skipped) 1526ms
+   ✓ review panel > quotes the passage picked in the document, tied to the revision and hash on screen 20ms
+   ✓ review panel > P105 keeps an unsent comment on its original page and passage 8ms
+   ✓ review panel > P105 does not show a private draft after switching Portal accounts 5ms
+   ✓ review panel > P105 keeps a private draft across reopen without replacing newer text or auto-sending 175ms
+   ✓ review panel > keeps a confirmed comment separate from a failed review refresh 5ms
+   ✓ review panel > keeps a confirmed reply separate from a failed review refresh 3ms
+   × review panel > keeps a delayed send error and its unsent text with the originating review 11ms
+     → the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+   ✓ review panel > sends one review comment while its first submission is still pending 7ms
+   ✓ review panel > keeps a reply with its original thread across revision and review changes without posting 14ms
+   ✓ review panel > keeps an unsent reply privately and restores it only to the original review and comment  318ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)  370ms
+   ✓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)  420ms
+   ✓ review panel > a selection that is not on the page's text becomes a page note and says so 1ms
+   ✓ review panel > a page without a text layer shows the text fallback in place of a passage 1ms
+   ✓ review panel > waits for the text before sharing, then lists exactly what leaves 4ms
+   ✓ review panel > without a Portal, explains that reading still works 1ms
+   ✓ share a review to the selected project > clears the selected revision immediately when the project changes 56ms
+   ✓ share a review to the selected project > ignores a late project response and revises only the matching selected review 105ms
+   ↓ P105 real Portal keeps a draft on the reviewed passage while two people change revisions
+   ↓ P164 real Portal confirms a lost reply on its original thread after Reader reopens
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-panel.test.tsx > review panel > keeps a delayed send error and its unsent text with the originating review
+AssertionError: the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ test/review-panel.test.tsx:210:63
+    208|     expect(field().value).toBe("");
+    209|     await show(view);
+    210|     expect(host.querySelector('[role="alert"]')?.textContent).toContai…
+       |                                                               ^
+    211|     expect(field().value).toBe("Original review text");
+    212|     expect(request.mock.calls.map(call => call[1])).toEqual(["POST"]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 2 passed (3)
+      Tests  1 failed | 29 passed | 2 skipped (32)
+   Start at  10:02:43
+   Duration  3.54s (transform 2.60s, setup 0ms, collect 3.57s, tests 2.51s, environment 664ms, prepare 224ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/reader@1.0.0 test: `vitest run --passWithNoTests test/review-panel.test.tsx test/review.test.ts test/review-open-race.test.tsx`
+Exit status 1

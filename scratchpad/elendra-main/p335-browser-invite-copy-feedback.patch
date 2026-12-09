@@ -1,0 +1,47 @@
+diff --git a/apps/browser/src/ui/Walkthrough.test.tsx b/apps/browser/src/ui/Walkthrough.test.tsx
+index eb8a35c85..77b68474f 100644
+--- a/apps/browser/src/ui/Walkthrough.test.tsx
++++ b/apps/browser/src/ui/Walkthrough.test.tsx
+@@ -707,6 +707,25 @@ describe("presenter", () => {
+     expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Shared docs.example and the selected text.");
+     await act(async () => { press("Copy invite code"); });
+     expect(copyText).toHaveBeenCalledWith("walkthrough:walkthrough-abc/u-asha");
++    expect(toast).toHaveBeenCalledWith("Invite code copied");
++  });
++
++  it.each([true, false])("drops stale walkthrough invite copy feedback after switching project (%s)", async copied => {
++    await start();
++    let finish!: (ok: boolean) => void;
++    const pending = new Promise<boolean>(resolve => { finish = resolve; });
++    copyText.mockReturnValueOnce(pending);
++    try {
++      await act(async () => { press("Copy invite code"); });
++      expect(copyText).toHaveBeenCalledExactlyOnceWith("walkthrough:walkthrough-abc/u-asha");
++      await changeContext({ ...originalContext, project: "project-other" });
++      expect(walkthroughOn()).toBe(false);
++      await act(async () => { finish(copied); await pending; });
++      expect(toast).not.toHaveBeenCalled();
++      expect(copyText).toHaveBeenCalledTimes(1);
++    } finally {
++      finish(copied);
++    }
+   });
+ 
+   it("does not publish a highlight that finished reading after its tab navigated", async () => {
+diff --git a/apps/browser/src/ui/Walkthrough.tsx b/apps/browser/src/ui/Walkthrough.tsx
+index be4d3962a..1eaf64b2f 100644
+--- a/apps/browser/src/ui/Walkthrough.tsx
++++ b/apps/browser/src/ui/Walkthrough.tsx
+@@ -985,7 +985,11 @@ function PresenterBar({ s }: { s: PresenterSession }) {
+         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
+         <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.length} following</span></span>
+         <Button size="sm" icon="send" disabled={!tab || ending || queuedEnd || endRefused} onClick={() => void share()}>Share this page</Button>
+-        <Button size="sm" icon="copy" onClick={async () => { if (isCurrent()) mini.ui.toast((await copyText(s.code)) ? "Invite code copied" : "Couldn't copy the invite code"); }}>Copy invite code</Button>
++        <Button size="sm" icon="copy" onClick={async () => {
++          if (!isCurrent()) return;
++          const copied = await copyText(s.code);
++          if (isCurrent()) mini.ui.toast(copied ? "Invite code copied" : "Couldn't copy the invite code");
++        }}>Copy invite code</Button>
+         {ownBinding?.person === presenter.self.id && <Button size="sm" disabled={ending || queuedEnd || endRefused || s.room.status !== "live"} onClick={() => void remember()}>Remember as presenter</Button>}
+         <Button size="sm" disabled={ending || queuedEnd} onClick={() => void end()}>{queuedEnd ? "End queued" : ending ? "Ending…" : "End"}</Button>
+       </div>

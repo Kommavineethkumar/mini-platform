@@ -1,0 +1,91 @@
+diff --git a/apps/agent/src/ui/run/OutputViewer.tsx b/apps/agent/src/ui/run/OutputViewer.tsx
+index 9f6974d91..bf18d76dc 100644
+--- a/apps/agent/src/ui/run/OutputViewer.tsx
++++ b/apps/agent/src/ui/run/OutputViewer.tsx
+@@ -53,6 +53,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+   const [text, setText] = useState("");
+   const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
+   const [pageReadFailed, setPageReadFailed] = useState(false);
++  const [failedJump, setFailedJump] = useState<number>();
+   const [busy, setBusy] = useState(false);
+   const [query, setQuery] = useState("");
+   const queryRevision = useRef(0);
+@@ -140,15 +141,17 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+   /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
+   const jump = async (line: number) => {
+     const revision = queryRevision.current;
++    setFailedJump(undefined);
+     setBusy(true);
+     try {
+       while (queryRevision.current === revision && loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
+     } catch {
+-      // what is loaded so far is shown
++      if (alive.current && queryRevision.current === revision) setFailedJump(line);
++      return;
++    } finally {
++      if (alive.current) setBusy(false);
+     }
+-    if (!alive.current) return;
+-    setBusy(false);
+-    if (queryRevision.current !== revision) return;
++    if (!alive.current || queryRevision.current !== revision) return;
+     setQuery("");
+     setFocusLine(line);
+   };
+@@ -173,7 +176,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
+           <Icon name="search" size={13} color="var(--muted)" />
+           <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
+-            onInput={(e) => { queryRevision.current++; setQuery(e.currentTarget.value); }}
++            onInput={(e) => { queryRevision.current++; setFailedJump(undefined); setQuery(e.currentTarget.value); }}
+             onKeyDown={(e) => {
+               if (e.key !== "Enter" || e.isComposing) return;
+               e.preventDefault();
+@@ -193,6 +196,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
+           searchInput.current?.focus();
+           setSearchAttempt(count => count + 1);
+         }}>Retry search</Button></Banner>}
++        {currentFound && failedJump !== undefined && <Banner tone="warn" role="alert">Could not load line {num(failedJump)}. <Button size="sm" disabled={busy} label={`Retry jump to line ${num(failedJump)}`} onClick={() => void jump(failedJump)}>Retry jump</Button></Banner>}
+         {pageReadFailed && <Banner tone="warn" role="alert">Could not read the output. <Button size="sm" onClick={() => void loadMore()}>Retry output</Button></Banner>}
+         {page === null ? (
+           <div class="muted" role="status">This output is no longer kept.</div>
+diff --git a/apps/agent/test/ui-v3-workspace.test.tsx b/apps/agent/test/ui-v3-workspace.test.tsx
+index 7929e7ddc..aca5e2578 100644
+--- a/apps/agent/test/ui-v3-workspace.test.tsx
++++ b/apps/agent/test/ui-v3-workspace.test.tsx
+@@ -715,3 +715,35 @@ it("keeps the latest search when an earlier output jump finishes late", async ()
+     release();
+   }
+ });
++
++it("keeps saved-output matches and offers an exact retry when a jump cannot load its page", async () => {
++  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
++  const output = `${"x\n".repeat(10_000)}target on the next page\n`;
++  let failNext = false;
++  const read = vi.fn(async () => {
++    if (failNext) { failNext = false; throw new Error("fixture storage temporarily unavailable"); }
++    return output;
++  });
++  const store = {
++    get: <T,>() => read() as Promise<T>,
++    set: vi.fn(async () => {}),
++  };
++  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:retry-jump" title="Retry jump" onClose={() => {}} />, root));
++  const sheet = () => byLabel("Full output of Retry jump");
++  const input = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
++  await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
++  await type(input(), "target");
++  await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target on the next page"));
++  failNext = true;
++  await click(sheet()?.querySelector(".out-match"));
++  await vi.waitFor(() => expect(sheet()?.textContent ?? "").toContain("Could not load line 10,001"));
++  expect(input().value).toBe("target");
++  expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target on the next page");
++  expect(sheet()?.querySelector(".out-focus")).toBeNull();
++  expect(read).toHaveBeenCalledTimes(3);
++  await click(byLabel("Retry jump to line 10,001", sheet()!));
++  await vi.waitFor(() => expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("target on the next page"));
++  expect(sheet()?.textContent).not.toContain("Could not load line 10,001");
++  expect(read).toHaveBeenCalledTimes(4);
++  expect(store.set).not.toHaveBeenCalled();
++});

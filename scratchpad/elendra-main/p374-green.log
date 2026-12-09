@@ -1,0 +1,14 @@
+$ vitest run --passWithNoTests test/history.ui.test.tsx test/handoff.ui.test.tsx test/revisions.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ✓ test/revisions.test.ts (12 tests) 11ms
+ ✓ test/history.ui.test.tsx (7 tests) 64ms
+ ✓ test/handoff.ui.test.tsx (2 tests) 184ms
+
+ Test Files  3 passed (3)
+      Tests  21 passed (21)
+   Start at  10:28:25
+   Duration  756ms (transform 261ms, setup 0ms, collect 635ms, tests 258ms, environment 188ms, prepare 94ms)
+
+$ tsc -p tsconfig.json --noEmit

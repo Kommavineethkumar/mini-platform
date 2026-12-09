@@ -1,0 +1,153 @@
+diff --git a/apps/terminal/src/App.tsx b/apps/terminal/src/App.tsx
+index 16fd7702e..8ba2059b1 100644
+--- a/apps/terminal/src/App.tsx
++++ b/apps/terminal/src/App.tsx
+@@ -130,6 +130,7 @@ export function App() {
+   const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
+   const findRef = useRef<FindState>(FIND_CLOSED);
+   findRef.current = find;
++  const findSeq = useRef(0);
+   const screen = useRef<HTMLDivElement>(null);
+   const rootRef = useRef<HTMLDivElement>(null);
+   const live = useRef(new Map<string, LiveSession>());
+@@ -204,7 +205,7 @@ export function App() {
+       return () => Boolean(target) && live.current.get(id) === target && activeRef.current === id && lookingRef.current && pasteScope.current === epoch;
+     },
+     onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); },
+-    onFindResults: (index, count) => setFind((f) => (f.open ? { ...f, index, count } : f)),
++    onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
+     onHistory: () => openHistory(),
+     onCommand: (line) => { history.add(line); saveHistory(); },
+     onShortcut: (sc) => shortcut(sc),
+@@ -247,7 +248,17 @@ export function App() {
+     const t = tabsRef.current.find((x) => x.key === activeTabRef.current);
+     const where = t ? rects(t.layout) : new Map();
+     const focus = t?.focus ?? null;
+-    if (activeRef.current !== focus) { pasteScope.current++; cancelPaste(); }
++    if (activeRef.current !== focus) {
++      pasteScope.current++;
++      cancelPaste();
++      findSeq.current++;
++      if (findRef.current.open || findRef.current.query) {
++        const prior = activeRef.current, hadFind = findRef.current.open;
++        findRef.current = FIND_CLOSED;
++        setFind(FIND_CLOSED);
++        if (prior && hadFind) live.current.get(prior)?.clearFind();
++      }
++    }
+     activeRef.current = focus;
+     setActiveId(focus);
+     // Not before the first session list: restored tabs can name sessions that ended or were closed while this view was away
+@@ -404,7 +415,6 @@ export function App() {
+ 
+   // ---- find in output (xterm search addon, lazy-loaded on Cmd+F)
+   const activeLive = () => (activeRef.current ? live.current.get(activeRef.current) : undefined);
+-  const findSeq = useRef(0);
+   const runFind = (f: FindState, dir: 1 | -1 = 1, incremental = false) => {
+     const s = activeLive();
+     if (!s) return;
+@@ -421,7 +431,12 @@ export function App() {
+     setFind((f) => {
+       const q = sel && !sel.includes("\n") && sel.length < 200 ? sel : f.query;
+       const next = { ...f, open: true, query: q };
+-      if (q && q !== f.query) setTimeout(() => runFind(next, 1, true), 0);
++      if (q && q !== f.query) {
++        const pane = activeRef.current, opening = findSeq.current;
++        setTimeout(() => {
++          if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, 1, true);
++        }, 0);
++      }
+       return next;
+     });
+     setFindTick((n) => n + 1);
+@@ -431,7 +446,13 @@ export function App() {
+     if (!findRef.current.open) { openFind(); return; }
+     runFind(findRef.current, dir);
+   };
+-  const closeFind = () => { activeLive()?.clearFind(); setFind((f) => ({ ...f, open: false, index: -1, count: 0 })); activeLive()?.focus(); };
++  const closeFind = () => {
++    findSeq.current++;
++    findRef.current = { ...findRef.current, open: false, index: -1, count: 0 };
++    setFind(findRef.current);
++    activeLive()?.clearFind();
++    activeLive()?.focus();
++  };
+   const changeFind = (patch: Partial<FindState>) => {
+     const next = { ...findRef.current, ...patch };
+     setFind(next);
+diff --git a/apps/terminal/src/live.ts b/apps/terminal/src/live.ts
+index 9f8eab864..47ee09877 100644
+--- a/apps/terminal/src/live.ts
++++ b/apps/terminal/src/live.ts
+@@ -35,7 +35,7 @@ export interface LiveHooks {
+   /** A link was activated (Cmd/Ctrl-click). */
+   onLink(uri: string): void;
+   onRenderer?(kind: RendererKind, reason: string): void;
+-  onFindResults?(index: number, count: number): void;
++  onFindResults?(index: number, count: number, id: string): void;
+   /** Open the command history picker. */
+   onHistory?(): void;
+   /** A line was typed and submitted at this session's prompt (never from a full-screen program or an echo-off prompt). */
+@@ -682,7 +682,7 @@ export class LiveSession {
+         if (this.search) return this.search;
+         const addon = new SearchAddon({ highlightLimit: 2000 });
+         this.term.loadAddon(addon);
+-        const res = addon.onDidChangeResults((r) => this.o.hooks.onFindResults?.(r.resultIndex, r.resultCount));
++        const res = addon.onDidChangeResults((r) => this.o.hooks.onFindResults?.(r.resultIndex, r.resultCount, this.id));
+         this.offs.push(() => res.dispose());
+         this.search = addon;
+         return addon;
+diff --git a/apps/terminal/test/paste-scope.ui.test.tsx b/apps/terminal/test/paste-scope.ui.test.tsx
+index d4463a498..6d68362c9 100644
+--- a/apps/terminal/test/paste-scope.ui.test.tsx
++++ b/apps/terminal/test/paste-scope.ui.test.tsx
+@@ -36,6 +36,10 @@ vi.mock("../src/live", async (actual) => {
+     shown = false;
+     constructor(_: HTMLElement, private o: { hooks: LiveHooks }) {}
+     bind(id: string) { this.id = id; fixture.panes.set(id, this.o.hooks); }
++    term = { getSelection: () => "" };
++    preloadFind() {}
++    async find() { return true; }
++    clearFind() {}
+     place() {}
+     show() { this.shown = true; }
+     hide() { this.shown = false; }
+@@ -85,3 +89,38 @@ it.each(["tab", "hidden"])("dismisses a paste approval when Terminal changes %s"
+   expect(valid()).toBe(false);
+   expect(fixture.settings).not.toHaveBeenCalled();
+ });
++
++it("starts a fresh Find when switching panes and rejects late background pane counts", async () => {
++  document.body.append(root);
++  await act(async () => { render(<App />, root); });
++  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
++  const field = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in terminal output"]');
++  const openFind = async () => {
++    await act(() => {
++      root.querySelector<HTMLButtonElement>('button[aria-label^="Find in this session"]')!.click();
++    });
++    await vi.waitFor(() => expect(field()).not.toBeNull());
++  };
++  const report = (pane: string, total: number) => {
++    const handle = fixture.panes.get(pane)?.onFindResults as ((index: number, count: number, id: string) => void) | undefined;
++    handle?.(0, total, pane);
++  };
++  const typeQuery = (query: string) => act(() => {
++    const input = field()!;
++    input.value = query;
++    input.dispatchEvent(new Event("input", { bubbles: true }));
++  });
++  await openFind();
++  await typeQuery("first query");
++  await act(() => report("one", 3));
++  expect(root.querySelector(".findn")?.textContent).toBe("1 of 3");
++  await act(() => { tab()!.click(); });
++  await vi.waitFor(() => expect(fixture.panes.has("two")).toBe(true));
++  expect(field()).toBeNull();
++  await openFind();
++  expect(field()?.value).toBe("");
++  await typeQuery("second query");
++  await act(() => report("two", 2));
++  await act(() => report("one", 99));
++  expect(root.querySelector(".findn")?.textContent).toBe("1 of 2");
++});

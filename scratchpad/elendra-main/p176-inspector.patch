@@ -1,0 +1,80 @@
+diff --git a/crates/mini-desktop/examples/desktop_rehearsal.rs b/crates/mini-desktop/examples/desktop_rehearsal.rs
+index 9248046f..3777d3b2 100644
+--- a/crates/mini-desktop/examples/desktop_rehearsal.rs
++++ b/crates/mini-desktop/examples/desktop_rehearsal.rs
+@@ -66,6 +66,7 @@ fn main() -> anyhow::Result<()> {
+                                 ),
+                                 "The rehearsal did not stay in its single hidden window"
+                             );
++                            verify_inspectors_stay_disabled(&ready).await?;
+                             open_main_frame(&ready).await?;
+                             return match agent_sha.as_deref() {
+                                 Some(sha) => open_packaged_agent(&ready, sha).await,
+@@ -103,6 +104,43 @@ fn main() -> anyhow::Result<()> {
+     Ok(())
+ }
+ 
++#[cfg(target_os = "macos")]
++async fn verify_inspectors_stay_disabled(ready: &mini_desktop::Ready) -> anyhow::Result<()> {
++    use mini_contract::{Actor, CapCall, ErrorCode};
++    use serde_json::json;
++    // Only the rehearsal Host's own port and an inert page identifier.
++    let port = ready.host_url.rsplit(':').next().unwrap_or_default();
++    let address = format!(
++        "{}/devtools/inspector.html?ws=127.0.0.1:{port}/devtools/page/A0",
++        ready.host_url
++    );
++    for (op, args) in [
++        ("devtools.mode", json!({"enabled":true})),
++        (
++            "devtools.window",
++            json!({"url":address,"title":"Rehearsal inspector"}),
++        ),
++    ] {
++        let reply = ready
++            .capability
++            .call(CapCall {
++                actor: Actor::System,
++                app_id: None,
++                context: Default::default(),
++                op: op.into(),
++                args,
++                constraints: json!({}),
++                env: ready.env.clone(),
++            })
++            .await;
++        anyhow::ensure!(
++            matches!(reply, Err(e) if e.code == ErrorCode::Forbidden),
++            "The hidden desktop rehearsal did not refuse {op}"
++        );
++    }
++    Ok(())
++}
++
+ #[cfg(target_os = "macos")]
+ async fn open_main_frame(ready: &mini_desktop::Ready) -> anyhow::Result<()> {
+     // This WebKit data store is private to the fixture. Skip setup without installing any app.
+diff --git a/crates/mini-desktop/src/native.rs b/crates/mini-desktop/src/native.rs
+index 2309e678..11cb8ef0 100644
+--- a/crates/mini-desktop/src/native.rs
++++ b/crates/mini-desktop/src/native.rs
+@@ -1119,6 +1119,9 @@ impl Native {
+     /// Show the engine's inspector page in its own window (`devtools.window`, from the host only). The address was
+     /// validated by the capability; it is checked again here because this is what loads it.
+     pub fn open_inspector(&mut self, target: &EventLoopWindowTarget<UserEvent>, url: &str, title: &str, page_id: Option<String>, origin_window: Option<String>) -> MiniResult<Value> {
++        if !self.desktop_services {
++            return Err(MiniError::forbidden("Inspector windows are unavailable in a hidden desktop rehearsal."));
++        }
+         let port = automation::validate_inspector_url(url)?;
+         let origin_window = origin_window.or_else(|| self.windows.iter().find(|(_, w)| w.window.is_focused()).map(|(id, _)| id.clone()));
+         if let Some(w) = self.inspectors.values_mut().find(|w| match &page_id {
+@@ -3644,6 +3647,9 @@ impl Native {
+                 inspect_view(self.child(&id)?, mode.as_deref(), point)?;
+                 Ok(json!({}))
+             }
++            NativeCmd::SetDeveloperMode { enabled: true } if !self.desktop_services => {
++                Err(MiniError::forbidden("Developer tools are unavailable in a hidden desktop rehearsal."))
++            }
+             NativeCmd::SetDeveloperMode { enabled } => {
+                 self.set_developer_mode(enabled);
+                 Ok(json!({}))

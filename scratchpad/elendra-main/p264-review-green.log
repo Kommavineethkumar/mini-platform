@@ -1,0 +1,16 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ✓ test/handoff.test.ts (4 tests) 2ms
+ ✓ test/policy.test.ts (4 tests) 3ms
+ ✓ test/core.test.ts (7 tests) 4ms
+ ✓ test/worker.test.ts (27 tests) 43ms
+ ✓ test/search-flight.test.tsx (3 tests) 31ms
+ ✓ test/ui.test.tsx (33 tests) 220ms
+ ✓ test/restore-disk.test.tsx (2 tests) 497ms
+
+ Test Files  7 passed (7)
+      Tests  80 passed (80)
+   Start at  01:52:26
+   Duration  1.06s (transform 333ms, setup 0ms, collect 893ms, tests 799ms, environment 339ms, prepare 265ms)
+

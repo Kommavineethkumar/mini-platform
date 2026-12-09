@@ -1,0 +1,32 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.30s
+     Running tests/bot_work.rs (target/debug/deps/bot_work-cbb31191bc0096c0)
+
+running 2 tests
+test rendered_agent_reviews_the_exact_held_report_before_declining ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+stderr | test/held-report-portal.test.tsx > keeps an earlier report draft private and decides only the freshly reviewed report
+POST http://127.0.0.1:64742/portal/v1/tasks/tsk_01a25925c8ba70c89f9f9bd2050314ec/work/decline-report 409 (Conflict)
+
+ ✓ test/held-report-portal.test.tsx (1 test) 209ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  10:22:59
+   Duration  1.65s (transform 755ms, setup 0ms, collect 999ms, tests 209ms, environment 177ms, prepare 41ms)
+
+ok
+test rendered_agent_reviews_the_exact_held_report_before_posting ... 
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/held-report-portal.test.tsx (1 test) 153ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  10:23:01
+   Duration  1.56s (transform 718ms, setup 0ms, collect 982ms, tests 153ms, environment 178ms, prepare 57ms)
+
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 23 filtered out; finished in 5.26s
+

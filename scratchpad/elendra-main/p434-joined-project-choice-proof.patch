@@ -1,0 +1,33 @@
+diff --git a/apps/agent/test/composer-handoff.test.tsx b/apps/agent/test/composer-handoff.test.tsx
+index 538360174..dbb36b470 100644
+--- a/apps/agent/test/composer-handoff.test.tsx
++++ b/apps/agent/test/composer-handoff.test.tsx
+@@ -279,10 +279,6 @@ it.skipIf(!process.env.MINI_P427_FIXTURE)("joins Browser selection, scripted Age
+     browserFixture.evaluate.mockReset().mockImplementation(async (_id: string, expression: string) =>
+       expression.includes("getSelection") ? exact : "UNSELECTED-FIXTURE-PAGE-BODY");
+     await c.load({ openLast: false });
+-    // An ordinary unscoped chat must remain unshareable. Choose the project on an empty chat first.
+-    await c.store.saveConversation({ id: "fixture-project-chat", title: "Brief review", createdAt: 1, updatedAt: 1, items: [], history: [] });
+-    await c.open("fixture-project-chat");
+-    await c.setProject("fixture-project-chat", { workspace: ctx.workspace, project: ctx.project, name: "Fixture project" });
+     await act(async () => { render(<View c={c} />, root); });
+     const stale = capturePageActionSource("brief");
+     browserFixture.pages.value.brief.loadCompletion = 2;
+@@ -294,6 +290,17 @@ it.skipIf(!process.env.MINI_P427_FIXTURE)("joins Browser selection, scripted Age
+     await settle(c);
+     expect(browserFixture.send).toHaveBeenCalledTimes(1);
+     expect(requests).toHaveLength(0);
++    expect(c.state.conv).toBeUndefined();
++    await click("Use current project…"); await shown("Use this project");
++    expect(root.textContent).toContain("Mini 1.4");
++    await click("Cancel");
++    expect(c.state.conv).toBeUndefined();
++    expect(requests).toHaveLength(0);
++    await click("Use current project…"); await shown("Use this project"); await click("Use this project");
++    await settle(c);
++    expect(c.state.conv?.projectId).toBe(ctx.project);
++    expect(requests).toHaveLength(0);
++    expect(root.querySelector("textarea")?.value).toBe("Explain this selection from Team brief");
+     await act(async () => { root.querySelector("textarea")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+     await settle(c);
+     expect(requests).toHaveLength(1);

@@ -1,0 +1,152 @@
+diff --git a/apps/reader/src/ReviewPanel.tsx b/apps/reader/src/ReviewPanel.tsx
+index 602bb57a..3f249cc9 100644
+--- a/apps/reader/src/ReviewPanel.tsx
++++ b/apps/reader/src/ReviewPanel.tsx
+@@ -192,16 +192,29 @@ function ReviewPane(p: ReviewPanelProps) {
+     if (scopeCurrent() && visibleKey.current) setSavedReplies(await savedReplyStorage.list());
+   });
+ 
++  const clearSentDraft = async (draft: SavedReply | undefined) => {
++    if (!draft || !savedReplyStorage || !scopeCurrent()) return;
++    try {
++      await savedReplyStorage.remove(draft);
++      const rows = await savedReplyStorage.list();
++      if (scopeCurrent() && visibleKey.current) setSavedReplies(rows);
++    } catch {
++      if (scopeCurrent() && visibleKey.current === key) setError("Your reply was confirmed, but Reader couldn't clear its private saved copy.");
++    }
++  };
++
+   const replyStatusKey = (id: string) => replyKey(reviewId, id);
+   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
+   const sendReply = (note: Note) => run(async () => {
+     const client = p.client, body = getReply(note.id);
+     if (!client || !body.trim() || !mayEditReply(note.id)) return;
+     setReplyStatus(undefined);
++    const saved = savedReply(note);
++    const sentDraft = saved?.body === body ? saved : undefined;
+     if (keyedReplies) {
+       if (!replyStorage || !scopeCurrent() || visibleKey.current !== key) return;
+       const pending: PendingReply = { reviewId, commentId:note.id, revision:note.revision, contentHash:note.contentHash,
+-        page:note.anchor.page, requestId:crypto.randomUUID(), body };
++        page:note.anchor.page, requestId:crypto.randomUUID(), body, ...(sentDraft ? { savedDraftId:sentDraft.id } : {}) };
+       await replyStorage.begin(pending);
+       if (scopeCurrent()) setPendingReplies(await replyStorage.list());
+       if (!scopeCurrent() || visibleKey.current !== key) return;
+@@ -215,6 +228,7 @@ function ReviewPane(p: ReviewPanelProps) {
+     } else {
+       await client.reply(reviewId, note.id, body);
+     }
++    await clearSentDraft(sentDraft);
+     editReply(note.id, "");
+     const fresh = await client.view(reviewId);
+     if (visibleKey.current === key) p.onChanged(fresh);
+@@ -235,6 +249,7 @@ function ReviewPane(p: ReviewPanelProps) {
+     }
+     if (!scopeCurrent() || visibleKey.current !== key) return;
+     await replyStorage.confirm(pending, receipt);
++    if (pending.savedDraftId) await clearSentDraft({ ...pending, id:pending.savedDraftId });
+     if (!scopeCurrent()) return;
+     setPendingReplies(await replyStorage.list());
+     editReply(pending.commentId, "");
+diff --git a/apps/reader/src/replyReceipts.ts b/apps/reader/src/replyReceipts.ts
+index 4fa07cad..04a8bc71 100644
+--- a/apps/reader/src/replyReceipts.ts
++++ b/apps/reader/src/replyReceipts.ts
+@@ -1,14 +1,14 @@
+ import type { DraftKv } from "./reviewDrafts";
+ import type { ReplyReceipt } from "./review";
+ 
+-export type PendingReply = Omit<ReplyReceipt, "replyId"> & { reviewId: string; body: string };
++export type PendingReply = Omit<ReplyReceipt, "replyId"> & { reviewId: string; body: string; savedDraftId?: string };
+ 
+ const MAX_PENDING_REPLIES = 16;
+ const validId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id);
+ const sameThread = (a: PendingReply, b: PendingReply) => a.reviewId === b.reviewId && a.commentId === b.commentId;
+ const positiveInt = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
+ 
+-export type ReplyDraft = Omit<PendingReply, "requestId">;
++export type ReplyDraft = Omit<PendingReply, "requestId" | "savedDraftId">;
+ export type SavedReply = ReplyDraft & { id: string };
+ 
+ function isDraft(value: unknown): value is ReplyDraft {
+@@ -21,8 +21,8 @@ function isDraft(value: unknown): value is ReplyDraft {
+ 
+ function isPending(value: unknown): value is PendingReply {
+   if (!isDraft(value)) return false;
+-  const id = (value as Partial<PendingReply>).requestId;
+-  return validId(id) && id.length >= 16;
++  const { requestId, savedDraftId } = value as Partial<PendingReply>;
++  return validId(requestId) && requestId.length >= 16 && (savedDraftId === undefined || validId(savedDraftId));
+ }
+ 
+ export const matchesReplyDraft = (a: ReplyDraft, b: Omit<ReplyDraft, "body">) =>
+@@ -54,7 +54,8 @@ export function savedReplyStore(kv: DraftKv, account: string, workspace: string)
+     },
+     async remove(draft: SavedReply) {
+       const before = await read();
+-      if (before?.some(row => row.id === draft.id)) await replace(before, before.filter(row => row.id !== draft.id));
++      const exact = before?.find(row => row.id === draft.id && matchesReplyDraft(row, draft) && row.body === draft.body);
++      if (before && exact) await replace(before, before.filter(row => row !== exact));
+     },
+   };
+ }
+diff --git a/apps/reader/test/review-panel.test.tsx b/apps/reader/test/review-panel.test.tsx
+index d53883cd..e0394820 100644
+--- a/apps/reader/test/review-panel.test.tsx
++++ b/apps/reader/test/review-panel.test.tsx
+@@ -4,6 +4,7 @@
+ import { MiniApiError, type Kv } from "@mini/sdk";
+ import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
+ import { reviewDraftStore } from "../src/reviewDrafts";
++import { savedReplyStore } from "../src/replyReceipts";
+ import { afterEach, describe, expect, it, vi } from "vitest";
+ import { render } from "preact";
+ import { act } from "preact/test-utils";
+@@ -304,7 +305,7 @@ describe("review panel", () => {
+     expect(request).not.toHaveBeenCalled();
+   });
+ 
+-  it("P164 checks one exact saved reply after reopening and never posts it again", async () => {
++  it.each([false, true])("P164 checks one exact saved reply after reopening and never posts it again (replacement: %s)", async (replacement) => {
+     const hash = "a".repeat(64);
+     const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
+       anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+@@ -338,6 +339,10 @@ describe("review panel", () => {
+     await show();
+     await vi.waitFor(() => expect(field().readOnly).toBe(false));
+     await type(field(), "Private exact reply");
++    await press("Keep reply draft");
++    await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
++    await press("Restore saved reply");
++    await vi.waitFor(() => expect(field().value).toBe("Private exact reply"));
+     await submit(must(field().form, "reply form"));
+     expect(id).toMatch(/^[a-f0-9-]{36}$/);
+     expect(postCount()).toBe(1);
+@@ -359,6 +364,13 @@ describe("review panel", () => {
+     await press("Check reply in Portal");
+     await vi.waitFor(() => expect(host.textContent).toContain("no record of this reply yet"));
+     expect(postCount()).toBe(1);
++    if (replacement) {
++      const drafts = savedReplyStore(device, "acct", "workspace");
++      const old = must((await drafts.list())[0], "saved original");
++      await drafts.remove(old);
++      const { id: _id, ...sameWords } = old;
++      await drafts.keep(sameWords);
++    }
+     outcome = "exact";
+     await press("Check reply in Portal");
+     await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this reply"));
+@@ -366,6 +378,12 @@ describe("review panel", () => {
+     await show();
+     await vi.waitFor(() => expect(field().readOnly).toBe(false));
+     expect(control("Check reply in Portal")).toBeUndefined();
++    if (replacement) {
++      await press("Restore saved reply");
++      await vi.waitFor(() => expect(field().value).toBe("Private exact reply"));
++    } else {
++      expect(control("Restore saved reply")).toBeUndefined();
++    }
+     expect(postCount()).toBe(1);
+   });
+ 

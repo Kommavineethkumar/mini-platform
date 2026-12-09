@@ -1,0 +1,63 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ❯ test/work-view.test.tsx (9 tests | 1 failed | 8 skipped) 79ms
+   × the Work page's scheduled runs > does not dismiss a scheduled run while its Start action is pending 79ms
+     → expected "spy" to be called once with arguments: [ 'b1', 'daily@1796756993956' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+   ↓ the Work page's scheduled runs > lists a bot's schedules that wait for the owner, and starts or drops each from there
+   ↓ the Work page's held report > shows the whole report as it will be posted, and posts exactly what the box holds
+   ↓ the Work page's held report > offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)
+   ↓ Bot Studio's work rules > shows every row with today's defaults, and notices as never
+   ↓ Bot Studio's work rules > saves a row as it is changed, and an app's own row
+   ↓ Bot Studio's work rules > asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway
+   ↓ keeps edited held report text private when a same-text replacement run arrives
+   ↓ sends one reviewed report when Post is clicked twice before repaint
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/work-view.test.tsx > the Work page's scheduled runs > does not dismiss a scheduled run while its Start action is pending
+AssertionError: expected "spy" to be called once with arguments: [ 'b1', 'daily@1796756993956' ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ test/work-view.test.tsx:63:33
+     61|     await act(() => { start.click(); dismiss.click(); start.click(); }…
+     62|     try {
+     63|       expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", …
+       |                                 ^
+     64|       expect(dismissScheduledRun).not.toHaveBeenCalled();
+     65|       expect(start.disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  00:40:53
+   Duration  1.07s (transform 335ms, setup 0ms, collect 517ms, tests 79ms, environment 206ms, prepare 56ms)
+

@@ -1,0 +1,38 @@
+$ vitest run --passWithNoTests src/ui/Offscreen.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Offscreen.test.tsx (10 tests | 1 failed) 630ms
+   ✓ maps the context point to page pixels and includes the host hit result 59ms
+   ✓ opens a fallback menu within 250ms when the page is busy 273ms
+   ✓ blocks context interactions and keyboard binding while the agent drives 2ms
+   ✓ drops a delayed hit test after the same-address document reloads 2ms
+   ✓ keeps an open context menu's selection bound to its source (same-address reload) 63ms
+   ✓ keeps an open context menu's selection bound to its source (workspace change) 57ms
+   ✓ keeps an open context menu's selection bound to its source (current visit) 57ms
+   ✓ accepts one direct action per page menu, then accepts an action on a newly opened menu 55ms
+   ✓ shares the context menu action lock with its Agent and Notes items 56ms
+   × accepts one toolbar page action before closing, and one after an explicit reopen 4ms
+     → expected "spy" to be called once, but got 3 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Offscreen.test.tsx > accepts one toolbar page action before closing, and one after an explicit reopen
+AssertionError: expected "spy" to be called once, but got 3 times
+ ❯ src/ui/Offscreen.test.tsx:143:17
+    141|     item("Save Selection to Notes").click();
+    142|   });
+    143|   expect(close).toHaveBeenCalledOnce();
+       |                 ^
+    144|   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", …
+    145|     prompt: "Explain this selection from A",
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 passed (10)
+   Start at  13:21:38
+   Duration  2.31s (transform 326ms, setup 0ms, collect 1.05s, tests 630ms, environment 244ms, prepare 73ms)
+
+error: script "test" exited with code 1

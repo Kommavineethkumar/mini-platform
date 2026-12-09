@@ -1,0 +1,48 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/notes
+
+ ❯ test/notes2.ui.test.tsx (18 tests | 1 failed | 17 skipped) 24ms
+   ↓ Write / Split / Preview > renders Markdown as elements, with only safe links, and no editor in Preview
+   ↓ Write / Split / Preview > ticking a box rewrites exactly that line of the note and saves it
+   ↓ tags and backlinks > lists tag pills that filter the list
+   ↓ tags and backlinks > a [[link]] opens the matching note, which shows what links to it
+   ↓ tags and backlinks > a [[link]] to a note that does not exist offers to create it
+   ↓ tags and backlinks > view params open a tag filter and a mode
+   ↓ Trash > does not call Trash empty when its read failed and retries only that list
+   ↓ Trash > keeps last confirmed Trash rows but blocks Empty Trash after a failed refresh
+   ↓ Trash > delete moves the note to Trash and the toast's Undo restores it
+   ↓ Trash > the Trash view shows deleted notes read-only, with Restore and Delete permanently
+   ↓ Trash > does not resurrect a Trash row from a read that predates restore
+   ↓ Trash > does not resurrect a Trash row from a read that predates permanent delete
+   ↓ Trash > sends one restore while a double click waits for confirmation
+   ↓ Trash > restores one exact note through the worker while the reply is held
+   ↓ Trash > lets the user retry a refused restore without retrying automatically
+   ↓ Trash > lets a second note restore while the first waits, without replacing the editor
+   × Trash > requires a fresh Empty Trash review if another note arrives before confirmation 24ms
+     → expected 'Empty Trash?2 notesEvery note in Tras…' to contain '1 note'
+   ↓ Trash > restores from Trash, and Empty Trash deletes everything in it for good
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/notes2.ui.test.tsx > Trash > requires a fresh Empty Trash review if another note arrives before confirmation
+AssertionError: expected 'Empty Trash?2 notesEvery note in Tras…' to contain '1 note'
+
+Expected: "1 note"
+Received: "Empty Trash?2 notesEvery note in Trash and its history will be removed from this device and cannot be recovered.CancelEmpty Trash"
+
+ ❯ test/notes2.ui.test.tsx:344:35
+    342|     await act(() => { window.dispatchEvent(new Event("focus")); }); aw…
+    343|     expect(host.querySelectorAll(".item")).toHaveLength(2);
+    344|     expect(dialog()?.textContent).toContain("1 note");
+       |                                   ^
+    345|     await click(buttons(/^Empty Trash$/).pop());
+    346|     expect(apiMocks.remove).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 17 skipped (18)
+   Start at  02:46:01
+   Duration  818ms (transform 313ms, setup 0ms, collect 424ms, tests 24ms, environment 149ms, prepare 39ms)
+

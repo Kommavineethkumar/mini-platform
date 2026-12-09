@@ -1,0 +1,13 @@
+$ vitest run test/composer-handoff.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/composer-handoff.test.tsx (4 tests) 762ms
+   ✓ a hand-off draft in a new chat and a starter > keeps the hand-off text and chips visible when the starter creates the chat, and sends them later  631ms
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  13:20:59
+   Duration  4.29s (transform 1.12s, setup 0ms, collect 3.00s, tests 762ms, environment 221ms, prepare 69ms)
+
+$ tsc -p tsconfig.json --noEmit

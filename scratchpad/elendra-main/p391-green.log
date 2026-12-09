@@ -1,0 +1,19 @@
+$ vitest run test/bot-panels-confirm.test.tsx "test/ui-v3-bot-studio.test.tsx"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/bot-panels-confirm.test.tsx (8 tests) 597ms
+ ✓ test/ui-v3-bot-studio.test.tsx (14 tests) 4155ms
+   ✓ Bot Studio 2.0: Fleet Home > adds a ready-made bot through the create flow, with its triggers, test cases and starter memory  432ms
+   ✓ Bot Studio 2.0: packs > imports a pack whole or not at all: a busy bot is named, no new bot stays, and the same pack goes in once it is idle  364ms
+   ✓ Bot Studio 2.0: sandbox Test Bench > says why a filtered payload is skipped, then shows the match, prompt, simulated writes, memory diff and handoff  477ms
+   ✓ Bot Studio 2.0: sandbox Test Bench > saves the bench as a regression test case and runs it against its expectations  742ms
+   ✓ Bot Studio 2.0: working memory inspector > adds, edits and deletes keys of bot-mem:<id>  329ms
+   ✓ Bot Studio 2.0: workflow > adds a handoff with whenContains, whenJson and a prompt template  423ms
+
+ Test Files  2 passed (2)
+      Tests  22 passed (22)
+   Start at  11:26:07
+   Duration  5.84s (transform 1.30s, setup 0ms, collect 1.85s, tests 4.75s, environment 338ms, prepare 82ms)
+
+$ tsc -p tsconfig.json --noEmit

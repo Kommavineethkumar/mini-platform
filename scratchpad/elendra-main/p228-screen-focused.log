@@ -1,0 +1,10 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/ui-wave2.test.tsx (143 tests | 125 skipped) 383ms
+
+ Test Files  1 passed (1)
+      Tests  18 passed | 125 skipped (143)
+   Start at  20:51:10
+   Duration  1.90s (transform 3.05s, setup 0ms, collect 1.18s, tests 383ms, environment 132ms, prepare 38ms)
+

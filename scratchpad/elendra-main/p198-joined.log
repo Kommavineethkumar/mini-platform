@@ -1,0 +1,26 @@
+   Compiling mini-portal v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-portal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.00s
+     Running tests/workspace_access.rs (target/debug/deps/workspace_access-e1fc2f2d3eef5bb0)
+
+running 1 test
+
+This portal has no operator yet.
+  Setup code: 5WQNK-ZBRCC-NSME9-MM74J-XENFQ
+  Open http://127.0.0.1:52022 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+$ vitest run --passWithNoTests src/myrequests-withdrawal-live.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/myrequests-withdrawal-live.test.tsx (1 test) 113ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  07:23:06
+   Duration  1.90s (transform 818ms, setup 0ms, collect 1.17s, tests 113ms, environment 318ms, prepare 56ms)
+
+test rendered_my_requests_shows_withdrawal_after_disposable_portal_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 2.72s
+

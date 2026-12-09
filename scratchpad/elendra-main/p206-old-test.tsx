@@ -1,0 +1,114 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
+const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
+vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; value?: unknown }) => {
+  if (capability === "actions.invoke" && op === "list") return { actions: [{ id: "teamboard.tasks.list.v1" }] };
+  if (capability !== "storage.kv") throw new Error("Unexpected capability: " + capability);
+  if (op === "get") return { value: mocks.store.get(a.key) };
+  if (op === "set") { mocks.store.set(a.key, a.value); return {}; }
+  throw new Error("Unexpected storage operation: " + op);
+}, call: mocks.call } }));
+import { App } from "../src/App";
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as typeof ResizeObserver;
+const host = document.createElement("div"); document.body.append(host);
+const realParent = Object.getOwnPropertyDescriptor(window, "parent");
+const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
+afterEach(() => { render(null, host); mocks.store.clear(); vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+it("drafts and hands the live text to the Agent", async () => {
+  await act(async () => { render(<App />, host); });
+  await act(async () => { await Promise.resolve(); });
+  const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s)!;
+  await act(async () => { button("Draft from my tasks").click(); });
+  for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
+  expect(host.querySelector("textarea")?.value).toContain("Done work");
+  await act(async () => { button("Ask Agent to refine").click(); });
+  expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", params: expect.objectContaining({ prompt: expect.stringContaining("Done work"), send: false, source: "checkin" }) }));
+});
+
+it("standalone keeps the Check-ins heading", async () => {
+  hostInShell(false);
+  await act(async () => { render(<App />, host); });
+  const h1 = host.querySelector("h1")!;
+  expect(h1.textContent).toBe("Check-ins");
+  expect(h1.classList.contains("sr-only")).toBe(false);
+  expect(mocks.setTitle).toHaveBeenLastCalledWith("Check-ins", undefined);
+});
+
+it("in the shell hides the duplicate heading and retitles when switching to release gates", async () => {
+  hostInShell(true);
+  await act(async () => { render(<App />, host); });
+  await act(async () => { await Promise.resolve(); });
+  expect(host.querySelector("h1")?.classList.contains("sr-only")).toBe(true);
+  expect(host.querySelector(".viewbar")).not.toBeNull();
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  await act(async () => { gates.click(); });
+  expect(mocks.setTitle).toHaveBeenLastCalledWith(expect.stringMatching(/^Release gates/), "Check-ins");
+  expect(host.querySelector("h1")?.textContent).toMatch(/^Release gates/);
+});
+
+it("keeps newer typing when a requested task draft arrives late", async () => {
+  await act(async () => { render(<App />, host); });
+  const board = await mocks.call();
+  let finish!: (value: typeof board) => void;
+  mocks.call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const draft = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft from my tasks")!;
+  await act(() => draft.click());
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  const completed = host.querySelector("textarea")!;
+  await act(async () => {
+    completed.value = "A newer manual check-in";
+    completed.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { finish(board); });
+  await vi.waitFor(() => expect(draft.disabled).toBe(false));
+  expect(host.querySelector("textarea")?.value).toBe("A newer manual check-in");
+  expect(host.textContent).toContain("Your draft has changed");
+});
+
+it.each(["success", "failure"])("ignores task draft %s from the previous workspace", async outcome => {
+  await act(async () => { render(<App />, host); });
+  const board = await mocks.call();
+  let finish!: () => void;
+  mocks.call.mockImplementationOnce(() => new Promise((resolve, reject) => {
+    finish = () => outcome === "success" ? resolve(board) : reject(new Error("Old workspace task error"));
+  }));
+  const draft = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft from my tasks")!;
+  await act(() => draft.click());
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  await act(async () => { listeners.get("context")?.({ workspace: "local:two" }); });
+  await act(async () => {
+    const completed = host.querySelector("textarea")!;
+    completed.value = "Second workspace draft";
+    completed.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { finish(); });
+  await vi.waitFor(() => expect(draft.disabled).toBe(false));
+  expect(host.querySelector("textarea")?.value).toBe("Second workspace draft");
+  expect(host.textContent).not.toContain("Old workspace task error");
+  expect(host.textContent).not.toContain("Your draft has changed");
+  expect(mocks.store.size).toBe(0);
+});
+
+it("keeps an explicitly chosen health when a task draft arrives late", async () => {
+  await act(async () => { render(<App />, host); });
+  const board = await mocks.call();
+  let finish!: (value: typeof board) => void;
+  mocks.call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const draft = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft from my tasks")!;
+  await act(() => draft.click());
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  const health = host.querySelector("select")!;
+  await act(async () => {
+    health.value = "off_track";
+    health.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => { finish(board); });
+  await vi.waitFor(() => expect(draft.disabled).toBe(false));
+  expect(host.querySelector("select")?.value).toBe("off_track");
+  expect(host.querySelector("textarea")?.value).toBe("");
+  expect(host.textContent).toContain("Your draft has changed");
+  expect(mocks.store.size).toBe(0);
+});

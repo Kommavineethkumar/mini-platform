@@ -1,0 +1,58 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/BookmarkDialog.test.tsx (4 tests | 1 failed) 17ms
+   ✓ asks for a name and folder before saving (BRW-16) 10ms
+   ✓ falls back to the page title and no folder 2ms
+   ✓ names the folder in the toast 0ms
+   × keeps the reviewed name and folder if a bookmark save cannot be confirmed 5ms
+     → expected "spy" to be called once with arguments: [ { title: 'Travel docs', …(1) } ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/BookmarkDialog.test.tsx > keeps the reviewed name and folder if a bookmark save cannot be confirmed
+AssertionError: expected "spy" to be called once with arguments: [ { title: 'Travel docs', …(1) } ]
+
+Received: 
+
+  1st spy call:
+
+Compared values have no visual difference.
+
+  2nd spy call:
+
+Compared values have no visual difference.
+
+
+Number of calls: 2
+
+ ❯ src/ui/BookmarkDialog.test.tsx:72:20
+     70|       button("Cancel").click();
+     71|     });
+     72|     expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Travel do…
+       |                    ^
+     73|     expect(onClose).not.toHaveBeenCalled();
+     74|     expect(input.disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  04:10:34
+   Duration  701ms (transform 194ms, setup 0ms, collect 261ms, tests 17ms, environment 176ms, prepare 42ms)
+

@@ -1,0 +1,10 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ✓ test/restore-disk.test.tsx (2 tests) 458ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  01:50:58
+   Duration  1.16s (transform 214ms, setup 0ms, collect 315ms, tests 458ms, environment 168ms, prepare 37ms)
+

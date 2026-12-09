@@ -1,0 +1,78 @@
+diff --git a/apps/recipes/src/ui/Detail.tsx b/apps/recipes/src/ui/Detail.tsx
+index f77b7fd70452b916c5d04336ebb2a87b802399df..d2e397c83ef6b32702381de872070a0d02c43c70 100644
+--- a/apps/recipes/src/ui/Detail.tsx
++++ b/apps/recipes/src/ui/Detail.tsx
+@@ -1,7 +1,7 @@
+ // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
+ import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
+ import { mini } from "@mini/sdk";
+-import { useEffect, useMemo, useState } from "preact/hooks";
++import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+ import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+ import { api, explain, handOff, openLibrary } from "./api";
+ import { AppTiles, RunResult, StepsPreview } from "./parts";
+@@ -34,6 +34,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
+     if (presetInputs) setValues((current) => initialValues(recipe, { ...current, ...presetInputs }));
+   }, [presetInputs]);
+   const [busy, setBusy] = useState(false);
++  const running = useRef(false);
+   const [error, setError] = useState<string | null>(null);
+   const [result, setResult] = useState<RunOutput | null>(null);
+   const [background, setBackground] = useState(false);
+@@ -47,15 +48,17 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
+   }, [recipe, values]);
+ 
+   const run = async () => {
++    if (running.current) return;
+     setError(null); setResult(null);
+     try { resolveInputs(recipe, values); } catch (e) { setError((e as Error).message); return; }
++    running.current = true;
+     setBusy(true);
+     try {
+       const out = await api.run(recipe.id, values, background);
+       setResult(out);
+       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
+       else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
+-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
++    } catch (e) { setError(explain(e)); } finally { running.current = false; setBusy(false); }
+   };
+ 
+   return (
+diff --git a/apps/recipes/test/launch.test.tsx b/apps/recipes/test/launch.test.tsx
+index 20085f397cb536e64c8b159a904eefb1bcb87f9c..9c8bfba0b99024750c260f6433a71769931dd767 100644
+--- a/apps/recipes/test/launch.test.tsx
++++ b/apps/recipes/test/launch.test.tsx
+@@ -22,7 +22,7 @@ async function open(params: Record<string, unknown>) {
+   vi.spyOn(mini, "on").mockImplementation(((ev: string, cb: never) => { if (ev === "command") command = cb; return () => {}; }) as never);
+   vi.spyOn(mini.kv, "set").mockResolvedValue();
+   const oldUi = Object.getOwnPropertyDescriptor(mini, "ui")!;
+-  Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {} } });
++  Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {}, toast() {} } });
+   vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
+   const root = document.createElement("div"); document.body.append(root);
+   await act(() => render(<App />, root));
+@@ -81,3 +81,24 @@ it.each(["direct", "wrapped"])("updates Browser inputs on a %s warm handoff, inc
+   expect(run).not.toHaveBeenCalled();
+   await v.close();
+ });
++
++it("starts a recipe only once when Run is clicked twice before repaint", async () => {
++  const out: Awaited<ReturnType<typeof api.run>> = { id: "fixture", recipeId: "summarise-page", at: 1, durationMs: 1, via: "manual", status: "ok", summary: "Fixture complete", steps: [] };
++  let finish!: () => void;
++  const run = vi.spyOn(api, "run").mockImplementation(() => new Promise(resolve => {
++    finish = () => resolve(out);
++  }));
++  const v = await open({ recipeId: "summarise-page", inputs: { url: "https://example.org/fixture" } });
++  try {
++    const button = [...v.root.querySelectorAll("button")].find(b => b.textContent === "Run")!;
++    await act(() => { button.click(); button.click(); });
++    expect(run).toHaveBeenCalledTimes(1);
++    expect(run).toHaveBeenCalledWith("summarise-page", { url: "https://example.org/fixture" }, false);
++    expect([...v.root.querySelectorAll("button")].find(b => b.textContent === "Running…")?.disabled).toBe(true);
++    await act(async () => { finish(); });
++    expect(v.root.textContent).toContain("Fixture complete");
++  } finally {
++    await act(async () => { finish?.(); });
++    await v.close();
++  }
++});

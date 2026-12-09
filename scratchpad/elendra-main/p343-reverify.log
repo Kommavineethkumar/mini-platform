@@ -1,0 +1,11 @@
+$ vitest run test/work-view.test.tsx "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/work-view.test.tsx (15 tests) 641ms
+
+ Test Files  1 passed (1)
+      Tests  15 passed (15)
+   Start at  08:58:17
+   Duration  3.28s (transform 1.19s, setup 0ms, collect 1.68s, tests 641ms, environment 567ms, prepare 97ms)
+

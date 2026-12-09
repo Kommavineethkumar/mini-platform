@@ -1,0 +1,38 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/restore-disk.test.tsx (2 tests | 1 failed) 404ms
+   ✓ refuses a stale restore and accepts a fresh comparison on disposable bytes 282ms
+   × keeps a private edit when an external save changes the opened file 120ms
+     → expected undefined to be truthy
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/restore-disk.test.tsx > keeps a private edit when an external save changes the opened file
+AssertionError: expected undefined to be truthy
+
+- Expected: 
+true
+
++ Received: 
+undefined
+
+ ❯ cb test/restore-disk.test.tsx:64:20
+     62|   const press = (label: string) => act(async () => {
+     63|     const target = [...rootEl.querySelectorAll("button")].find(b => b.…
+     64|     expect(target).toBeTruthy();
+       |                    ^
+     65|     target!.click();
+     66|   });
+ ❯ Module.u ../../node_modules/.pnpm/preact@10.29.8/node_modules/preact/test-utils/src/index.js:92:12
+ ❯ press test/restore-disk.test.tsx:62:36
+ ❯ test/restore-disk.test.tsx:144:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  01:52:24
+   Duration  1.04s (transform 215ms, setup 0ms, collect 272ms, tests 404ms, environment 133ms, prepare 33ms)
+

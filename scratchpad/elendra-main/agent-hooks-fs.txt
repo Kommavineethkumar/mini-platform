@@ -1,0 +1,21 @@
+   Compiling mini-caps v0.1.1-beta.2 (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/crates/mini-caps)
+    Finished `release` profile [optimized] target(s) in 23.02s
+     Running unittests src/lib.rs (target/release/deps/mini_caps-e006076374aa183e)
+
+running 13 tests
+test tests::fs::only_unbound_default_portal_root_certifies_no_workspace_folder ... ok
+test tests::fs::no_folder_error_carries_a_reason ... ok
+test tests::fs::watch_refuses_paths_outside_roots_and_missing_paths ... ok
+test tests::fs::rename_cannot_leave_the_roots_or_touch_a_root_or_write_read_only ... ok
+test tests::fs::read_supports_bounded_ranges_on_large_files ... ok
+test tests::fs::read_refuses_credential_paths_and_symlink_aliases ... ok
+test tests::fs::create_is_exclusive_and_preserves_existing_content ... ok
+test tests::fs::modes_roots_and_limits ... ok
+test tests::fs::symlinks_cannot_escape ... ok
+test tests::fs::refuses_paths_outside_the_roots ... ok
+test tests::fs::rename_is_atomic_within_roots_and_guards_overwrite ... ok
+test tests::fs::write_read_list_stat_mkdir_remove ... ok
+test tests::fs::watch_reports_file_and_folder_changes_and_unwatch_stops_them ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 219 filtered out; finished in 2.02s
+

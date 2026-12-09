@@ -1,0 +1,58 @@
+$ vitest run --passWithNoTests src/walkthroughRoom.test.ts -t "keeps the guest" "--maxWorkers=1" "--testTimeout=15000"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/walkthroughRoom.test.ts (21 tests | 1 failed | 20 skipped) 9ms
+   ↓ a walkthrough room > lets an invited teammate follow each shared step in their own Browser, and tells the presenter where they are
+   ↓ a walkthrough room > never publishes a private tab, a non-web page or the credentials in an address
+   ↓ a walkthrough room > does not steer a project member who was not invited
+   ↓ a walkthrough room > pauses to explore while steps queue up, then rejoins at the presenter's latest
+   ↓ a walkthrough room > can start paused and sends a paused presence signal from the beginning
+   ↓ a walkthrough room > shows a page the teammate cannot open instead of retrying it, and the presenter sees which step
+   ↓ a walkthrough room > notices the presenter leaving and coming back
+   ↓ a walkthrough room > waits for a known-away presenter before opening the newest delayed step
+   × a walkthrough room > keeps the guest when removing them is refused, even while another guest is invited 8ms
+     → expected [ 'cara' ] to deeply equal [ 'ben', 'cara' ]
+   ↓ a walkthrough room > stops following at once when revoked, takes no later step and withdraws the teammate's signal
+   ↓ a walkthrough room > ends for everyone, and cannot be presented again
+   ↓ a walkthrough room > does not offer a late step when one catch-up delivers that step and the end together
+   ↓ a walkthrough room > keeps End retryable when its first write fails, and refuses new share after End
+   ↓ a walkthrough room > does not end for the teammate on an optimistic acknowledgment, then recognizes the confirmed receipt
+   ↓ a walkthrough room > ignores entries written by anyone but the presenter
+   ↓ a walkthrough room > tells the presenter step numbers only, never an address
+   ↓ a walkthrough room > needs a team workspace or project
+   ↓ a walkthrough room > lists people who opened the room but are not invited, and lets them follow once invited
+   ↓ an invite code > names the room and the presenter, and nothing else
+   ↓ an invite code > refuses text that is not an invite code
+   ↓ an invite code > opens steps in the teammate's own, non-private identity
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/walkthroughRoom.test.ts > a walkthrough room > keeps the guest when removing them is refused, even while another guest is invited
+AssertionError: expected [ 'cara' ] to deeply equal [ 'ben', 'cara' ]
+
+- Expected
++ Received
+
+  [
+-   "ben",
+    "cara",
+  ]
+
+ ❯ src/walkthroughRoom.test.ts:185:50
+    183|     await removal;
+    184|     await invitation;
+    185|     expect(asha.guests().map(guest => guest.id)).toEqual(["ben", "cara…
+       |                                                  ^
+    186|     expect(space.entries.get("access")?.value).toEqual({ guests: [{ id…
+    187|     expect(followTarget(ben.state())?.seq).toBe(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 20 skipped (21)
+   Start at  09:38:29
+   Duration  1.01s (transform 211ms, setup 0ms, collect 255ms, tests 9ms, environment 393ms, prepare 122ms)
+
+error: script "test" exited with code 1

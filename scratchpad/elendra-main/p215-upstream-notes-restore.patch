@@ -1,0 +1,63 @@
+diff --git a/apps/notes/src/App.tsx b/apps/notes/src/App.tsx
+index b10bd2d9d8d24c00964bf997e946fefea8313e77..2777838176f484848d943196c5dda3fc0f8e9ecc 100644
+--- a/apps/notes/src/App.tsx
++++ b/apps/notes/src/App.tsx
+@@ -118,6 +118,7 @@ export function App() {
+   const listVersion = useRef(0);
+   const listRequest = useRef(0);
+   const trashRequest = useRef(0);
++  const restoringTrash = useRef(new Set<string>());
+   /** A return to the app (focus, visibility) is already reading the list; its twin signal joins it instead of reading again. */
+   const returning = useRef<symbol | null>(null);
+   const deletingRef = useRef<{ id: string; ws: string | undefined } | null>(null);
+@@ -549,6 +550,9 @@ export function App() {
+   const restoreNote = async (id: string) => {
+     const ws = workspace.current;
+     if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
++    const key = JSON.stringify([ws, id]);
++    if (restoringTrash.current.has(key)) return;
++    restoringTrash.current.add(key);
+     try {
+       const note = await api.restore(id, ws);
+       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+@@ -564,7 +568,9 @@ export function App() {
+         const next: Sel = { kind: "note", id }; selRef.current = next; setSel(next); setViewScope("notes");
+       }
+       mini.ui.toast("Note restored");
+-    } catch (e) { setError(explain(e)); }
++    } catch (e) {
++      if (ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
++    } finally { restoringTrash.current.delete(key); }
+   };
+   const undoDelete = async () => {
+     const last = lastTrashed.current;
+diff --git a/apps/notes/test/notes2.ui.test.tsx b/apps/notes/test/notes2.ui.test.tsx
+index 9266f83b6d4bb18e2f3be27ec312652fce480ea3..2523f8535431a2d965a2111b873718327650fde5 100644
+--- a/apps/notes/test/notes2.ui.test.tsx
++++ b/apps/notes/test/notes2.ui.test.tsx
+@@ -196,6 +196,25 @@ describe("Trash", () => {
+     expect(apiMocks.remove).toHaveBeenCalledTimes(action === "permanent delete" ? 1 : 0);
+   });
+ 
++  it("sends one restore while a double click waits for confirmation", async () => {
++    apiMocks.trash.mockResolvedValue([GONE]);
++    sdk.params = { trash: true };
++    await mount();
++    await click(host.querySelector(".item")!);
++    let finish!: (note: typeof PLAN) => void;
++    const pending = new Promise<typeof PLAN>(resolve => { finish = resolve; });
++    apiMocks.restore.mockImplementationOnce(() => pending);
++    apiMocks.restore.mockImplementationOnce(() => pending);
++    const restore = buttons(/^Restore$/)[0]!;
++    await act(() => { restore.click(); restore.click(); });
++    const callsWhileWaiting = apiMocks.restore.mock.calls.length;
++    await act(async () => { finish({ ...PLAN, id: GONE.id, text: GONE.text }); await pending; });
++    await tick();
++    expect(callsWhileWaiting).toBe(1);
++    expect(sdk.toast.mock.calls.filter(([message]) => message === "Note restored")).toHaveLength(1);
++    expect(host.querySelector("textarea")?.value).toBe(GONE.text);
++  });
++
+   it("restores from Trash, and Empty Trash deletes everything in it for good", async () => {
+     apiMocks.trash.mockResolvedValue([GONE, { ...GONE, id: "n_8", title: "Older", text: "Older" }]);
+     sdk.params = { trash: true };

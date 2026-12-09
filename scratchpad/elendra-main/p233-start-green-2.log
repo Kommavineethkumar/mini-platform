@@ -1,0 +1,17 @@
+
+> @mini-app/focus@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+> vitest run --passWithNoTests
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/focus
+
+ ✓ test/worker.test.ts (13 tests) 19ms
+ ✓ test/schedule.test.ts (11 tests) 20ms
+ ✓ test/digest-validation.test.ts (31 tests) 21ms
+ ✓ test/ui.test.tsx (20 tests) 157ms
+
+ Test Files  4 passed (4)
+      Tests  75 passed (75)
+   Start at  22:16:37
+   Duration  906ms (transform 387ms, setup 0ms, collect 551ms, tests 216ms, environment 132ms, prepare 159ms)
+

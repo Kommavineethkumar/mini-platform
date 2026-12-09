@@ -1,0 +1,42 @@
+$ vitest run --passWithNoTests src/myrequests.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/myrequests.test.tsx (10 tests | 1 failed) 1767ms
+   ✓ building the rows > names who may decide a pending access request, never who decided it 2ms
+   ✓ building the rows > never says who blocked a version, nor any note on it 0ms
+   ✓ building the rows > shows devices without a decider and orders newest first 1ms
+   ✓ All requests > mixes workspace access, listings and devices in one list 54ms
+   ✓ All requests > opens a detail with who may decide, and withdraws the request after a confirmation 112ms
+   ✓ All requests > offers no Withdraw on a device 53ms
+   ✓ dismisses a withdrawal confirmation when the workspace request is decided by a teammate 107ms
+   ✓ checks the exact workspace request read-only after a lost reply (approved) 160ms
+   ✓ checks the exact workspace request read-only after a lost reply (absent) 159ms
+   × keeps only the original withdrawal on hold when reopening details 1118ms
+     → expected 'My requests3 waiting on an adminAll r…' to contain 'Check request status'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/myrequests.test.tsx > keeps only the original withdrawal on hold when reopening details
+AssertionError: expected 'My requests3 waiting on an adminAll r…' to contain 'Check request status'
+
+Expected: "Check request status"
+Received: "My requests3 waiting on an adminAll requestsMy submissionsAgent requestsRun handoffsLedger listingListing · YesterdayPendingAccess to PlatformWorkspace · Dec 7PendingAccess to QualityWorkspace · Dec 7PendingNew laptopDevice · Dec 6ApprovedAccess to PlatformWithdrawAskedDec 7, 2026DeciderPriya NairStatusPendingNoteNo reason neededThe portal does not send reminders. If it is urgent, ask Priya Nair directly."
+
+ ❯ src/myrequests.test.tsx:64:75
+     62| 
+     63| const root = document.createElement("div");
+     64| const findText = (t: string) => vi.waitFor(() => expect(root.textConte…
+       |                                                                           ^
+     65| const press = (label: string) => act(() => { [...root.querySelectorAll…
+     66| function Harness() {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 passed (10)
+   Start at  06:27:07
+   Duration  2.90s (transform 495ms, setup 0ms, collect 688ms, tests 1.77s, environment 177ms, prepare 55ms)
+
+error: script "test" exited with code 1

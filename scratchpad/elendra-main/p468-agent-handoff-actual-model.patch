@@ -1,0 +1,61 @@
+diff --git a/apps/agent/src/ui/HandoffPreview.tsx b/apps/agent/src/ui/HandoffPreview.tsx
+index c60cda270..31acd5fa8 100644
+--- a/apps/agent/src/ui/HandoffPreview.tsx
++++ b/apps/agent/src/ui/HandoffPreview.tsx
+@@ -130,7 +130,12 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" |
+   };
+   const [working, setWorking] = useState(false);
+   const [models, setModels] = useState<TextModel[] | null>(null);
+-  const [choice, setChoice] = useState("");
++  const [choice, showChoice] = useState("");
++  const choiceRef = useRef("");
++  const setChoice = (value: string) => {
++    choiceRef.current = value;
++    showChoice(value);
++  };
+   const [modelError, setModelError] = useState("");
+   const [mutationError, setMutationError] = useState<string | null>(null);
+   const [closeReview, setCloseReview] = useState<string | null>(null);
+@@ -238,8 +243,9 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" |
+   }
+ 
+   async function startText() {
+-    const data = state.data, model = models?.[Number(choice)], current = viewIsCurrent.current;
+-    if (!current() || operating.current || !data || !choice || !model || mutationError !== null) return;
++    const picked = choiceRef.current;
++    const data = state.data, model = picked ? models?.[Number(picked)] : undefined, current = viewIsCurrent.current;
++    if (!current() || operating.current || !data || !model || mutationError !== null) return;
+     operating.current = true; setWorking(true); setModelError("");
+     try {
+       const preparation = await runHandoffText(mini, params, data, model, current);
+diff --git a/apps/agent/test/handoff-preview.test.tsx b/apps/agent/test/handoff-preview.test.tsx
+index e9055013e..3031d21d4 100644
+--- a/apps/agent/test/handoff-preview.test.tsx
++++ b/apps/agent/test/handoff-preview.test.tsx
+@@ -93,7 +93,7 @@ it("calls exactly one named model with no tools after the start receipt and show
+     yield { type: "done", stopReason: "stop" };
+   });
+   const mini = { context, on: () => () => {}, portal: { request: request as never },
+-    model: { catalog: async () => ({ textOnlyOnce: true, models: [{ id: "text-model", provider: "local", name: "Text model", kind: "openai_compatible" }, { id: "coding", provider: "agent", kind: "local_agent" }] }), complete } };
++    model: { catalog: async () => ({ textOnlyOnce: true, models: [{ id: "text-model", provider: "local", name: "Text model", kind: "openai_compatible" }, { id: "text-model", provider: "selected", name: "Text model", kind: "ollama" }, { id: "coding", provider: "agent", kind: "local_agent" }] }), complete } };
+   await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+   const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+   await vi.waitFor(() => expect(button("Choose model for this step")).toBeDefined());
+@@ -104,10 +104,15 @@ it("calls exactly one named model with no tools after the start receipt and show
+   expect(picker.textContent).not.toContain("coding");
+   await act(async () => { picker.value = "0"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+   const start = button("Start text-only step");
+-  await act(async () => { start?.click(); start?.click(); });
++  await act(() => {
++    picker.value = "1";
++    picker.dispatchEvent(new Event("change", { bubbles: true }));
++    start?.click();
++    start?.click();
++  });
+   await vi.waitFor(() => expect(root.textContent).toContain("A drafted paragraph."));
+   expect(complete).toHaveBeenCalledTimes(1);
+-  expect(complete.mock.calls[0]?.[0]).toMatchObject({ provider: "local", model: "text-model", tools: [], textOnly: true });
++  expect(complete.mock.calls[0]?.[0]).toMatchObject({ provider: "selected", model: "text-model", tools: [], textOnly: true });
+   expect(request.mock.calls.filter((c) => c[1] === "POST").map((c) => c[2])).toEqual([
+     "/orgs/org/handoffs/accepted/continuation/start", "/orgs/org/handoffs/accepted/continuation/finish",
+   ]);

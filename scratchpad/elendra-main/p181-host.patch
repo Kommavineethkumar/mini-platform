@@ -1,0 +1,155 @@
+diff --git a/crates/mini-host/examples/rehearsal_host.rs b/crates/mini-host/examples/rehearsal_host.rs
+new file mode 100644
+index 00000000..5a4ae172
+--- /dev/null
++++ b/crates/mini-host/examples/rehearsal_host.rs
+@@ -0,0 +1,80 @@
++//! A headless fixture for `tools/e2e/guarded-host-fixture.ts`, not a Mini launch mode.
++//! Build with MINI_LOCAL_PACKAGES set to a single trusted local rehearsal catalogue.
++
++use anyhow::{Context, ensure};
++use mini_host::HostBuilder;
++use mini_seal::osstore::KeyFileStore;
++use std::path::PathBuf;
++
++fn profile() -> anyhow::Result<PathBuf> {
++    let mut args = std::env::args_os().skip(1);
++    let flags: Vec<_> = args.by_ref().take(4).collect();
++    ensure!(
++        flags.iter().map(|s| s.to_str()).eq([
++            Some("serve"),
++            Some("--port"),
++            Some("0"),
++            Some("--profile")
++        ]),
++        "Expected: rehearsal_host serve --port 0 --profile <private fixture profile>"
++    );
++    let profile = PathBuf::from(args.next().context("Missing fixture profile")?);
++    ensure!(args.next().is_none(), "Unexpected fixture argument");
++    let home =
++        PathBuf::from(std::env::var_os("HOME").context("Missing fixture HOME")?).canonicalize()?;
++    let tmp = std::env::temp_dir().canonicalize()?;
++    ensure!(
++        home.parent() == Some(&tmp)
++            && home
++                .file_name()
++                .and_then(|s| s.to_str())
++                .is_some_and(|s| s.starts_with("mini-app-host-reopen-"))
++            && profile.canonicalize()? == home.join("profile"),
++        "The rehearsal Host needs a new private temporary fixture home and profile"
++    );
++    Ok(home.join("profile"))
++}
++
++#[tokio::main]
++async fn main() -> anyhow::Result<()> {
++    let profile = profile()?;
++    ensure!(
++        std::env::var("MINI_SHELL_ENV").as_deref() == Ok("0"),
++        "Rehearsal Host requires shell environment import to be disabled"
++    );
++    let mut builder = HostBuilder::new(&profile)
++        .os_keystore(KeyFileStore::new(profile.join("keys")))
++        .ui_dir(None)
++        .port(0)
++        .detect_agents(false)
++        .capabilities(
++            mini_host::default_capabilities()
++                .into_iter()
++                .filter(|cap| cap.id() == "storage.kv")
++                .collect(),
++        );
++    builder.model_discovery_targets.clear();
++    #[cfg(unix)]
++    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
++    let running = builder.build()?.serve().await?;
++    let shutdown = running.shutdown.clone();
++    let stopped = running.wait();
++    tokio::pin!(stopped);
++    #[cfg(unix)]
++    {
++        tokio::select! {
++            result = &mut stopped => return result,
++            _ = term.recv() => {}
++            signal = tokio::signal::ctrl_c() => signal?,
++        }
++    }
++    #[cfg(not(unix))]
++    {
++        tokio::select! {
++            result = &mut stopped => return result,
++            signal = tokio::signal::ctrl_c() => signal?,
++        }
++    }
++    shutdown.shutdown();
++    stopped.await
++}
+diff --git a/tools/README.md b/tools/README.md
+index f976dbf9..25a42be4 100644
+--- a/tools/README.md
++++ b/tools/README.md
+@@ -113,6 +113,18 @@ directory for `packageDir`. It receives the whole app (manifest, UI if present,
+ and worker if declared) without clearing or writing the app's normal `dist/`.
+ A bare Vite `--outDir` is rejected because it would move only the UI.
+ 
++### Headless storage rehearsal
++
++The dedicated example accepts only the harness's temporary profile and binds an
++ephemeral loopback port. It disables provider discovery, does not start app
++workers, and uses a test-only key file so the profile can reopen.
++
++```sh
++node tools/stage-app.mjs --app reader --out scratchpad/reader-rehearsal
++MINI_LOCAL_PACKAGES="$PWD/scratchpad/reader-rehearsal" cargo build -p mini-host --example rehearsal_host
++node tools/e2e/rehearsal-host-storage.mjs "$(node -p "require('./scratchpad/reader-rehearsal/receipt.json').sha256")"
++```
++
+ ## Independent app release lifecycle (Prompt 4)
+ 
+ ```sh
+diff --git a/tools/e2e/rehearsal-host-storage.mjs b/tools/e2e/rehearsal-host-storage.mjs
+new file mode 100644
+index 00000000..4fbe0d6e
+--- /dev/null
++++ b/tools/e2e/rehearsal-host-storage.mjs
+@@ -0,0 +1,40 @@
++// Verify Reader draft persistence against the dedicated, disposable headless Host example.
++import assert from "node:assert/strict";
++import { guardedHostFixture } from "./guarded-host-fixture.ts";
++import { savedReplyStore } from "../../apps/reader/src/replyReceipts.ts";
++const [digest, ...extra] = process.argv.slice(2);
++assert(/^[a-f0-9]{64}$/.test(digest ?? "") && !extra.length,
++  "Usage: node tools/e2e/rehearsal-host-storage.mjs <staged Reader archive SHA-256>");
++const app = "dev.mini.reader";
++const owned = await guardedHostFixture("target/debug/examples/rehearsal_host", app, (code, message) => Object.assign(new Error(message), { code }));
++try {
++  const first = await owned.open();
++  assert.deepEqual(await first.shell("GET", "/models/providers"), []);
++  const install = await first.shell("POST", "/apps/install", {
++    source: { kind: "catalog", from: "local", packageId: app },
++  });
++  if (install.status === "review") {
++    await first.shell("POST", "/apps/install/confirm", { reviewId: install.review.id, grants: ["storage.kv"] });
++  }
++  assert.equal((await first.shell("GET", `/apps/${app}`)).sha256, digest);
++  const wk = (await first.shell("GET", "/contexts")).active.workspace;
++  const input = { reviewId:"fixture-review", commentId:"original-comment", revision:1, page:2, contentHash:"a".repeat(64), body:"Synthetic private reply" };
++  const before = savedReplyStore(await first.appKv(), "fixture-author", wk);
++  await before.keep(input);
++  const original = (await before.list())[0];
++  assert.equal(original.body, input.body);
++  assert.deepEqual(await savedReplyStore(await first.appKv(), "fixture-teammate", wk).list(), []);
++
++  const second = await owned.restart();
++  assert.notEqual(second.pid, first.pid);
++  assert.equal((await second.shell("GET", `/apps/${app}`)).sha256, digest);
++  assert.deepEqual(await second.shell("GET", "/models/providers"), []);
++  const recovered = savedReplyStore(await second.appKv(), "fixture-author", wk);
++  assert.deepEqual(await recovered.list(), [original]);
++  assert.deepEqual(await savedReplyStore(await second.appKv(), "fixture-teammate", wk).list(), []);
++  await recovered.remove(original);
++  assert.deepEqual(await recovered.list(), []);
++  console.log("PASS: exact installed Reader, no providers, guarded draft persisted across process restart");
++} finally {
++  await owned.close();
++}

@@ -1,0 +1,17 @@
+
+running 1 test
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ✓ src/name-dialog.test.ts (3 tests | 2 skipped) 63ms
+ ✓ src/projects-search-debounce.test.ts (7 tests | 6 skipped) 289ms
+
+ Test Files  2 passed (2)
+      Tests  2 passed | 8 skipped (10)
+   Start at  11:01:03
+   Duration  2.61s (transform 567ms, setup 0ms, collect 2.28s, tests 353ms, environment 418ms, prepare 111ms)
+
+test rendered_workspace_and_check_in_each_post_once_to_a_disposable_portal ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 5.60s
+

@@ -1,0 +1,48 @@
+$ vitest run --passWithNoTests src/workspaces-home-ui.test.ts
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/workspaces-home-ui.test.ts (13 tests | 1 failed) 840ms
+   ✓ splits the member's workspaces into Mine and Available with people and project counts 55ms
+   ✓ opens a workspace from its row and offers a way back 54ms
+   ✓ still lists a workspace when its counts cannot be read, and omits Available when empty 51ms
+   ✓ says so when the member is in no workspace 52ms
+   ✓ keeps the working view for organisation admins 53ms
+   ✓ helpers: role labels, sub line, split 0ms
+   ✓ offers Request access on a workspace the member is not in, names who it goes to, and shows Requested afterwards 103ms
+   ✓ still shows Requested after a reload, from the server's pending request 52ms
+   ✓ keeps the button and says why when the request fails 103ms
+   ✓ offers a read-only access-list retry after an outage (member: false) 103ms
+   ✓ offers a read-only access-list retry after an outage (member: true) 102ms
+   ✓ keeps the existing empty view for an older Portal without access requests 51ms
+   × sends one access request while pending and allows a separate retry after refusal 59ms
+     → expected [ …(2) ] to have a length of 1 but got 2
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/workspaces-home-ui.test.ts > sends one access request while pending and allows a separate retry after refusal
+AssertionError: expected [ …(2) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ src/workspaces-home-ui.test.ts:197:20
+    195|   act(() => { button.click(); button.click(); });
+    196|   const writes = () => state.requests.filter(s => s === "POST /workspa…
+    197|   expect(writes()).toHaveLength(1);
+       |                    ^
+    198|   await vi.waitFor(() => expect(button.disabled).toBe(true));
+    199|   release();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 passed (13)
+   Start at  06:16:20
+   Duration  2.17s (transform 673ms, setup 0ms, collect 914ms, tests 840ms, environment 164ms, prepare 48ms)
+
+error: script "test" exited with code 1

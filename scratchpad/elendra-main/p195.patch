@@ -1,0 +1,75 @@
+diff --git a/apps/reader/src/ReviewPanel.tsx b/apps/reader/src/ReviewPanel.tsx
+index 3f249cc9b039d12a3e5b5fea2adecd3bfc34d0d8..6b6f09a2f2f8b04579a9842f98c7f07c3b7c5278 100644
+--- a/apps/reader/src/ReviewPanel.tsx
++++ b/apps/reader/src/ReviewPanel.tsx
+@@ -203,6 +203,15 @@ function ReviewPane(p: ReviewPanelProps) {
+     }
+   };
+ 
++  const refreshAfterSend = async (client: ReviewClient, id: string, kind: "Comment" | "Reply") => {
++    if (visibleKey.current !== key) return;
++    setReceiptNote(undefined);
++    const fresh = await client.view(id).catch(() => null);
++    if (visibleKey.current !== key) return;
++    if (fresh) p.onChanged(fresh);
++    else setReceiptNote({ key, message:`${kind} sent. Reopen the review to refresh it.` });
++  };
++
+   const replyStatusKey = (id: string) => replyKey(reviewId, id);
+   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
+   const sendReply = (note: Note) => run(async () => {
+@@ -230,8 +239,7 @@ function ReviewPane(p: ReviewPanelProps) {
+     }
+     await clearSentDraft(sentDraft);
+     editReply(note.id, "");
+-    const fresh = await client.view(reviewId);
+-    if (visibleKey.current === key) p.onChanged(fresh);
++    await refreshAfterSend(client, reviewId, "Reply");
+   });
+   const checkReply = (pending: PendingReply) => run(async () => {
+     const client = p.client;
+@@ -313,8 +321,7 @@ function ReviewPane(p: ReviewPanelProps) {
+       await storage.clearPending(d.savedId);
+       if (scopeCurrent()) setStored(await storage.list());
+     } else setDraft();
+-    const view = await p.client.view(d.ref.reviewId);
+-    if (visibleKey.current === key) p.onChanged(view);
++    await refreshAfterSend(p.client, d.ref.reviewId, "Comment");
+   });
+   const checkReceipt = () => run(async () => {
+     if (!saved?.requestId || saved.state !== "pending" || !storage || !scopeCurrent() || !p.client) return;
+diff --git a/apps/reader/test/review-panel.test.tsx b/apps/reader/test/review-panel.test.tsx
+index 170931b566d3646ed7545422bfff433459872ab7..2ca95a73942b573b0c096a77129bfb36b84b7d15 100644
+--- a/apps/reader/test/review-panel.test.tsx
++++ b/apps/reader/test/review-panel.test.tsx
+@@ -162,6 +162,30 @@ describe("review panel", () => {
+     expect(control("Restore saved draft")).toBeUndefined();
+   });
+ 
++  it.each(["comment", "reply"] as const)("keeps a confirmed %s separate from a failed review refresh", async (kind) => {
++    const comment: Note = { id:"note_refresh", revision:1, contentHash:meta.sha256, body:"Original figures",
++      author:meta.createdBy, createdAt:1, anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null },
++      outdated:false, onLatest:{ revision:2, state:"same_page", pages:[2] },
++      cites:{ revision:1, contentHash:meta.sha256, page:2, quote:null, text:"Revision 1, page 2" },
++      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
++    const request = vi.fn(async (_account: string, method: string, _path: string) => {
++      if (method === "POST") return kind === "comment" ? { comment } : { reply:{ id:"reply_refresh", cites:comment.cites } };
++      throw new Error("Fixture cannot reload the review");
++    });
++    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
++    await act(() => render(<ReviewPanel {...base} client={c} active={active({ view:{ ...view, comments:[comment] } })}
++      selection={() => ""} />, host));
++    const field = must(host.querySelector<HTMLTextAreaElement | HTMLInputElement>(
++      kind === "comment" ? "#note-body" : '[aria-label="Reply to Rahul"]'), "message field");
++    await type(field, "Saved before refresh.");
++    await submit(must(field.form, "message form"));
++    expect(request.mock.calls.map(call => call[1])).toEqual(["POST", "GET"]);
++    expect(field.value).toBe("");
++    expect(host.textContent).toContain(kind === "comment" ? "Comment sent." : "Reply sent.");
++    expect(host.textContent).toContain("Reopen the review to refresh it");
++    expect(host.querySelector('[role="alert"]')).toBeNull();
++  });
++
+   it("sends one review comment while its first submission is still pending", async () => {
+     let release = () => {};
+     const pending = new Promise<void>((resolve) => { release = resolve; });

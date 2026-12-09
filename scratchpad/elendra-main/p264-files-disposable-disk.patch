@@ -1,0 +1,110 @@
+diff --git a/apps/files/test/restore-disk.test.tsx b/apps/files/test/restore-disk.test.tsx
+index 929212dbb..40d743bb7 100644
+--- a/apps/files/test/restore-disk.test.tsx
++++ b/apps/files/test/restore-disk.test.tsx
+@@ -12,11 +12,12 @@ import { fakeCtx } from "./fake-ctx";
+ 
+ const wired = vi.hoisted(() => ({
+   checkpoints: vi.fn(), diff: vi.fn(), restore: vi.fn(), toast: vi.fn(),
++  read: vi.fn(), write: vi.fn(),
+ }));
+ vi.mock("../src/api", () => ({
+   api: {
+     list: async () => ({ path: "", entries: [{ path: "fixture.txt", name: "fixture.txt", kind: "file", size: 10 }] }),
+-    read: async () => ({ preview: { kind: "text", content: "Synthetic preview", size: 10 } }),
++    read: wired.read, write: wired.write,
+     recent: async () => ({ items: [] }), bookmarks: async () => ({ bookmarks: [] }),
+     checkpoints: wired.checkpoints, diff: wired.diff, restore: wired.restore,
+   },
+@@ -32,11 +33,13 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class {
+   disconnect() {}
+ } as typeof ResizeObserver;
+ 
+-it("refuses a stale restore and accepts a fresh comparison on disposable bytes", async () => {
++async function diskFixture() {
++  vi.clearAllMocks();
+   const root = await mkdtemp(join(tmpdir(), "mini-files-restore-probe-"));
+   const f = join(root, "fixture.txt");
+   const { ctx, store } = fakeCtx();
+   const cap = ctx.cap;
++  const writes: string[] = [];
+   ctx.cap = async <T,>(capability: string, op: string, input?: unknown): Promise<T> => {
+     if (capability !== "host.fs") return cap<T>(capability, op, input);
+     const args = input as { path: string; content?: string };
+@@ -46,16 +49,31 @@ it("refuses a stale restore and accepts a fresh comparison on disposable bytes",
+       return { exists: true, kind: "file", size: st.size, mtime: st.mtimeMs } as T;
+     }
+     if (op === "read") return { content: await readFile(f, "utf8") } as T;
+-    if (op === "write") { await writeFile(f, args.content!, "utf8"); return { ok: true } as T; }
++    if (op === "write" && typeof args.content === "string") {
++      writes.push(args.content);
++      await writeFile(f, args.content, "utf8");
++      return { ok: true } as T;
++    }
+     throw new Error("Unexpected filesystem operation: " + op);
+   };
+   const rootEl = document.createElement("div");
+   document.body.append(rootEl);
++  wired.read.mockImplementation((path: string) => worker["files.read.v1"]({ path }, ctx));
+   const press = (label: string) => act(async () => {
+     const target = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+     expect(target).toBeTruthy();
+     target!.click();
+   });
++  const cleanup = async () => {
++    await act(async () => { render(null, rootEl); });
++    rootEl.remove();
++    await rm(root, { recursive: true, force: true });
++  };
++  return { f, ctx, store, writes, rootEl, press, cleanup };
++}
++
++it("refuses a stale restore and accepts a fresh comparison on disposable bytes", async () => {
++  const { f, ctx, store, rootEl, press, cleanup } = await diskFixture();
+   try {
+     await writeFile(f, "A checkpoint");
+     const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path: "fixture.txt" }, ctx);
+@@ -91,9 +109,39 @@ it("refuses a stale restore and accepts a fresh comparison on disposable bytes",
+       .find(row => row.id === safetyId);
+     expect(store.get(safety!.contentKey)).toBe("C newer writer");
+   } finally {
+-    await act(async () => { render(null, rootEl); });
+-    rootEl.remove();
+-    await rm(f, { force: true });
+-    await rm(root, { recursive: true, force: true });
++    await cleanup();
++  }
++});
++
++it("keeps a private edit when an external save changes the opened file", async () => {
++  const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
++  try {
++    await writeFile(f, "original A");
++    wired.write.mockImplementation((path: string, content: string, expectedRevision: string) =>
++      worker["files.write.v1"]({ path, content, expectedRevision }, ctx));
++    wired.checkpoints.mockImplementation((path?: string) => worker["files.checkpoint.list.v1"]({ path }, ctx));
++    await act(async () => { render(<App />, rootEl); });
++    await vi.waitFor(() => expect(rootEl.querySelector(".file-row")).toBeTruthy());
++    await act(async () => { rootEl.querySelector<HTMLElement>(".file-row")!.click(); });
++    await vi.waitFor(() => expect(rootEl.textContent).toContain("original A"));
++    await press("Edit");
++    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea")!;
++    expect(area.value).toBe("original A");
++    await act(async () => {
++      area.value = "my private draft";
++      area.dispatchEvent(new Event("input", { bubbles: true }));
++    });
++
++    await writeFile(f, "external B");
++    await press("Save file");
++    await vi.waitFor(() => expect(rootEl.textContent).toContain("changed since you opened"));
++    expect(rootEl.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("my private draft");
++    expect(wired.write).toHaveBeenCalledTimes(1);
++    expect(await readFile(f, "utf8")).toBe("external B");
++    expect(writes).toEqual([]);
++    expect((await worker["files.checkpoint.list.v1"]({ path: "fixture.txt" }, ctx)).checkpoints).toEqual([]);
++    expect(wired.toast).not.toHaveBeenCalledWith("Saved");
++  } finally {
++    await cleanup();
+   }
+ });

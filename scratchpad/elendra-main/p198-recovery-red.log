@@ -1,0 +1,43 @@
+$ vitest run --passWithNoTests src/myrequests.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/myrequests.test.tsx (9 tests | 2 failed) 2451ms
+   ✓ building the rows > names who may decide a pending access request, never who decided it 3ms
+   ✓ building the rows > never says who blocked a version, nor any note on it 1ms
+   ✓ building the rows > shows devices without a decider and orders newest first 1ms
+   ✓ All requests > mixes workspace access, listings and devices in one list 53ms
+   ✓ All requests > opens a detail with who may decide, and withdraws the request after a confirmation 108ms
+   ✓ All requests > offers no Withdraw on a device 54ms
+   ✓ dismisses a withdrawal confirmation when the workspace request is decided by a teammate 106ms
+   × checks the exact workspace request read-only after a lost reply (approved) 1064ms
+     → expected 'My requests2 waiting on an adminAll r…' to contain 'Portal did not confirm the withdrawal.'
+   × checks the exact workspace request read-only after a lost reply (absent) 1061ms
+     → expected 'My requests2 waiting on an adminAll r…' to contain 'Portal did not confirm the withdrawal.'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/myrequests.test.tsx > checks the exact workspace request read-only after a lost reply (approved)
+ FAIL  src/myrequests.test.tsx > checks the exact workspace request read-only after a lost reply (absent)
+AssertionError: expected 'My requests2 waiting on an adminAll r…' to contain 'Portal did not confirm the withdrawal.'
+
+Expected: "Portal did not confirm the withdrawal."
+Received: "My requests2 waiting on an adminAll requestsMy submissionsAgent requestsRun handoffsLedger listingListing · YesterdayPendingAccess to PlatformWorkspace · Dec 7PendingNew laptopDevice · Dec 6ApprovedAccess to PlatformWithdrawAskedDec 7, 2026DeciderPriya NairStatusPendingNoteNo reason neededThe portal does not send reminders. If it is urgent, ask Priya Nair directly.Request withdrawnDismissfixture lost replyDismiss"
+
+ ❯ src/myrequests.test.tsx:64:75
+     62| 
+     63| const root = document.createElement("div");
+     64| const findText = (t: string) => vi.waitFor(() => expect(root.textConte…
+       |                                                                           ^
+     65| const press = (label: string) => act(() => { [...root.querySelectorAll…
+     66| function Harness() {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 7 passed (9)
+   Start at  06:25:48
+   Duration  4.14s (transform 749ms, setup 0ms, collect 1.06s, tests 2.45s, environment 283ms, prepare 65ms)
+
+error: script "test" exited with code 1

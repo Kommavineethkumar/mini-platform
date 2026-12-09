@@ -1,0 +1,69 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files
+
+ ❯ test/ui.test.tsx (27 tests | 1 failed) 157ms
+   ✓ Files view > opens with a populated workspace list and accessible preview controls 17ms
+   ✓ Files view > selects a file and renders the inline preview 7ms
+   ✓ Files view > keeps the latest preview when an earlier read finishes late 5ms
+   ✓ Files view > renders line numbers for code and a collapsible JSON tree 6ms
+   ✓ Checkpoints rewind > maps checkpoints to a timeline that ends at the current file 0ms
+   ✓ Checkpoints rewind > steps through checkpoints with the scrubber, shows each diff, and restores the inspected one 19ms
+   ✓ Checkpoints rewind > edits HTML as its raw markup, never the stripped text 3ms
+   ✓ Checkpoints rewind > edits JSON as the file's own text and saves it byte for byte 4ms
+   ✓ Checkpoints rewind > asks before dropping unsaved edits when another file is opened, and keeps them on request 5ms
+   ✓ Checkpoints rewind > does not ask when nothing was changed 3ms
+   ✓ Checkpoints rewind > asks before Restore overwrites unsaved edits, and restores straight away when the editor is clean 10ms
+   ✓ Checkpoints rewind > restores without a question when nothing is being edited 11ms
+   ✓ Checkpoints rewind > renames the open file without losing the unsaved text or the dirty state 5ms
+   ✓ Checkpoints rewind > creates a new file from the dialog and shows the validation error for a bad name 4ms
+   ✓ Checkpoints rewind > renames the selected file and surfaces a conflict from the worker 4ms
+   ✓ Checkpoints rewind > Escape in the filter box clears the filter 3ms
+   ✓ Checkpoints rewind > copies the file path with an icon-swap button 8ms
+   ✓ Checkpoints rewind > offers Open in Reader for a PDF and hands it over as the standard open.file intent 5ms
+   ✓ Checkpoints rewind > tells the person to install Reader when nothing handles open.file or open.pdf 7ms
+   ✓ Files chrome in and out of Mini's shell > titles the open file, with the app name and folder as the subtitle 0ms
+   ✓ Files chrome in and out of Mini's shell > standalone keeps the folder toolbar and breadcrumb rows 2ms
+   ✓ Files chrome in and out of Mini's shell > hosted merges navigation and actions into one slim bar 2ms
+   ✓ does not replace the selected checkpoint comparison with a slower one 4ms
+   ✓ discards an old checkpoint response after Current file 4ms
+   ✓ discards an old checkpoint response after Close and reopen 4ms
+   ✓ keeps the reopened checkpoint list when the previous list arrives late 3ms
+   × restores a checkpoint once on repeated confirmation before repaint 10ms
+     → expected [ [ 'cp_a' ], [ 'cp_a' ] ] to deeply equal [ [ 'cp_a' ] ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ui.test.tsx > restores a checkpoint once on repeated confirmation before repaint
+AssertionError: expected [ [ 'cp_a' ], [ 'cp_a' ] ] to deeply equal [ [ 'cp_a' ] ]
+
+- Expected
++ Received
+
+  [
+    [
+      "cp_a",
+    ],
++   [
++     "cp_a",
++   ],
+  ]
+
+ ❯ test/ui.test.tsx:405:54
+    403|   try {
+    404|     await act(() => { confirm.click(); confirm.click(); });
+    405|     expect(apiMocks.restore.mock.calls.slice(calls)).toEqual([["cp_a"]…
+       |                                                      ^
+    406|     expect(confirm.disabled).toBe(true);
+    407|   } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 26 passed (27)
+   Start at  15:30:43
+   Duration  967ms (transform 217ms, setup 0ms, collect 289ms, tests 157ms, environment 218ms, prepare 54ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/files:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/ui.test.tsx

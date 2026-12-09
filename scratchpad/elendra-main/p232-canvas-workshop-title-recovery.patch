@@ -1,0 +1,108 @@
+--- a/apps/canvas/src/WorkshopPanel.tsx
++++ b/apps/canvas/src/WorkshopPanel.tsx
+@@ -54,6 +54,9 @@
+   const readOnly = !room || state.readOnly;
+   const [problem, setProblem] = useState<string | null>(null);
+   const [busy, setBusy] = useState(false);
++  const [startDraft, setStartDraft] = useState<{ key: string; title: string }>();
++  const starting = useRef(false);
++  const startKey = JSON.stringify([room?.scope.key, me.id]);
+ 
+   /** Write my own workshop entry: a refusal is said, never swallowed. */
+   const save = async (next: Session, what: string): Promise<boolean> => {
+@@ -63,7 +66,21 @@
+     catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
+     finally { setBusy(false); }
+   };
+-  const start = (title: string) => save(newSession(newId(), title, me, Date.now()), "start a workshop");
++  const start = async () => {
++    if (starting.current || busy || readOnly || !starter || startDraft?.key !== startKey || !startDraft.title.trim()) return;
++    starting.current = true;
++    try {
++      if (await save(newSession(newId(), startDraft.title, me, Date.now()), "start a workshop")) {
++        setStartDraft(d => d === startDraft ? undefined : d);
++      }
++    } finally { starting.current = false; }
++  };
++  const startForm = {
++    allowed: starter && !readOnly, busy,
++    title: startDraft?.key === startKey ? startDraft.title : "",
++    onTitle: (title: string) => setStartDraft({ key: startKey, title }),
++    onStart: start,
++  };
+ 
+   return (
+     <aside class="chat workshop" aria-label="Workshop" data-mini-region="inspector" data-mini-region-label="Workshop">
+@@ -79,7 +96,7 @@
+       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
+       {room && state.status !== "loading" && (
+         <div class="wk-body">
+-          {!session && <Start allowed={starter} busy={busy} onStart={start} />}
++          {!session && <Start {...startForm} />}
+           {session && (
+             <>
+               <h2 class="wk-title">{session.title}</h2>
+@@ -119,7 +136,7 @@
+                   try { void save(advance(current, entries, Date.now()), "move the workshop on"); }
+                   catch (e) { setProblem(explain(e)); }
+                 }} />}
+-              {session.stage === "published" && starter && <Start allowed again busy={busy} onStart={start} />}
++              {session.stage === "published" && starter && <Start {...startForm} again />}
+             </>
+           )}
+         </div>
+@@ -128,13 +145,13 @@
+   );
+ }
+ 
+-function Start(p: { allowed: boolean; again?: boolean; busy: boolean; onStart(title: string): Promise<boolean> }) {
+-  const [title, setTitle] = useState("");
++function Start(p: { allowed: boolean; again?: boolean; busy: boolean; title: string; onTitle(title: string): void; onStart(): Promise<void> }) {
++  const { title } = p;
+   if (!p.allowed) return <p class="chat-note" role="status">No workshop is running on this board. A teammate who can edit the board can start one.</p>;
+   return (
+-    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (title.trim()) void p.onStart(title).then((ok) => ok && setTitle("")); }}>
++    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (!p.busy && title.trim()) void p.onStart(); }}>
+       <label class="wk-field"><span>What should the team decide?</span>
+-        <input value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" onInput={(e) => setTitle(e.currentTarget.value)} />
++        <input value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
+       </label>
+       <Button type="submit" kind="primary" size="sm" disabled={p.busy || !title.trim()}>{p.again ? "Start a new workshop" : "Start workshop"}</Button>
+     </form>
+--- a/apps/canvas/test/workshop.ui.test.tsx
++++ b/apps/canvas/test/workshop.ui.test.tsx
+@@ -1484,3 +1484,34 @@
+   expect(decision.notes).toContain(`(task ${follow.id})`);
+   expect(sessionIn(net)?.publication).toMatchObject({ state: "published", decisionTask: { id: decision.id }, tasks: [{ id: follow.id }] });
+ });
++
++it("keeps a private workshop title when the optimistic start is refused", async () => {
++  const net = relay();
++  const a = await join(net, "admin", asha);
++  const b = await join(net, "member", ben);
++  const workshop = net.room(WORKSHOP_ROOM);
++  const title = "Can we improve onboarding without more setup?";
++  const input = () => a.host.querySelector<HTMLInputElement>(".wk-form input");
++  await a.type(".wk-form input", title);
++  workshop.pause();
++  workshop.refuseAfter(0);
++  try {
++    const form = must(input()?.form, "start workshop form");
++    await act(() => {
++      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
++      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
++    });
++    await vi.waitFor(() => expect(workshop.waiting).toBeGreaterThan(0));
++    expect(b.text()).not.toContain(title);
++    workshop.resume();
++    await vi.waitFor(() => expect(a.text()).toContain("Could not start a workshop"));
++    expect(sessionIn(net)).toBeNull();
++    expect(input()?.value).toBe(title);
++    expect(b.text()).not.toContain(title);
++    workshop.refuseAfter(Infinity);
++    await a.click("Start workshop");
++    await vi.waitFor(() => expect(b.text()).toContain(title));
++    expect(sessionIn(net)?.title).toBe(title);
++    expect(workshop.log).toHaveLength(1);
++  } finally { workshop.resume(); }
++});

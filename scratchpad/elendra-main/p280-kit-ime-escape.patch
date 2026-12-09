@@ -1,0 +1,49 @@
+diff --git a/ui/kit/src/a11y.test.tsx b/ui/kit/src/a11y.test.tsx
+index 5a8274d08..752d55a6e 100644
+--- a/ui/kit/src/a11y.test.tsx
++++ b/ui/kit/src/a11y.test.tsx
+@@ -46,6 +46,28 @@ describe("Sheet", () => {
+     expect(root.querySelector(".mini-sheet")).toBeNull();
+     expect(document.activeElement).toBe(opener);
+   });
++  it("lets the input method handle Escape without dismissing the sheet", () => {
++    mount(<Host />);
++    const opener = root.querySelector<HTMLButtonElement>("#opener")!;
++    opener.focus();
++    act(() => opener.click());
++    const input = root.querySelector<HTMLInputElement>("#name")!;
++    input.value = "設計レビュー";
++    const escape = (composing: boolean, fallback = false) => {
++      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: composing });
++      if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
++      act(() => { input.dispatchEvent(event); });
++      expect(event.defaultPrevented).toBe(false);
++      expect(root.contains(input)).toBe(true);
++      expect(document.activeElement).toBe(input);
++      expect(input.value).toBe("設計レビュー");
++    };
++    escape(true);
++    escape(false, true);
++    key(input, "Escape");
++    expect(root.querySelector(".mini-sheet")).toBeNull();
++    expect(document.activeElement).toBe(opener);
++  });
+   it("can be a non-modal panel, and its scrim closes it", () => {
+     mount(<Host modal={false} scrim />);
+     act(() => { root.querySelector<HTMLButtonElement>("#opener")!.click(); });
+diff --git a/ui/kit/src/components.tsx b/ui/kit/src/components.tsx
+index 814da4209..7530ed681 100644
+--- a/ui/kit/src/components.tsx
++++ b/ui/kit/src/components.tsx
+@@ -535,7 +535,10 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
+     const typeahead = o.menu ? createTypeahead() : null;
+     const onKey = (e: KeyboardEvent) => {
+       if (!el) return;
+-      if (e.key === "Escape" && o.onEscape) { e.stopPropagation(); e.preventDefault(); o.onEscape(); return; }
++      if (e.key === "Escape" && o.onEscape) {
++        if (e.isComposing || e.keyCode === 229) return;
++        e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
++      }
+       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
+         const items = [...el.querySelectorAll<HTMLElement>(row)];
+         if (!items.length) return;

@@ -1,0 +1,79 @@
+diff --git a/apps/agent/src/ui/controllerContextReview.ts b/apps/agent/src/ui/controllerContextReview.ts
+index 11a3909b8..17a1e19d4 100644
+--- a/apps/agent/src/ui/controllerContextReview.ts
++++ b/apps/agent/src/ui/controllerContextReview.ts
+@@ -66,14 +66,18 @@ export async function toggleItem(h: ContextReviewHost, id: string): Promise<void
+ export async function refreshReview(h: ContextReviewHost): Promise<void> {
+   const r = h.state.contextReview;
+   if (!r) return;
+-  const conv = h.state.conv?.id === r.convId ? h.state.conv : undefined;
++  const conv = h.state.conv;
++  if (conv?.id !== r.convId) return;
++  let shown = r;
++  const current = () => openId(h) === r.convId && h.state.contextReview === shown;
+   try {
+     const next = await build(h, r.text, r.attachments, conv, r.removed);
+-    if (openId(h) !== r.convId) return;
++    if (!current()) return;
++    shown = next;
+     h.set({ contextReview: next });
+     await persist(h, next);
+   } catch (e) {
+-    h.set({ contextReview: { ...r, error: `Could not preview the run's context: ${errText(e)}` } });
++    if (current()) h.set({ contextReview: { ...shown, error: `Could not preview the run's context: ${errText(e)}` } });
+   }
+ }
+ 
+diff --git a/apps/agent/test/context-review-ui.test.tsx b/apps/agent/test/context-review-ui.test.tsx
+index 891b317ba..23bde2d46 100644
+--- a/apps/agent/test/context-review-ui.test.tsx
++++ b/apps/agent/test/context-review-ui.test.tsx
+@@ -249,6 +249,48 @@ describe("controller review steps (Prompt 35)", () => {
+     expect(h.state.contextReview?.text).toBe("Another view's private review");
+   });
+ 
++  it.each(["edit", "close"])("does not overwrite a pending review refresh after the person chooses to %s", async (change) => {
++    const p = agentsHost({ current: "ALPHA-RULES" });
++    const { h, sent } = fakeHost(p, conv, [brief]);
++    await reviews.openReview(h, "Review this task");
++    const r = h.state.contextReview!;
++    const item = r.preview.items.find(x => x.kind === "attachment")!;
++    const invoke = p.invokeImpl;
++    let release!: () => void;
++    const held = new Promise<void>(resolve => { release = resolve; });
++    p.invokeImpl = async (...args) => { await held; return invoke(...args); };
++    const refreshing = reviews.refreshReview(h);
++    if (change === "edit") await reviews.toggleItem(h, item.id);
++    else await reviews.discardReview(h);
++    release();
++    await refreshing;
++    if (change === "edit") expect(h.state.contextReview?.removed).toEqual([item.id]);
++    else expect(h.state.contextReview).toBeUndefined();
++    h.set({ contextReview: undefined });
++    await reviews.restoreReview(h, "c1");
++    if (change === "edit") expect(h.state.contextReview?.removed).toEqual([item.id]);
++    else expect(h.state.contextReview).toBeUndefined();
++    expect(sent).toHaveLength(0);
++  });
++
++  it("does not put an old refresh error onto a newer context review", async () => {
++    const p = agentsHost({ current: "ALPHA-RULES" });
++    const { h } = fakeHost(p, conv);
++    await reviews.openReview(h, "Original review");
++    let refuse!: () => void;
++    const held = new Promise<void>((_, reject) => { refuse = () => reject(new Error("Fixture write refused")); });
++    void held.catch(() => {});
++    vi.spyOn(p.store, "set").mockImplementationOnce(() => held);
++    const refreshing = reviews.refreshReview(h);
++    await vi.waitFor(() => expect(p.store.set).toHaveBeenCalledTimes(1));
++    await reviews.openReview(h, "Replacement review");
++    refuse();
++    await refreshing;
++    expect(h.state.contextReview?.text).toBe("Replacement review");
++    expect(h.state.contextReview?.error).toBeUndefined();
++    expect(p.store.set).toHaveBeenCalledTimes(2);
++  });
++
+   it("a reopened draft whose file changed is marked and cannot launch until reviewed again", async () => {
+     const body = { current: "ALPHA-RULES" };
+     const p = agentsHost(body);

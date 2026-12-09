@@ -1,0 +1,15 @@
+$ vitest run test/chat-answer-share.test.ts test/answer-share-ui.test.tsx test/composer-handoff.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/agent
+
+ ✓ test/chat-answer-share.test.ts (2 tests) 1ms
+ ✓ test/answer-share-ui.test.tsx (2 tests) 376ms
+ ✓ test/composer-handoff.test.tsx (4 tests) 659ms
+   ✓ a hand-off draft in a new chat and a starter > keeps the hand-off text and chips visible when the starter creates the chat, and sends them later  544ms
+
+ Test Files  3 passed (3)
+      Tests  8 passed (8)
+   Start at  13:58:44
+   Duration  4.25s (transform 1.57s, setup 0ms, collect 6.53s, tests 1.04s, environment 523ms, prepare 197ms)
+
+$ tsc -p tsconfig.json --noEmit

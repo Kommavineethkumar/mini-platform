@@ -1,0 +1,44 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests review-open-race
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/review-open-race.test.tsx (4 tests | 1 failed) 821ms
+   ✓ keeps the last requested revision open when the first download arrives late  444ms
+   ✓ does not report an error for a review link superseded by a later one 57ms
+   ✓ keeps a newly opened local PDF when a previous review fetch completes 138ms
+   × does not reopen the shared PDF when its upload finishes after opening another PDF 182ms
+     → expected [ [ 'fixture', 'GET', …(1) ] ] to have a length of +0 but got 1
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-open-race.test.tsx > does not reopen the shared PDF when its upload finishes after opening another PDF
+AssertionError: expected [ [ 'fixture', 'GET', …(1) ] ] to have a length of +0 but got 1
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ test/review-open-race.test.tsx:147:84
+    145|     await loadPdf("replacement.pdf");
+    146|     await act(async () => { finish(view); await held; });
+    147|     expect(fx.request.mock.calls.filter(c => c[2] === "/document-revie…
+       |                                                                                    ^
+    148|     expect(host.querySelector("main.stage")?.getAttribute("aria-label"…
+    149|     expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveL…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  21:41:32
+   Duration  1.97s (transform 740ms, setup 0ms, collect 713ms, tests 821ms, environment 164ms, prepare 42ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/reader@1.0.0 test: `vitest run --passWithNoTests review-open-race`
+Exit status 1

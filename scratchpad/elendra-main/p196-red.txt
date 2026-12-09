@@ -1,0 +1,53 @@
+
+> @mini-app/reader@1.0.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+> vitest run --passWithNoTests test/review-panel.test.tsx -t 'delayed send error'
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader
+
+ ❯ test/review-panel.test.tsx (20 tests | 1 failed | 19 skipped) 20ms
+   ↓ review panel > quotes the passage picked in the document, tied to the revision and hash on screen
+   ↓ review panel > P105 keeps an unsent comment on its original page and passage
+   ↓ review panel > P105 does not show a private draft after switching Portal accounts
+   ↓ review panel > P105 keeps a private draft across reopen without replacing newer text or auto-sending
+   ↓ review panel > keeps a confirmed comment separate from a failed review refresh
+   ↓ review panel > keeps a confirmed reply separate from a failed review refresh
+   × review panel > keeps a delayed send error and its unsent text with the originating review 19ms
+     → the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+   ↓ review panel > sends one review comment while its first submission is still pending
+   ↓ review panel > keeps a reply with its original thread across revision and review changes without posting
+   ↓ review panel > keeps an unsent reply privately and restores it only to the original review and comment
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: false)
+   ↓ review panel > P164 checks one exact saved reply after reopening and never posts it again (replacement: true)
+   ↓ review panel > a selection that is not on the page's text becomes a page note and says so
+   ↓ review panel > a page without a text layer shows the text fallback in place of a passage
+   ↓ review panel > waits for the text before sharing, then lists exactly what leaves
+   ↓ review panel > without a Portal, explains that reading still works
+   ↓ share a review to the selected project > clears the selected revision immediately when the project changes
+   ↓ share a review to the selected project > ignores a late project response and revises only the matching selected review
+   ↓ P105 real Portal keeps a draft on the reviewed passage while two people change revisions
+   ↓ P164 real Portal confirms a lost reply on its original thread after Reader reopens
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/review-panel.test.tsx > review panel > keeps a delayed send error and its unsent text with the originating review
+AssertionError: the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ test/review-panel.test.tsx:210:63
+    208|     expect(field().value).toBe("");
+    209|     await show(view);
+    210|     expect(host.querySelector('[role="alert"]')?.textContent).toContai…
+       |                                                               ^
+    211|     expect(field().value).toBe("Original review text");
+    212|     expect(request.mock.calls.map(call => call[1])).toEqual(["POST"]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 19 skipped (20)
+   Start at  10:02:37
+   Duration  1.59s (transform 608ms, setup 0ms, collect 802ms, tests 20ms, environment 301ms, prepare 109ms)
+
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/reader:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mini-app/reader@1.0.0 test: `vitest run --passWithNoTests test/review-panel.test.tsx -t 'delayed send error'`
+Exit status 1

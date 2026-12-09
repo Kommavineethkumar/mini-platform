@@ -1,0 +1,15 @@
+
+> @mini/shell@0.1.0 test /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+> vitest run --passWithNoTests src/frame/resumeFocus.ui.test.ts src/state/resumeModel.test.ts
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/ui/shell
+
+ ✓ src/state/resumeModel.test.ts (10 tests) 2ms
+ ✓ src/frame/resumeFocus.ui.test.ts (14 tests) 35ms
+
+ Test Files  2 passed (2)
+      Tests  24 passed (24)
+   Start at  09:21:42
+   Duration  6.16s (transform 1.20s, setup 0ms, collect 5.69s, tests 38ms, environment 215ms, prepare 160ms)
+

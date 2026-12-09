@@ -1,0 +1,122 @@
+diff --git a/apps/files/src/App.tsx b/apps/files/src/App.tsx
+index 621a53b77..e22be46ab 100644
+--- a/apps/files/src/App.tsx
++++ b/apps/files/src/App.tsx
+@@ -80,7 +80,7 @@ export function App() {
+   const [preview, setPreview] = useState<Preview | null>(null);
+   const [error, setError] = useState("");
+   const [query, setQuery] = useState("");
+-  const [results, setResults] = useState<{ path: string; kind: string; size: number; snippet?: string }[] | null>(null);
++  const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; error?: string }>();
+   const [filter, setFilter] = useState<Filter>("all");
+   const [recent, setRecent] = useState<string[]>([]);
+   const [bookmarks, setBookmarks] = useState<string[]>([]);
+@@ -214,14 +214,18 @@ export function App() {
+   // A content search reads up to 2000 files in the worker and cannot be stopped once it started, so one runs at a time:
+   // a query that settles while a scan runs waits, only the latest waiting one runs next, and a superseded scan's
+   // results or error are dropped.
++  const searching = !!query.trim();
++  const searchKey = JSON.stringify([query, path]);
++  const result = searchResult?.key === searchKey ? searchResult : undefined;
+   const searchFlight = useRef<{ running: boolean; next: (() => void) | null }>({ running: false, next: null });
+   useEffect(() => {
+-    if (!query.trim()) { setResults(null); searchFlight.current.next = null; return; }
++    if (!searching) { setSearchResult(undefined); searchFlight.current.next = null; return; }
+     let live = true;
+     const flight = searchFlight.current;
+     const run = () => {
+       flight.running = true;
+-      api.search(query, path).then((r) => live && setResults(r.results)).catch((e) => live && setError(explain(e))).finally(() => {
++      api.search(query, path).then((r) => live && setSearchResult({ key: searchKey, rows: r.results }))
++        .catch((e) => live && setSearchResult({ key: searchKey, error: explain(e) })).finally(() => {
+         flight.running = false;
+         const next = flight.next;
+         flight.next = null;
+@@ -234,8 +238,8 @@ export function App() {
+ 
+   const recentSet = useMemo(() => new Set(recent), [recent]);
+   const shown = useMemo(() => {
+-    const source = results ?? entries.filter((e) => !e.hidden || e.blocked);
+-    if (results) return source;
++    if (searching) return result?.rows ?? [];
++    const source = entries.filter((e) => !e.hidden || e.blocked);
+     switch (filter) {
+       case "files": return entries.filter((e) => e.kind === "file" && (!e.hidden || e.blocked));
+       case "folders": return entries.filter((e) => e.kind === "dir" && (!e.hidden || e.blocked));
+@@ -243,13 +247,13 @@ export function App() {
+       case "recent": return entries.filter((e) => recentSet.has(e.path));
+       default: return source;
+     }
+-  }, [entries, filter, recentSet, results]);
++  }, [entries, filter, recentSet, searching, result]);
+   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
+     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
+-    if (entry.kind === "dir") { previewRequest.current++; closeDiskReview(); setQuery(""); setResults(null); setFilter("all"); void loadFolder(entry.path); setSelection(null); setPreview(null); return; }
++    if (entry.kind === "dir") { previewRequest.current++; closeDiskReview(); setQuery(""); setSearchResult(undefined); setFilter("all"); void loadFolder(entry.path); setSelection(null); setPreview(null); return; }
+     void openFile(entry.path);
+   };
+-  const goBack = () => { const next = parent(path); setQuery(""); setResults(null); void loadFolder(next); };
++  const goBack = () => { const next = parent(path); setQuery(""); setSearchResult(undefined); void loadFolder(next); };
+   const createCheckpoint = async () => {
+     if (!selection) { setError("Select a file before creating a checkpoint."); return; }
+     try { await api.createCheckpoint(selection, "Manual checkpoint"); await loadCheckpointList(selection); setCheckpointOpen(true); }
+@@ -434,7 +438,7 @@ export function App() {
+         <div class="location" data-mini-region="location" data-mini-region-label="Location bar">{crumbs}<span class="location-spacer" />{count}</div></>}
+     <div class="browser-body" data-mini-region="browser" data-mini-region-label="Browser">
+       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
+-        <div class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><kbd>⌘P</kbd></div>
++        <div class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => { if (e.currentTarget.value !== query) { setSearchResult(undefined); setQuery(e.currentTarget.value); } }} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><kbd>⌘P</kbd></div>
+         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</Chip>)}</div>
+         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
+         {busy && !entries.length ? <div class="loading"><Spinner/> Loading workspace</div> : <div class="file-list" role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
+@@ -446,7 +450,9 @@ export function App() {
+               <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span><span class="file-name">{name}</span>{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta mono">{formatBytes(entry.size)}</span>}
+             </button>;
+           })}
+-          {!shown.length && <EmptyPanel size="compact" fill icon="folder" title={query ? "No matches" : filter === "blocked" ? "No blocked paths here" : "Folder is empty"} body={query ? "Try a shorter name or phrase." : "Files in this workspace directory will appear here."} />}
++          {searching && !result && <p class="muted" role="status">Searching files…</p>}
++          {searching && result?.error && <p class="error-note" role="alert">{result.error}</p>}
++          {!shown.length && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? "No matches" : filter === "blocked" ? "No blocked paths here" : "Folder is empty"} body={searching ? "Try a shorter name or phrase." : "Files in this workspace directory will appear here."} />}
+         </div>}
+       </section>
+       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
+diff --git a/apps/files/test/search-flight.test.tsx b/apps/files/test/search-flight.test.tsx
+index ed86633ec..7ca44cdca 100644
+--- a/apps/files/test/search-flight.test.tsx
++++ b/apps/files/test/search-flight.test.tsx
+@@ -12,6 +12,7 @@ const pending: { query: string; ok: (r: Res) => void; fail: (e: Error) => void }
+ const apiMocks = vi.hoisted(() => ({
+   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
+   recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
++  read: vi.fn(async () => ({ preview: { kind: "markdown", content: "Fixture readme", size: 14 } })),
+   search: vi.fn(),
+ }));
+ vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
+@@ -75,3 +76,27 @@ describe("Files content search", () => {
+     expect(names()).toEqual(["README.md"]);
+   });
+ });
++
++it("does not offer the old file as a match while a new query is pending or fails", async () => {
++  await type("before");
++  await wait(300);
++  await act(async () => { pending[0]?.ok(hit("earlier-query.md")); });
++  expect(names()).toEqual(["earlier-query.md"]);
++  await type("before");
++  expect(names()).toEqual(["earlier-query.md"]);
++  await type("after");
++  expect(names()).toEqual([]);
++  expect(host.textContent).toContain("Searching files");
++  expect(host.textContent).not.toContain("No matches");
++  await wait(300);
++  await act(async () => { pending[1]?.fail(new Error("Fixture search unavailable")); await vi.advanceTimersByTimeAsync(0); });
++  expect(names()).toEqual([]);
++  expect(host.textContent).toContain("Fixture search unavailable");
++  expect(host.textContent).not.toContain("Searching files");
++  expect(host.textContent).not.toContain("No matches");
++  await type("newest");
++  await wait(300);
++  await act(async () => { pending[2]?.ok({ results: [] }); await vi.advanceTimersByTimeAsync(0); });
++  expect(host.textContent).toContain("No matches");
++  expect(host.textContent).not.toContain("Fixture search unavailable");
++});

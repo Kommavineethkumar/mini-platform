@@ -1,0 +1,21 @@
+diff --git a/apps/canvas/src/FeedbackPanel.tsx b/apps/canvas/src/FeedbackPanel.tsx
+index 7f0cb38500845ab8616fa23fd0a8cc0494479280..2ee71b0eabd334c28f317b4f799f79a285ed6d55 100644
+--- a/apps/canvas/src/FeedbackPanel.tsx
++++ b/apps/canvas/src/FeedbackPanel.tsx
+@@ -46,6 +46,8 @@ export function FeedbackPanel(p: FeedbackProps) {
+   const [problem, setProblem] = useState<string | null>(null);
+   const liveRoom = useRef(room);
+   liveRoom.current = room;
++  const liveFocus = useRef(focus);
++  liveFocus.current = focus;
+   const [drafts, setDrafts] = useState<{ room: FeedbackRoom; frames: Map<ShapeId, string> } | null>(null);
+   const draft = room && drafts?.room === room && focus ? drafts.frames.get(focus) ?? "" : "";
+   const setDraft = (text: string, sentDraft?: string) => {
+@@ -94,6 +96,7 @@ export function FeedbackPanel(p: FeedbackProps) {
+     if (!room) return false;
+     setProblem(null);
+     try { await go(room); return true; } catch (e) {
++      if (liveRoom.current !== room || liveFocus.current !== focus) return false;
+       setProblem(isCollabPermissionError(e) ? "Your access to this canvas is view only, so the comment was not saved." : explain(e));
+       return false;
+     }

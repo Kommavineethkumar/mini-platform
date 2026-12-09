@@ -1,0 +1,51 @@
+diff --git a/apps/checkin/src/CheckPanel.tsx b/apps/checkin/src/CheckPanel.tsx
+index fc657fbce..53180a2cd 100644
+--- a/apps/checkin/src/CheckPanel.tsx
++++ b/apps/checkin/src/CheckPanel.tsx
+@@ -63,7 +63,17 @@ export function CheckPanel({ ctx }: { ctx: Context }) {
+         {(r.status === "awaiting_approval" || r.status === "held_scope") && r.digest ? <div class="stack">
+           <p>Would be published to the project for: {(r.audience ?? []).map(m => m.name).join(", ")}.</p>
+           <pre class="body">{r.digest.title}{"\n\n"}{r.digest.body}</pre>
+-          <Button kind="primary" disabled={busy} onClick={() => void run(() => call("checkin.check.approve.v1", { checkId: c.id, period: r.period }), "Published to the project.")}>Approve and publish</Button>
++          <Button kind="primary" disabled={busy} onClick={() => void run(async () => {
++            const result = await call<{ run?: CheckRun }>("checkin.check.approve.v1", { checkId: c.id, period: r.period });
++            const saved = result?.run;
++            if (saved?.period === r.period) {
++              if (saved.status === "published" && saved.publication?.updateId) return "Published to the project.";
++              if (saved.status === "publishing") return "Publication is not confirmed yet.";
++              if (saved.status === "blocked_access") return "Not published: project access was lost.";
++              if (saved.status === "failed") return "The check was not published.";
++            }
++            return "Could not confirm publication for this run.";
++          })}>Approve and publish</Button>
+         </div> : null}
+         {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(() => call("checkin.check.run.v1", { checkId: c.id, trigger: "retry" }), "Retried.")}>Retry</Button> : null}
+         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
+diff --git a/apps/checkin/test/ui.check.test.tsx b/apps/checkin/test/ui.check.test.tsx
+index 4fceef39e..87a703734 100644
+--- a/apps/checkin/test/ui.check.test.tsx
++++ b/apps/checkin/test/ui.check.test.tsx
+@@ -91,6 +91,23 @@ it("discards an old preview if the schedule is edited while it loads", async ()
+   ]);
+ });
+ 
++it.each([
++  [{ period: "2026-W48", status: "publishing" }, "Publication is not confirmed yet."],
++  [{ period: "2026-W48", status: "blocked_access" }, "Not published: project access was lost."],
++  [{ period: "2026-W49", status: "published", publication: { updateId: "other" } }, "Could not confirm publication for this run."],
++  [{ period: "2026-W48", status: "published", publication: { updateId: "fixture-update" } }, "Published to the project."],
++])("reports the actual confirmation from the reviewed run: %o", async (run, message) => {
++  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : { run });
++  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
++  await flush();
++  await act(async () => { button("Approve and publish").click(); });
++  await flush();
++  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(message);
++  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.approve.v1")).toEqual([
++    ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48" }],
++  ]);
++});
++
+ it("asks for a project outside one", async () => {
+   await act(async () => { render(<CheckPanel ctx={{ workspace: "local:me" }} />, host); });
+   expect(host.textContent).toContain("needs a project");

@@ -1,0 +1,13 @@
+$ vitest run --passWithNoTests test/signoffs-host.integration.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ✓ test/signoffs-host.integration.test.tsx (1 test) 410ms
+   ✓ preserves a second Check-ins view's sign-off in actual Host storage  409ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  11:08:54
+   Duration  1.18s (transform 259ms, setup 0ms, collect 340ms, tests 410ms, environment 167ms, prepare 47ms)
+
+$ tsc -p tsconfig.json --noEmit

@@ -1,0 +1,47 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Main.toolbar.test.ts (9 tests | 1 failed) 1415ms
+   ✓ answers the band's commands 102ms
+   ✓ steps its own bar and tab strip aside while the shell carries them, and takes them back after 147ms
+   ✓ a press from the band does what the same button in the pane does 141ms
+   ✓ answers the address field with the same rows the in-pane field would show 135ms
+   ✓ Return in the band's field opens what was typed in the current tab 109ms
+   ✓ ⌘L opens the band's field while it carries the bar, the pane's own otherwise 167ms
+   ✓ Ctrl/⌘+Shift+L is the shell's Look panel, not the address field 193ms
+   ✓ publishes its state for the band once it is ready, and takes it back when it goes 63ms
+   × does not find after the user closes Find during the debounce delay 357ms
+     → expected [ '', 'obsolete fixture search' ] to deeply equal [ '' ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Main.toolbar.test.ts > does not find after the user closes Find during the debounce delay
+AssertionError: expected [ '', 'obsolete fixture search' ] to deeply equal [ '' ]
+
+- Expected
++ Received
+
+  [
+    "",
++   "obsolete fixture search",
+  ]
+
+ ❯ src/ui/Main.toolbar.test.ts:104:63
+    102|   await act(async () => { await new Promise(resolve => setTimeout(reso…
+    103|   expect(root.querySelector('input[aria-label="Find in page"]')).toBeN…
+    104|   expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(…
+       |                                                               ^
+    105| });
+    106| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 passed (9)
+   Start at  17:00:33
+   Duration  2.96s (transform 879ms, setup 0ms, collect 1.03s, tests 1.41s, environment 221ms, prepare 54ms)
+
+undefined
+/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/ui/Main.toolbar.test.ts

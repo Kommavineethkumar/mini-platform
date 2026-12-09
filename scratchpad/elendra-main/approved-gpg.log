@@ -1,0 +1,3 @@
+gpg: can't connect to the keyboxd: IPC connect call failed
+gpg: error opening key DB: No Keybox daemon running
+gpg: keydb_search_first failed: Input/output error

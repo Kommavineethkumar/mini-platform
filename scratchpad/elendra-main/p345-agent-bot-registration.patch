@@ -1,0 +1,148 @@
+diff --git a/apps/agent/src/ui/WorkView.tsx b/apps/agent/src/ui/WorkView.tsx
+index 21f523eb3..1f94dba01 100644
+--- a/apps/agent/src/ui/WorkView.tsx
++++ b/apps/agent/src/ui/WorkView.tsx
+@@ -139,34 +139,40 @@ function ScopedWorkRulesEditor({ c, conv }: WorkRulesEditorProps) {
+ }
+ 
+ /** Whether a bot takes team work, from whom it starts at once, and whether it may split work among my other bots. */
+-export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation }) {
++type BotWorkSettingsProps = { c: Controller; conv: Conversation };
++
++export function BotWorkSettings(props: BotWorkSettingsProps) {
++  return <ScopedBotWorkSettings key={props.conv.id} {...props} />;
++}
++
++function ScopedBotWorkSettings({ c, conv }: BotWorkSettingsProps) {
+   const team = c.workTeam();
+-  const [accepts, setAccepts] = useState<AcceptsFrom>(conv.botAcceptsFrom ?? "owner");
++  const accepts = conv.botAcceptsFrom ?? "owner";
++  const on = !!conv.botTakesWork;
++  const mayAssign = !!conv.botMayAssign;
++  const saving = useRef(false);
+   const [busy, setBusy] = useState(false);
+   const [note, setNote] = useState("");
+   const [assignError, setAssignError] = useState("");
+-  useEffect(() => { setAccepts(conv.botAcceptsFrom ?? "owner"); }, [conv.botAcceptsFrom]);
+-  const save = async (on: boolean, from: AcceptsFrom) => {
++  const save = async (change: () => Promise<void>, reportError: (message: string) => void) => {
++    if (saving.current) return;
++    saving.current = true;
+     setBusy(true);
+     setNote("");
+-    try {
+-      await c.setBotTakesWork(conv.id, on, from);
+-      setNote(on ? "Registered: tasks can be assigned to it on the team's boards." : "Off: nobody can give it new tasks.");
+-    } catch (e) {
+-      setNote(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+-    } finally { setBusy(false); }
+-  };
+-  // The switch shows what is saved: a failed save is said next to it and the box goes back to the saved state.
+-  const assign = async (want: boolean) => {
+-    setBusy(true);
+     setAssignError("");
+     try {
+-      await c.setBotMayAssign(conv.id, want);
++      await change();
+     } catch (e) {
+-      setAssignError(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+-    } finally { setBusy(false); }
++      reportError(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
++    } finally {
++      saving.current = false;
++      setBusy(false);
++    }
+   };
+-  const on = !!conv.botTakesWork;
++  const register = (next: boolean, from: AcceptsFrom) => save(async () => {
++    await c.setBotTakesWork(conv.id, next, from);
++    setNote(next ? "Registered: tasks can be assigned to it on the team's boards." : "Off: nobody can give it new tasks.");
++  }, setNote);
+   const id = `work-accepts-${conv.id}`;
+   return (
+     <section class="bs-card" aria-label="Work">
+@@ -174,16 +180,16 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
+       {!team ? <div class="hint" role="status">Bots take tasks on team boards only in a team workspace you are signed in to.</div> : (
+         <>
+           <label class="bs-row">
+-            <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void save((e.target as HTMLInputElement).checked, accepts)} />
++            <input type="checkbox" checked={on} disabled={busy} onChange={({ currentTarget }) => { const next = currentTarget.checked; currentTarget.checked = on; void register(next, accepts); }} />
+             <span>Can take work</span>
+           </label>
+           <div class="hint">You can assign tasks to {conv.title} on the team's boards; so can colleagues, if your organization shares bots. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. Its work rules below say which start on their own; the rest wait for you on the Work page.</div>
+           <label class="lbl" for={id}>Colleagues who can see it and give it work (while your organization shares bots)</label>
+-          <select id={id} class="inp" value={accepts} disabled={busy || !on} onChange={(e) => { const v = (e.target as HTMLSelectElement).value as AcceptsFrom; setAccepts(v); void save(true, v); }}>
++          <select id={id} class="inp" value={accepts} disabled={busy || !on} onChange={({ currentTarget }) => { const next = ACCEPTS_FROM.find(value => value === currentTarget.value); currentTarget.value = accepts; if (next && next !== accepts) void register(true, next); }}>
+             {ACCEPTS_FROM.map((a) => <option value={a} key={a}>{ACCEPTS_TEXT[a]}</option>)}
+           </select>
+           <label class="bs-row">
+-            <input type="checkbox" checked={!!conv.botMayAssign} disabled={busy} onChange={(e) => void assign((e.target as HTMLInputElement).checked)} />
++            <input type="checkbox" checked={mayAssign} disabled={busy} onChange={({ currentTarget }) => { const next = currentTarget.checked; currentTarget.checked = mayAssign; void save(async () => { await c.setBotMayAssign(conv.id, next); }, setAssignError); }} />
+             <span>May assign work</span>
+           </label>
+           <div class="hint">A lead bot: it may split a task it is given into subtasks for your other bots that take work, at most three levels deep.</div>
+diff --git a/apps/agent/test/work-view.test.tsx b/apps/agent/test/work-view.test.tsx
+index e7c8ba0b1..e43aca0ca 100644
+--- a/apps/agent/test/work-view.test.tsx
++++ b/apps/agent/test/work-view.test.tsx
+@@ -8,7 +8,8 @@ import type { BotAddress } from "@mini/types";
+ import type { WorkTask } from "../src/core/work";
+ import type { ScheduledRun } from "../src/core/schedule-queue";
+ import type { Controller, UiState } from "../src/ui/controller";
+-import { WorkRulesEditor, WorkView } from "../src/ui/WorkView";
++import type { Conversation } from "../src/core/types";
++import { BotWorkSettings, WorkRulesEditor, WorkView } from "../src/ui/WorkView";
+ 
+ const BOT = "bot:usr_me/b1" as BotAddress;
+ 
+@@ -49,6 +50,50 @@ const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("
+ 
+ afterEach(() => { document.body.innerHTML = ""; });
+ 
++describe("Bot Studio work settings", () => {
++  function settings() {
++    const root = document.createElement("div");
++    document.body.append(root);
++    const setBotTakesWork = vi.fn(async (_bot: string, _on: boolean, _from: string) => {});
++    const setBotMayAssign = vi.fn(async (_bot: string, _on: boolean) => {});
++    const c = { workTeam: () => true, setBotTakesWork, setBotMayAssign } as unknown as Controller;
++    const show = (id: string) => act(() => render(<BotWorkSettings c={c} conv={{ id, title: id, botTakesWork: true, botAcceptsFrom: "owner" } as Conversation} />, root));
++    show("Scout");
++    const select = () => root.querySelector("select")!;
++    const changeAudience = (value: string) => {
++      select().value = value;
++      select().dispatchEvent(new Event("change", { bubbles: true }));
++    };
++    return { root, show, select, changeAudience, setBotTakesWork, setBotMayAssign };
++  }
++
++  it("keeps the saved audience after a refusal and uses it for the next action", async () => {
++    const { root, select, changeAudience, setBotTakesWork } = settings();
++    setBotTakesWork.mockRejectedValueOnce(new Error("Not available"));
++    await act(() => changeAudience("org"));
++    await vi.waitFor(() => expect(root.textContent).toContain("Not saved: Not available"));
++    expect(select().value).toBe("owner");
++    await act(() => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
++    expect(setBotTakesWork.mock.calls).toEqual([["Scout", true, "org"], ["Scout", false, "owner"]]);
++  });
++
++  it("does not change delegation while registration is pending or show its result on another bot", async () => {
++    const { root, show, changeAudience, setBotTakesWork, setBotMayAssign } = settings();
++    let finish!: () => void;
++    setBotTakesWork.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
++    try {
++      await act(() => {
++        changeAudience("team");
++        root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]!.click();
++      });
++      expect(setBotTakesWork).toHaveBeenCalledExactlyOnceWith("Scout", true, "team");
++      expect(setBotMayAssign).not.toHaveBeenCalled();
++      show("Reader");
++    } finally { await act(() => finish()); }
++    expect(root.textContent).not.toContain("Registered:");
++  });
++});
++
+ describe("the Work page's scheduled runs", () => {
+   it("does not dismiss a scheduled run while its Start action is pending", async () => {
+     const due = Date.now() - 60_000;

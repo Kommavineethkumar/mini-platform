@@ -1,0 +1,173 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.34s
+     Running tests/checkin_snapshot_client.rs (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/debug/deps/checkin_snapshot_client-0298a98b1840a79d)
+
+running 3 tests
+test check_in_snapshot_is_visible_only_in_its_project ... 
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:60113 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/checkin
+
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+GET http://127.0.0.1:60113/portal/v1/snapshots/rAT8B3w29kS4riTsmSHRbVdOTaQhFDGHTH7RfC8rBsY 404 (Not Found)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 183ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  23:33:26
+   Duration  883ms (transform 263ms, setup 0ms, collect 355ms, tests 183ms, environment 94ms, prepare 36ms)
+
+ok
+test check_in_stays_posted_when_snapshot_is_refused ... 
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:60152 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/checkin
+
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+POST http://127.0.0.1:60152/portal/v1/orgs/org_01a256d3240e70b8b3c610e44a24cbab/snapshots 400 (Bad Request)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 190ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  23:33:28
+   Duration  951ms (transform 316ms, setup 0ms, collect 422ms, tests 190ms, environment 107ms, prepare 32ms)
+
+ok
+test release_report_uses_only_reviewed_readiness_and_exact_scope ... 
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:60180 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/checkin
+
+stderr | test/portal-snapshot.integration.test.tsx > renders the scoped snapshot outcome from a disposable Portal
+GET http://127.0.0.1:60180/portal/v1/snapshots/pi9pF7yRmmiwQxKCoCCoAhbUdSbDe1BTovsJqbZXI_4 404 (Not Found)
+
+ ✓ test/portal-snapshot.integration.test.tsx (1 test) 129ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  23:33:30
+   Duration  921ms (transform 264ms, setup 0ms, collect 355ms, tests 129ms, environment 120ms, prepare 57ms)
+
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.64s
+
+     Running tests/my_tasks_quick_add.rs (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/debug/deps/my_tasks_quick_add-e5066b4100b96596)
+
+running 1 test
+test one_composed_quick_add_is_visible_to_a_teammate ... 
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:60207 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/teamboard
+
+ ✓ test/my-tasks-quick-add.test.tsx (3 tests | 2 skipped) 117ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 2 skipped (3)
+   Start at  23:33:32
+   Duration  869ms (transform 312ms, setup 0ms, collect 423ms, tests 117ms, environment 102ms, prepare 45ms)
+
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.80s
+
+     Running tests/schedule_reviewed_event.rs (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/debug/deps/schedule_reviewed_event-8b2c4fc8dd0a871a)
+
+running 2 tests
+test delayed_schedule_save_refuses_newer_event ... 
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:60223 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 143ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  23:33:33
+   Duration  1.07s (transform 460ms, setup 0ms, collect 623ms, tests 143ms, environment 104ms, prepare 39ms)
+
+ok
+test delayed_schedule_series_deletion_refuses_newer_event ... 
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:60247 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/schedule
+
+ ✓ test/reviewed-event-portal.test.tsx (1 test) 145ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  23:33:35
+   Duration  1.04s (transform 445ms, setup 0ms, collect 600ms, tests 145ms, environment 91ms, prepare 31ms)
+
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.78s
+
+     Running tests/task_sheet_save.rs (/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/debug/deps/task_sheet_save-4f4ea15cf9bc76b7)
+
+running 2 tests
+test conflicting_shared_edit_keeps_the_teammates_title ... 
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:60267 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/teamboard
+
+stderr | test/task-sheet-save.test.tsx > keeps one exact shared edit pending against disposable Portal
+PATCH http://127.0.0.1:60267/portal/v1/tasks/tsk_01a256d348e8761d847ba8bcebaea2f2 409 (Conflict)
+
+ ✓ test/task-sheet-save.test.tsx (3 tests | 2 skipped) 96ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 2 skipped (3)
+   Start at  23:33:37
+   Duration  1.01s (transform 450ms, setup 0ms, collect 605ms, tests 96ms, environment 103ms, prepare 30ms)
+
+ok
+test one_shared_edit_is_visible_to_a_teammate ... 
+This portal has no operator yet.
+  Setup code: [disposable value redacted]
+  Open http://127.0.0.1:60308 in Mini, choose Register, and enter this code with your email, name and password. The first account becomes the operator.
+  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.
+
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/scratchpad/elendra-main/approved-verification-v1/apps/teamboard
+
+ ✓ test/task-sheet-save.test.tsx (3 tests | 2 skipped) 89ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 2 skipped (3)
+   Start at  23:33:39
+   Duration  908ms (transform 416ms, setup 0ms, collect 558ms, tests 89ms, environment 84ms, prepare 30ms)
+
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.47s
+

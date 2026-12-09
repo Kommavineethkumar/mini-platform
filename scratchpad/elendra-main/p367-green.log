@@ -1,0 +1,40 @@
+$ vitest run --passWithNoTests
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/recipes
+
+ ✓ test/core.test.ts (15 tests) 7ms
+stdout | test/kv-reads.test.ts > recipes worker: bulk KV reads > recipes.list.v1 reads the recipes in one getPrefix, with the same result as list + get
+kv calls: bulk 2 (all 2), list+get 13 (all 13) [get,getPrefix]
+
+stdout | test/kv-reads.test.ts > recipes worker: bulk KV reads > recipes.routines.list.v1 reads routines in one getPrefix and their histories in one getMany
+kv calls: bulk 2 (all 3), list+get 13 (all 14) [getPrefix,list,getMany]
+
+stdout | test/kv-reads.test.ts > recipes worker: bulk KV reads > recipes.widget.next.v1 costs 5 capability calls instead of 24 with 10 recipes and 5 routines
+kv calls: bulk 4 (all 5), list+get 26 (all 27) [getPrefix,list,get,getPrefix,getMany]
+
+stdout | test/kv-reads.test.ts > recipes worker: bulk KV reads > recipes.trigger.event.v1 lists routines in one getPrefix
+kv calls: bulk 1 (all 1), list+get 7 (all 7) [getPrefix]
+
+ ✓ test/loading.test.ts (2 tests) 8ms
+ ✓ test/schedule-preset.test.ts (7 tests) 5ms
+ ✓ test/worker.test.ts (8 tests) 13ms
+ ✓ test/kv-reads.test.ts (5 tests) 17ms
+ ✓ test/routines.test.ts (37 tests) 20ms
+ ✓ test/zones-focus-bots-edge.test.ts (21 tests) 23ms
+ ✓ test/zones-focus-bots.test.ts (17 tests) 23ms
+ ✓ test/alerts.test.ts (4 tests) 3ms
+ ✓ test/routine-choices.test.ts (1 test) 1ms
+ ✓ test/save-routine.test.ts (6 tests) 10ms
+ ✓ test/delete-recipe.test.tsx (3 tests) 7ms
+ ✓ test/widgets.test.ts (3 tests) 4ms
+ ✓ test/refresh-coalesce.test.tsx (3 tests) 6ms
+ ✓ test/bot-picker-avatar.test.tsx (12 tests) 75ms
+ ✓ test/bot-heartbeat.test.tsx (9 tests) 124ms
+ ✓ test/launch.test.tsx (12 tests) 272ms
+
+ Test Files  17 passed (17)
+      Tests  165 passed (165)
+   Start at  10:08:05
+   Duration  2.51s (transform 2.25s, setup 0ms, collect 11.76s, tests 619ms, environment 1.85s, prepare 1.64s)
+
+$ tsc -p tsconfig.json --noEmit

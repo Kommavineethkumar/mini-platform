@@ -1,0 +1,77 @@
+$ vitest run --passWithNoTests src/ui/Walkthrough.test.tsx -t "keeps a guest refusal separate"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Walkthrough.test.tsx (45 tests | 1 failed | 44 skipped) 41ms
+   ↓ private saved share reference > admits one competing window, preserves a newer marker and isolates the exact owner
+   ↓ presenter > checks the original presenter's saved walkthrough without opening it or publishing anything
+   ↓ presenter > announces saved presenter presence only after an explicit exact check
+   ↓ presenter > requires a fresh deliberate confirmation to end the exact saved presentation and reads back a lost reply
+   ↓ presenter > reviews only the loaded public visit and checks the exact saved share after a lost reply and reopening Browser
+   ↓ presenter > reviews the exact saved guest when names match and reads back removal without retrying
+   ↓ presenter > finds only reviewed candidates and invites one exact same-name teammate without replay
+   ↓ presenter > blocks saved presenter commands when local recovery is pending at check or before confirmation
+   ↓ presenter > closes a presenter that finishes starting after the dialog was dismissed
+   ↓ presenter > closes the original presenter after switching project without ending it for teammates
+   ↓ presenter > closes a delayed room connection after Mini switches workspace, even if the user switches back
+   ↓ presenter > shares the current page and selected text only when asked, and copies a code with no address in it
+   × presenter > keeps a guest refusal separate from page sharing and clears it on a successful retry 41ms
+     → expected 'Presenting Onboarding · 0 followingSh…' to contain 'Shared docs.example.'
+   ↓ presenter > drops stale walkthrough invite copy feedback after switching project (true)
+   ↓ presenter > drops stale walkthrough invite copy feedback after switching project (false)
+   ↓ presenter > does not publish a highlight that finished reading after its tab navigated
+   ↓ presenter > does not publish a selection captured during a same-address reload
+   ↓ presenter > refuses a foreign document address even before the tab observes the change, then lets the presenter retry
+   ↓ presenter > never reads a private tab and says why it was not shared
+   ↓ presenter > keeps the presenter bar open when End fails so End can be attempted again
+   ↓ presenter > shows queued End until Portal confirms it, without closing or sharing again
+   ↓ presenter > does not poll a queued End while the Browser is parked, and checks it at once on return
+   ↓ presenter > reports a refusal after an offline End without closing the walkthrough or sharing again
+   ↓ presenter > invites people from the waiting list and removes followers, showing a page they could not open
+   ↓ teammate > remembers one invited walkthrough locally and checks it without joining or opening a page
+   ↓ teammate > starts one private Remember action before repaint and allows a deliberate retry after refusal
+   ↓ teammate > does not remember a room that ends during the local bookmark read
+   ↓ teammate > rechecks a saved invitation before explicitly resuming paused and opens only the latest step when asked
+   ↓ teammate > reopens the installed Browser profiles for read-only presenter checks and latest-only follower rejoin
+   ↓ teammate > stops an active follower when switching account, and does not open later old-room steps
+   ↓ teammate > does not activate a late join after the teammate cancels
+   ↓ teammate > refuses something that is not an invite code
+   ↓ teammate > opens nothing until invited, then opens each step in its own normal tab and finds the highlight
+   ↓ teammate > shows a page it cannot open, never retries it on its own, and lets the teammate explore and rejoin
+   ↓ teammate > counts a page that loaded with 401 or 403 as not opened, reading only the status the host logged after navigating
+   ↓ teammate > does not acknowledge a stale walkthrough visit after another page during status inspection
+   ↓ teammate > does not acknowledge a stale walkthrough visit after same-address reload during status inspection
+   ↓ teammate > does not acknowledge a stale walkthrough visit after closed tab during status inspection
+   ↓ teammate > counts a redirect to another site or to a sign-in page as not opened, and never retries it
+   ↓ teammate > starts a new walkthrough while a step from the previous walkthrough is still loading
+   ↓ teammate > does not apply the presenter's highlight after the teammate pauses during a page load
+   ↓ teammate > defers a late step and highlight while the presenter is known away, then follows only the latest step
+   ↓ teammate > stops at once when the presenter takes the teammate off
+   ↓ does not let rapid Start and another action open two walkthrough rooms
+   ↓ does not let rapid Join and another action open two walkthrough rooms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Walkthrough.test.tsx > presenter > keeps a guest refusal separate from page sharing and clears it on a successful retry
+AssertionError: expected 'Presenting Onboarding · 0 followingSh…' to contain 'Shared docs.example.'
+
+Expected: "Shared docs.example."
+Received: "Presenting Onboarding · 0 followingShare this pageCopy invite codeEndPortal refused this invitationBen wants to joinInvite"
+
+ ❯ src/ui/Walkthrough.test.tsx:724:30
+    722|     await act(async () => { decline(new Error("Portal refused this inv…
+    723|     expect(root.textContent).toContain("Portal refused this invitation…
+    724|     expect(root.textContent).toContain("Shared docs.example.");
+       |                              ^
+    725|     await act(async () => { press("Invite Ben"); });
+    726|     expect(presenter.invite).toHaveBeenCalledTimes(2);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 44 skipped (45)
+   Start at  10:05:51
+   Duration  1.06s (transform 500ms, setup 0ms, collect 679ms, tests 41ms, environment 147ms, prepare 36ms)
+
+error: script "test" exited with code 1

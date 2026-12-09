@@ -1,0 +1,22 @@
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/checkin
+
+ ✓ test/ui.test.tsx (18 tests) 1758ms
+ ✓ test/receipt-recovery.ui.test.tsx (8 tests | 2 skipped) 727ms
+ ✓ test/ui.picker.test.tsx (3 tests) 33ms
+ ✓ test/ui.board-missing.test.tsx (2 tests) 20ms
+ ✓ test/ui.check.test.tsx (3 tests) 23ms
+ ↓ test/portal-snapshot.integration.test.tsx (1 test | 1 skipped)
+ ✓ test/projectcheck.test.ts (32 tests) 34ms
+ ✓ test/checkin-journal.test.ts (4 tests) 5ms
+ ✓ test/service.test.ts (4 tests) 4ms
+ ✓ test/worker.test.ts (6 tests) 3ms
+ ✓ test/checkin-receipt.test.ts (12 tests) 3ms
+ ✓ test/core.test.ts (9 tests) 3ms
+ ✓ test/guarded-invoke.test.ts (2 tests) 2ms
+
+ Test Files  12 passed | 1 skipped (13)
+      Tests  101 passed | 3 skipped (104)
+   Start at  00:06:08
+   Duration  5.73s (transform 309ms, setup 0ms, collect 562ms, tests 2.62s, environment 650ms, prepare 379ms)
+

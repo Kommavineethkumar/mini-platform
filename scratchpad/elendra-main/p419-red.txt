@@ -1,0 +1,145 @@
+$ vitest run --passWithNoTests src/ui/Offscreen.test.tsx
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/browser
+
+ ❯ src/ui/Offscreen.test.tsx (13 tests | 3 failed) 639ms
+   ✓ maps the context point to page pixels and includes the host hit result 60ms
+   ✓ opens a fallback menu within 250ms when the page is busy 274ms
+   ✓ blocks context interactions and keyboard binding while the agent drives 2ms
+   ✓ drops a delayed hit test after the same-address document reloads 3ms
+   ✓ keeps an open context menu's selection bound to its source (same-address reload) 60ms
+   ✓ keeps an open context menu's selection bound to its source (workspace change) 57ms
+   ✓ keeps an open context menu's selection bound to its source (current visit) 58ms
+   ✓ accepts one direct action per page menu, then accepts an action on a newly opened menu 55ms
+   ✓ shares the context menu action lock with its Agent and Notes items 57ms
+   ✓ accepts one toolbar page action before closing, and one after an explicit reopen 3ms
+   × refuses a stale toolbar menu after same-address reload 5ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Reviewed selection",
+              "title": "A",
+              "url": "https://a.example/",
+            },
+          ],
+          "prompt": "Explain this selection from A",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × refuses a stale toolbar menu after workspace change 1ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Reviewed selection",
+              "title": "A",
+              "url": "https://a.example/",
+            },
+          ],
+          "prompt": "Explain this selection from A",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+   × refuses a stale toolbar menu after tab change 1ms
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Reviewed selection",
+              "title": "A",
+              "url": "https://a.example/",
+            },
+          ],
+          "prompt": "Explain this selection from A",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/Offscreen.test.tsx > refuses a stale toolbar menu after same-address reload
+ FAIL  src/ui/Offscreen.test.tsx > refuses a stale toolbar menu after workspace change
+ FAIL  src/ui/Offscreen.test.tsx > refuses a stale toolbar menu after tab change
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data": Object {
+          "attachments": Array [
+            Object {
+              "kind": "page",
+              "text": "Reviewed selection",
+              "title": "A",
+              "url": "https://a.example/",
+            },
+          ],
+          "prompt": "Explain this selection from A",
+        },
+        "intent": "ask.agent",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/ui/Offscreen.test.tsx:165:20
+    163|   await act(async () => ask().click());
+    164|   expect(close).toHaveBeenCalledOnce();
+    165|   expect(send).not.toHaveBeenCalled();
+       |                    ^
+    166|   expect(quietToast).toHaveBeenCalledWith("The page or workspace chang…
+    167|   tabs.value = { ...tabs.value, activeId: "a" };
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 10 passed (13)
+   Start at  13:36:56
+   Duration  1.51s (transform 271ms, setup 0ms, collect 393ms, tests 639ms, environment 199ms, prepare 54ms)
+
+error: script "test" exited with code 1

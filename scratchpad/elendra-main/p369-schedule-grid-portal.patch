@@ -1,0 +1,78 @@
+diff --git a/apps/schedule/test/reviewed-event-portal.test.tsx b/apps/schedule/test/reviewed-event-portal.test.tsx
+index 27174b488..f89586ef2 100644
+--- a/apps/schedule/test/reviewed-event-portal.test.tsx
++++ b/apps/schedule/test/reviewed-event-portal.test.tsx
+@@ -86,6 +86,7 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the
+   const btn = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === label)!;
+   const click = (label: string) => act(() => btn(label).click());
+   const save = env.MINI_SCHED_ACTION === "save";
++  const grid = env.MINI_SCHED_ACTION === "grid";
+   try {
+     await act(async () => { render(<App />, root); });
+     const event = await vi.waitFor(() => {
+@@ -93,32 +94,51 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the
+       expect(found).not.toBeNull();
+       return found!;
+     });
+-    await act(() => event.click());
+-    const field = root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]')!;
+-    await act(() => { field.value = "Old editor's draft"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+-    if (save) await click("Save");
+-    else {
+-      await click("Delete");
+-      expect(document.activeElement).toBe(btn("Keep them"));
+-      await click("All of them");
++    let field: HTMLInputElement | null = null;
++    if (grid) {
++      await act(() => {
++        event.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
++      });
++    } else {
++      await act(() => event.click());
++      field = root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]')!;
++      const title = field;
++      await act(() => { title.value = "Old editor's draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
++      if (save) await click("Save");
++      else {
++        await click("Delete");
++        expect(document.activeElement).toBe(btn("Keep them"));
++        await click("All of them");
++      }
+     }
+     await arrived;
+-    if (!save) {
++    if (!save && !grid) {
+       await act(() => {
+         document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+       });
+       expect(root.contains(field)).toBe(true);
+-      expect(field.value).toBe("Old editor's draft");
++      expect(field?.value).toBe("Old editor's draft");
+     }
+-    expect(authorOps).toEqual([expect.objectContaining({ op: save ? "set" : "del", id: "fixture-event", ifSeq: initial.seq })]);
++    expect(authorOps).toEqual([expect.objectContaining({ op: save || grid ? "set" : "del", id: "fixture-event", ifSeq: initial.seq })]);
+     const newer = { ...original, title: "Teammate changed the series", notes: "Teammate notes are intact" };
+     const saved = await peer.update("fixture-event", newer, { ifSeq: initial.seq });
+     expect(saved.seq).toBe(initial.seq + 1);
+     release();
+     await vi.waitFor(() => expect(root.textContent).toContain("Look at it again"));
+-    expect(root.contains(field)).toBe(true);
+-    expect(field.value).toBe("Old editor's draft");
+-    if (!save) {
++    if (grid) {
++      const verifier = await createCollabRoom<ScheduleEvent, never>(
++        host(peerToken!, env.MINI_SCHED_PEER_ID!, false), SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 },
++      );
++      try {
++        const current = verifier.get("fixture-event");
++        expect(current?.seq).toBe(saved.seq);
++        expect(current?.value).toEqual(newer);
++      } finally { verifier.close(); }
++    } else {
++      expect(root.contains(field)).toBe(true);
++      expect(field?.value).toBe("Old editor's draft");
++    }
++    if (!save && !grid) {
+       expect(document.activeElement).toBe(field);
+       expect(btn("Keep them")).toBeUndefined();
+       expect(btn("Save").disabled).toBe(false);

@@ -1,0 +1,40 @@
+$ vitest run --passWithNoTests src/template-actions.test.tsx -t "newer Catalog revision|held across a newer"
+
+ RUN  v3.2.7 /Users/vineeth-14679/Documents/Vinny/projects/mini-platform/apps/portal
+
+ ❯ src/template-actions.test.tsx (8 tests | 1 failed | 6 skipped) 62ms
+   ↓ does not start a Save while the exact Catalog template Delete is being reviewed
+   ↓ drops a queued Delete confirmation after switching Catalog template targets
+   ↓ uses the reviewed revision for a Catalog template Delete
+   ↓ keeps the editor usable but never writes an existing template without a review revision
+   ↓ keeps an edited template and never falls back after conflict
+   ↓ keeps an edited template and never falls back after not_found
+   × keeps the draft through a newer Catalog revision and requires a fresh review 48ms
+     → expected 'AppMembers get itNotesRequiredSuggest…' to contain 'This template has no apps.'
+   ✓ does not submit a Delete held across a newer revision arriving in the same target 13ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/template-actions.test.tsx > keeps the draft through a newer Catalog revision and requires a fresh review
+AssertionError: expected 'AppMembers get itNotesRequiredSuggest…' to contain 'This template has no apps.'
+
+Expected: "This template has no apps."
+Received: "AppMembers get itNotesRequiredSuggestedRemoveA new member getsWhat this template installs or offers, as it is set above.NotesOffered, not installedOfferedAdd an appAll approved apps are inAddDeleteSave template"
+
+ ❯ src/template-actions.test.tsx:105:28
+    103|   await act(() => button("Remove").click());
+    104|   await paint("org", 18, false);
+    105|   expect(root.textContent).toContain("This template has no apps.");
+       |                            ^
+    106|   expect(button("Save template").disabled).toBe(true);
+    107|   expect(button("Delete").disabled).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed | 6 skipped (8)
+   Start at  08:41:28
+   Duration  6.37s (transform 1.89s, setup 0ms, collect 2.60s, tests 62ms, environment 1.27s, prepare 502ms)
+
+error: script "test" exited with code 1
