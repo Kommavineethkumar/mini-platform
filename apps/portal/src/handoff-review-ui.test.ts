@@ -73,9 +73,9 @@ it("shows the decision and shared evidence, and accepts the reviewed version exa
   expect(fx.go).toHaveBeenCalledWith("shared", { snapshot: "evidence-1" });
   const accept = button("Accept handoff");
   await act(async () => {
-    const [choice, step] = root.querySelectorAll("select");
-    choice!.value = "Casual"; choice!.dispatchEvent(new Event("change", { bubbles: true }));
-    step!.value = "next"; step!.dispatchEvent(new Event("change", { bubbles: true }));
+    const [choice, step] = [...root.querySelectorAll("select")] as HTMLSelectElement[];
+    choice.value = "Casual"; choice.dispatchEvent(new Event("change", { bubbles: true }));
+    step.value = "next"; step.dispatchEvent(new Event("change", { bubbles: true }));
     accept?.click(); accept?.click();
   });
   await waitText("No Agent run was started");
