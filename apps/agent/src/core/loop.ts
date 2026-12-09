@@ -20,7 +20,8 @@ import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { stainForHost } from "./stain";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, type CustomsStop, type MemoryContext } from "./memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
+import { resultsStop, tagResults, walledHistory } from "./customs-results";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -1234,7 +1235,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // Customs (labs): the wall. A run in a Room asks only its own Room's notes, so a question that only another Room's note
   // answers is stopped at the border: the run is told where it is kept (never what it says) and the person sees a stop
   // they can bring it across from. No Room (the lab off), no check. A reviewed run adds nothing it did not show.
-  const customsShown = new Set<string>(run.steps.flatMap((s) => (s.customs ? [s.customs.itemId] : [])));
+  const customsShown = new Set<string>(run.steps.flatMap((s) => (s.customs ? [stopKey(s.customs)] : [])));
+  const customsBorder = (stop: CustomsStop, summary: string) => {
+    if (customsShown.has(stopKey(stop))) return;
+    customsShown.add(stopKey(stop));
+    const at = now();
+    const border: Step = { id: newId("step"), kind: "model", action: "customs", title: "Kept at the border", summary, status: "ok", startedAt: at, endedAt: at, customs: stop };
+    run.steps.push(border);
+    run.segments.push({ type: "step", stepId: border.id });
+  };
   const customsCheck = async (actionId: string, appId: string | undefined, toolInput: unknown): Promise<CustomsStop | undefined> => {
     if (!memoryActive || !memCtx.room || appId !== AGENT_APP_ID) return undefined;
     const ask = customsAsk(actionId, toolInput);
@@ -1244,13 +1253,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     const stop = await memory.across(memCtx, { query: input.text }).catch(() => undefined);
     if (stop) {
       recalled = { ...recalled, text: [recalled.text, `Customs: ${customsNote(stop)}`].filter(Boolean).join("\n\n") };
-      if (!customsShown.has(stop.itemId)) {
-        customsShown.add(stop.itemId);
-        const at = now();
-        const border: Step = { id: newId("step"), kind: "model", action: "customs", title: "Kept at the border", summary: stop.roomName ? `a note in ${stop.roomName}` : "a note in another room", status: "ok", startedAt: at, endedAt: at, customs: stop };
-        run.steps.push(border);
-        run.segments.push({ type: "step", stepId: border.id });
-      }
+      customsBorder(stop, stop.roomName ? `a note in ${stop.roomName}` : "a note in another room");
+    }
+  }
+  // Customs (labs): the wall on tool results. A result this chat got in another Room (a page, a file, any action's output)
+  // reaches the model only as a customs note; the run records one stop per Room, which only the person can let across.
+  // No Room (the lab off): nothing is held back.
+  const runRoom = roomOfContext(run.context);
+  const walled = (history: readonly ModelMessage[]) => walledHistory(history, runRoom?.id).messages;
+  if (runRoom && !isSub) {
+    for (const w of walledHistory(conv.history, runRoom.id).rooms) {
+      customsBorder(resultsStop(conv.id, w), `${w.count === 1 ? "a tool result" : `${w.count} tool results`} from ${w.roomName ?? "another room"}`);
     }
   }
   // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
@@ -1289,7 +1302,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, and the ones earlier turns of the chat showed it.
-  const knownOutputRefs = new Set<string>(outputRefsIn(conv.history));
+  const knownOutputRefs = new Set<string>(outputRefsIn(walled(conv.history)));
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv!.goal })].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
@@ -2538,8 +2551,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         step.status = "ok";
         step.summary = "Kept at the border";
         step.endedAt = now();
-        if (!customsShown.has(stop.itemId)) {
-          customsShown.add(stop.itemId);
+        if (!customsShown.has(stopKey(stop))) {
+          customsShown.add(stopKey(stop));
           step.customs = stop;
         }
         await saveRun();
@@ -2623,8 +2636,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       const stop = simulated ? undefined : await customsCheck(action.id, action.appId, input);
       if (stop) {
         content += `\nCustoms: ${customsNote(stop)}`;
-        if (!customsShown.has(stop.itemId)) {
-          customsShown.add(stop.itemId);
+        if (!customsShown.has(stopKey(stop))) {
+          customsShown.add(stopKey(stop));
           step.customs = stop;
         }
       }
@@ -2926,7 +2939,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         const goalLimit = await accountGoal("check");
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
-        const messages = withRecalled(conv.history, turnMessage, recalled.text).slice();
+        const messages = walled(withRecalled(conv.history, turnMessage, recalled.text));
         const todo = isSub ? "" : todoBlock(conv.todo);
         const catalog = progressive ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
         const tailContext = [todo, catalog, botStateText, verifyBlock()].filter(Boolean).join("\n\n");
@@ -3183,7 +3196,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         conv!.history = quietHistorySnapshot ?? conv!.history;
         return await finish("done", "quiet_check");
       }
-      appendUser(conv.history, results);
+      // Customs (labs): each result is kept with the Room the run is in, so a run in another Room does not read it.
+      appendUser(conv.history, tagResults(results, runRoom));
       // The parent has now taken in its sub-agents' reports.
       if (run.deliveries?.some((d) => d.state === "delivered")) run.deliveries = run.deliveries.map((d) => (d.state === "delivered" ? { ...d, state: "acknowledged" } : d));
       if (signal?.aborted) return await finish("stopped", "stopped");
