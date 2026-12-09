@@ -1,6 +1,8 @@
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
 import { receiveFullScreen } from "./state/fullScreen";
 import { render } from "preact";
+import { installAssetRecovery } from "./state/assetRecovery";
+installAssetRecovery(); // before any lazy import can fail: a gone chunk or a missing main stylesheet reloads onto the current build
 import "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
