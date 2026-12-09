@@ -237,7 +237,7 @@ export function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: 
   switch (view.kind) {
     case "text": return <p class="portal-prose">{view.text}</p>;
     case "board": return (
-      <div role="region" aria-label="Shared board tasks" style={{ display: "grid", gap: "var(--sp-3)" }}>
+      <section aria-label="Shared board tasks" style={{ display: "grid", gap: "var(--sp-3)" }}>
         {view.columns.map((column, index) => (
           <Section key={index} title={column.name} sub={plural(column.tasks.length, "task")} gap={4}>
             {column.tasks.length ? <ul class="portal-list">{column.tasks.map((task, row) => (
@@ -248,7 +248,7 @@ export function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: 
             ))}</ul> : <p class="muted">No shared tasks in this column.</p>}
           </Section>
         ))}
-      </div>
+      </section>
     );
     case "columns": return (
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
