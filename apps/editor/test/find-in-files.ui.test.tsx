@@ -1,0 +1,63 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { FindInFiles } from "../src/FindInFiles";
+import type { SearchResult } from "../src/search";
+
+const root = document.createElement("div");
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+const result = (path: string): SearchResult => ({ groups: [{ path, nameOnly: true, hits: [], more: false }], total: 0, truncated: false, source: "scan" });
+
+it.each(["query", "case"] as const)("disables old Editor Find results immediately when %s changes", async change => {
+  document.body.append(root);
+  const pick = vi.fn();
+  let resolve!: (value: SearchResult) => void;
+  const later = new Promise<SearchResult>(done => { resolve = done; });
+  const run = vi.fn().mockResolvedValueOnce(result("/fixture/old.txt")).mockReturnValueOnce(later);
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={() => {}} />, root); });
+  const input = root.querySelector<HTMLInputElement>("input")!;
+  const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("old.txt"));
+  const old = root.querySelector<HTMLElement>('[role="option"]')!;
+  await act(() => {
+    if (change === "query") { input.value = "something else"; input.dispatchEvent(new Event("input", { bubbles: true })); }
+    else root.querySelector<HTMLButtonElement>('button[aria-label="Match case"]')!.click();
+    enter();
+    old.click();
+  });
+  expect(pick).not.toHaveBeenCalled();
+  expect(root.querySelector('[role="option"]')).toBeNull();
+  expect(root.querySelector('[role="status"]')?.textContent).toBe("Searching…");
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+  expect(run.mock.calls[1]?.slice(0, 2)).toEqual([change === "query" ? "something else" : "needle", { caseSensitive: change === "case" }]);
+  await act(async () => { resolve(result("/fixture/new.txt")); await later; });
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("new.txt"));
+  await act(() => { enter(); });
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/new.txt", line: 1, column: 1 });
+});
+
+it("leaves composition keys alone and opens a result only on fresh Enter", async () => {
+  document.body.append(root);
+  const pick = vi.fn();
+  const close = vi.fn();
+  const run = vi.fn().mockResolvedValue(result("/fixture/current.txt"));
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={close} />, root); });
+  const input = root.querySelector<HTMLInputElement>("input")!;
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("current.txt"));
+  const key = (name: string, options: KeyboardEventInit = {}, keyCode?: number) => {
+    const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options });
+    if (keyCode !== undefined) Object.defineProperty(e, "keyCode", { value: keyCode });
+    input.dispatchEvent(e);
+    return e;
+  };
+  for (const name of ["Escape", "Enter", "ArrowDown"]) {
+    expect(key(name, { isComposing: true }).defaultPrevented).toBe(false);
+  }
+  expect(key("Enter", {}, 229).defaultPrevented).toBe(false);
+  key("Enter", { repeat: true });
+  expect(close).not.toHaveBeenCalled();
+  expect(pick).not.toHaveBeenCalled();
+  expect(key("Enter").defaultPrevented).toBe(true);
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/current.txt", line: 1, column: 1 });
+});

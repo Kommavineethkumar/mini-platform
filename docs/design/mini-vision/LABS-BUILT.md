@@ -25,6 +25,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
+| Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -169,6 +170,13 @@ From a design post: drag from the tab in front onto another one to open a split,
 
 The bar knows the pane (previews), Pre-mended (the staged fix), Look again (the diff), Customs (the wall) and Living seams (the drawn seam) each got their next step; see their sections above.
 
+### Talk and point (from a reference, not in the hub's queue)
+
+- Spec: `docs/superpowers/specs/2026-12-09-talk-and-point-design.md`. While Voice listens, a click drops a numbered pin and a loop drawn with the mouse marks an area in red ink, with a picture of it from the frame under it through Lasso's capture path (the Browser answers; never a private tab). Esc takes the last mark back. A region with no picture keeps a quiet note on the mark, never a toast.
+- The shell keeps the marks (`ui/shell/src/state/talkPoint.ts`, `talkPointLive.ts`, the layer `frame/TalkPointOverlay.tsx`) and follows Voice's published `voice.session` through the link broker's new `onState`. It tells Voice the marks with `command voice.marks` on every change; Voice sends the words to the Agent's panel with the marks' numbers placed in the sentence (when the browser's recognition gives timing), a "Marks:" list and the pictures attached. The shape and the message builder are shared in `@mini/types/talkPoint`. With no marks Voice hands off exactly as before.
+- Off by default: it takes clicks in Mini's window while Voice listens, and the occlusion hold and capture have not been seen in a running Mini.
+- Not built: pop-out windows and the top band, pictures from apps other than the Browser, a marked sentence to a named bot.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
@@ -176,4 +184,5 @@ The bar knows the pane (previews), Pre-mended (the staged fix), Look again (the 
 - Round two: `pnpm typecheck` and `lint:style` pass. On latest main (with PR 8 and the Trust host PR 9 merged): Agent 2921 pass and 1 fails, `bot-face-sites.test.tsx`, which fails on main too; SDK 1317 pass; Shell 3554 pass with the same `storeRemoteLayout.test.ts` failure. Under heavy parallel load a few slow UI tests (`importOrder.ui`, `palette.actions.ui`, the Agent paste test) can time out; each passes alone.
 - Round three, on latest main: `pnpm typecheck` and `lint:style` pass. Shell 3623 pass with the same `storeRemoteLayout.test.ts` failure; Kit 795, Browser 1474 and SDK 1317 pass; Agent 2921 pass with the same `bot-face-sites.test.tsx` failure.
 - Round four: `pnpm typecheck` and `lint:style` pass. Shell 3682 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1493 and SDK 1317 pass; Agent 2946 pass with the same `bot-face-sites.test.tsx` failure.
+- Round four (Talk and point): `pnpm typecheck`, `lint:style` and `check:case` pass; Shell tests pass except the same `storeRemoteLayout.test.ts` failure, Voice tests all pass.
 - Nothing was looked at in a running Mini.
