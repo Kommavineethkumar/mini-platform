@@ -86,9 +86,17 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 /* ---------------------------------------------------------------- date and time fields (any native date-ish input with .inp) */
 .inp[type="date"], .inp[type="time"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"] {
   font-family: inherit; font-variant-numeric: tabular-nums; display: flex; align-items: center; min-width: 0; -webkit-appearance: none; appearance: none;
+  position: relative; --picker-w: calc(var(--sp-4) + var(--sp-15)); --picker-room: calc(var(--sp-25) + var(--picker-w) + var(--sp-2));
+  padding-right: var(--picker-room);
+  /* Width-axis containment lets the edit area below be limited to the input's own content width (100cqw). A contained input has no
+     natural width, so :where() below gives one (zero specificity: any width a page sets wins), the size the text and the button need. */
+  container-type: inline-size;
 }
+:where(.inp[type="date"], .inp[type="month"], .inp[type="week"]) { width: calc(var(--picker-room) + var(--sp-25) + 10ch); }
+:where(.inp[type="time"]) { width: calc(var(--picker-room) + var(--sp-25) + 9ch); }
+:where(.inp[type="datetime-local"]) { width: calc(var(--picker-room) + var(--sp-25) + 18ch); }
 .inp[type="date"]::-webkit-datetime-edit, .inp[type="time"]::-webkit-datetime-edit, .inp[type="datetime-local"]::-webkit-datetime-edit,
-.inp[type="month"]::-webkit-datetime-edit, .inp[type="week"]::-webkit-datetime-edit { padding: 0; }
+.inp[type="month"]::-webkit-datetime-edit, .inp[type="week"]::-webkit-datetime-edit { padding: 0; max-width: 100cqw; overflow: hidden; }
 .inp[type="date"]::-webkit-datetime-edit-fields-wrapper, .inp[type="time"]::-webkit-datetime-edit-fields-wrapper,
 .inp[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
 .inp[type="date"]::-webkit-datetime-edit-text, .inp[type="time"]::-webkit-datetime-edit-text, .inp[type="datetime-local"]::-webkit-datetime-edit-text { color: var(--muted); padding: 0 1px; }
@@ -98,13 +106,12 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .inp[type="datetime-local"] ::-webkit-datetime-edit-hour-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-minute-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-ampm-field:focus {
   background: var(--accent-fill); color: var(--on-accent); border-radius: var(--r-xs); outline: none;
 }
-/* The edit area keeps the width of its own text (min-width: max-content), so at 1x the browser cannot clip the last glyph of AM/PM under the picker button. */
-.inp[type="date"]::-webkit-datetime-edit, .inp[type="time"]::-webkit-datetime-edit, .inp[type="datetime-local"]::-webkit-datetime-edit,
-.inp[type="month"]::-webkit-datetime-edit, .inp[type="week"]::-webkit-datetime-edit { flex: 1 1 auto; min-width: max-content; overflow: visible; }
+/* The picker button sits in a strip of its own on the right (the input's padding-right is --picker-room), out of the flow; the edit area
+   is limited to the content width left of that strip (100cqw) and clips there, so no glyph of the value (the M of AM) can sit beneath the icon. */
 /* The picker button: the browser's icon replaced by a token-coloured mask, so it reads in every theme and scheme. */
 .inp[type="date"]::-webkit-calendar-picker-indicator, .inp[type="datetime-local"]::-webkit-calendar-picker-indicator, .inp[type="month"]::-webkit-calendar-picker-indicator, .inp[type="week"]::-webkit-calendar-picker-indicator,
 .inp[type="time"]::-webkit-calendar-picker-indicator {
-  opacity: 1; width: 16px; height: 16px; padding: 3px; margin: 0 -3px 0 auto; box-sizing: content-box; border-radius: var(--r-xs); cursor: default; /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+  opacity: 1; width: 16px; height: 16px; padding: 3px; position: absolute; right: var(--sp-25); top: 50%; translate: 0 -50%; margin: 0; box-sizing: content-box; border-radius: var(--r-xs); cursor: default; /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
   background: var(--muted); background-image: none;
   -webkit-mask: var(--picker-icon) center / 16px 16px no-repeat; mask: var(--picker-icon) center / 16px 16px no-repeat;
 }
