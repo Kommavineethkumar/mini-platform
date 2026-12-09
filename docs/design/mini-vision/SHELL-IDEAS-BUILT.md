@@ -1672,3 +1672,51 @@ the open note; the person's first keystroke takes the pen back.
   ui/shell/src/state/baton.ts (`wireBaton` in Frame.tsx, `postBatonTo` in AppFrame.tsx), Labs entry in state/labs.ts, signal in
   state/labSignals.ts, search words in pages/settings/search.ts. Tests: apps/notes/test/baton.test.ts, baton.ui.test.tsx,
   ui/shell/src/state/baton.test.ts, state/labs.ui.test.ts.
+
+## Tab for the desk (`moonshots.html`, the grounded set: "Tab for the desk, finish what you just did across apps")
+- Switch: Settings › Labs › Tab for the desk (`labs.desktab`), off by default. Core, because the move it repeats can cross apps
+  (a page in one pane, a line in Notes) and only the shell sees both.
+- When the person has just done the same move twice, Mini shows the third as a faint ghost (dashed, italic, half-tone) at the foot
+  of the pane it would land in: "Tab for the desk", the step in words with the value that moves on ("Add a line with “Row 5”",
+  "Open ex.com/issues/43 in Browser"), "Tab to finish, Esc to ignore", Finish and Ignore buttons, and "One move, then it stops.
+  It repeats only what you did, and never sends, deletes, posts or approves." Tab does exactly one move, visibly ("Done: …" stands
+  where the ghost was for 2.5 s before the next ghost may appear), and stops. A held Tab does nothing more: a key repeat is
+  ignored and Tab must come up before it counts again, so each move is its own press. Esc ignores that move for good (a new move
+  is offered again). Keys are taken only while a ghost shows, without modifiers, and never while the command bar, a dialog or a
+  text field has the keyboard; when the keyboard is in a pane (the app keeps its keys) the hint says to use the buttons, and the
+  command bar lists "Finish the repeated move" and "Ignore the repeated move".
+- What a move is: the shortest run of 1 to 3 steps that the last steps show twice in a row, the same apps' same actions with the
+  same fields and pages in the same Browser pane, the second time within 5 minutes and both within 15. A value is carried on only
+  the way the person carried it, by local rules and no model: the same again; a number by the same step; a day (YYYY-MM-DD) by the
+  same number of days; the one number inside a text or an address (`Row 9`, `Row 10`; `/issues/41`, `/issues/42`; `?page=2`),
+  leading zeros kept; or the next row of a list the shell already shows (an app's sidebar rows, by address or title, never a
+  private or redacted row), and nothing past its end. Anything else, or a move where nothing moved on, is not offered.
+- Where it learns from: the shell's own record, not a recorder of its own. Recipes by doing's hook for actions run from the
+  command bar (`noteRecdoAction`) now hands every action to taps (`tapActionsSeen`), and its desk watcher (which pages opened in
+  which Browser pane) is now a factory (`createDeskWatch`) that both use; both are the same `RecEvent`s, so a password, card or
+  code field, a private tab or view and an address's sign-in part never reach it (a step that held a secret, or that did not run,
+  breaks the move). Only `ok` runs count. The log is the last 12 steps, in memory only: gone with the window, forgotten when the
+  lab goes off, when Mini locks and while presenting; nothing is written to storage. No pop-out windows.
+- Never suggested (state/deskTab.ts `refusal`, checked when the move is found and again just before each step runs): an action
+  whose side effect is `external` or `destructive`, or whose id or title says send, mail, message, reply, forward, share, post,
+  publish, comment, delete, remove, trash, clear, archive, approve, allow, grant, accept, confirm, sign, submit, pay, buy, order,
+  subscribe, invite, merge, deploy, install and the like; a page whose path or query reads like one of those, or that is not
+  http(s). A move with any such step is not offered at all.
+- Doing it: an action goes through the host's ordinary action path (`api.invoke`), so rules and approvals apply; one that waits for
+  approval stops the move there with a Review toast. A page opens in the same Browser pane through the shell's own open path
+  (`openView` with that pane as `instance` and `{url}`), the way the palette's links do. "In panes you already used": a page
+  needs its Browser pane still on the desk and not private, an action needs a pane of its app on the desk.
+- Over a native page (a Browser web view) the ghost is a small liftable box (`desk-tab` in `LIFTABLE_REASONS`, `.desktab` in
+  `OVERLAY_BOX_SELECTOR`) and holds occlusion by Living seams' at-rest rule: only where the desktop lifts the shell over live
+  pages (macOS), never while something that needs pictures holds, so a page is never frozen into a picture for as long as a ghost
+  shows.
+- Missing: copy and paste between panes (the shell sees only that a crossing happened, never what, so "copy a row's value, paste
+  it into the next line" works only when both halves are app actions run from the command bar); actions done inside an app's own
+  screen (the same gap as Recipes by doing); top-bar action buttons as steps; letters and weekdays as sequences; Undo of a
+  finished move; on Windows and Linux a ghost over a native page sits under the page (use the command bar). Not yet looked at in
+  a running Mini (happy-dom tests only).
+- Code: ui/shell/src/state/deskTab.ts (pure model), state/deskTabStore.ts (log, taps, the press, `wireDeskTab` in Frame.tsx),
+  frame/DeskTab.tsx + deskTab.css (the ghost, mounted in FrameOverlays.tsx), frame/deskTabCommands.ts (command bar rows,
+  registered in commands.ts); `tapActionsSeen` and `createDeskWatch` in state/recdoStore.ts; Labs entry in state/labs.ts, signal
+  in state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/deskTab.test.ts, frame/deskTab.ui.test.ts,
+  state/labs.ui.test.ts, frame/popups.audit.test.ts (the ghost registered), and the Recipes by doing tests unchanged.

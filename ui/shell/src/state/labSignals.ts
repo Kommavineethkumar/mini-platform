@@ -127,3 +127,6 @@ export const labRemoteHand = signal(false);
 export const labCircleIt = signal(false);
 
 export const labBaton = signal(false);
+
+/** Tab for the desk (labs.desktab): after the same move twice, the third shows as a ghost where it would land; Tab does it once. */
+export const labDeskTab = signal(false);
