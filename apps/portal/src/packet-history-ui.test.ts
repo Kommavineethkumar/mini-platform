@@ -720,9 +720,9 @@ it("dismisses an old snapshot delete review when the account changes", async () 
     .toEqual([["next-account", "DELETE", "/orgs/org/snapshots/next"]]);
 });
 
-it.skipIf(!process.env.MINI_SNAPSHOT_DELETE_FIXTURE)("can revoke one exact snapshot on a disposable Portal", async () => {
-  const f = JSON.parse(process.env.MINI_SNAPSHOT_DELETE_FIXTURE!) as {
-    base: string; org: string; project: string; author: { id: string; token: string }; peer: { id: string; token: string };
+function snapshotScenario(input: string) {
+  const f = JSON.parse(input) as {
+    base: string; org: string; project: string; author: { id: string; token: string }; peer: { id: string; token: string }; control: { id: string; token: string };
   };
   const url = new URL(f.base);
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || url.pathname !== "/portal/v1")
@@ -736,6 +736,11 @@ it.skipIf(!process.env.MINI_SNAPSHOT_DELETE_FIXTURE)("can revoke one exact snaps
     if (!res.ok) throw { ...value.error, status: res.status, message: value.error?.message ?? `Portal returned ${res.status}` };
     return value;
   };
+  return { f, raw };
+}
+
+it.skipIf(!process.env.MINI_SNAPSHOT_DELETE_FIXTURE)("can revoke one exact snapshot on a disposable Portal", async () => {
+  const { f, raw } = snapshotScenario(process.env.MINI_SNAPSHOT_DELETE_FIXTURE!);
   const make = (token: string, title: string) => raw(token, "POST", `/orgs/${f.org}/snapshots`,
     { title, kind: "report", projectId: f.project, content: title, visibility: "org" });
   const first = await make(f.author.token, "Keep first fixture report");
@@ -770,4 +775,42 @@ it.skipIf(!process.env.MINI_SNAPSHOT_DELETE_FIXTURE)("can revoke one exact snaps
   await vi.waitFor(() => expect(root.textContent).not.toContain("Revoke second fixture report"));
   await expect(raw(f.author.token, "GET", `/snapshots/${second.snapshot.id}`)).rejects.toMatchObject({ status: 404 });
   expect((await raw(f.peer.token, "GET", `/snapshots/${first.snapshot.id}`)).content).toBe("Keep first fixture report");
+}, 12000);
+
+it.skipIf(!process.env.MINI_AGENT_ANSWER_READ_FIXTURE)("reads only the exact project Agent answer fixture", async () => {
+  const { f, raw } = snapshotScenario(process.env.MINI_AGENT_ANSWER_READ_FIXTURE!);
+  const title = "Reviewed Agent answer";
+  const selectedAnswer = "REVIEWED-FIXTURE-ANSWER: the guide says to check the handover list.";
+  // Seed only the recipient contract. This does not exercise the not-yet-built Agent share action.
+  const seeded = await raw(f.author.token, "POST", `/orgs/${f.org}/snapshots`, {
+    title, kind: "run", projectId: f.project, content: selectedAnswer, visibility: "org",
+  });
+  fx.orgId = f.org;
+  fx.user = f.peer.id;
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect(method).toBe("GET");
+    return raw(account === "reader-account" ? f.peer.token : f.control.token, method, path);
+  });
+  const draw = () => act(async () => render(h(Shared, {}), root));
+  await draw();
+  await waitText(title);
+  const open = () => [...root.querySelectorAll<HTMLButtonElement>("button")]
+    .filter(b => b.getAttribute("aria-label")?.startsWith(title + ", Agent run"));
+  expect(open()).toHaveLength(1);
+  await act(() => open()[0].click());
+  await waitText(selectedAnswer);
+  expect(root.textContent).toContain("A read-only copy of what was shared");
+  expect(fx.request.mock.calls.some(([account, method, path]) =>
+    account === "reader-account" && method === "GET" && path === `/snapshots/${seeded.snapshot.id}`)).toBe(true);
+
+  fx.account = "outside-workspace";
+  setAccount(fx.account);
+  fx.user = f.control.id;
+  await draw();
+  await waitText("Nothing shared yet");
+  expect(open()).toHaveLength(0);
+  expect(root.textContent).not.toContain(selectedAnswer);
+  expect(fx.request.mock.calls.some(([account, method, path]) =>
+    account === "outside-workspace" && method === "GET" && path.startsWith(`/orgs/${f.org}/snapshots`))).toBe(true);
+  await expect(raw(f.control.token, "GET", `/snapshots/${seeded.snapshot.id}`)).rejects.toMatchObject({ status: 404 });
 }, 12000);
