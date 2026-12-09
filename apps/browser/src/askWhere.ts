@@ -4,7 +4,7 @@
 // time-scoped grant and no revoke op, so each later request inside the task is allowed once by the Browser, and the task's answers
 // are forgotten when it ends (tab closed, tab moved to another site, or the agent run that drove the tab let go of it).
 // With the Labs switch (`labsAskWhere`) off nothing here is recorded or applied.
-import { computed, signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import { answerForTask, answerOnce, dropTaskAnswer, endOnce, endTasks, taskAllows, type OnceAnswers, type TaskAnswers, type TaskDecision, type TaskTab } from "./core/prompts";
 import type { AskFrom } from "./core/askAnchor";
 import { settings } from "./state";
@@ -60,6 +60,17 @@ export function endFinishedTasks(tabs: readonly TaskTab[]): void {
 
 /** The answers still going on this tab, for site information. */
 export const taskAnswersOf = (tabId: string) => taskAnswers.value.filter((x) => x.tabId === tabId);
+
+// The switch going off while the Browser is open: what was remembered stops applying, and does not come back if it is turned on again.
+let wasOn = askWhereOn.peek();
+effect(() => {
+  const on = askWhereOn.value;
+  if (wasOn && !on) {
+    if (taskAnswers.peek().length) taskAnswers.value = [];
+    if (onceAnswers.peek().length) onceAnswers.value = [];
+  }
+  wasOn = on;
+});
 
 /** Take one back (site information's "Stop allowing" or, after a lasting block is set, its "Don't allow" this time). */
 export function forgetTaskAnswer(tabId: string, origin: string, permission: string): void {
