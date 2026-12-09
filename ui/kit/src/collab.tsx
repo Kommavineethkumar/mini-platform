@@ -11,6 +11,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { Icon, Portal, useFocusScope } from "./components";
 import { reducedMotion } from "./motion";
 import { useOverlayHold } from "./overlay";
+import { minTopBelowTraffic } from "./trafficZone";
 
 // ---------------------------------------------------------------- structural types
 
@@ -259,7 +260,8 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
       const r = anchor.current?.getBoundingClientRect();
       if (!r) return;
       const w = Math.min(POP_WIDTH, window.innerWidth - 16);
-      setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - w - 8)), top: r.bottom + 6 });
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+      setPos({ left, top: Math.max(r.bottom + 6, minTopBelowTraffic(left, w)) });
     };
     place();
     window.addEventListener("resize", place);

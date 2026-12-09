@@ -130,6 +130,10 @@
    content scrolls under (sticky headers and footers). Under Classic both are the ground. */
 :root, .mini, .dark { --ground-solid:var(--ground); --cover:var(--ground); }
 :root { color-scheme: light dark; }
+/* The lowest an overlay's top edge may be where it reaches the corner under macOS's window buttons (the shell sets data-traffic-room
+   on <html> while they are shown, and --traffic-w/--traffic-h in styles.css; trafficZone.ts is the same rule for placed menus). */
+:root { --traffic-clear: 0px; }
+:root[data-traffic-room] { --traffic-clear: calc(var(--traffic-h, 40px) + 8px); }
 :root:not(.dark), .light { color-scheme: light; }
 .dark { color-scheme: dark; }
 
@@ -531,7 +535,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
 /* --dlg-top: the dialog's top edge; its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
    keyboard), so the footer's buttons stay reachable while a field inside has the keyboard up. */
-.mini-dialog { --dlg-top: calc(12 * var(--dvh)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
+.mini-dialog { --dlg-top: max(calc(12 * var(--dvh)), var(--traffic-clear)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
   max-height: min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))); border-radius: var(--r-2xl);
   background: var(--sheet); box-shadow: var(--pop-shadow); display: flex; flex-direction: column; overflow: hidden; z-index: 41; outline: none;
   animation: mini-pop var(--dur-layout) var(--ease); }
@@ -720,9 +724,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 /* A label longer than its row: the button takes the row and the label wraps inside it, so no button is pushed out of view. */
 :is(.mini-dialog .df, .mini-sheet .df, .mini-empty .ea, .mini-toast .ta, .mini-fail-acts) > .btn { max-width: 100%; white-space: normal; overflow-wrap: break-word; text-align: center; padding-top: 5px; padding-bottom: 5px; line-height: 1.25; }
 @media (max-width: 560px) {
-  .mini-dialog { --dlg-top: max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh))); left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); width: auto !important; max-width: none; transform: none;
+  .mini-dialog { --dlg-top: max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh)), var(--traffic-clear)); left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); width: auto !important; max-width: none; transform: none;
     max-height: calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)); animation-name: mini-pop-c; }
-  .mini-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto !important; max-width: none; max-height: calc(100% - var(--safe-top) - 24px); border-radius: var(--r-2xl) var(--r-2xl) 0 0; padding-bottom: var(--bottom-inset); animation-name: mini-sheet-up; }
+  .mini-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto !important; max-width: none; max-height: calc(100% - max(var(--safe-top), var(--traffic-clear)) - 24px); border-radius: var(--r-2xl) var(--r-2xl) 0 0; padding-bottom: var(--bottom-inset); animation-name: mini-sheet-up; }
   .mini-sheet .dh { padding-left: calc(18px + var(--safe-left)); padding-right: calc(14px + var(--safe-right)); }
 }
 @keyframes mini-sheet-up { from { transform: translateY(calc(100% + 16px)) } to { transform: none } }
