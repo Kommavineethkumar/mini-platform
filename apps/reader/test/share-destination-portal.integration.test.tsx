@@ -117,7 +117,7 @@ it.skipIf(!binary).each(["switch to Beta", "switch back to Alpha"] as const)("sh
     const betaList = await request<{ reviews: { id: string }[] }>("GET", betaPath, operator.token);
     expect(betaList.reviews.map(row => row.id)).toEqual(returning ? [] : [confirmed?.review.id]);
     const alphaList = await request<{ reviews: { id: string }[] }>("GET", alphaPath, operator.token);
-    expect(alphaList.reviews.map(row => row.id).sort()).toEqual((returning ? [old.review.id, confirmed!.review.id] : [old.review.id]).sort());
+    expect(alphaList.reviews.map(row => row.id).sort()).toEqual((returning ? [old.review.id, (confirmed as NonNullable<typeof confirmed>).review.id] : [old.review.id]).sort());
     expect(await request("GET", `/document-reviews/${old.review.id}`, operator.token)).toMatchObject({ review: { latestRevision: 1 } });
   } finally {
     allowBeta();
