@@ -7,13 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { TalkMarksMessage } from "@mini/types/talkPoint";
-import { TalkPointOverlay, TALK_HINT } from "./TalkPointOverlay";
+import { TalkPointOverlay, TALK_HINT, TALK_TO_PANE } from "./TalkPointOverlay";
 import { labTalkpoint } from "../state/labSignals";
 import { installOcclusion, occlusionReasons } from "../state/occlusion";
 import { BAND_H } from "../state/island";
 import type { CaptureFrame } from "../state/lassoCapture";
 import { escapeTalkMark, followVoiceSession, labWentOff, resetTalkPointForTests, setTalkDeps, talkMarks, voiceLive, type TalkDeps } from "../state/talkPointLive";
 import { politeText } from "../state/announce";
+import { MADE_ROOM } from "../state/talkPoint";
+import { focusedId, layout } from "../state/store";
+import type { ShellLayout } from "../state/layout";
 
 const VOICE = "dev.mini.voice";
 const listening = (n = 1) => act(() => { followVoiceSession("voice.session", VOICE, { phase: "listening", face: "listening", n }); });
@@ -58,7 +61,7 @@ beforeEach(() => {
   act(() => render(h(TalkPointOverlay, {}), root));
 });
 afterEach(() => {
-  act(() => { resetTalkPointForTests(); labTalkpoint.value = false; });
+  act(() => { resetTalkPointForTests(); labTalkpoint.value = false; layout.value = { mode: 1, items: [] }; focusedId.value = null; });
   act(() => render(null, root));
   root.remove();
 });
@@ -205,5 +208,91 @@ describe("marking while Voice listens", () => {
     act(() => { labTalkpoint.value = false; labWentOff(); });
     expect(layer()).toBeNull();
     expect(told.at(-1)?.marks).toEqual([]);
+  });
+});
+
+describe("pins that show what they point at", () => {
+  beforeEach(() => { labTalkpoint.value = true; listening(); });
+
+  it("a pin on a page asks for the area around it and tells Voice where the pin is in the picture", async () => {
+    click(100, 200);
+    // The Browser frame is 300 px wide: the area is all of its width, 200 px tall, from the frame's top (the pin is 100 px down).
+    expect(ask).toHaveBeenCalledWith("p2", { x: 0, y: 0, w: 300, h: 200 });
+    expect(marks()[0]?.getAttribute("aria-label")).toBe("Mark 1, pin on Browser, example.com/page");
+    await settle();
+    expect(told.at(-1)?.marks[0]).toMatchObject({ kind: "pin", picture: { mediaType: "image/png", data: "AAAA" }, spot: { x: 0.333, y: 0.5 } });
+    expect(marks()[0]?.classList.contains("pic")).toBe(true);
+    expect(marks()[0]?.getAttribute("aria-label")).toBe("Mark 1, pin on Browser, example.com/page, captured");
+    // A pin has no tag: its picture is a quiet second ring.
+    expect(q(".tp-tag")).toBeNull();
+  });
+
+  it("a pin whose picture can't be had stays a plain pin, with nothing said about it", async () => {
+    ask.mockResolvedValueOnce({ error: { code: "unsupported" } });
+    click(400, 300);
+    await settle();
+    expect(marks()[0]?.getAttribute("aria-label")).toBe("Mark 1, pin on Notes");
+    expect(marks()[0]?.classList.contains("pic")).toBe(false);
+    expect(told.at(-1)?.marks[0]?.picture).toBeUndefined();
+    expect(talkMarks.value[0]?.note).toBeUndefined();
+  });
+
+  it("a picture that comes back after its mark was undone never lands on the new mark with the same number", async () => {
+    let late: (v: unknown) => void = () => {};
+    ask.mockImplementationOnce(() => new Promise((r) => { late = r; }));
+    ask.mockResolvedValueOnce({ error: { code: "unsupported" } });
+    loop(400, 200, 600, 400); // mark 1, an area, its picture still being taken
+    esc();
+    click(450, 300); // the new mark 1, a pin
+    await settle();
+    late({ output: { mediaType: "image/png", data: "BBBB" } });
+    await settle();
+    expect(talkMarks.value).toHaveLength(1);
+    expect(talkMarks.value[0]).toMatchObject({ n: 1, kind: "pin" });
+    expect(talkMarks.value[0]?.picture).toBeUndefined();
+    expect(told.at(-1)?.marks[0]?.picture).toBeUndefined();
+  });
+
+  it("a pin on a private tab or off any app asks nothing", async () => {
+    page = () => ({ url: "https://bank.example/acct", private: true });
+    click(100, 200);
+    setTalkDeps({ capture: { frames: () => [], ask: (id, r) => ask(id, r) }, part: () => "Sidebar", tell: (a) => { told.push(a as TalkMarksMessage); } });
+    click(50, 400);
+    await settle();
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("an area drawn when the pictures are full takes the newest pin's place, and that pin stays", async () => {
+    for (const x of [320, 360, 400, 440]) click(x, 300);
+    await settle();
+    expect(talkMarks.value.filter((m) => m.picture)).toHaveLength(4);
+    loop(400, 400, 600, 600);
+    await settle();
+    const now = talkMarks.value;
+    expect(now.map((m) => !!m.picture)).toEqual([true, true, true, false, true]);
+    expect(now[3]).toMatchObject({ kind: "pin", note: MADE_ROOM });
+    expect(now[3]).not.toHaveProperty("spot");
+    expect(told.at(-1)?.marks.map((m) => !!m.picture)).toEqual([true, true, true, false, true]);
+    expect(q(".tp-tag")?.textContent).toBe("Captured");
+  });
+});
+
+describe("words to the Agent pane on screen", () => {
+  beforeEach(() => { labTalkpoint.value = true; listening(); });
+
+  it("names the Agent pane beside the page to Voice, and the hint says where the words go", () => {
+    act(() => {
+      layout.value = { mode: 2, items: [{ id: "br1", appId: "dev.mini.browser", viewId: "main", slot: "pane" }, { id: "ag1", appId: "dev.mini.agent", viewId: "panel", slot: "pane" }] } as ShellLayout;
+      focusedId.value = "br1";
+    });
+    expect(q(".tp-hint")?.textContent).toBe(`${TALK_HINT} · ${TALK_TO_PANE}`);
+    click(100, 200);
+    expect(told.at(-1)?.to).toEqual({ instance: "ag1", view: "panel" });
+  });
+
+  it("with no Agent pane on screen the hint and the message are as before", () => {
+    click(400, 300);
+    expect(q(".tp-hint")?.textContent).toBe(TALK_HINT);
+    expect(told.at(-1)).not.toHaveProperty("to");
   });
 });
