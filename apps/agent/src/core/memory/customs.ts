@@ -26,9 +26,13 @@ export interface CustomsStop {
    * step for the UI; never shown to the model.
    */
   itemId: string;
-  /** Absent: one note. `results`: tool results this chat got in that Room (core/customs-results.ts), `count` of them. */
+  /**
+   * Absent: one note. `results`: what this chat got in that Room (core/customs-results.ts): `count` tool results, and
+   * `replies` assistant replies made there (absent when none; `count` may then be 0).
+   */
   kind?: "results";
   count?: number;
+  replies?: number;
 }
 
 /** One stop per note, and one per other Room's results, in a run. */
@@ -49,19 +53,28 @@ export function customsNote(stop: Pick<CustomsStop, "roomName">): string {
 }
 
 /** The chip's line under the step. */
-export function customsChipText(stop: Pick<CustomsStop, "roomName" | "kind" | "count">): string {
+export function customsChipText(stop: Pick<CustomsStop, "roomName" | "kind" | "count" | "replies">): string {
   if (stop.kind === "results") {
-    const n = Math.max(1, stop.count ?? 1);
-    const what = n === 1 ? "1 tool result" : `${n} tool results`;
+    const replies = Math.max(0, stop.replies ?? 0);
+    const results = replies && stop.count === 0 ? 0 : Math.max(1, stop.count ?? 1);
     const where = stop.roomName ?? "another room";
-    return n === 1 ? `${what} read in ${where} stays there. The agent did not see it.` : `${what} read in ${where} stay there. The agent did not see them.`;
+    const parts = [results ? (results === 1 ? "1 tool result" : `${results} tool results`) : "", replies ? (replies === 1 ? "1 reply" : `${replies} replies`) : ""].filter(Boolean);
+    const one = results + replies === 1;
+    const from = results && replies ? "from" : results ? "read in" : "written in";
+    return `${parts.join(" and ")} ${from} ${where} ${one ? "stays" : "stay"} there. The agent did not see ${one ? "it" : "them"}.`;
   }
   return stop.roomName ? `Kept in ${stop.roomName}. The agent did not see it.` : "Kept in another room. The agent did not see it.";
 }
 
 /** The chip's first button. */
-export function bringLabel(stop: Pick<CustomsStop, "kind" | "count">): string {
-  return stop.kind === "results" && (stop.count ?? 1) > 1 ? "Bring them into this room" : "Bring it into this room";
+export function bringLabel(stop: Pick<CustomsStop, "kind" | "count" | "replies">): string {
+  return stop.kind === "results" && (stop.count ?? 1) + (stop.replies ?? 0) > 1 ? "Bring them into this room" : "Bring it into this room";
+}
+
+/** The press that walls what was brought across in this room again (round thirteen): "Send it back to Client Birch". */
+export function sendBackLabel(stop: Pick<CustomsStop, "kind" | "count" | "replies" | "roomName">): string {
+  const what = (stop.count ?? 1) + (stop.replies ?? 0) > 1 ? "them" : "it";
+  return stop.roomName ? `Send ${what} back to ${stop.roomName}` : `Send ${what} back`;
 }
 
 const NOTE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -69,15 +82,16 @@ const NOTE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** A stop from untrusted storage (a run record read back). Anything malformed is no stop. */
 export function cleanStop(raw: unknown): CustomsStop | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const r = raw as { room?: unknown; roomName?: unknown; itemId?: unknown; kind?: unknown; count?: unknown };
+  const r = raw as { room?: unknown; roomName?: unknown; itemId?: unknown; kind?: unknown; count?: unknown; replies?: unknown };
   if (typeof r.room !== "string" || !NOTE_ID.test(r.room) || typeof r.itemId !== "string" || !NOTE_ID.test(r.itemId)) return undefined;
   if (r.kind !== undefined && r.kind !== "results") return undefined;
   // eslint-disable-next-line no-control-regex
   const name = typeof r.roomName === "string" ? r.roomName.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_ROOM_NAME) : "";
   const base = { room: r.room, ...(name ? { roomName: name } : {}), itemId: r.itemId };
   if (r.kind !== "results") return base;
-  const count = typeof r.count === "number" && Number.isInteger(r.count) && r.count > 0 ? Math.min(r.count, 9999) : 1;
-  return { ...base, kind: "results", count };
+  const replies = typeof r.replies === "number" && Number.isInteger(r.replies) && r.replies > 0 ? Math.min(r.replies, 9999) : 0;
+  const count = typeof r.count === "number" && Number.isInteger(r.count) && (r.count > 0 || (r.count === 0 && replies > 0)) ? Math.min(r.count, 9999) : 1;
+  return { ...base, kind: "results", count, ...(replies ? { replies } : {}) };
 }
 
 /**

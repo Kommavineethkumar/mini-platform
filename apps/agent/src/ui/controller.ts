@@ -40,7 +40,7 @@ import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { cleanRoom, roomFields, roomOfContext, type RoomTag } from "../core/memory/rooms";
-import { bringResultsAcross } from "../core/customs-results";
+import { admittedFrom, bringKeptAcross, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
@@ -50,7 +50,7 @@ import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -2915,32 +2915,118 @@ export class Controller {
   }
 
   /**
-   * Customs (labs): the person's press on a stop for tool results this chat got in another Room. Lets every result kept in
-   * that Room (named by the stop the run recorded, never by anything the model wrote) into the run's Room as well; they stay
-   * in their own Room too. Refused while a run of this chat is going, so its save cannot undo the press. The next run here
-   * reads them. No action or tool reaches this.
+   * Customs (labs): the person's press on a stop for tool results and replies this chat got in another Room. Lets every
+   * result and reply kept in that Room (named by the stop the run recorded, never by anything the model wrote) into the
+   * run's Room as well; they stay in their own Room too. Refused while a run of this chat is going, so its save cannot undo
+   * the press. The next run here reads them. No action or tool reaches this.
    */
   private async bringResultsAcross(run: Run, stop: CustomsStop, room: RoomTag, say: (state: "bringing" | "brought" | "failed", text?: string) => void, fail: (reason: string) => SaveResult): Promise<SaveResult> {
     if (stop.itemId !== run.conversationId) return fail("There is nothing to bring across here.");
     say("bringing");
-    let n = 0;
+    const r = await this.changeKept(run.conversationId, (hs) => bringKeptAcross(hs, stop.room, room, Date.now()));
+    if (r === "busy") return fail("Wait until this chat's run ends, then bring them across.");
+    if (typeof r === "string") return fail(r);
+    const n = r.results + r.replies;
+    const where = room.name ? `into ${room.name}` : "into this room";
+    say("brought", n === 0 ? "Already in this room." : `Brought ${movedWords(r)} ${where}. The next run here reads ${n === 1 ? "it" : "them"}.`);
+    return { status: n ? "saved" : "duplicate" };
+  }
+
+  /**
+   * One change to the Room tags of a chat's history and its kept branches, under the chat's compare-and-swap. Refused while
+   * a run of the chat is going ("busy"), so the run's own save cannot undo the press. Keeps the chat on screen current.
+   */
+  private async changeKept(conversationId: string, change: (histories: ModelMessage[][]) => Moved): Promise<Moved | "busy" | string> {
+    let moved: Moved = { results: 0, replies: 0 };
     let busy = false;
     try {
-      const saved = await this.store.modifyConversation(run.conversationId, (c) => {
+      const saved = await this.store.modifyConversation(conversationId, (c) => {
         if (c.lastStatus === "running" || c.lastStatus === "waiting") {
           busy = true;
           return false;
         }
-        n = bringResultsAcross([c.history, ...(c.branches ?? []).map((b) => b.history)], stop.room, room, Date.now());
-        return n > 0 ? undefined : false;
+        moved = change([c.history, ...(c.branches ?? []).map((b) => b.history)]);
+        return moved.results + moved.replies > 0 ? undefined : false;
       });
-      if (!saved) return fail("This chat is no longer kept.");
+      if (busy) return "busy";
+      if (!saved) return "This chat is no longer kept.";
+      if (moved.results + moved.replies > 0 && this.state.conv?.id === conversationId) this.set({ conv: this.withListFields(saved) });
     } catch (e) {
-      return fail(errMessage(e));
+      return errMessage(e);
     }
-    if (busy) return fail("Wait until this chat's run ends, then bring them across.");
-    const where = room.name ? `into ${room.name}` : "into this room";
-    say("brought", n === 0 ? "Already in this room." : `Brought ${n === 1 ? "1 tool result" : `${n} tool results`} ${where}. The next run here reads ${n === 1 ? "it" : "them"}.`);
+    return moved;
+  }
+
+  /** The stop on a step, with its run and Room, when it is one for tool results and replies of that run's own chat. */
+  private async keptStop(runId: string, stepId: string): Promise<{ run: Run; stop: CustomsStop; room: RoomTag } | undefined> {
+    const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
+    const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
+    const room = roomOfContext(run?.context);
+    if (!run || !stop || !room || stop.kind !== "results" || stop.itemId !== run.conversationId) return undefined;
+    return { run, stop, room };
+  }
+
+  /**
+   * Customs (labs), round thirteen: is anything this stop names let into the run's Room right now, in the chat on screen?
+   * Lets the chip offer "Send it back" after a reload, when the press that brought them is no longer in memory.
+   */
+  customsAdmitted(runId: string, stepId: string): boolean {
+    const run = this.state.runs[runId];
+    const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
+    const room = roomOfContext(run?.context);
+    const conv = this.state.conv;
+    if (!run || !stop || !room || stop.kind !== "results" || stop.itemId !== run.conversationId || conv?.id !== run.conversationId) return false;
+    return admittedFrom(conv.history ?? [], stop.room, room.id);
+  }
+
+  /**
+   * Customs (labs), round thirteen: the person's press of "Send it back to Client Birch". Walls again, in the run's Room,
+   * every result and reply of that stop's Room that was let in; they stay in their own Room. It only narrows what a run
+   * here reads. Undo (`undoSendBack`) takes exactly this press back. Refused while a run of the chat is going. No action,
+   * tool or run reaches this.
+   */
+  async sendBack(runId: string, stepId: string): Promise<SaveResult> {
+    const say = (state: "bringing" | "brought" | "sent" | "failed", text?: string, back?: number) => this.set({ customs: { ...this.state.customs, [stepId]: { state, ...(text ? { text } : {}), ...(back ? { back } : {}) } } });
+    const k = await this.keptStop(runId, stepId);
+    const prior = this.state.customs?.[stepId];
+    const keep = (reason: string): SaveResult => {
+      // The things stay let in: the chip keeps "Send it back" and says why it did not happen.
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "brought", text: reason } } });
+      return { status: "refused", code: "invalid", reason };
+    };
+    if (!k) return keep("There is nothing to send back here.");
+    const at = Math.max(Date.now(), (prior?.back ?? 0) + 1);
+    const r = await this.changeKept(k.run.conversationId, (hs) => sendBack(hs, k.stop.room, k.room.id, at));
+    if (r === "busy") return keep("Wait until this chat's run ends, then send them back.");
+    if (typeof r === "string") return keep(r);
+    const n = r.results + r.replies;
+    const to = k.stop.roomName ?? "their own room";
+    if (n === 0) {
+      say("sent", `Nothing here was brought from ${to}.`);
+      return { status: "duplicate" };
+    }
+    say("sent", `Sent ${movedWords(r)} back to ${to}. Runs here no longer read ${n === 1 ? "it" : "them"}.`, at);
+    return { status: "saved" };
+  }
+
+  /** Undo of "Send it back" (the person's press): lets in again exactly what that press walled, and nothing more. */
+  async undoSendBack(runId: string, stepId: string): Promise<SaveResult> {
+    const st = this.state.customs?.[stepId];
+    const say = (state: "brought" | "sent", text: string, back?: number) => this.set({ customs: { ...this.state.customs, [stepId]: { state, text, ...(back ? { back } : {}) } } });
+    const k = await this.keptStop(runId, stepId);
+    if (!k || st?.state !== "sent" || !st.back) return { status: "refused", code: "invalid", reason: "There is nothing to undo." };
+    const back = st.back;
+    const r = await this.changeKept(k.run.conversationId, (hs) => undoSendBack(hs, k.stop.room, k.room.id, back));
+    if (r === "busy") {
+      say("sent", "Wait until this chat's run ends, then undo.", back);
+      return { status: "refused", code: "invalid", reason: "busy" };
+    }
+    if (typeof r === "string") {
+      say("sent", r, back);
+      return { status: "refused", code: "invalid", reason: r };
+    }
+    const n = r.results + r.replies;
+    say("brought", n ? `Undone. The next run here reads ${n === 1 ? "it" : "them"} again.` : "Already in this room.");
     return { status: n ? "saved" : "duplicate" };
   }
 
