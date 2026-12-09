@@ -29,7 +29,9 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   const [answer, setAnswer] = useState<{ seq: number; result: SearchResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [i, setI] = useState(0);
+  const [i, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setI = (next: number) => { selection.current = next; renderSelection(next); };
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -61,16 +63,18 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   }, [q, caseSensitive]);
 
   const targets = useMemo(() => (res ? flatten(res.groups) : []), [res]);
-  const selected = targets.length ? Math.max(0, Math.min(i, targets.length - 1)) : -1;
+  const indexOf = (index: number) => targets.length ? Math.max(0, Math.min(index, targets.length - 1)) : -1;
+  const selected = indexOf(i);
   const activeId = selected < 0 ? undefined : `${listId}-${selected}`;
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [activeId, res]);
 
   const key = (e: KeyboardEvent) => {
-    if (composing.current || e.isComposing || e.keyCode === 229) return;
+    if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
+    const index = indexOf(selection.current);
     if (e.key === "Escape") { e.preventDefault(); onClose(); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); if (targets.length) setI(Math.min(targets.length - 1, selected + 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); if (targets.length) setI(Math.max(0, selected - 1)); }
-    else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (e.repeat) return; const t = targets[selected]; if (t) pick(t); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); if (index >= 0) setI(indexOf(index + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (index >= 0) setI(indexOf(index - 1)); }
+    else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (e.repeat) return; const t = targets[index]; if (t) pick(t); }
   };
 
   const short = q.trim().length < MIN_QUERY;

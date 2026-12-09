@@ -20,6 +20,7 @@ import { loadProfiles } from "./profiles";
 import { placeSeams, seamTabNote, watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { startXrayHold } from "./xrayHold";
+import { startXrayCuts } from "./xrayCuts";
 import { startAskArm } from "./askArm";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
@@ -77,6 +78,7 @@ async function start() {
     startOrgPolicy();
     startSiteLayout();
     startXrayHold();
+    startXrayCuts();
     startAskArm();
     startHighlightsLive();
     startDuplicate();

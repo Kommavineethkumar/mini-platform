@@ -905,6 +905,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn staged_commit_leaves_later_same_file_edits_unstaged() {
+        let (env, dir, _tmp) = repo();
+        let file = dir.join("a.txt");
+        let staged = b"reviewed first line\ntwo\n";
+        let working = b"reviewed first line\nlater unstaged edit\n";
+        std::fs::write(&file, staged).unwrap();
+        git(&env, "stage", json!({"paths": ["a.txt"]})).await.unwrap();
+        std::fs::write(&file, working).unwrap();
+
+        let result = git(&env, "commit", json!({"message": "Commit staged change"})).await.unwrap();
+        let sha = result["commit"]["sha"].as_str().unwrap();
+        let tree = git_ok(&dir, &[s("show"), format!("{sha}:a.txt")]).unwrap();
+        assert_eq!(tree.stdout.as_bytes(), staged);
+        assert_eq!(std::fs::read(&file).unwrap(), working);
+        let status = git(&env, "status", json!({})).await.unwrap();
+        let files = status["files"].as_array().unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0]["path"], "a.txt");
+        assert_eq!(files[0]["staged"], false);
+        assert_eq!(files[0]["unstaged"], true);
+    }
+
+    #[tokio::test]
     async fn hunk_writes_require_permission_and_reject_binary_and_rename_only() {
         let (env, dir, _tmp) = repo();
         for op in ["stageHunk", "unstageHunk", "push"] {

@@ -24,6 +24,8 @@ pub enum NativeCmd {
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
     SetMuted { id: String, muted: bool },
+    /// `setBlocked` (BRW-20): third-party hosts the page may not load from; empty lifts the block.
+    SetBlocked { id: String, hosts: Vec<String> },
     SetVisible { id: String, visible: bool },
     Back { id: String },
     Forward { id: String },
@@ -63,6 +65,9 @@ pub enum NativeCmd {
     SetStorePolicy { store: Store, policy: CookiePolicy },
     /// `{cookies}`: every cookie of the store's engine storage.
     CookiesExport { store: Store },
+    /// `{entries:[{domain, kinds, bytes}]}`: which other kinds of site data (X-ray, [`mini_host::engines::sites::DATA_KINDS`])
+    /// the store keeps per domain, `bytes` null where the engine does not know the size. Never a name.
+    SiteData { store: Store },
     /// `{cleared: true}` once every kind of site data of the (project) store is gone.
     ClearStore { store: Store },
     /// `{imported, skipped}`. The cookies are already validated; the engine may still refuse some.
@@ -295,6 +300,7 @@ impl Core {
                 self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetMuted { id: id.clone(), muted }).await?;
                 Ok(json!({ "ok": true, "muted": muted }))
             }
+            Op::SetBlocked { id, hosts } => self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetBlocked { id: id.clone(), hosts }).await,
             Op::SetBounds { id, bounds } => {
                 self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetBounds { id: id.clone(), bounds }).await?;
                 Ok(json!({}))
@@ -572,6 +578,7 @@ mod tests {
                     NativeCmd::Create { id, app_id, view_instance, window, url, store, .. } => format!("create {id} {app_id} {view_instance} {window} {url} {store:?}"),
                     NativeCmd::Navigate { id, url } => format!("navigate {id} {url}"),
                     NativeCmd::SetMuted { id, muted } => format!("muted {id} {muted}"),
+                    NativeCmd::SetBlocked { id, hosts } => format!("blocked {id} {}", hosts.join(",")),
                     NativeCmd::UpdateInspectorTitle { page_id, title } => format!("inspector-title {page_id} {title}"),
                     NativeCmd::SetBounds { id, bounds } => format!("bounds {id} {},{},{},{}", bounds.x, bounds.y, bounds.w, bounds.h),
                     NativeCmd::SetVisible { id, visible } => format!("visible {id} {visible}"),
@@ -600,6 +607,7 @@ mod tests {
                     NativeCmd::Hold { id, request_id } => format!("hold {id} {request_id}"),
                     NativeCmd::PickFiles { window, multiple, .. } => format!("pick files in {window} multiple={multiple}"),
                     NativeCmd::CookiesExport { store } => format!("cookies.export {store:?}"),
+                    NativeCmd::SiteData { store } => format!("siteData {store:?}"),
                     NativeCmd::ClearStore { store } => format!("clearStore {}", store.as_str()),
                     NativeCmd::CookiesImport { store, cookies } => format!("cookies.import {store:?} {}", cookies.len()),
                 };
@@ -622,6 +630,8 @@ mod tests {
                     NativeCmd::NativeInput { .. } => Ok(json!({ "trusted": true })),
                     NativeCmd::Capture { .. } => Ok(json!({ "mime": "image/png", "data": "iVBORw0KGgo=", "width": 2, "height": 2, "scale": 1.0 })),
                     NativeCmd::CookiesExport { .. } => Ok(json!({ "cookies": [] })),
+                    NativeCmd::SiteData { .. } => Ok(json!({ "entries": [] })),
+                    NativeCmd::SetBlocked { hosts, .. } => Ok(json!({ "ok": true, "blocked": hosts.len() })),
                     // like an engine that refuses one cookie
                     NativeCmd::CookiesImport { cookies, .. } => Ok(json!({ "imported": cookies.len() - 1, "skipped": 1 })),
                     _ => Ok(json!({})),
@@ -1479,6 +1489,22 @@ mod tests {
         }
         assert_eq!(mock.seen().len(),before);
         assert_eq!(run(&cap, app_call("a","setMuted",json!({"id":id,"muted":false,"viewInstance":"pane_b"}))).await.unwrap(),json!({"ok":true,"muted":false}));
+    }
+
+    #[tokio::test]
+    async fn blocking_hosts_is_for_the_page_s_own_view_and_takes_plain_host_names_only() {
+        let (cap, mock, _reg) = setup();
+        assert!(cap.ops().contains(&"setBlocked"));
+        let id = create(&cap, "a", "pane_a").await;
+        assert_eq!(run(&cap, app_call("a", "setBlocked", json!({"id": id, "hosts": ["Ads.Example.com", "ads.example.com", "t.co"]}))).await.unwrap(), json!({"ok": true, "blocked": 2}));
+        assert!(mock.seen().iter().any(|s| s == &format!("blocked {id} ads.example.com,t.co")), "{:?}", mock.seen());
+        let before = mock.seen().len();
+        assert_eq!(run(&cap, app_call("b", "setBlocked", json!({"id": id, "hosts": []}))).await.unwrap_err().code, ErrorCode::Forbidden);
+        for hosts in [Value::Null, json!("t.co"), json!(["*.t.co"]), json!(["t.co/x"])] {
+            assert_eq!(run(&cap, app_call("a", "setBlocked", json!({"id": id, "hosts": hosts}))).await.unwrap_err().code, ErrorCode::InvalidInput);
+        }
+        assert_eq!(mock.seen().len(), before);
+        assert_eq!(run(&cap, app_call("a", "setBlocked", json!({"id": id, "hosts": []}))).await.unwrap(), json!({"ok": true, "blocked": 0}));
     }
 
     #[tokio::test]

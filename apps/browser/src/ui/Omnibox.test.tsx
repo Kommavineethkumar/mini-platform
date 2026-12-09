@@ -62,6 +62,25 @@ describe("Omnibox typing", () => {
     expect(shownRows()[0]).toBe("Repo 4");
   });
 
+  it.each(["Enter", "Tab"] as const)("honours rapid arrow selection on %s before repaint", async (action) => {
+    const onGo = vi.fn();
+    await show("https://example.com/path", onGo);
+    await act(() => input().focus());
+    await type("github.com/org/repo");
+    await act(() => { vi.advanceTimersByTime(100); });
+    const target = visits.find(v => v.title === shownRows()[2]);
+    expect(target).toBeDefined();
+    expect(shownRows()[2]).not.toBe(shownRows()[0]);
+    const key = (name: string, repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown",
+      { key: name, bubbles: true, cancelable: true, repeat }));
+    await act(() => { key("ArrowDown"); key("ArrowDown", true); key(action); });
+    if (action === "Enter") expect(onGo).toHaveBeenCalledExactlyOnceWith(target!.url);
+    else {
+      expect(input().value).toBe(target!.url.replace("https://", ""));
+      expect(onGo).not.toHaveBeenCalled();
+    }
+  });
+
   it("goes to the pick for the text typed last, even before the list catches up", async () => {
     const onGo = vi.fn();
     await show("https://example.com/path", onGo);

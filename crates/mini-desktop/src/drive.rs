@@ -98,8 +98,8 @@ impl Core {
     }
 
     /// `stored` (X-ray, "Stored about you"): the cookies the page's store keeps for the hosts the current document reached,
-    /// counted per domain (names and values are read here and dropped at once), and the top document's storage sizes
-    /// from the page agent. A part the engine cannot give is `null`.
+    /// counted per domain (names and values are read here and dropped at once), which other kinds of site data it keeps
+    /// for them (`data`), and the top document's storage sizes from the page agent. A part the engine cannot give is `null`.
     async fn stored(&self, id: &str) -> MiniResult<Value> {
         let store = self.registry.get(id).map(|e| e.store).ok_or_else(|| MiniError::not_found("That page is not open."))?;
         let (top, hosts) = self.registry.with_logs(id, |l| l.site_hosts()).ok_or_else(|| MiniError::not_found("That page is not open."))?;
@@ -115,8 +115,23 @@ impl Core {
                 Err(_) => Value::Null,
             }
         };
+        let data = if hosts.is_empty() {
+            Value::Null
+        } else {
+            match self.send(NativeCmd::SiteData { store }, self.timeouts.script).await {
+                Ok(v) => {
+                    let list = v["entries"].as_array().cloned().unwrap_or_default();
+                    let seen = list.iter().filter_map(|e| {
+                        let kinds = e["kinds"].as_array()?.iter().filter_map(|k| k.as_str().map(str::to_string)).collect();
+                        Some((e["domain"].as_str()?.to_string(), kinds, e["bytes"].as_u64()))
+                    });
+                    mini_host::engines::sites::data_summary(seen, &hosts)
+                }
+                Err(_) => Value::Null,
+            }
+        };
         let page = self.agent(id, "stored", vec![]).await.unwrap_or(Value::Null);
-        Ok(json!({ "top": top, "cookies": cookies, "local": page.get("local").cloned().unwrap_or(Value::Null), "session": page.get("session").cloned().unwrap_or(Value::Null) }))
+        Ok(json!({ "top": top, "cookies": cookies, "data": data, "local": page.get("local").cloned().unwrap_or(Value::Null), "session": page.get("session").cloned().unwrap_or(Value::Null) }))
     }
 
     /// `capture`: a `{ref}` area is scrolled to and measured first; the engine does the pixels.
@@ -349,6 +364,13 @@ mod tests {
                         Ok(json!({"mime": format.mime(), "data": "AAAA", "width": 10, "height": 10, "scale": 1.0}))
                     }
                     NativeCmd::Frames { .. } => Ok(json!({"frames": []})),
+                    NativeCmd::SiteData { store } => {
+                        this.log.lock().unwrap().push(format!("siteData {store:?}"));
+                        Ok(json!({"entries": [
+                            {"domain": "a.test", "kinds": ["databases", "httpCache"], "bytes": 2048},
+                            {"domain": "elsewhere.test", "kinds": ["workers"], "bytes": null},
+                        ]}))
+                    }
                     NativeCmd::CookiesExport { store } => {
                         this.log.lock().unwrap().push(format!("cookies.export {store:?}"));
                         let far = crate::cookies::now_ms() + 30 * 86_400_000;
@@ -592,11 +614,13 @@ mod tests {
         assert_eq!(v["session"], Value::Null);
         let text = v.to_string();
         assert!(!text.contains("s3cret") && !text.contains("sid"), "no cookie names or values leave the host");
-        assert_eq!(w.log(), ["cookies.export Personal", "agent stored []"]);
+        assert_eq!(v["data"]["sites"], json!([{"domain": "a.test", "own": true, "kinds": ["databases", "httpCache"], "bytes": 2048}]), "other site data, for the page's hosts only");
+        assert_eq!(w.log(), ["cookies.export Personal", "siteData Personal", "agent stored []"]);
         // before any document there is nothing to look up
         reg.with_logs("wv_1", |l| *l = crate::autostate::PageLogs::new(crate::autostate::NETWORK_COMPLETE));
         let v = core.auto(AutoOp::parse("stored", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap();
         assert_eq!(v["cookies"], Value::Null);
+        assert_eq!(v["data"], Value::Null);
         reg.remove("wv_1");
         assert_eq!(core.auto(AutoOp::parse("stored", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap_err().code, ErrorCode::NotFound);
     }
