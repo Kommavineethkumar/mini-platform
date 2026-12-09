@@ -22,12 +22,22 @@ import { orderedWorkspaces } from "./workspaceStepModel";
 function read(): RecallRecord {
   try { const v = localStorage.getItem(RECALL_KEY); return v ? parseRecall(JSON.parse(v)) : emptyRecall; } catch { return emptyRecall; }
 }
-function write(r: RecallRecord) {
-  if (PREVIEW) return; // a pack preview shares the person's origin and never writes what they did
+/** False when the store refused the write, so what was there before is still there. */
+function write(r: RecallRecord): boolean {
+  if (PREVIEW) return true; // a pack preview shares the person's origin and never writes what they did
   try {
     if (r.entries.length) localStorage.setItem(RECALL_KEY, JSON.stringify(r));
     else localStorage.removeItem(RECALL_KEY);
-  } catch { /* private mode or full: kept for this session */ }
+    return true;
+  } catch { return false; /* private mode or full: kept for this session */ }
+}
+/**
+ * Write a record that has just had its titles taken out. If the store refuses it (full), the copy on this device would
+ * still hold them, so that copy is deleted: this window keeps the layouts until it closes, and no title stays behind.
+ */
+function writeBare(r: RecallRecord): void {
+  if (write(r) || PREVIEW) return;
+  try { localStorage.removeItem(RECALL_KEY); } catch { /* a store that refuses everything kept nothing */ }
 }
 
 /** The record, loaded the first time the lab is on (empty until then, so nothing is read with the lab off). */
@@ -38,9 +48,10 @@ function ensureLoaded(now: number) {
   loaded = true;
   const r = read();
   // Titles left in storage while "Keep titles too" is off (turned off in another window, or a hand-edited store) are dropped.
-  const p = pruneRecall(keepRecallTitles() ? r : stripRecallTitles(r), now);
+  const bare = keepRecallTitles() ? r : stripRecallTitles(r);
+  const p = pruneRecall(bare, now);
   layoutRecall.value = p;
-  if (p !== r) write(p);
+  if (bare !== r) writeBare(p); else if (p !== r) write(p);
 }
 function commit(r: RecallRecord) {
   if (r === layoutRecall.peek()) return;
@@ -102,7 +113,8 @@ export function setKeepRecallTitles(on: boolean, now = Date.now()): void {
   const r = loaded ? layoutRecall.peek() : pruneRecall(read(), now);
   const bare = stripRecallTitles(r);
   if (bare === r) return;
-  if (loaded) commit(bare); else write(bare);
+  if (loaded) layoutRecall.value = bare;
+  writeBare(bare);
 }
 
 /** How many kept layouts hold at least one title, for the Privacy page. */
