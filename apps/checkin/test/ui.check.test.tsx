@@ -177,3 +177,23 @@ it.each([
     ["checkin.check.run.v1", { checkId: "chk1", trigger }],
   ]);
 });
+
+it("does not offer a second recurring check until the existing check list is known", async () => {
+  let refuse!: (error: Error) => void;
+  const delayed = new Promise<never>((_, reject) => { refuse = reject; });
+  mocks.call.mockReturnValueOnce(delayed).mockResolvedValueOnce(listed);
+  try {
+    await act(() => render(<CheckPanel ctx={ctx} />, host));
+    expect(host.textContent).toContain("Checking recurring schedules");
+    expect(button("Preview")).toBeUndefined();
+    await act(async () => { refuse(new Error("Fixture list unavailable")); await delayed.catch(() => {}); });
+    expect(host.textContent).toContain("Fixture list unavailable");
+    expect(button("Preview")).toBeUndefined();
+    const retry = button("Retry loading checks");
+    await act(() => { retry.click(); retry.click(); });
+    await flush();
+    expect(host.textContent).toContain("Every Monday at 09:00");
+    expect(button("Preview")).toBeUndefined();
+    expect(mocks.call.mock.calls).toEqual([["checkin.check.list.v1", {}], ["checkin.check.list.v1", {}]]);
+  } finally { refuse(new Error("Fixture cleanup")); }
+});
