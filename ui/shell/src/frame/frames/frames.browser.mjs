@@ -983,6 +983,28 @@ CASES.poster = async (page, width) => {
   if (half?.cut) problems.push(`${half.cut} Tabs row(s) cut through by the More block or the list's end at ${width}px`);
   await page.evaluate(() => { document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()); document.querySelector('.po-run')?.dispatchEvent(new Event('scroll')); });
   if (half?.more && half.shown === 0) problems.push(`Tabs shows no full row, only More, at ${width}px (list ${half.h}px tall)`);
+  // ── Poster: a short window. At 1000x400 the list still shows a full row (the lab's dock is short, so only the headings stepping aside lets a row fit), never only "More".
+  if (width >= 900) {
+    const vp = page.viewportSize();
+    await page.setViewportSize({ width: 1000, height: 400 });
+    await twoFrames(page);
+    const short = await page.evaluate(() => {
+      const run = document.querySelector('.po-run');
+      if (!run || run.getClientRects().length === 0) return null;
+      const proto = run.querySelector('.po-pick');
+      for (let i = 0; proto && i < 14; i++) { const c = proto.parentElement.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.parentElement.parentElement.append(c); }
+      run.dispatchEvent(new Event('scroll'));
+      const box = run.getBoundingClientRect();
+      const limit = box.bottom - (parseFloat(run.style.getPropertyValue('--po-more-h')) || 0);
+      const shown = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= limit + 1; }).length;
+      document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove());
+      run.dispatchEvent(new Event('scroll'));
+      return { shown, h: Math.round(box.height) };
+    });
+    if (short && short.shown < 1) problems.push(`Poster Tabs shows no full row at 1000x400 (list ${short.h}px tall)`);
+    if (vp) await page.setViewportSize(vp);
+    await twoFrames(page);
+  }
   return problems;
 };
 

@@ -214,6 +214,11 @@
   :root[data-frame="poster"] .po-body { margin-top: var(--sp-3); }
   :root[data-frame="poster"] .po-foot { padding: var(--sp-2) 0; }
 }
+/* Shorter than 660px the six-row app grid (384px) would leave the Tabs list under 60px: no row, only "More". The blocks drop to
+   44px (number over name, tight padding), which hands the list 120px more. */
+@media (min-width: 721px) and (max-height: 660px) {
+  :root[data-frame="poster"] .po-field .po-blk { height: 44px; padding-block: var(--sp-1); }
+}
 @media (max-width: 720px) {
   :root[data-frame="poster"] {
     --po-band: 56px;
