@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labHyper, labCairn, labJournal, labPair, labReceipt, labMise, labMoving, labTape } from "./labSignals";
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "receipt" | "mise" | "moving" | "tape";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -136,6 +136,28 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: BROWSER_APP, key: "labsAskWhere" },
   },
   {
+    id: "replay",
+    name: "Replay",
+    sentence: "Rewind an Agent conversation to an earlier message, taking back the file changes made after it, with an undo.",
+    where: "Agent chat: a message's \"Rewind to here\"",
+    switch: { kind: "app", app: AGENT_APP, key: "labsReplay" },
+  },
+  {
+    id: "tide",
+    name: "Tide",
+    sentence: "Notices pause while you point at or focus them, show how long they will stay, and keep their undo open a little longer.",
+    where: "Notices (toasts)",
+    defaultOn: true,
+    switch: { kind: "core", key: "labs.tide" },
+  },
+  {
+    id: "copycall",
+    name: "Copy as call",
+    sentence: "Hold Option in the command bar to see the command line behind each action, ready to copy.",
+    where: "Command bar (⌘K), holding Option",
+    switch: { kind: "core", key: "labs.copycall" },
+  },
+  {
     id: "hyper",
     name: "Hyper key",
     sentence: "A layer of Hyper chords (⌃⌥⇧⌘ held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.",
@@ -155,7 +177,8 @@ export const LABS: readonly Lab[] = [
     sentence: "Mini drafts a short diary of your day from rooms, titles and times, on this device only. Each line can put that moment back, and drafts dissolve at midnight unless you keep them.",
     where: "Sidebar menu: Journal layout",
     switch: { kind: "core", key: "labs.journal" },
-  },  {
+  },
+  {
     id: "receipt",
     name: "The data receipt",
     sentence: "A plain receipt of what Mini keeps on this device today, each line with how many, where, for how long and a Forget button.",
@@ -186,6 +209,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: BROWSER_APP, key: "labsGathered" },
   },
   {
+    id: "talkpoint",
+    name: "Talk and point",
+    sentence: "While you talk to Mini, click to pin things and draw around them, and the Agent gets your words with the marks.",
+    where: "Voice, while it listens",
+    switch: { kind: "core", key: "labs.talkpoint" },
+  },
+  {
     id: "mise",
     name: "Mise en place",
     sentence: "Before a meeting on your Schedule, or at an hour you usually open a room, an empty pane offers the desk for it with the reason. Set it up arranges panes in one step and one undo puts them back; nothing is sent or run.",
@@ -214,9 +244,9 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labHyper, labCairn, labJournal, labPair, labReceipt, labMise, labMoving, labTape };
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

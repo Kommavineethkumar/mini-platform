@@ -78,6 +78,11 @@ export interface MemoryItem {
   room?: string;
   /** The Room's name when the item was written, for the sheet. */
   roomName?: string;
+  /**
+   * Customs (labs): this note is a copy the person brought across from another Room by pressing "Bring it into this
+   * room" on a customs stop. Where it came from (that Room and its note), and when. The original stays where it was.
+   */
+  brought?: { from: string; fromName?: string; itemId: string; at: number };
 }
 
 /** The person, organisation or decision an item is about. */

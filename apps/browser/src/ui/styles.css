@@ -354,3 +354,27 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .id-url { word-break: break-all; font-size: var(--fs-sm); }
 @media (forced-colors: active) { .id-chip.id-project, .id-chip.id-missing { border: 1px solid CanvasText; box-shadow: none; } }
 
+
+/* Look again (Labs): the change chip in the address bar and its compact diff panel (ui/LookAgain.tsx). */
+.la-chip-wrap { display: inline-flex; min-width: 0; flex: 0 1 auto; }
+.la-chip { min-width: 0; max-width: 300px; color: var(--muted); }
+.la-chip .mini-chip-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.la-panel { flex: none; max-height: min(280px, 40vh); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-2) var(--sp-25) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--ink); font-size: var(--fs-sm); outline: none; }
+.la-panel:focus-visible { box-shadow: inset 0 0 0 var(--bw-md) var(--focus-ring); }
+.la-head { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
+.la-title { flex: 1; min-width: 0; color: var(--ink); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.la-head .ib { width: 24px; height: 24px; }
+.la-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.la-item { display: flex; gap: var(--sp-15); align-items: baseline; padding: var(--sp-1) var(--sp-2); border-left: 2px solid var(--hair3); border-radius: var(--r-xs); line-height: var(--lh); }
+.la-item ins, .la-item del { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.la-added { border-left-color: var(--ok); background: var(--ok-wash); }
+.la-added ins { text-decoration: none; color: var(--ink); }
+.la-removed { border-left-color: var(--danger); background: var(--danger-wash); }
+.la-removed del { color: var(--muted); text-decoration: line-through; }
+.la-mark { flex: none; width: var(--sp-2); font-weight: var(--fw-semibold); color: var(--muted); }
+.la-added .la-mark { color: var(--ok-ink); }
+.la-removed .la-mark { color: var(--danger-ink); }
+.la-more, .la-foot { margin: 0; color: var(--muted); }
+.la-foot { font-size: var(--fs-meta); }
+@media (max-width: 520px) { .la-chip { max-width: 120px; } }
+@media (prefers-contrast: more) { .la-item { border-left-width: 3px; } .la-removed del { color: var(--ink); } }

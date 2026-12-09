@@ -9,6 +9,7 @@ import { ISLAND_HINT_KEY, islandSwitch, switchNotice } from "./islandChoice";
 import { apps, eventTaps, toast } from "./store";
 import { callFrame, frameById, handleCentrally, post, type FrameCtx } from "../frame/bridge";
 import type { AppMessage } from "./bridgeMsg";
+import { wireTalkPoint } from "./talkPointLive";
 
 /** What the shell's built-in presenter can do; the Island app advertises its own list. */
 export const BUILTIN_PRESENTER = { link: "island.activities", version: "1.0.0", features: ["actions", "compact", "expanded"] };
@@ -70,6 +71,7 @@ export function wireIsland() {
   }, 1000);
   effect(() => { void apps.value; untracked(() => broker.appsChanged()); });
   watchIslandSwitch();
+  wireTalkPoint(broker); // Talk and point (Labs): follows Voice's session to know when it listens
 }
 
 /**

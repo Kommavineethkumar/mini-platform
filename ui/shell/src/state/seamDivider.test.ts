@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { makeSeam, seamPairs, type Seam } from "./seams";
+import { dividerSeams, kindsLine, ledgerLine, resolveEnd, seamEnds } from "./seamDivider";
+
+const B = "dev.mini.browser", N = "dev.mini.notes", A = "dev.mini.agent";
+const seam = (raw: Parameters<typeof makeSeam>[0], at: number): Seam => makeSeam(raw, at)!;
+const left = { id: "p1", appId: B }, right = { id: "p2", appId: N };
+
+describe("resolveEnd", () => {
+  it("lands a pane end on that pane only while it is on screen", () => {
+    expect(resolveEnd({ app: B, item: "p1" }, [left, right])).toBe("p1");
+    expect(resolveEnd({ app: B, item: "gone" }, [left, right])).toBeNull();
+  });
+  it("lands an app-only end on the one pane showing that app, and on none when two do", () => {
+    expect(resolveEnd({ app: N }, [left, right])).toBe("p2");
+    expect(resolveEnd({ app: N }, [left, right, { id: "p3", appId: N }])).toBeNull();
+    expect(resolveEnd({ app: A }, [left, right])).toBeNull();
+  });
+});
+
+describe("dividerSeams", () => {
+  const log = [
+    seam({ from: { app: B, item: "p1" }, to: { app: N }, kind: "share", content: "link" }, 1000),
+    seam({ from: { app: B, item: "p1" }, to: { app: N }, kind: "share", content: "link" }, 2000),
+    seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "drop", content: "file" }, 3000),
+  ];
+  it("folds every pair that lands on the same two neighbours into one divider, left to right", () => {
+    const [d, ...rest] = dividerSeams(seamPairs(log), [left, right], [left, right]);
+    expect(rest).toEqual([]);
+    expect(d).toMatchObject({ index: 0, left: "p1", right: "p2", count: 3, ltr: 3, rtl: 0, lastAt: 3000, kinds: { share: 2, drop: 1 }, contents: { link: 2, file: 1 } });
+  });
+  it("counts the other way when the panes swap sides", () => {
+    const [d] = dividerSeams(seamPairs(log), [right, left], [left, right]);
+    expect(d).toMatchObject({ index: 0, left: "p2", right: "p1", ltr: 0, rtl: 3 });
+  });
+  it("draws nothing for panes that are not neighbours, or not on screen", () => {
+    const mid = { id: "m", appId: A };
+    expect(dividerSeams(seamPairs(log), [left, mid, right], [left, mid, right])).toEqual([]);
+    expect(dividerSeams(seamPairs(log), [left, null], [left])).toEqual([]);
+  });
+  it("finds the right divider of three", () => {
+    const mid = { id: "m", appId: A };
+    const s = [seam({ from: { app: A, item: "m" }, to: { app: N, item: "p2" }, kind: "share", content: "text" }, 5)];
+    expect(dividerSeams(seamPairs(s), [left, mid, right], [left, mid, right]).map((d) => d.index)).toEqual([1]);
+  });
+});
+
+describe("the ledger's words", () => {
+  const d = dividerSeams(seamPairs([
+    seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "share", content: "link" }, 1),
+    seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "share", content: "link" }, 2),
+    seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "drop", content: "file" }, 3),
+  ]), [left, right], [left, right])[0]!;
+  it("says which way, what kind and when", () => {
+    expect(ledgerLine(d, "Browser", "Notes", "10:42")).toBe("Browser → Notes: 2 links, 1 file, last at 10:42");
+    expect(kindsLine(d)).toBe("1 dropped, 2 sent");
+  });
+  it("points the arrow the way things crossed, and names sides for one app", () => {
+    expect(seamEnds({ ltr: 0, rtl: 2 }, "Browser", "Notes")).toBe("Notes → Browser");
+    expect(seamEnds({ ltr: 1, rtl: 2 }, "Browser", "Notes")).toBe("Browser ↔ Notes");
+    expect(seamEnds({ ltr: 1, rtl: 0 }, "Browser", "Browser")).toBe("Browser (left) → Browser (right)");
+  });
+});

@@ -1,10 +1,16 @@
-// Look again (Labs, browse.html#look-again), first step: the page-text snapshot store.
+// Look again (Labs, browse.html#look-again): the page-text snapshot store (first step) and the diff (second step).
 //
 // With the Browser's Labs switch `labsLookAgain` on, the Browser keeps the Reader-extracted text of the pages you visit on this
 // device for 30 days: per page (normalised address, per profile) the latest text and the one before it, so the next step can
 // show what changed. Private tabs, agent tabs, pages that are not http(s) and pages that look like a sign-in are never kept.
 // "Forget what Mini saw" deletes every snapshot. This file is the pure logic plus the store over `storage.kv`; the Browser's
 // wiring (the switch, when a page is read) is src/lookAgain.ts.
+//
+// The diff. The baseline is the text the person last looked at: when a page comes back changed, the old text is kept as `prev`
+// with `pending` set, and further visits (a reload included) keep comparing against it until the person opens the diff
+// (`acknowledge`). Only changes worth showing count: a paragraph that changed only in numbers, dates or times, a paragraph that
+// only moved, whitespace, and paragraphs under MIN_PARAGRAPH_WORDS words are noise. A page whose text changed (beyond noise) on
+// each of the last CHURN_VISITS visits gets no chip, and its baseline simply follows the latest text.
 
 /** How long a version is kept after it was last seen. */
 export const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
@@ -16,6 +22,10 @@ export const MAX_TEXT_CHARS = 100_000;
 export const MAX_TOTAL_CHARS = 16_000_000;
 /** Pages with less readable text than this are not worth a snapshot (an empty shell, an error page). */
 export const MIN_WORDS = 30;
+/** A paragraph with fewer words than this is noise for the diff (a button label, a byline, a counter). */
+export const MIN_PARAGRAPH_WORDS = 4;
+/** A page that changed on each of this many visits in a row rewrites itself (a front page, a feed): no chip for it. */
+export const CHURN_VISITS = 3;
 
 /** storage.kv keys: one index, one value per page. */
 export const LOOK_KV = {
@@ -36,8 +46,12 @@ export interface Snapshot {
   /** `project-<key>` (core/identity.ts); absent = personal. */
   profile?: string;
   latest: Version;
-  /** The text before `latest`, when the page changed between two visits. */
+  /** The text before `latest`, when the page changed between two visits; while `pending`, the baseline. */
   prev?: Version;
+  /** `prev` is the text the person last looked at and the changes since have not been seen: the diff is prev → latest. */
+  pending?: true;
+  /** Visits in a row whose text changed beyond noise; at CHURN_VISITS or more the page gets no chip. Absent = 0. */
+  streak?: number;
 }
 export interface IndexRow { k: string; seen: number; size: number }
 export interface Index { v: 1; rows: IndexRow[] }
@@ -113,21 +127,30 @@ const sizeOf = (s: Snapshot) => s.latest.text.length + (s.prev?.text.length ?? 0
 /** Drop versions not seen for `keepMs`. Undefined when nothing is left. */
 export function expire(s: Snapshot | undefined, now: number, keepMs = KEEP_MS): Snapshot | undefined {
   if (!s || now - s.latest.seen > keepMs) return undefined;
-  if (s.prev && now - s.prev.seen > keepMs) { const { prev: _old, ...rest } = s; return rest; }
+  if (s.prev && now - s.prev.seen > keepMs) { const { prev: _old, pending: _p, ...rest } = s; return rest; }
   return s;
 }
 
 /**
  * A new reading of a page: the same text moves `latest.seen` forward and keeps the earlier version; a different text becomes
- * `latest` and the old latest becomes `prev`. A snapshot for another address (a key collision) is replaced.
+ * `latest`. The old latest becomes `prev`, unless the person has not yet seen the changes since an older baseline: then that
+ * baseline stays as `prev` (still `pending`), so a reload does not erase the change. A change that is only noise, a page back to
+ * the text the person saw, or a page that churns (CHURN_VISITS changed visits in a row) leaves nothing pending.
+ * A snapshot for another address (a key collision) is replaced.
  */
 export function applyCapture(existing: Snapshot | undefined, cap: { url: string; profile?: string; text: string }, now: number, limits: Limits = DEFAULT_LIMITS): Snapshot {
   const text = cap.text.length > limits.maxTextChars ? cap.text.slice(0, limits.maxTextChars) : cap.text;
   const base = existing && existing.url === cap.url && (existing.profile ?? "") === (cap.profile ?? "") ? expire(existing, now, limits.keepMs) : undefined;
   const who = cap.profile ? { url: cap.url, profile: cap.profile } : { url: cap.url };
   if (!base) return { ...who, latest: { text, at: now, seen: now } };
-  if (base.latest.text === text) return { ...who, latest: { ...base.latest, seen: now }, ...(base.prev ? { prev: base.prev } : {}) };
-  return { ...who, latest: { text, at: now, seen: now }, prev: base.latest };
+  if (base.latest.text === text) {
+    return { ...who, latest: { ...base.latest, seen: now }, ...(base.prev ? { prev: base.prev } : {}), ...(base.pending && base.prev ? { pending: true as const } : {}) };
+  }
+  const changed = worthShowing(base.latest.text, text);
+  const streak = changed ? (base.streak ?? 0) + 1 : 0;
+  const baseline = base.pending && base.prev ? base.prev : base.latest;
+  const pending = streak < CHURN_VISITS && baseline.text !== text && (baseline === base.latest ? changed : worthShowing(baseline.text, text));
+  return { ...who, latest: { text, at: now, seen: now }, prev: pending ? baseline : base.latest, ...(pending ? { pending: true as const } : {}), ...(streak ? { streak } : {}) };
 }
 
 /** Rows to keep and keys to delete: expired rows go, then the least recently seen until the page and size caps hold. */
@@ -167,7 +190,11 @@ function readSnapshot(raw: unknown): Snapshot | undefined {
   const s = raw as Snapshot | null | undefined;
   const ok = (v: Version | undefined) => !!v && typeof v.text === "string" && typeof v.at === "number" && typeof v.seen === "number";
   if (!s || typeof s !== "object" || typeof s.url !== "string" || !ok(s.latest)) return undefined;
-  return { url: s.url, ...(typeof s.profile === "string" ? { profile: s.profile } : {}), latest: s.latest, ...(ok(s.prev) ? { prev: s.prev } : {}) };
+  const prev = ok(s.prev);
+  return {
+    url: s.url, ...(typeof s.profile === "string" ? { profile: s.profile } : {}), latest: s.latest, ...(prev ? { prev: s.prev } : {}),
+    ...(prev && s.pending === true ? { pending: true as const } : {}), ...(typeof s.streak === "number" && s.streak > 0 ? { streak: s.streak } : {}),
+  };
 }
 
 // ---------------------------------------------------------------- what changed
@@ -193,10 +220,143 @@ export function changedSince(prev: string, next: string): Changes {
   }
   let removed = 0;
   for (const n of before.values()) removed += n;
+  return { added, removed, unchanged, summary: countsText(added, removed) };
+}
+
+/** "2 paragraphs added, 1 removed", "1 paragraph removed", "No changes". */
+export function countsText(added: number, removed: number): string {
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  const summary = !added && !removed ? "No changes"
+  return !added && !removed ? "No changes"
     : [added ? `${plural(added, "paragraph")} added` : "", removed ? (added ? `${removed} removed` : `${plural(removed, "paragraph")} removed`) : ""].filter(Boolean).join(", ");
-  return { added, removed, unchanged, summary };
+}
+
+// ---------------------------------------------------------------- the diff and its noise filter
+
+export interface DiffEntry { kind: "added" | "removed"; text: string }
+type Step = { kind: "same" | "added" | "removed"; text: string };
+
+/** Above this many cells (paragraphs before × after, once the common start and end are set aside) the lists are not lined up. */
+const MAX_LCS_CELLS = 1_000_000;
+
+/**
+ * Paragraphs in reading order, each kept, added or removed: the longest common subsequence after the common start and end are
+ * set aside. Two very long, very different lists fall back to "what is only before" then "what is only after".
+ */
+export function diffParagraphs(before: string[], after: string[]): Step[] {
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) start++;
+  let endB = before.length, endA = after.length;
+  while (endB > start && endA > start && before[endB - 1] === after[endA - 1]) { endB--; endA--; }
+  const b = before.slice(start, endB), a = after.slice(start, endA);
+  const mid: Step[] = [];
+  const n = b.length, m = a.length;
+  if (n * m > MAX_LCS_CELLS) {
+    const left = new Map<string, number>();
+    for (const p of a) left.set(p, (left.get(p) ?? 0) + 1);
+    const keptB: boolean[] = b.map((p) => { const c = left.get(p) ?? 0; if (c > 0) { left.set(p, c - 1); return true; } return false; });
+    const right = new Map<string, number>();
+    for (const p of b) right.set(p, (right.get(p) ?? 0) + 1);
+    b.forEach((p, i) => { if (!keptB[i]) mid.push({ kind: "removed", text: p }); });
+    for (const p of a) {
+      const c = right.get(p) ?? 0;
+      if (c > 0) { right.set(p, c - 1); mid.push({ kind: "same", text: p }); } else mid.push({ kind: "added", text: p });
+    }
+  } else {
+    const w = m + 1;
+    const t = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i * w + j] = b[i] === a[j] ? t[(i + 1) * w + j + 1] + 1 : Math.max(t[(i + 1) * w + j], t[i * w + j + 1]);
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (b[i] === a[j]) { mid.push({ kind: "same", text: b[i] }); i++; j++; }
+      else if (t[(i + 1) * w + j] >= t[i * w + j + 1]) mid.push({ kind: "removed", text: b[i++] });
+      else mid.push({ kind: "added", text: a[j++] });
+    }
+    while (i < n) mid.push({ kind: "removed", text: b[i++] });
+    while (j < m) mid.push({ kind: "added", text: a[j++] });
+  }
+  return [...before.slice(0, start).map((text) => ({ kind: "same" as const, text })), ...mid, ...after.slice(endA).map((text) => ({ kind: "same" as const, text }))];
+}
+
+const MONTHS = "jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december";
+const WEEKDAYS = "mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday";
+const RELATIVE = "today|yesterday|tomorrow|now|ago|am|pm|utc|gmt|sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours|day|days|week|weeks|month|months|year|years|yr|yrs";
+const TIME_WORD = new RegExp(`(?<![\\p{L}\\p{N}])(?:${MONTHS}|${WEEKDAYS}|${RELATIVE})\\.?(?![\\p{L}\\p{N}])`, "giu");
+const NUMBER = /\d+(?:[.,:/-]\d+)*(?:st|nd|rd|th)?/g;
+
+/**
+ * A paragraph with every number, date, time and relative-time word replaced by one placeholder: two paragraphs with the same key
+ * differ only in figures and timestamps ("Updated 5 minutes ago" and "Updated 2 hours ago"; "06:20" and "06:40"; "€22" and "€24").
+ */
+export function noiseKey(paragraph: string): string {
+  return paragraph.toLowerCase().replace(NUMBER, "#").replace(TIME_WORD, "#").replace(/#(?:[\s.,:/\-–—+]*#)*/g, "#").replace(/\s+/g, " ").trim();
+}
+
+/** Words in a paragraph: tokens with a letter, plus one per two characters of a script written without spaces. */
+export function wordCount(paragraph: string): number {
+  const dense = (paragraph.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/gu) ?? []).length;
+  return paragraph.split(/\s+/).filter((w) => /\p{L}/u.test(w) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(w)).length + Math.floor(dense / 2);
+}
+
+export interface Meaningful { entries: DiffEntry[]; added: number; removed: number }
+
+/**
+ * The changes worth showing between two texts, in reading order. Dropped as noise: whitespace (the folded texts are equal), a
+ * removed and an added paragraph that differ only in numbers, dates and times or that only moved (same noiseKey), and paragraphs
+ * of fewer than MIN_PARAGRAPH_WORDS words.
+ */
+export function meaningfulChanges(before: string, after: string): Meaningful {
+  const fold = (t: string) => t.replace(/\s+/g, " ").trim();
+  if (fold(before) === fold(after)) return { entries: [], added: 0, removed: 0 };
+  const steps = diffParagraphs(paragraphsOf(before), paragraphsOf(after)).filter((e) => e.kind !== "same") as DiffEntry[];
+  const removedByKey = new Map<string, number[]>();
+  steps.forEach((e, i) => {
+    if (e.kind !== "removed") return;
+    const k = noiseKey(e.text);
+    removedByKey.set(k, [...(removedByKey.get(k) ?? []), i]);
+  });
+  const drop = new Set<number>();
+  steps.forEach((e, i) => {
+    if (e.kind !== "added") return;
+    const twin = removedByKey.get(noiseKey(e.text));
+    if (twin?.length) { drop.add(i); drop.add(twin.shift()!); }
+  });
+  const entries = steps.filter((e, i) => !drop.has(i) && wordCount(e.text) >= MIN_PARAGRAPH_WORDS).map((e) => ({ kind: e.kind, text: e.text }));
+  return { entries, added: entries.filter((e) => e.kind === "added").length, removed: entries.filter((e) => e.kind === "removed").length };
+}
+
+/** Whether two texts differ by more than noise. */
+export function worthShowing(before: string, after: string): boolean {
+  return meaningfulChanges(before, after).entries.length > 0;
+}
+
+export interface PendingChanges extends Meaningful {
+  /** When the person last saw the baseline text. */
+  since: number;
+  /** `latest.at` of the version the diff leads to: what `acknowledge` moves the baseline to. */
+  at: number;
+}
+
+/** The unseen changes of a snapshot (baseline → latest), or undefined when there is nothing worth a chip. */
+export function pendingChanges(s: Snapshot | undefined): PendingChanges | undefined {
+  if (!s?.pending || !s.prev || (s.streak ?? 0) >= CHURN_VISITS) return undefined;
+  const c = meaningfulChanges(s.prev.text, s.latest.text);
+  return c.entries.length ? { ...c, since: s.prev.seen, at: s.latest.at } : undefined;
+}
+
+/** When, relative to now: a time today ("09:41"), "yesterday", a weekday within the week ("Tue"), else a date ("3 Nov"). */
+export function sinceWord(since: number, now: number, locale?: string): string {
+  const d = new Date(since), n = new Date(now);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(n) - day(d)) / 86_400_000);
+  if (days <= 0) return d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  if (days === 1) return "yesterday";
+  if (days < 7) return d.toLocaleDateString(locale, { weekday: "short" });
+  return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
+}
+
+/** The chip's label: "Changed since Tue: 2 paragraphs added, 1 removed". */
+export function changeLabel(c: { added: number; removed: number; since: number }, now: number, locale?: string): string {
+  return `Changed since ${sinceWord(c.since, now, locale)}: ${countsText(c.added, c.removed)}`;
 }
 
 // ---------------------------------------------------------------- the store
@@ -218,6 +378,11 @@ export interface SnapshotStore {
   record(cap: Capture): Promise<boolean>;
   /** The page's snapshot, without versions older than 30 days. */
   read(url: string, profile?: string): Promise<Snapshot | undefined>;
+  /**
+   * The person has seen the changes that lead to the version first seen at `at` (they opened the diff): the baseline moves
+   * forward to it. Does nothing when the page has moved on since (its newer changes stay unseen). Answers whether it moved.
+   */
+  acknowledge(url: string, profile: string | undefined, at: number): Promise<boolean>;
   /** How many pages are kept. */
   count(): Promise<number>;
   /** Delete one page's snapshot. */
@@ -276,6 +441,17 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       if (!s || s.url !== u || (s.profile ?? "") !== (profile ?? "")) return undefined;
       return expire(s, now(), limits.keepMs);
     },
+    acknowledge: (url, profile, at) => serial(async () => {
+      if (!enabled()) return false;
+      const u = normalisePageUrl(url);
+      if (!u) return false;
+      const key = LOOK_KV.page(snapshotKey(u, profile));
+      const s = readSnapshot(await kv.get<unknown>(key));
+      if (!s || s.url !== u || (s.profile ?? "") !== (profile ?? "") || !s.pending || s.latest.at !== at) return false;
+      const { pending: _seen, ...rest } = s;
+      await kv.set(key, rest);
+      return true;
+    }),
     async count() {
       const t = now();
       return readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.filter((r) => t - r.seen <= limits.keepMs).length;

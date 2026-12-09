@@ -3,8 +3,10 @@ import { useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { mcpTick } from "../../state";
+import { labPremended } from "../../state/labSignals";
+import { mcpStartError, planFix } from "../common/fixPlanners";
 import { useAction, useLoad, useWatch } from "../common/hooks";
-import { ErrorState, Loading } from "../common/ui";
+import { ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { EFFECT_TEXT, STATUS_META, bodyOf, consentText, draftOfServer, emptyMcpDraft, primaryAction, validateMcp, type McpDraft, type McpServer } from "./mcpServersModel";
@@ -17,6 +19,14 @@ export function McpServers(props: PageProps) {
   const [editing, setEditing] = useState<{ editing: boolean; draft: McpDraft } | undefined>();
   const [consent, setConsent] = useState<McpServer | undefined>();
   const servers = list.data?.servers ?? [];
+  // Pre-mended: a server that is on but cannot start (its command is not installed, a vault item it names is gone) gets
+  // "turn it off" staged (fixPlanners.ts); one card, for the first such server.
+  const broken = labPremended.value ? servers.find((s) => mcpStartError(s)) : undefined;
+  const brokenErr = broken && mcpStartError(broken);
+  const serverFix = useStagedFix(broken && brokenErr ? planFix(brokenErr, {
+    server: broken,
+    setEnabled: async (name, on) => { await api.mcpAction(name, on ? "enable" : "disable"); void list.reload(); },
+  }) : undefined, brokenErr?.message);
 
   const run = async (s: McpServer, action: "start" | "stop" | "enable" | "disable") => {
     const r = await act.run(() => api.mcpAction(s.name, action));
@@ -36,6 +46,7 @@ export function McpServers(props: PageProps) {
         <Setting id="add-server" title="Add server" sub="Each server needs your OK once." help="Mini starts a server only when it is needed. If you later change what it runs, Mini asks again."
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
+        {labPremended.value && serverFix && <ErrorState title="An MCP server cannot start" error={serverFix.message} fix={serverFix} />}
         {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot load the servers" safe="Your servers and their settings were not changed." />
           : list.loading && !list.data ? <Loading rows={2} />
           : (

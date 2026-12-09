@@ -430,7 +430,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (msg.text === "" || msg.private) { clearLassoSelection(a.id); break; } // empty = cleared; a private selection is never acted on
           if (hid || !el || focused.value?.id !== it.id) break;
           setLassoSelection({
-            app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title,
+            app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title, item: it.id,
             rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
           });
           break;

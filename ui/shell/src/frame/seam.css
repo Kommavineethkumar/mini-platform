@@ -1,0 +1,34 @@
+/* Living seams, the drawn seam (SeamMark.tsx; mock screen 56). The mark shares the grip's grid cell (the 1 px track
+   between two columns) and lets presses through to the grip, except on its count button. At rest a seam with history is
+   a quietly tinted hairline; a new crossing glows once. Under reduced motion the tint stays and nothing animates. */
+.seam-mark { position: relative; pointer-events: none; z-index: 7; /* style-ok: one above the grip (z 6, styles.css) so the count shows over its hairline */ }
+.seam-line { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; pointer-events: none; background: color-mix(in srgb, var(--sys-accent) 55%, var(--line)); }
+@keyframes seam-glow {
+  from { background: var(--sys-accent); box-shadow: 0 0 10px var(--sys-accent); /* style-ok: the seam glow from mock 56 (.grip.v.glow); no kit glow token */ }
+  to { background: color-mix(in srgb, var(--sys-accent) 55%, var(--line)); box-shadow: 0 0 0 transparent; }
+}
+.seam-line.fresh { animation: seam-glow 1.2s var(--ease) 1; }
+:root[data-motion="reduced"] .seam-line.fresh { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .seam-line.fresh { animation: none; } }
+
+/* The count sits below the pane headers, beside the stretch of divider people grab, never over the whole of it. */
+.seam-badge { position: absolute; top: var(--sp-12); left: 0; translate: -50% 0; pointer-events: auto; display: inline-flex; align-items: center; gap: var(--sp-05);
+  min-width: 22px; height: 20px; padding: 0 var(--sp-15); border-radius: var(--r-pill); border: 1px solid var(--hair); background: var(--raised); box-shadow: var(--pill-shadow);
+  color: var(--ink2); font: inherit; font-size: var(--fs-micro); line-height: 1; cursor: pointer; white-space: nowrap; }
+.seam-badge:hover, .seam-badge[data-open] { color: var(--ink); }
+.seam-badge:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.seam-badge .n { font-variant-numeric: tabular-nums; }
+
+.seam-ledger { position: absolute; top: var(--sp-12); left: var(--sp-4); width: max-content; max-width: 280px; pointer-events: none;
+  padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--sheet); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
+.seam-ledger[hidden] { display: none; }
+.seam-ledger .lg-sub { color: var(--ink2); }
+.seam-ledger .lg-foot { margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-micro); }
+
+@media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } }
+
+/* Stacked panes (styles.css reflow) have no grips, so no seams either. */
+@media (max-width: 1110px) { .shell:not(.nosb) .panes[data-cols="3"] > .seam-mark { display: none; } }
+@media (max-width: 830px) { .shell:not(.nosb) .panes[data-cols="2"] > .seam-mark { display: none; } }
+@media (max-width: 870px) { .shell.nosb .panes[data-cols="3"] > .seam-mark { display: none; } }
+@media (max-width: 600px) { .shell.nosb .panes[data-cols="2"] > .seam-mark { display: none; } }

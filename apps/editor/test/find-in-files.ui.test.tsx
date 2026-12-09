@@ -61,3 +61,37 @@ it("leaves composition keys alone and opens a result only on fresh Enter", async
   expect(key("Enter").defaultPrevented).toBe(true);
   expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/current.txt", line: 1, column: 1 });
 });
+
+it("searches settled input once without searching or opening interim composition", async () => {
+  document.body.append(root);
+  const pick = vi.fn();
+  const onQuery = vi.fn();
+  const run = vi.fn().mockResolvedValueOnce(result("/fixture/old.txt")).mockResolvedValueOnce(result("/fixture/新しい.txt"));
+  await act(() => { render(<FindInFiles initial="needle" run={run} onQuery={onQuery} onPick={pick} onClose={() => {}} />, root); });
+  const input = root.querySelector<HTMLInputElement>("input")!;
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("old.txt"));
+  const old = root.querySelector<HTMLElement>('[role="option"]')!;
+  const fire = (type: string) => input.dispatchEvent(new Event(type, { bubbles: true }));
+  await act(() => {
+    fire("compositionstart");
+    input.value = "新し";
+    fire("input");
+    old.click();
+  });
+  expect(input.value).toBe("新し");
+  expect(root.querySelector('[role="option"]')).toBeNull();
+  expect(pick).not.toHaveBeenCalled();
+  await new Promise(resolve => setTimeout(resolve, 320));
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(onQuery.mock.calls).toEqual([["needle"]]);
+  await act(() => {
+    input.value = "新しい";
+    fire("compositionend");
+    fire("input");
+  });
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("新しい.txt"));
+  expect(run.mock.calls.map(([query]) => query)).toEqual(["needle", "新しい"]);
+  expect(onQuery.mock.calls).toEqual([["needle"], ["新しい"]]);
+  await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/新しい.txt", line: 1, column: 1 });
+});

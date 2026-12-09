@@ -7,11 +7,13 @@ import { capabilityInfo } from "../common/capabilities";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { grantsToRevoke, heldLines, tileName } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
+import { labPremended } from "../../state/labSignals";
+import { appSettingError, planFix } from "../common/fixPlanners";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
 import { apps as appsSignal } from "../../state";
 import { scopeLabel, scopeParam } from "../common/scopes";
-import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page } from "../common/ui";
+import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page, useStagedFix } from "../common/ui";
 import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
 import { SurfacePicker } from "../common/SurfacePicker";
@@ -42,6 +44,13 @@ export function AppSettings(props: {
     const v = initialValues(defs, a.settings);
     setValues(v); setSaved(v); setErrors({});
   }, [a?.id, a?.version, JSON.stringify(a?.settings)]);
+  // Pre-mended: a saved choice that is no longer one of its options blocks Save; putting that one choice back to its
+  // default in the form is staged (fixPlanners.ts). Nothing is saved until Save.
+  const choiceErr = labPremended.value && a ? appSettingError(defs, values) : undefined;
+  const choiceFix = useStagedFix(a && choiceErr ? planFix(choiceErr, {
+    app: a.id, defs, values,
+    setValue: (key, v) => { setValues((cur) => ({ ...cur, [key]: v })); setErrors((cur) => { const { [key]: _gone, ...rest } = cur; return rest; }); },
+  }) : undefined, choiceErr ? choiceErr.message : undefined);
 
   if (app.error && !a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><ErrorState error={app.error} onRetry={app.reload} /></Body></Page>;
   if (!a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><Loading /></Body></Page>;
@@ -130,6 +139,7 @@ export function AppSettings(props: {
 
         {defs.length > 0 && (
           <Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
+            {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
             <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
               {defs.map((d, i) => <SettingField def={d} first={i === 0} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} />)}
             </div>

@@ -16,6 +16,8 @@ import { DitherBackdrop } from "./DitherBackdrop";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { ReplayButton, ReplayUndoToast } from "./Replay";
+import { replayLocked } from "./replay";
 import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 
@@ -122,7 +124,7 @@ function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: b
 }
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
-const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean }) {
+const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, replay }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** Replay (labs): whether "Rewind to here" is locked; absent while the lab is off. */ replay?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(it.text);
   const [busy, setBusy] = useState(false);
@@ -169,15 +171,16 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   return (
     <div class="msg-user-row">
       {versions && <TurnVersions c={c} v={versions} busy={!!running} />}
-      {canEdit && (
+      {(canEdit || replay !== undefined) && (
         <span class="msg-user-acts">
-          {typeof c.branchChatFromItem === "function" && (
+          {replay !== undefined && <ReplayButton c={c} itemId={it.id} locked={replay} />}
+          {canEdit && typeof c.branchChatFromItem === "function" && (
             <span class="ag-turn-actions" role="group" aria-label="Branch or fork from this message">
               <IconButton icon="branch" size={13} label="Branch from this message: try it another way and keep this thread" onClick={() => void c.branchChatFromItem(it.id, { edit: true })} />
               <IconButton icon="split" size={13} label="Fork into a new chat from this message" onClick={() => void c.forkChat(it.id)} />
             </span>
           )}
-          <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={() => setEditing(true)} />
+          {canEdit && <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={() => setEditing(true)} />}
         </span>
       )}
       <div class="msg-user">
@@ -196,6 +199,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   prev.it === next.it &&
   prev.canEdit === next.canEdit &&
   prev.busy === next.busy &&
+  prev.replay === next.replay &&
   prev.versions?.index === next.versions?.index &&
   prev.versions?.members.length === next.versions?.members.length &&
   (prev.versions === next.versions || !!prev.versions?.members.every((m, i) => m.id === next.versions?.members[i]?.id && m.label === next.versions?.members[i]?.label)),
@@ -642,6 +646,8 @@ export function Chat({ c }: { c: Controller }) {
   const branchCount = conv?.branches?.length ?? 0;
   const activeBranch = branchCount > 1 ? conv!.branches!.find((b) => b.id === (conv!.activeBranchId ?? MAIN_BRANCH_ID)) : undefined;
   const v2 = typeof c.toggleInspector === "function";
+  // Replay (labs, `labsReplay`): "Rewind to here" on your messages and the Undo toast; absent while the lab is off.
+  const replay = conv && typeof c.replayEnabled === "function" && c.replayEnabled() ? replayLocked(s) : undefined;
 
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
@@ -717,7 +723,7 @@ export function Chat({ c }: { c: Controller }) {
               )}
               {conv.items.map((it, i) => i < start ? null :
                 it.kind === "user" ? (
-                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} /></div>
+                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} /></div>
                 ) : it.kind === "note" ? (
                   <div class="note-line" key={it.id} data-item={it.id} role="status"><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
@@ -743,6 +749,7 @@ export function Chat({ c }: { c: Controller }) {
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
+        {replay !== undefined && page === "chat" && <ReplayUndoToast c={c} s={s} />}
       </main>
       {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}
       {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}

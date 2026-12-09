@@ -336,7 +336,7 @@ QUEUE = [
          ev=[('missing', 'Screen 09: no origin tag on data; the agent has only a per-turn tainted boolean that picks a memory scope.', 'browse.md §8'),
              ('missing', 'No stain on values, no wash with a contact, no Vouch step.', 'agent-trust.md §8 (name-only)')],
          pr='Carry an origin on values: strings the browser wraps as untrusted (apps/browser/src/core/injection.ts) keep a tag through the agent guard (apps/agent/src/core/guard.ts) onto tool arguments, and a call that would send one raises a "stained" flag on the request. Tests only; the hatching on the approval card (merged) comes next.',
-         built=LABS + ': agent-side origin tracking (apps/agent/src/core/stain.ts) and a "stained" flag on the run step for calls that send page text out of Mini. Not yet shown on the approval card: the Rust host has to carry the flag on the request, and the card has to draw it.'),
+         built=LABS + 'ErrorCard in the kit (a slim version of the kit\'s existing FailureCard) and ErrorState drawing it, with a "What is safe" line only where the caller can say it truthfully. Round four adds a staged fix with Fix it and Undo for three real failures: a model route to a provider that was removed, an MCP server that is on but cannot start, and an app setting whose saved choice is no longer an option. On by default.'),
     dict(n='Kin: pull a thread', href='sidebar.html#kin', S=4, U=4, F=3, top=3, size='M',
          spec='ROOMS-SPEC.md §3.8, open question 11', after='Rooms (merged)', flows=['TAB-18'],
          ev=[('missing', 'SbEntry has no kin field and no app publishes one; needs a contract change in packages/types.', 'shell-sidebar.md §11 (3.8)')],
@@ -366,7 +366,7 @@ QUEUE = [
          spec='moonshots.html#customs; CRITIQUE.md §8.1', after='Rooms (merged)',
          ev=[('missing', 'No report searched for Customs; it stands on Rooms, which have 0 of 26 requirements shipped.', 'shell-sidebar.md §11; CRITIQUE.md §8.1')],
          pr='Tag each agent memory write with the room it was made in (apps/agent/src/core/memory) so a later run can be limited to one room; no wall yet, only the tag and a test that a run in room A cannot read room B\'s tagged items.',
-         built=LABS + ': Agent notes carry the room they were written in, a run in a room reads only shared notes and its own room\'s, and the shell tells only the Agent its room through a new room bridge message (CONTRACT §5). The Memory sheet shows a room chip. No wall at the border yet.'),
+         built=LABS + 'Agent notes carry the room they were written in, a run in a room reads only shared notes and its own room\'s, and the shell tells only the Agent its room through a room bridge message (CONTRACT §5). Round four adds the wall: when another room\'s note would answer better, the run gets a customs note naming that room and never the content, and the step shows "Bring it into this room", which only the person can press and which copies that one note. Off by default: only memory is walled, and the stop rule rests on an untested word-match margin.'),
     dict(n='What it can touch', href='portal.html#touch', S=3, U=5, F=4, top=8, size='M', first=5,
          spec='portal.html#touch; screens 14 and 47', flows=['LIB-03', 'LIB-04', 'LIB-05', 'LIB-09', 'BLD-02'],
          ev=[('partial', 'capabilityInfo gives one sentence per capability, shown as a list: no lit map, no press-to-revoke, no new access lit on update.', 'portal.md §2b')],
@@ -377,7 +377,7 @@ QUEUE = [
          flows=['SRC-01', 'SRC-02', 'SRC-05', 'SRC-06', 'SRC-15', 'SRC-16', 'SRC-17', 'SRC-18'],
          ev=[('partial', 'Screen 07: the palette is centred in the window, not anchored to the pane; no previews.', 'start-command.md §3')],
          pr='Anchor ⌘K to the focused pane: Palette.tsx reads the focused pane\'s rect from Panes.tsx, opens over it and lists that app\'s own verbs first. Previews of a verb\'s result are the next PR.',
-         built=LABS + ': ⌘K opens over the focused pane (panes 420px wide or more) with a tab pointing at it, and the app\'s own commands lead under "In <app>" with a small boost while typing. The global hotkey palette stays unanchored. Previews not built. On by default since round three.'),
+         built=LABS + '⌘K opens over the focused pane (panes 420px wide or more) with a tab pointing at it, and the app\'s own commands lead under "In <app>" with a small boost while typing. Round four adds previews for the shell\'s own layout commands: a ghost outline of where the pane will go, drawn over the panes; nothing changes until Return. Apps\' actions get no preview until the action catalog can declare one. On by default since round three.'),
     dict(n='Ask from where it asked', href='browse.html#ask-where', S=3, U=5, F=3, top=None, size='S',
          spec='browse.html#ask-where; browse.md §12 item 9', flows=['BRW-12', 'BRW-15'],
          ev=[('partial', 'Screen 10: a permission bar with Allow / Block and a remember box, not anchored to the asking element.', 'browse.md screens')],
@@ -386,7 +386,8 @@ QUEUE = [
     dict(n='Replay', href='agent.html#replay', S=3, U=5, F=3, top=None, size='M',
          spec='agent.html#replay; screen 65', flows=['AGT-22', 'AGT-08', 'AGT-24'],
          ev=[('partial', 'RewindScrubber exists in the kit (used by Notes) and the agent has per-run file rewind; no scrubber over runs, no "world at this step".', 'agent-trust.md §8')],
-         pr='A turn picker: "Rewind to here" on a message in apps/agent/src/ui/Chat.tsx, using the per-run file rewind in core/rewind-files.ts, with an "Undo rewind" toast.'),
+         pr='A turn picker: "Rewind to here" on a message in apps/agent/src/ui/Chat.tsx, using the per-run file rewind in core/rewind-files.ts, with an "Undo rewind" toast.',
+         built=LABS + 'a turn picker: "Rewind to here" on a message checks what it will take back (later messages, file changes from their kept checkpoints, and a "Can\'t be taken back" list for sends and web steps), sets the later turns aside as a branch, reverts files through the existing checked restore, and offers "Undo rewind" until the next message. Off by default: it changes files and has not been tried in a running Mini.'),
     dict(n='Pre-mended', href='settings.html#premended', S=3, U=4, F=3, top=None, size='M', first=4,
          spec='settings.html#premended; settings-looks.md §7 slice 2',
          flows=['STA-02', 'STA-03', 'STA-05', 'STA-07', 'STA-10', 'STA-11', 'STA-12', 'STA-14', 'STA-16', 'STA-17', 'STA-18', 'STA-20'],
@@ -401,11 +402,12 @@ QUEUE = [
          spec='browse.html#look-again; screen 08; start-command.md §7 item 20',
          ev=[('missing', 'Screen 08: no retained page text and no "changed since you looked".', 'start-command.md §3; agent-trust.md §8')],
          pr='Opt-in page text snapshots: apps/browser keeps the reader-extracted text of visited pages for 30 days on this device, with "Forget what Mini saw". The diff in the address bar is the next PR.',
-         built=LABS + ': the Browser keeps the reader text of http(s) pages you visit (not private or Agent tabs, not pages that look signed in) on this device for 30 days, with the version before it, and "Forget what Mini saw" on the History page. Off by default: it stores page text and shows nothing yet; the diff in the address bar is next.'),
+         built=LABS + 'the Browser keeps the reader text of http(s) pages you visit (not private or Agent tabs, not pages that look signed in) on this device for 30 days, with "Forget what Mini saw" on the History page. Round four adds the diff: a chip by the address bar ("Changed since Tue: 2 paragraphs added, 1 removed") opens added and removed paragraphs, with a noise filter and a churn rule. Off by default: the filter also hides price changes, and it has not been tried in a running Mini.'),
     dict(n='Tide', href='command.html#tide', S=4, U=3, F=3, top=None, size='M',
          spec='command.html#tide; start-command.md §7 items 3 and 10', flows=['NTF-01', 'NTF-02', 'NTF-09', 'NTF-10'],
          ev=[],
-         pr='The toast timer in the kit: pause on hover and focus, a countdown bar and an undo window (start-command.md §7 item 3), the first piece Tide\'s rising line is built from.'),
+         pr='The toast timer in the kit: pause on hover and focus, a countdown bar and an undo window (start-command.md §7 item 3), the first piece Tide\'s rising line is built from.',
+         built=LABS + 'the kit toast stack can time its own toasts: they pause while pointed at or focused, show a thin countdown bar (still under reduced motion), and a toast with an action such as Undo stays at least 8 seconds. Approval requests are never timed. On by default: it only makes notices easier to catch. The rising line and triage are not built.'),
     dict(n='Half-remembered', href='command.html#recall', S=3, U=4, F=3, top=None, size='M-L',
          spec='command.html#recall; screen 71', flows=[],
          ev=[('missing', 'Screen 71: no clue form, no fuzzy ranking; only a 20-step layout undo, no stored layout history.', 'browse.md §8')],
@@ -414,7 +416,8 @@ QUEUE = [
     dict(n='Copy as call', href='frontier.html#copy-as-call', S=3, U=4, F=3, top=None, size='M',
          spec='frontier.html#copy-as-call; screen 72', flows=['SET-40'],
          ev=[('partial', 'Screen 72: the mini CLI and mini serve exist; no per-control call view or copy.', 'browse.md §8')],
-         pr='Hold ⌥ in the palette to show each action row\'s `mini call` line with Copy, read from the action catalog the palette already lists.'),
+         pr='Hold ⌥ in the palette to show each action row\'s `mini call` line with Copy, read from the action catalog the palette already lists.',
+         built=LABS + "holding Option in ⌘K shows each action's real `mini call` line (placeholders from its input schema, never typed values) with Copy, and Option+C copies the selected one. Off by default: holding Alt alone may open the native menu on Windows and Linux, which is untested."),
     dict(n='Gravity, with Pins as places', href='sidebar.html#gravity', S=3, U=4, F=4, top=None, size='M',
          spec='sidebar.html#gravity, #places; screen 57', flows=['TAB-04'],
          ev=[('missing', 'Screen 57: no tab gravity (name grep, so "no hit", not proof).', 'shell-sidebar.md §8')],
@@ -428,7 +431,7 @@ QUEUE = [
          spec='shell.html#living-seams, #demo-nobody; screen 56',
          ev=[('missing', 'Screen 56: no seam or quote-selection code found (name grep).', 'shell-sidebar.md §8')],
          pr='A seam log: when a value is pasted or dropped from one pane into another, ui/shell records {from, to, kind, at} for the session, with a test. The drawn seam reads it next.',
-         built=LABS + ': a session-only seam log of intents one pane sends another (kinds only, never content), shown in Settings › Labs. Pastes and drops are not seen yet: apps use the native clipboard, and tab drops need Panes.tsx. Off by default: nothing to see yet.'),
+         built=LABS + 'a session-only seam log of intents, Browser tab moves and Lasso sends between panes (kinds only, never content), drawn on the divider between two panes as a quiet line with a count, and a ledger on hover or focus. Off by default: pastes and drags inside apps are not seen yet, and native pages cover the mark.'),
 ]
 for c in FIRST + QUEUE:
     for fid in c.get('flows', []):
@@ -525,7 +528,7 @@ w('## Next build queue')
 w('')
 w('Ranked by value times gap. **Value** is Surprise x Usefulness from `CRITIQUE.md` (§2, §7.1, §8.1; the top ten of §8.3 is marked). **Gap** is the concept\'s own status in the reports (Missing 1, Partial 0.6, Shipped but unverified 0.2, Shipped 0), averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card + Trust ledger are not in the queue: they are merged to main (PR 7, from `%s`), shipped on the TypeScript side and opt-in, and the Rust host half of Trust is being built separately on its own branch. Items that stood on them say so in the After column and can start now.' % BRANCH)
 w('')
-w('%d items have a first step built on `%s`, each behind its own switch in Settings › Labs except Earned leash, which has nothing to show until it is wired into the Trust ledger. Five are on by default because they work fully and never let the Agent do more without asking (Change it by pointing, What it can touch, The bar knows the pane, Pre-mended, Gravity); the rest are off, each for the reason in its row (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
+w('%d items have a first step built on `%s`, each behind its own switch in Settings › Labs except Earned leash, which has nothing to show until it is wired into the Trust ledger. Six are on by default because they work fully and never let the Agent do more without asking (Change it by pointing, What it can touch, The bar knows the pane, Pre-mended, Gravity, Tide); the rest are off, each for the reason in its row (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
     sum(1 for c in queue_out if c['built']), LABS_BRANCH, ', '.join('%d %s' % (c['rank'], c['n']) for c in queue_out if c['built'])))
 w('')
 w('| # | Concept | S x U | Gap | Score | Size | Comes from | After | First PR-sized step | Built so far |')
