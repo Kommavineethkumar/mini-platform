@@ -14,9 +14,12 @@ import { coerceInput, initialValues, isReady, schemaToFields, type Field, type F
 import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps, winH, winW } from "../state/store";
 import { CORE } from "../state/layout";
-import { labBar } from "../state/labs";
+import { labBar, labCopyCall } from "../state/labs";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
+import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
+import { callLine } from "./palette/call";
+import { shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
 import { paletteCommands, runCommand } from "./commands";
@@ -41,6 +44,8 @@ import { shellAppActions } from "../state/nativeAppMenu";
 import { isDesktop } from "../state/popWindows";
 import "./palette.css";
 import "./palette/bar.css";
+import "./palette/call.css";
+import "./palette/preview.css";
 
 type PaletteScope = Scope | "clipboard" | "windows" | "snippets" | "emoji";
 const SCOPES: { value: PaletteScope; label: string }[] = [
@@ -446,6 +451,44 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
 
+  // Preview of a row's result (lab on, bar anchored): the shell's own pane and layout commands draw what they would do as a
+  // ghost over the panes, in the scrim under the bar. Reading the boxes changes nothing; only Return runs the row.
+  const curCommand = place && anchoredTo ? rowCommand(cur) : null;
+  const preview = useMemo<BarPreview | null>(() => {
+    if (!curCommand || !anchoredTo) return null;
+    const ctx = readPreviewContext(anchoredTo, layout.peek(), { w: wW, h: wH }, shellStageMode.peek() === "full-skin");
+    return ctx ? barPreview(curCommand, ctx) : null;
+  }, [curCommand, anchoredTo, place, wW, wH, lay]);
+
+  // "Copy as call" (labs.copycall): while ⌥ (Alt) is held, each action row shows its `mini call` line with Copy. Off: no
+  // listener, nothing shown.
+  const callOn = labCopyCall.value;
+  const [altHeld, setAltHeld] = useState(false);
+  const altRef = useRef(false);
+  useEffect(() => {
+    if (!callOn) { setAltHeld(false); return; }
+    const sync = (e: KeyboardEvent) => {
+      const held = e.key === "Alt" ? e.type === "keydown" : e.altKey;
+      if (held !== altRef.current) { altRef.current = held; setAltHeld(held); }
+    };
+    const drop = () => { altRef.current = false; setAltHeld(false); };
+    window.addEventListener("keydown", sync, true);
+    window.addEventListener("keyup", sync, true);
+    window.addEventListener("blur", drop);
+    return () => { window.removeEventListener("keydown", sync, true); window.removeEventListener("keyup", sync, true); window.removeEventListener("blur", drop); drop(); };
+  }, [callOn]);
+  const showCalls = callOn && altHeld && !locked;
+  /** The row's `mini call` line, its input as placeholders from the action's schema (never the form's values). */
+  const callOf = (it: PaletteItem | undefined): string | null => (it?.kind === "action" ? callLine(it.data as ActionInfo, schemaToFields((it.data as ActionInfo).input)) : null);
+  const copyCall = (it: PaletteItem | undefined) => {
+    const line = callOf(it);
+    if (!line) return;
+    void navigator.clipboard.writeText(line).then(
+      () => toast("Copied the call line.", { icon: "copy" }),
+      () => toast("Mini could not copy that. Select the line and copy it.", { icon: "warn" }),
+    );
+  };
+
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);
   useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null]);
   useEffect(() => { setSel(0); }, [q, scope]);
@@ -647,6 +690,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   const onKey = (e: KeyboardEvent) => {
+    // ⌥C copies the selected row's call line (the `code` is read, since ⌥C types "ç" on a Mac keyboard).
+    if (callOn && e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyC") { e.preventDefault(); if (!locked) copyCall(cur); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(flat.length - 1, s + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -786,6 +831,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         );
       })()}
       {cur.kind === "verb" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Runs as you, with the text you typed.</div>}
+      {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
+      {showCalls && cur.kind === "action" && <div class="pal-call-detail"><div class="lbl">Run it from a terminal</div><div class="mono-box">{callOf(cur)}</div></div>}
     </div>
   );
 
@@ -793,7 +840,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   return (
     <>
-      {!standalone && <div class="pal-scrim" aria-hidden="true" onClick={close} />}
+      {!standalone && <div class="pal-scrim" aria-hidden="true" onClick={close}>
+        {preview && (
+          <div key={`${cur?.id}`} class="pal-ghost-layer" data-preview={preview.command}>
+            {preview.boxes.map((b, i) => (
+              <div key={i} class={`pal-ghost ${b.tone}`} style={{ left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` }}>
+                {i === preview.boxes.findIndex((x) => x.tone === "to") && <span class="pal-ghost-cap">Preview · ↵ commit · esc cancel</span>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>}
       <div ref={root} class={`palette${standalone ? " standalone" : ""}${place ? " anchored" : ""}`} role="dialog" aria-modal="true" aria-label={place ? `Command bar for ${anchor}` : "Command palette"}
         data-bar-pane={place ? anchoredTo ?? undefined : undefined}
         style={place ? { left: `${place.centre}px`, width: `${place.width}px`, "--pal-top": `${place.top}px` } : undefined}>
@@ -834,14 +891,28 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                 <div class="pal-sec" aria-hidden="true">{g.title}</div>
                 {g.items.map((it) => {
                   const selected = it.id === cur?.id;
-                  return (
-                    <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}`} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
+                  const call = showCalls ? callOf(it) : null;
+                  // The call line and the preview are the row's description (not its name), read after the title.
+                  const descId = call || (selected && preview) ? `${optionId(it.id)}-desc` : undefined;
+                  const row = (
+                    <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}${call ? " with-call" : ""}`} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
+                      aria-describedby={descId}
                       onMouseMove={() => { const i = flat.indexOf(it); if (i !== sel) setSel(i); }}
                       onClick={() => { const i = flat.indexOf(it); setSel(i); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
                       <ItemMark it={it} size={28} />
-                      <span class="tl"><span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}</span>
-                      {selected && <Kbd>↵</Kbd>}
+                      <span class="tl"><span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}
+                        {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
+                        {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
+                      </span>
+                      {selected && !call && <Kbd>↵</Kbd>}
                     </button>
+                  );
+                  if (!call) return row;
+                  return (
+                    <div key={it.id} class="pal-call-row">
+                      {row}
+                      <Button size="sm" icon="copy" class="pal-call-copy" tabIndex={-1} label={`Copy the call line for ${it.title}`} onClick={() => { setSel(flat.indexOf(it)); copyCall(it); }}>Copy</Button>
+                    </div>
                   );
                 })}
               </div>
@@ -854,6 +925,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         <div class="pal-foot" id="pal-hints">
           <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span><span><Kbd>⇥</Kbd> edit fields</span>
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
+          {callOn && !locked && (showCalls ? <span><Kbd>⌥C</Kbd> copy call</span> : <span><Kbd>⌥</Kbd> show calls</span>)}
           <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> close</span>
         </div>
       </div>

@@ -1,0 +1,36 @@
+/* "The bar knows the pane", previews (Labs: labs.bar, command.html#bar). The result of the selected row, drawn as ghost
+   outlines over the panes inside the palette's scrim (under the bar, over the dimmed panes). Decorative: the row's
+   description and the detail panel say the same in words. */
+.pal-ghost-layer { position: absolute; inset: 0; pointer-events: none; }
+.pal-ghost {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: var(--r-lg);
+}
+.pal-ghost.to {
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.pal-ghost.from {
+  border: 1px dashed color-mix(in srgb, var(--sheet) 70%, transparent);
+  background: color-mix(in srgb, var(--sheet) 8%, transparent);
+}
+.pal-ghost-cap {
+  position: absolute;
+  left: var(--sp-2);
+  bottom: var(--sp-2);
+  padding: var(--sp-05) var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+}
+/* Fades in when the selection lands on a row; with reduced motion it just appears. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .pal-ghost-layer { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .pal-ghost.to { border-color: Highlight; background: transparent; }
+  .pal-ghost.from { border-color: CanvasText; }
+}
