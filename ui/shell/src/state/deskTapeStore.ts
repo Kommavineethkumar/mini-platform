@@ -43,6 +43,8 @@ export const deskTape = signal<TapeRecord>(emptyTape);
 export const tapePreview = signal<string | null>(null);
 /** Rewind the desk is open. */
 export const rewindOpen = signal(false);
+/** The moment Rewind the desk's scrubber is on while it is open; null on "The desk now" or while it is closed. */
+export const rewindPick = signal<string | null>(null);
 
 let loaded = false;
 function ensureLoaded(now: number) {
@@ -212,7 +214,7 @@ export function wireDeskTape(): () => void {
     void activeWorkspaceId.value; void presenting.value; void lockedNow.value; void currentRoom.value;
     onDesk(on, l, rows, Date.now());
   });
-  const offLab = effect(() => { if (!labTape.value) { tapePreview.value = null; rewindOpen.value = false; } });
+  const offLab = effect(() => { if (!labTape.value) { tapePreview.value = null; rewindOpen.value = false; rewindPick.value = null; } });
   const onStorage = (e: StorageEvent) => { if (e.key === TAPE_KEY && loaded) deskTape.value = read(); };
   if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
   dispose = () => {
@@ -234,5 +236,6 @@ export function __resetTapeForTests(): void {
   deskTape.value = emptyTape;
   tapePreview.value = null;
   rewindOpen.value = false;
+  rewindPick.value = null;
   beforeTape = "thread";
 }

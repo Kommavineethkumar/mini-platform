@@ -19,4 +19,8 @@
 /* A fork's pane: in its header when it opened as it is now; in its empty column when it could not be put back. */
 .fk-pnote { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
 .fk-snote { display: flex; align-items: flex-start; gap: var(--sp-15); max-width: 36ch; margin: 0; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-sm); text-align: start; }
-@media (forced-colors: active) { .fk-branch, .fk-pnote, .fk-snote { border: 1px solid CanvasText; } }
+/* Under a head that is not the classic header (a pack frame's own pane head, or a pane alone on the stage). */
+.fk-pband { display: flex; align-items: center; gap: var(--sp-15); flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-bottom: 1px solid var(--hair); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); }
+.fk-pband .fk-pband-t { font-weight: var(--fw-semibold); white-space: nowrap; }
+.fk-pband .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (forced-colors: active) { .fk-branch, .fk-pnote, .fk-snote, .fk-pband { border: 1px solid CanvasText; } }

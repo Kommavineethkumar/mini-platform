@@ -87,7 +87,7 @@ describe("forking from a room", () => {
     const cols = columns(layout.value);
     expect(cols.map((c) => c.appId)).toEqual(["browser", "notes"]);
     expect(cols.map((c) => c.id)).not.toContain("t1");
-    expect(must(cols[0]).params).toEqual({ url: "https://github.com/mini/pull/12" });
+    expect(must(cols[0]).params).toEqual({ url: "https://github.com/mini/pull/12", fresh: true });
     expect(must(cols[0]).size).toBe(1.2);
     expect(closed).not.toHaveBeenCalled();
     expect(asIs(write.id)).toBe(before);

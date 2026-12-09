@@ -1,7 +1,9 @@
 // Fork the moment, desk scope (labs.fork; state/forkMoment.ts, state/forkMomentStore.ts), on screen:
 //   - ForkBranch: in the Rooms sidebar, while you are in a fork you have not kept, the desk you left and the fork side by
 //     side as two small screens with a branch between them, how each pane came back, and Keep, Back and Close.
-//   - ForkPaneNote: a short note in the header of a fork's pane that opened as it is now, not as it was.
+//   - ForkPaneNote: a short note in the header of a fork's pane that opened as it is now, not as it was. Where the classic
+//     header is not drawn (a pack frame draws its own pane head, or the pane stands alone on the stage), the same note is a
+//     thin band under the head, with the reason written out (`band`).
 //   - ForkSlotNote: in a fork's empty column, why that pane could not be put back (private then, or an app not installed).
 // Nothing here is drawn with the lab off, after Keep, or outside the fork room.
 import "./forkBranch.css";
@@ -73,13 +75,23 @@ export function ForkBranch() {
   );
 }
 
-/** In a fork's pane header: the pane opened as it is now, not as it was then. */
-export function ForkPaneNote({ item }: { item: ViewItem }) {
+/**
+ * In a fork's pane header: the pane opened as it is now, not as it was then. `band`: drawn as a band under a head that is
+ * not the classic header (a pack frame's own pane head, or none), where there is room to say why.
+ */
+export function ForkPaneNote({ item, band }: { item: ViewItem; band?: boolean }) {
   const live = liveFork();
   if (!live) return null;
   const key = paneKeyOf(layout.value, item.id, maxPanes.value as 1 | 2 | 3);
   const p = paneNote(live.fork, key, item.appId);
   if (!p) return null;
+  if (band) {
+    return (
+      <div class="fk-pband" role="note" aria-label={p.note} data-fork-band="">
+        <Icon name="history" size={12} /><b class="fk-pband-t">As it is now</b><span class="grow" title={p.note}>{p.note}</span>
+      </div>
+    );
+  }
   return <span class="fk-pnote" role="note" title={p.note} aria-label={p.note}><Icon name="history" size={11} /><span class="t">As it is now</span></span>;
 }
 

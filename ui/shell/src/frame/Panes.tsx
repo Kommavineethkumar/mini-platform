@@ -282,6 +282,8 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
       {/* Ambient rim (labs.rim): under the frame layer, so it shows only over the pane's own chrome. */}
       <PaneRim id={item.id} here={focusedPane && multi} />
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && <PaneHeader item={item} onPointerDown={onDown} />}
+      {/* Fork the moment (labs.fork): the classic header wears its "As it is now" note; any other head gets it as a band. */}
+      {(def || bare) && <ForkPaneNote item={item} band />}
       <LentBand item={item} />
       <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body" inert={lockedPanes.value.has(item.id) || undefined}><ViewBody item={item} /></div>
       {/* Focus dims the world (labs.focusdim): the scrim over the pane's own chrome; its frame wears its own (frame/focusDim.css). */}
