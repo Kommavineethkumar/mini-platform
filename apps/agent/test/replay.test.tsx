@@ -20,9 +20,11 @@ function stub(settings: Record<string, unknown>) {
   const data = new Map<string, unknown>();
   const files = new Map<string, string>();
   const writes: [string, unknown][] = [];
+  const failWrite = new Set<string>();
   const listeners = new Map<string, Set<(v: any) => void>>();
   const invoke = async (action: string, input: any) => {
     if (action === "editor.read.v1") return files.has(input.path) ? { status: "ok", output: { content: files.get(input.path) } } : { status: "denied", error: { code: "not_found", message: "no such file" } };
+    if (action === "editor.write.v1" && failWrite.has(input.path)) return { status: "error", error: { code: "io", message: "disk is read-only" } };
     if (action === "editor.write.v1") { writes.push([action, input]); files.set(input.path, input.content); return { status: "ok", output: {} }; }
     return { status: "ok", output: {} };
   };
@@ -51,7 +53,9 @@ function stub(settings: Record<string, unknown>) {
     ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
     invoke,
   };
-  return { mini, files, writes };
+  /** The shell telling the app a setting changed (it also keeps the new values on `mini.settings`, as the SDK does). */
+  const emit = (next: Record<string, unknown>) => { mini.settings = next; for (const cb of listeners.get("settings") ?? []) cb(next); };
+  return { mini, files, writes, failWrite, emit };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -753,6 +757,80 @@ describe("Replay: keep some files as they are", () => {
     expect(calls).toEqual([["m2", { keep: ["src/a.ts"] }]]);
     expect(files.get("src/a.ts")).toBe("v2");
     expect(files.get("src/b.ts")).toBe("b1");
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+  });
+});
+
+describe("Replay: the switch followed live, and a rewind that goes wrong", () => {
+  const snapB = { ...snapshot, path: "src/b.ts", beforeContent: "b1", afterContent: "b2", at: 11 };
+  const twoFiles = () => chat({ checkpoints: [{ id: "cp_2", runId: "r2", label: "Before “Rewrite it”", itemCount: 3, historyLength: 2, createdAt: 2, files: [snapshot, snapB] }] });
+
+  it("turning the lab off with an Undo open hides the buttons and the toast, and turning it on again brings Undo back", async () => {
+    const { c, files, emit } = await setup();
+    await show(c);
+    expect(rewindButtons()).toHaveLength(2);
+    expect((await c.rewindToMessage("m2")).ok).toBe(true);
+    await settleUntil(() => !!document.querySelector(".mini-toasts .mini-toast"));
+    expect(document.querySelector(".mini-toasts")?.textContent).toContain("Undo rewind");
+    expect(files.get("src/a.ts")).toBe("v1");
+
+    await act(async () => { emit({ labsReplay: false }); });
+    await settle();
+    expect(c.replayEnabled()).toBe(false);
+    expect(rewindButtons()).toHaveLength(0);
+    expect(document.querySelector(".mini-toasts")).toBeNull();
+    expect(document.querySelector(".ag-replay-control")).toBeNull();
+    // Nothing was undone or dropped by switching it off: the record stays with the chat.
+    expect(c.state.conv?.replayUndo).toBeDefined();
+    expect(files.get("src/a.ts")).toBe("v1");
+    expect(await c.rewindToMessage("m1")).toEqual({ ok: false, error: "Replay is off." });
+
+    await act(async () => { emit({ labsReplay: true }); });
+    await settleUntil(() => !!btn("Undo rewind"));
+    await click(btn("Undo rewind"));
+    await settleUntil(() => files.get("src/a.ts") === "v2");
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("turning the lab on shows Rewind to here without a reload", async () => {
+    const { c, emit } = await setup({});
+    await show(c);
+    expect(rewindButtons()).toHaveLength(0);
+    await act(async () => { emit({ labsReplay: true }); });
+    await settleUntil(() => rewindButtons().length === 2);
+    expect(rewindButtons()).toHaveLength(2);
+  });
+
+  it("when one file cannot be put back it says so, still rewinds the rest, and Undo writes back only what was restored", async () => {
+    const { c, files, failWrite } = await setup({ labsReplay: true }, { conv: twoFiles() });
+    files.set("src/b.ts", "b2");
+    failWrite.add("src/b.ts");
+    const r = await c.rewindToMessage("m2");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.files.changed).toEqual(["src/a.ts"]);
+    expect(r.files.errors).toEqual(["src/b.ts: disk is read-only"]);
+    expect(files.get("src/a.ts")).toBe("v1");
+    expect(files.get("src/b.ts")).toBe("b2");
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+    expect((await c.store.getConversation("conv_1"))?.replayUndo?.changed).toEqual(["src/a.ts"]);
+
+    failWrite.clear();
+    const u = await c.undoRewind();
+    expect(u.ok && u.files.changed).toEqual(["src/a.ts"]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(files.get("src/b.ts")).toBe("b2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("refuses to rewind or undo while a run is going, and changes nothing", async () => {
+    const { c, files } = await setup();
+    expect((await c.rewindToMessage("m2")).ok).toBe(true);
+    c.set({ sessions: { ...c.state.sessions, conv_1: { running: true } as never } });
+    expect(await c.rewindToMessage("m1")).toMatchObject({ ok: false });
+    expect(await c.undoRewind()).toEqual({ ok: false, error: "There is no rewind to undo." });
+    expect(files.get("src/a.ts")).toBe("v1");
     expect(userIds(c)).toEqual(["m1", "i1"]);
   });
 });

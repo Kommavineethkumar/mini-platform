@@ -285,7 +285,18 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - `apps/agent/src/ui/CrewCard.tsx` replaces the fan-out grid while the lab is on: the lead's plan with one colour per sub-agent, rails down to a card per sub-agent (model, time, short title, latest step, result, tokens and cost, details and its trace), rails back into the summary, the four figures, "N× faster than one after another" and Copy summary. Stop stops the lead run.
 - "At once 1 2 3 4" on the card saves the app setting `crewConcurrency`. With the lab on, the loop runs at most that many children of one call at once, counting the ones that take turns (`Slots` in `core/subagents.ts`); it only narrows today's limit of 4, never widens it, and with the lab off nothing changes. A change takes effect on the next split.
 - With Shades on too, the crew also shows in the message box's live line: a dot per sub-agent in its colour and the count in words, with Show to bring this card into view (see Shades).
-- Not built: a "Run again" button (re-sending a turn takes the earlier answer out of the chat), and the card's look in a running Mini.
+- Not built: a "Run again" button (re-sending a turn takes the earlier answer out of the chat). Seen in a running Mini by `tools/e2e/labs-app-agent.e2e.mjs`.
+
+### Porthole (from a reference, not in the hub's queue)
+
+A card for each Agent run: its plan ticking off, a small window onto the page or app it is working in, where it has been, and a Stop that halts it. Agent app setting `labsPorthole`, off by default. Shown at Agent, over the message box. Pure part `apps/agent/src/ui/portholeModel.ts`, view `apps/agent/src/ui/Porthole.tsx`, placing the picture `apps/agent/src/ui/pointParts.ts`, styles in `apps/agent/src/ui/agent.css`.
+
+- The card: a ring that fills with the plan, the run's title and a short status line in words ("Working", "Asking you something", "Stopped"). Open, it shows the plan as a checklist that fills in as steps finish, a window onto the page or app the run is acting in (the site, a live dot and the step it is on; "Not in an app yet" before the first one), the places it has been with "Back to now", and Stop. Collapse keeps the head. An ended run's card stays for ten minutes, folded.
+- What it may do: Stop calls the controller's `stop()`, the same as the composer's Stop, and nothing else. The live picture asks the Browser for a screenshot of the run's own tab (`browser.screenshot.v*`, read-only, runs without asking), at most once per new Browser step and never more often than every few seconds, only while the card is open. A tab that did not open, was closed, or whose picture failed shows a sketch of the place in words instead of an old picture.
+- With Shades on too, the status is said once: the card says what the run is doing and Shades' working line over the box stays quiet.
+- A Stop that the run does not take leaves the button usable again after a few seconds, so it can be pressed again.
+- Tests: `apps/agent/test/porthole.test.tsx`. In a running Mini: `tools/e2e/labs-app-agent.e2e.mjs` (off: no card; on: the plan and the window; Stop halts the run and the card says so; survives a reload; off again: gone).
+- Not built: a picture of apps other than the Browser (they show the sketch in words).
 
 ### Theme wipe (from a reference, not in the hub's queue)
 
