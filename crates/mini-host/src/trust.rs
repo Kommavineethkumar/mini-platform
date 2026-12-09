@@ -8,7 +8,7 @@ use crate::dispatch::GRANTED_BY_REQUEST;
 use crate::state::HostState;
 use crate::trust_model::{self, DAY_MS};
 use mini_contract::{
-    new_id, now_ms, ActionKind, Actor, AmountMax, ApprovalRequest, Decision, ErrorCode, Event, Grant, MiniError, MiniResult, RequestStatus, Risk, Rule,
+    new_id, now_ms, ActionKind, Actor, AmountMax, ApprovalRequest, Context, Decision, ErrorCode, Event, Grant, MiniError, MiniResult, RequestStatus, Risk, Rule,
     RuleConstraints, RuleDecision, RuleOrigin, ScopeKind,
 };
 use serde::{Deserialize, Serialize};
@@ -671,6 +671,57 @@ pub fn vouch_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniRe
     }
     state.emit(Event::new("request.updated", json!({ "request": r })));
     Ok(json!({ "request": r.id, "note": note }))
+}
+
+/// The longest address `actions.invoke/own` takes: a 64-character local part, `@` and a 255-character domain.
+const MAX_OWN_ADDRESS: usize = 320;
+
+/// `actions.invoke/own` (TRUST-HOST.md, Stain): is `value` one of the person's own addresses? A narrow check for the Agent's
+/// own card, so a person can wash their own address in a personal workspace: the host never lists the addresses. Only the
+/// agent that made a pending stained request asks, and only about an address that appears in that request's own call
+/// input; any other value answers false, so the op tells nothing about addresses the call doesn't carry. The person's own
+/// addresses are the signed-in Portal accounts' addresses (never an organization's domain). Nothing is changed, logged or
+/// emitted.
+pub fn own_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResult<Value> {
+    let bad = |m: &str| MiniError::invalid(m.to_string()).with_detail(json!({ "reason": "bad_request" }));
+    let id = args["request"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| bad("request is required"))?;
+    let value = args["value"].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| bad("value is required"))?;
+    if !looks_like_address(value) {
+        return Err(bad("value must be an email address"));
+    }
+    let value = value.to_lowercase();
+    let r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
+    if !matches!(&r.actor, Actor::Agent { app_id: a, .. } if a == app_id) {
+        return Err(MiniError::forbidden("Only the agent that made a request can ask about it."));
+    }
+    if r.status != RequestStatus::Pending {
+        return Err(MiniError::new(ErrorCode::Conflict, "This request is already decided.").with_detail(json!({ "reason": "decided" })));
+    }
+    if r.detail.get("stain").is_none_or(Value::is_null) {
+        return Err(MiniError::invalid("This request has no stain.").with_detail(json!({ "reason": "not_stained" })));
+    }
+    if !input_carries(&r.detail["input"], &value) {
+        return Ok(json!({ "own": false }));
+    }
+    let ctx: Context = serde_json::from_value(r.detail["context"].clone()).unwrap_or_default();
+    let own = crate::card::own_of(state, &ctx).addresses.iter().any(|a| a.to_lowercase() == value);
+    Ok(json!({ "own": own }))
+}
+
+/// One `@` with something on both sides, at most [`MAX_OWN_ADDRESS`] characters.
+fn looks_like_address(v: &str) -> bool {
+    v.chars().count() <= MAX_OWN_ADDRESS && v.split_once('@').is_some_and(|(l, d)| !l.is_empty() && !d.is_empty() && !d.contains('@'))
+}
+
+/// Does some string in `input` carry `value` (lower case) as one of its tokens? A string is split on commas, semicolons,
+/// whitespace and angle brackets, so "Name <a@b.example>" and "a@b.example, c@d.example" both carry their addresses.
+fn input_carries(input: &Value, value: &str) -> bool {
+    match input {
+        Value::String(s) => s.split(|c: char| c == ',' || c == ';' || c == '<' || c == '>' || c.is_whitespace()).any(|t| t.to_lowercase() == value),
+        Value::Array(a) => a.iter().any(|v| input_carries(v, value)),
+        Value::Object(o) => o.values().any(|v| input_carries(v, value)),
+        _ => false,
+    }
 }
 
 /// The vouch records still within their day, dropping the rest.
