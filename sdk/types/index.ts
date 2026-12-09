@@ -28,6 +28,8 @@ export * from "./sidebarPrivacy"; // privacy of sidebar rows (AK9 gap, phase 3)
 export * from "./suggestions"; // widget suggestions (AK10)
 // Collaborative rooms: scope, roles, capabilities, document and wire shapes (docs/design/collaborative-sdk-and-accessibility.md).
 export * from "./collab";
+// Semantic zoom: levels, `condense/text` shapes and kept-word marking shared by the SDK, the kit and apps (./condense).
+export * from "./condense";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
@@ -89,7 +91,7 @@ export interface FsByteRange { start: number; end: number }
 export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
 
 export type CapabilityId =
-  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
+  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model" | "condense"
   | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
   | "schedule" | "speech" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read" | "collab.messages";
 

@@ -186,6 +186,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .reader.sepia { background: #f4ecd8; color: #3b2f1e; }
 .reader.dark { background: #17171a; color: #e6e6ea; }
 .reader-in { margin: 0 auto; padding: 36px 28px 72px; max-width: 680px; }
+.reader-zoom { margin: var(--sp-1) 0 var(--sp-5); font-family: var(--sans); }
+.reader .zoom-text { margin: 0; }
 .reader.sans .reader-in { font-family: var(--sans); }
 .reader.serif .reader-in { font-family: "Iowan Old Style", "Charter", Georgia, "Times New Roman", serif; }
 .reader.mono .reader-in { font-family: var(--mono); }

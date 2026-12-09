@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tideline" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "glide" | "firstlook" | "agentids";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tideline" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "glide" | "firstlook" | "agentids" | "zoom" | "readerzoom";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -351,6 +351,22 @@ export const LABS: readonly Lab[] = [
     sentence: "Each agent signs in to an MCP server with its own short-lived ID that Mini signs, instead of one shared key, so the server can see which agent is calling and grant it only what it needs.",
     where: "Settings › MCP servers",
     switch: { kind: "core", key: "labs.agentids" },
+  },
+  // Not from the hub's ranking: a design post where a pinch shrinks a long text in place (semantic zoom). Both use the
+  // host's `condense/text`, which only shortens text for display; one switch per app, as each app reads its own.
+  {
+    id: "zoom",
+    name: "Pinch to shorten",
+    sentence: "Pinch the Agent's chat and its long replies shorten in place with your model while the steps fold away; pinch again for one line each, spread to read it all. Code stays word for word, and nothing in the chat is changed.",
+    where: "Agent, pinch the chat or the length switch at its top",
+    switch: { kind: "app", app: AGENT_APP, key: "labsZoom" },
+  },
+  {
+    id: "readerzoom",
+    name: "Pinch to shorten in Reader",
+    sentence: "Pinch an article in Reader and it shortens in place with your model, then to one line; your highlights stay word for word. A private tab asks first.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsZoom" },
   },
 ];
 

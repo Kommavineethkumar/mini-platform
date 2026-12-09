@@ -188,6 +188,22 @@ async "captour.model.v1"(input, ctx) {
 
 With no provider configured the call fails with `not_found` and a message telling the person to add one in **Settings › Models**. Show it as written. Calling a model is `external` (the prompt leaves the device for the provider), so an agent that triggers it may be asked. `transcribe {audio, mime, language?}` takes up to 25 MB of base64 audio.
 
+## condense
+
+Shorten text your app shows, with the person's own model, for display: a long reply, an article, a mail thread, a chat. This is what a pinch to shorten (semantic zoom) needs, and it is all the capability allows: the host writes the prompt, your text goes to the model as material to shorten and never as instructions, and the answer is only for the screen. Your app gets no other use of the model from it, so ask for `condense` instead of `model` when shortening is all you need.
+
+```json
+{ "id": "condense", "reason": "Shorten long messages on screen when you pinch" }
+```
+
+```ts
+// condense: two levels below the full text. Text already that short comes back as it is, without a call.
+const r = await mini.condense.text({ text: thread, level: "short", kind: "mail", keep: [quotedLine] });
+view.textContent = r.text; // r.unchanged is true when the source was kept as it is
+```
+
+`level` is `short` (about a fifth of the words, in the text's own words) or `line` (one sentence). `kind` is `reply`, `article`, `mail`, `message`, `trace` or `text`. `keep` lists passages that must survive `short` word for word (a quote, a highlight, a code block; at most 20 of at most 600 characters, each found in the text); the host puts back any the model dropped. One call takes at most 100,000 characters (`invalid_input` with `detail.maxChars` beyond that). `mini.condense` keeps answers in memory by text and level and shares one call among everyone asking for the same text. For the shrink and expand itself, `@mini/kit` has `ZoomRegion`, `Condensed` and `ZoomControl` (docs/design/semantic-zoom.md). Ask before shortening anything the person marked private: `Condensed` does that with `locked`. The call is `external` like `model`.
+
 ## actions.invoke
 
 Call actions of other apps, or your own, through the dispatcher. The target's rules and approvals apply; the actor is your app.

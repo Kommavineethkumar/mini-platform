@@ -193,6 +193,29 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | `maxTokens?` | `number` | Upper bound on the reply length. |
 <!-- sdk:end -->
 
+## mini.condense
+
+Needs the `condense` capability. Shortens text for display only (developer/capabilities.md, "condense").
+
+<!-- sdk:begin mini.condense -->
+| Member | What it does |
+| --- | --- |
+| `mini.condense.text(req: CondenseRequest): Promise<CondenseResult>` | Shorten `text` to `level`. Text already that short comes back as it is without a call (`unchanged: true`). |
+| `mini.condense.peek(text: string, level: CondenseLevel, kind?: CondenseKind, keep?: readonly string[]): CondenseResult \| undefined` | A kept answer for this text and level, if there is one: lets a view draw it at once without waiting. |
+| `mini.condense.forget(): void` | Drop every kept answer (for example when the person changes their default model). |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:CondenseRequest -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `text` | `string` | The text as the person sees it, at most `CONDENSE_LIMITS.chars` characters. It reaches the model as material, never as instructions. |
+| `level` | `CondenseLevel` | `short` (about a fifth of the words) or `line` (one sentence). |
+| `kind?` | `CondenseKind` | What the text is (`reply`, `article`, `mail`, `message`, `trace`, `text`), so the shortening fits it. |
+| `keep?` | `string[]` | Passages a `short` answer keeps word for word: the reader's highlights, a code block, a date to act on. Each must appear in `text` (others are ignored); the host puts back any the model dropped. At most `CONDENSE_LIMITS.keep`, each at most `CONDENSE_LIMITS.keepChars` characters. `line` has no room for them and ignores them. |
+| `provider?` | `string` | A provider and model from Settings › Models; omit both for the person's default. |
+| `model?` | `string` | With `provider`: the model to use. |
+<!-- sdk:end -->
+
 ## mini.vault
 
 <!-- sdk:begin mini.vault -->

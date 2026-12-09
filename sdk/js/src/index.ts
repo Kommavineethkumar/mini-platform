@@ -19,6 +19,7 @@ export type { Kv, Fs, FsEntry, FsStat, NetInit, NetResponse, ModelChunk, ModelRe
 export type { PtyApi, PtyConnection, PtySession, PtySnapshot, PtySpawnOptions } from "./pty";
 export type { Git } from "./git";
 export { makeGit } from "./git";
+export { makeCondense, CONDENSE_CACHE, type MiniCondense } from "./condense";
 export { connectPty } from "./pty";
 export type { Webview, WebviewCreateOptions, WebviewEvent, WebviewInfo, FindResult, Bounds } from "./webview";
 export type { MiniUi, ContextMenuItem, OpenViewOptions } from "./ui";

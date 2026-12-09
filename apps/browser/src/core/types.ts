@@ -81,6 +81,8 @@ export interface Settings {
   labsAskWhere: boolean;
   /** Labs, Gathered highlights (core/highlights.ts): mark passages in Reader and see them gathered beside the article. Off by default. */
   labsGathered: boolean;
+  /** Labs, Pinch to shorten (ui/Reader.tsx, @mini/kit zoom): pinch an article in Reader to shorten it. Off by default. */
+  labsZoom: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -95,6 +97,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsLookAgain: false,
   labsAskWhere: false,
   labsGathered: false,
+  labsZoom: false,
 };
 
 export const KV = {
