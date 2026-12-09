@@ -42,6 +42,14 @@ const ROWS: Row[] = [
   { name: "a possessive", ask: "Birch's seats?", atlas: ["Atlas likes short calls"], birch: ["Birch has 250 seats"], stop: true },
   { name: "a one word question only Birch answers", ask: "Invoices?", birch: ["Birch invoices go to the finance team"], stop: true },
   { name: "a pasted paragraph that is about Birch's quote", ask: "Here is the thread from yesterday. They asked whether the Birch quote still stands for 250 seats or whether the discount changed after the call, and want an answer by Friday.", atlas: ["Atlas renewal is on 1 June"], birch: ["Birch was last quoted 9% off for 250 seats"], stop: true },
+  // Should stop, and only because the stemmer matches one word in two forms (memory-stem.test.ts).
+  { name: "renewal in the question, renews in the note", ask: "When is the Birch renewal?", atlas: ["Atlas likes short calls"], birch: ["Birch renews on 3 March"], stop: true },
+  { name: "paid in the question, payments in the note", ask: "Has Birch paid the last invoice?", atlas: ["Atlas invoices are paid by card"], birch: ["Birch payments arrive late and invoice 42 is still open"], stop: true },
+  { name: "negotiation in the question, negotiated in the note", ask: "Birch negotiation notes", atlas: ["Atlas notes are in the shared drive"], birch: ["We negotiated 9% off with Birch in May"], stop: true },
+  { name: "deployment in the question, deploys in the note", ask: "Birch deployment?", atlas: ["Atlas deploys on Tuesdays"], birch: ["Birch deploys only on Friday evenings"], stop: true },
+  { name: "approval in the question, approved in the note", ask: "Who gave the Birch approval?", atlas: ["Atlas approvals go through Dana"], birch: ["Birch quote was approved by their finance lead"], stop: true },
+  { name: "replied in the question, replies in the note", ask: "Birch replied?", atlas: ["Atlas replies within a day"], birch: ["Birch replies come from the procurement desk"], stop: true },
+  { name: "agreement in the question, agreed in the note", ask: "Birch agreement", atlas: ["Atlas agreement is signed"], birch: ["Birch agreed to the new terms in writing"], stop: true },
   // Should not stop: Atlas (or shared memory) answers as well.
   { name: "both Rooms answer alike", ask: "When does the contract renew?", atlas: ["Atlas contract renews on 1 June"], birch: ["Birch contract renews on 3 March"], stop: false },
   { name: "both answer alike, Birch's is newer", ask: "When does the contract renew?", atlas: [{ text: "Atlas contract renews on 1 June", age: 60 }], birch: [{ text: "Birch contract renews on 3 March", age: 0 }], stop: false },
@@ -56,6 +64,12 @@ const ROWS: Row[] = [
   { name: "both answer alike, the notes differ in length", ask: "contract renewal date", atlas: ["Atlas contract renewal date is 1 June"], birch: ["Birch contract renewal date is 3 March, signed by their finance lead after a long review of the terms"], stop: false },
   { name: "two stray words in a pasted paragraph", ask: "Write a short status update for the team about this week's release, the open bugs, the flaky tests and what we plan to ship next", birch: ["Birch team gets a status call every Monday"], stop: false },
   { name: "Atlas answers better", ask: "Atlas pricing", atlas: ["Atlas pricing is 400 seats at 12% off"], birch: ["Birch pricing is per seat"], stop: false },
+  // Should not stop: Atlas answers in another form of the word, which only the stemmer sees.
+  { name: "Atlas says renews where the question says renewal", ask: "When is the renewal?", atlas: ["Atlas renews on 1 June"], birch: ["Birch renewal is on 3 March"], stop: false },
+  // Should not stop: two different words that a careless stemmer would make one, tipping the question to Birch.
+  { name: "general is not generate", ask: "Generate the weekly report", atlas: ["Atlas weekly report goes out on Mondays"], birch: ["Birch general manager reads the weekly report"], stop: false },
+  { name: "station is not state", ask: "Which station is closest to the office?", atlas: ["Atlas office is near the station"], birch: ["Birch office is in another state, closest to the airport"], stop: false },
+  { name: "comment is not the com of a web address", ask: "Where do page comments go?", atlas: ["Atlas comments go to Dana"], birch: ["Birch page is birch.com and questions go to Priya"], stop: false },
 ];
 
 async function stopOf(row: Row) {
@@ -92,7 +106,7 @@ const textOf = (n: Note) => (typeof n === "string" ? n : n.text);
 describe("the margin sits between the two sides of the table", () => {
   it("every stop is at least the margin ahead, and every row that must not stop is short of it", () => {
     const gaps = ROWS.map((row) => {
-      const q = contentSet(row.ask);
+      const q = contentSet(row.ask, "match");
       const best = (ns: Note[] = []) => ns.map((n) => wordMatch(q, textOf(n))).reduce((a, b) => (b.share > a.share ? b : a), { words: 0, share: 0 });
       const out = best(row.birch);
       const inside = Math.max(best(row.atlas).share, best(row.shared).share);

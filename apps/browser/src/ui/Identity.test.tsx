@@ -30,6 +30,12 @@ afterEach(() => { render(null, root); root.remove(); });
 const show = async (v: any) => { await act(async () => render(v, root)); };
 const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); }); };
 
+const listbox = (): HTMLElement => {
+  const el = root.querySelector<HTMLElement>('[role="listbox"]');
+  if (!el) throw new Error("no listbox");
+  return el;
+};
+
 describe("the identity chip", () => {
   it("a new tab with nothing typed already says which profile it will sign in with", async () => {
     PS.newTabIdentity.value = { kind: "project", key: "prj-acme" };
@@ -58,7 +64,7 @@ describe("picking the profile for new tabs with the keyboard", () => {
   it("the list takes focus; arrows and Enter choose", async () => {
     const chose = vi.fn();
     await show(h(ProfilePicker, { onChose: chose }));
-    const list = root.querySelector('[role="listbox"]')!;
+    const list = listbox();
     expect(document.activeElement).toBe(list);
     expect(list.getAttribute("aria-activedescendant")).toBe("id-opt-0");
     await key(list, "ArrowDown");
@@ -71,7 +77,7 @@ describe("picking the profile for new tabs with the keyboard", () => {
   it("does not switch the default profile from composing or held keys", async () => {
     const chose = vi.fn();
     await show(h(ProfilePicker, { onChose: chose }));
-    const list = root.querySelector('[role="listbox"]') as HTMLElement;
+    const list = listbox();
     const press = (key: string, init: KeyboardEventInit) => {
       const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
       list.dispatchEvent(event);
@@ -93,7 +99,7 @@ describe("picking the profile for new tabs with the keyboard", () => {
   it("a digit picks directly", async () => {
     const chose = vi.fn();
     await show(h(ProfilePicker, { onChose: chose }));
-    await key(root.querySelector('[role="listbox"]')!, "3");
+    await key(listbox(), "3");
     expect(chose).toHaveBeenCalledWith({ kind: "project", key: "prj-beta" });
   });
 });
