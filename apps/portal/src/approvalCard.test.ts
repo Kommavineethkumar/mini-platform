@@ -36,10 +36,10 @@ describe("the Portal card (TRUST-SPEC.md 5.11)", () => {
 
   it("says what an allowed request covered", () => {
     const decided = (o: Partial<AgentRequest>) => ({ ...req({}), ...o }) as AgentRequest;
-    expect(allowedFor(decided({ status: "allowed", allowedFor: "task" } as never))).toBe("task");
+    expect(allowedFor(decided({ status: "allowed", allowedFor: "task" }))).toBe("task");
     expect(allowedFor(decided({ status: "allowed" }))).toBe("once");
-    expect(decidedWords(decided({ status: "allowed", allowedFor: "task" } as never))).toBe("Allowed for this task");
-    expect(decidedWords(decided({ status: "allowed", allowedFor: "once" } as never))).toBe("Allowed once");
+    expect(decidedWords(decided({ status: "allowed", allowedFor: "task" }))).toBe("Allowed for this task");
+    expect(decidedWords(decided({ status: "allowed", allowedFor: "once" }))).toBe("Allowed once");
     expect(decidedWords(decided({ status: "denied" }))).toBe("Not allowed");
     expect(decidedWords(decided({ status: "expired" }))).toBe("Expired");
   });

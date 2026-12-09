@@ -114,8 +114,7 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
     if (offer === "once" && r.risk === "high" && !(await confirmDialog({ title: "Allow a high-risk action once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false }))) return;
     const done = offer === "deny" ? `Not allowed for ${who}` : offer === "task" ? `Allowed for this task for ${who}` : `Allowed once for ${who}`;
     // `allow_task` is refused by the Portal unless the Mac's card offered it, and the Mac checks again against its own card.
-    // (`decideAgentRequest` in portal.ts still types the body as allow or deny; the Portal API takes allow_task too.)
-    const decision = PORTAL_DECISION[offer] as "allow" | "deny";
+    const decision = PORTAL_DECISION[offer];
     await run({ done }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
   });
 

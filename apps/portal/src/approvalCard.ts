@@ -38,7 +38,7 @@ export function noLineSentence(who: string, task = false): string {
 
 /** What an allowed request covered, as the Portal keeps it (`allowedFor`): `task`, or `once` (also for a request decided before). */
 export function allowedFor(r: AgentRequest): "once" | "task" {
-  return (r as AgentRequest & { allowedFor?: unknown }).allowedFor === "task" ? "task" : "once";
+  return r.allowedFor === "task" ? "task" : "once";
 }
 
 /** A decided request's words: "Allowed for this task", "Allowed once", "Not allowed" or "Expired". */
