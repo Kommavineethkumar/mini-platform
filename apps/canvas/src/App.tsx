@@ -9,6 +9,8 @@ import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import { tally, threads, type Note } from "./feedback";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
+import { frameOf, pinTally, shapeName, threadsAt } from "./review";
+import { useReviewRoundSwitch } from "./useReview";
 import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
@@ -20,6 +22,7 @@ import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool,
 import { applyLinear, boxBounds, invert } from "./transform";
 import { annotateLab, queueKey, target } from "./annotate";
 import { AnnotateLayer } from "./AnnotateLayer";
+import { COLLAB_LIMITS } from "@mini/types";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
@@ -52,6 +55,7 @@ const STATUS: Record<string, { kind: "ok" | "warn" | "neutral"; text: string }> 
 const loadChatPanel = () => import("./ChatPanel");
 const loadFeedbackPanel = () => import("./FeedbackPanel");
 const loadWorkshopPanel = () => import("./WorkshopPanel");
+const loadReviewPanel = () => import("./ReviewPanel");
 const panelCache = new WeakMap<() => Promise<unknown>, unknown>();
 const panelInflight = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
 
@@ -95,11 +99,13 @@ export function App() {
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
   const [feedbackOpen, setFeedbackOpenState] = useState(false);
   const [workshopOpen, setWorkshopOpenState] = useState(false);
+  const [reviewOpen, setReviewOpenState] = useState(false);
   // One side panel at a time: the board keeps its width.
-  const only = (which: "chat" | "feedback" | "workshop") => { setChatOpenState(which === "chat"); setFeedbackOpenState(which === "feedback"); setWorkshopOpenState(which === "workshop"); };
+  const only = (which: "chat" | "feedback" | "workshop" | "review") => { setChatOpenState(which === "chat"); setFeedbackOpenState(which === "feedback"); setWorkshopOpenState(which === "workshop"); setReviewOpenState(which === "review"); };
   const setChatOpen = (on: boolean) => (on ? only("chat") : setChatOpenState(false));
   const setFeedbackOpen = (on: boolean) => (on ? only("feedback") : setFeedbackOpenState(false));
   const setWorkshopOpen = (on: boolean) => (on ? only("workshop") : setWorkshopOpenState(false));
+  const setReviewOpen = (on: boolean) => (on ? only("review") : setReviewOpenState(false));
   const [composeRequest, setComposeRequest] = useState(0);
   // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
   useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
@@ -157,7 +163,10 @@ export function App() {
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
     [fs.entries, rs.entries],
   );
-  const pins = useMemo(() => tally(views), [views]);
+  // Review round (Labs, off by default): with the switch off, none of it renders and markers stay on frames.
+  const reviewOn = useReviewRoundSwitch(mini);
+  const shapeExists = (id: ShapeId) => store.current.doc.has(id);
+  const pins = useMemo(() => (reviewOn ? pinTally(views, shapeExists) : tally(views)), [views, reviewOn]);
   const openThreads = useMemo(() => views.reduce((n, v) => n + (v.value.resolved && !v.pending ? 0 : 1), 0), [views]);
   const me = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
   const workshop = useWorkshopRoom(collab, room);
@@ -176,6 +185,7 @@ export function App() {
   const frameNameRef = useRef<(id: ShapeId) => string>(() => "a frame");
   const tagBots = useBoardBots({ on: tagBotsSwitch, mini, room: feedback.room, entries: fs.entries, me, kv, frameName: (id) => frameNameRef.current(id) });
   const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
+  const reviewMod = useLazyPanel(loadReviewPanel, reviewOpen && reviewOn);
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];
@@ -624,6 +634,8 @@ export function App() {
     return s && b ? target(id, s, b, s.kind === "frame" ? frameName(id) : undefined) : null;
   };
   const annotateKey = room ? queueKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
+  const pinName = (id: ShapeId) => (frameNo.has(id) ? frameName(id) : shapeName(store.current.doc.get(id)));
+  const reviewFrame = onlySelected !== undefined ? frameOf(store.current.doc, store.current.tree, onlySelected) : null;
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
@@ -649,6 +661,9 @@ export function App() {
             <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={() => setFeedbackOpen(!feedbackOpen)}>
               Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
             </Button>
+          )}
+          {reviewOn && room && (
+            <Button size="sm" kind="ghost" icon="edit" pressed={reviewOpen} label="Inspect: edit the selected shape and comment on it" onClick={() => setReviewOpen(!reviewOpen)}>Inspect</Button>
           )}
           {team && (
             <Button size="sm" kind="ghost" icon="list" pressed={workshopOpen} label="Workshop" onClick={() => setWorkshopOpen(!workshopOpen)}>Workshop</Button>
@@ -684,8 +699,8 @@ export function App() {
           <div ref={pinsRef} class="fb-pins">
             {[...pins].map(([id, t]) => (
               <button key={id} type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} aria-pressed={feedbackOpen && focus === id}
-                aria-label={`${frameName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
-                onClick={() => { setSelection([id]); setFeedbackOpen(true); }}>
+                aria-label={`${pinName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
+                onClick={() => { setSelection([id]); if (reviewOn && !frameNo.has(id)) setReviewOpen(true); else setFeedbackOpen(true); }}>
                 {t.open || t.total}
               </button>
             ))}
@@ -727,7 +742,15 @@ export function App() {
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
             composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)}
-            {...(tagBots.on ? { tagBots } : {})} />
+            {...(tagBots.on ? { tagBots } : {})}
+            {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
+        )}
+        {reviewOpen && reviewOn && room && reviewMod && (
+          <reviewMod.ReviewPanel doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
+            frame={reviewFrame} frameName={frameName} me={me}
+            threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
+            comments={{ room: feedback.room, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries }}
+            onOpenComments={(f) => { setSelection([f]); setFeedbackOpen(true); }} onClose={() => setReviewOpen(false)} />
         )}
         {workshopOpen && team && workshopMod && (
           <workshopMod.WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}
