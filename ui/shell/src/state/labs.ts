@@ -6,7 +6,7 @@ import { signal } from "@preact/signals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "journal";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -84,6 +84,13 @@ export const LABS: readonly Lab[] = [
     where: "Command bar (⌘K)",
     switch: { kind: "core", key: "labs.bar" },
   },
+  {
+    id: "journal",
+    name: "Journal",
+    sentence: "Mini drafts a short diary of your day from rooms, titles and times, on this device only. Each line can put that moment back, and drafts dissolve at midnight unless you keep them.",
+    where: "Sidebar menu: Journal layout",
+    switch: { kind: "core", key: "labs.journal" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -98,8 +105,9 @@ export const labPaper = signal(false);
 export const labCustoms = signal(false);
 export const labTouch = signal(false);
 export const labBar = signal(false);
+export const labJournal = signal(false);
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, journal: labJournal };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {
