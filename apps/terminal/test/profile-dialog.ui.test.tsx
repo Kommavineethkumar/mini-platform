@@ -71,8 +71,8 @@ it("does not let stale row controls reopen a deleted profile or change which pro
   const one = { id: "first", name: "Delete fixture", shell: "", args: [], cwd: "", env: {}, scheme: "" as const };
   const two = { ...one, id: "second", name: "Edit fixture" };
   const three = { ...one, id: "third", name: "Other fixture" };
-  const control = (scope: ParentNode, name: string) => [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
-  const row = (name: string) => [...root.querySelectorAll(".prow")].find(r => r.querySelector("b")?.textContent === name)!;
+  const control = (scope: ParentNode, name: string) => [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === name) as HTMLButtonElement;
+  const row = (name: string) => [...root.querySelectorAll(".prow")].find(r => r.querySelector("b")?.textContent === name) as Element;
   try {
     await act(() => render(<ProfileDialog profiles={[one, two, three]} onSave={onSave} onClose={() => {}} />, root));
     const deleted = row(one.name);
