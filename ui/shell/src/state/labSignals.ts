@@ -26,3 +26,4 @@ export const labMise = signal(false);
 export const labMoving = signal(false);
 export const labTape = signal(false);
 export const labWipe = signal(false);
+export const labLeash = signal(false);

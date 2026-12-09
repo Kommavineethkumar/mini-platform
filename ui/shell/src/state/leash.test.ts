@@ -1,5 +1,6 @@
 // Earned leash (TRUST-SPEC.md 6.12, step 9b's pure half): maxLeash from the 5.4 matrix, the proposal table, streak resets,
 // and the invariants (send and delete never pass 2, pay and install never propose, high risk never earns a lasting yes).
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Risk } from "@mini/types";
 import {
@@ -234,5 +235,26 @@ describe("where a proposal may show (rule 7)", () => {
   it("only the main window, the ledger and the Requests page", () => {
     expect(["main", "ledger", "requests"].every((s) => mayShowLeashProposal(s as never))).toBe(true);
     for (const s of ["island", "menubar", "phone", "lock", "portal", "run"] as const) expect(mayShowLeashProposal(s)).toBe(false);
+  });
+});
+
+describe("the shared cases (sdk/js/contract/leash-proposal.cases.json), which the host's leash.rs runs too", () => {
+  interface Case { name: string; line: LeashSubject; history: LeashHistoryEntry[]; ceiling?: LeashLevel; orgCeiling?: boolean; counters: unknown; expect: unknown }
+  const doc = JSON.parse(readFileSync(new URL("../../../../sdk/js/contract/leash-proposal.cases.json", import.meta.url), "utf8")) as {
+    now: number;
+    maxLeash: { kind: ActionKind; risk: Risk; max: LeashLevel }[];
+    cases: Case[];
+  };
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+  it("maxLeash equals every kind and risk", () => {
+    expect(doc.maxLeash).toHaveLength(KINDS.length * RISKS.length);
+    for (const m of doc.maxLeash) expect(maxLeash(m.kind, m.risk), `${m.kind} ${m.risk}`).toBe(m.max);
+  });
+
+  it.each(doc.cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
+    expect(leashCounters(c.history)).toEqual(c.counters);
+    const p = leashProposal(c.line, c.history, c.ceiling, doc.now, { formatDay: iso, orgCeiling: c.orgCeiling });
+    expect(p ? JSON.parse(JSON.stringify(p)) : null).toEqual(c.expect);
   });
 });

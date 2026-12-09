@@ -191,6 +191,19 @@ const MIGRATIONS: &[&str] = &[
     WHERE EXISTS (SELECT 1 FROM kv WHERE kv.namespace = 'core:rule-expiry' AND kv.key = rules.id);
     DELETE FROM kv WHERE namespace = 'core:rule-expiry';
     "#,
+    // v8: earned leash (TRUST-SPEC.md 6.12, step 9b). `leash_history` is append-only, one row per thing that happened to a
+    // line (`rule:<id>` or `req:<id>`): a use, a rewind, a proposal, an answer, a shortening, an expiry, a strike. The
+    // counters (uses, rewinds, clean streak) and the line's leash level are derived from it. `detail_json` keeps what an
+    // event needs besides its kind: `level` (widened), `endsAt` and `wasEndsAt` (widened, declined), `flaggedRun` (used),
+    // `of` (forgiven). Activity rows of one run are found by task, for a rewind (`activity_task`).
+    r#"
+    CREATE TABLE IF NOT EXISTS leash_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, line_id TEXT NOT NULL, at INTEGER NOT NULL, event TEXT NOT NULL,
+        run_id TEXT, because TEXT, detail_json TEXT
+    );
+    CREATE INDEX IF NOT EXISTS leash_history_line ON leash_history (line_id, at, id);
+    CREATE INDEX IF NOT EXISTS activity_task ON activity (task, kind);
+    "#,
 ];
 
 // ---------------------------------------------------------------- row types
@@ -291,6 +304,28 @@ pub struct ExternalAgent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen_at: Option<i64>,
 }
+
+/// One row of `leash_history` (earned leash, TRUST-SPEC.md 6.12): something that happened to a line. Append-only.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LeashRow {
+    /// The line: `rule:<id>` or `req:<id>`.
+    pub line_id: String,
+    pub at: i64,
+    /// `used`, `rewound`, `forgiven`, `proposed`, `widened`, `declined`, `shortened`, `expired`, `struck`, `denied`, `reported`.
+    pub event: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub because: Option<String>,
+    /// What the event needs besides its kind (`level`, `endsAt`, `wasEndsAt`, `flaggedRun`, `of`); `Null` when nothing.
+    #[serde(default)]
+    pub detail: Value,
+}
+
+/// The most rows `leash_history` keeps per line: older ones go when a new row is added (the counters only look back
+/// over the current streak, which a rewind, strike or denial ends).
+pub const LEASH_HISTORY_MAX_PER_LINE: i64 = 500;
 
 #[derive(Debug, Clone, Default)]
 pub struct ActivityQuery {
@@ -1739,6 +1774,106 @@ impl Store {
             self.rules_revision.fetch_add(1, Ordering::SeqCst);
         }
         Ok(n > 0)
+    }
+
+    // ------------------------------------------------------------ earned leash (TRUST-SPEC.md 6.12)
+
+    fn leash_insert_rows(tx: &Connection, rows: &[LeashRow]) -> MiniResult<()> {
+        let mut st = tx
+            .prepare_cached("INSERT INTO leash_history (line_id, at, event, run_id, because, detail_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+            .map_err(db_err)?;
+        for r in rows {
+            let detail = if r.detail.is_null() { None } else { Some(to_json(&r.detail)?) };
+            st.execute(params![r.line_id, r.at, r.event, r.run_id, r.because, detail]).map_err(db_err)?;
+        }
+        drop(st);
+        let mut prune = tx
+            .prepare_cached(
+                "DELETE FROM leash_history WHERE line_id = ?1 AND id NOT IN
+                 (SELECT id FROM leash_history WHERE line_id = ?1 ORDER BY at DESC, id DESC LIMIT ?2)",
+            )
+            .map_err(db_err)?;
+        let mut seen: Vec<&str> = Vec::new();
+        for r in rows {
+            if !seen.contains(&r.line_id.as_str()) {
+                seen.push(&r.line_id);
+                prune.execute(params![r.line_id, LEASH_HISTORY_MAX_PER_LINE]).map_err(db_err)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Append rows to `leash_history`.
+    pub fn leash_append(&self, rows: &[LeashRow]) -> MiniResult<()> {
+        self.leash_apply(None, rows).map(|_| ())
+    }
+
+    /// Change a rule and append its `leash_history` rows in one transaction, so a line never changes without the row
+    /// that says why (a rewind's `shortened`, an accept's `widened`). `false`, and nothing written, when the rule is gone.
+    /// A rule widened to leash 2 or 3 always has an end: a `widened` row for a rule with no `expires_at` is refused.
+    pub fn leash_apply(&self, rule: Option<&Rule>, rows: &[LeashRow]) -> MiniResult<bool> {
+        if let Some(r) = rule {
+            let widens = rows.iter().any(|x| x.event == "widened" && x.detail["level"].as_i64().unwrap_or(1) > 1);
+            if widens && r.expires_at.is_none() {
+                return Err(MiniError::invalid("A widened line always has an end.").with_detail(serde_json::json!({ "reason": "leash_needs_end" })));
+            }
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(db_err)?;
+        if let Some(r) = rule {
+            let scope_json = r.scope.as_ref().map(to_json).transpose()?;
+            let meta_json = rule_meta_json(r)?;
+            let n = tx
+                .execute(
+                    "UPDATE rules SET actor_kind = ?2, action_pattern = ?3, where_ = ?4, decision = ?5, scope_json = ?6, source = ?7,
+                     expires_at = ?8, meta_json = ?9 WHERE id = ?1",
+                    params![r.id, r.actor_kind, r.action_pattern, r.r#where, decision_str(r.decision), scope_json, r.source, r.expires_at, meta_json],
+                )
+                .map_err(db_err)?;
+            if n == 0 {
+                return Ok(false);
+            }
+        }
+        Self::leash_insert_rows(&tx, rows)?;
+        tx.commit().map_err(db_err)?;
+        drop(conn);
+        if rule.is_some() {
+            self.rules_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(true)
+    }
+
+    /// A line's `leash_history`, oldest first.
+    pub fn leash_history(&self, line_id: &str) -> MiniResult<Vec<LeashRow>> {
+        let conn = self.reader();
+        let mut st = conn
+            .prepare_cached("SELECT line_id, at, event, run_id, because, detail_json FROM leash_history WHERE line_id = ?1 ORDER BY at, id")
+            .map_err(db_err)?;
+        let rows = st
+            .query_map([line_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, Option<String>>(5)?))
+            })
+            .map_err(db_err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (line_id, at, event, run_id, because, detail) = row.map_err(db_err)?;
+            let detail = detail.and_then(|d| serde_json::from_str(&d).ok()).unwrap_or(Value::Null);
+            out.push(LeashRow { line_id, at, event, run_id, because, detail });
+        }
+        Ok(out)
+    }
+
+    /// The newest activity rows of kind `kind` in task `task` (at most `limit`), newest first: a rewind reads what its run did.
+    pub fn activity_for_task(&self, task: &str, kind: &str, limit: usize) -> MiniResult<Vec<ActivityEvent>> {
+        let raw: Vec<(String, String)> = {
+            let conn = self.reader();
+            let mut st = conn
+                .prepare_cached("SELECT id, json FROM activity WHERE task = ?1 AND kind = ?2 ORDER BY at DESC, id DESC LIMIT ?3")
+                .map_err(db_err)?;
+            let rows = st.query_map(params![task, kind, limit.min(10_000) as i64], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
+            rows.collect::<Result<_, _>>().map_err(db_err)?
+        };
+        raw.into_iter().map(|(id, js)| self.protection.open_with("activity", &activity_aad(&id, "json"), &js, from_json)).collect()
     }
 
     /// Replace all rules from one source (e.g. `org:<id>` after a policy sync).
@@ -4258,6 +4393,82 @@ mod tests {
         s.rule_insert(&old).unwrap();
         let v = serde_json::to_value(s.rule_get(&old.id).unwrap().unwrap()).unwrap();
         assert!(v.get("expiresAt").is_none() && v.get("createdFrom").is_none() && v.get("kind").is_none(), "{v}");
+    }
+
+    #[test]
+    fn leash_history_changes_a_rule_and_its_row_together_and_keeps_order() {
+        let (_d, s) = store();
+        let mut r = Rule {
+            id: new_id("rule"),
+            actor_kind: "agent".into(),
+            action_pattern: "notes.edit.v1".into(),
+            r#where: "*".into(),
+            decision: RuleDecision::Ask,
+            scope: None,
+            source: "local".into(),
+            created_at: 1,
+            expires_at: None,
+            created_from: None,
+            kind: None,
+            risk: None,
+            constraints: None,
+        };
+        s.rule_insert(&r).unwrap();
+        let line = format!("rule:{}", r.id);
+        let row = |at: i64, event: &str, detail: Value| LeashRow { line_id: line.clone(), at, event: event.into(), run_id: Some("run_1".into()), because: None, detail };
+        s.leash_append(&[row(10, "used", Value::Null), row(10, "used", json!({ "flaggedRun": true })), row(5, "used", Value::Null)]).unwrap();
+        let h = s.leash_history(&line).unwrap();
+        assert_eq!(h.iter().map(|x| x.at).collect::<Vec<_>>(), vec![5, 10, 10], "oldest first, then in the order written");
+        assert_eq!(h[2].detail["flaggedRun"], true);
+        assert_eq!(h[0].run_id.as_deref(), Some("run_1"));
+        // a widened line with no end is refused, and nothing is written
+        r.decision = RuleDecision::Allow;
+        let rev = s.rules_revision();
+        let err = s.leash_apply(Some(&r), &[row(20, "widened", json!({ "level": 3 }))]).unwrap_err();
+        assert_eq!(err.detail.unwrap()["reason"], "leash_needs_end");
+        assert_eq!(s.rule_get(&r.id).unwrap().unwrap().decision, RuleDecision::Ask);
+        assert_eq!(s.leash_history(&line).unwrap().len(), 3);
+        // with an end, the rule and the row change together
+        r.expires_at = Some(1_000);
+        assert!(s.leash_apply(Some(&r), &[LeashRow { because: Some("You widened this.".into()), ..row(20, "widened", json!({ "level": 3, "endsAt": 1_000 })) }]).unwrap());
+        assert!(s.rules_revision() > rev);
+        assert_eq!(s.rule_get(&r.id).unwrap().unwrap().decision, RuleDecision::Allow);
+        assert_eq!(s.leash_history(&line).unwrap().last().unwrap().because.as_deref(), Some("You widened this."));
+        // a rule that is gone: nothing changes and no row is added
+        let mut gone = r.clone();
+        gone.id = "rule_gone".into();
+        assert!(!s.leash_apply(Some(&gone), &[LeashRow { line_id: "rule:rule_gone".into(), ..row(30, "shortened", Value::Null) }]).unwrap());
+        assert!(s.leash_history("rule:rule_gone").unwrap().is_empty());
+        // at most LEASH_HISTORY_MAX_PER_LINE rows per line are kept, the newest
+        let many: Vec<LeashRow> = (0..LEASH_HISTORY_MAX_PER_LINE + 5).map(|i| row(100 + i, "used", Value::Null)).collect();
+        s.leash_append(&many).unwrap();
+        let h = s.leash_history(&line).unwrap();
+        assert_eq!(h.len() as i64, LEASH_HISTORY_MAX_PER_LINE);
+        assert_eq!(h.last().unwrap().at, 100 + LEASH_HISTORY_MAX_PER_LINE + 4);
+    }
+
+    #[test]
+    fn activity_for_task_reads_one_runs_rows_of_one_kind() {
+        let (_d, s) = store();
+        for (i, (task, kind)) in [("run_1", "action.invoke"), ("run_1", "request.created"), ("run_2", "action.invoke"), ("run_1", "action.invoke")].iter().enumerate() {
+            s.activity_insert(&ActivityEvent {
+                id: format!("act_{i}"),
+                at: i as i64,
+                actor: mini_contract::Actor::User,
+                app_id: None,
+                kind: (*kind).into(),
+                action: Some("notes.edit.v1".into()),
+                summary: "x".into(),
+                result: "ok".into(),
+                detail: json!({ "approvedBy": format!("rule:r{i}") }),
+                task: Some((*task).into()),
+                context: None,
+            })
+            .unwrap();
+        }
+        let rows = s.activity_for_task("run_1", "action.invoke", 10).unwrap();
+        assert_eq!(rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["act_3", "act_0"]);
+        assert_eq!(rows[0].detail["approvedBy"], "rule:r3");
     }
 
     #[test]

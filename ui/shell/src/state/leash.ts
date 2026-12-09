@@ -4,8 +4,8 @@
 // accepts or refuses) or nothing. Pure, no I/O, unit tested in leash.test.ts.
 //
 // The ceiling comes from the approval card's matrix (5.4) through `matrixCell`, and every end date from `expiryFor`, so a
-// change to either moves this model with it. Not wired anywhere yet: the ledger and the approval flow belong to the Trust
-// owner (step 9c), and the host keeps the history table and the accept and decline endpoints (step 9b).
+// change to either moves this model with it. The host (step 9b, TRUST-HOST.md Part 4) runs the Rust twin and sends each line's
+// proposal on `/trust`; the ledger and the Requests page show it (step 9c, `frame/LeashStrip.tsx`).
 import type { Risk } from "@mini/types";
 import { expiryFor, matrixCell, riskForKind, type ActionKind, type TrustSource, type TrustStatus } from "./trustModel";
 
@@ -197,6 +197,16 @@ export function leashLevelAt(level: LeashLevel, endsAt: number | null | undefine
 }
 
 /**
+ * The because sentence of a proposal, made only from the counters, so the words and the numbers cannot disagree. The ledger
+ * uses it too, to check a proposal's words against its counters before it shows them.
+ */
+export function leashBecause(c: Pick<LeashCounters, "cleanStreak" | "streakSince" | "forgivenInStreak">, fmt: (ms: number) => string = defaultFormatDay): string {
+  const forgave = c.forgivenInStreak === 0 ? "no rewinds" : c.forgivenInStreak === 1 ? "one rewind you forgave" : `${c.forgivenInStreak} rewinds you forgave`;
+  const since = c.streakSince !== null ? ` since ${fmt(c.streakSince)}` : "";
+  return `Because the last ${c.cleanStreak} runs went clean: ${c.cleanStreak} ${c.cleanStreak === 1 ? "use" : "uses"}${since}, ${forgave}. Nothing widens until you accept, and it ends on its own.`;
+}
+
+/**
  * The proposal for a line, or null. Level 1 to 2 needs 3 clean uses in a row; 2 to 3 needs 8; one step at a time. None when
  * the ceiling (`maxLeash`, the source's cap) is not higher, the line is overridden by an org ceiling or not active, Mini is
  * cooling down after "Not now" or a rewind, or the last use came from a run the guard flagged.
@@ -221,9 +231,7 @@ export function leashProposal(
   const verb = VERB[line.kind];
   const where = line.whereLabel && line.whereLabel !== "Anywhere" ? ` in ${line.whereLabel}` : "";
   const title = to === 3 ? `Let ${line.who} ${verb}${where} without asking` : `Let ${line.who} ${verb}${where}, asking once per task`;
-  const forgave = c.forgivenInStreak === 0 ? "no rewinds" : c.forgivenInStreak === 1 ? "one rewind you forgave" : `${c.forgivenInStreak} rewinds you forgave`;
-  const since = c.streakSince !== null ? ` since ${fmt(c.streakSince)}` : "";
-  const because = `Because the last ${c.cleanStreak} runs went clean: ${c.cleanStreak} ${c.cleanStreak === 1 ? "use" : "uses"}${since}, ${forgave}. Nothing widens until you accept, and it ends on its own.`;
+  const because = leashBecause(c, fmt);
   return {
     from, to, title, because,
     what: { text: `Widen to ${LEVEL_PHRASE[to]}`, sub: `From ${LEVEL_PHRASE[from]}` },
@@ -277,3 +285,7 @@ export function rewindTouches(approvedBy: string | undefined, lineId: string): b
 export type LeashSurface = "main" | "ledger" | "requests" | "island" | "menubar" | "phone" | "lock" | "portal" | "run";
 const PROPOSAL_SURFACES: ReadonlySet<LeashSurface> = new Set(["main", "ledger", "requests"]);
 export const mayShowLeashProposal = (s: LeashSurface): boolean => PROPOSAL_SURFACES.has(s);
+/** The `via` the host takes for an answer given on a surface, or undefined where no answer may be given (TRUST-HOST.md Part 4). */
+export function leashVia(s: LeashSurface): "main" | "ledger" | "requests" | undefined {
+  return s === "main" || s === "ledger" || s === "requests" ? s : undefined;
+}
