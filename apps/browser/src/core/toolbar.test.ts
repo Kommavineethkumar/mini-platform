@@ -3,8 +3,13 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
-import { LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
+
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 
 const base: ToolbarInput = {
   url: "https://github.com/mini/pull/18", title: "PR 18", isPrivate: false, agentHeld: false, agentDriving: false, web: true, loading: false, engineName: "Built-in", tabCount: 4,
@@ -36,7 +41,7 @@ describe("toolbarState", () => {
   it("says Reload is Look again where the bar's own control would, with its label and dot, and the shell keeps it", () => {
     const s = toolbarState({ ...base, lookAgain: true });
     expect(s.reload).toMatchObject({ id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, dot: true });
-    expect(s.reload!.title).toContain("Option-click to only reload");
+    expect(s.reload?.title).toContain("Option-click to only reload");
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
   it("plain Reload otherwise: nothing kept, the switch off, a built-in page, or while loading", () => {
@@ -44,6 +49,21 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, lookAgain: false }).reload).toBeUndefined();
     expect(toolbarState({ ...base, lookAgain: true, web: false }).reload).toBeUndefined();
     expect(toolbarState({ ...base, lookAgain: true, loading: true }).reload).toBeUndefined();
+  });
+  it("carries Look again's change chip (sentence, count, open) for the band, and the shell keeps it", () => {
+    const changes = { label: "Changed since Tue: 2 paragraphs added, 1 removed", count: 3, open: false };
+    const s = toolbarState({ ...base, changes });
+    expect(s.changes).toEqual({ id: LOOK_AGAIN_CHANGES_ITEM, label: changes.label, count: 3 });
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(toolbarState({ ...base, changes: { ...changes, open: true } }).changes?.open).toBe(true);
+    expect(LOOK_AGAIN_CHANGES_ITEM).not.toBe(LOOK_AGAIN_ITEM);
+  });
+  it("no change chip with nothing to show, on a built-in page, or while loading", () => {
+    const changes = { label: "Changed since Tue: 1 paragraph added", count: 1, open: false };
+    expect(toolbarState(base).changes).toBeUndefined();
+    expect(toolbarState({ ...base, changes: { ...changes, count: 0 } }).changes).toBeUndefined();
+    expect(toolbarState({ ...base, changes, web: false }).changes).toBeUndefined();
+    expect(toolbarState({ ...base, changes, loading: true }).changes).toBeUndefined();
   });
   it("carries back/forward/loading, the engine badge, the agent and private flags, and the tab count", () => {
     const s = toolbarState({ ...base, canBack: false, loading: true, engineBadge: "Chromium", agentDriving: true, isPrivate: true });
@@ -55,24 +75,24 @@ describe("toolbarItems", () => {
   const byId = (i: ToolbarInput) => Object.fromEntries(toolbarItems(i).map((x) => [x.id, x]));
   it("puts Bookmark in the band and Reader, Downloads and Engine in the menu by default", () => {
     const it = byId(base);
-    expect(it.bookmark!.default).toBe("band");
-    expect([it.reader!.default, it.downloads!.default, it.engine!.default]).toEqual(["menu", "menu", "menu"]);
+    expect(it.bookmark?.default).toBe("band");
+    expect([it.reader?.default, it.downloads?.default, it.engine?.default]).toEqual(["menu", "menu", "menu"]);
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
-    expect(byId(base).zoom!.live).toBe(false);
+    expect(byId(base).zoom?.live).toBe(false);
     expect(byId({ ...base, zoom: 1.25 }).zoom).toMatchObject({ live: true, text: "125%" });
-    expect(byId(base).readerSettings!.live).toBe(false);
-    expect(byId({ ...base, reader: "ready" }).readerSettings!.live).toBe(true);
-    expect(byId({ ...base, reader: "loading" }).reader!.active).toBe(true);
+    expect(byId(base).readerSettings?.live).toBe(false);
+    expect(byId({ ...base, reader: "ready" }).readerSettings?.live).toBe(true);
+    expect(byId({ ...base, reader: "loading" }).reader?.active).toBe(true);
   });
   it("a bookmark toggles its words and state; page-less tabs disable page items", () => {
     expect(byId({ ...base, bookmarked: true }).bookmark).toMatchObject({ title: "Remove bookmark", active: true });
-    expect(byId({ ...base, web: false }).bookmark!.disabled).toBe(true);
+    expect(byId({ ...base, web: false }).bookmark?.disabled).toBe(true);
   });
   it("downloads: a dot while one runs, a different dot for unseen ones, none otherwise", () => {
-    expect(byId({ ...base, downloadsBusy: 1 }).downloads!.dot).toBe("busy");
-    expect(byId({ ...base, downloadsUnseen: 2 }).downloads!.dot).toBe("new");
-    expect("dot" in byId(base).downloads!).toBe(false);
+    expect(byId({ ...base, downloadsBusy: 1 }).downloads?.dot).toBe("busy");
+    expect(byId({ ...base, downloadsUnseen: 2 }).downloads?.dot).toBe("new");
+    expect("dot" in must(byId(base).downloads)).toBe(false);
   });
 });
 
@@ -91,10 +111,10 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
   });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
-    expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")!.disabled).toBe(true);
+    expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);
     const m = toolbarMenu({ ...base, snoozed: [{ id: "t9", title: "Later page", until: "tomorrow 9:00" }], hasPrivateTabs: true });
     expect(m.find((x) => x.id === "unsnooze:t9")).toMatchObject({ label: "Later page", sub: "tomorrow 9:00" });
-    expect(m.find((x) => x.id === "menu:closePrivate")!.danger).toBe(true);
+    expect(m.find((x) => x.id === "menu:closePrivate")?.danger).toBe(true);
   });
   it("entries have unique ids", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
@@ -107,8 +127,9 @@ describe("suggestionRows", () => {
     const rows: Suggestion[] = [{ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", sub: "github.com", score: 50, top: true }];
     const out = suggestionRows("git", rows);
     expect(out[0]).toMatchObject({ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", top: true });
-    expect(typeof out[0]!.complete === "string" || out[0]!.complete === undefined).toBe(true);
-    expect("score" in out[0]!).toBe(false);
+    const first = must(out[0]);
+    expect(typeof first.complete === "string" || first.complete === undefined).toBe(true);
+    expect("score" in first).toBe(false);
   });
 });
 

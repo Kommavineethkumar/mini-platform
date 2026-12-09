@@ -21,6 +21,7 @@ import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, endFinishedTasks } from "./askWhere";
+import { endPageMarks } from "./askPageMarks";
 import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
@@ -1504,7 +1505,8 @@ export function startPageEffects() {
       for (const id of Object.keys(blockedTabs.value)) if (!tabs.value.tabs.some((t) => t.id === id)) forgetBlocked(id);
       const open = new Set(tabs.value.tabs.map((t) => t.id));
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
-      untracked(() => endFinishedTasks(tabs.value.tabs));
+      // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
+      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
     }),

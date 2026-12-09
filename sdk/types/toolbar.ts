@@ -59,6 +59,23 @@ export interface ToolbarReload {
   dot?: boolean;
 }
 
+/**
+ * What changed on this page since the person last looked (the Browser's Look again chip, which sits by its own address field). While
+ * the band carries the bar it draws the chip by the address pill: `count` on it, `label` as its name and tooltip, pressed while `open`;
+ * a press sends `toolbar.item {id}` and the app opens (or closes) its own panel. Absent: no chip. A shell that does not know the field
+ * draws nothing for it; an app that never sets it gets no chip in a new shell.
+ */
+export interface ToolbarChanges {
+  /** The `toolbar.item` id the app handles. Never one of the band's own: back, forward, reload, stop. */
+  id: string;
+  /** The whole sentence ("Changed since Tue: 2 paragraphs added, 1 removed"). */
+  label: string;
+  /** How many changes (1 to 9999); the chip shows it. */
+  count: number;
+  /** The app's panel for them is open now. */
+  open?: boolean;
+}
+
 export interface ToolbarState {
   v: 1;
   url: string;
@@ -83,6 +100,8 @@ export interface ToolbarState {
   hostedTabs?: boolean;
   /** Reload is something more on this page (see ToolbarReload). Shown only while the page is not loading. */
   reload?: ToolbarReload;
+  /** Changes since the person last looked (see ToolbarChanges). Shown only on a web page that is not loading. */
+  changes?: ToolbarChanges;
   items: ToolbarItem[];
   menu: ToolbarMenuEntry[];
 }
@@ -136,6 +155,17 @@ function parseReload(raw: unknown): ToolbarReload | undefined {
   return out;
 }
 
+function parseChanges(raw: unknown): ToolbarChanges | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const id = str(r.id, TOOLBAR_LIMITS.id), label = str(r.label, TOOLBAR_LIMITS.text);
+  if (!id || !ID.test(id) || NAV_IDS.includes(id) || !label?.trim()) return undefined;
+  if (typeof r.count !== "number" || !Number.isFinite(r.count) || r.count < 1) return undefined;
+  const out: ToolbarChanges = { id, label, count: Math.min(9999, Math.round(r.count)) };
+  if (r.open === true) out.open = true;
+  return out;
+}
+
 function parseEntry(raw: unknown): ToolbarMenuEntry | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -177,6 +207,7 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
   if (r.hosted === true) state.hosted = true;
   if (r.hostedTabs === true) state.hostedTabs = true;
   const reload = parseReload(r.reload); if (reload) state.reload = reload;
+  const changes = parseChanges(r.changes); if (changes) state.changes = changes;
   return state;
 }
 

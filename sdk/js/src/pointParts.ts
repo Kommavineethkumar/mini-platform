@@ -9,10 +9,12 @@
  *
  * While pointing, the shell's layer covers the window, so the shell asks: `point.at {x, y, seq}` in this frame's viewport. The
  * SDK finds the element there, walks up to the nearest region the map names and answers `point.part {seq, part}` with its label,
- * section, row and rect, or `part: null`. Nothing else about the page leaves the frame. An app that never calls `parts` answers
- * nothing and stays one part, as before. The shell only reads the answer: it changes nothing in the app.
+ * section, row and rect, or `part: null`. For Tab and the arrow keys the shell asks `point.list {seq}` instead, and the SDK answers
+ * `point.parts {seq, parts}`: every named part on screen now (at most 32, in document order), with the same fields. Nothing else
+ * about the page leaves the frame. An app that never calls `parts` answers nothing and stays one part, as before. The shell only
+ * reads the answers: it changes nothing in the app.
  */
-import { isPointPartId, parsePointAt, parsePointPartDef, type PointPart, type PointPartDef } from "@mini/types/pointParts";
+import { isPointPartId, parsePointAt, parsePointList, parsePointPartDef, POINT_PARTS_MAX, type PointPart, type PointPartDef } from "@mini/types/pointParts";
 
 export type { AppSettingsSection, PointPart, PointPartDef } from "@mini/types/pointParts";
 
@@ -50,6 +52,26 @@ export function partAt(map: ReadonlyMap<string, PointPartDef>, el: Element | nul
   return null;
 }
 
+/**
+ * Every named part on screen in `doc`, in document order (an outer part before its inner ones): elements whose region id the map
+ * names and whose box is not empty. At most `POINT_PARTS_MAX`.
+ */
+export function partsIn(map: ReadonlyMap<string, PointPartDef>, doc: Document): PointPart[] {
+  const out: PointPart[] = [];
+  const seen = new Set<string>();
+  for (const e of Array.from(doc.querySelectorAll(`[${REGION_ATTR}]`))) {
+    const id = e.getAttribute(REGION_ATTR);
+    const def = id ? map.get(id) : undefined;
+    if (!id || !def || seen.has(id)) continue;
+    const r = e.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) continue;
+    seen.add(id);
+    out.push({ id, ...def, rect: { x: r.left, y: r.top, w: r.width, h: r.height } });
+    if (out.length >= POINT_PARTS_MAX) break;
+  }
+  return out;
+}
+
 export interface PointDeps {
   /** Listen for a shell message, now or once the bridge exists. */
   onBridge(type: string, cb: (m: Record<string, unknown>) => void): void;
@@ -68,11 +90,18 @@ export function makePoint(deps: PointDeps): MiniPoint {
     const el = typeof doc.elementFromPoint === "function" ? doc.elementFromPoint(at.x, at.y) : null;
     deps.post("point.part", { seq: at.seq, part: partAt(map, el) });
   };
+  const list = (m: Record<string, unknown>) => {
+    if (!map) return;
+    const at = parsePointList(m);
+    const doc = deps.getDocument();
+    if (!at || !doc || typeof doc.querySelectorAll !== "function") return;
+    deps.post("point.parts", { seq: at.seq, parts: partsIn(map, doc) });
+  };
   return {
     parts(next) {
       const mine = cleanPartMap(next);
       map = mine;
-      if (!listening) { listening = true; deps.onBridge("point.at", answer); }
+      if (!listening) { listening = true; deps.onBridge("point.at", answer); deps.onBridge("point.list", list); }
       return () => { if (map === mine) map = null; };
     },
   };

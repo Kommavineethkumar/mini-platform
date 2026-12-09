@@ -4,9 +4,11 @@
 // post wakes them. Replies are read from the Agent's own storage, where the worker keeps them (core/stream/wake.ts).
 // It also adds the stream's memory in both directions: Echoes (a reply's links back to the earlier entries it points at, and
 // under those a line that they came up again, Echoes.tsx) and Come back to it (send an entry forward; it is back by the box
-// when its time comes, and a companion may suggest the time, Later.tsx).
+// when its time comes, and a companion may suggest the time, Later.tsx). In a Room (Customs), each post is recorded as written
+// there (roomData.ts), so the stream can show one Room's entries and companions' echoes never reach across a wall.
 import { BotAvatar, Button, useFieldId } from "@mini/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { cleanRoom } from "../../core/memory/rooms";
 import { repliesByNote, type StreamReply } from "../../core/stream/companions";
 import { timeLabel } from "../../core/stream/days";
 import { backlinks, echoText, type Backlink } from "../../core/stream/echoes";
@@ -15,6 +17,7 @@ import { streamOn } from "../../core/stream/gate";
 import type { Later } from "../../core/stream/later";
 import type { KvStore } from "../../core/types";
 import { Markdown } from "../markdown";
+import { useNoteRooms } from "./roomData";
 import { addCompanion, addWords, checkCompanion, companionKv, loadCompanions, loadReplies, manageCompanion, registerSweep, wakeCompanions, type CompanionMini, type CompanionView } from "./companionData";
 import { Backlinks, EchoLinks } from "./Echoes";
 import { BackForYou, LaterButton, LaterLine, LaterSuggestion, useLater, type LaterApi } from "./Later";
@@ -99,16 +102,24 @@ export function StreamWithCompanions({ mini, now, fastMs = COMPANIONS_FAST_MS, s
   useEffect(() => mini.on("settings", (s) => setOn(streamOn(s as Record<string, unknown>))), [mini]);
   const kv = useMemo(() => companionKv(mini), [mini]);
   const clock = useMemo(() => now ?? Date.now, [now]);
-  const { companions, replies, posted, add } = useCompanions(mini, kv, on, { fastMs, slowMs });
+  const { companions, replies, posted: wake, add } = useCompanions(mini, kv, on, { fastMs, slowMs });
+  const rooms = useNoteRooms(kv, on);
+  // A post made in a Room is recorded as written there (a stream per Room), then the companions are woken for it.
+  const posted = useCallback((e: StreamEntry | null) => {
+    const room = cleanRoom((mini as { room?: unknown }).room);
+    if (e && room) rooms.record(e.id, room);
+    wake(e);
+  }, [mini, rooms, wake]);
   const later = useLater(kv, on, clock, replies);
   const byNote = useMemo(() => repliesByNote(replies), [replies]);
   const laterByNote = useMemo(() => new Map(later.list.map((l) => [l.noteId, l])), [later.list]);
   const faces = useMemo(() => new Map((companions ?? []).map((c) => [c.id, c])), [companions]);
   // Backlinks need the entries, which only the stream has: worked out once per (replies, entries).
-  const backs = useRef<{ replies: StreamReply[]; entries: StreamTools["entries"]; map: Map<string, Backlink[]> } | null>(null);
+  // In a Room they reach only the entries not walled in another Room (`tools.reach`).
+  const backs = useRef<{ replies: StreamReply[]; entries: StreamTools["reach"]; map: Map<string, Backlink[]> } | null>(null);
   const backlinksOf = useCallback((tools: StreamTools) => {
-    if (backs.current?.replies !== replies || backs.current.entries !== tools.entries) {
-      backs.current = { replies, entries: tools.entries, map: backlinks(replies.map((r) => ({ ...r, text: replyWords(r) })), tools.entries) };
+    if (backs.current?.replies !== replies || backs.current.entries !== tools.reach) {
+      backs.current = { replies, entries: tools.reach, map: backlinks(replies.map((r) => ({ ...r, text: replyWords(r) })), tools.reach) };
     }
     return backs.current.map;
   }, [replies]);
@@ -129,7 +140,7 @@ export function StreamWithCompanions({ mini, now, fastMs = COMPANIONS_FAST_MS, s
   const renderEntryTools = useCallback((e: StreamEntry) => <LaterButton entry={e} item={laterByNote.get(e.id)} clock={clock} api={later} />, [laterByNote, clock, later]);
   const renderEnd = useCallback((tools: StreamTools) => <BackForYou api={later} tools={tools} clock={clock} />, [later, clock]);
   return (
-    <StreamView mini={mini} now={now} onPosted={posted} renderReplies={renderReplies} renderEntryTools={renderEntryTools} renderEnd={renderEnd}
+    <StreamView mini={mini} now={now} onPosted={posted} noteRooms={rooms.map} renderReplies={renderReplies} renderEntryTools={renderEntryTools} renderEnd={renderEnd}
       railExtra={<CompanionsRail mini={mini} companions={companions} onAdd={add} />} />
   );
 }

@@ -62,7 +62,8 @@ import { lensOn, lensView } from "../lens";
 import { PageActions } from "./PageActions";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
 import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
-import { hasKeptReading, lookingAgainFor } from "../lookAgain";
+import { changePanel, closeChanges, hasKeptReading, lookingAgainFor, noteFor, openChanges } from "../lookAgain";
+import { changeLabel } from "../core/lookAgain";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
@@ -75,7 +76,7 @@ import { DownloadLanding } from "./Landing";
 import { askParams, openUrlOf, shareData } from "../core/share";
 import { suggest } from "../core/suggest";
 import { enterPick, resolveCommit } from "../core/omnibox";
-import { LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { sharePageAction, type PageAction } from "../integrations";
 
@@ -556,6 +557,9 @@ export function Main() {
 
   // --- the shell's top band: what it shows of this view, and what its presses do (docs/design/browser-chrome-in-topbar.md)
   const closed = closedCount.value;
+  // Look again's change chip, for the band to draw by its pill while it carries the bar (the in-pane chip stepped aside with it).
+  // Only while hosted, so the chip is never in both places at once.
+  const changeNote = hosted.on ? noteFor(tab) : undefined;
   const toolbarInput: ToolbarInput = {
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
@@ -569,6 +573,7 @@ export function Main() {
     hosted: hosted.on, hostedTabs: hosted.tabs,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
+    changes: changeNote && tab ? { label: changeLabel(changeNote, Date.now()), count: changeNote.added + changeNote.removed + changeNote.changed, open: changePanel.value === tab.id } : undefined,
   };
   const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
   useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
@@ -600,6 +605,8 @@ export function Main() {
         case "back": case "forward": case "reload": case "stop": if (tab) await control(tab.id, id).catch(toastErr); break;
         // The band's Reload when it reads Look again: the same as the bar's own button (Option-click there sends plain "reload").
         case LOOK_AGAIN_ITEM: if (tab) void reloadOrLookAgain(tab.id, (t) => control(t, "reload")).catch(toastErr); break;
+        // The band's change chip: the same as the bar's own chip (open the diff panel, which counts as seeing the changes; again closes it).
+        case LOOK_AGAIN_CHANGES_ITEM: if (tab) { if (changePanel.peek() === tab.id) closeChanges(); else openChanges(tab.id); } break;
         case "site": pop("site", 300); break;
         case "focusPage": focusSurface(info?.wvId); break;
         case "bookmark": await toggleBookmark(); break;

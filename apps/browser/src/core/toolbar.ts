@@ -8,6 +8,8 @@ import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE } from "./lookAgain";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
 export const LOOK_AGAIN_ITEM = "lookAgain";
+/** The `toolbar.item` id the band's change chip sends: open (or close) the diff panel, as the Browser's own chip does. */
+export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
 
 export interface ToolbarInput {
   url: string;
@@ -43,6 +45,9 @@ export interface ToolbarInput {
   hostedTabs: boolean;
   /** Look again (Labs) is what Reload does on this page (src/lookAgain.ts `hasKeptReading`): the band says so in Reload's place. */
   lookAgain?: boolean;
+  /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
+   *  whether its panel is open. The band draws the chip by the address pill while it carries the bar. */
+  changes?: { label: string; count: number; open: boolean };
   /** The tab's identity (core/identity.ts `labelOf`): shown in the band before the person navigates. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
 }
@@ -128,6 +133,12 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   if (i.hostedTabs) state.hostedTabs = true;
   // Only where the Browser's own control would read Look again: a web page, not loading, with a kept earlier reading.
   if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: LOOK_AGAIN_TITLE, dot: true };
+  // The change chip: where the Browser's own bar would show it (a web page with unseen changes), not while the page loads.
+  const ch = i.changes;
+  if (ch && i.web && !i.loading && ch.count > 0 && ch.label.trim()) {
+    state.changes = { id: LOOK_AGAIN_CHANGES_ITEM, label: ch.label, count: Math.min(9999, Math.round(ch.count)) };
+    if (ch.open) state.changes.open = true;
+  }
   return state;
 }
 

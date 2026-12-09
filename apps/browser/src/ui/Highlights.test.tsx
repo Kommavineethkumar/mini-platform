@@ -122,7 +122,7 @@ describe("with the switch on", () => {
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
     render(null, root);
     S.resetHighlightsForTests(kv);
-    await show({ url: article.url + "#later", title: article.title });
+    await show({ url: `${article.url}#later`, title: article.title });
     expect(root.querySelector("mark.hl-pink")!.textContent).toBe("Time");
   });
 
@@ -151,7 +151,7 @@ describe("with the switch on", () => {
     expect(sent[0]).toEqual({ intent: "share.text", data: { title: "Where I Lived", text: "live deliberately.", url: article.url, sourceTitle: "Where I Lived", app: "Browser" } });
     await press("Send all highlights to Notes");
     expect(sent[1]!.intent).toBe("create.note");
-    expect(sent[1]!.data).toMatchObject({ title: "Highlights: Where I Lived", text: "> live deliberately.\n\n> Time\n\n#highlights", url: article.url });
+    expect(sent[1]!.data).toMatchObject({ title: "Highlights: Where I Lived", text: "> \u{1F7E1} live deliberately.\n\n> \u{1F7E2} Time\n\n#highlights", url: article.url });
     await press("Copy all highlights");
     expect(copied[1]).toBe("> live deliberately.\n\n> Time");
   });
@@ -211,7 +211,7 @@ describe("a thought beside a highlight", () => {
     const stored = kv.m.get(KV.highlights) as Record<string, { items: { note?: string }[] }>;
     expect(stored["https://example.com/walden"]?.items[0]?.note).toBe("The whole book in three words. #walden");
     await press("Send all highlights to Notes");
-    expect(sent[0]?.data.text).toBe("> live deliberately.\n\nThe whole book in three words. #walden\n\n#highlights");
+    expect(sent[0]?.data.text).toBe("> \u{1F7E1} live deliberately.\n\nThe whole book in three words. #walden\n\n#highlights");
   });
 
   it("Escape leaves it as it was, and an empty thought clears it", async () => {
@@ -299,8 +299,8 @@ describe("gathered across your reading", () => {
     expect(sent[0]?.data.title).toBe("Highlights: writer");
     expect(sent[0]?.data.text).toBe([
       "## Durable queues", other, "",
-      "> A ring buffer keeps latency flat under bursts.", "", "For the audit writer #queue", "",
-      "> Back pressure tells the writer to slow down.", "", "#highlights",
+      "> \u{1F7E1} A ring buffer keeps latency flat under bursts.", "", "For the audit writer #queue", "",
+      "> \u{1F7E1} Back pressure tells the writer to slow down.", "", "#highlights",
     ].join("\n"));
     await press("Ask the agent about these highlights");
     expect(opened[0]?.params.prompt).toBe("What do the passages I gathered about “writer” say, and where do they disagree?");

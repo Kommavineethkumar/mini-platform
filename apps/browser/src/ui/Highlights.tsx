@@ -224,7 +224,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const elsewhere = Object.keys(store).some((k) => k !== here);
   const copy = async (text: string, what: string) => { quietToast((await copyText(text)) ? `${what} copied` : "Couldn't copy. Select the text and copy it instead."); };
   const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
-  const toNotes = () => send("create.note", { title: `Highlights: ${page.title}`, text: forNotes(gatheredMarkdown(items)), url: page.url, sourceTitle: page.title, app: "Browser" });
+  const toNotes = () => send("create.note", { title: `Highlights: ${page.title}`, text: forNotes(gatheredMarkdown(items, { marks: true })), url: page.url, sourceTitle: page.title, app: "Browser" });
   const fail = (e: unknown) => quietToast((e as Error).message);
   const saveNote = (id: string, text: string) => { setEditing(null); void setHighlightNote(page, id, text).catch(fail); };
   const say = (text: string) => setSaid((p) => ({ n: p.n + 1, text }));
@@ -273,7 +273,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
           <IconButton icon="copy" size={14} label="Copy these highlights" onClick={() => void copy(readingMarkdown(shown).text, "Highlights")} />
-          <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={() => void send("create.note", { title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", text: forNotes(readingMarkdown(shown).text), app: "Browser" })} />
+          <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={() => void send("create.note", { title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", text: forNotes(readingMarkdown(shown, Infinity, { marks: true }).text), app: "Browser" })} />
         </span>}
       </div>
       {(elsewhere || view === "all") && <div class="hl-views">

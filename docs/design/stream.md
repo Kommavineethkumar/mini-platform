@@ -96,3 +96,21 @@ for this, so an entry comes back when Stream is open.
 Also fixed on the way: a companion that answered `PASS` and then explained itself on the next lines was kept as a reply
 titled "PASS"; the first line now decides (`isPass`). And the view stays pinned to the newest entry when replies arrive
 under it, not only when entries do.
+
+## Gathered highlights and a stream per Room
+
+**Highlights.** The Browser's highlights rail sends a page's highlights to Notes with each passage's colour marked at the
+start of its quote (`NOTE_MARKS`, a coloured circle, or a pink heart for pink, so the note still reads well in Notes), the
+thought under it, `## Title` and the address before each page when several go together, and `#highlights` last. Stream's
+`highlightNote` (`apps/agent/src/core/stream/highlights.ts`) reads a note tagged `#highlights` and cited as from the
+Browser back into pages and passages, and `HighlightEntry.tsx` draws them: the page's title as a link (opened only on a
+press), each passage quoted in its colour (the kit's warn, progress, mark and ok tones) with the colour said in words, the
+thought under it, at most 24 passages. A note that no longer has that shape stays plain. Nothing is fetched.
+
+**Rooms.** Notes do not know Rooms and only the Agent is told the window's Room (Customs). When the box posts in a Room,
+Stream keeps `{ noteId, room, roomName, at }` under `stream:rooms` in the Agent's storage (at most 1000). In a Room the
+rail offers "This room" (only entries recorded there) and "All rooms" (everything, the default). The Customs wall:
+`companionReach` gives Echoes and backlinks only the shared entries and this Room's, and an entry recorded in another Room
+says "Written in Client Birch. Companions here do not point back to it." Outside a Room nothing changes. A companion's
+run itself has no Room, so its own Notes reads are not walled.
+
