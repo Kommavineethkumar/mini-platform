@@ -516,12 +516,72 @@ fn parse_overlay_hands(a: &Value, o: &mut Map<String, Value>) -> MiniResult<()> 
     Ok(())
 }
 
+/// Longest asking origin `anchor` takes.
+pub const ANCHOR_ORIGIN_MAX: usize = 2048;
+/// Longest outline key `anchor` takes.
+pub const ANCHOR_KEY_MAX: usize = 80;
+/// Longest time since a press for `anchor` to name the pressed control, in ms.
+pub const ANCHOR_PRESSED_MAX: u64 = 5000;
+
+/// `anchor` (CONTRACT § 3.1.1, Ask from where it asked): exactly one of `arm: bool`, `clear: true` (with an optional
+/// `key`) or `origin` (with optional `pressedWithin`, `draw`, `key`), normalised to what `__miniAutomation.anchor` takes.
+/// Shared by the Chromium packs and the built-in engines (crates/mini-desktop).
+pub fn parse_anchor(a: &Value) -> MiniResult<Value> {
+    let key = opt_str(a, "key")?.map(|k| k.chars().filter(|c| !c.is_control()).take(ANCHOR_KEY_MAX).collect::<String>());
+    let arm = opt_bool(a, "arm")?;
+    let clear = opt_bool(a, "clear")?;
+    let origin = opt_str(a, "origin")?;
+    match (arm, clear, origin) {
+        (Some(on), None, None) => Ok(json!({ "arm": on })),
+        (None, Some(true), None) => Ok(match key {
+            Some(k) => json!({ "clear": true, "key": k }),
+            None => json!({ "clear": true }),
+        }),
+        (None, None, Some(o)) => {
+            if o.len() > ANCHOR_ORIGIN_MAX {
+                return Err(bad("origin is too long."));
+            }
+            let within = opt_u64(a, "pressedWithin")?.unwrap_or(0).min(ANCHOR_PRESSED_MAX);
+            let mut m = Map::new();
+            m.insert("origin".into(), json!(o));
+            m.insert("pressedWithin".into(), json!(within));
+            m.insert("draw".into(), json!(opt_bool(a, "draw")?.unwrap_or(false)));
+            if let Some(k) = key {
+                m.insert("key".into(), json!(k));
+            }
+            Ok(Value::Object(m))
+        }
+        _ => Err(bad("anchor needs exactly one of arm, clear: true or origin.")),
+    }
+}
+
 /// `thirdPartyCookies`: true = block.
 pub fn parse_policy(s: &str) -> MiniResult<bool> {
     match s {
         "block" => Ok(true),
         "allow" => Ok(false),
         _ => Err(bad("thirdPartyCookies is \"allow\" or \"block\".")),
+    }
+}
+
+#[cfg(test)]
+mod anchor_tests {
+    use super::*;
+
+    #[test]
+    fn anchor_args_are_one_of_arm_clear_or_origin() {
+        assert_eq!(parse_anchor(&json!({"id": "w", "arm": true})).unwrap(), json!({"arm": true}));
+        assert_eq!(parse_anchor(&json!({"id": "w", "clear": true, "key": "r1"})).unwrap(), json!({"clear": true, "key": "r1"}));
+        assert_eq!(parse_anchor(&json!({"clear": true})).unwrap(), json!({"clear": true}));
+        assert_eq!(
+            parse_anchor(&json!({"origin": "https://a.test", "pressedWithin": 99999, "draw": true, "key": "r\u{7}x"})).unwrap(),
+            json!({"origin": "https://a.test", "pressedWithin": ANCHOR_PRESSED_MAX, "draw": true, "key": "rx"})
+        );
+        assert_eq!(parse_anchor(&json!({"origin": "https://a.test"})).unwrap(), json!({"origin": "https://a.test", "pressedWithin": 0, "draw": false}));
+        for bad in [json!({}), json!({"clear": false}), json!({"arm": true, "origin": "https://a.test"}), json!({"arm": 1}), json!({"origin": 5}), json!({"origin": "x", "pressedWithin": -1})] {
+            assert!(parse_anchor(&bad).is_err(), "{bad}");
+        }
+        assert!(parse_anchor(&json!({"origin": "h".repeat(ANCHOR_ORIGIN_MAX + 1)})).is_err());
     }
 }
 
