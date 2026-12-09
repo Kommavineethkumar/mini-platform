@@ -139,6 +139,37 @@ describe("editor.open.v1 with a review", () => {
     expect(mini.fs.write).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("a delayed review cannot replace a newer selection (newer closed=%s)", async (close) => {
+    await act(() => render(<App />, root));
+    let release!: () => void;
+    gate.loading = new Promise(resolve => { release = resolve; });
+    const open = handlers.get("editor.open.v1");
+    if (!open) throw new Error("Missing Editor review handler");
+    const delayed = open({ review: review({ id: "old", path: "old.md" }) }).then(
+      reply => ({ reply }), error => ({ error: error instanceof Error ? error.message : String(error) }),
+    );
+    gate.loading = undefined;
+    try {
+      await invoke({ review: review({ id: "new", path: "new.md" }) });
+      expect(panels()[0]?.getAttribute("aria-label")).toBe("Proposed change to new.md");
+      if (close) {
+        const button = [...root.querySelectorAll<HTMLButtonElement>("section.review button")].find(b => b.textContent?.trim() === "Close");
+        if (!button) throw new Error("Missing review Close button");
+        await act(() => button.click());
+      }
+      let result: unknown;
+      await act(async () => { release(); result = await delayed; });
+      expect(result).toEqual({ error: expect.stringContaining("left that review") });
+      if (close) expect(panels()).toHaveLength(0);
+      else expect(panels()[0]?.getAttribute("aria-label")).toBe("Proposed change to new.md");
+      expect(mini.fs.stat).not.toHaveBeenCalledWith(expect.stringContaining("old.md"));
+      expect(mini.fs.write).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await delayed;
+    }
+  });
+
   it("closing the panel leaves the workspace unchanged", async () => {
     await act(() => render(<App />, root));
     await invoke({ path: "notes.md", review: review() });
