@@ -11,7 +11,7 @@ function headingOf(note: HighlightNote): string | undefined {
   const h = note.heading;
   if (!h) return undefined;
   const only = note.pages.length === 1 ? note.pages[0] : undefined;
-  if (only && only.title && h.replace(/^highlights:\s*/i, "").trim() === only.title.trim()) return undefined;
+  if (only?.title && h.replace(/^highlights:\s*/i, "").trim() === only.title.trim()) return undefined;
   return h;
 }
 
@@ -19,6 +19,7 @@ export function HighlightEntry({ note }: { note: HighlightNote }) {
   const heading = headingOf(note);
   const count = note.pages.reduce((n, p) => n + p.passages.length, 0) + note.more;
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a note in the stream, not a set of form fields; a fieldset would misname it to a screen reader.
     <div class="st-hl-note" aria-label={count === 1 ? "1 highlight" : `${count} highlights`} role="group">
       {heading && <p class="st-hl-heading">{heading}</p>}
       {note.pages.map((p, i) => <Page key={`${p.url ?? p.title}:${i}`} p={p} />)}

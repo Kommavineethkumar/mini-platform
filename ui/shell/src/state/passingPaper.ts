@@ -345,7 +345,7 @@ export function undoGive(s: PaperState, passId: string, now: number): RevokeResu
  */
 export function undoCopy(s: PaperState, passId: string, now: number): RevokeResult {
   const p = s.passes.find((x) => x.id === passId);
-  if (!p || p.mode !== "copy") return { changed: false, state: s, message: "There is no copy to undo." };
+  if (p?.mode !== "copy") return { changed: false, state: s, message: "There is no copy to undo." };
   if (p.undoneAt !== undefined) return { changed: false, state: s, message: "That copy was already taken back." };
   if (!onDevice(p)) return { changed: false, state: s, message: "Nothing of that copy is on this device." };
   const passes = s.passes.map((x) => (x.id === passId ? { ...x, undoneAt: now } : x));
@@ -375,7 +375,7 @@ export function keepIt(s: PaperState, passId: string, now: number): RevokeResult
 /** The holder of a give gives it back (on this device), to `back` in the room it came from. Only a give they still have. */
 export function returnGive(s: PaperState, passId: string, now: number, back: PanePlace): RevokeResult {
   const p = s.passes.find((x) => x.id === passId);
-  if (!p || p.mode !== "give") return { changed: false, state: s, message: "There is no give to hand back." };
+  if (p?.mode !== "give") return { changed: false, state: s, message: "There is no give to hand back." };
   if (!holderSees(p, now)) return { changed: false, state: s, message: "That pane has already gone back." };
   const place = cleanPlace(back);
   if (!place) return { changed: false, state: s, message: "There is nowhere for it to go back to." };

@@ -6,6 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanPointLabel, parsePointAt, parsePointList, parsePointPart, parsePointPartDef, parsePointPartMessage, parsePointPartsMessage, POINT_PARTS_MAX } from "@mini/types/pointParts";
 import { cleanPartMap, makePoint, partAt, partsIn } from "../src/pointParts";
 
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 const box = (el: Element, x: number, y: number, w: number, h: number) => { el.getBoundingClientRect = () => ({ left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y, toJSON() {} }) as DOMRect; };
 const LIST = { id: "note-list", label: "Notes list", section: "settings", row: "sort", rect: { x: 0, y: 40, w: 240, h: 500 } };
 
@@ -59,8 +63,8 @@ describe("the shared checks", () => {
 describe("the SDK side", () => {
   function page() {
     document.body.innerHTML = '<section data-mini-region="note-list"><div data-mini-region="note-list/tags"><button id="tag">#work</button></div></section><main data-mini-region="editor"><p id="text">Hi</p></main>';
-    box(document.querySelector('[data-mini-region="note-list"]')!, 0, 40, 240, 500);
-    return { tag: document.getElementById("tag")!, text: document.getElementById("text")! };
+    box(must(document.querySelector('[data-mini-region="note-list"]')), 0, 40, 240, 500);
+    return { tag: must(document.getElementById("tag")), text: must(document.getElementById("text")) };
   }
 
   it("keeps only valid map entries", () => {
@@ -88,7 +92,7 @@ describe("the SDK side", () => {
 
   it("lists every named part on screen, in document order, for point.list", () => {
     page();
-    const tags = document.querySelector('[data-mini-region="note-list/tags"]')!;
+    const tags = must(document.querySelector('[data-mini-region="note-list/tags"]'));
     box(tags, 0, 40, 240, 30);
     const map = cleanPartMap({ "note-list": { label: "Notes list", section: "settings", row: "sort" }, "note-list/tags": { label: "Tags", section: "data" }, editor: { label: "Editor", section: "settings" } });
     // The editor has an empty box (happy-dom lays nothing out), so it is not on screen and not listed.

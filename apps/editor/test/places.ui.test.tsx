@@ -37,17 +37,21 @@ const dispatchEvent = document.dispatchEvent.bind(document);
 document.dispatchEvent = (e: Event) => (e.type === "selectionchange" ? true : dispatchEvent(e));
 
 const CODE = "// util\nexport function total(items) {\n  let sum = 0;\n  for (const n of items) sum += n;\n  return sum;\n}\n";
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 let root: HTMLDivElement;
 let disk: Record<string, string>;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
-const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el!.click(); }); await flush(); };
-const view = () => EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
+const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
+const view = () => must(EditorView.findFromDOM(must(root.querySelector<HTMLElement>(".cm-editor"))));
 const pinButton = () => root.querySelector<HTMLButtonElement>('button[aria-label="Pin this file"]');
 const kept = () => kvHost.data.get(`ws-a|${placesKey("ws-a")}`) as { pins: { path: string; spot?: { line: number } }[] } | undefined;
-const lastRows = () => sidebar.set.mock.calls.at(-1)![0] as { id: string; subtitle?: string; actions: { id: string }[] }[];
+const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; subtitle?: string; actions: { id: string }[] }[];
 const command = async (cmd: string, args: { id: string; action?: string }) => {
   let out: unknown;
-  await act(async () => { out = await sidebar.handlers.get(cmd)!(args); });
+  await act(async () => { out = await must(sidebar.handlers.get(cmd))(args); });
   await flush();
   return out;
 };
@@ -58,11 +62,11 @@ beforeEach(async () => {
   disk = { "util.ts": CODE, "b.txt": "b\n" };
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
   mocks.stat.mockImplementation(async (p: string) => {
-    const f = disk[p.split("/").pop()!];
+    const f = disk[p.split("/").pop() ?? ""];
     if (f === undefined) throw Object.assign(new Error("not found"), { code: "not_found" });
     return { kind: "file", size: f.length, mtime: 1 };
   });
-  mocks.read.mockImplementation(async (p: string) => disk[p.split("/").pop()!] ?? "");
+  mocks.read.mockImplementation(async (p: string) => disk[p.split("/").pop() ?? ""] ?? "");
   root = document.createElement("div"); document.body.appendChild(root);
   await act(async () => { render(<App />, root); }); await flush();
 });
@@ -81,12 +85,12 @@ it("publishes nothing until a file is pinned, then the pinned file as a place", 
   expect(sidebar.set).not.toHaveBeenCalled();
   expect(sidebar.handlers.has("activate") && sidebar.handlers.has("action")).toBe(true);
   await pinAtSum();
-  expect(pinButton()!.getAttribute("aria-pressed")).toBe("true");
-  expect(kept()!.pins).toMatchObject([{ path: "util.ts", spot: { line: 4 } }]);
+  expect(pinButton()?.getAttribute("aria-pressed")).toBe("true");
+  expect(kept()?.pins).toMatchObject([{ path: "util.ts", spot: { line: 4 } }]);
   const rows = lastRows();
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ id: "util.ts", kind: "item", title: "util.ts", subtitle: "Workspace folder" });
-  expect(rows[0]!.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
+  expect(rows[0]?.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
   expect(JSON.stringify(rows)).not.toContain("sum += n"); // the spot stays in the Editor
   expect(toasts).toContain("Pinned util.ts to the sidebar");
 });
@@ -110,10 +114,10 @@ it("opens at the top with Notes' words when the spot moved, and offers to forget
   expect(caret().head).toBe(0);
   expect(toasts).toContain("Your spot here moved, so the file opens at the top.");
   await vi.waitFor(() => expect(lastRows()[0]).toMatchObject({ subtitle: "Your spot here moved · Workspace folder" }));
-  expect(lastRows()[0]!.actions.map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
+  expect(lastRows()[0]?.actions.map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
   expect(await command("action", { id: "util.ts", action: "forgetSpot" })).toEqual({ done: true });
-  expect(kept()!.pins[0]!.spot).toBeUndefined();
-  expect(lastRows()[0]!.actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
+  expect(kept()?.pins[0]?.spot).toBeUndefined();
+  expect(lastRows()[0]?.actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
 });
 
 it("remembers a new spot only in the open, pinned file, and unpins from the sidebar", async () => {
@@ -121,16 +125,16 @@ it("remembers a new spot only in the open, pinned file, and unpins from the side
   const ret = CODE.indexOf("return sum");
   await act(async () => { view().dispatch({ selection: { anchor: ret, head: ret + "return sum".length } }); });
   expect(await command("action", { id: "util.ts", action: "spot" })).toEqual({ done: true });
-  expect(kept()!.pins[0]!.spot).toMatchObject({ line: 5, sel: 10 });
+  expect(kept()?.pins[0]?.spot).toMatchObject({ line: 5, sel: 10 });
   expect(toasts).toContain("Mini will bring you back to this passage in util.ts");
   await click('.trow[title="b.txt"]');
-  await expect(sidebar.handlers.get("action")!({ id: "util.ts", action: "spot" })).rejects.toThrow("Open this file first");
-  await expect(sidebar.handlers.get("action")!({ id: "b.txt", action: "spot" })).rejects.toThrow("Pin this file first");
+  await expect(must(sidebar.handlers.get("action"))({ id: "util.ts", action: "spot" })).rejects.toThrow("Open this file first");
+  await expect(must(sidebar.handlers.get("action"))({ id: "b.txt", action: "spot" })).rejects.toThrow("Pin this file first");
   expect(await command("action", { id: "util.ts", action: "unpin" })).toEqual({ done: true });
-  expect(kept()!.pins).toEqual([]);
+  expect(kept()?.pins).toEqual([]);
   expect(lastRows()).toEqual([]);
   await click('.tab button.name'); // util.ts again
-  expect(pinButton()!.getAttribute("aria-pressed")).toBe("false");
+  expect(pinButton()?.getAttribute("aria-pressed")).toBe("false");
 });
 
 it("brings the pinned files back to the sidebar when the Editor opens again, with a deleted file marked", async () => {

@@ -80,7 +80,7 @@ function ctxWith(files: Record<string, string>) {
       if (op === "stat") { if (rel in files) return { kind: "file", size: files[rel]!.length }; if (rel === "dir") return { kind: "dir", size: 0 }; throw Object.assign(new Error("not found"), { code: "not_found" }); }
       if (op === "read") return { content: files[rel] };
       if (op === "write") { files[rel] = args.content; return {}; }
-      throw new Error("op " + op);
+      throw new Error(`op ${op}`);
     },
   } as unknown as WorkerCtx;
   return { ctx, calls, files };

@@ -54,9 +54,9 @@
 .st-hl-page { display: flex; flex-direction: column; gap: var(--sp-15); }
 .st-hl-source { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .st-hl-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--ink); text-decoration: none; font-weight: var(--fw-semibold); }
+.st-hl-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-hl-link:hover .st-hl-title { text-decoration: underline; }
 .st-hl-link > svg { flex: none; color: var(--muted); }
-.st-hl-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-hl-host { flex: none; color: var(--muted); font-size: var(--fs-meta); }
 .st-hl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .st-hl { margin: 0; padding: var(--sp-1) var(--sp-25); border-left: 3px solid var(--hair3); border-radius: var(--r-sm); background: var(--hover); line-height: var(--lh); overflow-wrap: anywhere; }
@@ -70,7 +70,7 @@
 .st-hl-more { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 
 /* In a Room: This room or All rooms, above the lists. */
-.st-rooms { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0 var(--sp-2) var(--sp-25); }
+.st-rooms { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0 var(--sp-2) var(--sp-25); padding: 0; border: 0; }
 .st-room-chip { border: 0; font: inherit; font-size: var(--fs-sm); color: var(--ink2); cursor: default; }
 .st-room-chip[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
 

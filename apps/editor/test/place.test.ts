@@ -99,7 +99,7 @@ describe("the kept places", () => {
     expect(r.pins).toEqual([{ path: "a.ts", at: 1 }, { path: "b.ts", at: 3, spot }]);
     const many = readPlaces({ v: 1, pins: Array.from({ length: MAX_PINS + 5 }, (_, i) => ({ path: `f${i}.ts`, at: i })) });
     expect(many.pins).toHaveLength(MAX_PINS);
-    expect(many.pins[0]!.path).toBe("f5.ts");
+    expect(many.pins[0]?.path).toBe("f5.ts");
   });
 
   it("pins only paths the sidebar can take as an id", () => {
@@ -133,9 +133,9 @@ describe("the sidebar rows", () => {
   it("lists the newest pin first, as items with the place actions Notes uses", () => {
     expect(rows.map((r) => r.id)).toEqual(["gone.ts", "README.md", "lib/index.ts", "src/index.ts"]);
     expect(rows.every((r) => r.kind === "item")).toBe(true);
-    expect(rows.find((r) => r.id === "src/index.ts")!.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
-    expect(rows.find((r) => r.id === "README.md")!.actions.map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
-    expect(rows.find((r) => r.id === "gone.ts")!.actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
+    expect(rows.find((r) => r.id === "src/index.ts")?.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
+    expect(rows.find((r) => r.id === "README.md")?.actions.map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
+    expect(rows.find((r) => r.id === "gone.ts")?.actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
     expect(placeActions("kept")[0]).toEqual({ id: "place", label: "Back to where you were" });
   });
 

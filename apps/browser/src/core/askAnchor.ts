@@ -145,13 +145,14 @@ export function renewScript(requestId: string): string {
 
 // The glyphs the mark draws, one per permission (at most three), in a 16 px box with round strokes like Mini's own icons. The
 // engine's page layer (assets/automation/page-agent.js) carries the same set, so both paths draw the same mark.
+const ALLOWED_GLYPH = "M3.4 8.4l3 3 6.2-6.8";
 const GLYPHS: Record<string, string> = {
   camera: "M2 5.2h7.6v5.6H2zM9.6 7.2l4-2.2v6l-4-2.2",
   microphone: "M6 3.8a2 2 0 0 1 4 0v3.6a2 2 0 0 1-4 0zM3.6 7.6a4.4 4.4 0 0 0 8.8 0M8 12v2",
   geolocation: "M8 14s4.4-4 4.4-7.4a4.4 4.4 0 0 0-8.8 0C3.6 10 8 14 8 14zM6.6 6.6a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0",
   notifications: "M4 11V7.4a4 4 0 0 1 8 0V11l1.2 1.4H2.8zM6.6 13.6a1.5 1.5 0 0 0 2.8 0",
   "display-capture": "M2 3h12v8H2zM6 14h4M8 11v3",
-  allowed: "M3.4 8.4l3 3 6.2-6.8",
+  allowed: ALLOWED_GLYPH,
 };
 const GLYPH_ALIAS: Record<string, string> = { location: "geolocation", "audio-capture": "microphone", "video-capture": "camera", screen: "display-capture" };
 
@@ -166,7 +167,7 @@ export function markPerms(key: string): string[] {
 }
 
 /** The glyph path for one permission; a plain tick for one with no glyph of its own. */
-export const markGlyph = (p: string): string => GLYPHS[GLYPH_ALIAS[p] ?? p] ?? GLYPHS.allowed!;
+export const markGlyph = (p: string): string => GLYPHS[GLYPH_ALIAS[p] ?? p] ?? ALLOWED_GLYPH;
 
 /**
  * The engine's anchor key that turns the outline drawn under `ringKey` into the mark (CONTRACT § 3.1.1 `anchor`): `mark:` the

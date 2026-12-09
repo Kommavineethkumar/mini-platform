@@ -26,8 +26,12 @@ const fakeWin = () => ({ postMessage: vi.fn() }) as unknown as Window & { postMe
 const sent = (w: { postMessage: ReturnType<typeof vi.fn> }) => w.postMessage.mock.calls.map(([m]) => m as Posted);
 const say = (source: Window, data: Record<string, unknown>) => act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, ...data }, source: source as unknown as MessageEventSource, origin: "null" })); });
 const box = (el: Element, x: number, y: number, w: number, hh: number) => { el.getBoundingClientRect = () => ({ x, y, left: x, top: y, width: w, height: hh, right: x + w, bottom: y + hh, toJSON() {} }) as DOMRect; };
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 const q = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
-const layer = () => q<HTMLElement>(".pt")!;
+const layer = () => must(q<HTMLElement>(".pt"));
 const pointerAt = (type: string, x: number, y: number) => act(() => { layer().dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true })); });
 const LIST = { id: "note-list", label: "Notes list", section: "settings", row: "sort", rect: { x: 0, y: 0, w: 240, h: 500 } };
 const HEADER = { id: "note-list/header", label: "Notes list header", section: "settings", row: "sort", rect: { x: 0, y: 0, w: 240, h: 40 } };
@@ -52,9 +56,9 @@ beforeEach(() => {
   shell = document.createElement("div"); shell.className = "shell";
   shell.innerHTML = '<div class="pane" data-pane="p1"><div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body"></div></div><iframe data-item="p1"></iframe>';
   document.body.appendChild(shell);
-  body = q('[data-mini-region="shell.pane-body"]')!;
+  body = must(q<HTMLElement>('[data-mini-region="shell.pane-body"]'));
   box(body, 300, 100, 800, 600);
-  box(q("iframe")!, 300, 100, 800, 600);
+  box(must(q("iframe")), 300, 100, 800, 600);
   win = fakeWin();
   const r = registerFrame({ itemId: "p1", appId: NOTES, win, hostOrigin: "http://127.0.0.1:7410", handler: vi.fn() });
   markReady(r.ctx);
@@ -115,7 +119,7 @@ describe("pointing at a part inside Notes", () => {
     await pointing();
     pointerAt("pointermove", 340, 160);
     expect(pointTarget.value).toBe(body);
-    const ask = sent(win).filter((m) => m.type === "point.at").at(-1)!;
+    const ask = must(sent(win).filter((m) => m.type === "point.at").at(-1));
     expect(ask).toMatchObject({ x: 40, y: 60 });
     // Before the app answers, the part is the pane.
     expect(q(".pt-tag")?.textContent).toContain("Pane body");
@@ -127,13 +131,13 @@ describe("pointing at a part inside Notes", () => {
     pointerAt("pointerdown", 340, 160);
     expect(pointPhase.value).toBe("open");
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    const panel = q<HTMLElement>('.pt-panel[role="dialog"]')!;
+    const panel = must(q<HTMLElement>('.pt-panel[role="dialog"]'));
     expect(panel.getAttribute("data-point-app")).toBe(NOTES);
     expect(panel.textContent).toContain("Notes list settings");
     expect(panel.textContent).toContain("Sort notes by");
     // Nothing was opened or changed by pointing and opening the panel.
     expect(route.value).not.toBe(`library/app/${NOTES}`);
-    act(() => { panel.querySelector<HTMLButtonElement>('[data-point-setting="sort"]')!.click(); });
+    act(() => { must(panel.querySelector<HTMLButtonElement>('[data-point-setting="sort"]')).click(); });
     expect(route.value).toBe(`library/app/${NOTES}`);
     expect(pointPhase.value).toBe("off");
     // Pointing ended: the frame is told.
@@ -144,7 +148,7 @@ describe("pointing at a part inside Notes", () => {
     await pointing();
     pointerAt("pointermove", 340, 160);
     pointerAt("pointerdown", 340, 160);
-    const panel = q<HTMLElement>('.pt-panel[role="dialog"]')!;
+    const panel = must(q<HTMLElement>('.pt-panel[role="dialog"]'));
     expect(panel.hasAttribute("data-point-app")).toBe(false);
     expect(heldFramePart.value).toBeNull();
   });
@@ -152,11 +156,11 @@ describe("pointing at a part inside Notes", () => {
   it("a late answer while the panel is open does not change it, and ⌘, there opens the app's settings", async () => {
     await pointing();
     pointerAt("pointermove", 340, 160);
-    const ask = sent(win).filter((m) => m.type === "point.at").at(-1)!;
+    const ask = must(sent(win).filter((m) => m.type === "point.at").at(-1));
     say(win, { type: "point.part", seq: ask.seq, part: LIST });
     act(() => { openPart(body); });
     say(win, { type: "point.part", seq: (ask.seq as number) + 1, part: { ...LIST, id: "note-list/items", label: "Notes" } });
-    expect(q<HTMLElement>('.pt-panel[role="dialog"]')!.textContent).toContain("Notes list settings");
+    expect(must(q<HTMLElement>('.pt-panel[role="dialog"]')).textContent).toContain("Notes list settings");
     expect(settingsKey()).toBe("settings");
     expect(route.value).toBe(`library/app/${NOTES}`);
   });
@@ -164,7 +168,7 @@ describe("pointing at a part inside Notes", () => {
   it("closing the panel lets the part go and pointing goes on", async () => {
     await pointing();
     pointerAt("pointermove", 340, 160);
-    const ask = sent(win).filter((m) => m.type === "point.at").at(-1)!;
+    const ask = must(sent(win).filter((m) => m.type === "point.at").at(-1));
     say(win, { type: "point.part", seq: ask.seq, part: LIST });
     act(() => { openPart(body); });
     expect(heldFramePart.value?.part.id).toBe("note-list");
@@ -178,7 +182,7 @@ describe("keyboard reach into an app's parts", () => {
   it("asks each frame on screen for its parts and takes only an answer to a question it asked", () => {
     const ctx = { itemId: "p1", appId: NOTES } as never;
     askFrameLists([body, document.body]);
-    const ask = sent(win).at(-1)!;
+    const ask = must(sent(win).at(-1));
     expect(ask).toEqual({ mini: 1, type: "point.list", seq: expect.any(Number) });
     const n = ask.seq as number;
     takeFrameList(ctx, { type: "point.parts", seq: n, parts: [LIST as never] }, false);
@@ -191,7 +195,7 @@ describe("keyboard reach into an app's parts", () => {
     // After the pane's body, in reading order (outer before inner), placed over the frame; a part outside the frame is left out.
     const stops = pointStops([body]);
     expect(stops.map((x) => x.fp?.part.id ?? "pane")).toEqual(["pane", "note-list", "note-list/header", "note-list/items"]);
-    expect(stops[3]!.fp?.box).toEqual({ x: 300, y: 140, w: 240, h: 460 });
+    expect(must(stops[3]).fp?.box).toEqual({ x: 300, y: 140, w: 240, h: 460 });
     // An older answer does not replace a newer one.
     takeFrameList(ctx, { type: "point.parts", seq: n - 1, parts: [] }, true);
     expect(pointStops([body]).length).toBe(4);
@@ -212,7 +216,7 @@ describe("keyboard reach into an app's parts", () => {
   it("Tab and the arrows go into Notes' parts and back out, with the same outline, name and panel as the pointer", async () => {
     route.value = "";
     await pointing();
-    const ask = sent(win).filter((m) => m.type === "point.list").at(-1)!;
+    const ask = must(sent(win).filter((m) => m.type === "point.list").at(-1));
     expect(ask).toBeTruthy();
     say(win, { type: "point.parts", seq: ask.seq, parts: [ITEMS, HEADER] });
     key("Tab");
@@ -240,7 +244,7 @@ describe("keyboard reach into an app's parts", () => {
     key("Enter");
     expect(pointPhase.value).toBe("open");
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    const panel = q<HTMLElement>('.pt-panel[role="dialog"]')!;
+    const panel = must(q<HTMLElement>('.pt-panel[role="dialog"]'));
     expect(panel.getAttribute("data-point-app")).toBe(NOTES);
     expect(panel.textContent).toContain("Notes list header settings");
     expect(panel.textContent).toContain("Sort notes by");
@@ -260,12 +264,12 @@ describe("keyboard reach into an app's parts", () => {
     expect(pointTarget.value).toBe(body);
     expect(framePart.value).toBeNull();
     key("Enter");
-    expect(q<HTMLElement>('.pt-panel[role="dialog"]')!.hasAttribute("data-point-app")).toBe(false);
+    expect(must(q<HTMLElement>('.pt-panel[role="dialog"]')).hasAttribute("data-point-app")).toBe(false);
   });
 
   it("a list that comes after pointing stopped is not kept", async () => {
     await pointing();
-    const ask = sent(win).filter((m) => m.type === "point.list").at(-1)!;
+    const ask = must(sent(win).filter((m) => m.type === "point.list").at(-1));
     act(() => { resetPointForTests(); });
     say(win, { type: "point.parts", seq: ask.seq, parts: [HEADER] });
     expect(pointStops([body]).length).toBe(1);

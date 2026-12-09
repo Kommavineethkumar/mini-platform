@@ -115,7 +115,10 @@ export function highlightNote(e: { body: string; tags: readonly string[]; citati
       while (i < lines.length && QUOTE.test(lines[i] ?? "")) block.push(lines[i++] ?? "");
       const p = passageOf(block);
       if (!p) return null;
-      if (!page) pages.push((page = cited()));
+      if (!page) {
+        page = cited();
+        pages.push(page);
+      }
       page.passages.push(p);
       last = p;
       continue;
@@ -143,4 +146,4 @@ export function highlightNote(e: { body: string; tags: readonly string[]; citati
 }
 
 /** How a colour is named to a screen reader and in a passage's label. */
-export const colorWords = (c: HighlightColor | undefined): string => (c ? `${c[0]!.toUpperCase()}${c.slice(1)} highlight` : "Highlight");
+export const colorWords = (c: HighlightColor | undefined): string => (c ? `${c.charAt(0).toUpperCase()}${c.slice(1)} highlight` : "Highlight");

@@ -256,7 +256,7 @@ test('script input: click, type, press Enter, hover, focus report trusted:false'
   // type: key events per character and input events with the characters in the field
   const keys = [];
   const input = doc.getElementById('q');
-  for (const t of ['keydown', 'keypress', 'keyup', 'input']) input.addEventListener(t, (e) => keys.push(t + ':' + (e.key || e.data)));
+  for (const t of ['keydown', 'keypress', 'keyup', 'input']) input.addEventListener(t, (e) => keys.push(`${t}:${e.key || e.data}`));
   assert.equal(api.scriptInput('type', { ref: q, text: 'hi' }).ok, true);
   assert.equal(input.value, 'hi');
   assert.deepEqual(keys.filter((k) => k.startsWith('keydown')), ['keydown:h', 'keydown:i']);

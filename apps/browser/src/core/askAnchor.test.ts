@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASK_ATTR, ASK_MARK_ATTR, ASK_RING_TTL_MS, anchorLine, clearMarkScript, markClearKey, markGlyph, markKey, markPerms, markScript, readRenewed, renewScript, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
 
 const run = (script: string): any => (0, eval)(script);
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 const at = (el: Element, b: { x: number; y: number; w: number; h: number }) => {
   (el as any).getBoundingClientRect = () => ({ left: b.x, top: b.y, width: b.w, height: b.h, right: b.x + b.w, bottom: b.y + b.h, x: b.x, y: b.y });
   return el;
@@ -26,7 +30,7 @@ describe("locateScript, in the page", () => {
     (b as HTMLButtonElement).focus();
     const r = run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true }));
     expect(r).toMatchObject({ kind: "element", name: "Join with camera", box: { x: 100, y: 200, w: 120, h: 32 } });
-    const host = document.querySelector(`[${ASK_ATTR}]`)!;
+    const host = must(document.querySelector(`[${ASK_ATTR}]`));
     expect(host.getAttribute(ASK_ATTR)).toBe("r1");
     expect(host.getAttribute("aria-hidden")).toBe("true");
     expect((host as HTMLElement).style.pointerEvents).toBe("none");
@@ -93,7 +97,7 @@ describe("the mark on the page's own button, round thirteen", () => {
 
   it("is measured again where it is now, for the card that comes back, without looking for anything new", () => {
     const b = join();
-    const found = readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })))!;
+    const found = must(readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true }))));
     at(b, { x: 300, y: 50, w: 120, h: 32 });
     const again = readMeasured(run(measureScript("r1")), found);
     expect(again).toMatchObject({ kind: "element", name: "Join with camera", box: { x: 300, y: 50 } });
@@ -103,7 +107,7 @@ describe("the mark on the page's own button, round thirteen", () => {
 
   it("goes when the page navigates, a same-document move included", () => {
     join();
-    const found = readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })))!;
+    const found = must(readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true }))));
     history.pushState({}, "", "/room/next");
     expect(readMeasured(run(measureScript("r1")), found)).toBeNull();
     history.replaceState({}, "", "/room");
@@ -120,7 +124,7 @@ describe("the mark on the page's own button, round thirteen", () => {
 
   it("goes when the element leaves the page", () => {
     const b = join();
-    const found = readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })))!;
+    const found = must(readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true }))));
     b.remove();
     expect(readMeasured(run(measureScript("r1")), found)).toBeNull();
   });
@@ -144,7 +148,7 @@ describe("round fourteen: held past 65 s, and the mark a yes leaves", () => {
     const base = Date.now();
     const now = vi.spyOn(Date, "now").mockReturnValue(base);
     join();
-    const found = readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })))!;
+    const found = must(readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true }))));
     now.mockReturnValue(base + 60_000);
     expect(run(renewScript("r1"))).toBe(true);
     expect(run(renewScript("r2"))).toBe(false);

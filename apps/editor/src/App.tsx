@@ -818,7 +818,7 @@ export function App() {
   /** The toolbar's Pin button: pinning keeps where the person is in the file, quietly, before the sidebar row is published. */
   const togglePin = async () => {
     const t = tabsRef.current.find((x) => x.path === activeRef.current);
-    if (!t || t.kind !== "text" || t.draft) return;
+    if (t?.kind !== "text" || t.draft) return;
     if (!pinnable(t.path)) { setError(`${t.name} can't be pinned: its path is too long for the sidebar.`); return; }
     const was = pinsRef.current.has(t.path);
     const spot = was ? null : spotHere(t.path);
@@ -1071,7 +1071,7 @@ export function App() {
           <div class="tabs" role="tablist" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
               <div key={t.path} class="tab" role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
-                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} />{t.name}{t.dirty && <span class="dirty" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} />{t.name}{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}

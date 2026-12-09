@@ -29,7 +29,7 @@ describe("which Room a note was written in", () => {
     expect(addNoteRoom(list, "n_2", { id: "not a room" }, 3)).toEqual(list);
     const many = Array.from({ length: MAX_NOTE_ROOMS + 2 }, (_, i) => i).reduce((l, i) => addNoteRoom(l, `n_${i}`, A, i), [] as ReturnType<typeof addNoteRoom>);
     expect(many).toHaveLength(MAX_NOTE_ROOMS);
-    expect(many[0]!.noteId).toBe("n_2");
+    expect(many[0]?.noteId).toBe("n_2");
   });
 });
 

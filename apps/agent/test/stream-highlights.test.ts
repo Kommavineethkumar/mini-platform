@@ -6,7 +6,11 @@ import { toEntry } from "../src/core/stream/entries";
 import { colorWords, highlightNote, MAX_PASSAGES, NOTE_MARKS } from "../src/core/stream/highlights";
 
 const Y = NOTE_MARKS.yellow, B = NOTE_MARKS.blue, P = NOTE_MARKS.pink, G = NOTE_MARKS.green;
-const note = (text: string) => toEntry({ id: "n_1", text, createdAt: 1, updatedAt: 1 })!;
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
+const note = (text: string) => must(toEntry({ id: "n_1", text, createdAt: 1, updatedAt: 1 }));
 /** What Notes keeps for the rail's "Send all highlights to Notes" (title line, the rail's text, the citation footer). */
 const pageNote = (body: string) => `Highlights: Walden\n\n${body}\n\n#highlights\n\n> — Source: [Walden](https://b.example/walden) · via Browser`;
 
@@ -38,7 +42,7 @@ describe("a note of highlights", () => {
       `> ${B} A ring buffer keeps latency flat.`, "", "For the audit writer #queue", "", "## Walden", "https://b.example/walden", "",
       `> ${Y} Time`, "", "#highlights", "", "> — Source: Browser",
     ].join("\n");
-    const h = highlightNote(note(text))!;
+    const h = must(highlightNote(note(text)));
     expect(h.heading).toBe("Highlights: writer");
     expect(h.pages.map((p) => [p.title, p.url, p.passages.map((x) => [x.text, x.color, x.thought])])).toEqual([
       ["Durable queues", "https://a.example/q", [["A ring buffer keeps latency flat.", "blue", "For the audit writer #queue"]]],
@@ -47,8 +51,8 @@ describe("a note of highlights", () => {
   });
 
   it("reads an older note with no marks, its passages without a colour", () => {
-    const h = highlightNote(note(pageNote("> live deliberately.")))!;
-    expect(h.pages[0]!.passages).toEqual([{ text: "live deliberately." }]);
+    const h = must(highlightNote(note(pageNote("> live deliberately."))));
+    expect(h.pages[0]?.passages).toEqual([{ text: "live deliberately." }]);
     expect(colorWords(undefined)).toBe("Highlight");
     expect(colorWords("pink")).toBe("Pink highlight");
   });
@@ -65,15 +69,15 @@ describe("a note of highlights", () => {
 
   it("draws at most a set number of passages and counts the rest", () => {
     const body = Array.from({ length: MAX_PASSAGES + 3 }, (_, i) => `> ${G} passage ${i}`).join("\n\n");
-    const h = highlightNote(note(pageNote(body)))!;
-    expect(h.pages[0]!.passages).toHaveLength(MAX_PASSAGES);
+    const h = must(highlightNote(note(pageNote(body))));
+    expect(h.pages[0]?.passages).toHaveLength(MAX_PASSAGES);
     expect(h.more).toBe(3);
   });
 
   it("never takes an address that is not a web page", () => {
     const text = (addr: string) => ["## Odd", addr, "", `> ${Y} q`, "", "#highlights", "", "> — Source: Browser"].join("\n");
     expect(highlightNote(note(text("javascript:alert(1)")))).toBeNull();
-    const h = highlightNote(note(text("")))!;
+    const h = must(highlightNote(note(text(""))));
     expect(h.pages[0]).toEqual({ title: "Odd", passages: [{ text: "q", color: "yellow" }] });
   });
 });

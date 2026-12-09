@@ -313,10 +313,10 @@ interface RoomChoice {
 function RoomChips({ room }: { room: RoomChoice }) {
   const where = room.name ? `in ${room.name}` : "in this room";
   return (
-    <div class="st-rooms" role="group" aria-label="Which rooms">
+    <fieldset class="st-rooms" aria-label="Which rooms">
       <button type="button" class="chip st-room-chip" aria-pressed={room.thisRoom} title={`Only what you wrote ${where}`} onClick={() => room.onPick(true)}>This room</button>
       <button type="button" class="chip st-room-chip" aria-pressed={!room.thisRoom} title="Everything in your stream" onClick={() => room.onPick(false)}>All rooms</button>
-    </div>
+    </fieldset>
   );
 }
 

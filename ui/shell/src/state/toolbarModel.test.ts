@@ -6,6 +6,10 @@ import {
   type ToolbarItem,
 } from "@mini/types/toolbar";
 
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 const item = (id: string, d: ToolbarItem["default"] = "menu", extra: Partial<ToolbarItem> = {}): ToolbarItem => ({ id, title: id, icon: "star", default: d, ...extra });
 const ITEMS = [item("bookmark", "band"), item("reader", "menu"), item("zoom", "band", { live: false, text: "125%" }), item("downloads", "menu")];
 
@@ -13,7 +17,7 @@ describe("parseToolbarState", () => {
   const ok = { v: 1, url: "https://a.test/x", text: "a.test", security: "secure", web: true, private: false, agent: false, canBack: true, canForward: false, loading: false, tabs: 3, items: [], menu: [] };
 
   it("accepts a well-formed state and keeps only what it knows", () => {
-    const s = parseToolbarState({ ...ok, evil: "x", engine: "Chromium" })!;
+    const s = must(parseToolbarState({ ...ok, evil: "x", engine: "Chromium" }));
     expect(s.url).toBe("https://a.test/x");
     expect(s.canForward).toBe(false);
     expect(s.engine).toBe("Chromium");
@@ -26,53 +30,53 @@ describe("parseToolbarState", () => {
   });
   it("caps lengths and counts, and turns unknown security into none", () => {
     const many = Array.from({ length: 60 }, (_, i) => item(`i${i}`));
-    const s = parseToolbarState({ ...ok, url: "u".repeat(5000), security: "bogus", tabs: 1e9, items: many })!;
+    const s = must(parseToolbarState({ ...ok, url: "u".repeat(5000), security: "bogus", tabs: 1e9, items: many }));
     expect(s.url.length).toBe(TOOLBAR_LIMITS.url);
     expect(s.security).toBe("none");
     expect(s.tabs).toBe(9999);
     expect(s.items.length).toBe(TOOLBAR_LIMITS.items);
   });
   it("drops items and entries without an id, a title or a valid placement, and duplicate ids", () => {
-    const s = parseToolbarState({ ...ok, items: [item("a"), item("a"), { id: "b", title: "B", icon: "x", default: "nowhere" }, { id: "c bad", title: "C", icon: "x", default: "band" }, { title: "no id", icon: "x", default: "band" }],
-      menu: [{ id: "m1", label: "One" }, { id: "m2" }, { id: "s", kind: "sep" }, { id: "bad id", label: "x" }] })!;
+    const s = must(parseToolbarState({ ...ok, items: [item("a"), item("a"), { id: "b", title: "B", icon: "x", default: "nowhere" }, { id: "c bad", title: "C", icon: "x", default: "band" }, { title: "no id", icon: "x", default: "band" }],
+      menu: [{ id: "m1", label: "One" }, { id: "m2" }, { id: "s", kind: "sep" }, { id: "bad id", label: "x" }] }));
     expect(s.items.map((i) => i.id)).toEqual(["a"]);
     expect(s.menu.map((m) => m.id)).toEqual(["m1", "s"]);
   });
   it("treats back and forward as allowed unless the app says no", () => {
-    const s = parseToolbarState({ ...ok, canBack: undefined, canForward: undefined })!;
+    const s = must(parseToolbarState({ ...ok, canBack: undefined, canForward: undefined }));
     expect(s.canBack && s.canForward).toBe(true);
   });
   it("keeps what Reload is on this page (Look again): its own id, a label, a tooltip and the dot", () => {
-    const s = parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "Look again", title: "Look again (⌘R)", dot: true, evil: 1 } })!;
+    const s = must(parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "Look again", title: "Look again (⌘R)", dot: true, evil: 1 } }));
     expect(s.reload).toEqual({ id: "lookAgain", label: "Look again", title: "Look again (⌘R)", dot: true });
-    expect(parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "Look again", dot: "yes" } })!.reload).toEqual({ id: "lookAgain", label: "Look again" });
+    expect(must(parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "Look again", dot: "yes" } })).reload).toEqual({ id: "lookAgain", label: "Look again" });
   });
   it("an old app sends no reload, so the band keeps plain Reload; a malformed one is dropped, never guessed", () => {
-    expect("reload" in parseToolbarState(ok)!).toBe(false);
+    expect("reload" in must(parseToolbarState(ok))).toBe(false);
     for (const reload of [null, "lookAgain", { label: "No id" }, { id: "look again", label: "Bad id" }, { id: "lookAgain" }, { id: "lookAgain", label: "  " }])
-      expect(parseToolbarState({ ...ok, reload })!.reload, JSON.stringify(reload)).toBeUndefined();
+      expect(must(parseToolbarState({ ...ok, reload })).reload, JSON.stringify(reload)).toBeUndefined();
   });
   it("Reload can't be turned into one of the band's own presses", () => {
-    for (const id of ["back", "forward", "reload", "stop"]) expect(parseToolbarState({ ...ok, reload: { id, label: "Look again" } })!.reload, id).toBeUndefined();
+    for (const id of ["back", "forward", "reload", "stop"]) expect(must(parseToolbarState({ ...ok, reload: { id, label: "Look again" } })).reload, id).toBeUndefined();
   });
   it("caps the label and tooltip", () => {
-    const s = parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "l".repeat(900), title: "t".repeat(900) } })!;
-    expect([s.reload!.label.length, s.reload!.title!.length]).toEqual([TOOLBAR_LIMITS.text, TOOLBAR_LIMITS.text]);
+    const s = must(parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "l".repeat(900), title: "t".repeat(900) } }));
+    expect([must(s.reload).label.length, must(must(s.reload).title).length]).toEqual([TOOLBAR_LIMITS.text, TOOLBAR_LIMITS.text]);
   });
   // Look again's change chip: one more optional field, read the way `reload` is.
   const CH = { id: "lookAgainChanges", label: "Changed since Tue: 2 paragraphs added, 1 removed", count: 3 };
   it("keeps the change chip: its own id, the sentence, the count and whether its panel is open", () => {
-    expect(parseToolbarState({ ...ok, changes: { ...CH, open: true, evil: 1 } })!.changes).toEqual({ ...CH, open: true });
-    expect(parseToolbarState({ ...ok, changes: { ...CH, open: "yes" } })!.changes).toEqual(CH);
-    expect(parseToolbarState({ ...ok, changes: { ...CH, count: 2.6 } })!.changes!.count).toBe(3);
-    expect(parseToolbarState({ ...ok, changes: { ...CH, count: 1e9 } })!.changes!.count).toBe(9999);
+    expect(must(parseToolbarState({ ...ok, changes: { ...CH, open: true, evil: 1 } })).changes).toEqual({ ...CH, open: true });
+    expect(must(parseToolbarState({ ...ok, changes: { ...CH, open: "yes" } })).changes).toEqual(CH);
+    expect(must(must(parseToolbarState({ ...ok, changes: { ...CH, count: 2.6 } })).changes).count).toBe(3);
+    expect(must(must(parseToolbarState({ ...ok, changes: { ...CH, count: 1e9 } })).changes).count).toBe(9999);
   });
   it("an old app sends no changes, so the band draws no chip; a malformed one is dropped, never guessed", () => {
-    expect("changes" in parseToolbarState(ok)!).toBe(false);
+    expect("changes" in must(parseToolbarState(ok))).toBe(false);
     for (const changes of [null, "lookAgainChanges", { label: "x", count: 1 }, { ...CH, id: "bad id" }, { ...CH, label: " " }, { ...CH, count: 0 }, { ...CH, count: -2 }, { ...CH, count: "3" }, { ...CH, count: Number.NaN }, { id: CH.id, label: CH.label }])
-      expect(parseToolbarState({ ...ok, changes })!.changes, JSON.stringify(changes)).toBeUndefined();
-    for (const id of ["back", "forward", "reload", "stop"]) expect(parseToolbarState({ ...ok, changes: { ...CH, id } })!.changes, id).toBeUndefined();
-    expect(parseToolbarState({ ...ok, changes: { ...CH, label: "l".repeat(900) } })!.changes!.label.length).toBe(TOOLBAR_LIMITS.text);
+      expect(must(parseToolbarState({ ...ok, changes })).changes, JSON.stringify(changes)).toBeUndefined();
+    for (const id of ["back", "forward", "reload", "stop"]) expect(must(parseToolbarState({ ...ok, changes: { ...CH, id } })).changes, id).toBeUndefined();
+    expect(must(must(parseToolbarState({ ...ok, changes: { ...CH, label: "l".repeat(900) } })).changes).label.length).toBe(TOOLBAR_LIMITS.text);
   });
 });
 
@@ -98,7 +102,7 @@ describe("the person's choices", () => {
     const hidden = setPlacement(ITEMS, s, "bookmark", "hidden");
     const p = placeItems(ITEMS, hidden);
     expect(p.band.map((i) => i.id)).toEqual(["reader"]);
-    expect(p.all.find((i) => i.id === "bookmark")!.placement).toBe("hidden");
+    expect(must(p.all.find((i) => i.id === "bookmark")).placement).toBe("hidden");
     const live = ITEMS.map((i) => (i.id === "zoom" ? { ...i, live: true } : i));
     expect(placeItems(live, undefined).band.map((i) => i.id)).toEqual(["bookmark", "zoom"]);
   });

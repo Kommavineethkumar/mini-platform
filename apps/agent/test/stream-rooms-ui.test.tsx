@@ -96,7 +96,7 @@ describe("gathered highlights in the stream", () => {
     const e = need(root.querySelector<HTMLElement>("#st-e-n_h"));
     const quotes = [...e.querySelectorAll<HTMLElement>("blockquote.st-hl")];
     expect(quotes.map((q) => q.dataset.color)).toEqual(["pink", "green"]);
-    expect(quotes[0]!.textContent).toBe("Pink highlight: live deliberately.");
+    expect(quotes[0]?.textContent).toBe("Pink highlight: live deliberately.");
     expect(e.querySelector(".st-hl-thought")?.textContent).toBe("The point of the book.");
     const link = need(e.querySelector<HTMLAnchorElement>("a.st-hl-link"));
     expect(link.getAttribute("href")).toBe("https://b.example/walden");

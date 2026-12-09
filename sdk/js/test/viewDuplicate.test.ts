@@ -6,7 +6,8 @@ import { cleanDuplicateParams, parseDiscardAnswer, parseDuplicateAnswer, parseDu
 import { guardDuplicate } from "../src/viewDuplicate";
 import { readyMini, tick } from "./harness";
 
-const results = (fromApp: any[]) => fromApp.filter((m) => m.type === "commandResult").map((m) => [m.re, m.output ?? null, m.error?.code ?? null]);
+type FromApp = { type?: string; re?: unknown; output?: unknown; error?: { code?: unknown } };
+const results = (fromApp: FromApp[]) => fromApp.filter((m) => m.type === "commandResult").map((m) => [m.re, m.output ?? null, m.error?.code ?? null]);
 
 describe("the duplicate answer's check (shared with the shell)", () => {
   it("takes params and a title, and drops anything else", () => {

@@ -122,7 +122,7 @@ describe("with the switch on", () => {
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
     render(null, root);
     S.resetHighlightsForTests(kv);
-    await show({ url: article.url + "#later", title: article.title });
+    await show({ url: `${article.url}#later`, title: article.title });
     expect(root.querySelector("mark.hl-pink")!.textContent).toBe("Time");
   });
 

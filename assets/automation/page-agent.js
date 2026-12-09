@@ -1633,11 +1633,11 @@
     var chip = document.createElement('div');
     chip.style.cssText = 'position:fixed;left:0;top:0;display:flex;gap:1px;align-items:center;padding:2px 3px;border-radius:999px;background:rgba(255,255,255,.94);color:rgba(10,132,255,.95);box-shadow:0 0 0 1px rgba(10,132,255,.45),0 1px 3px rgba(0,0,0,.18);pointer-events:none;line-height:0';
     var list = perms.length ? perms.slice(0, 3) : ['allowed'];
-    for (var i = 0; i < list.length; i++) {
-      var svg = document.createElementNS(NS, 'svg');
-      var attrs = { width: '11', height: '11', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
-      for (var a in attrs) svg.setAttribute(a, attrs[a]);
-      var path = document.createElementNS(NS, 'path');
+    for (let i = 0; i < list.length; i++) {
+      const svg = document.createElementNS(NS, 'svg');
+      const attrs = { width: '11', height: '11', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+      for (const a in attrs) svg.setAttribute(a, attrs[a]);
+      const path = document.createElementNS(NS, 'path');
       path.setAttribute('d', ASK_GLYPHS[ASK_GLYPH_ALIAS[list[i]] || list[i]] || ASK_GLYPHS.allowed);
       svg.appendChild(path);
       chip.appendChild(svg);
@@ -1701,7 +1701,7 @@
       var none = { ok: true, kind: 'none', vw: vw, vh: vh, armed: askState.armed };
       var want = originOf(args.origin);
       if (want === 'null' || !/^https?:/.test(want)) return none;
-      var at = (r, kind, name, extra) => {
+      const at = (r, kind, name, extra) => {
         var rb = r.getBoundingClientRect();
         var out = { ok: true, kind: kind, box: { x: round1(rb.left), y: round1(rb.top), w: round1(rb.width), h: round1(rb.height) }, name: name, vw: vw, vh: vh, armed: askState.armed };
         for (var x in extra) out[x] = extra[x];
@@ -1709,13 +1709,13 @@
       };
       if (key && args.draw === true) {
         // `mark:<permissions>:<outline key>`: a yes turns that outline into the mark (above).
-        var mk = /^mark:([a-z+-]{1,60}):(.+)$/.exec(key);
+        const mk = /^mark:([a-z+-]{1,60}):(.+)$/.exec(key);
         if (mk) {
-          var made = askMark(mk[2], mk[1].split('+'));
+          const made = askMark(mk[2], mk[1].split('+'));
           return made ? at(made.el, made.kind, made.name, { marked: true }) : none;
         }
         // The key of the outline already up: the request still waits, so it is renewed, and says where it is now.
-        var kept = askRenew(key);
+        const kept = askRenew(key);
         if (kept) return at(kept.el, kept.kind, kept.name, { renewed: true });
       }
       var el = null;
