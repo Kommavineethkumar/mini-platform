@@ -59,3 +59,31 @@ it("imports only into the current workspace with the complete current identity m
     root.remove();
   }
 });
+
+it("does not import a project after its dialog was cancelled", async () => {
+  mock.importProject.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  const onClose = vi.fn();
+  const payload = JSON.stringify({ manifest: {
+    format: BUNDLE_FORMAT, version: BUNDLE_VERSION, exportId: "cancelled-export", createdAt: 1, createdBy: "fixture",
+    source: { orgId: "org", workspaceId: "source", projectId: "cancelled", projectName: "Cancelled fixture" },
+    payloadSha256: "ab", counts: { tasks: 0 }, identities: [], excluded: [], unavailableLinks: 0,
+  }, payload: {} });
+  const button = (label: string) => [...document.querySelectorAll("button")].find(el => el.textContent === label);
+  try {
+    await act(() => render(<ImportProjectDialog org="org" workspaces={[{ id: "fixture-ws", name: "Fixture" }]} onClose={onClose} />, root));
+    const picker = document.querySelector<HTMLInputElement>("#pm-bundle")!;
+    const file = new File([payload], "cancelled.miniproject.json");
+    Object.defineProperty(file, "text", { value: async () => payload });
+    Object.defineProperty(picker, "files", { value: [file], configurable: true });
+    await act(() => { picker.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(button("Import")?.disabled).toBe(false));
+    const stale = button("Import");
+    await act(() => { button("Cancel")?.click(); stale?.click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mock.importProject).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

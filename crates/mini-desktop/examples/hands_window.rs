@@ -495,6 +495,28 @@ async fn drive(ready: Ready, out: PathBuf) {
                     .is_some_and(|s| s.starts_with("http://localhost:"))))),
         format!("{origins:?}")
     );
+    // X-ray, kept on this device: a cookie and a storage entry the page set, counted without names or values.
+    step!(
+        "set a cookie and storage",
+        call(
+            &ready,
+            "eval",
+            json!({"id": id, "script": "(document.cookie='xr_secret=v4lue; max-age=86400; path=/', localStorage.setItem('xr_key', 'abcd'), 1)"})
+        )
+        .await
+    );
+    let stored = step!("stored", call(&ready, "stored", json!({"id": id})).await);
+    check!(
+        "stored counts the page's own cookie and storage, without names or values",
+        stored.as_ref().is_some_and(|v| v["cookies"]["count"].as_u64().unwrap_or(0) >= 1
+            && v["cookies"]["domains"][0]["own"] == json!(true)
+            && v["cookies"]["longestDays"] == json!(1)
+            && v["local"]["keys"].as_u64().unwrap_or(0) >= 1
+            && !v.to_string().contains("xr_secret")
+            && !v.to_string().contains("v4lue")
+            && !v.to_string().contains("xr_key")),
+        format!("{stored:?}")
+    );
     step!(
         "overlay xray",
         call(&ready, "overlay", json!({"id": id, "xray": true})).await

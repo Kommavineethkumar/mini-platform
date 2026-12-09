@@ -1,12 +1,13 @@
 // Labs: X-ray (browse.html#xray), first step: in site information, the other sites this page sent requests to. The
 // engine host counts origins per document (CONTRACT § 3.1.1 `origins`); core/xray.ts groups them into sites. Read when the
 // panel opens, never stored. "Show on the page" asks the engine to outline, on the page itself, each visible frame, image
-// or video that loads from another site (CONTRACT `overlay` `xray`), until pressed again or the panel closes. Blocking
-// builds on this later.
+// or video that loads from another site (CONTRACT `overlay` `xray`), until pressed again or the panel closes. "Kept on
+// this device" is what the engine keeps for those sites: cookie counts per site and how long the longest lasts, and the
+// page's storage sizes (CONTRACT `stored`), never a name or a value. Blocking builds on this later.
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
-import { siteDetail, xrayOf, xraySummary, type Xray } from "../core/xray";
-import { wv } from "../webview";
+import { lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type Xray } from "../core/xray";
+import { wv, type StoredResult } from "../webview";
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
@@ -17,11 +18,16 @@ export function XraySection({ wvId }: { wvId: string }) {
   const [all, setAll] = useState(false);
   const [onPage, setOnPage] = useState(false);
   const [drawFailed, setDrawFailed] = useState(false);
+  const [stored, setStored] = useState<StoredResult | "unsupported" | "failed" | null>(null);
   useEffect(() => {
     let live = true;
     wv.origins(wvId).then(
       (r) => { if (live) setX(xrayOf(r)); },
       (e: { code?: string; message?: string }) => { if (live) setFailed(e?.code === "unsupported" ? "This page's engine can't show this." : "Couldn't read this page's requests just now."); },
+    );
+    wv.stored(wvId).then(
+      (r) => { if (live) setStored(r); },
+      (e: { code?: string }) => { if (live) setStored(e?.code === "unsupported" ? "unsupported" : "failed"); },
     );
     return () => { live = false; };
   }, [wvId]);
@@ -54,8 +60,39 @@ export function XraySection({ wvId }: { wvId: string }) {
       {x && x.sites.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${x.sites.length}`}</Button>}
       {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={onPage} onClick={toggleOnPage}>Show on the page</Button>}
       {drawFailed && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This page can't show outlines right now.</div>}
+      <StoredPart stored={stored} />
       {x && !x.complete && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>This computer's engine may miss some requests.</div>}
       <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Counted since this page loaded. Only sites and counts, gone when the page closes. Hold Option (Alt) on the page to see the outlines there.</div>
+    </div>
+  );
+}
+
+/** "Kept on this device": cookie counts per site and storage sizes, as the engine counted them just now. */
+function StoredPart({ stored }: { stored: StoredResult | "unsupported" | "failed" | null }) {
+  const [all, setAll] = useState(false);
+  if (stored === null) return null;
+  const lines = typeof stored === "string" ? [] : storedLines(stored);
+  const sites = typeof stored === "string" ? [] : storedSites(stored);
+  const shown = all ? sites : sites.slice(0, XRAY_FIRST);
+  return (
+    <div class="xray-stored" style={{ paddingTop: "var(--sp-15)" }}>
+      <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Kept on this device</div>
+      {stored === "unsupported" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This page's engine can't show this.</div>}
+      {stored === "failed" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Couldn't read what's kept just now.</div>}
+      {typeof stored !== "string" && !lines.length && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing Mini can see</div>}
+      {lines.map((l) => <div key={l} style={{ fontSize: "var(--fs-sm)" }}>{l}</div>)}
+      {shown.length > 0 && (
+        <ul class="xray-cookies" aria-label="Cookies by site" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+          {shown.map((s) => (
+            <li key={s.site} style={{ display: "flex", justifyContent: "space-between", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
+              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{s.site}{s.own ? " (this site)" : ""} {s.longestDays > 0 && <span class="muted">· lasts {lastsWords(s.longestDays)}</span>}</span>
+              <span class="muted" title={`${s.count} ${s.count === 1 ? "cookie" : "cookies"}`}>{s.count}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {sites.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${sites.length}`}</Button>}
+      {typeof stored !== "string" && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Read from this device just now: counts only, never what they hold.</div>}
     </div>
   );
 }

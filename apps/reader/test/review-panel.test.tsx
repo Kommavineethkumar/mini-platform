@@ -540,6 +540,32 @@ describe("share a review to the selected project", () => {
     } finally { resolveBeta(list("beta")); }
   });
 
+  it("rechecks Alpha if the project picker briefly changes to Beta and back before repaint", async () => {
+    const request = vi.fn(async (_a: string, method: string, path: string, _body?: unknown) =>
+      method === "POST" ? view : path.includes("/alpha/") ? list("alpha") : list("beta"));
+    await mount(request as unknown as PortalApi["request"]);
+    await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
+    await choose("share-target", "review_alpha");
+    const form = must(host.querySelector<HTMLFormElement>("form.share"), "form");
+    await act(() => {
+      const picker = select("share-project");
+      for (const chosen of ["beta", "alpha"]) {
+        picker.value = chosen;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(request.mock.calls.filter(c => c[1] === "POST")).toEqual([]);
+    expect(select("share-project").value).toBe("alpha");
+    await vi.waitFor(() => expect(request.mock.calls.filter(c => c[2].includes("/alpha/"))).toHaveLength(2));
+    await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
+    expect(select("share-target").value).toBe("new");
+    await submit(form);
+    expect(request.mock.calls.filter(c => c[1] === "POST")).toEqual([
+      ["fixture", "POST", "/projects/alpha/document-reviews", expect.objectContaining({ title: "Review fixture" })],
+    ]);
+  });
+
   it("distinguishes an unavailable project directory from a confirmed empty one", async () => {
     const request = vi.fn(async () => { throw new Error("No Portal reviews should be read without a project"); });
     let finish!: (choices: Awaited<ReturnType<typeof projects>>) => void;
