@@ -2,7 +2,7 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
@@ -612,6 +612,11 @@ export const api = {
     const include = [opts.includeBlocks ? "blocks" : "", opts.includeEnded ? "ended" : ""].filter(Boolean).join(",");
     try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${include ? `?include=${include}` : ""}`); }
     catch (e) { if ((e as { status?: number })?.status === 404) { trustUnsupported = true; return null; } throw e; }
+  },
+  /** Stain's own health check (Labs "Stain"): the last 30 days of stained cards on this device, counts only. An older host (404): `null`. */
+  stainStats: async (): Promise<StainStats | null> => {
+    try { return await req<StainStats>("GET", "/api/v1/trust/stain-stats"); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
   },
   /** Every line as `mini-trust.v1` JSON from the host (spec 6.10, TRUST-HOST.md Part 6). An older host without it (404): `null`. */
   trustExport: async (): Promise<TrustExport | null> => {
