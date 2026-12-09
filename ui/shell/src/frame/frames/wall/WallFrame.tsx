@@ -146,7 +146,7 @@ function Wall() {
   );
 
   return (
-    <nav class="wall" data-glass="" data-glass-id="wall-nav" data-window-drag="" {...trafficProps()} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps">
+    <nav class="wall" data-window-drag="" {...trafficProps()} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps">
       <ul class="wall-apps" aria-label="Apps">
         {apps.map((a) => <AppCell key={a.app.id} entry={a} shape={shapeOf(a.app.id)} />)}
       </ul>

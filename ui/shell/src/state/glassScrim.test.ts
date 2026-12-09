@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { blendOver, contrastRatio } from "@mini/kit";
-import { GLASS_KEY_ATTR, syncGlassKey, TINT_FLOOR } from "./glassBridge";
+import { GLASS_KEY_ATTR, syncGlassKey, TINT_FLOOR, TINT_FLOOR_DENSE } from "./glassBridge";
 
 const css = readFileSync(resolve(process.cwd(), "src/frame/liquid.css"), "utf8");
 const tokens = readFileSync(resolve(process.cwd(), "../kit/src/tokens.css"), "utf8");
@@ -43,9 +43,9 @@ function ink(name: string, dark: boolean): string {
 describe("glass scrim while the window is not key", () => {
   for (const dark of [true, false]) {
     const worst: [number, number, number] = dark ? [255, 255, 255] : [0, 0, 0];
-    for (const [kind, varName, floor] of [["chrome", "--lg-scrim", TINT_FLOOR.chrome], ["content", "--lg-scrim-content", TINT_FLOOR.content]] as const) {
+    for (const [kind, varName, floor] of [["chrome", "--lg-scrim", TINT_FLOOR_DENSE.chrome], ["content", "--lg-scrim-content", TINT_FLOOR_DENSE.content]] as const) {
       const s = scrim(varName, dark);
-      it(`${dark ? "dark" : "light"} ${kind}: alpha equals the tint floor, base is the scheme's`, () => {
+      it(`${dark ? "dark" : "light"} ${kind}: alpha equals the dense tint floor, base is the scheme's`, () => {
         expect(s.alpha).toBe(floor[dark ? "dark" : "light"]);
         expect(s.rgb).toEqual(dark ? [0, 0, 0] : [255, 255, 255]);
       });
@@ -61,8 +61,9 @@ describe("glass scrim while the window is not key", () => {
     expect(css).toContain(':root[data-material="liquid"][data-glass-key="off"] .shell [data-glass]:not([data-glass-tint="content"]) { background-color: var(--lg-scrim); }');
     expect(css).toContain(':root[data-material="liquid"][data-glass-key="off"] .shell [data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }');
   });
-  it("the Tint pack's own sidebar, which reports no glass panel, carries the scrim at every key state", () => {
-    expect(css).toContain(':root[data-material="liquid"][data-frame="tint"] .shell .tint-side { background-color: var(--lg-scrim); }');
+  it("the Tint pack's own sidebar, which reports no glass panel, carries the key floor at every key state", () => {
+    expect(css).toContain(':root[data-material="liquid"][data-frame="tint"] .shell .tint-side { background-color: var(--lg-floor); }');
+    for (const dark of [true, false]) expect(scrim("--lg-floor", dark).alpha).toBe(TINT_FLOOR.chrome[dark ? "dark" : "light"]);
   });
   it("syncGlassKey sets and restores the root attribute", () => {
     syncGlassKey(document, false);
@@ -136,13 +137,14 @@ function openingTag(src: string, cls: string): string {
 /** The frames' chrome regions that are glass panels: [frame dir, source, class of the region's root element]. */
 const GLASS_REGIONS: [string, string, string][] = [
   ["lamp", "LampFrame.tsx", "lamp-rail"], ["lamp", "LampFrame.tsx", "lamp-strip"],
-  ["wall", "WallFrame.tsx", "wall"],
   ["island", "IslandFrame.tsx", "is-isle"],
   ["dial", "DialFrame.tsx", "dl-glass"],
 ];
-/** The frames' chrome regions that paint their own solid pack surface: [frame dir, stylesheet, selector]. */
+/** The frames' chrome regions that paint their own solid pack surface under Liquid: [frame dir, stylesheet, the rule's selector]. */
 const SOLID_REGIONS: [string, string, string][] = [
-  ["ruler", "ruler.css", ".ruler"], ["leaf", "leaf.css", ".leaf"], ["poster", "poster.css", ".po-field"], ["sheet", "sheet.css", ".mt-under"],
+  ["ruler", "ruler.css", ':root[data-frame="ruler"] .ruler'], ["leaf", "leaf.css", ':root[data-frame="leaf"] .leaf'],
+  ["poster", "poster.css", ':root[data-frame="poster"] .po-field'], ["sheet", "sheet.css", ':root[data-frame="sheet"] .mt-under'],
+  ["wall", "wall.css", ':root[data-frame="wall"][data-material="liquid"] .shell'],
 ];
 
 describe("every frame's chrome region has a floor under Liquid Glass", () => {
@@ -154,13 +156,22 @@ describe("every frame's chrome region has a floor under Liquid Glass", () => {
   for (const [dir, file, sel] of SOLID_REGIONS) {
     it(`${dir}: ${sel} paints a solid surface of its own`, () => {
       const src = frameFile(dir, file);
-      const head = `:root[data-frame="${dir}"] ${sel} {`;
+      const head = `${sel} {`;
       const i = src.indexOf(head);
       expect(i, head).toBeGreaterThanOrEqual(0);
       const block = src.slice(i, src.indexOf("}", i));
-      expect(block).toMatch(/(?:^|[\s;])background:\s*var\(--(?:ground|desk|c)\)/);
+      expect(block).toMatch(/(?:^|[\s;])background:\s*var\(--(?:ground|desk|c|wall-ultra)\)/);
     });
   }
+  it("Shapes' white ink on its ultramarine wall holds 4.5:1 in both modes (the wall is a solid surface under Liquid)", () => {
+    const pack = parseThemePack(JSON.parse(readFileSync(resolve(process.cwd(), "src/themes/shapes/theme.json"), "utf8")));
+    if (!pack.ok) throw new Error("shapes pack");
+    for (const mode of ["light", "dark"] as const) {
+      const ultra = hexRgb(pack.pack[mode].x["x-ultra"]);
+      expect(contrastRatio([255, 255, 255], ultra), `${mode} ink`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(blendOver([255, 255, 255], 0.72, ultra), ultra), `${mode} hint`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
   it("Tint's own sidebar carries the scrim (its rule is checked above)", () => {
     expect(frameFile("tint", "tint.css")).toContain(".tint-side {");
   });
@@ -174,9 +185,8 @@ describe("every frame's chrome region has a floor under Liquid Glass", () => {
       return /--frame-ground:\s*transparent/.test(css);
     }).sort();
     expect(transparent.length).toBeGreaterThan(0);
-    const m = /\[data-glass-key="off"\]:is\(([^)]*)\) body \.shell \.main\[data-glass\]\[data-glass-tint="content"\] \{ background-color: var\(--lg-scrim-content\); \}/.exec(css);
-    expect(m, "the stage scrim rule for transparent-ground frames").not.toBeNull();
-    const listed = [...m![1].matchAll(/data-frame="([a-z]+)"/g)].map((x) => x[1]).sort();
+    const rules = [...css.matchAll(/([^{}]+)\{\s*background-color: var\(--lg-scrim-content\);\s*\}/g)].map((m) => m[1]!);
+    const listed = rules.flatMap((r) => r.split(",")).map((x) => /\[data-glass-key="off"\]\[data-frame="([a-z]+)"\] body \.shell \.main\[data-glass\]\[data-glass-tint="content"\]/.exec(x.trim())?.[1]).filter((x): x is string => !!x).sort();
     expect(listed).toEqual(transparent);
   });
   // Pack by pack, in both schemes: every ink the frame draws on its chrome holds 4.5:1 over the scrim's worst backdrop

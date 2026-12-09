@@ -31,6 +31,10 @@
 :root[data-frame="wall"][data-pointer="coarse"] { --wall-row: 44px; }
 
 :root[data-frame="wall"] .shell { background: var(--wall-ultra); transition: background .3s; }
+/* Liquid Glass: liquid.css makes every .shell transparent, which took the wall's ultramarine away and left its white ink (white in
+   both modes, as above) on the bare desktop: 1.0:1 over white in the dark scheme, and over the light scheme's white scrim. The wall
+   is a solid pack surface under Liquid, as in Classic: white on --x-ultra is 8.3:1 (light) and 14:1 (dark). 0,4,0 against 0,3,0. */
+:root[data-frame="wall"][data-material="liquid"] .shell { background: var(--wall-ultra); }
 
 /* ───────────── the shapes ───────────── */
 :root[data-frame="wall"] .wall-sh {

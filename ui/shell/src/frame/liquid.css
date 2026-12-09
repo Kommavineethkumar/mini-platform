@@ -104,25 +104,31 @@
 :root[data-material="liquid"] .sb-gly.acc { color: color-mix(in oklab, var(--sys-accent) 40%, var(--ink)); }
 :root[data-material="liquid"].dark .tb-st[data-tint="accent"],
 :root[data-material="liquid"].dark .sb-gly.acc { color: color-mix(in oklab, var(--sys-accent) 65%, var(--ink)); }
+/* Tint's pressed toolbar buttons draw their glyph in the raw accent on an accent wash: 2.7:1 on the light floor over black. Same mix. */
+:root[data-material="liquid"][data-frame="tint"] .tint-ib[aria-pressed="true"] { color: color-mix(in oklab, var(--sys-accent) 40%, var(--ink)); }
+:root[data-material="liquid"].dark[data-frame="tint"] .tint-ib[aria-pressed="true"] { color: color-mix(in oklab, var(--sys-accent) 65%, var(--ink)); }
 :root[data-material="liquid"] .tb-st[data-tint="agent"] { color: var(--agent-ink); }
 :root[data-material="liquid"] .tb-st[data-tint="ok"] { color: var(--ok-ink); }
 :root[data-material="liquid"] .tb-st[data-tint="danger"] { color: var(--danger-ink); }
 
 /* Minimum legibility under glass when the window is not key. macOS then draws the native glass without its tint, so
    the backdrop (a white document, a bright wallpaper, a dark app) reaches the text. glassBridge.ts sets
-   data-glass-key="off" on the root and this puts a scrim of the floor's own alpha (TINT_FLOOR, scheme base colour)
-   under every glass panel: faint ink holds 4.5:1 over pure white (dark) or pure black (light) with no native tint at
-   all (glassScrim.test.ts computes it). The alphas are TINT_FLOOR; keep them equal. Not under a content floor's apps. */
-:root[data-material="liquid"] .shell { --lg-scrim: rgb(255 255 255 / .72); --lg-scrim-content: rgb(255 255 255 / .74); } /* style-ok: equals TINT_FLOOR, pinned by glassScrim.test.ts */
-:root[data-material="liquid"].dark .shell { --lg-scrim: rgb(0 0 0 / .76); --lg-scrim-content: rgb(0 0 0 / .78); } /* style-ok: equals TINT_FLOOR, pinned by glassScrim.test.ts */
+   data-glass-key="off" on the root and this puts a scrim (scheme base colour) under every glass panel. Its alpha is the
+   dense floor (TINT_FLOOR_DENSE): an inactive window is frosted rather than clear. At the key floor (TINT_FLOOR) the 11 px
+   labels of a light sidebar over black fell to 3.9 to 4.1:1 at the edge of their strokes (4.3 to 4.7 while key), and now
+   hold 4.5 (real window, glassScrim.test.ts computes the inks). The alphas are TINT_FLOOR_DENSE; keep them equal.
+   --lg-floor is the thinnest floor, TINT_FLOOR, for a panel the scrim above does not reach (Tint's own sidebar below). */
+:root[data-material="liquid"] .shell { --lg-scrim: rgb(255 255 255 / .88); --lg-scrim-content: rgb(255 255 255 / .9); --lg-floor: rgb(255 255 255 / .72); } /* style-ok: equal TINT_FLOOR_DENSE and TINT_FLOOR, pinned by glassScrim.test.ts */
+:root[data-material="liquid"].dark .shell { --lg-scrim: rgb(0 0 0 / .9); --lg-scrim-content: rgb(0 0 0 / .92); --lg-floor: rgb(0 0 0 / .76); } /* style-ok: equal TINT_FLOOR_DENSE and TINT_FLOOR, pinned by glassScrim.test.ts */
 :root[data-material="liquid"][data-glass-key="off"] .shell [data-glass]:not([data-glass-tint="content"]) { background-color: var(--lg-scrim); }
 :root[data-material="liquid"][data-glass-key="off"] .shell [data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }
 /* The Tint pack draws its own sidebar (.tint-side), which reports no glass panel, so nothing blurs or tints what lies behind it: its labels sat straight on the wallpaper. It gets the scrim at every key state. */
-:root[data-material="liquid"][data-frame="tint"] .shell .tint-side { background-color: var(--lg-scrim); }
+:root[data-material="liquid"][data-frame="tint"] .shell .tint-side { background-color: var(--lg-floor); }
 /* Frames: each chrome region that sits on the window itself (a rail, a strip, the island, the dial's ring) is a [data-glass]
    panel in its frame's markup, so it gets the native glass while the window is key and the scrim above when it is not.
    The stage is one too, but a frame whose stage ground is transparent (frame-ground: transparent in tint.css and island.css)
    loses the stage scrim above to frames.css's `.main` rule (0,6,1 against 0,6,0), and the stage then stood on the bare
    wallpaper while the window was not key (Tint's top strip fell from 8.4:1 to 3.0:1). The other frames paint their own
    opaque ground, which no scrim may replace. Listed here, and checked against the frames' CSS (glassScrim.test.ts). */
-:root[data-material="liquid"][data-glass-key="off"]:is([data-frame="tint"], [data-frame="island"]) body .shell .main[data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }
+:root[data-material="liquid"][data-glass-key="off"][data-frame="tint"] body .shell .main[data-glass][data-glass-tint="content"],
+:root[data-material="liquid"][data-glass-key="off"][data-frame="island"] body .shell .main[data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }
