@@ -17,13 +17,26 @@ export const pointPhase = signal<PointPhase>("off");
 /** The part outlined now (hovered or reached with the keyboard), and the one whose settings are open. */
 export const pointTarget = signal<HTMLElement | null>(null);
 
+/**
+ * How pointing started: from the palette (the person picks a part, and closing a panel goes back to pointing), or by a gesture over
+ * one part (⌘, while hovering it, or a two-finger long press: pointGesture.ts), which opens that part's panel straight away and leaves
+ * pointing altogether when the panel closes, with focus back where it was.
+ */
+export type PointVia = "palette" | "gesture";
+export const pointVia = signal<PointVia>("palette");
+/** Where focus was when a gesture opened a panel (an app frame's iframe included), so closing it puts the keyboard back. */
+let backTo: HTMLElement | null = null;
+
 /** Whether pointing can start now: the lab is on, this is the main window and the layout editor is not up. */
 export const canPoint = (): boolean => labPoint.value && !isRuntimeWindow && layoutEditPhase.value === "off";
 
 /** Start pointing. False (and nothing changes) when it cannot start. */
-export function startPointing(): boolean {
+export function startPointing(via: PointVia = "palette"): boolean {
   if (!canPoint()) return false;
   pointTarget.value = null;
+  pointVia.value = via;
+  const a = typeof document !== "undefined" ? document.activeElement : null;
+  backTo = via === "gesture" && a instanceof HTMLElement && a !== document.body ? a : null;
   pointPhase.value = "pointing";
   return true;
 }
@@ -32,6 +45,15 @@ export function stopPointing(): void {
   pointPhase.value = "off";
   pointTarget.value = null;
   pointUndo.value = [];
+  pointVia.value = "palette";
+  backTo = null;
+}
+
+/** Open one part's panel at once, as a gesture over it does. False (nothing changes) when pointing cannot start. */
+export function openPartByGesture(el: HTMLElement): boolean {
+  if (pointPhase.peek() !== "off" || !startPointing("gesture")) return false;
+  openPart(el);
+  return true;
 }
 
 /** Show a part's settings. */
@@ -42,8 +64,17 @@ export function openPart(el: HTMLElement): void {
   pointUndo.value = [];
 }
 
-/** Close the panel and go on pointing, the part still outlined. What was changed stays changed. */
+/**
+ * Close the panel and go on pointing, the part still outlined. What was changed stays changed. A panel a gesture opened leaves pointing
+ * instead (the person never asked for the mode) and gives focus back to where it was.
+ */
 export function closePart(): void {
+  if (pointPhase.peek() === "open" && pointVia.peek() === "gesture") {
+    const back = backTo;
+    stopPointing();
+    if (back?.isConnected) back.focus({ preventScroll: true });
+    return;
+  }
   if (pointPhase.peek() === "open") pointPhase.value = "pointing";
   pointUndo.value = [];
 }

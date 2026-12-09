@@ -25,6 +25,7 @@ import { elementView } from "../elementView";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice } from "./BookmarkDialog";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { IdentityChip } from "./IdentityChip";
+import { XraySection } from "./XraySection";
 import { historyFor, identityOf, labelOf, linkOfIntent, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
 import { heldTabs as profileHeld, newTabIdentity, profiles } from "../profileState";
@@ -57,7 +58,8 @@ import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { PageActions } from "./PageActions";
-import { LookAgainChip, LookAgainPanel } from "./LookAgain";
+import { LookAgainChip, LookAgainPanel, ReloadControl } from "./LookAgain";
+import { reloadOrLookAgain } from "../lookAgainReload";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
@@ -325,7 +327,8 @@ export function Main() {
       case "browser.newPrivateTab": void newTab({ private: true }); setTimeout(focusAddress, 50); break;
       case "browser.focusAddress": focusAddress(); break;
       case "browser.find": openFind(); break;
-      case "browser.reload": if (tab) void control(tab.id, "reload").catch(toastErr); break;
+      // Look again (Labs): on a page with a kept earlier reading, ⌘R looks again (reloads, then shows what changed); else it reloads.
+      case "browser.reload": if (tab) void reloadOrLookAgain(tab.id, (id) => control(id, "reload")).catch(toastErr); break;
       case "browser.closeTab": if (tab) void closeTab(tab.id); break;
       case "browser.reader": void toggleReader(); break;
       case "browser.reopenClosedTab": void reopenClosed(); break;
@@ -622,7 +625,7 @@ export function Main() {
           <IconButton icon="left" label="Back" onClick={() => tab && control(tab.id, "back").catch(toastErr)} disabled={!web || info?.canBack === false} />
           <IconButton icon="right" label="Forward" onClick={() => tab && control(tab.id, "forward").catch(toastErr)} disabled={!web || info?.canForward === false} />
         </>}
-        <IconButton icon={info?.loading ? "x" : "refresh"} label={info?.loading ? "Stop loading" : "Reload"} onClick={() => tab && control(tab.id, info?.loading ? "stop" : "reload").catch(toastErr)} disabled={!web} />
+        <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
         <Omnibox tab={tab} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
         <LookAgainChip tab={tab} />
@@ -888,7 +891,8 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
   const [logins, setLogins] = useState<{ id: string; title: string; username?: string }[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   // Only this tab's view id: other tabs' page events must not re-render the panel.
-  const native = useComputed(() => !!pages.value[tab.id]?.wvId).value;
+  const wvId = useComputed(() => pages.value[tab.id]?.wvId).value;
+  const native = !!wvId;
   const origin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   const remembered = tab.private || tab.agent ? [] : Object.entries(sitePerms.value[permissionSiteKey(origin, tab.profile)] ?? {});
   useEffect(() => {
@@ -914,6 +918,7 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span>Third-party cookies</span><Pill kind={settings.value.blockThirdPartyCookies ? "ok" : "warn"}>{settings.value.blockThirdPartyCookies ? "Blocked" : "Allowed"}</Pill></div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
+      {settings.value.labsXray && wvId && <XraySection wvId={wvId} />}
       <TaskPermissions tab={tab} name={permissionName} />
       {remembered.length > 0 && (
         <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }}>

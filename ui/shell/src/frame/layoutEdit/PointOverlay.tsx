@@ -1,6 +1,7 @@
 // "Change it by pointing" (docs/design/mini-vision/settings.html#point, screen 13): a layer over the window while pointing. Hover (or Tab
 // and the arrow keys) outlines a part with its name, the way the layout editor marks a region; a click (or Enter) opens a small panel by
-// the part with the Settings rows that style it, "only that part's settings, in place": a row that is a plain choice is a live control
+// the part with the Settings rows that style it, "only that part's settings, in place" (⌘, over a part, or a two-finger long press, opens
+// that panel at once: pointGesture.ts): a row that is a plain choice is a live control
 // (the change applies at once, through the row's own setter, with Undo and ⌘Z), the others open Settings on their row. Esc closes the
 // panel, then leaves. Native pages draw above the shell's DOM, so the layer holds the occlusion like other overlays (pages become
 // pictures while it is up). Loaded on demand by LayoutEditHost.tsx; point.ts holds the state, partRegistry.ts the parts and
@@ -52,8 +53,8 @@ function PointLayer() {
   const live = target?.isConnected ? target : null;
 
   useEffect(() => {
-    announce(POINT_START);
-    root.current?.focus({ preventScroll: true });
+    // A gesture opens straight into a part's panel, which says its own name and takes focus.
+    if (pointPhase.peek() === "pointing") { announce(POINT_START); root.current?.focus({ preventScroll: true }); }
     const onKey = (e: KeyboardEvent) => {
       const phase = pointPhase.peek();
       if (phase === "off") return;
@@ -194,7 +195,7 @@ function PartPanel({ name, part, anchor, ready }: { name: string; part: Part; an
       <div class="pt-foot">
         {undo && <Button size="sm" label={`Undo ${undo.title}`} title={`Undo ${undo.title} (${formatShortcut("Mod+Z")})`} onClick={() => undoAndRefocus(undo.key)}>Undo</Button>}
         <span class="pt-grow" />
-        {first && <Button size="sm" onClick={() => openSetting(first)}>Open in Settings</Button>}
+        {first && <Button size="sm" title={`Open in Settings (${formatShortcut("Mod+,")})`} onClick={() => openSetting(first)}>Open in Settings</Button>}
       </div>
     </div>
   );

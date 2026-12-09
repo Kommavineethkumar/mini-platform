@@ -10,7 +10,7 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged";
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
@@ -61,8 +61,16 @@ export interface InputArgs {
  */
 export interface Performed { trusted: boolean; navigated?: boolean; settled?: boolean }
 export interface ConsoleEntry { seq: number; level: string; text: string; source?: string; line?: number; ts: number }
+/** X-ray (`origins`): one other origin the page's current document sent requests to. Origins and counts only. */
+export interface OriginCount { origin: string; count: number; failed: number; kinds: string[] }
+export interface OriginsResult { top: string | null; origins: OriginCount[]; other: number; since: number; complete: boolean }
 export interface NetworkEntry { seq: number; method?: string; url: string; status?: number; type?: string; ms?: number; bytes?: number; ts: number; failed?: boolean }
-export interface OverlayArgs { cursor?: { x: number; y: number }; highlight?: string; label?: string; frame?: "agent" | "person" | null; clear?: true }
+/** `trail`, `grab` and `hint` are Visible hands (Labs), sent only for pages the engine draws in place (overlay.ts). `xray`
+ *  (Labs) outlines what the page loads from other sites until turned off or cleared (ui/XraySection.tsx). */
+export interface OverlayArgs {
+  cursor?: { x: number; y: number }; highlight?: string; label?: string; frame?: "agent" | "person" | null; clear?: true;
+  trail?: { x: number; y: number; box?: { x: number; y: number; w: number; h: number } }[]; grab?: boolean; hint?: string | null; xray?: boolean;
+}
 
 export interface NavigationResult { navigated?: boolean; canGoBack?: boolean; canGoForward?: boolean; loading?: boolean; loadVersion?: number }
 export interface InspectOptions { mode?: "open" | "pick" | "point"; x?: number; y?: number }
@@ -141,6 +149,8 @@ export const wv = {
   frames: (id: string) => call<{ frames: { frameId: string; parentId?: string; url: string; origin: string; name?: string; crossOrigin: boolean }[] }>("frames", { id }),
   consoleLog: (id: string, a: { since?: number; levels?: string[]; limit?: number } = {}) => call<{ entries: ConsoleEntry[]; next: number }>("console", { id, ...a }),
   network: (id: string, a: { since?: number; limit?: number } = {}) => call<{ entries: NetworkEntry[]; next: number; complete: boolean }>("network", { id, ...a }),
+  /** X-ray: the other origins the page's current document sent requests to, as counts (read by the host, not the page). */
+  origins: (id: string) => call<OriginsResult>("origins", { id }),
   /** The agent cursor, a highlight with a label and the frame around the viewport (drawn in the page's isolated world). */
   overlay: (id: string, a: OverlayArgs) => call("overlay", { id, ...a }),
   /** While a wait is pending: the page sends `domChanged` events (at most every 40 ms) for `ms` (at most 120000); `0` stops. */

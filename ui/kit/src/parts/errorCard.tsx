@@ -3,7 +3,8 @@
 // technical words behind a Details button. It is FailureCard (failureCard.tsx) narrowed to that anatomy: no
 // agent offer, no second or extra actions, so a page's error state cannot grow into a toolbar. Pre-mended's second step
 // adds FailureCard's staged fix: `staged` replaces ③ with "Already staged" and its diff, the one action then applies it, and
-// `undo` is the one other button, drawn once the fix ran (tone "ok" says it worked, as a status rather than an alert).
+// `undo` is the one other button, drawn once the fix ran (tone "ok" says it worked, as a status rather than an alert). The
+// fourth step lets a staged fix have one quieter button of its own, `secondary` ("Try it on a copy"), and nothing else.
 //
 // Honesty: `safe` is optional on purpose. Only the caller knows what its failure left untouched, so a card with nothing true
 // to say there leaves the line out (the facts then read 1, 2) rather than reassure falsely.
@@ -31,6 +32,9 @@ export interface ErrorCardProps {
   staged?: FailureFix;
   /** Undo for the staged fix once it ran, drawn after the action. */
   undo?: FailureAction;
+  /** Only with `staged`: the one quieter button beside the fix ("Try it on a copy"). Ignored otherwise, so a plain error
+   *  state keeps its one action. */
+  secondary?: FailureAction;
   /** Technical details (a code, a log line), behind a Details button. A string is set in monospace. */
   details?: ComponentChildren;
   tone?: ErrorCardTone;
@@ -44,7 +48,7 @@ export interface ErrorCardProps {
   attrs?: JSX.HTMLAttributes<HTMLDivElement> & Record<string, unknown>;
 }
 
-export function ErrorCard({ title, happened, safe, todo, action, staged, undo, details, tone = "error", level = 2, focusAction, labels, class: cls, id, attrs }: ErrorCardProps) {
+export function ErrorCard({ title, happened, safe, todo, action, staged, undo, secondary, details, tone = "error", level = 2, focusAction, labels, class: cls, id, attrs }: ErrorCardProps) {
   return (
     <FailureCard
       title={title}
@@ -54,6 +58,7 @@ export function ErrorCard({ title, happened, safe, todo, action, staged, undo, d
       action={action}
       staged={staged}
       undo={undo}
+      secondary={staged ? secondary : undefined}
       details={details}
       tone={tone}
       level={level}

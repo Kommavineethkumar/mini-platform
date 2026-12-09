@@ -1,5 +1,5 @@
 // Publish (BLD-13): four steps, then the status. Package, then account and scope, then who must approve, then a confirm.
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Banner, Button, Chip, Dialog, EmptyPanel, ErrorNote, Field, ListRow, Select } from "@mini/kit";
 import { api, type InstallReview, type PackageInspect } from "../../api/client";
@@ -36,10 +36,17 @@ export function PublishDialog(props: {
   const act = useAction();
   const [inspected, setInspected] = useState<Inspected | undefined>();
   const asked = useRef("");
+  const submitting = useRef(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const close = () => { if (!submitting.current) props.onClose(); };
 
   if (!accounts.length) {
     return (
-      <Dialog title="Publish" width={460} onClose={props.onClose} footer={<Button onClick={props.onClose}>Close</Button>}>
+      <Dialog title="Publish" width={460} onClose={close} footer={<Button onClick={close}>Close</Button>}>
         <EmptyPanel size="compact" icon="cloud" title="Connect a portal first" body="Publishing sends your package to a portal account. Add one in Settings under Accounts and organisations."
           action={{ label: "Open Accounts", onClick: () => { props.onClose(); props.goAccounts(); } }} />
       </Dialog>
@@ -70,23 +77,27 @@ export function PublishDialog(props: {
     );
   };
   const info = inspected?.path === path.trim() && inspected.state === "ok" ? inspected.info : undefined;
-  const back = () => goStep(STEPS[STEPS.indexOf(step) - 1]!);
+  const back = () => { if (!submitting.current) goStep(STEPS[STEPS.indexOf(step) - 1]!); };
 
   const submit = async () => {
+    if (submitting.current || !mounted.current) return;
     const e = validatePackagePath(path);
     if (e) { setPathErr(e); return setStep("package"); }
-    const res = await act.run(() => api.publish({ path: path.trim(), account, scope: scope.scope }));
-    if (res === undefined) return;
-    const out = publishOutcome(res);
-    if (props.onSubmitted) { props.onClose(); props.onSubmitted(account, out); } else setOutcome(out);
+    submitting.current = true;
+    try {
+      const res = await act.run(() => api.publish({ path: path.trim(), account, scope: scope.scope }));
+      if (res === undefined || !mounted.current) return;
+      const out = publishOutcome(res);
+      if (props.onSubmitted) { props.onClose(); props.onSubmitted(account, out); } else setOutcome(out);
+    } finally { submitting.current = false; }
   };
 
   if (outcome) {
     const tone = outcome.status === "approved" ? "ok" : outcome.status === "rejected" ? "danger" : "warn";
     return (
-      <Dialog title="Publish" width={480} onClose={props.onClose} footer={<Button kind="primary" onClick={props.onClose}>Done</Button>}>
+      <Dialog title="Publish" width={480} onClose={close} footer={<Button kind="primary" onClick={close}>Done</Button>}>
         <div class="pub-stack">
-          <div><Chip tone={tone}>{outcome.status === "unknown" ? "Published" : outcome.status[0]!.toUpperCase() + outcome.status.slice(1)}</Chip></div>
+          <div><Chip tone={tone}>{outcome.status === "unknown" ? "Publication not confirmed" : outcome.status[0]!.toUpperCase() + outcome.status.slice(1)}</Chip></div>
           <div class="pub-text">{outcome.text}</div>
           <div class="muted pub-small">Scope: {scope.label}. {outcome.status === "pending" && `Who decides: ${approver.who}`}</div>
         </div>
@@ -96,12 +107,12 @@ export function PublishDialog(props: {
 
   const n = STEPS.indexOf(step) + 1;
   const sub = `Step ${n} of ${STEPS.length}`;
-  const cancel = <Button onClick={props.onClose} disabled={act.busy}>Cancel</Button>;
+  const cancel = <Button onClick={close} disabled={act.busy}>Cancel</Button>;
   const backBtn = <Button onClick={back} disabled={act.busy}>Back</Button>;
 
   if (step === "package") {
     return (
-      <Dialog title="Publish" sub={sub} width={520} onClose={props.onClose}
+      <Dialog title="Publish" sub={sub} width={520} onClose={close}
         footer={<>{cancel}<Button kind="primary" onClick={next}>Continue</Button></>}>
         <Field label="Package path" value={path} onInput={(v) => { setPath(v); setPathErr(undefined); }} placeholder="/Users/you/builds/notes-1.1.0.minipkg" mono error={pathErr} autoFocus onEnter={next}
           hint="Choose a package to publish. Build one with `mini app pack <folder>`." />
@@ -111,7 +122,7 @@ export function PublishDialog(props: {
 
   if (step === "target") {
     return (
-      <Dialog title="Publish to…" sub={sub} width={520} onClose={props.onClose}
+      <Dialog title="Publish to…" sub={sub} width={520} onClose={close}
         footer={<>{backBtn}<Button kind="primary" onClick={next}>Continue</Button></>}>
         <Select label="Portal account" value={account} onChange={(v) => { setAccount(v); setScopeKey("user"); }}
           options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />
@@ -122,7 +133,7 @@ export function PublishDialog(props: {
 
   if (step === "approver") {
     return (
-      <Dialog title="Who must approve" sub={sub} width={520} onClose={props.onClose}
+      <Dialog title="Who must approve" sub={sub} width={520} onClose={close}
         footer={<>{backBtn}<Button kind="primary" onClick={next}>Looks right</Button></>}>
         <div class="pub-stack">
           <Banner tone={approver.needsApproval && !self ? "warn" : "ok"} icon={approver.needsApproval && !self ? "clock" : "check"} role="note"
@@ -142,7 +153,7 @@ export function PublishDialog(props: {
   }
 
   return (
-    <Dialog title={info ? `Submit ${info.name} ${info.version}?` : `Submit ${fileName(path)}?`} sub={sub} width={520} onClose={props.onClose}
+    <Dialog title={info ? `Submit ${info.name} ${info.version}?` : `Submit ${fileName(path)}?`} sub={sub} width={520} onClose={close}
       footer={<>{backBtn}<Button kind="primary" icon="upload" onClick={submit} disabled={act.busy}>{act.busy ? "Publishing..." : self ? "Publish" : "Submit for approval"}</Button></>}>
       <div class="pub-stack">
         <ListRow title="Package" sub={path.trim()} />

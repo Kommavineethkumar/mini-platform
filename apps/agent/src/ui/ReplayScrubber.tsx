@@ -51,13 +51,18 @@ export interface ReplayScrubberProps {
   /** The item the thread is dimmed from (the next turn's message), or undefined at the newest turn and on close. */
   onPreview: (laterFrom: string | undefined) => void;
   onClose: () => void;
+  /**
+   * Opened from a step row of the run view: start at that turn (and, with `step`, that step in the world view); with
+   * `rewind`, focus lands on "Rewind to here" instead of the slider. A new `n` moves an open scrubber there.
+   */
+  focus?: { turn: number; step?: string; rewind?: boolean; n: number };
 }
 
 /** The scrubber over this chat's turns, with the side summary of the previewed turn and "Rewind to here". */
-export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose }: ReplayScrubberProps) {
+export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }: ReplayScrubberProps) {
   const turns = useMemo(() => replayTurns(conv), [conv.items]);
   const total = turns.length;
-  const [turn, setTurn] = useState(total);
+  const [turn, setTurn] = useState(focus?.turn ?? total);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const root = useRef<HTMLDivElement>(null);
@@ -100,6 +105,15 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose }: Repla
       if ((!at || at === document.body || box?.contains(at)) && opener?.isConnected) opener.focus();
     };
   }, []);
+  // From a step row: move to its turn; "Rewind to here" puts focus on the scrubber's own Rewind button (it still needs a press).
+  useEffect(() => {
+    if (!focus) return;
+    setError("");
+    setTurn(Math.max(1, Math.min(total, focus.turn)));
+    if (!focus.rewind) return;
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
+    raf(() => [...(root.current?.querySelectorAll<HTMLButtonElement>(".mk-rewind button") ?? [])].find((b) => !b.disabled && b.textContent?.trim() === "Rewind to here")?.focus());
+  }, [focus?.n]);
   // The kit's value text adds a relative time; the turn and its message are what a screen reader should hear.
   useLayoutEffect(() => { root.current?.querySelector('[role="slider"]')?.setAttribute("aria-valuetext", value); });
 
@@ -181,7 +195,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose }: Repla
           </div>
         )}
       </aside>
-      <ReplayWorld c={c} conv={conv} runs={s.runs} turn={k} />
+      <ReplayWorld c={c} conv={conv} runs={s.runs} turn={k} {...(focus?.step ? { focusStep: { turn: focus.turn, id: focus.step, n: focus.n } } : {})} />
     </div>
   );
 }

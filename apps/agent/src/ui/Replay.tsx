@@ -4,7 +4,7 @@
 import { Button, Icon, IconButton, Pill, Popover, ToastStack } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { Controller } from "./controller";
-import { undoable, type ReplayPreview } from "./replayModel";
+import { undoState, type ReplayPreview } from "./replayModel";
 import type { UiState } from "./uiState";
 
 const OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Restore", "agent"], delete: ["Remove", "warn"], skip: ["Skip", "neutral"] };
@@ -94,15 +94,20 @@ export function ReplayButton({ c, itemId, locked }: { c: Controller; itemId: str
   );
 }
 
-/** "Undo rewind": a kit toast with the action, while the last rewind can still be taken back (until a message is sent). */
+/**
+ * "Undo rewind": a kit toast with the action while the last rewind can still be taken back (until a message is sent; the
+ * record is kept with the chat, so a reload keeps it). Once it can no longer be undone the toast says so and why, until
+ * the person closes it. Closing either forgets the record; the set-aside turns stay in the chat's branches.
+ */
 export function ReplayUndoToast({ c, s }: { c: Controller; s: UiState }) {
   const [note, setNote] = useState<{ id: number; text: string } | undefined>(undefined);
-  const u = undoable(s);
+  const st = undoState(s);
+  const u = st?.kind === "ready" ? st.u : undefined;
   const items = [
     ...(u ? [{
       id: `replay-${u.branchId}`, icon: "history", kind: "agent" as const,
       text: u.text ? `Rewound to before “${u.text}”` : "Rewound",
-      sub: u.changed.length ? `Put back ${plural(u.changed.length, "file")}.` : undefined,
+      sub: `${u.changed?.length ? `Put back ${plural(u.changed.length, "file")}. ` : ""}Undo stays here until you send a message, also after a reload.`,
       actions: [{ label: "Undo rewind", kind: "primary" as const, run: async () => {
         const r = await c.undoRewind();
         const text = !r.ok ? r.error
@@ -111,7 +116,12 @@ export function ReplayUndoToast({ c, s }: { c: Controller; s: UiState }) {
         setNote({ id: Date.now(), text });
       } }],
     }] : []),
+    ...(st?.kind === "gone" ? [{
+      id: `replay-gone-${st.u.branchId}`, icon: "history", kind: "neutral" as const,
+      text: st.u.text ? `Undo rewind is no longer possible for “${st.u.text}”` : "Undo rewind is no longer possible",
+      sub: st.reason,
+    }] : []),
     ...(note ? [{ id: `replay-note-${note.id}`, text: note.text, kind: "neutral" as const }] : []),
   ];
-  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else c.set({ replayUndo: undefined }); }} />;
+  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else void c.forgetRewind(); }} />;
 }

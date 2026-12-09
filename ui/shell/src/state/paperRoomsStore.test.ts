@@ -5,10 +5,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { columns, type ViewItem } from "./layout";
 import { SAVE_DELAY, __resetRoomsForTests, currentRoomId, enterRoom, leaveRoom, roomsState, saveAsRoom, updateRoom } from "./roomsStore";
-import { apps, layout, toasts, winW } from "./store";
-import { PAPER_KEY, endLend, paper, recordPass, resetPaperForTest, revoke, roomHolder, serialisePaper } from "./passingPaper";
+import { apps, layout, peerWindows, toasts, winW } from "./store";
+import { PAPER_KEY, askPending, canAskBack, endLend, paper, recordPass, resetPaperForTest, revoke, roomHolder, serialisePaper } from "./passingPaper";
 import { placeInRoom } from "./paperRooms";
-import { __resetPaperRoomsForTests, borrowed, giveBackHere, passToRoom, reconcilePaper } from "./paperRoomsStore";
+import {
+  LIVE_KEY, PRESENCE_KEY, __resetPaperRoomsForTests, askBackHere, askedHere, borrowed, giveBackHere, keepHere, lendToWindow, lentOut, looseWindows, passToRoom, reconcilePaper, windowName,
+} from "./paperRoomsStore";
 import { lockedPanes } from "./paneLocks";
 
 const v = (id: string, appId = id, extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot: "pane", ...extra });
@@ -43,6 +45,8 @@ beforeEach(() => {
   settle();
 });
 afterEach(() => {
+  delete (window as { __MINI__?: unknown }).__MINI__;
+  peerWindows.value = [];
   __resetPaperRoomsForTests();
   resetPaperForTest();
   __resetRoomsForTests("");
@@ -216,5 +220,179 @@ describe("what a borrowed pane is not", () => {
     enterRoom(research); settle();
     expect(passToRoom({ itemId: notesItem().id, title: "Notes", mode: "give", roomId: third })).toEqual({ ok: false, message: "Already lent to Client Birch. End the lend first." });
     expect(passToRoom({ itemId: notesItem().id, title: "Notes", mode: "copy", roomId: third }).ok).toBe(true);
+  });
+});
+
+describe("the owner's dashed Lent to strip", () => {
+  it("marks the owner's pane while it is lent, through a new visit to the room, and not after End lend", () => {
+    const r = passToRoom({ itemId: notesItem().id, title: "Notes: Venues", mode: "lend", roomId: birch });
+    if (!r.ok) throw new Error(r.message);
+    expect(lentOut.value.get(notesItem().id)).toBe(r.pass.id);
+    expect(lentOut.value.size).toBe(1);
+    // In Client Birch the lent pane is a borrowed one, not the owner's: no strip there.
+    enterRoom(birch); settle(); reconcilePaper();
+    expect(lentOut.value.size).toBe(0);
+    expect(borrowed.value.size).toBe(1);
+    // Back in Research the pane has a new view id; the strip follows the room's pane.
+    enterRoom(research); settle(); reconcilePaper();
+    expect(lentOut.value.get(notesItem().id)).toBe(r.pass.id);
+    endLend(r.pass.id);
+    reconcilePaper();
+    expect(lentOut.value.size).toBe(0);
+  });
+
+  it("marks a pane lent to a person (a preview) too, on its own view", () => {
+    const r = recordPass({ pane: { key: notesItem().id, appId: "notes", viewId: "main", title: "Notes" }, mode: "lend", holder: { userId: "usr_p", name: "Priya Nair" } });
+    if (!r.ok) throw new Error(r.message);
+    reconcilePaper();
+    expect(lentOut.value.get(notesItem().id)).toBe(r.pass.id);
+    expect(canAskBack(r.pass, Date.now())).toBe(false);
+  });
+});
+
+describe("asking for it back", () => {
+  it("a lend: the ask waits for the holder, who may keep it for now; nothing moves without their press", () => {
+    const r = passToRoom({ itemId: notesItem().id, title: "Notes: Venues", mode: "lend", roomId: birch });
+    if (!r.ok) throw new Error(r.message);
+    expect(askBackHere(r.pass.id)).toBe(true);
+    expect(must(toasts.value.at(-1)).text).toBe("Asked Client Birch for Notes: Venues back. It stays there until they answer.");
+    expect(askBackHere(r.pass.id)).toBe(false);
+    expect(must(toasts.value.at(-1)).text).toBe("You already asked Client Birch. It is their answer now.");
+    // still there
+    expect(savedApps(birch)).toEqual(["term", "notes"]);
+    enterRoom(birch); settle(); reconcilePaper();
+    const lent = notesItem().id;
+    expect(borrowed.value.get(lent)).toBe(r.pass.id);
+    expect(askPending(must(paper.value.passes[0]), Date.now())).toBe(true);
+    expect(keepHere(r.pass.id)).toBe(true);
+    expect(must(toasts.value.at(-1)).text).toBe("Kept Notes: Venues for now. Research can still end the lend.");
+    const p = must(paper.value.passes[0]);
+    expect(askPending(p, Date.now())).toBe(false);
+    expect(canAskBack(p, Date.now())).toBe(true);
+    expect(onScreen()).toEqual(["term", "notes"]);
+    // asked again, the holder gives it back
+    expect(askBackHere(r.pass.id)).toBe(true);
+    expect(giveBackHere(r.pass.id)).toBe(true);
+    expect(onScreen()).toEqual(["term"]);
+    expect(paper.value.log[0]).toMatchObject({ ended: "returned" });
+  });
+
+  it("a give: only the holder's press sends it back, into the room it came from", () => {
+    const r = passToRoom({ itemId: notesItem().id, title: "Notes: Venues", mode: "give", roomId: birch });
+    if (!r.ok) throw new Error(r.message);
+    settle();
+    expect(savedApps(research)).toEqual(["agent"]);
+    expect(endLend(r.pass.id).changed).toBe(false);
+    expect(askBackHere(r.pass.id)).toBe(true);
+    expect(savedApps(birch)).toEqual(["term", "notes"]);
+    enterRoom(birch); settle(); reconcilePaper();
+    const given = notesItem().id;
+    expect(askedHere.value.get(given)).toBe(r.pass.id);
+    expect(borrowed.value.size).toBe(0);
+    expect(giveBackHere(r.pass.id)).toBe(true);
+    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes: Venues back to Research.");
+    expect(onScreen()).toEqual(["term"]);
+    expect(savedApps(birch)).toEqual(["term"]);
+    expect(savedApps(research)).toEqual(["agent", "notes"]);
+    expect(askedHere.value.size).toBe(0);
+    expect(paper.value.log[0]).toMatchObject({ ended: "returned" });
+    enterRoom(research); settle(); reconcilePaper();
+    expect(onScreen()).toEqual(["agent", "notes"]);
+    expect(notesItem().params).toEqual({ note: "venues" });
+  });
+
+  it("a give the holder keeps stays theirs", () => {
+    const r = passToRoom({ itemId: notesItem().id, title: "Notes", mode: "give", roomId: birch });
+    if (!r.ok) throw new Error(r.message);
+    askBackHere(r.pass.id);
+    enterRoom(birch); settle(); reconcilePaper();
+    expect(keepHere(r.pass.id)).toBe(true);
+    expect(must(toasts.value.at(-1)).text).toBe("Kept Notes. It is yours.");
+    reconcilePaper();
+    expect(askedHere.value.size).toBe(0);
+    expect(onScreen()).toEqual(["term", "notes"]);
+  });
+});
+
+describe("lending to a window in no room", () => {
+  const peer = { windowId: "win_2", title: "Notes", views: [], focusedAt: 0 };
+  const presence = (room: string | null) => localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_2: { room, at: Date.now() } }));
+  const beWindow = (id: string) => { (window as { __MINI__?: unknown }).__MINI__ = { windowId: id }; };
+
+  it("offers only open windows that said they are in no room", () => {
+    peerWindows.value = [peer, { windowId: "win_3", title: "Window", views: [], focusedAt: 0 }];
+    presence(null);
+    expect(looseWindows().map((w) => w.windowId)).toEqual(["win_2"]);
+    presence("rm_x");
+    expect(looseWindows()).toEqual([]);
+    expect(windowName(peer)).toBe("Notes window");
+    expect(windowName({ windowId: "main", title: "Main", main: true })).toBe("Main window");
+    expect(windowName({ windowId: "win_3", title: "Window" })).toBe("Another window");
+  });
+
+  it("shows there view only, follows the owner's pane, and leaves when the lend ends", () => {
+    peerWindows.value = [peer];
+    presence(null);
+    const r = lendToWindow({ itemId: notesItem().id, title: "Notes: Venues", windowId: "win_2" });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.pass).toMatchObject({ mode: "lend", canEdit: false, holder: { userId: "win:win_2", name: "Notes window" }, window: { windowId: "win_2", appId: "notes" }, from: { name: "Research", roomId: research, key: "c1" } });
+    expect(must(toasts.value.at(-1)).text).toBe("Lent Notes: Venues to Notes window.");
+    expect(lentOut.value.get(notesItem().id)).toBe(r.pass.id);
+    expect(JSON.parse(localStorage.getItem(LIVE_KEY) ?? "{}")[r.pass.id]).toMatchObject({ params: { note: "venues" } });
+    // A second lend of the same pane is refused.
+    expect(lendToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2" })).toEqual({ ok: false, message: "Already lent to Notes window. End the lend first." });
+
+    // Now this is the other window: in no room, showing Terminal.
+    beWindow("win_2");
+    leaveRoom();
+    layout.value = { mode: 1, items: [v("t", "term")] };
+    __resetPaperRoomsForTests();
+    reconcilePaper();
+    expect(onScreen()).toEqual(["term", "notes"]);
+    const lent = notesItem().id;
+    expect(notesItem().params).toEqual({ note: "venues" });
+    expect(borrowed.value.get(lent)).toBe(r.pass.id);
+    expect(lockedPanes.value.has(lent)).toBe(true);
+    expect(lentOut.value.size).toBe(0);
+
+    // The owner's window writes a new view of its pane: this one follows.
+    localStorage.setItem(LIVE_KEY, JSON.stringify({ [r.pass.id]: { params: { note: "hotels" }, at: Date.now() + 10_000 } }));
+    window.dispatchEvent(new StorageEvent("storage", { key: LIVE_KEY }));
+    vi.advanceTimersByTime(1);
+    expect(notesItem().params).toEqual({ note: "hotels" });
+
+    // The owner ends the lend: it leaves this window.
+    endLend(r.pass.id);
+    reconcilePaper();
+    expect(onScreen()).toEqual(["term"]);
+    expect(borrowed.value.size).toBe(0);
+  });
+
+  it("waits while that window is in a room, and is not put back once closed there", () => {
+    peerWindows.value = [peer];
+    presence(null);
+    const r = lendToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", canEdit: true });
+    if (!r.ok) throw new Error(r.message);
+    beWindow("win_2");
+    __resetPaperRoomsForTests();
+    reconcilePaper();
+    // In a room (Research here): not shown.
+    expect(borrowed.value.size).toBe(0);
+    leaveRoom();
+    layout.value = { mode: 1, items: [v("t", "term")] };
+    reconcilePaper();
+    expect(onScreen()).toEqual(["term", "notes"]);
+    expect(lockedPanes.value.size).toBe(0);
+    layout.value = { ...layout.value, items: layout.value.items.filter((i) => i.appId !== "notes") };
+    reconcilePaper();
+    expect(onScreen()).toEqual(["term"]);
+  });
+
+  it("refuses a closed window and one that is in a room now", () => {
+    expect(lendToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2" })).toEqual({ ok: false, message: "That window is closed." });
+    peerWindows.value = [peer];
+    presence("rm_x");
+    expect(lendToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2" })).toEqual({ ok: false, message: "That window is in a room now. Lend it to the room instead." });
+    expect(paper.value.passes).toHaveLength(0);
   });
 });

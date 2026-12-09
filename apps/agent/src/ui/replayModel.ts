@@ -2,30 +2,24 @@
 // the message and every turn after it aside as a branch of the chat (core/branch.ts: nothing is deleted) and puts the
 // files their runs changed back through the checked restore of core/rewind-files.ts. Undo, offered until the next
 // message is sent, switches back to the thread that was set aside and writes those files again as the runs left them.
+// What Undo needs is kept on the chat (`Conversation.replayUndo`), so it survives a reload; once it can no longer be
+// undone (a message sent since, a branch it names dropped or shortened) the toast says so instead of vanishing.
 // What the runs did outside Mini (mail sent, pages acted on) is listed and never rewound.
-import { branchFromItem, switchBranch } from "../core/branch";
-import { reapplyScopeFiles, replayScope, rewindScopeFiles, type ReapplyResult, type ReplayScope } from "../core/replay";
+import { branchFromItem, findCheckpointForItem, switchBranch } from "../core/branch";
+import { reapplyScopeFiles, replayScope, rewindScopeFiles, snapshotLabel, type ReapplyResult, type ReplayScope } from "../core/replay";
 import { readSettings } from "../core/settings";
-import type { AgentPlatform, Conversation, FileSnapshot, RewindFilesResult } from "../core/types";
+import type { AgentPlatform, Conversation, FileSnapshot, ReplayUndoRecord, RewindFilesResult } from "../core/types";
 import type { UiState } from "./uiState";
 
-/** What "Undo rewind" needs to take the last rewind back. */
-export interface ReplayUndo {
-  conversationId: string;
-  itemId: string;
-  /** The branch the rewind made (the chat's state now) and the one it set aside. */
-  branchId: string;
-  parentBranchId: string;
-  /** The chat kept no branch list before the rewind: Undo leaves it without one again. */
-  hadBranches: boolean;
-  /** Items in the chat right after the rewind: a message sent since grows it, and Undo is gone. */
-  itemCount: number;
-  /** The snapshots the rewind restored from, and the files it actually put back. */
-  files: FileSnapshot[];
-  changed: string[];
-  /** How the toast names the message. */
-  text: string;
-}
+/** What "Undo rewind" needs to take the last rewind back: the record kept on the chat, and which chat it is. */
+export type ReplayUndo = ReplayUndoRecord & { conversationId: string };
+
+/**
+ * Where the chat's last rewind stands: `ready` while Undo can take it back, `gone` with the reason once it never can
+ * again (the note says so until the person dismisses it), or undefined when there is nothing to say now (no rewind, a
+ * run going, another branch shown, or the rewind still putting files back).
+ */
+export type UndoState = { kind: "ready"; u: ReplayUndo } | { kind: "gone"; u: ReplayUndo; reason: string } | undefined;
 
 /** What a rewind would take back, checked without changing anything. */
 export interface ReplayPreview {
@@ -67,13 +61,54 @@ export function replayLocked(s: Pick<UiState, "conv" | "sessions">): boolean {
   return !!sess?.running || !!sess?.queue?.length || conv.lastStatus === "running" || conv.lastStatus === "waiting";
 }
 
-/** The rewind Undo can take back now: the open chat is the one rewound, nothing was sent since, and nothing runs. */
-export function undoable(s: Pick<UiState, "conv" | "sessions" | "replayUndo">): ReplayUndo | undefined {
-  const u = s.replayUndo;
+/** Chats whose rewind is still putting files back: Undo waits for it. */
+const rewinding = new Set<string>();
+
+/** The labels of the files a rewind of `runIds` covers, from the chat's kept checkpoints, oldest first. */
+function undoFiles(conv: Conversation, runIds: readonly string[]): FileSnapshot[] {
+  return runIds.flatMap((id) => findCheckpointForItem(conv, id)?.files ?? []).sort((a, b) => a.at - b.at);
+}
+
+/** Where the open chat's last rewind stands (see `UndoState`). */
+export function undoState(s: Pick<UiState, "conv" | "sessions">): UndoState {
   const conv = s.conv;
-  if (!u || !conv || conv.id !== u.conversationId) return undefined;
-  if ((conv.activeBranchId ?? "") !== u.branchId || conv.items.length !== u.itemCount) return undefined;
-  return replayLocked(s) ? undefined : u;
+  const r = conv?.replayUndo;
+  if (!conv || !r) return undefined;
+  const u: ReplayUndo = { ...r, conversationId: conv.id };
+  const branches = conv.branches ?? [];
+  const parent = branches.find((b) => b.id === r.parentBranchId);
+  if (!parent || !branches.some((b) => b.id === r.branchId)) {
+    return { kind: "gone", u, reason: "The turns this rewind set aside are no longer kept, so it can no longer be undone." };
+  }
+  if ((conv.activeBranchId ?? "") !== r.branchId) return undefined;
+  if (conv.items.length !== r.itemCount) {
+    return { kind: "gone", u, reason: "A message was sent after the rewind, so it can no longer be undone. The turns it set aside stay in this chat's branches." };
+  }
+  // Storage trims the model history of branches out of sight; switching back to one would leave the model without it.
+  if (!parent.history.length && parent.items.some((i) => i.kind === "user")) {
+    return { kind: "gone", u, reason: "The turns this rewind set aside were shortened to save space, so it can no longer be undone. They stay readable in this chat's branches." };
+  }
+  if (replayLocked(s) || rewinding.has(conv.id)) return undefined;
+  return { kind: "ready", u };
+}
+
+/** The rewind Undo can take back now: the open chat is the one rewound, nothing was sent since, and nothing runs. */
+export function undoable(s: Pick<UiState, "conv" | "sessions">): ReplayUndo | undefined {
+  const st = undoState(s);
+  return st?.kind === "ready" ? st.u : undefined;
+}
+
+/** Forget the open chat's rewind record (the person dismissed the toast, or its note that Undo is gone). */
+export async function forgetRewind(h: ReplayHost): Promise<void> {
+  if (!h.state.conv?.replayUndo || replayLocked(h.state)) return;
+  try {
+    await h.editConv((c) => {
+      if (!c.replayUndo) return false;
+      delete c.replayUndo;
+    });
+  } catch {
+    // A run started meanwhile: the record stays, and the toast says the same again later.
+  }
 }
 
 /** What rewinding to just before message `itemId` would do: the turns set aside, the files put back, what stays done. */
@@ -105,37 +140,51 @@ export async function rewindToMessage(h: ReplayHost, itemId: string): Promise<Re
   let made: { branchId: string; parentBranchId: string; hadBranches: boolean } | undefined;
   let refused: string | undefined;
   let saved: Conversation;
+  const convId = before.id;
+  rewinding.add(convId);
   try {
-    saved = await h.editConv((c) => {
-      const hadBranches = !!c.branches?.length;
-      const res = branchFromItem(c, itemId, { label: "Rewound" });
-      if (!res.ok) { refused = res.reason; return false; }
-      made = { branchId: res.branch.id, parentBranchId: res.branch.parentBranchId!, hadBranches };
-    });
-  } catch (e) {
-    return { ok: false, error: errText(e) };
+    try {
+      saved = await h.editConv((c) => {
+        const hadBranches = !!c.branches?.length;
+        const res = branchFromItem(c, itemId, { label: "Rewound" });
+        if (!res.ok) { refused = res.reason; return false; }
+        made = { branchId: res.branch.id, parentBranchId: res.branch.parentBranchId!, hadBranches };
+        // Kept with the chat, so Undo still works after a reload; `changed` is added once the files are back.
+        c.replayUndo = { itemId, ...made, itemCount: c.items.length, runIds: [...r.scope.runIds], text: text.replace(/\s+/g, " ").trim().slice(0, 60), at: Date.now() };
+      });
+    } catch (e) {
+      return { ok: false, error: errText(e) };
+    }
+    if (!made) return { ok: false, error: REASONS[refused ?? ""] ?? "Could not rewind to that message." };
+    await h.open(saved.id);
+    let files: RewindFilesResult;
+    try {
+      files = r.scope.files.length ? await rewindScopeFiles(h.platform, saved, r.scope) : { checkpointId: `replay:${itemId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], changed: [] };
+    } catch (e) {
+      files = { checkpointId: `replay:${itemId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [errText(e)], changed: [] };
+    }
+    const m = made as { branchId: string };
+    try {
+      await h.editConv((c) => {
+        // Undo is offered from the save this edit shows, not before: the record is whole from here on.
+        rewinding.delete(convId);
+        if (c.replayUndo?.branchId !== m.branchId) return false;
+        c.replayUndo.changed = [...files.changed];
+      });
+    } catch {
+      // A run started meanwhile (a message was sent): this rewind can no longer be undone anyway.
+    }
+    return { ok: true, files };
+  } finally {
+    // Shown again once nothing is putting files back (the edit above usually did this already).
+    if (rewinding.delete(convId)) h.set({});
   }
-  if (!made) return { ok: false, error: REASONS[refused ?? ""] ?? "Could not rewind to that message." };
-  await h.open(saved.id);
-  let files: RewindFilesResult;
-  try {
-    files = r.scope.files.length ? await rewindScopeFiles(h.platform, saved, r.scope) : { checkpointId: `replay:${itemId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], changed: [] };
-  } catch (e) {
-    files = { checkpointId: `replay:${itemId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [errText(e)], changed: [] };
-  }
-  const now = h.state.conv;
-  const m = made as { branchId: string; parentBranchId: string; hadBranches: boolean };
-  h.set({
-    replayUndo: {
-      conversationId: saved.id, itemId, ...m,
-      itemCount: (now?.id === saved.id ? now : saved).items.length,
-      files: r.scope.files, changed: files.changed, text: text.replace(/\s+/g, " ").trim().slice(0, 60),
-    },
-  });
-  return { ok: true, files };
 }
 
-/** Take the last rewind back: the thread it set aside is the chat again, and the files it put back are written again. */
+/**
+ * Take the last rewind back: the thread it set aside is the chat again, and the files it put back are written again, each
+ * only while it is still as the rewind left it. Works from the record kept with the chat, so also after a reload.
+ */
 export async function undoRewind(h: ReplayHost): Promise<UndoOutcome> {
   const u = undoable(h.state);
   if (!u) return { ok: false, error: "There is no rewind to undo." };
@@ -143,10 +192,13 @@ export async function undoRewind(h: ReplayHost): Promise<UndoOutcome> {
   let saved: Conversation;
   try {
     saved = await h.editConv((c) => {
-      if (c.activeBranchId !== u.branchId || c.items.length !== u.itemCount) return false;
-      if (!switchBranch(c, u.parentBranchId)) return false;
-      c.branches = (c.branches ?? []).filter((b) => b.id !== u.branchId);
-      if (!u.hadBranches && c.branches.length <= 1) {
+      const r = c.replayUndo;
+      if (!r || r.branchId !== u.branchId) return false;
+      delete c.replayUndo;
+      if (c.activeBranchId !== r.branchId || c.items.length !== r.itemCount) return;
+      if (!switchBranch(c, r.parentBranchId)) return;
+      c.branches = (c.branches ?? []).filter((b) => b.id !== r.branchId);
+      if (!r.hadBranches && c.branches.length <= 1) {
         delete c.branches;
         delete c.activeBranchId;
       }
@@ -155,12 +207,16 @@ export async function undoRewind(h: ReplayHost): Promise<UndoOutcome> {
   } catch (e) {
     return { ok: false, error: errText(e) };
   }
-  h.set({ replayUndo: undefined });
   if (!ok) return { ok: false, error: "The chat changed since the rewind, so it was left as it is." };
   await h.open(saved.id);
+  const files = undoFiles(saved, u.runIds);
+  const labels = u.changed ?? [...new Set(files.map(snapshotLabel))];
+  const kept = new Set(files.map(snapshotLabel));
+  const lost = labels.filter((l) => !kept.has(l)).map((path) => ({ path, reason: "No kept copy of it is left, so it was not written again." }));
   try {
-    return { ok: true, files: await reapplyScopeFiles(h.platform, saved, u.files, u.changed, u.itemId) };
+    const res = await reapplyScopeFiles(h.platform, saved, files, labels.filter((l) => kept.has(l)), u.itemId);
+    return { ok: true, files: { ...res, skipped: [...res.skipped, ...lost] } };
   } catch (e) {
-    return { ok: true, files: { changed: [], skipped: [], errors: [errText(e)] } };
+    return { ok: true, files: { changed: [], skipped: lost, errors: [errText(e)] } };
   }
 }

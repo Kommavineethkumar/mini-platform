@@ -4,6 +4,7 @@
 import { computed, signal } from "@preact/signals";
 import { emptyTrack, moveCursor, type HandsTarget, type HandsTrack } from "./core/hands";
 import { settings } from "./state";
+import type { Tab } from "./core/types";
 
 /** The Browser app's own Labs switch (manifest setting `labsHands`, off by default). */
 export const handsOn = computed(() => settings.value.labsHands === true);
@@ -37,3 +38,9 @@ export function forgetGrab(tabId: string): void {
   const { [tabId]: _gone, ...rest } = grabbedAt.value;
   grabbedAt.value = rest;
 }
+
+let grabHandler: ((tab: Tab) => Promise<boolean>) | undefined;
+/** ui/HandsLayer.tsx hands over its grab (pause through the control bar's own Pause), so a press in a native page does the same. */
+export function setGrabHandler(fn: (tab: Tab) => Promise<boolean>): void { grabHandler = fn; }
+/** A press on the cursor of a page the engine draws in place (overlay.ts `onEngineGrab`): the same grab, or nothing before the layer loads. */
+export const runGrab = (tab: Tab): Promise<boolean> => grabHandler ? grabHandler(tab) : Promise.resolve(false);

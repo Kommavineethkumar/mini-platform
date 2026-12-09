@@ -22,3 +22,67 @@ export function placeAway(e: SbEntry): Away | null {
   const back = a.label.trim();
   return { back, place: back.replace(/^Back to\s+/i, "") || back };
 }
+
+// ---------------------------------------------------------------- Places (the next step)
+//
+// The Browser offers, on a pinned tab that keeps a place: `home` while away ("Back to …"), `place` at the place with a kept
+// spot ("Back to where you were"), `spot` at the place ("Remember this spot"), and `forgetSpot` when the page lost the kept
+// spot ("Forget the moved spot"). The Places section reads only those actions; the spot itself (scroll and selection) never
+// leaves the Browser.
+
+/** At the place with a kept spot: bring the page back to it. */
+export const PLACE_SPOT_ACTION = "place";
+/** At the place: keep where the person is now. */
+export const PLACE_KEEP_ACTION = "spot";
+/** The kept spot is no longer on the page. */
+export const PLACE_MOVED_ACTION = "forgetSpot";
+/** Removing a place unpins its tab (a pin is a place); the tab itself stays open. */
+export const PLACE_REMOVE_ACTION = "unpin";
+
+export interface Place {
+  entry: SbEntry;
+  /** The place's name: from "Back to …" while away, else the tab's title. */
+  name: string;
+  away: boolean;
+  /** A spot is kept and can be gone back to. */
+  spot: boolean;
+  /** The page lost the kept spot. */
+  moved: boolean;
+  /** The action to send after showing the tab, to open the place where the person was; null = showing the tab is all. */
+  open: string | null;
+  /** The tab can be unpinned from here. */
+  removable: boolean;
+}
+
+const has = (e: SbEntry, id: string) => !!e.actions?.some((a) => a.id === id);
+
+/** A pinned tab that keeps a place, as the Browser says; never a placeholder or a private row. */
+export function placeOf(e: SbEntry): Place | null {
+  if (e.kind !== "tab" || !e.pinned || e.redacted || e.private) return null;
+  const a = placeAway(e);
+  const moved = has(e, PLACE_MOVED_ACTION);
+  const spot = has(e, PLACE_SPOT_ACTION);
+  if (!a && !spot && !moved && !has(e, PLACE_KEEP_ACTION)) return null;
+  return {
+    entry: e, name: a?.place ?? e.title, away: !!a, spot, moved,
+    open: a ? PLACE_HOME_ACTION : spot ? PLACE_SPOT_ACTION : null,
+    removable: has(e, PLACE_REMOVE_ACTION),
+  };
+}
+
+/** Every place among the entries, in the order they come (the favourites' order). */
+export const placesOf = (entries: readonly SbEntry[]): Place[] => entries.map(placeOf).filter((p): p is Place => !!p);
+
+/** The short word beside a place in the list. */
+export function placeStatus(p: Place): string {
+  if (p.moved) return "Spot moved";
+  if (p.away) return "Away";
+  if (p.spot) return "Spot kept";
+  return "";
+}
+
+/** The row's name for assistive technology: what pressing it does. */
+export function placeLabel(p: Place): string {
+  const status = p.moved ? "the kept spot moved" : p.away ? `away, ${p.entry.title} is open now` : p.spot ? "back to where you were" : "";
+  return status ? `Open ${p.name}, ${status}` : `Open ${p.name}`;
+}

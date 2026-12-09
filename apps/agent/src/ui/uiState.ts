@@ -222,8 +222,12 @@ export interface BotPicture { src: string }
 export type StartedRun = Pick<RunSummary, "id" | "conversationId" | "title" | "status" | "startedAt" | "endedAt"> & { beatAt?: number };
 
 export interface UiState {
-  /** Replay (labs): the last "Rewind to here", which "Undo rewind" can take back until the next message is sent. */
-  replayUndo?: import("./replayModel").ReplayUndo;
+  /**
+   * Replay (labs): a step row asked to open the scrubber at its turn (the chat's undo record itself is kept on the chat,
+   * `Conversation.replayUndo`). `step` is the world view's step id; `rewind` puts focus on the scrubber's Rewind button.
+   * The chat view takes it and clears it; nothing changes until the person presses Rewind there.
+   */
+  replayFocus?: { convId: string; turn: number; step?: string; rewind?: boolean; n: number };
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];

@@ -52,7 +52,9 @@ describe("ErrorState with a staged fix, Pre-mended on", () => {
     const primary = root.querySelectorAll<HTMLButtonElement>(".mini-fail-acts button.primary");
     expect(primary).toHaveLength(1);
     expect(primary[0].textContent?.trim()).toBe("Fix it");
-    expect(root.textContent).not.toContain("Undo");
+    // No Undo button yet, but the card says how long Undo will stay once the fix runs.
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent?.trim())).not.toContain("Undo");
+    expect(one(".mini-fix-horizon").textContent).toBe("Once it runs, Undo stays on this card for 10 minutes.");
   });
 
   it("Fix it applies, the card says what changed, and Undo reverts within the card", async () => {
@@ -91,7 +93,7 @@ describe("ErrorState with a staged fix, Pre-mended on", () => {
 
 describe("ErrorState with a staged fix, Pre-mended off", () => {
   it("draws no fix: the old markup, title and words only", () => {
-    const fix = { fix: { id: "x", summary: "S", diff: ["− a", "+ b"], done: "D", apply: async () => {}, undo: async () => {} }, message: "M", phase: "staged" as const, apply: () => {}, undo: () => {} };
+    const fix = { fix: { id: "x", summary: "S", diff: ["− a", "+ b"], done: "D", apply: async () => {}, undo: async () => {} }, message: "M", phase: "staged" as const, apply: () => {}, undo: () => {}, toggle: () => {}, canApply: true, done: "D", undoFor: 600_000, undoGone: false };
     mount(h(ErrorState, { error: "E", title: "T", fix }));
     expect(root.querySelector(".mini-fail-card")).toBeNull();
     expect(root.textContent).not.toContain("Fix it");

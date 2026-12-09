@@ -251,6 +251,8 @@ impl Chromium {
                         if let Some(fid) = p["frame"]["id"].as_str() {
                             t.auto.disarm_frame(fid);
                         }
+                        // X-ray: the new document's other origins are counted from here.
+                        t.auto.sites_start(p["frame"]["url"].as_str().unwrap_or(""), now_ms());
                         self.revoke_once(pack, store, &t, p["frame"]["securityOrigin"].as_str().unwrap_or(""));
                     }
                 }
@@ -359,8 +361,15 @@ impl Chromium {
             return false;
         }
         let (Some(s), Some(ctx)) = (sess, p["executionContextId"].as_i64()) else { return true };
-        if p["payload"].as_str() == Some(crate::engines::autoplan::WATCH_NOTICE) && t.auto.dom_notice(s, ctx, Instant::now()) {
-            self.page_event(&t.app_id, &id, "domChanged", json!({}));
+        match p["payload"].as_str() {
+            Some(crate::engines::autoplan::WATCH_NOTICE) if t.auto.dom_notice(s, ctx, Instant::now()) => {
+                self.page_event(&t.app_id, &id, "domChanged", json!({}));
+            }
+            // Visible hands: the person pressed the agent's cursor (CONTRACT § 3.1.1 `overlayGrab`).
+            Some(crate::engines::autoplan::GRAB_NOTICE) if t.auto.grab_notice(s, ctx, Instant::now()) => {
+                self.page_event(&t.app_id, &id, "overlayGrab", json!({}));
+            }
+            _ => {}
         }
         true
     }

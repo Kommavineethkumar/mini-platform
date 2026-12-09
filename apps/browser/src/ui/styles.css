@@ -504,3 +504,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 /* Too narrow to justify without rivers: ragged right. */
 @container (max-width: 26em) { .reader.typeset .ts-justify p, .reader.typeset .ts-justify li { text-align: start; } }
 @supports not (container-type: inline-size) { .reader.typeset .ts-blk { display: flex; } }
+/* Look again (Labs) in place of Reload: the dot says the reload button looks again; the status stands where the chip would be. */
+.la-rl { position: relative; display: inline-flex; flex: none; }
+.la-rl-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--ground); pointer-events: none; } /* style-ok: the same ring as .tb-dot, which keeps the dot apart from the icon */
+.la-looking .la-done-t { max-width: 320px; }
+@media (max-width: 520px) { .la-looking .la-done-t { max-width: 140px; } }

@@ -5,6 +5,8 @@ import { useEffect, useState } from "preact/hooks";
 import { phase } from "../../state/layoutEdit";
 import { labPoint } from "../../state/labs";
 import { pointPhase, stopPointing } from "./point";
+import { installPointGesture } from "./pointGesture";
+import { isRuntimeWindow } from "../../state/store";
 
 let loaded: ComponentType | null = null;
 let loading: Promise<ComponentType> | null = null;
@@ -32,13 +34,15 @@ export function loadPointOverlay(): Promise<ComponentType> {
   return pointLoading;
 }
 
-/** "Change it by pointing" (labs.point): nothing at all while the lab is off; pointing ends when the lab goes off or the layout editor opens. */
+/** "Change it by pointing" (labs.point): nothing at all while the lab is off (⌘, opens Settings as always); pointing ends when the lab goes off or the layout editor opens. */
 export function PointHost() {
   const lab = labPoint.value;
   const editing = phase.value !== "off";
   const on = lab && !editing && pointPhase.value !== "off";
   const [Comp, setComp] = useState<ComponentType | null>(() => pointLoaded);
   useEffect(() => { if ((!lab || editing) && pointPhase.peek() !== "off") stopPointing(); }, [lab, editing]);
+  // The gesture (⌘, over a part, a two-finger long press): listened for only while the lab is on, in the main window.
+  useEffect(() => (lab && !isRuntimeWindow ? installPointGesture() : undefined), [lab]);
   useEffect(() => {
     if (!on || Comp) return;
     let live = true;

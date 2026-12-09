@@ -181,6 +181,26 @@ describe("FailureCard tones and variants", () => {
     expect(lis[2].querySelector(".mini-fail-result")).toBeNull();
   });
 
+  it("a change as a pair: its − and + lines under one tick, a note on its result, a left-out change marked, and a polite status", () => {
+    const toggle = vi.fn();
+    mount(<FailureCard {...base} staged={{
+      change: "Two changes.",
+      diff: [{ text: "− A: old", then: "+ A: new", result: "pass", note: "A works." }, { text: "− B: old", then: "+ B: new", checked: false }],
+      onToggleLine: toggle, status: "Tried on a copy.",
+    }} />);
+    const lis = [...root.querySelectorAll(".mini-fail-diff li")];
+    expect(lis.map(l => l.getAttribute("data-sign"))).toEqual(["change", "change"]);
+    expect([...lis[0].querySelectorAll("code")].map(c => [c.textContent, c.getAttribute("data-sign")])).toEqual([["− A: old", "del"], ["+ A: new", "ins"]]);
+    expect(lis[0].querySelector("label")!.textContent).toBe("− A: old+ A: new" + "A works.");
+    expect(lis.map(l => l.getAttribute("data-off"))).toEqual([null, "true"]);
+    expect(root.querySelectorAll('.mini-fail-diff input[type="checkbox"]')).toHaveLength(2);
+    const status = root.querySelector(".mini-fail-status")!;
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.textContent).toBe("Tried on a copy.");
+    // The status sits outside the card's alert, so a changing try is not read as a new error.
+    expect(status.closest(".mini-fail-say")).toBeNull();
+  });
+
   it("the agent's offer is its own line with its own button, and is absent with no model (not greyed)", () => {
     const retryForMe = vi.fn();
     mount(<FailureCard {...base} offer="I can retry for you every 30 seconds." offerAction={{ label: "Retry for me", onClick: retryForMe }} />);

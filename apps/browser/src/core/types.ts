@@ -1,4 +1,5 @@
 // Shared data model. Pure types, used by the UI and the worker.
+import type { Spot } from "./place";
 
 export interface Tab {
   id: string;
@@ -41,9 +42,10 @@ export interface Tab {
   engine?: string | null;
   /**
    * Pins as places (core/place.ts): the page a pinned tab was pinned on, which it comes back to with "Back to …". Kept only on
-   * a pinned tab that is neither private nor the agent's; `settleHome` adds and drops it as the pin changes.
+   * a pinned tab that is neither private nor the agent's; `settleHome` adds and drops it as the pin changes. `spot` is where the
+   * person was on that page when they last kept it (core/place.ts `Spot`), and `moved` says the page lost it when last opened.
    */
-  home?: { url: string; title: string };
+  home?: { url: string; title: string; spot?: Spot; moved?: boolean };
 }
 
 export interface Group { id: string; name: string; color: string; collapsed: boolean }
@@ -92,6 +94,8 @@ export interface Settings {
   labsDownloads: boolean;
   /** Labs, Typeset Reader (core/typeset.ts): Reader sets the article as a typeset page, notes in the margin, figures kept. Off by default. */
   labsTypeset: boolean;
+  /** Labs, X-ray (core/xray.ts): site information lists the other sites this page sent requests to, as counts the engine keeps. Off by default. */
+  labsXray: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -109,6 +113,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsZoom: false,
   labsDownloads: false,
   labsTypeset: false,
+  labsXray: false,
 };
 
 export const KV = {

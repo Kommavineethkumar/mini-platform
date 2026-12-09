@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Look again (Labs), marks in the page: the pure rules and the page script, run here against a page in happy-dom.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MARK_ATTR, MARK_NAME, MAX_MARKS, clearMarksScript, markablePassages, marksScript, passageGist, readMarksResult, stepIndex, stepLine,
 } from "./lookAgainMarks";
@@ -155,5 +155,99 @@ describe("the page script", () => {
     body.remove();
     try { expect(run(marksScript(["Anything at all here."]))).toMatchObject({ ok: true, found: [false], count: 0 }); }
     finally { document.documentElement.appendChild(body); }
+  });
+});
+
+describe("the page script inside web components and frames", () => {
+  const g = globalThis as Record<string, unknown>;
+  const savedCSS = g.CSS, savedHighlight = g.Highlight;
+  class FakeHighlight { ranges: Range[] = []; add(r: Range) { this.ranges.push(r); } }
+  let reg: Map<string, FakeHighlight>;
+  beforeEach(() => {
+    reg = new Map(); g.CSS = { highlights: reg }; g.Highlight = FakeHighlight;
+    document.body.innerHTML = `<article><p>Trains to the coast run every hour from the main station.</p><fare-card id="host"><span slot="note">Booked online only.</span></fare-card><p>Closing words of the story are here.</p></article>`;
+    const sr = document.getElementById("host")!.attachShadow({ mode: "open" });
+    sr.innerHTML = `<div class="card"><p>The fare is now €24 each way.</p><p><slot name="note">No note.</slot> Seats are limited.</p></div>`;
+  });
+  afterEach(() => {
+    run(clearMarksScript);
+    g.CSS = savedCSS; g.Highlight = savedHighlight;
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+  /** An iframe for the walk to meet; happy-dom does not load frames and says so on the console, which these tests hush. */
+  const quietFrame = () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    return document.createElement("iframe");
+  };
+
+  it("finds a passage drawn inside an open shadow root and marks it there", () => {
+    const r = run(marksScript(["The fare is now €24 each way."]));
+    expect(r).toMatchObject({ found: [true], count: 1, how: "highlight" });
+    const range = reg.get(`${MARK_NAME}-current`)!.ranges[0];
+    expect(range.toString()).toBe("The fare is now €24 each way.");
+    expect(range.startContainer.getRootNode()).toBe(document.getElementById("host")!.shadowRoot);
+  });
+
+  it("puts the highlight style into the shadow root, and clearing takes it out again", () => {
+    run(marksScript(["The fare is now €24 each way."]));
+    const sr = document.getElementById("host")!.shadowRoot as ShadowRoot & Record<string, unknown>;
+    expect(sr.__miniLookAgainSheet).toBeTruthy();
+    run(clearMarksScript);
+    expect(sr.__miniLookAgainSheet ?? null).toBeNull();
+    expect(reg.size).toBe(0);
+    expect(sr.querySelector(`[${MARK_ATTR}]`)).toBeNull();
+  });
+
+  it("reads slotted text where the slot draws it, and splits a passage that crosses into the shadow root", () => {
+    const r = run(marksScript(["Booked online only. Seats are limited."]));
+    expect(r.found).toEqual([true]);
+    const ranges = reg.get(`${MARK_NAME}-current`)!.ranges;
+    expect(ranges.map((x) => x.toString().trim())).toEqual(["Booked online only.", "Seats are limited."]);
+    expect(ranges[0].startContainer.getRootNode()).toBe(document);
+  });
+
+  it("keeps reading order across the component", () => {
+    const r = run(marksScript(["Closing words of the story are here.", "Trains to the coast run every hour from the main station.", "The fare is now €24 each way."]));
+    expect(r.found).toEqual([true, true, true]);
+  });
+
+  it("leaves the component's DOM alone", () => {
+    const sr = document.getElementById("host")!.shadowRoot!;
+    const before = sr.innerHTML;
+    run(marksScript(["The fare is now €24 each way."]));
+    expect(sr.innerHTML).toBe(before);
+  });
+
+  it("finds a passage in a same-origin frame, marks it in the frame's document and clears it there", () => {
+    const frameDoc = document.implementation.createHTMLDocument("frame");
+    frameDoc.body.innerHTML = "<p>The ferry leaves at noon from pier four.</p>";
+    const frame = quietFrame();
+    Object.defineProperty(frame, "contentDocument", { get: () => frameDoc });
+    document.querySelector("article")!.appendChild(frame);
+    const r = run(marksScript(["The ferry leaves at noon from pier four."]));
+    expect(r.found).toEqual([true]);
+    // A document with no window of its own has no highlight registry: boxes, drawn in that document.
+    expect(frameDoc.querySelector(`[${MARK_ATTR}="layer"]`)).not.toBeNull();
+    expect(document.querySelector(`[${MARK_ATTR}="layer"]`)).toBeNull();
+    run(clearMarksScript);
+    expect(frameDoc.querySelector(`[${MARK_ATTR}]`)).toBeNull();
+  });
+
+  it("a frame from another site is left out", () => {
+    const frame = quietFrame();
+    Object.defineProperty(frame, "contentDocument", { get: () => { throw new Error("SecurityError"); } });
+    document.querySelector("article")!.appendChild(frame);
+    expect(run(marksScript(["The fare is now €24 each way.", "Not in any frame here."])).found).toEqual([true, false]);
+  });
+
+  it("without the highlight API, boxes cover text inside the component too", () => {
+    delete g.CSS; delete g.Highlight;
+    const r = run(marksScript(["The fare is now €24 each way."]));
+    expect(r).toMatchObject({ found: [true], how: "boxes" });
+    expect(document.querySelector(`[${MARK_ATTR}="layer"]`)).not.toBeNull();
+    run(clearMarksScript);
+    expect(document.querySelector(`[${MARK_ATTR}]`)).toBeNull();
   });
 });

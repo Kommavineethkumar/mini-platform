@@ -99,4 +99,14 @@ describe("ErrorCard", () => {
     expect(card().className).toBe("mini-fail-card mini-error-card in-pane");
     expect(card().id).toBe("e1");
   });
+
+  it("takes a quieter second button only beside a staged fix, so a plain error keeps its one action", () => {
+    const tryIt = vi.fn();
+    mount(<ErrorCard title="T" happened="H" action={{ label: "Try again", onClick: () => {} }} secondary={{ label: "Try it on a copy", onClick: tryIt }} />);
+    expect(buttons().map(b => b.textContent?.trim())).toEqual(["Try again"]);
+    mount(<ErrorCard title="T" happened="H" staged={{ change: "Two changes.", diff: ["− a", "+ b"] }} action={{ label: "Fix it", onClick: () => {} }} secondary={{ label: "Try it on a copy", onClick: tryIt }} />);
+    expect(buttons().map(b => b.textContent?.trim())).toEqual(["Fix it", "Try it on a copy"]);
+    act(() => { buttons()[1].click(); });
+    expect(tryIt).toHaveBeenCalledTimes(1);
+  });
 });
