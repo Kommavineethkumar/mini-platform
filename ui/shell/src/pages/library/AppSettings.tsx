@@ -24,6 +24,8 @@ import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged,
 
 export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string) => void; toast: (t: string) => void; onGone: () => void;
+  /** Open at this section and light this row (a manifest `settings` key): "Change it by pointing" at a part inside the app. `at` makes a repeat open light it again. */
+  focus?: { section: string; row?: string; at?: unknown };
 }) {
   const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
@@ -58,6 +60,14 @@ export function AppSettings(props: {
     if (reviewedInstall && reviewedInstall !== installKey) setReviewedInstall(null);
   }, [reviewedInstall, installKey]);
   const defs: SettingDef[] = a?.manifest.settings ?? [];
+  // Pointing opened this page for a part: once it has loaded, bring that section (and row) into view and light it.
+  const loaded = !!a;
+  useEffect(() => {
+    const f = props.focus;
+    if (!loaded || !f || typeof document === "undefined") return;
+    const t = setTimeout(() => { lightAppSetting(document, f.section, f.row); }, 0);
+    return () => clearTimeout(t);
+  }, [loaded, props.focus?.section, props.focus?.row, props.focus?.at]);
   useEffect(() => {
     if (!a) return;
     const v = initialValues(defs, a.settings);
@@ -127,12 +137,12 @@ export function AppSettings(props: {
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
 
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
-        {(m.widgets?.length ?? 0) > 0 && <Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section>}
+        {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
         {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
 
-        <SurfacePicker appId={a.id} toast={props.toast} />
+        <div data-app-section="surfaces"><SurfacePicker appId={a.id} toast={props.toast} /></div>
 
-        <Section title="Updates" sub={policyText(policy)}>
+        <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
               control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
@@ -145,9 +155,9 @@ export function AppSettings(props: {
             {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
               : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
           </div>
-        </Section>
+        </Section></div>
 
-        <Section title="Granted" sub="Revoking takes effect immediately.">
+        <div data-app-section="granted"><Section title="Granted" sub="Revoking takes effect immediately.">
           {labTouch.value && (
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               <CapabilityMap lines={heldLines(m.capabilities, a.grants)} appName={m.name} busy={revoke.busy || mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
@@ -166,16 +176,16 @@ export function AppSettings(props: {
               { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
               { key: "rev", title: "", align: "right", width: 80, render: (g) => <Button size="sm" kind="ghost" disabled={revoke.busy} onClick={async () => { const ok = await revoke.run(() => api.revokeGrant(g.id)); if (ok !== undefined) { props.toast("Permission revoked"); void app.reload(); } }}>Revoke</Button> },
             ]} />
-        </Section>
+        </Section></div>
 
         {defs.length > 0 && (
-          <Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
+          <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
             {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
             <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
-              {defs.map((d, i) => <SettingField def={d} first={i === 0} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} />)}
+              {defs.map((d, i) => <div data-app-setting={d.key}><SettingField def={d} first={i === 0} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} /></div>)}
             </div>
             <ErrorNote error={save.error} />
-          </Section>
+          </Section></div>
         )}
 
         <Section title="Actions it exports" sub="What people, agents and the CLI can call.">
@@ -198,7 +208,7 @@ export function AppSettings(props: {
           )}
         </Section>
 
-        <Section title="Data">
+        <div data-app-section="data"><Section title="Data">
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="Stored on this Mac" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={`${scopeLabel(a.scope, props.tree)} · ${a.source === "local" ? "built in" : a.source === "dev" ? "linked dev folder" : a.source === "file" ? "from a file" : "from a portal"}`} />
@@ -206,7 +216,7 @@ export function AppSettings(props: {
               control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>
           <ErrorNote error={toggle.error} />
-        </Section>
+        </Section></div>
         {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Declared in its manifest</div><Chips items={m.capabilities.map((c) => c.id)} /></div>}
       </Body>
 
@@ -242,4 +252,23 @@ export function SettingField({ def, value, error, first, onChange }: { def: Sett
       {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
     </div>
   );
+}
+
+/**
+ * Bring a section of the app's settings page into view and light it; with `row` (a manifest `settings` key) light that row and put
+ * the keyboard on its control. A section the page does not show (an app with no settings) lights nothing. Returns what was lit.
+ */
+export function lightAppSetting(root: ParentNode, section: string, row?: string, ms = 1800): HTMLElement | null {
+  const clean = (s: string) => s.replace(/["\\]/g, "");
+  const sec = root.querySelector<HTMLElement>(`[data-app-section="${clean(section)}"]`);
+  const rowEl = row && section === "settings" ? sec?.querySelector<HTMLElement>(`[data-app-setting="${clean(row)}"]`) ?? null : null;
+  const el = rowEl ?? sec;
+  if (!el) return null;
+  el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el.classList.remove("app-set-flash");
+  void el.offsetWidth; // restart the animation when the same row is lit twice
+  el.classList.add("app-set-flash");
+  setTimeout(() => el.classList.remove("app-set-flash"), ms);
+  rowEl?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
+  return el;
 }

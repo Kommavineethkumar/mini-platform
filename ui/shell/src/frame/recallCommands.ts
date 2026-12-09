@@ -8,9 +8,13 @@
 // The clue form (frame/RecallClue.tsx): a "Layouts I had…" row (command `RECALL_CLUE`, which the palette opens in place
 // instead of running) and Tab on any "Bring back this layout" row open chips for apps, rough time and room. Layouts marked
 // "Not it" there rank lower in these rows too (a stable sort, so recency still decides among the rest).
+//
+// Round thirteen: how-sure words typed in the search ("definitely", "for sure", "I think", "maybe") mark the clue beside
+// them; a sure one leaves out layouts that miss it, and the row says "Sure: Browser. Maybe, fits: yesterday." The words
+// themselves are never clues.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
-import { recallApps } from "../state/layoutRecall";
+import { clueLine, recallApps } from "../state/layoutRecall";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
 import { shapeLabel } from "../state/savedLayouts";
 import { notItMarks, recallAppName, recallRecord, restoreRecalled } from "../state/layoutRecallStore";
@@ -34,15 +38,20 @@ export function recallPaletteItems(query: string, now = Date.now()): PaletteItem
   // The typed words ride along as keywords: the fuzzy match decided the row fits, so the palette's own ranking keeps it
   // even for a misspelled word ("nots" is in no title).
   const typed = clueWords(query);
-  return hits.map(({ entry: e, reason, misses }) => ({
-    id: `command:${RECALL_PREFIX}${e.id}`,
-    kind: "view" as const,
-    title: `Bring back this layout: ${recallApps(e, recallAppName)}`,
-    sub: ["Layouts I had", misses.length ? `${reason}, ${misses.join(", ")}` : reason, shapeLabel(e), e.room ? `Room ${e.room}` : "", e.workspaceName ?? ""].filter(Boolean).join(" · "),
-    keywords: ["layouts i had", "layout", "bring back", ...typed],
-    icon: "refresh",
-    data: { command: `${RECALL_PREFIX}${e.id}` },
-  }));
+  return hits.map((hit) => {
+    const { entry: e, reason, misses } = hit;
+    // How sure, typed ("definitely Browser, maybe yesterday"): the row says it the way a pressed chip does.
+    const why = hit.howSure ? `${reason}. ${clueLine(hit)}` : misses.length ? `${reason}, ${misses.join(", ")}` : reason;
+    return {
+      id: `command:${RECALL_PREFIX}${e.id}`,
+      kind: "view" as const,
+      title: `Bring back this layout: ${recallApps(e, recallAppName)}`,
+      sub: ["Layouts I had", why, shapeLabel(e), e.room ? `Room ${e.room}` : "", e.workspaceName ?? ""].filter(Boolean).join(" · "),
+      keywords: ["layouts i had", "layout", "bring back", ...typed],
+      icon: "refresh",
+      data: { command: `${RECALL_PREFIX}${e.id}` },
+    };
+  });
 }
 
 /**

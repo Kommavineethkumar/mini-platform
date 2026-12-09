@@ -127,6 +127,18 @@ describe("multiple Browser panes", () => {
     expect(call).toHaveBeenCalledWith(registrations[1]!.ctx, "sidebar.activate", { id: "tab" }, 5000);
     expect(call).toHaveBeenCalledTimes(1);
   });
+  it("going back to a place from a row's menu shows the app first, so a place never opens in a hidden frame", async () => {
+    const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { done: true } });
+    const note: SbEntry = { appId, id: "n_1", kind: "item", title: "Queue notes" };
+    focusedId.value = null;
+    await sidebarCommand(note, "action", { action: "place" });
+    expect(focusedId.value).toBe("a");
+    expect(call).toHaveBeenCalledWith(registrations[0]!.ctx, "sidebar.action", { id: "n_1", action: "place" }, 5000);
+    // Any other action leaves the focus where it was.
+    focusedId.value = "b";
+    await sidebarCommand(note, "action", { action: "spot" });
+    expect(focusedId.value).toBe("b");
+  });
   it("falls back for a stale or hidden owner", async () => {
     const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: {} });
     layout.value = { ...layout.value, mode: 1 };

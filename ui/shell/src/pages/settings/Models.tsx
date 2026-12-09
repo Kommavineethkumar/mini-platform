@@ -4,7 +4,9 @@ import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Ta
 import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider, type ProviderQuotaWindow } from "../../api/client";
 import { contexts, modelsTick } from "../../state";
 import { labPremended } from "../../state/labSignals";
-import { modelKeyError, planFix, routingError } from "../common/fixPlanners";
+import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
+import { keepFix, scopeOf } from "../common/fixKeep";
+import { hasModel } from "../onboarding/logic";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -37,12 +39,31 @@ export function Models(props: PageProps) {
   const updateRouting = async (change: (current: Record<string, string>) => Record<string, string>) => {
     const next = change(await api.routing()); await api.saveRouting(next); routing.set(next);
   };
+  // A fix that ran keeps its Undo on this device until its horizon, past leaving this page (fixKeep.ts), in this context only.
+  const scope = labPremended.value ? scopeOf(contexts.value?.active) : undefined;
   const routeErr = seen && routingError(seen);
   // A fix with several routes is tried on a copy of the routing as the host has it now (`read`) before Fix it turns on.
-  const routeFix = useStagedFix(seen && routeErr ? planFix(routeErr, { ...seen, inOrg, update: updateRouting, read: () => api.routing() }) : undefined, routeErr?.message);
+  const routeFix = useStagedFix(seen && routeErr ? planFix(routeErr, { ...seen, inOrg, update: updateRouting, read: () => api.routing() }) : undefined, routeErr?.message,
+    keepFix("models.routing", scope, { update: updateRouting }));
   // A task routed to a provider with no API key (the host refuses to call it) is staged onto another provider that is set up.
   const keyErr = seen && modelKeyError(seen);
-  const keyFix = useStagedFix(seen && keyErr ? planFix(keyErr, { ...seen, inOrg, update: updateRouting, read: () => api.routing() }) : undefined, keyErr?.message);
+  const keyFix = useStagedFix(seen && keyErr ? planFix(keyErr, { ...seen, inOrg, update: updateRouting, read: () => api.routing() }) : undefined, keyErr?.message,
+    keepFix("models.key", scope, { update: updateRouting }));
+  // No model connected (STA-16): with nothing that lets the agent think, a local runtime that answers with models is staged
+  // to connect (the host's 1-click connect). Looked for only when no provider is set up, outside an organisation.
+  const lookLocal = labPremended.value && !inOrg && providers.data?.length === 0;
+  const detected = useLoad(() => (lookLocal ? api.detected() : Promise.resolve(undefined)), [lookLocal]);
+  const local = useLoad(() => (lookLocal ? api.discoverProviders() : Promise.resolve(undefined)), [lookLocal]);
+  useWatch(() => modelsTick.value, () => { if (lookLocal) { void detected.reload(); void local.reload(); } });
+  const unconnected = lookLocal && providers.data && detected.data && local.data
+    ? { hasModel: hasModel(providers.data, detected.data), runtimes: local.data.runtimes } : undefined;
+  const connectErr = unconnected && connectError(unconnected);
+  const providerKeep = { list: () => api.providers(), remove: async (id: string) => { await api.deleteProvider(id); void providers.reload(); void routing.reload(); } };
+  const connectFix = useStagedFix(unconnected && connectErr ? planFix(connectErr, {
+    ...unconnected, inOrg,
+    connect: async (kind) => { const p = await api.autoConnectProvider({ kind }); void providers.reload(); return p; },
+    ...providerKeep,
+  }) : undefined, connectErr?.message, keepFix("models.connect", scope, providerKeep));
 
   const setRoute = async (key: string, model: string) => {
     const next = { ...(routing.data ?? {}) };
@@ -59,6 +80,7 @@ export function Models(props: PageProps) {
           help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
           control={<Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
+          {labPremended.value && connectFix && <ErrorState title="No model is connected" error={connectFix.message} safe="Apps that do not need a model keep working." fix={connectFix} />}
           {providers.error && !providers.data ? <ErrorState error={providers.error} cause={providers.cause} onRetry={providers.reload} title="Mini cannot load providers" safe="Your providers and keys were not changed." />
             : providers.loading && !providers.data ? <Loading rows={3} />
             : (
