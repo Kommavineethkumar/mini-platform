@@ -701,6 +701,17 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   .mini-seg > button[aria-selected="true"], .mini-tabs > button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .mini-seg .thumb, .mini-tabs .bar { background: Highlight; forced-color-adjust: none; }
   .mini-switch { forced-color-adjust: none; background: Canvas !important; border-color: ButtonText; }
+/* ---------------------------------------------------------------- scroll boxes that say they have more (scrollEdge.ts)
+   An overlay scrollbar shows only while scrolling, so a list cut at its edge looks finished. The hook marks the box
+   with data-more; the row at that edge fades out instead of ending in a hard cut. black is mask alpha, not a colour. */
+.mini-scroll-fade { --scroll-fade: 28px; scroll-padding-block: var(--scroll-fade); }
+.mini-scroll-fade[data-more="below"] { -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to bottom, black calc(100% - var(--scroll-fade)), transparent); }
+.mini-scroll-fade[data-more="above"] { -webkit-mask-image: linear-gradient(to top, black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to top, black calc(100% - var(--scroll-fade)), transparent); }
+.mini-scroll-fade[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--scroll-fade)), transparent); }
+:root[data-contrast="more"] .mini-scroll-fade[data-more], :root[data-contrast="more"] .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; }
+@media (forced-colors: active) { .mini-scroll-fade[data-more], .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
+@media (forced-colors: active) { .mini-tabs { padding-bottom: 0; border-bottom: 1px solid ButtonText; } }
+
   .mini-switch[aria-checked="true"] { background: Highlight !important; }
   .mini-switch > span { background: ButtonText !important; box-shadow: none !important; }
   .mini-switch[aria-checked="true"] > span { background: HighlightText !important; }
