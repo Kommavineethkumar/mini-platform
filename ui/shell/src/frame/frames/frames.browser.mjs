@@ -1853,6 +1853,20 @@ const tintNavProblems = async (page) => {
   return Math.abs(nav.box - nav.own) > 1 ? [`the nav box is ${nav.box.toFixed(1)} wide, its buttons take ${nav.own.toFixed(1)}`] : [];
 };
 
+// Tint: no control in a pane's strip may stand past the strip's edge (at 390 the Browser's right-hand buttons ran off the card, clipped and unreachable).
+const tintStripClipProblems = async (page) => page.evaluate(() => {
+  const out = [];
+  for (const strip of document.querySelectorAll('.shell .tint-strip')) {
+    const sr = strip.getBoundingClientRect();
+    if (!sr.width) continue;
+    for (const b of strip.querySelectorAll('button, input, [role=button]')) {
+      const r = b.getBoundingClientRect();
+      if (r.width && (r.right > sr.right + 0.5 || r.left < sr.left - 0.5)) out.push(`${b.getAttribute('aria-label') || b.className} spans ${Math.round(r.left)}-${Math.round(r.right)} outside its strip ${Math.round(sr.left)}-${Math.round(sr.right)}`);
+    }
+  }
+  return out;
+});
+
 CASES.tint = async (page, width) => {
   const problems = [];
   const narrow = width <= 760;
@@ -2049,6 +2063,7 @@ CASES.tint = async (page, width) => {
     problems.push(...tintPillProblems(await tintPillsOff(page), 'one pane'));
     // The nav's width is its buttons' own (three, with their gaps and the band's 2 px margin), so the padding that balances the right group is exact.
     problems.push(...(await tintNavProblems(page)));
+    problems.push(...(await tintStripClipProblems(page)));
     const field = () => page.evaluate(() => {
       const pane = [...document.querySelectorAll('.shell .pane')].find((p) => p.getClientRects().length > 0);
       const f = pane?.querySelector('.tint-field');

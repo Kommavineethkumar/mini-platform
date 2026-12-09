@@ -253,6 +253,12 @@
 :root[data-frame="tint"] .tint-field .bb-pill:focus-within { background: var(--raised); box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 4px var(--tint-sel); }
 :root[data-frame="tint"] .tint-ttl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--ink2); font-size: var(--tint-fs-sm); font-weight: var(--fw-medium); }
 :root[data-frame="tint"] .tint-tools { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-05); margin-left: auto; }
+/* A pane under 420px (the phone-width card, 8px stage margin and 80px of window buttons already taken) cannot hold back, forward, reload,
+   the address and both right-hand buttons: the right-hand ones ran off the card's edge, unreachable. Forward and reload step aside and the field may shrink. */
+@container tint-pane (max-width: 420px) {
+  :root[data-frame="tint"] .tint-nav :is([aria-label="Forward"], [aria-label="Reload"], [aria-label="Stop loading"]) { display: none; }
+  :root[data-frame="tint"] .tint-field { min-width: 80px; }
+}
 /* in a pane wide enough for it the two side groups share the room equally; narrower, the groups keep their own width */
 @container tint-pane (min-width: 480px) {
   /* The mock's .bar-l keeps its content's width (no min-width: 0): when the lead's name slides in, the field gives way
