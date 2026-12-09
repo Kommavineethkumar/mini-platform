@@ -12,10 +12,32 @@ export interface AgentIdsStatus {
   ttlSeconds: number;
   recent: AgentIdGrant[];
   kid?: string;
+  /** How long a retired key stays in the published keys after a rotation. */
+  graceSeconds?: number;
+  /** The retired key while it is still published. */
+  previous?: AgentIdsPreviousKey;
   jwks?: unknown;
   discovery?: unknown;
   discoveryUrl?: string;
   jwksUrl?: string;
+}
+
+export interface AgentIdsPreviousKey { kid: string; retiredAt: number; until: number }
+
+/** When a key retired at `now` would drop out of the published keys (the host's grace period, 24 hours if unsaid). */
+export const rotationUntil = (now: number, graceSeconds?: number): number => now + (graceSeconds ?? 24 * 60 * 60) * 1000;
+
+/** What the rotate confirmation says: the old key stays published until `until`, and the person must republish. */
+export function rotateConfirmText(until: string, jwksUrl?: string): string {
+  const where = jwksUrl ? ` at ${jwksUrl}` : " where you host them";
+  return `The current key stops signing at once. Its public half stays in the public keys until ${until}, then drops out. Copy the public keys again and republish them${where}, or servers will refuse the new IDs.`;
+}
+
+/** The line under "Signing key": the current key id, and the retired one while it is still published. */
+export function keyLine(kid: string | undefined, previous: AgentIdsPreviousKey | undefined, now: number, fmt: (ms: number) => string): string {
+  const cur = kid ? `Key ${kid} signs every ID.` : "Mini makes a key the first time it signs an ID.";
+  if (!previous || previous.until <= now) return cur;
+  return `${cur} The old key ${previous.kid} stays published until ${fmt(previous.until)}.`;
 }
 
 /** The issuer address rule the host applies: https, a host, no credentials, query, fragment or trailing slash. */

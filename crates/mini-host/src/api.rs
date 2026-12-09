@@ -105,6 +105,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/policy/refresh", post(refresh_policy))
         .route("/mcp/servers", get(mcp_list))
         .route("/mcp/agent-ids", get(wag_get).put(wag_put))
+        .route("/mcp/agent-ids/rotate", post(wag_rotate))
         .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
         .route("/mcp/servers/{name}/start", post(mcp_start))
         .route("/mcp/servers/{name}/stop", post(mcp_stop))
@@ -1592,6 +1593,12 @@ async fn wag_put(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) ->
     c.need_sc()?;
     crate::wag::set_issuer(&s, b.get("issuer").and_then(Value::as_str))?;
     ok(crate::wag::status_json(&s)?)
+}
+
+/// Rotate the issuer key: a new key signs, the old public key stays published for the grace period.
+async fn wag_rotate(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(crate::wag::rotate_for(&s, &c.actor)?)
 }
 
 async fn mcp_put(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
