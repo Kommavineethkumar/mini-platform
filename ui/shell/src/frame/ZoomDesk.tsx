@@ -20,9 +20,9 @@ import { appName } from "../state/sidebar";
 import { colorOf } from "../state/sidebarModel";
 import { appById, focusView, layout, maxPanes } from "../state/store";
 import { viewAt, type PaneKey } from "../state/rooms";
-import { cardWords, paneCount, paneWords, pictureAge, pictureKey, siteOf, stepCard, type DeskCard, type DeskKey, type DeskPane } from "../state/zoomDesk";
+import { cardWords, paneCount, paneWords, pictureAge, siteOf, stepCard, type DeskCard, type DeskKey, type DeskPane } from "../state/zoomDesk";
 import {
-  canUndoDeskMove, closeDesk, deskCardsNow, deskCarry, deskOpen, deskPictures, moveDeskPane, picturesHidden, saveScreenFromDesk, takePictures, undoDeskMove, zoomInto,
+  type DeskPicture, canUndoDeskMove, closeDesk, deskCardsNow, deskCarry, deskOpen, deskPictures, moveDeskPane, pictureFor, picturesHidden, saveScreenFromDesk, takePictures, undoDeskMove, zoomInto,
 } from "../state/zoomDeskStore";
 import type { Mode } from "../state/layout";
 import "./zoomDesk.css";
@@ -108,6 +108,7 @@ function ZoomDesk() {
   /** Zoom into a card, with the room growing to fill the window first. */
   const enter = (c: DeskCard, focusKey?: DeskKey) => {
     const go = () => {
+      if (!deskOpen.peek()) return; // closed while the card was growing (Escape, a lock, the lab going off): go nowhere
       if (!zoomInto(c.id)) return;
       if (focusKey) { const v = viewAt(layout.peek(), focusKey as PaneKey, maxPanes.peek() as Mode); if (v) focusView(v.id); }
     };
@@ -213,7 +214,7 @@ function ZoomDesk() {
 }
 
 interface CardProps {
-  c: DeskCard; tab: 0 | -1; over: boolean; carrying: boolean; pictures: Record<string, { src: string; at: number }>; now: number;
+  c: DeskCard; tab: 0 | -1; over: boolean; carrying: boolean; pictures: Record<string, DeskPicture>; now: number;
   onKey: (e: KeyboardEvent) => void; onFocus: () => void; onOpen: (k?: DeskKey) => void; onPick: (k: DeskKey) => void; setOver: (id: string | null) => void;
 }
 
@@ -258,7 +259,7 @@ function Card({ c, tab, over, carrying, pictures, now, onKey, onFocus, onOpen, o
 }
 
 function Pane({ card, p, pictures, now, onOpen, onPick }: { card: DeskCard; p: DeskPane; pictures: CardProps["pictures"]; now: number; onOpen: (k?: DeskKey) => void; onPick: (k: DeskKey) => void }) {
-  const pic = pictures[pictureKey(card.id, p.key)];
+  const pic = pictureFor(pictures, card.id, p);
   const missing = p.appId !== CORE && !appById.value.get(p.appId);
   const label = `${words(p)}${missing ? ", app not installed here" : ""}${pic && !card.onScreen ? `, ${pictureAge(pic.at, now)}` : ""}. Enter zooms into ${card.name} at this pane, M moves it.`;
   return (
