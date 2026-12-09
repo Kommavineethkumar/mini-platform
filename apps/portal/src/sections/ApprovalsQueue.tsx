@@ -1,10 +1,11 @@
 // PTL-37: the kinds of request the Approvals queue gathers beside agent requests — listings, devices, joint runs and
 // project access — as chips with counts, the rows under each, and the decision for a listing. Each kind is decided
 // through the endpoint its own page already uses; joint runs open on the Joint runs page, which holds the money check.
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Field, ListRow, ago } from "@mini/kit";
 import * as api from "../portal";
-import { EmptyState, confirmDialog, run, useBusy } from "../kitx";
+import { toPortalError } from "../host";
+import { EmptyState, confirmDialog, run, toast, useBusy } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { KIND_LABEL, QUEUE_KINDS, jointTitle, listingSub, listingTitle, reasonError, type QueueCounts, type QueueKind } from "../approvalsQueue";
@@ -111,17 +112,31 @@ export function JointRows({ list }: { list: JointRun[] }) {
 
 export function ProjectAccessRows({ list, onDecided }: { list: api.ProjectAccessToDecide[]; onDecided: () => unknown }) {
   const [busy, wrap] = useBusy();
+  const pending = useRef<AbortController>();
+  useEffect(() => () => pending.current?.abort(), []);
   if (!list.length) return <QueueEmpty kind="project" />;
   const decide = async (r: api.ProjectAccessToDecide, decision: "approve" | "deny") => {
+    if (pending.current) return;
+    const account = api.getAccount(), review = new AbortController();
+    const current = () => !review.signal.aborted && account === api.getAccount();
+    pending.current = review;
     const approve = decision === "approve";
-    const ok = await confirmDialog({
-      title: approve ? `Let ${r.requester} back into ${r.projectName}?` : `Deny ${r.requester}'s request?`,
-      body: approve ? `${r.requester} rejoins ${r.projectName} as a member.` : `${r.requester} stays out of ${r.projectName}. They can ask again.`,
-      confirmLabel: approve ? "Approve" : "Deny", danger: !approve,
-    });
-    if (!ok) return;
-    await wrap(() => run({ done: approve ? `${r.requester} is back in ${r.projectName}` : `Request from ${r.requester} denied` },
-      () => api.decideProjectAccess(r.projectId, r.id, decision), onDecided));
+    try {
+      await wrap(async () => {
+        const ok = await confirmDialog({
+          title: approve ? `Let ${r.requester} back into ${r.projectName}?` : `Deny ${r.requester}'s request?`,
+          body: approve ? `${r.requester} rejoins ${r.projectName} as a member.` : `${r.requester} stays out of ${r.projectName}. They can ask again.`,
+          confirmLabel: approve ? "Approve" : "Deny", danger: !approve, signal: review.signal,
+        });
+        if (!ok || !current()) return;
+        await api.decideProjectAccess(r.projectId, r.id, decision);
+        if (!current()) return;
+        toast(approve ? `${r.requester} is back in ${r.projectName}` : `Request from ${r.requester} denied`);
+        try { await onDecided(); } catch { /* The decision was already confirmed. */ }
+      });
+    } catch (e) {
+      if (current()) toast(toPortalError(e).message, "error");
+    } finally { pending.current = undefined; }
   };
   return (
     <ul class="pt-queue-list" role="list" aria-label="Project access">
