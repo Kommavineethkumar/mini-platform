@@ -4,6 +4,7 @@
 // this does anything then, at any width.
 import { effect, signal } from "@preact/signals";
 import { announce } from "./announce";
+import { labTabletRooms } from "./labSignals";
 import { columnSlots } from "./layout";
 import { enterRoom, rooms, stepRoom } from "./roomsStore";
 import { appName } from "./sidebar";
@@ -87,7 +88,8 @@ export function installSwipes(win: Window = window, onSwipe: (dir: SwipeDir) => 
     if (!live.size) { all = []; spoilt = false; }
     const t = e.target;
     if (t instanceof Element && t.closest(NOT_HERE)) spoilt = true;
-    if (dragging.peek() !== null) spoilt = true;
+    // The Rooms sheet is modal: a swipe on the dimmed screen behind it must not change the room underneath.
+    if (dragging.peek() !== null || roomsSheetOpen.peek()) spoilt = true;
     const track = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
     live.set(e.pointerId, track);
     all.push(track);
@@ -130,11 +132,17 @@ let wired: (() => void) | null = null;
  */
 export function wireTabletRooms(win: Window | undefined = typeof window === "undefined" ? undefined : window): () => void {
   if (wired) return wired;
-  // Touch-first or not, read again whenever the main pointer changes (a convertible folding into a tablet).
-  const mq = win?.matchMedia?.("(pointer: coarse)");
-  const pointer = () => { coarsePointer.value = !!mq?.matches; };
-  if (mq) pointer();
-  mq?.addEventListener?.("change", pointer);
+  // Touch-first or not, read again whenever the main pointer changes (a convertible folding into a tablet). Only while
+  // the lab is on: with it off nothing listens.
+  const watch = effect(() => {
+    if (!labTabletRooms.value) return;
+    const mq = win?.matchMedia?.("(pointer: coarse)");
+    if (!mq) return;
+    const pointer = () => { coarsePointer.value = mq.matches; };
+    pointer();
+    mq.addEventListener?.("change", pointer);
+    return () => mq.removeEventListener?.("change", pointer);
+  });
   const stop = effect(() => {
     const on = tabletMode.value;
     const root = typeof document !== "undefined" ? document.documentElement : null;
@@ -155,6 +163,6 @@ export function wireTabletRooms(win: Window | undefined = typeof window === "und
     const f = focusedId.value;
     if (!v || (f && f !== v.id && columnSlots(layout.peek(), layout.peek().mode).slice(0, SIDE_BY_SIDE).some((c) => c?.id === f))) slideOpen.value = false;
   });
-  wired = () => { stop(); tidy(); mq?.removeEventListener?.("change", pointer); wired = null; };
+  wired = () => { stop(); tidy(); watch(); wired = null; };
   return wired;
 }
