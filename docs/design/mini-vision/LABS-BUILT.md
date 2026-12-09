@@ -2,7 +2,7 @@
 
 After Rooms and the approval card + Trust ledger merged (PR 7), the next four ideas in the hub's final ranking (CRITIQUE.md §8.3) were built on branch `claude/project-thread-ho08o6`. Each is the first PR-sized step from the build queue in [BUILD.md](BUILD.md), and each sits behind its own switch in **Settings › Labs**. From round three, Vinny let labs that work fully be on by default: seven are (marked below), because they work end to end with nothing waiting on the host and never let the Agent do more without asking. The rest are off, and with a switch off Mini behaves exactly as before.
 
-Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). A second round built ranks 5 to 8 and 10, and a third built Pre-mended (rank 9) and the next five queue rows that need no Rust work (see Round two and Round three below). X-ray, queue row 9, needs request observation in crates/mini-desktop, so it waits.
+Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). A second round built ranks 5 to 8 and 10, and a third built Pre-mended (rank 9) and the next five queue rows that need no Rust work (see Round two and Round three below). X-ray, queue row 9, needed request observation in the engines; its first step is under X-ray (first step) below.
 
 | Lab | Switch | Where it shows | Default |
 |---|---|---|---|
@@ -34,6 +34,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
 | First look | Builder app setting `labsFirstLook` | The first time a new app version is opened; Builder › Ship and Workshop | Off: needs a check in a running Mini |
 | Typeset Reader | Browser app setting `labsTypeset` | Browser, in Reader | Off: figures, container queries and hyphenation need a check in a running Mini |
+| X-ray | Browser app setting `labsXray` | Browser, in Site information | Off: first step only (counts, no blocking); not yet seen in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -463,6 +464,12 @@ Six more steps, built in parallel. Pointing, Gravity's places and Pre-mended rid
 - A staged fix with two or more route changes (a stale route, a task sent to a provider with no key) has a tick per change and "Try it on a copy": the ticked changes are made on an in-memory copy of the routing as the host has it, the check that found the failure runs again, and each change shows Passed or Failed. Fix it waits until the copy passes with the ticks as they are, applies only the ticked changes, and Undo reverts only those.
 - Every fix says how long Undo stays ("Once it runs, Undo stays on this card for 10 minutes."), and after that the card says so in place of the button; a fix with no undo says "This one cannot be undone."
 - Not built: ticks for single-change fixes, Undo kept past leaving the page, planners for the other STA states.
+
+## X-ray (queue row 9), first step
+
+- Both engines count, per top-level document, the other origins the page's own requests reached: a count, how many failed and the kinds (script, image, fetch and so on). Origins and counts only, held in memory, reset on each new document, capped at 200 origins with the rest folded into "other". New engine op `origins {id}` (CONTRACT §3.1.1); the built-in engine counts from its network log, Chromium packs from the requests the host already reads.
+- With the lab on, the Browser's Site information shows "Other sites this page reached": sites grouped by registrable domain, the page's own site left out, the five busiest first with Show all, and a line when the engine may have missed some requests.
+- Not built: blocking (BRW-20), the hold-a-key view over the page, per-frame breakdown, anything kept after the page closes.
 
 ## Checked, and not checked
 

@@ -2121,6 +2121,13 @@
       "title": "Labs: Typeset Reader",
       "description": "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes in the margin, its figures kept, and your highlights and margin notes beside the text, kept on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsXray",
+      "type": "boolean",
+      "title": "Labs: X-ray",
+      "description": "Site information lists the other sites this page sent requests to, with counts. Only sites and counts, kept in memory while the page is open. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

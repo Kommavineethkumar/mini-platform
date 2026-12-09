@@ -3824,6 +3824,8 @@ impl Native {
                     PageLoadEvent::Started => {
                         active.lock().unwrap_or_else(|e| e.into_inner()).insert(store, id.clone());
                         reg.set_loading(&id, true);
+                        // X-ray: requests from here on belong to the new document.
+                        reg.with_logs(&id, |l| l.page_started(&url));
                         if reg.set_url(&id, &url) {
                             em.emit("navigated", json!({ "url": url }));
                         }

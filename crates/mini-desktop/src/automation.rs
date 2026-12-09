@@ -888,13 +888,15 @@ pub enum AutoOp {
     /// `watch {id, ms}`: while a wait is pending, the page announces DOM changes (`domChanged` events, at most every
     /// 40 ms) for `ms` (at most 120000); `ms: 0` disarms. The observer exists in the page only while armed.
     Watch { id: String, ms: u64 },
+    /// X-ray: the other origins the page's current document sent requests to, as counts.
+    Origins { id: String },
     SetStorePolicy { store: Store, policy: CookiePolicy },
 }
 
 /// Names of the ops this module parses.
 pub const AUTO_OPS: &[&str] = &[
     "snapshot", "input", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
-    "watch", "setStorePolicy",
+    "watch", "setStorePolicy", "origins",
 ];
 
 impl AutoOp {
@@ -903,6 +905,7 @@ impl AutoOp {
         Some(match op {
             "snapshot" => SnapshotArgs::parse(args).map(AutoOp::Snapshot),
             "frames" => id_of(args).map(|id| AutoOp::Frames { id }),
+            "origins" => id_of(args).map(|id| AutoOp::Origins { id }),
             "input" => InputArgs::parse(args).map(AutoOp::Input),
             "console" => LogArgs::parse(args, true).map(AutoOp::Console),
             "network" => LogArgs::parse(args, false).map(AutoOp::Network),
@@ -944,7 +947,7 @@ impl AutoOp {
     pub fn target_id(&self) -> Option<&str> {
         match self {
             AutoOp::Snapshot(a) => Some(&a.id),
-            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } | AutoOp::Watch { id, .. } => Some(id),
+            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } | AutoOp::Watch { id, .. } | AutoOp::Origins { id } => Some(id),
             AutoOp::Input(a) => Some(&a.id),
             AutoOp::Console(a) | AutoOp::Network(a) => Some(&a.id),
             AutoOp::Answer(a) => Some(&a.id),
@@ -1504,6 +1507,8 @@ mod tests {
 
     #[test]
     fn watch_takes_a_capped_lease_and_zero_disarms() {
+        assert_eq!(parse("origins", json!({"id": "wv_1"})).unwrap(), AutoOp::Origins { id: "wv_1".into() });
+        assert!(AutoOp::parse("origins", &json!({})).unwrap().is_err());
         assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 5000})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 5000 });
         assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 0})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 0 });
         assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 10_000_000})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 120_000 });
