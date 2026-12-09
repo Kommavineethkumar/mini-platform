@@ -89,12 +89,12 @@ it("adds only the current milestone draft and honors Cancel", async () => {
   await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
   const button = (label: string) => {
     const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
-    if (!found) throw new Error("Missing " + label);
+    if (!found) throw new Error(`Missing ${label}`);
     return found;
   };
   const input = (placeholder: string, text: string) => {
     const field = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[placeholder="${placeholder}"]`);
-    if (!field) throw new Error("Missing " + placeholder);
+    if (!field) throw new Error(`Missing ${placeholder}`);
     field.value = text;
     field.dispatchEvent(new Event("input", { bubbles: true }));
     return field;
