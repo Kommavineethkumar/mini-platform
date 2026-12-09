@@ -221,7 +221,13 @@ export function App() {
   const [detail, setDetail] = useState<Item | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [newKind, setNewKind] = useState<NewKind>("login");
-  const [form, setForm] = useState<FormState>(blankForm);
+  const [form, paintForm] = useState<FormState>(blankForm);
+  const currentForm = useRef(form);
+  const setForm = (next: FormState | ((current: FormState) => FormState)) => {
+    currentForm.current = typeof next === "function" ? next(currentForm.current) : next;
+    paintForm(currentForm.current);
+  };
+  const savePending = useRef(false);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState("");
@@ -296,13 +302,14 @@ export function App() {
 
   async function saveItem(e: Event) {
     e.preventDefault();
-    if (vault.status !== "unlocked" || saving) return;
+    if (vault.status !== "unlocked" || savePending.current) return;
+    savePending.current = true;
+    const typed = currentForm.current;
     const payload = newKind === "login"
-      ? { kind: "login" as const, name: form.name, site: form.site, username: form.username, password: form.password, ...(form.totpSecret ? { totpSecret: form.totpSecret } : {}), ...(form.notes ? { notes: form.notes } : {}) }
+      ? { kind: "login" as const, name: typed.name, site: typed.site, username: typed.username, password: typed.password, ...(typed.totpSecret ? { totpSecret: typed.totpSecret } : {}), ...(typed.notes ? { notes: typed.notes } : {}) }
       : newKind === "api_key"
-        ? { kind: "api_key" as const, name: form.name, provider: form.provider, key: form.key }
-        : { kind: "note" as const, name: form.name, text: form.text };
-    const typed = form;
+        ? { kind: "api_key" as const, name: typed.name, provider: typed.provider, key: typed.key }
+        : { kind: "note" as const, name: typed.name, text: typed.text };
     setForm(blankForm()); setFormError(""); setSaving(true);
     try {
       const created = await waitingOn(mini.vault.create(payload));
@@ -312,7 +319,7 @@ export function App() {
       // Typed values leave the form while the save is pending; a refused save gives them back so nothing is retyped.
       setForm(typed);
       setFormError(refusalMessage(error, error instanceof Error ? error.message : "Could not save this item."));
-    } finally { setSaving(false); }
+    } finally { savePending.current = false; setSaving(false); }
   }
 
   async function removeItem() {

@@ -81,6 +81,25 @@ it("creates a Login with TOTP, refreshes the list, and selects the new metadata"
   expect(host.textContent).toContain("2FA");
 });
 
+it("saves the current secure note once before the form repaints", async () => {
+  mock.create.mockImplementation(() => new Promise(() => {}));
+  await act(async () => render(<App />, host)); await flush();
+  await act(() => press("New item"));
+  await act(() => press("Secure Note"));
+  await fill("Name", "Fixture note");
+  await fill("Secure note", "Earlier text");
+  const note = input("Secure note");
+  const form = note.closest("form")!;
+  await act(() => {
+    note.value = "Latest fixture text";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(mock.create.mock.calls).toEqual([[{ kind: "note", name: "Fixture note", text: "Latest fixture text" }]]);
+  expect(note.value).toBe("");
+});
+
 it("clears entered secrets from the form while a save is still pending", async () => {
   mock.create.mockImplementation(() => new Promise(() => {}));
   await act(async () => render(<App />, host)); await flush();
