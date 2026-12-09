@@ -432,6 +432,7 @@ export class Controller {
       model: pm.model,
       research: this.state.research,
       labsStain: cfg.labsStain,
+      fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
       contextWindow: windowFor(this.state.models, pm.provider, pm.model),

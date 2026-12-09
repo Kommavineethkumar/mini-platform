@@ -1796,6 +1796,11 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 export interface RunOptions {
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
+  /**
+   * Labs (Crew, off by default): how many sub-agents of one `delegate_parallel` call run at once, 1 to 4, counting the
+   * ones that take turns. Absent: the loop's own limit. It can only make a fan-out narrower, never wider.
+   */
+  fanoutConcurrency?: number;
 }
 export interface Step {
   /** Labs (Stain): this call would send text read from a web page out of Mini. Set before the call; the host's request for it is `request`. */

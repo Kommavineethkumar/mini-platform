@@ -12,6 +12,8 @@ import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openInEditor, openModelSettings, openRun } from "./common";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
+import { crewOn } from "../core/crew";
+import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
 import { customsChipText } from "../core/memory/customs";
 import { imageFromOutput } from "./images";
@@ -426,7 +428,7 @@ export function StepRow({ step, compact, c, trace }: { step: Step; compact?: boo
         {!compact && step.status === "running" && <span class="muted"><LiveDur from={step.startedAt} live /></span>}
         <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
       </button>
-      {!compact && fanout && <FanoutCard step={step} c={c} />}
+      {!compact && fanout && (crewOn(c?.mini.settings) ? <CrewCard step={step} c={c} /> : <FanoutCard step={step} c={c} />)}
       {!compact && !fanout && family === "subagent" && <SubagentCard step={step} sub={sub} c={c} all={trace} />}
       {!compact && step.customs && <CustomsStopRow step={step} c={c} />}
       {open && (

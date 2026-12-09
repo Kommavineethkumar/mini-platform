@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "shades" | "tagbots";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "shades" | "tagbots" | "crew";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -223,6 +223,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and answers there, for everyone on the board to read. Only comments you write start your bots.",
     where: "Canvas › Comments",
     switch: { kind: "app", app: CANVAS_APP, key: "labsTagBots" },
+  },
+  {
+    id: "crew",
+    name: "Crew",
+    sentence: "When the Agent splits a task across sub-agents, you see its plan, a live card for each sub-agent and the merged summary with the time running them at once saved, and you choose how many run at once.",
+    where: "Agent, when a reply runs sub-agents side by side",
+    switch: { kind: "app", app: AGENT_APP, key: "labsCrew" },
   },
 ];
 
