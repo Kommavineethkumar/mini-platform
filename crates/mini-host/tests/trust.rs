@@ -602,7 +602,15 @@ async fn a_vouched_send_allowed_once_leaves_a_one_day_record_that_covers_nothing
         let (st, r) = vouch_op(json!({"request": id, "vouched": bad})).await;
         assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "{bad}: {r}");
     }
-    let (st, _) = vouch_op(json!({"request": id, "vouched": {"count": 2, "of": 3}})).await;
+    // A wash pressed on the waiting card changes the wash count the same way; a count left out stays as it was.
+    let (st, out) = vouch_op(json!({"request": id, "washed": {"count": 2, "of": 3}})).await;
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(t.card(&id).await["note"], "Has text from mail.example that would be sent to evil.example (you washed 2 of its 3 marked values earlier in this run)");
+    let (st, r) = vouch_op(json!({"request": id, "vouched": {"count": 2, "of": 3}})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "a value counts once: {r}");
+    let (st, r) = vouch_op(json!({"request": id})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{r}");
+    let (st, _) = vouch_op(json!({"request": id, "washed": {"count": 1, "of": 3}, "vouched": {"count": 2, "of": 3}})).await;
     assert_eq!(st, 200);
 
     // Allow once does: "Vouched by you from mail.example", this send only, for a day.

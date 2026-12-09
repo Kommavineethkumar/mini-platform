@@ -396,11 +396,11 @@ describe("5 · Command palette and shortcuts", () => {
     await show(c);
     const chooseMode = vi.spyOn(c, "setInteractionMode");
     await act(() => c.togglePalette(true));
-    const box = root.querySelector<HTMLInputElement>(".ag-palette-input") as HTMLInputElement;
+    const box = root.querySelector(".ag-palette-input") as HTMLInputElement;
     const fire = (key: string, repeat = false) => box.dispatchEvent(new KeyboardEvent("keydown",
       { key, bubbles: true, cancelable: true, repeat }));
     await type(box, "switch");
-    const old = root.querySelector<HTMLButtonElement>(".ag-palette-item") as HTMLButtonElement;
+    const old = root.querySelector(".ag-palette-item") as HTMLButtonElement;
     await act(() => {
       box.value = "switch review";
       box.dispatchEvent(new Event("input", { bubbles: true }));

@@ -68,15 +68,15 @@ describe("Omnibox typing", () => {
     await act(() => input().focus());
     await type("github.com/org/repo");
     await act(() => { vi.advanceTimersByTime(100); });
-    const target = visits.find(v => v.title === shownRows()[2]);
+    const target = visits.find(v => v.title === shownRows()[2]) as (typeof visits)[number];
     expect(target).toBeDefined();
     expect(shownRows()[2]).not.toBe(shownRows()[0]);
     const key = (name: string, repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown",
       { key: name, bubbles: true, cancelable: true, repeat }));
     await act(() => { key("ArrowDown"); key("ArrowDown", true); key(action); });
-    if (action === "Enter") expect(onGo).toHaveBeenCalledExactlyOnceWith(target?.url);
+    if (action === "Enter") expect(onGo).toHaveBeenCalledExactlyOnceWith(target.url);
     else {
-      expect(input().value).toBe(target?.url.replace("https://", ""));
+      expect(input().value).toBe(target.url.replace("https://", ""));
       expect(onGo).not.toHaveBeenCalled();
     }
   });
