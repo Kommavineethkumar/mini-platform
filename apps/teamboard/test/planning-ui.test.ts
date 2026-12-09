@@ -229,9 +229,10 @@ describe("milestones", () => {
 
   it("uses the current title and required field for column Quick Add before repaint", async () => {
     const impl = must(sdk.mini.portal.request.getMockImplementation());
-    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: any) => {
+    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: Record<string, unknown>) => {
       if (method === "POST" && /\/tasks$/.test(path)) {
-        const task = mk("current", body.title, body.column, 9, { fields: body.fields });
+        const sentTask = (body ?? {}) as { title: string; column: string; fields?: Record<string, string> };
+        const task = mk("current", sentTask.title, sentTask.column, 9, { fields: sentTask.fields });
         tasks.push(task);
         return { task };
       }
