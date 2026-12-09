@@ -258,6 +258,25 @@ describe("StartPage", () => {
     ]);
   });
 
+  it("keeps focus with the latest scope interaction without a delayed focus steal", async () => {
+    await mount();
+    const web = btn("Web"), github = btn("GitHub"), mdn = btn("MDN");
+    if (!web || !github || !mdn) throw new Error("Missing search scope pills");
+    const right = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    await act(async () => {
+      web.focus();
+      web.dispatchEvent(right);
+      expect(document.activeElement).toBe(github);
+      github.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(mdn);
+      web.focus();
+      web.click();
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    });
+    expect(document.activeElement).toBe(web);
+    expect(web.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("moves between scope pills with arrow keys", async () => {
     await mount();
     const group = q('[role="radiogroup"]')!;

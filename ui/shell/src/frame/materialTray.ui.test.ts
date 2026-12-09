@@ -79,6 +79,15 @@ describe("the tray", () => {
     expect(host.querySelector(".mt-undo")).toBeNull();
   });
 
+  it("Undo leaves focus in the tray, so the panel does not read it as the person leaving", () => {
+    act(() => radio("Paper").click());
+    const button = must($(".mt-undo").querySelector<HTMLButtonElement>("button"));
+    act(() => { button.focus(); button.click(); });
+    expect(host.querySelector(".mt-undo")).toBeNull();
+    expect(document.activeElement?.getAttribute("role")).toBe("radio");
+    expect(host.contains(document.activeElement)).toBe(true);
+  });
+
   it("arrow keys move and choose", async () => {
     act(() => radio("Plain").focus());
     act(() => { $('[role="radiogroup"]').dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
