@@ -300,3 +300,45 @@ describe("through a ready mini", () => {
     shell.close();
   });
 });
+
+describe("where a lift came from (round fifteen)", () => {
+  let posts: { type: string; payload?: Record<string, unknown> }[];
+  let stop: () => void;
+  afterEach(() => { stop?.(); vi.useRealTimers(); });
+
+  it("a copy and a drag start carry the app's place, read when they happen; the drag's end carries none", () => {
+    vi.useFakeTimers();
+    posts = [];
+    document.body.innerHTML = '<div id="drag" draggable="true"></div>';
+    const s = makeSeam(() => {}, () => 0, () => document);
+    let id: string | null = "n_1";
+    s.place(() => (id ? { noteId: id } : null));
+    stop = installSeamLift({ post: (type, payload) => posts.push({ type, payload }) }, document, () => s.placeNow());
+    const d = document.getElementById("drag")!;
+    const copy = new Event("copy", { bubbles: true, cancelable: true });
+    d.addEventListener("copy", (e) => e.preventDefault(), { once: true });
+    d.dispatchEvent(copy);
+    id = "n_2"; // changed after the copy: the copy keeps the place it was made in
+    vi.runAllTimers();
+    d.dispatchEvent(new Event("dragstart", { bubbles: true, cancelable: true }));
+    vi.runAllTimers();
+    d.dispatchEvent(new Event("dragend", { bubbles: true }));
+    expect(posts.map((p) => p.payload)).toEqual([{ via: "copy", place: { noteId: "n_1" } }, { via: "drag", place: { noteId: "n_2" } }, { via: "drag", ended: true }]);
+  });
+
+  it("sends no place that could carry words, an address or a path, and none after it is stopped", () => {
+    const s = makeSeam(() => {}, () => 0, () => document);
+    let place: unknown = { q: "two words" };
+    const off = s.place(() => place as never);
+    expect(s.placeNow()).toBeUndefined();
+    place = { url: "https://fixture.invalid" }; expect(s.placeNow()).toBeUndefined();
+    place = { p: "a/b" }; expect(s.placeNow()).toBeUndefined();
+    place = { noteId: "n_1", n: 2 }; expect(s.placeNow()).toEqual({ noteId: "n_1", n: 2 });
+    s.place(() => { throw new Error("app bug"); });
+    expect(s.placeNow()).toBeUndefined();
+    off(); // an older stop does not take away the newer place
+    s.place(() => ({ noteId: "n_3" }));
+    expect(s.placeNow()).toEqual({ noteId: "n_3" });
+    stop = () => {};
+  });
+});

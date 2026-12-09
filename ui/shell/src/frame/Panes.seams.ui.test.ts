@@ -90,7 +90,7 @@ describe("a Browser tab dropped on another pane", () => {
 });
 
 describe("the drawn seam", () => {
-  it("shows a count button on the divider and its ledger on hover and focus", () => {
+  it("shows a count button on the divider and its ledger on hover and focus", async () => {
     labSeams.value = true;
     show(browserNotes());
     act(crossings);
@@ -98,13 +98,16 @@ describe("the drawn seam", () => {
     expect(b.textContent).toBe("3");
     expect(b.getAttribute("aria-label")).toBe("Seam between Browser and Notes: 3 crossed this session");
     expect(b.closest(".grip")).toBeNull(); // beside the grip, not inside it
-    expect(b.getAttribute("aria-describedby")).toBe(ledger()!.id);
+    expect(b.getAttribute("aria-describedby")).toBe(ledger()!.querySelector(".lg-line")!.id);
+    expect(b.getAttribute("aria-controls")).toBe(ledger()!.id);
     expect(ledger()!.hidden).toBe(true);
     act(() => { b.dispatchEvent(new MouseEvent("mouseenter")); });
     expect(ledger()!.hidden).toBe(false);
     expect(ledger()!.querySelector(".lg-line")!.textContent).toBe(`Browser → Notes: 2 links, 1 file, last at ${clock(Date.UTC(2026, 11, 9, 10, 42))}`);
     expect(ledger()!.textContent).toContain("1 dropped, 2 sent");
     act(() => { b.dispatchEvent(new MouseEvent("mouseleave")); });
+    expect(ledger()!.hidden).toBe(false); // a moment's grace to reach the ledger
+    await act(async () => { await new Promise((r) => setTimeout(r, 260)); });
     expect(ledger()!.hidden).toBe(true);
     act(() => b.focus());
     expect(ledger()!.hidden).toBe(false);
@@ -123,6 +126,30 @@ describe("the drawn seam", () => {
     act(() => { recordSeam({ from: { app: N, item: "n" }, to: { app: B, item: "a" }, kind: "drop", content: "text" }); });
     expect(root.querySelector(".seam-line")!.classList.contains("fresh")).toBe(true);
     expect(ledger()!.querySelector(".lg-line")!.textContent).toMatch(/^Browser ↔ Notes: 2 links, 1 piece of text, 1 file, last at /);
+  });
+  it("lists the latest crossings, each with a way back to the pane it came from (round fifteen)", () => {
+    labSeams.value = true;
+    show(browserNotes());
+    focusedId.value = "n";
+    act(crossings);
+    act(() => badge()!.focus());
+    const rows = [...ledger()!.querySelectorAll(".lg-row")];
+    expect(rows.map((r) => r.querySelector(".lg-what")!.textContent)).toEqual([
+      `File dropped from Browser, ${clock(Date.UTC(2026, 11, 9, 10, 42))}`,
+      `Link sent from Browser, ${clock(Date.UTC(2026, 11, 9, 10, 41))}`,
+      `Link sent from Browser, ${clock(Date.UTC(2026, 11, 9, 10, 40))}`,
+    ]);
+    expect(ledger()!.querySelector(".lg-total")!.textContent).toBe("3 crossings between panes in this window this session");
+    const go = rows[0]!.querySelector<HTMLButtonElement>(".lg-go")!;
+    expect(go.textContent).toBe("Go to where it came from");
+    vi.mocked(window.requestAnimationFrame).mockImplementation(() => 0); // no app frames here for the keyboard to land in
+    act(() => go.click());
+    expect(focusedId.value).toBe("a");
+    act(() => badge()!.focus());
+    act(() => ledger()!.querySelector<HTMLButtonElement>(".lg-clear")!.click());
+    expect(seamLog.value).toEqual([]);
+    expect(badge()).toBeNull();
+    expect(document.activeElement?.classList.contains("grip")).toBe(true); // the keyboard lands on the divider, not on nothing
   });
   it("never holds what crossed", () => {
     labSeams.value = true;

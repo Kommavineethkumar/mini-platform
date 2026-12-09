@@ -11,7 +11,7 @@ import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
 import { isHyperCode, isShellKey, type ShellKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
-import { parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia } from "@mini/types/seam";
+import { parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointPartMessage, parsePointPartsMessage, type PointPartMessage, type PointPartsMessage } from "@mini/types/pointParts";
 
 export interface FrameCommandReply {
@@ -46,7 +46,7 @@ export type AppMessage =
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
   | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia }
   /** Living seams: this frame copied something or started (or ended) a drag; nothing about what (`@mini/types/seam`, CONTRACT § 5). */
-  | { type: "seam.lifted"; via: SeamLiftedVia; ended: boolean }
+  | { type: "seam.lifted"; via: SeamLiftedVia; ended: boolean; place?: SeamPlace }
   /** Change it by pointing: the app's named part under the point the shell asked about (`@mini/types/pointParts`, CONTRACT § 5). */
   | PointPartMessage
   /** Change it by pointing, keyboard reach: every named part on screen, answering the shell's `point.list` (CONTRACT § 5). */
