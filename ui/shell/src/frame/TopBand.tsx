@@ -35,6 +35,7 @@ import { useRelayStatus } from "../pages/relay/useRelayStatus";
 import { navigate } from "../state/store";
 import { editShortcut, isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
+import { SeasonChip } from "./SeasonChip";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -257,6 +258,7 @@ export function TopBand() {
         </span>
       )}
       <StatusItems />
+      <SeasonChip />
       <ActiveChips />
       {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
         {([1, 2, 3] as const).map((m) => (

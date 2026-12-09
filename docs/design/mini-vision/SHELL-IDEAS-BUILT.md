@@ -148,3 +148,31 @@ shell test suite.
   frames.
 - Code: apps/browser/src/core/landing.ts (rules), landing.ts (live state), ui/Landing.tsx (strip and cards), the Shelf
   button in ui/Downloads.tsx, `downloadChanges` and `openDownloadInReader` in live.ts; Labs entry in ui/shell/src/state/labs.ts.
+
+## Seasons (`start.html#seasons`)
+- Switch: Settings › Labs › Seasons (`labs.seasons`), off by default.
+- The person names up to six seasons (Settings › General › Seasons, the season chip's "Edit seasons…", or the palette's
+  "Edit seasons"; the editor is the `seasons` core page). Empty, it starts from Work (weekdays 9:00 to 18:00) and Weekend
+  (Friday 18:00 to Sunday night), or makes one from what is on now. Each season brings, all optional: a room it enters, the
+  rooms it places at the top of the Rooms list, what Mini opens when it starts (`general.startPage`, never where the
+  organisation fixed it), and Do Not Disturb while it is on. Its schedule is up to six times (weekdays, from, to, past
+  midnight allowed); where two overlap, the higher season in the list wins.
+- Always says which season is on and why: a chip in the top bar with the name (never colour alone), the because line
+  behind it ("Because your schedule has Work on weekdays 9:00 to 18:00.", "Because you chose it at 9:12. It stays until
+  Friday 18:00, when your schedule brings Weekend."), and a quiet line in the first empty pane.
+- The schedule asks first: when a season's time comes the chip, the empty pane and one toast offer it ("It is Friday
+  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch). The
+  person can let it change without asking; it then changes and says so, with Go back. A season chosen by hand, or gone
+  back to, holds until the schedule's next change. Nothing is offered or changed while locked or presenting.
+- Changing season: the room through `enterRoom` (one undo step, old views parked, not closed), the pins through
+  `placeRooms` (new in roomsStore, model `placeExactly` in rooms.ts), the start page and Do Not Disturb (timed to the
+  schedule's next change) through core settings. Each change records what it changed; Go back (toast, chip menu, editor,
+  palette) puts exactly that back once: the panes only while they are still the ones it set, Do Not Disturb only if a
+  season turned it on (turning it off by hand hands it back to the person).
+- Kept on this device only: `localStorage["mini.seasons.v1"]` plus the two local core settings. Nothing is sent, loaded
+  or run.
+- Missing: the window tint per season, the browser identity and agent memory per season (both need their apps), the
+  calendar as a schedule source, switching workspace with a season (a season's rooms apply only in its own workspace,
+  and say so elsewhere), and per-app quiet rules (it uses Mini's one Do Not Disturb).
+- Code: ui/shell/src/state/seasons.ts, seasonsStore.ts, frame/SeasonChip.tsx, frame/SeasonCard.tsx,
+  frame/seasonsCommands.ts, pages/seasons/.

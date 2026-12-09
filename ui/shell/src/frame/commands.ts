@@ -47,6 +47,7 @@ import { focusView } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, runRecallCommand } from "./recallCommands";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
+import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
 function focusPaneAt(i: number): void {
@@ -253,6 +254,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...PALETTE_COMMANDS,
     // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
     ...misePaletteCommands(),
+    // Seasons (labs.seasons; frame/seasonsCommands.ts): change season, go back one step, edit seasons.
+    ...seasonsPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
       name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: w.context.org ? "Organisation workspace" : "Your workspace", icon: "layers",
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
@@ -279,6 +282,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(RECALL_PREFIX)) return runRecallCommand(name);
   // Mise en place (labs.mise; frame/miseCommands.ts): set a desk up, or put the panes back.
   if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
+  // Seasons (labs.seasons; frame/seasonsCommands.ts).
+  if (name.startsWith(SEASON_PREFIX) || name === SEASON_BACK || name === SEASON_EDIT) return runSeasonsCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);

@@ -9,7 +9,7 @@ import { batch, computed, effect, signal } from "@preact/signals";
 import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode } from "./layout";
 import {
-  MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms,
+  MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
   kinEntries, kinGraph, kinAnnouncement, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
   snapWeight, zoomRoom, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
@@ -267,6 +267,8 @@ export function deleteRoomWithUndo(id: string): boolean {
 
 /** Place a room in the list (drag, or Alt+Up / Alt+Down). */
 export function placeRoom(id: string, to: number) { commit(moveRoom(roomsState.peek(), id, to, Date.now())); }
+/** Seasons (labs.seasons): exactly these rooms at the top of the list, in this order; the rest go back to recency order. */
+export function placeRooms(ids: readonly string[]) { commit(placeExactly(roomsState.peek(), ids, Date.now())); }
 /** Back to recency order. */
 export function unplaceRoom(id: string) { commit(unpinRoom(roomsState.peek(), id, Date.now())); }
 
