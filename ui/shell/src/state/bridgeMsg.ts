@@ -11,6 +11,7 @@ import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
 import { isGlideAct, isHyperCode, isShellKey, type GlideAct, type ShellKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
+import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointPartMessage, parsePointPartsMessage, type PointPartMessage, type PointPartsMessage } from "@mini/types/pointParts";
 
@@ -51,6 +52,8 @@ export type AppMessage =
   | { type: "seam.lifted"; via: SeamLiftedVia; ended: boolean; place?: SeamPlace; source?: string }
   /** Living seams: the passage a lift named with `source` changed in the app since; nothing about how (`@mini/types/seam`). */
   | { type: "seam.changed"; source: string }
+  /** One surface (labs): an item in this app is the same object as an item in another app (`@mini/types/oneSurface`, CONTRACT § 5). */
+  | SurfaceMessage
   /** Change it by pointing: the app's named part under the point the shell asked about (`@mini/types/pointParts`, CONTRACT § 5). */
   | PointPartMessage
   /** Change it by pointing, keyboard reach: every named part on screen, answering the shell's `point.list` (CONTRACT § 5). */
@@ -256,6 +259,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const c = parseSeamChanged(d);
       return c ? { type: "seam.changed", ...c } : null;
     }
+    case "surface.hello": case "surface.put": case "surface.edit": case "surface.seen": case "surface.unlink": case "surface.open":
+      return parseSurfaceMessage(d); // One surface (labs): checked here, acted on only with the lab on (state/oneSurfaceStore.ts)
     case "point.part": // the named part under a `point.at` (CONTRACT § 5, "Pointing at an app's parts"); only read while pointing
       return parsePointPartMessage(d);
     case "point.parts": // every named part on screen, answering `point.list`, for Tab and the arrows while pointing

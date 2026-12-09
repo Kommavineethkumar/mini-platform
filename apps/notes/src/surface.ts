@@ -1,0 +1,37 @@
+// One surface (labs `surface`, a core setting the shell follows; CONTRACT § 5 "One surface"): a note can be the same object as a
+// sticky on a Canvas board. The shell keeps the link on this device and tells Notes the object's text (`surface.state`); Notes
+// keeps its note as always, follows the object (surfaceSteps in @mini/types/oneSurface) and shows where else it lives. Only
+// notes on this device: a team note would carry the canvas's words to the team, and a canvas edit into a team note.
+import { SURFACE_TEXT_MAX } from "@mini/types/oneSurface";
+
+export const CANVAS_APP = "dev.mini.canvas";
+/** What a note's place is called on the other side ("Also in Notes"). */
+export const NOTES_WHERE = "Notes";
+
+export interface SurfaceNoteState { onDevice: boolean; readOnly: boolean; conflict: boolean; trash: boolean; locked: boolean }
+
+/** Why the open note cannot be put on a canvas (or follow one) now, in words for the strip, or null when it can. */
+export function surfaceRefusal(s: SurfaceNoteState): string | null {
+  if (!s.onDevice) return "Only notes on this device can be on a canvas.";
+  if (s.readOnly) return "This note is view only.";
+  if (s.trash) return "This note is in Trash.";
+  if (s.conflict) return "Choose which version to keep first.";
+  if (s.locked) return "This note is being deleted.";
+  return null;
+}
+
+/** The note is longer than a sticky holds: the strip says so and nothing is sent until it is shorter. */
+export const tooLongForSticky = (text: string): boolean => text.length > SURFACE_TEXT_MAX;
+export const TOO_LONG = `Too long for a sticky (${SURFACE_TEXT_MAX.toLocaleString("en")} characters at most): the canvas keeps the last version that fit until this is shorter.`;
+
+/** What the delete dialog says about the other places: they stay, and stop following. */
+export function deleteWords(where: readonly string[]): string {
+  if (!where.length) return "";
+  return `It stays on ${listOf(where)}, which no longer ${where.length === 1 ? "follows" : "follow"} this note.`;
+}
+
+/** "A", "A and B", "A, B and C". */
+export function listOf(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
