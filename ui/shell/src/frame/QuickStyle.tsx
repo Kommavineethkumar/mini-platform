@@ -9,7 +9,7 @@
 // Loaded on first use (frame/Overlays.tsx `QuickStyleMount`).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useFocusScope, useOverlayReady, type MotionPref, type TextSize } from "@mini/kit";
+import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useExit, useFocusScope, useOverlayReady, type MotionPref, type TextSize } from "@mini/kit";
 import "./quickStyle.css";
 import { LayoutGlyph, SavedGlyph } from "./LayoutPicker";
 import { occlude } from "../state/occlusion";
@@ -234,6 +234,7 @@ export function QuickStylePanel() {
     };
   }, []);
   useFocusScope(ref, { onEscape: closeQuickStyle, trap: true, restore: false, first: '.qs-theme [aria-checked="true"]' });
+  useExit(ref); // closing leaves a fading copy (kit exit.ts, motion.css)
 
   const pref = motionPref.value;
   const vibrantMac = document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos");

@@ -9,7 +9,7 @@ import { SidebarStatus } from "./SidebarStatus";
 import { EnvironmentBadge } from "./EnvironmentMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useFocusScope } from "@mini/kit";
+import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useExit, useFocusScope } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
@@ -179,6 +179,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const cancelResize = useRef<() => void>();
   const resizeFrom = useRef(sidebarWidth.peek());
   useLayoutEffect(() => () => cancelResize.current?.(), [rail, sheet]);
+  useExit(root); // the floating sheet fades away when it closes (motion.css: only .sidebar.sheet opts in)
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => {
     if (!peek || (!menu && !entryMenu)) return;

@@ -2,7 +2,7 @@
 // Island app would (state/islandActivities.ts), and is what the person sees when that app is not installed, is turned off or has stopped
 // answering. When the Island app is live this renders only an empty slot (the app's box sits over it) and the shell's own "Mic in use" chip.
 import { useRef } from "preact/hooks";
-import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useExit, useFocusScope, textPx } from "@mini/kit";
 import { KIND_ICON, compactText, DEFAULT_VISIBLE } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { api } from "../api/client";
@@ -91,6 +91,7 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
 function Card() {
   const ref = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: () => { islandOpen.value = false; } });
+  useExit(ref); // closing leaves a fading copy that shrinks back toward the island (kit exit.ts, motion.css)
   const list = presented();
   const top = list[0] ?? null;
   const rows = list.filter((a) => !a.appId.startsWith("core"));
