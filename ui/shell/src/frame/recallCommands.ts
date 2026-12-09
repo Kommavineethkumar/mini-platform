@@ -1,14 +1,17 @@
-// "Layouts I had" in the palette (Half-remembered, labs.recall): the layouts recorded on this device that a query finds by
-// app name, a cheap time word (yesterday, last week, tuesday, morning) or the room or workspace they stood in. Each row is
-// "Bring back this layout"; picking it runs command `recall:<id>` (commands.ts hands that prefix to `runRecallCommand`).
-// With the lab off there are no rows.
+// "Layouts I had" in the palette (Half-remembered, labs.recall): the layouts recorded on this device that a half-remembered
+// clue finds (state/recallMatch.ts `fuzzyRecall`): an app name even misspelled, a kind of thing ("the PDF"), a file or site
+// name, loose time words (tuesday afternoon, last week, a few days ago, around 3) or the room or workspace. Each row is
+// "Bring back this layout" and says why it is there ("Notes and a PDF, Tuesday 3 PM"); picking it runs command
+// `recall:<id>` (commands.ts hands that prefix to `runRecallCommand`). `recall:<id>@0,2` brings back only those panes
+// ("Restore these" in the clue form). With the lab off there are no rows.
 //
 // The clue form (frame/RecallClue.tsx): a "Layouts I had…" row (command `RECALL_CLUE`, which the palette opens in place
 // instead of running) and Tab on any "Bring back this layout" row open chips for apps, rough time and room. Layouts marked
 // "Not it" there rank lower in these rows too (a stable sort, so recency still decides among the rest).
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
-import { recallApps, recallWhen, searchRecall } from "../state/layoutRecall";
+import { recallApps } from "../state/layoutRecall";
+import { clueWords, fuzzyRecall } from "../state/recallMatch";
 import { shapeLabel } from "../state/savedLayouts";
 import { notItMarks, recallAppName, recallRecord, restoreRecalled } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
@@ -27,18 +30,16 @@ export function recallPaletteItems(query: string, now = Date.now()): PaletteItem
   if (!labRecall.value || !query.trim()) return [];
   const record = recallRecord(now);
   if (!record.entries.length) return [];
-  const marks = notItMarks(now);
-  const hits = searchRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName })
-    .map((h, i) => ({ h, i, n: marks[h.entry.sig]?.n ?? 0 }))
-    .sort((a, b) => a.n - b.n || a.i - b.i)
-    .map((x) => x.h);
-  return hits.map(({ entry: e, matched }) => ({
+  const hits = fuzzyRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName, notIt: notItMarks(now) });
+  // The typed words ride along as keywords: the fuzzy match decided the row fits, so the palette's own ranking keeps it
+  // even for a misspelled word ("nots" is in no title).
+  const typed = clueWords(query);
+  return hits.map(({ entry: e, reason, misses }) => ({
     id: `command:${RECALL_PREFIX}${e.id}`,
     kind: "view" as const,
     title: `Bring back this layout: ${recallApps(e, recallAppName)}`,
-    sub: ["Layouts I had", recallWhen(e.at, now), shapeLabel(e), e.room ? `Room ${e.room}` : "", e.workspaceName ?? ""].filter(Boolean).join(" · "),
-    // The words that found it, so the palette's own ranking keeps the row ("yesterday" is not in the title).
-    keywords: ["layouts i had", "layout", "bring back", ...matched],
+    sub: ["Layouts I had", misses.length ? `${reason}, ${misses.join(", ")}` : reason, shapeLabel(e), e.room ? `Room ${e.room}` : "", e.workspaceName ?? ""].filter(Boolean).join(" · "),
+    keywords: ["layouts i had", "layout", "bring back", ...typed],
     icon: "refresh",
     data: { command: `${RECALL_PREFIX}${e.id}` },
   }));
@@ -52,7 +53,8 @@ export function recallClueItems(query: string, now = Date.now()): PaletteItem[] 
   if (!labRecall.value || !query.trim()) return [];
   const record = recallRecord(now);
   if (!record.entries.length) return [];
-  const matched = searchRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName }).flatMap((h) => h.matched);
+  const found = fuzzyRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName }).length > 0;
+  const matched = found ? clueWords(query) : [];
   return [{
     id: `command:${RECALL_CLUE}`,
     kind: "view",
@@ -67,8 +69,9 @@ export function recallClueItems(query: string, now = Date.now()): PaletteItem[] 
 /** Run `recall:<id>`. False for a name that is not one (or with the lab off). */
 export function runRecallCommand(name: string): boolean {
   if (!name.startsWith(RECALL_PREFIX) || !labRecall.peek()) return false;
-  const id = name.slice(RECALL_PREFIX.length);
+  const [id, pickText] = name.slice(RECALL_PREFIX.length).split("@");
+  const picks = pickText !== undefined ? pickText.split(",").filter((x) => /^\d$/.test(x)).map(Number) : undefined;
   paletteOpen.value = false;
-  openOnStage(() => { restoreRecalled(id); });
+  openOnStage(() => { restoreRecalled(id!, Date.now(), picks); });
   return true;
 }

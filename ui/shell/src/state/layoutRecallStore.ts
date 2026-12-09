@@ -11,6 +11,7 @@ import {
   recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallWhere,
 } from "./layoutRecall";
 import { PREVIEW } from "./packPreview";
+import { recallSubset } from "./recallMatch";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
 import { activeWorkspaceId, appById, contexts, isRuntimeWindow, itemTitle, layout, maxPanes, replaceLayout, toast, undoLayout } from "./store";
@@ -117,15 +118,21 @@ export function forgetLayoutHistory(): void {
  * "Bring back this layout": apply recorded entry `id` the way a saved layout is applied (`savedLayoutFor`, then
  * `replaceLayout`, which records an undo step so Undo layout change returns to what was on screen). Views whose app is
  * no longer installed are skipped and said so. False when the entry is gone or nothing of it can open here.
+ *
+ * `picks` ("Restore these" in the clue form) brings back only those views, numbered as `viewsOf` numbers them (columns left
+ * to right, then the dock), closed up left to right at their remembered widths, through the same undoable path.
  */
-export function restoreRecalled(id: string, now = Date.now()): boolean {
-  const e = recallRecord(now).entries.find((x) => x.id === id);
-  if (!e) { toast("That layout is no longer in your layout history.", { icon: "warn" }); return false; }
+export function restoreRecalled(id: string, now = Date.now(), picks?: readonly number[]): boolean {
+  const whole = recallRecord(now).entries.find((x) => x.id === id);
+  if (!whole) { toast("That layout is no longer in your layout history.", { icon: "warn" }); return false; }
+  const e = picks ? recallSubset(whole, picks) : whole;
+  if (!e) { toast("Pick at least one pane to bring back.", { icon: "warn" }); return false; }
   const r = savedLayoutFor(layout.peek(), recallToSaved(e), bundleEnv());
   if (r.layout === layout.peek()) { toast("Nothing in that layout can be opened here.", { icon: "warn" }); return false; }
   replaceLayout(r.layout, r.closed, r.focus);
   const left = r.skipped.length ? ` ${r.skipped.length === 1 ? "One app is" : `${r.skipped.length} apps are`} not installed and ${r.skipped.length === 1 ? "was" : "were"} left out.` : "";
-  toast(`Brought back ${recallApps(e, recallAppName)} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
+  const part = e !== whole ? ` (${e.panes.length + (e.dock ? 1 : 0)} of ${whole.panes.length + (whole.dock ? 1 : 0)} panes)` : "";
+  toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
   return true;
 }
 

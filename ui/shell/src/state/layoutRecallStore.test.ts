@@ -96,7 +96,7 @@ describe("with the lab on", () => {
     const byApp = recallPaletteItems("browser");
     expect(byApp).toHaveLength(1);
     expect(byApp[0]).toMatchObject({ kind: "view", title: "Bring back this layout: Browser, Notes" });
-    expect(byApp[0]!.sub).toMatch(/^Layouts I had · Today, /);
+    expect(byApp[0]!.sub).toMatch(/^Layouts I had · Browser, Today /);
     const byTime = recallPaletteItems("yesterday");
     expect(byTime.map((i) => i.title)).toEqual(["Bring back this layout: Terminal, Notes"]);
     expect(byTime[0]!.keywords).toContain("yesterday");
