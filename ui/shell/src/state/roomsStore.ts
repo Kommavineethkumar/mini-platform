@@ -7,7 +7,7 @@
 // `sessionStorage["mini.rooms.cur"]`, so two windows can sit in different rooms.
 import { batch, computed, effect, signal } from "@preact/signals";
 import { announce } from "./announce";
-import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode } from "./layout";
+import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode, type ShellLayout } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
   kinEntries, kinGraph, kinAnnouncement, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
@@ -369,6 +369,27 @@ export function showOnScreen(room: Room): boolean {
   applying = true;
   try { replaceLayout(out.layout, [], out.focus); }
   finally { setTimeout(() => { applying = false; }, SAVE_DELAY + 50); }
+  return true;
+}
+
+/**
+ * Fork the moment (labs.fork, state/forkMomentStore.ts): add `room` and put `next` (the layout made for it) on screen as it,
+ * in one undo step. The room being left is saved as it is first, and its views are parked, not closed, so it stays exactly
+ * as it was. False (nothing changed) when the list is full, the id is taken or a switch is still applying.
+ */
+export function openNewRoom(room: Room, next: { layout: ShellLayout; focus: string | null }): boolean {
+  armRooms();
+  if (applying) return false;
+  const s = roomsState.peek();
+  if (s.rooms.length >= MAX_ROOMS || s.rooms.some((r) => r.id === room.id)) return false;
+  saveCurrentRoom();
+  applying = true;
+  try {
+    replaceLayout(next.layout, [], next.focus);
+    batch(() => { commit(addRoom(roomsState.peek(), room)); setCurrent(room.id); suggestion.value = null; });
+  } finally { setTimeout(() => { applying = false; }, SAVE_DELAY + 50); }
+  const n = columns(next.layout).length;
+  announce(`Entered ${room.name}, ${n} ${n === 1 ? "pane" : "panes"}`);
   return true;
 }
 

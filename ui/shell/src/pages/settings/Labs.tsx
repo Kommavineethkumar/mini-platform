@@ -4,7 +4,7 @@ import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Section, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
-import { LABS, labNeeds, labOn, setLab, type Lab, type LabId } from "../../state/labs";
+import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
 import { apps, boot, readSetting } from "../../state/store";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
@@ -76,13 +76,15 @@ export function Labs(props: PageProps) {
           const value = load.data?.[lab.id];
           const on = value === true;
           const needs = labNeeds(lab, installed);
+          // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
+          const base = labWaitsOn(lab, load.data);
           const unread = !needs && !!load.data && value === undefined;
           const state = needs ? `Needs ${needs}, which is not installed.`
             : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
             : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
           const sub = (
             <>
-              {state} Where: {lab.where}.
+              {state} Where: {lab.where}.{base ? ` Needs ${base.name} on too, which is off, so it does nothing yet.` : ""}
               {failed?.id === lab.id && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed.text}</span>}
             </>
           );

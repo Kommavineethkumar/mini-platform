@@ -42,6 +42,7 @@ import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
+import { ForkPaneNote, ForkSlotNote } from "./ForkBranch";
 import { DeskHour } from "./DeskHour";
 import { MiseCard } from "./MiseCard";
 import { NextThingCard } from "./NextThingCard";
@@ -169,7 +170,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
       {word && <span style={{ fontSize: textPx(11.5), color: state?.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
-      {!band && <><PaneLeash item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
+      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
     </div>
   );
 }
@@ -298,6 +299,7 @@ function EmptySlot({ index, style, joinLeft = false, joinRight = false, mise }: 
   const desk = !!mise && deskHourOn.value;
   const body = (
     <>
+      <ForkSlotNote index={index} />
       {mise && <SeasonCard />}
       {mise && <MiseCard />}
       {mise && !desk && <NextThingCard />}

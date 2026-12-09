@@ -814,6 +814,14 @@ export type BridgeMessage =
   // App → shell: this frame copied something or started (or ended) a drag (`./seam` `parseSeamLifted`, CONTRACT § 5 "Seam crossings").
   // Nothing about what (`place`, ids only, is where in the app, set with `mini.seam.place`); the SDK sends it by itself. The shell uses it to tell a paste or drop from another pane from one from outside Mini.
   | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean> }
+  // App → shell: One surface (labs `surface`; `./oneSurface`, CONTRACT § 5 "One surface"). An item here is the same object as an item in
+  // another app; the shell keeps the links on this device and answers with the commands `surface.state` and `surface.take`. Ignored with the lab off.
+  | { mini: 1; type: "surface.hello" }
+  | { mini: 1; type: "surface.put"; place: { scope: string; item: string; where: string; params: Record<string, string> }; text: string; to: string }
+  | { mini: 1; type: "surface.edit"; id: string; text: string }
+  | { mini: 1; type: "surface.seen"; id: string; rev: number }
+  | { mini: 1; type: "surface.unlink"; id: string; why: "copy" | "deleted" }
+  | { mini: 1; type: "surface.open"; id: string; app: string }
   // Shell → app while the person points at parts of Mini (`./pointParts`, CONTRACT § 5 "Pointing at an app's parts"): look at (x, y) in the
   // frame's viewport; `point.end` when pointing stops. App → shell: the named part there and its settings section, or `part: null`. Optional.
   | { mini: 1; type: "point.at"; x: number; y: number; seq: number }
