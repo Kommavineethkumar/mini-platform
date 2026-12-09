@@ -68,3 +68,38 @@ it("does not export the previous audit rows while a changed filter is waiting to
   expect(csv).toContain("new.audit.event");
   expect(csv).not.toContain("old.audit.event");
 });
+
+it("starts one audit export before repaint and waits through the clipboard fallback", async () => {
+  fixture.account = "first";
+  const row = { id: "fixture-one", action: "fixture.export.once", at: Date.now(), actorKind: "system", targetKind: "fixture", targetId: "one" };
+  fixture.list.mockResolvedValue([row]);
+  let result!: (csv: string | null) => void;
+  const waiting = new Promise<string | null>(resolve => { result = resolve; });
+  let copied!: (ok: boolean) => void;
+  const clipboard = new Promise<boolean>(resolve => { copied = resolve; });
+  fixture.export.mockReturnValueOnce(waiting).mockResolvedValue("action\nfixture.export.once");
+  fixture.download.mockReturnValueOnce(false).mockReturnValue(true);
+  fixture.copy.mockReturnValueOnce(clipboard);
+  try {
+    await paint();
+    await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
+    const original = button("Export CSV");
+    await act(() => { original.click(); original.click(); });
+    expect(fixture.export).toHaveBeenCalledTimes(1);
+    expect(button("Exporting…")?.disabled).toBe(true);
+    await act(async () => { result(null); await waiting; });
+    await vi.waitFor(() => expect(fixture.copy).toHaveBeenCalledTimes(1));
+    expect(fixture.download).toHaveBeenCalledTimes(1);
+    expect(button("Exporting…")?.disabled).toBe(true);
+    expect(fixture.toast).not.toHaveBeenCalled();
+    await act(async () => { copied(true); await clipboard; });
+    await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
+    expect(fixture.toast).toHaveBeenCalledTimes(1);
+    await act(async () => { button("Export CSV").click(); });
+    expect(fixture.export).toHaveBeenCalledTimes(2);
+    expect(fixture.download).toHaveBeenCalledTimes(2);
+    expect(fixture.copy).toHaveBeenCalledTimes(1);
+  } finally {
+    result(null); copied(false);
+  }
+});
