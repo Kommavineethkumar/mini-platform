@@ -56,7 +56,106 @@ it("previews the inputs and audience before scheduling with the previewed scope"
   expect(mocks.call).toHaveBeenCalledWith("checkin.check.save.v1", expect.objectContaining({ weekday: 1, time: "09:00", previewHash: "h1" }));
 });
 
+it("discards an old preview if the schedule is edited while it loads", async () => {
+  const previewFor = (time: string) => ({ check, gathered, digest: { title: "Weekly check", body: "## Overdue", health: "at_risk" },
+    audience: check.scope.audience, scopeHash: "reviewed", when: { rule: `Every Monday at ${time}`, next: "Mon 30 Nov" }, definitions: {} });
+  let finish!: (value: ReturnType<typeof previewFor>) => void;
+  mocks.call.mockImplementation(async (action: string, input?: { time: string }) => {
+    if (action === "checkin.check.list.v1") return { checks: [] };
+    if (action === "checkin.check.preview.v1") {
+      if (input?.time === "09:00") return new Promise(resolve => { finish = resolve; });
+      return previewFor(input!.time);
+    }
+    return {};
+  });
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  await act(() => { button("Preview").click(); });
+  const time = host.querySelector<HTMLInputElement>('input[placeholder="09:00"]')!;
+  await act(() => {
+    time.value = "11:30";
+    time.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { finish(previewFor("09:00")); });
+  await flush();
+  expect(button("Preview").disabled).toBe(false);
+  expect(button("Schedule")).toBeUndefined();
+  expect(host.textContent).not.toContain("Every Monday at 09:00");
+  expect(time.value).toBe("11:30");
+  await act(async () => { button("Preview").click(); });
+  await flush();
+  expect(host.textContent).toContain("Every Monday at 11:30");
+  await act(async () => { button("Schedule").click(); });
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.save.v1")).toEqual([
+    ["checkin.check.save.v1", expect.objectContaining({ time: "11:30", previewHash: "reviewed" })],
+  ]);
+});
+
+it.each([
+  [{ period: "2026-W48", status: "publishing" }, "Publication is not confirmed yet."],
+  [{ period: "2026-W48", status: "blocked_access" }, "Not published: project access was lost."],
+  [{ period: "2026-W49", status: "published", publication: { updateId: "other" } }, "Could not confirm publication for this run."],
+  [{ period: "2026-W48", status: "published", publication: { updateId: "fixture-update" } }, "Published to the project."],
+])("reports the actual confirmation from the reviewed run: %o", async (run, message) => {
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : { run });
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  await act(async () => { button("Approve and publish").click(); });
+  await flush();
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(message);
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.approve.v1")).toEqual([
+    ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48" }],
+  ]);
+});
+
 it("asks for a project outside one", async () => {
   await act(async () => { render(<CheckPanel ctx={{ workspace: "local:me" }} />, host); });
   expect(host.textContent).toContain("needs a project");
+});
+
+it("does not carry a Weekly Check or a late approval into another signed-in account", async () => {
+  let nextAccount = false;
+  let finish!: (value: unknown) => void;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") return nextAccount ? { checks: [] } : listed;
+    if (action === "checkin.check.approve.v1") return new Promise(resolve => { finish = resolve; });
+    throw new Error("Unexpected call: " + action);
+  });
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  expect(host.textContent).toContain("New readers since your approval: Casey");
+  await act(() => { button("Approve and publish").click(); });
+  expect(finish).toBeTypeOf("function");
+  nextAccount = true;
+  await act(async () => { render(<CheckPanel ctx={{ ...ctx, account: "other-account" }} />, host); });
+  await flush();
+  expect(host.textContent).not.toContain("Casey");
+  expect(button("Approve and publish")).toBeUndefined();
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.list.v1")).toHaveLength(2);
+  await act(async () => { finish({ run: { period: "2026-W48", status: "published", publication: { updateId: "old-account-update" } } }); });
+  await flush();
+  expect(host.textContent).not.toContain("Published to the project.");
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.list.v1")).toHaveLength(2);
+});
+
+it("accepts one Weekly Check decision when Approve and Remove arrive before repaint", async () => {
+  let finish!: (value: unknown) => void;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") return listed;
+    if (action === "checkin.check.approve.v1") return new Promise(resolve => { finish = resolve; });
+    return {};
+  });
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  const actions = () => mocks.call.mock.calls.filter(([action]) => action !== "checkin.check.list.v1");
+  try {
+    await act(() => { button("Approve and publish").click(); button("Approve and publish").click(); button("Remove").click(); });
+    expect(actions()).toEqual([["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48" }]]);
+    expect(button("Remove").disabled).toBe(true);
+    await act(async () => { finish({ run: { period: "2026-W48", status: "publishing" } }); });
+    await flush();
+    expect(host.textContent).toContain("Publication is not confirmed yet.");
+    expect(button("Remove").disabled).toBe(false);
+    expect(actions()).toHaveLength(1);
+  } finally { await act(async () => { finish?.({}); }); }
 });

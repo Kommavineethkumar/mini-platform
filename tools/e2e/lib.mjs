@@ -20,14 +20,14 @@ const freePort = () => new Promise((ok, no) => { const s = createServer(); s.onc
 /**
  * The real Rust host: `mini serve --dev` on a temporary profile and workspace folder (both removed on close). Same shape as
  * startDevHost ({ url, shellToken, workspace, workspaceId, close, install }), so a check runs unchanged against either.
- * Packages from packages/*.minipkg are installed on first use, with every non-automatic capability granted.
+ * Packages are installed on first use from the supplied staging directory (default packages/).
  * `stop()` sends SIGTERM, keeps the profile and resolves only once the process has exited (it throws if the host is still
  * running after STOP_WAIT_MS; the host handles SIGTERM in crates/mini/src/main.rs). `restart()` refuses while the old process
  * is alive, otherwise starts the host again on the same profile and port (as quitting and reopening Mini does) and updates
  * `shellToken` on this object. `close()` ends whichever run is current (no wait if it has already exited) and removes both folders.
  */
 const STOP_WAIT_MS = 15000;
-export async function startRealHost(binary) {
+export async function startRealHost(binary, packageDir = resolve(here, "../../packages")) {
   const dir = mkdtempSync(join(tmpdir(), "mini-real-"));
   const workspace = join(dir, "workspace"), profile = join(dir, "profile");
   mkdirSync(workspace, { recursive: true }); mkdirSync(profile, { recursive: true });
@@ -68,7 +68,7 @@ export async function startRealHost(binary) {
   const installed = new Set();
   const install = async (appId) => {
     if (installed.has(appId)) return; installed.add(appId);
-    const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(here, "../../packages", `${appId}.minipkg`) } });
+    const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(packageDir, `${appId}.minipkg`) } });
     if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
   };
   const host = {
@@ -123,14 +123,20 @@ async function openInShell(page, url, app, name, view) {
   }
 }
 
-export async function setup() {
+export async function setup({ packageDir } = {}) {
   const binary = argBinary();
-  const host = binary ? await startRealHost(binary) : await startDevHost({ port: 0 });
+  const host = binary ? await startRealHost(binary, packageDir) : await startDevHost({ port: 0 });
   host.workspaceId ??= "local:dev";
   // The borrowed shell page (real host) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
   const dsf = Number(process.env.MINI_DSF ?? 1);
   const launch = () => chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), ...(binary ? ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] : [])] });
-  const browser = await launch();
+  let browser;
+  try {
+    browser = await launch();
+  } catch (error) {
+    await host.close();
+    throw error;
+  }
   /** Browsers launched for `fresh` views, closed with the rest. */
   const extra = [];
   const errors = [];

@@ -9,7 +9,7 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 import { approverWords, normWorkspaceAccess, sentWords } from "./workspaceAccess";
 
-const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false }));
+const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0 }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -25,7 +25,11 @@ vi.mock("./host", async (orig) => {
       portal: {
         async request(_: string, method: string, path: string, body: unknown) {
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
-          if (method === "GET" && path === "/orgs/acme/workspace-access") return { available: [], toDecide: state.waiting };
+          if (method === "GET" && path === "/orgs/acme/workspace-access") {
+            state.reads++;
+            if (state.listStatus !== 200) throw { status: state.listStatus, message: "fixture approval list unavailable" };
+            return { available: [], toDecide: state.waiting };
+          }
           if (method === "POST") {
             if (state.fail) throw { status: 409, message: "This request was already approved." };
             state.posts.push({ path, body });
@@ -49,8 +53,8 @@ function Harness() {
 }
 const waiting = () => [{ id: "war_1", workspaceId: "ws_platform", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 60_000,
   requester: { userId: "u_ines", name: "Ines Ferreira", email: "ines@acme.test" } }];
-beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; document.body.append(root); });
-afterEach(() => { act(() => render(null, root)); root.remove(); });
+beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; document.body.append(root); });
+afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, {}), root));
 
 it("lists who is asking to join which workspace", async () => {
@@ -116,4 +120,45 @@ it("words who the request goes to, and copes with a portal that does not know th
   expect(approverWords([])).toBe("Ask a workspace admin to add you");
   expect(sentWords(["Priya Nair", "B"])).toBe("Request sent to Priya Nair");
   expect(normWorkspaceAccess({})).toEqual({ available: [], mine: [], toDecide: [] });
+});
+
+it("offers approval-list recovery without recording a decision", async () => {
+  state.listStatus = 503;
+  mount();
+  await findText("Could not check workspace access requests.");
+  expect(root.textContent).not.toContain("wants to join");
+  expect(state.reads).toBe(1);
+  state.listStatus = 200;
+  press("Retry workspace requests");
+  await findText("Ines Ferreira wants to join Platform");
+  expect(state.reads).toBe(2);
+  expect(state.posts).toHaveLength(0);
+});
+
+it("keeps the approval section hidden when an older Portal lacks the route", async () => {
+  state.listStatus = 404;
+  mount();
+  await vi.waitFor(() => expect(state.reads).toBe(1));
+  expect(root.textContent).not.toContain("Workspace access");
+});
+
+it.each(["withdrawn", "changed"] as const)("dismisses the old approval once the reviewed row is %s", async (change) => {
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  press("Approve");
+  await findText("Add Ines Ferreira to Platform?");
+  const oldConfirm = [...document.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent === "Approve").at(-1)!;
+  state.waiting = change === "withdrawn" ? [] : [{ ...waiting()[0], workspaceName: "Renamed Platform" }];
+  act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } })); });
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Add Ines Ferreira to Platform?"));
+  act(() => oldConfirm.click());
+  expect(state.posts).toHaveLength(0);
+  if (change === "changed") {
+    await findText("Ines Ferreira wants to join Renamed Platform");
+    press("Approve");
+    await findText("Add Ines Ferreira to Renamed Platform?");
+    press("Approve");
+    await findText("Ines Ferreira added to Renamed Platform");
+    expect(state.posts).toHaveLength(1);
+  }
 });

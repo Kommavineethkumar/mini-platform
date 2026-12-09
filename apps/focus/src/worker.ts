@@ -4,6 +4,11 @@ type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
 type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string };
+type Preset = { title: string; minutes: number };
+const PRESETS_KEY = "focus.presets";
+const validPresets = (value: unknown): value is Preset[] => Array.isArray(value) && value.every(p =>
+  p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes >= 15 && p.minutes <= 180);
+const presetConflict = () => Object.assign(new Error("Saved presets changed. Check them before trying again."), { code: "conflict" });
 const defaults = [{minutes:25,title:"Deep block"},{minutes:50,title:"Maker hour"},{minutes:60,title:"Capital hour"},{minutes:15,title:"Quick finish"}];
 function guard(i: Input, c: WorkerCtx) { if (i.expectedWorkspace !== undefined && i.expectedWorkspace !== c.context.workspace) throw new Error("Workspace changed; reopen Focus."); }
 async function get<T>(c: WorkerCtx, key: string): Promise<T | undefined> { return (await c.cap<{value?: T}>("storage.kv", "get", {key}))?.value; }
@@ -175,7 +180,33 @@ export default defineWorker<Actions>({
  async "focus.session.alarm.v1"(i,c) { return alarm(i,c); },
  async "focus.session.digest.v1"(i,c) { return digest(i,c); },
  async "focus.digest.list.v1"(i,c) { return digestList(i,c); },
- async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,"focus.presets") ?? defaults}; },
- async "focus.presets.save.v1"(i,c) { if(!Array.isArray(i.presets) || !i.presets.every(p=>p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes>=15 && p.minutes<=180)) throw new Error("Invalid presets"); await set(c,"focus.presets",i.presets,i); return {presets:i.presets}; },
+ async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,PRESETS_KEY) ?? defaults}; },
+ async "focus.presets.save.v1"(i,c) {
+   if (!validPresets(i.presets)) throw new Error("Invalid presets");
+   if (i.expectedPresets === undefined) {
+     await set(c,PRESETS_KEY,i.presets,i);
+   } else {
+     const reviewed = i.expectedPresets;
+     if (!validPresets(reviewed)) throw new Error("Invalid reviewed presets");
+     guard(i,c);
+     const stored = await get<Preset[]>(c,PRESETS_KEY);
+     const current = stored ?? defaults;
+     if (!validPresets(current) || current.length !== reviewed.length ||
+         current.some((preset,index) => preset.title !== reviewed[index]?.title || preset.minutes !== reviewed[index]?.minutes)) {
+       throw presetConflict();
+     }
+     const result = await c.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", {
+       key: PRESETS_KEY,
+       expected: stored == null ? { present: false } : { present: true, value: stored },
+       replacement: { present: true, value: i.presets },
+       expectedWorkspace: c.context.workspace,
+     }).catch(e => {
+       if (e instanceof Error && /Unknown capability op storage\.kv\/compareExchange/i.test(e.message)) throw new Error("Update Mini before saving reviewed presets.");
+       throw e;
+     });
+     if (result?.swapped !== true) throw presetConflict();
+   }
+   return { presets: i.presets };
+ },
  async "focus.widget.active.v1"(_i,c) { const s=await status(c,false); return {kind:"markdown",title:"Focus",markdown:s.status === "idle" ? "Focus · Idle" : `Focus · ${Math.ceil(s.remainingSeconds/60)}m left`,private:true,...(s.lastDigest?{lastDigest:s.lastDigest}:{})}; },
 });

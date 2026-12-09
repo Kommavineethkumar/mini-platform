@@ -342,3 +342,57 @@ it("sends the displayed Focus block with Cancel and refreshes if it changed", as
   await vi.waitFor(() => expect(host.querySelector(".intent")?.textContent).toBe("New block"));
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("The focus block changed.");
 });
+
+it("keeps a typed preset private until saving can build on a verified list", async () => {
+  mocks.refusals.set("focus.presets.list.v1", new Error("Fixture read refused"));
+  await mount();
+  const presetName = host.querySelector<HTMLInputElement>('.custom input[placeholder]')!;
+  const save = host.querySelector<HTMLButtonElement>(".custom .sec-btn")!;
+  await act(() => {
+    presetName.value = "My new preset";
+    presetName.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(save.disabled).toBe(true);
+  expect(host.textContent).toContain("Could not load presets");
+  await act(() => { save.click(); });
+  const writes = () => mocks.inputs.filter(call => call.name === "focus.presets.save.v1");
+  expect(writes()).toEqual([]);
+
+  mocks.refusals.delete("focus.presets.list.v1");
+  const initialCalls = mocks.calls.length;
+  const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Retry presets")!;
+  await act(() => { retry.click(); });
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  expect(mocks.calls.slice(initialCalls)).toEqual(["focus.presets.list.v1"]);
+  expect(presetName.value).toBe("My new preset");
+  await act(() => { save.click(); save.click(); });
+  expect(writes()).toEqual([{ name: "focus.presets.save.v1", input: {
+    expectedWorkspace: "local:one", expectedPresets: [{ title: "Deep work", minutes: 50 }],
+    presets: [{ title: "Deep work", minutes: 50 }, { title: "My new preset", minutes: 25 }],
+  } }]);
+});
+
+it("preserves the custom preset if another view changed the saved list", async () => {
+  await mount();
+  const title = host.querySelector<HTMLInputElement>('.custom input[placeholder]')!;
+  const save = () => host.querySelector<HTMLButtonElement>(".custom-row button")!;
+  await act(() => { title.value = "Keep my draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  mocks.refusals.set("focus.presets.save.v1", new Error("Saved presets changed. Check them before trying again."));
+  await act(() => { save().click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Saved presets changed"));
+  expect(title.value).toBe("Keep my draft");
+  expect(save().disabled).toBe(true);
+  const requests = () => mocks.inputs.filter(call => call.name === "focus.presets.save.v1");
+  expect(requests()).toHaveLength(1);
+  mocks.refusals.delete("focus.presets.save.v1");
+  mocks.presets = [{ title: "Other view", minutes: 30 }];
+  const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Retry presets")!;
+  await act(() => { retry.click(); });
+  await vi.waitFor(() => expect(save().disabled).toBe(false));
+  expect(requests()).toHaveLength(1);
+  await act(() => { save().click(); });
+  expect(requests()[1]?.input).toEqual({
+    presets: [{ title: "Other view", minutes: 30 }, { title: "Keep my draft", minutes: 25 }],
+    expectedPresets: [{ title: "Other view", minutes: 30 }], expectedWorkspace: "local:one",
+  });
+});

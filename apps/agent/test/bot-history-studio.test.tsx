@@ -3,7 +3,7 @@
 // the Profile tab lists the last ones with what changed in plain words, and Restore puts one back as a new version
 // (so a restore can itself be undone). Schedules, triggers, handoffs and the picture are not versioned.
 import { act } from "preact/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BotVersion } from "../src/core/bot-history";
 import { K, convKeys } from "../src/core/store";
 import { studioHarness } from "./studioHarness";
@@ -200,4 +200,26 @@ describe("restoring a version", () => {
     expect(history().querySelector("[role='alert']")?.textContent).toContain("no longer kept");
     expect(h.stored(data, scout)?.botRole).toBe("Editor");
   });
+});
+
+it("restores a bot version once when the same control receives rapid clicks", async () => {
+  const { c, data, scout } = await h.setup();
+  await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+  await h.open(c, scout);
+  const restore = c.restoreBotVersion.bind(c);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const spy = vi.spyOn(c, "restoreBotVersion").mockImplementation(async (...args) => {
+    await pending;
+    await restore(...args);
+  });
+  const button = restoreIn(rows()[1])!;
+  try {
+    await act(() => { button.click(); button.click(); });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    await act(async () => { release(); await pending; });
+    await vi.waitFor(() => expect(kept(data, scout)).toHaveLength(3));
+    expect(h.stored(data, scout)?.botRole).toBe("Researcher");
+  } finally { release(); spy.mockRestore(); }
 });

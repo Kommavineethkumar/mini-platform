@@ -359,6 +359,32 @@ it("pages earlier drafts on request without loading current-session or other-aut
   expect(texts()).toHaveLength(12);
 });
 
+it("can retry an unavailable earlier workshop draft page without writing or exposing a teammate's draft", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const scope = b.room.scope.key;
+  const key = draftKey("000000000000", scope, ben.id);
+  const other = draftKey("000000000000", scope, asha.id);
+  await b.kv.set(key, [{ id: "mine", text: "Ben's earlier idea", at: 1 }]);
+  await b.kv.set(other, [{ id: "theirs", text: "Asha's private idea", at: 1 }]);
+  const list = vi.spyOn(b.kv, "list").mockRejectedValueOnce(new Error("Fixture read temporarily unavailable"));
+  const read = vi.spyOn(b.kv, "get");
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const ops = net.room(WORKSHOP_ROOM).log.length;
+  await b.click("View earlier drafts");
+  expect(b.text()).toContain("Mini could not read your earlier drafts on this device.");
+  expect(b.text()).not.toContain("No earlier drafts on this page.");
+  await b.click("Retry earlier drafts");
+  const texts = [...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value);
+  expect(texts).toEqual(["Ben's earlier idea"]);
+  expect(b.text()).not.toContain("could not read");
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls.map(([id]) => id)).not.toContain(other);
+  expect(swap).not.toHaveBeenCalled();
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
+  expect(a.text()).not.toContain("Ben's earlier idea");
+});
+
 it("discards only the confirmed earlier local idea and leaves the shared workshop intact", async () => {
   const net = relay();
   const { a, b } = await startWorkshop(net);

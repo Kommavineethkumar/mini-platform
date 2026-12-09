@@ -18,6 +18,11 @@ export interface SidebarEntry {
   group?: { id: string; title: string; color?: string };
   /** Opener (lineage); agent tabs nest under their chat. */
   parentId?: string;
+  /**
+   * Where this entry came from (Kin): at most 3 links, newest first, the opener first when there is one. Ids only. Never
+   * published for a private row. Additive: a shell without Kin ignores it. See `checkEntryKin`.
+   */
+  from?: KinLink[];
   pinned?: boolean;
   /** Milliseconds. Day places entries on its time spine. */
   openedAt?: number;
@@ -34,4 +39,71 @@ export interface SidebarEntry {
   private?: boolean;
   /** Context menu items; picking one sends `sidebar.action {id, action}`. */
   actions?: { id: string; label: string; destructive?: boolean }[];
+}
+
+// ---------------------------------------------------------------- Kin (ROOMS-SPEC.md 3.8; contract cases: sdk/js/contract/sidebar-kin.cases.json)
+
+/**
+ * How an entry is related to the entry it came from. `opened`: a tab opened from another tab (Browser). `found`: a page an
+ * Agent run found (`appId` names the Agent). `cites`: a note that cites a tab (Notes). Newer relations a host does not know
+ * are dropped, never refused, so an app may publish them before every host knows them.
+ */
+export type KinRel = "opened" | "found" | "cites";
+export const KIN_RELS: readonly KinRel[] = ["opened", "found", "cites"];
+/** At most this many links on one entry; more are cut, newest (first) kept. */
+export const MAX_KIN_LINKS = 3;
+const MAX_KIN_ID = 200;
+
+/**
+ * One inbound link: this entry came from the entry `id`. Ids only: never the other entry's title or address.
+ * `appId` is the app that published the other entry; absent means the same app as this one.
+ */
+export interface KinLink { rel: KinRel; id: string; appId?: string }
+
+export type KinCheck = { ok: true; from?: KinLink[] } | { ok: false; error: string };
+
+const kinObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const utf8 = (s: string) => new TextEncoder().encode(s).length;
+/** The host's id rule: 1 to 200 bytes once trimmed, no control characters. */
+function kinId(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  return s && utf8(s) <= MAX_KIN_ID && !/[\u0000-\u001f\u007f-\u009f]/.test(s) ? s : null;
+}
+
+/**
+ * The `from` of one published entry, as the host keeps it. Absent or null: none. A wrong shape is refused (`invalid_input`);
+ * an unknown `rel`, a link to the entry itself and a repeated link are dropped; more than 3 are cut to the first 3. An entry
+ * marked `private: true` keeps no `from` at all. A list that ends up empty is left out.
+ */
+export function checkEntryKin(entry: unknown): KinCheck {
+  if (!kinObj(entry)) return { ok: false, error: "entry must be an object" };
+  const v = entry.from;
+  if (v === undefined || v === null) return { ok: true };
+  if (!Array.isArray(v)) return { ok: false, error: "from must be a list of links" };
+  const self = typeof entry.id === "string" ? entry.id.trim() : "";
+  const out: KinLink[] = [];
+  const seen = new Set<string>();
+  for (const k of v) {
+    if (!kinObj(k)) return { ok: false, error: "each from link must be an object" };
+    if (typeof k.rel !== "string") return { ok: false, error: "from.rel must be a text" };
+    const id = kinId(k.id);
+    if (!id) return { ok: false, error: `from.id must be 1–${MAX_KIN_ID} characters` };
+    let appId: string | undefined;
+    if (k.appId !== undefined && k.appId !== null) {
+      const a = kinId(k.appId);
+      if (!a) return { ok: false, error: `from.appId must be 1–${MAX_KIN_ID} characters` };
+      appId = a;
+    }
+    if (!KIN_RELS.includes(k.rel as KinRel)) continue;
+    if (id === self && appId === undefined) continue;
+    const key = `${k.rel}\u001f${appId ?? ""}\u001f${id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(appId === undefined ? { rel: k.rel as KinRel, id } : { rel: k.rel as KinRel, id, appId });
+  }
+  if (entry.private === true) return { ok: true };
+  const from = out.slice(0, MAX_KIN_LINKS);
+  return from.length ? { ok: true, from } : { ok: true };
 }

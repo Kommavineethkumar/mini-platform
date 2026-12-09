@@ -188,6 +188,8 @@ function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
   return { collab, kv, setScope(s: CollabScope) { cur = s; [...subs].forEach((cb) => cb(s)); } };
 }
 
+import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
+
 const host = document.createElement("div");
 document.body.append(host);
 const opened: { close(): void }[] = [];
@@ -1115,6 +1117,44 @@ describe("Canvas chat", () => {
     expect(chat.reads.at(-1)).toEqual({ user: "usr_me", seq: 3 });
   });
 
+  it("lets IME finish a room chat mention and sends only on a fresh Enter", async () => {
+    const chat = chatNet();
+    const asha = await teammate("Asha Rao", "member", "usr_asha");
+    asha.setPresence({ cursor: { x: 1, y: 1 } });
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "Welcome");
+    mocks.messages = chat.api("usr_me");
+    await mount({ ...teamScope("member"), workspaceId: "acc_1/ws_1" });
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()).toBeTruthy());
+
+    const area = need(composer(), "Canvas room chat composer");
+    await act(() => { area.focus(); });
+    const key = async (options: KeyboardEventInit, keyCode?: number) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...options });
+      if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
+      await act(() => { area.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    await typeIn("確認 @as");
+    expect(host.querySelector('[role="option"]')?.textContent).toBe("Asha Rao");
+    expect(await key({ key: "Enter", isComposing: true })).toBe(false);
+    expect(await key({ key: "Escape" }, 229)).toBe(false);
+    expect(host.querySelector('[role="option"]')?.textContent).toBe("Asha Rao");
+    expect(area.value).toBe("確認 @as");
+    expect(document.activeElement).toBe(area);
+    expect(chat.posts).toEqual([]);
+
+    expect(await key({ key: "Enter" })).toBe(true);
+    expect(area.value).toBe("確認 @Asha Rao ");
+    expect(await key({ key: "Enter", repeat: true })).toBe(true);
+    expect(chat.posts).toEqual([]);
+    expect(area.value).toBe("確認 @Asha Rao ");
+    expect(await key({ key: "Enter" })).toBe(true);
+    await vi.waitFor(() => expect(chat.posts.map(post => post.body)).toEqual(["確認 @{user:usr_asha}"]));
+    await vi.waitFor(() => expect(chat.messages.at(-1)?.body).toBe("確認 @{user:usr_asha}"));
+  });
+
   const otherProject = (): CollabScope => {
     const base = teamScope("member");
     const other = { ...base, projectId: "project_2" };
@@ -1248,6 +1288,43 @@ describe("Canvas chat", () => {
     await click(chatButton());
     await vi.waitFor(() => expect(composer()?.value).toBe(""));
     expect(chat.posts).toHaveLength(1);
+  });
+
+  it("retries reading the private chat draft without closing chat or writing a message", async () => {
+    const chat = chatNet(), device = fakeKv();
+    mocks.messages = chat.api("usr_me");
+    mocks.kv = device;
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await typeIn("Private review thoughts");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    const key = need([...device.store.keys()].find(k => k.includes("chat")), "chat draft key");
+    const saved = device.store.get(key);
+    await click(button("Close chat"));
+    const get = device.get.bind(device);
+    const reads: string[] = [];
+    let refuse = true;
+    const read = vi.spyOn(device, "get").mockImplementation(async (k) => {
+      if (k === key || k === `${key}:sending`) reads.push(k);
+      if (k === key && refuse) { refuse = false; throw new Error("Temporary private read failure"); }
+      return get(k);
+    });
+    const write = vi.spyOn(device, "compareExchange");
+    try {
+      await click(chatButton());
+      await vi.waitFor(() => expect(host.textContent).toContain("could not read the saved draft"));
+      expect(composer()?.disabled).toBe(true);
+      expect(button("Retry reading draft")).not.toBeNull();
+      await click(button("Retry reading draft"));
+      await vi.waitFor(() => expect(composer()?.value).toBe("Private review thoughts"));
+      expect(composer()?.disabled).toBe(false);
+      expect(reads).toEqual([`${key}:sending`, key, `${key}:sending`, key]);
+      expect(write).not.toHaveBeenCalled();
+      expect(device.store.get(key)).toEqual(saved);
+      expect(chat.posts).toEqual([]);
+    } finally { read.mockRestore(); write.mockRestore(); }
   });
 
   it("holds a saved Canvas send after interruption and checks the exact receipt without resending", async () => {
@@ -2554,3 +2631,34 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it("dismisses just one Canvas refused message before the panel repaint", async () => {
+  let finish!: (ok: boolean) => void;
+  const pending = new Promise<boolean>(resolve => { finish = resolve; });
+  const dismiss = vi.fn(() => pending);
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [
+      { clientId: "original", from: "user:usr_me", conversation: "fixture", body: "First refused draft", at: 1 },
+      { clientId: "neighbor", from: "user:usr_me", conversation: "fixture", body: "Other refused draft", at: 2 },
+    ], dismissRefusal: dismiss, me: "user:usr_me", names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const paint = async (visible: CanvasChat) => {
+    await act(async () => { render(<ChatPanel chat={visible} peers={[]} onClose={() => {}} />, host); });
+  };
+  const buttons = () => [...host.querySelectorAll("button")].filter(b => b.textContent === "Dismiss refused message");
+  await paint(chat);
+  try {
+    const [one, two] = buttons();
+    await act(() => { one.click(); one.click(); two.click(); });
+    expect(dismiss.mock.calls).toEqual([["original"]]);
+    expect(buttons().every(b => b.disabled)).toBe(true);
+    await act(async () => { finish(true); });
+    await paint({ ...chat, refusals: chat.refusals.slice(1) });
+    expect((host.querySelector('textarea[aria-label="Refused message text"]') as HTMLTextAreaElement)?.value).toBe("Other refused draft");
+    expect(buttons()[0]?.disabled).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  } finally { await act(async () => { finish(true); }); }
+});

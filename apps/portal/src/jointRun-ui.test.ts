@@ -90,6 +90,78 @@ it("does not show or submit a delayed order from a workspace the requester left"
   expect(fx.request.mock.calls.every(call => call[1] === "GET")).toBe(true);
 });
 
+it("keeps the submitted proposal fixed while its confirmation is delayed or unconfirmed", async () => {
+  let loseReply!: (reason: Error) => void;
+  let proposalId = "";
+  const checks: string[] = [];
+  const pendingReply = new Promise((_, reject) => { loseReply = reject; });
+  const workspace = (id: string) => ({ id, name: id, slug: id });
+  fx.request.mockImplementation(async (_account, method, path, body) => {
+    if (method === "POST") {
+      proposalId = body.requestId;
+      return pendingReply;
+    }
+    if (path.includes("/joint-runs/")) {
+      checks.push(path);
+      return { jointRun: { id: proposalId, workOrder: { id: "accepted-order" },
+        requestingWorkspace: workspace("first"), producingWorkspace: workspace("producing"), sponsorWorkspace: workspace("sponsor"),
+        ceilingMicros: checks.length === 1 ? 99_000 : 50_000, roles: { requester: true },
+        events: [{ kind: "proposed", by: "asker" }], estimate: { basis: { model: "fixture-model" } },
+      } };
+    }
+    if (path.endsWith("/workspaces")) return { workspaces: ["first", "producing", "sponsor"].map(workspace) };
+    if (path.endsWith("/joint-runs")) return { jointRuns: [] };
+    expect(path).toBe("/workspaces/first/work-orders");
+    return { sent: [{ id: "accepted-order", objective: "Joint review", status: "accepted",
+      from: workspace("first"), to: workspace("producing") }], received: [] };
+  });
+  await show();
+  await click("Propose who pays");
+  await vi.waitFor(() => expect(field<HTMLSelectElement>("Requesting workspace")?.options).toHaveLength(4));
+  await select("Requesting workspace", "first");
+  await vi.waitFor(() => expect(opts()).toEqual(["", "accepted-order"]));
+  await select("Accepted work order", "accepted-order");
+  await select("Sponsor (the one that pays)", "sponsor");
+  await type("Cost ceiling (USD)", "0.05");
+  await type("Model (for the estimate)", "fixture-model");
+  const submitted = () => fx.request.mock.calls.filter(call => call[1] === "POST");
+  await click("Propose");
+  await vi.waitFor(() => expect(submitted()).toHaveLength(1));
+  for (const name of ["Requesting workspace", "Accepted work order", "Sponsor (the one that pays)", "Cost ceiling (USD)",
+    "Model (for the estimate)", "Expected input tokens", "Expected output tokens"]) {
+    expect(field<HTMLInputElement | HTMLSelectElement>(name)?.disabled, name).toBe(true);
+  }
+  expect(button("Cancel")?.disabled).toBe(true);
+  expect(root.textContent).toContain("Sending the reviewed proposal");
+  await act(async () => { button("Cancel")?.click(); button("Propose")?.click(); });
+  expect(field<HTMLInputElement>("Cost ceiling (USD)")?.value).toBe("0.05");
+  expect(submitted()[0]?.[3]).toMatchObject({ ceilingMicros: 50_000, sponsorWorkspaceId: "sponsor",
+    workOrder: { id: "accepted-order", requestingWorkspaceId: "first", producingWorkspaceId: "producing" } });
+  await act(async () => loseReply(new Error("synthetic confirmation loss")));
+  await vi.waitFor(() => expect(button("Check proposal receipt")?.disabled).toBe(false));
+  expect(field<HTMLInputElement>("Cost ceiling (USD)")?.disabled).toBe(true);
+  expect(field<HTMLInputElement>("Cost ceiling (USD)")?.value).toBe("0.05");
+  expect(button("Propose")?.disabled).toBe(true);
+  expect(submitted()).toHaveLength(1);
+  await click("Check proposal receipt");
+  await vi.waitFor(() => expect(checks).toHaveLength(1));
+  await vi.waitFor(() => expect(button("Check proposal receipt")?.disabled).toBe(false));
+  expect(field<HTMLInputElement>("Cost ceiling (USD)")?.disabled).toBe(true);
+  expect(root.textContent).not.toContain("Proposal recorded for");
+  expect(button("Propose who pays")?.disabled).toBe(true);
+
+  await click("Check proposal receipt");
+  await vi.waitFor(() => expect(root.textContent).toContain("Proposal recorded for accepted-order"));
+  expect(field<HTMLInputElement>("Cost ceiling (USD)")).toBeNull();
+  expect(button("Check proposal receipt")).toBeUndefined();
+  expect(checks).toEqual([0, 1].map(() => `/orgs/org/joint-runs/${proposalId}`));
+  expect(submitted()).toHaveLength(1);
+
+  await click("Propose who pays");
+  expect(field<HTMLInputElement>("Cost ceiling (USD)")?.value).toBe("");
+  expect(button("Propose")?.disabled).toBe(true);
+});
+
 if (process.env.MINI_P58_PORTAL) it("recovers proposal, approval and reviewed settlement on a real Portal", async () => {
   const { MINI_P58_PORTAL: base, MINI_P58_ORG: org, MINI_P58_REQUESTER: requester, MINI_P58_SPONSOR_TOKEN: sponsorToken,
     MINI_P58_REQUESTER_ID: requesterId, MINI_P58_SPONSOR_ID: sponsorId, MINI_P58_PRODUCER_TOKEN: producerToken, MINI_P58_FROM: from, MINI_P58_TO: to, MINI_P58_SPONSOR: sponsor, MINI_P58_ORDER: order,

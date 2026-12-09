@@ -6,7 +6,7 @@ import { WorkspacesHome, roleLabel, splitWorkspaces, workspaceSub } from "./sect
 import { SessionProvider, useBoot } from "./session";
 import { ToastHost } from "./kitx";
 
-const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, requests: [] as string[], asked: false, askFails: false, offer: false }));
+const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, offer: false }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -26,9 +26,11 @@ vi.mock("./host", async (orig) => {
           const u = new URL(path, "https://test.invalid").pathname;
           if (u === "/orgs/acme/workspaces") return { workspaces: state.workspaces };
           if (u === "/orgs/acme/workspace-access") {
+            if (state.accessStatus !== 200) throw { status: state.accessStatus, message: "fixture access read failed" };
             return { available: !state.offer ? [] : [{ workspaceId: "platform", name: "Platform", slug: "platform", approvers: ["Priya Nair"], request: state.asked ? { id: "war_1", status: "pending" } : null }] };
           }
           if (method === "POST" && u === "/workspaces/platform/access-requests") {
+            await state.accessHold;
             if (state.askFails) throw { status: 503, message: "down" };
             state.asked = true;
             return { request: { id: "war_1", status: "pending" }, approvers: ["Priya Nair"] };
@@ -58,7 +60,7 @@ function Harness() {
   return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), h(WorkspacesHome, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string) => ({ id, slug: id, name, ...(role ? { role } : {}) });
-beforeEach(() => { state.role = "member"; state.failCounts = false; state.asked = false; state.askFails = false; state.offer = false; state.requests.length = 0; document.body.append(root); });
+beforeEach(() => { state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.offer = false; state.requests.length = 0; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, {}), root));
 
@@ -155,4 +157,51 @@ it("keeps the button and says why when the request fails", async () => {
   await findText("down");
   expect(root.textContent).toContain("Needs access");
   expect(root.textContent).not.toContain("Requested");
+});
+
+it.each([false, true])("offers a read-only access-list retry after an outage (member: %s)", async (member) => {
+  state.workspaces = member ? [ws("product", "Product", "member")] : [];
+  state.accessStatus = 503;
+  state.offer = true;
+  mount();
+  await findText("Could not check which workspaces you can request access to.");
+  if (member) await findText("Product");
+  expect(root.textContent).not.toContain("No workspaces yet");
+  expect(root.textContent).not.toContain("Request access");
+  const from = state.requests.length;
+  state.accessStatus = 200;
+  click("Retry workspace access");
+  await findText("Request goes to Priya Nair");
+  expect(state.requests.slice(from)).toEqual(["GET /orgs/acme/workspace-access"]);
+});
+
+it("keeps the existing empty view for an older Portal without access requests", async () => {
+  state.workspaces = [];
+  state.accessStatus = 404;
+  mount();
+  await findText("No workspaces yet");
+  expect(root.textContent).not.toContain("Retry workspace access");
+});
+
+it("sends one access request while pending and allows a separate retry after refusal", async () => {
+  state.workspaces = [];
+  state.offer = true;
+  state.askFails = true;
+  let release!: () => void;
+  state.accessHold = new Promise<void>(resolve => { release = resolve; });
+  mount();
+  await findText("Request goes to Priya Nair");
+  const button = root.querySelector<HTMLButtonElement>('button[aria-label="Request access to Platform"]')!;
+  act(() => { button.click(); button.click(); });
+  const writes = () => state.requests.filter(s => s === "POST /workspaces/platform/access-requests");
+  expect(writes()).toHaveLength(1);
+  await vi.waitFor(() => expect(button.disabled).toBe(true));
+  release();
+  await findText("down");
+  await vi.waitFor(() => expect(button.disabled).toBe(false));
+  expect(writes()).toHaveLength(1);
+  state.askFails = false;
+  click("Request access");
+  await findText("Requested");
+  expect(writes()).toHaveLength(2);
 });

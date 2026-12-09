@@ -43,7 +43,7 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
-import { MemoryEngine, files as memoryFiles, forget, recall, remember, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { MemoryEngine, files as memoryFiles, forget, recall, remember, roomFields, roomOfContext, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
 import {
@@ -414,7 +414,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
     ...(web?.length ? { web } : {}),
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
-  const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project };
+  const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context)) };
   // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
   const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
   const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
@@ -594,6 +594,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       model: modelId,
       primaryModel: bot ? bot.botModel ?? cfg.model ?? undefined : undefined,
       research: cfg.research,
+      labsStain: cfg.labsStain,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
@@ -856,6 +857,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       provider,
       model: modelId,
       research: roleSpec?.research ?? false,
+      labsStain: cfg.labsStain,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
       contextWindow,
@@ -1438,6 +1440,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       model: modelId,
       primaryModel: bot.botModel ?? cfg.model ?? undefined,
       research: cfg.research,
+      labsStain: cfg.labsStain,
       maxSteps: stepCap,
       thinking: bot.botThinking ?? cfg.thinking,
       contextWindow,
@@ -2134,6 +2137,7 @@ export default {
       model: modelId,
       primaryModel: conv.botModel ?? cfg.model ?? undefined,
       research: cfg.research,
+      labsStain: cfg.labsStain,
       maxSteps: stepCap,
       thinking: conv.botThinking ?? cfg.thinking,
       contextWindow,

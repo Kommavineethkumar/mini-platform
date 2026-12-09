@@ -7,6 +7,7 @@
 // of state/savedLayouts.ts; nothing here changes them.
 import { CORE, DETENTS, MIN_PANE, columnSlots, columns, dockOf, sidePanelOf, type Mode, type ShellLayout, type ViewItem } from "./layout";
 import { bundleLayout, captureLayout, cleanName, matchesSaved, parseSavedLayout, type BundleEnv, type BundleResult, type SavedLayout } from "./savedLayouts";
+import { checkEntryKin } from "@mini/types";
 import { keyOf, pilesOf, timeOf, type Pile, type SbEntry } from "./sidebarModel";
 
 // ---------------------------------------------------------------- types
@@ -157,7 +158,8 @@ export function refOf(e: SbEntry): EntryRef | null {
   if (t) r.title = t;
   const u = cleanUrl(e.url);
   if (u) r.url = u;
-  return r;
+  // Kin the app published (only present while the Kin lab is on, see `kinEntries`), oldest added first so the newest leads.
+  return kinLinksOf(e).reduceRight((ref, k) => addKin(ref, k), r);
 }
 export const refKey = (r: Pick<EntryRef, "appId" | "id">) => keyOf(r);
 
@@ -245,6 +247,7 @@ export function syncRoom(room: Room, l: ShellLayout, entries: readonly SbEntry[]
     // An app that published nothing yet keeps what the room remembered for that pane.
     tabs[k] = !t.active && !t.recent.length && before && viewAt(l, k, env.maxCols)?.appId === paneAppOf(room, k) ? before : t;
   }
+  keepKin(tabs, room);
   const focusKey = focusedId ? paneKeyOf(l, focusedId, env.maxCols) : null;
   return { ...room, layout, tabs, focus: room.zoom ? room.focus : focusKey ?? room.focus, updatedAt: env.now };
 }
@@ -538,13 +541,156 @@ export function suggestionText(l: ShellLayout, appName: (appId: string) => strin
   return `You keep opening ${main}${d ? `${main ? " with " : ""}${d.appId === CORE ? "Settings" : appName(d.appId)} in the dock` : ""}.`;
 }
 
-// ---------------------------------------------------------------- Kin (shell half: "opened")
+// ---------------------------------------------------------------- Kin (spec 3.8)
 
 /** Add an inbound link to a room's copy of an entry. At most 3, newest first; unknown relations are refused. */
 export function addKin(ref: EntryRef, link: KinLink): EntryRef {
   if (!KIN_RELS.includes(link.rel)) return ref;
+  if (link.from.appId === ref.appId && link.from.id === ref.id) return ref;
   const rest = (ref.from ?? []).filter((x) => !(x.from.appId === link.from.appId && x.from.id === link.from.id && x.rel === link.rel));
   return { ...ref, from: [link, ...rest].slice(0, 3) };
+}
+
+/**
+ * The links an entry published (`SbEntry.from`), in the model's shape: the other side's app defaults to the entry's own,
+ * and `at` is when the entry was opened. A private or redacted entry has none, whatever it published.
+ */
+export function kinLinksOf(e: SbEntry): KinLink[] {
+  if (isPrivate(e) || !e.from) return [];
+  const c = checkEntryKin(e);
+  if (!c.ok || !c.from) return [];
+  const at = e.openedAt ?? e.lastActiveAt ?? 0;
+  return c.from.map((k) => ({ rel: k.rel, from: { appId: k.appId ?? e.appId, id: k.id }, at }));
+}
+
+/**
+ * The rows Rooms works from. With the Kin lab off every published `from` is taken away, so nothing draws it and nothing
+ * stores it. With it on, a link that points at a private or redacted row is taken away (a private entry is never the
+ * target of one). The same array comes back when nothing changes.
+ */
+export function kinEntries(entries: readonly SbEntry[], on: boolean): readonly SbEntry[] {
+  if (!entries.some((e) => e.from)) return entries;
+  const hidden = on ? new Set(entries.filter(isPrivate).map(keyOf)) : null;
+  let changed = false;
+  const out = entries.map((e) => {
+    if (!e.from) return e;
+    const { from, ...rest } = e;
+    let next: SbEntry = rest;
+    if (hidden && !isPrivate(e)) {
+      const kept = from.filter((k) => !hidden.has(keyOf({ appId: k.appId ?? e.appId, id: k.id })));
+      next = kept.length === from.length ? e : kept.length ? { ...rest, from: kept } : rest;
+    }
+    if (next !== e) changed = true;
+    return next;
+  });
+  return changed ? out : entries;
+}
+
+/** Autosave rebuilds a pane's refs from the live rows: keep the kin the room already remembered for the same entries. */
+function keepKin(tabs: Partial<Record<PaneKey, PaneTabs>>, before: Room): void {
+  const old = new Map<string, KinLink[]>();
+  for (const r of roomRefs(before)) if (r.from?.length) old.set(refKey(r), r.from);
+  if (!old.size) return;
+  const same = (a: KinLink, b: KinLink) => a.rel === b.rel && a.from.appId === b.from.appId && a.from.id === b.from.id;
+  const merge = (r: EntryRef): EntryRef => {
+    const was = old.get(refKey(r));
+    // The links the row publishes now lead; the remembered ones follow, at most 3 in all.
+    return was ? was.reduce((ref, k) => (ref.from?.some((x) => same(x, k)) ? ref : { ...ref, from: [...(ref.from ?? []), k].slice(0, 3) }), r) : r;
+  };
+  for (const [k, t] of Object.entries(tabs) as [PaneKey, PaneTabs][]) tabs[k] = { active: t.active ? merge(t.active) : null, recent: t.recent.map(merge) };
+}
+
+/** Which way a relative is: the entry came from it, or it came from the entry. */
+export type KinDir = "from" | "to";
+export interface KinRelative {
+  /** `refKey` of the relative. */
+  key: string;
+  rel: KinRel;
+  dir: KinDir;
+  /** The live row, or null when it is closed (or not published here). */
+  entry: SbEntry | null;
+  /** What to call it: its title, the title a room remembered, or null when nothing is known. */
+  title: string | null;
+  /** A private or redacted row: drawn as "A private tab", never with its title. */
+  private: boolean;
+  /** The room it belongs to, or null in the hallway (or closed with no room). */
+  room: Room | null;
+}
+
+/** The one-word label under a relative's title: how it is related to the entry whose kin is shown. */
+export function kinLabel(rel: KinRel, dir: KinDir): string {
+  const from: Record<KinRel, string> = { opened: "opened it", found: "found it", cites: "cited by it", made: "made it", forked: "forked into it" };
+  const to: Record<KinRel, string> = { opened: "opened from it", found: "found by it", cites: "cites it", made: "made by it", forked: "forked from it" };
+  return (dir === "from" ? from : to)[rel];
+}
+
+export interface KinGraph {
+  /** The relatives of one entry: where it came from first (newest link first), then what came from it (newest first). */
+  of(key: string): KinRelative[];
+}
+
+/**
+ * Every kin link the sidebar knows: the `from` of live rows (`kinEntries` already applied) and the copies rooms keep on
+ * their refs, so a link outlives the row it sits on. Children are capped at 12 per entry, opener chains are not walked.
+ */
+export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): KinGraph {
+  const byKey = new Map(entries.map((e) => [keyOf(e), e] as const));
+  const refs = new Map<string, EntryRef>();
+  for (const r of rooms) {
+    for (const x of roomRefs(r)) {
+      const had = refs.get(refKey(x));
+      if (!had || (x.from?.length && !had.from?.length)) refs.set(refKey(x), x);
+    }
+  }
+  type Edge = { child: string; parent: string; rel: KinRel; at: number };
+  const edges = new Map<string, Edge>();
+  const add = (child: string, links: readonly KinLink[]) => {
+    for (const k of links) {
+      const parent = keyOf(k.from);
+      const id = `${child}|${parent}|${k.rel}`;
+      if (parent !== child && !edges.has(id)) edges.set(id, { child, parent, rel: k.rel, at: k.at });
+    }
+  };
+  for (const e of entries) add(keyOf(e), kinLinksOf(e));
+  const privateKey = (k: string) => { const e = byKey.get(k); return !!e && isPrivate(e); };
+  for (const [k, r] of refs) if (!privateKey(k)) add(k, r.from ?? []);
+  const up = new Map<string, Edge[]>(), down = new Map<string, Edge[]>();
+  for (const e of edges.values()) {
+    up.set(e.child, [...(up.get(e.child) ?? []), e]);
+    down.set(e.parent, [...(down.get(e.parent) ?? []), e]);
+  }
+  const roomOfKey = (k: string, e: SbEntry | undefined) => (e ? roomOfEntry(rooms, e) : rooms.find((r) => roomRefs(r).some((x) => refKey(x) === k)) ?? null);
+  const rel = (k: string, edge: Edge, dir: KinDir): KinRelative => {
+    const e = byKey.get(k);
+    const priv = !!e && isPrivate(e);
+    return { key: k, rel: edge.rel, dir, entry: e ?? null, title: priv ? null : e?.title || refs.get(k)?.title || null, private: priv, room: roomOfKey(k, e) };
+  };
+  return {
+    of(key) {
+      if (privateKey(key)) return [];
+      const ups = (up.get(key) ?? []).map((x) => rel(x.parent, x, "from"));
+      const downs = (down.get(key) ?? []).filter((x) => !privateKey(x.child)).sort((a, b) => b.at - a.at).slice(0, 12).map((x) => rel(x.child, x, "to"));
+      return [...ups, ...downs];
+    },
+  };
+}
+
+/** The relatives of one entry (spec 3.8 `kinOf`). */
+export const kinOf = (entries: readonly SbEntry[], rooms: readonly Room[], key: string): KinRelative[] => kinGraph(entries, rooms).of(key);
+
+/** What is announced when kin is shown: "Showing 3 related: 1 opened it, 2 opened from it". */
+export function kinAnnouncement(list: readonly KinRelative[]): string {
+  if (!list.length) return "No related tabs";
+  const counts = new Map<string, number>();
+  for (const r of list) counts.set(kinLabel(r.rel, r.dir), (counts.get(kinLabel(r.rel, r.dir)) ?? 0) + 1);
+  return `Showing ${list.length} related: ${[...counts].map(([l, n]) => `${n} ${l}`).join(", ")}`;
+}
+
+/** The kin mark's words: "Opened from Ring buffers" when the opener is known, else "3 related". */
+export function kinMarkLabel(list: readonly KinRelative[]): string {
+  const opener = list.find((r) => r.dir === "from" && r.rel === "opened");
+  if (opener) return `Opened from ${opener.private ? "a private tab" : opener.title ?? "a closed tab"}${list.length > 1 ? `, ${list.length} related` : ""}`;
+  return `${list.length} related`;
 }
 
 // ---------------------------------------------------------------- storage

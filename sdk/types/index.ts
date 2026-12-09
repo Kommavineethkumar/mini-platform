@@ -302,6 +302,9 @@ export interface Scope { kind: ScopeKind; id?: string }
 
 export interface Context { account?: string; org?: string; workspace: string; project?: string }
 
+/** The Room (sidebar Rooms) the shell's window is in, as the Customs lab tells the Agent (`room` bridge message). */
+export interface RoomContext { id: string; name: string }
+
 export type Actor =
   | { kind: "user" }
   | { kind: "app"; appId: string }
@@ -581,6 +584,9 @@ export type BridgeMessage =
   | { mini: 1; type: "motion"; motion: "system" | "full" | "reduced" }
   // Who is looking at widgets: locked, presenting (screen sharing), `privacy.widgetsWhenLocked` and the organisation's ceilings. Pass widget output through `redactWidgetOutput` with it (AK9).
   | { mini: 1; type: "audience"; audience: AudienceContext }
+  // Customs (labs, core setting `labs.customs`): the Room the window is in, `null` once it leaves one or the lab goes off. Sent only
+  // to the Agent, only while the lab is on; `init` carries `room` when there is one. `mini.room` and `mini.on("room")`.
+  | { mini: 1; type: "room"; room: RoomContext | null }
   // Widget suggestions (AK10, CONTRACT § 3.7): an app → shell `widgets.suggest` (answered with `widgets.suggest.result {re, accepted, reason?}`);
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }
@@ -698,6 +704,7 @@ export interface MetricsSnapshot {
 export interface MetricsHistory { intervalMs: number; capacity: number; samples: { t: number; cpu: number; rssBytes: number; g: Record<string, [number, number]> }[] }
 
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
+export { KIN_RELS, MAX_KIN_LINKS, checkEntryKin, type KinCheck, type KinLink, type KinRel } from "./sidebar"; // Kin: where an entry came from (ROOMS-SPEC.md 3.8)
 export type { EngineActionRequest, EngineActionResult, BrowserTabDrag, TabDragState } from "./ui";
 
 /** host.process run/start: arguments are passed directly, without a shell. */

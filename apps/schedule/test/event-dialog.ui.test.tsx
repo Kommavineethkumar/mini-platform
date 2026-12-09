@@ -124,3 +124,30 @@ it("Escape leaves delete review instead of dropping the draft, and returns focus
   });
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it("does not create an event while Enter confirms composed text or is held", async () => {
+  const onSave = vi.fn(async () => {});
+  await show({ onSave });
+  const input = title();
+  const enter = (init: KeyboardEventInit = {}, fallback = false) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
+    if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
+    input.dispatchEvent(event);
+    return event;
+  };
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "設計レビュー";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(enter({ isComposing: true }).defaultPrevented).toBe(false);
+    input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(enter({}, true).defaultPrevented).toBe(false);
+    expect(enter({ repeat: true }).defaultPrevented).toBe(true);
+  });
+  expect(onSave).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe("設計レビュー");
+  await act(() => { expect(enter().defaultPrevented).toBe(true); });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "設計レビュー" }), "everyone");
+});

@@ -71,6 +71,13 @@ export interface MemoryItem {
   about?: About;
   /** A roll-up of finished tasks. `parts` is the source of `text`, so one part can be removed and the text rebuilt. */
   digest?: Digest;
+  /**
+   * Customs (labs): the Room the run that wrote it was in. A run in a Room reads only untagged (shared) items and its own
+   * Room's; a run with no Room reads everything. Absent on everything written outside a Room, and on every older item.
+   */
+  room?: string;
+  /** The Room's name when the item was written, for the sheet. */
+  roomName?: string;
 }
 
 /** The person, organisation or decision an item is about. */
@@ -102,6 +109,9 @@ export interface MemoryContext {
   chatId?: string;
   workspaceName?: string;
   projectName?: string;
+  /** Customs (labs): the Room the run is in. Set only while the lab is on and the window is in a Room (see `rooms.ts`). */
+  room?: string;
+  roomName?: string;
 }
 
 /** Who is writing, and what the host knows about the run behind it. */

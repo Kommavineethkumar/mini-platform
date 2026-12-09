@@ -79,3 +79,30 @@ it.each(["pause", "resume", "cancel", "complete"] as const)("refuses %s from a v
   expect(c.store.get("focus.session")).toEqual(newer);
   expect(spy.mock.calls.filter(([id, op]) => id === "schedule" || id === "notify" || op === "compareExchange")).toHaveLength(0);
 });
+
+it("lets only one preset list change win if two views loaded the same list", async () => {
+  const c = fake();
+  const { presets: reviewed } = await worker["focus.presets.list.v1"]({}, c) as { presets: { title: string; minutes: number }[] };
+  const first = { title: "First window", minutes: 35 }, second = { title: "Second window", minutes: 55 };
+  const save = worker["focus.presets.save.v1"];
+  const results = await Promise.allSettled([
+    save({ presets: [...reviewed, first], expectedPresets: reviewed, expectedWorkspace: "local:one" }, c),
+    save({ presets: [...reviewed, second], expectedPresets: reviewed, expectedWorkspace: "local:one" }, c),
+  ]);
+  expect(results.map(r => r.status)).toEqual(["fulfilled", "rejected"]);
+  expect(results[1]).toMatchObject({ reason: { code: "conflict" } });
+  expect(c.store.get("focus.presets")).toEqual([...reviewed, first]);
+  const { presets: rebased } = await worker["focus.presets.list.v1"]({}, c) as { presets: unknown[] };
+  await save({ presets: [...rebased, second], expectedPresets: rebased, expectedWorkspace: "local:one" }, c);
+  expect(c.store.get("focus.presets")).toEqual([...reviewed, first, second]);
+});
+
+it("does not overwrite newer presets or fall back to an unguarded write", async () => {
+  const c = fake({ legacy: true });
+  const original = [{ title: "Saved elsewhere", minutes: 30 }];
+  c.store.set("focus.presets", original);
+  const save = worker["focus.presets.save.v1"];
+  await expect(save({ presets: [], expectedPresets: [], expectedWorkspace: "local:one" }, c)).rejects.toMatchObject({ code: "conflict" });
+  await expect(save({ presets: [], expectedPresets: original, expectedWorkspace: "local:one" }, c)).rejects.toThrow(/Update Mini/);
+  expect(c.store.get("focus.presets")).toEqual(original);
+});

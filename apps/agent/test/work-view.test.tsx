@@ -21,14 +21,14 @@ function task(o: Partial<WorkTask> = {}): WorkTask {
   };
 }
 
-function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = []) {
+function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = [], readScheduled?: () => Promise<ScheduledRun[]>) {
   const root = document.createElement("div");
   document.body.appendChild(root);
   const workAct = vi.fn(async () => ({ outcome: "done" as const }));
   let waiting = [...scheduled];
   const startScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
   const dismissScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
-  const c = { loadWork: async () => {}, workAct, scheduledRuns: async () => waiting, startScheduledRun, dismissScheduledRun, state: { convs: [{ id: "b1", title: "Triage", bot: true }] } } as unknown as Controller;
+  const c = { loadWork: async () => {}, workAct, scheduledRuns: readScheduled ?? (async () => waiting), startScheduledRun, dismissScheduledRun, state: { convs: [{ id: "b1", title: "Triage", bot: true }] } } as unknown as Controller;
   // The page draws each bot's avatar in its state, which it reads from the view's sessions and runs.
   const s = {
     convs: [{ id: "b1", title: "Triage", bot: true }],
@@ -88,6 +88,49 @@ describe("the Work page's scheduled runs", () => {
     expect(actOnRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
   });
 
+  it("offers a read-only retry when the scheduled queue could not be loaded", async () => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    const read = vi.fn<() => Promise<ScheduledRun[]>>()
+      .mockRejectedValueOnce(new Error("Fixture queue read failed"))
+      .mockResolvedValueOnce([run]);
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run], read);
+    const queue = () => root.querySelector('[aria-label="Scheduled runs waiting for you"]');
+    await vi.waitFor(() => expect(queue()?.textContent ?? "").toContain("Could not load scheduled runs"));
+    expect(button(root, "Start")).toBeUndefined();
+    expect(button(root, "Dismiss")).toBeUndefined();
+    await act(() => { button(root, "Retry scheduled runs")!.click(); });
+    await vi.waitFor(() => expect(queue()?.textContent ?? "").toContain("Daily check"));
+    expect(queue()?.textContent).not.toContain("Could not load");
+    expect(button(root, "Start")?.disabled).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(startScheduledRun).not.toHaveBeenCalled();
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
+  });
+
+  it("can find a newly waiting run without closing an initially empty Work page", async () => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    let finish!: (rows: ScheduledRun[]) => void;
+    const read = vi.fn<() => Promise<ScheduledRun[]>>()
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [], read);
+    const queue = () => root.querySelector('[aria-label="Scheduled runs waiting for you"]');
+    await vi.waitFor(() => expect(queue()?.textContent ?? "").toContain("No scheduled runs are waiting."));
+    await act(() => { button(root, "Check scheduled runs")!.click(); });
+    expect(queue()?.textContent).toContain("Checking scheduled runs");
+    expect(queue()?.textContent).not.toContain("No scheduled runs are waiting.");
+    expect(button(root, "Check scheduled runs")?.disabled).toBe(true);
+    expect(button(root, "Start")).toBeUndefined();
+    await act(() => { finish([run]); });
+    await vi.waitFor(() => expect(queue()?.textContent).toContain("Daily check"));
+    expect(button(root, "Start")?.disabled).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(startScheduledRun).not.toHaveBeenCalled();
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
+  });
+
   it("lists a bot's schedules that wait for the owner, and starts or drops each from there", async () => {
     const due = Date.now() - 60_000;
     const runs: ScheduledRun[] = [
@@ -103,7 +146,8 @@ describe("the Work page's scheduled runs", () => {
     expect(startScheduledRun).toHaveBeenCalledWith("b1", `daily@${due}`);
     await act(async () => { [...root.querySelector('[aria-label="Scheduled runs waiting for you"]')!.querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!.click(); await new Promise((r) => setTimeout(r, 0)); });
     expect(dismissScheduledRun).toHaveBeenCalledWith("b1", `weekly@${due}`);
-    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')?.textContent).toContain("No scheduled runs are waiting.");
+    expect(button(root, "Check scheduled runs")?.disabled).toBe(false);
   });
 });
 

@@ -16,7 +16,10 @@ from collections import Counter, OrderedDict
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAP = os.path.normpath(os.path.join(HERE, '..', 'mini-vision-gap'))
 BRANCH = 'claude/project-thread-95n8c5'
-BUILDING = 'Being built on branch %s (TypeScript side)' % BRANCH
+LABS_BRANCH = 'claude/project-thread-ho08o6'
+BUILDING = ('Merged to main (PR 7, from branch %s): shipped on the TypeScript side, opt-in. '
+            'The Rust host half of Trust is being built separately on its own branch.' % BRANCH)
+LABS = 'Built behind Labs on %s (first step)' % LABS_BRANCH
 
 # --------------------------------------------------------------------------
 # Flows
@@ -304,10 +307,12 @@ def concept_gap(c):
 
 FIRST = [
     dict(n='Rooms, with Kin', href='rooms-spec.html', cost='M', building=True,
+         status='Merged to main (PR 7, from branch %s): shipped on the TypeScript side, opt-in; see ROOMS-BUILT.md' % BRANCH,
          spec='ROOMS-SPEC.md (13 PR-sized steps)', flows=['TAB-18'],
          ev=[('missing', 'Rooms: 0 of 26 spec requirements are covered by Rooms code; 7 have building blocks the spec reuses.', 'shell-sidebar.md §11'),
              ('missing', 'Screen 02, Rooms and Kin: no rooms module, no Miniature, no kinOf, no Hallway.', 'shell-sidebar.md §8')]),
     dict(n='One approval card + Trust ledger, with Earned leash', href='trust-spec.html', cost='M', building=True,
+         status='Merged to main (PR 7, from branch %s): shipped on the TypeScript side, opt-in; see TRUST-BUILT.md. The Rust host half of Trust is being built separately on its own branch' % BRANCH,
          spec='TRUST-SPEC.md (15 PR-sized steps)', flows=['AGT-13', 'AGT-15', 'AGT-16', 'AGT-54', 'AGT-59'],
          ev=[('partial', 'The card exists as RequestCard and the Requests page, without the four cells What / Where / Cost / Undo.', 'agent-trust.md §8'),
              ('partial', 'Rules carry expiresAt in the host, but there is no ledger view of uses, last use or source, and no Strike.', 'agent-trust.md §8'),
@@ -330,40 +335,49 @@ QUEUE = [
          spec='moonshots.html#stain; CRITIQUE.md §8.2',
          ev=[('missing', 'Screen 09: no origin tag on data; the agent has only a per-turn tainted boolean that picks a memory scope.', 'browse.md §8'),
              ('missing', 'No stain on values, no wash with a contact, no Vouch step.', 'agent-trust.md §8 (name-only)')],
-         pr='Carry an origin on values: strings the browser wraps as untrusted (apps/browser/src/core/injection.ts) keep a tag through the agent guard (apps/agent/src/core/guard.ts) onto tool arguments, and a call that would send one raises a "stained" flag on the request. Tests only; the hatching on the approval card (being built) comes next.'),
+         pr='Carry an origin on values: strings the browser wraps as untrusted (apps/browser/src/core/injection.ts) keep a tag through the agent guard (apps/agent/src/core/guard.ts) onto tool arguments, and a call that would send one raises a "stained" flag on the request. Tests only; the hatching on the approval card (merged) comes next.',
+         built=LABS + ': agent-side origin tracking (apps/agent/src/core/stain.ts) and a "stained" flag on the run step for calls that send page text out of Mini. Not yet shown on the approval card: the Rust host has to carry the flag on the request, and the card has to draw it.'),
     dict(n='Kin: pull a thread', href='sidebar.html#kin', S=4, U=4, F=3, top=3, size='M',
-         spec='ROOMS-SPEC.md §3.8, open question 11', after='Rooms (being built)', flows=['TAB-18'],
+         spec='ROOMS-SPEC.md §3.8, open question 11', after='Rooms (merged)', flows=['TAB-18'],
          ev=[('missing', 'SbEntry has no kin field and no app publishes one; needs a contract change in packages/types.', 'shell-sidebar.md §11 (3.8)')],
-         pr='Add an optional from: KinLink[] to SbEntry in packages/types and have the Browser publish "opened" from a tab\'s opener (the default in DECISIONS.md R11), with a contract test. "Show kin" in the sidebar is the next PR.'),
+         pr='Add an optional from: KinLink[] to SbEntry in packages/types and have the Browser publish "opened" from a tab\'s opener (the default in DECISIONS.md R11), with a contract test. "Show kin" in the sidebar is the next PR.',
+         built=LABS + ': from: KinLink[] on sidebar entries (sdk/types/sidebar.ts, contract cases in sdk/js/contract/sidebar-kin.cases.json); the Browser publishes "opened" from a tab\'s opener, and Rooms shows the kin mark and "Show kin". The Rust host\'s sidebar entry check still drops from, so it works only in tests until the host passes it through. Flow TAB-18 keeps its reported status.'),
     dict(n='Change it by pointing', href='settings.html#point', S=4, U=4, F=3, top=4, size='L',
          spec='settings.html#point; settings-looks.md §7 slice 10',
          ev=[('missing', 'Shape by pointing: Missing; the layout editor\'s Inspector is numeric geometry.', 'settings-looks.md §5')],
-         pr='A part registry: each region in ui/shell/src/frame/layoutEdit/shellRegions.ts names the settings ids that style it, with a test that every id resolves in Settings search. The pointing overlay reads it in the next PR.'),
+         pr='A part registry: each region in ui/shell/src/frame/layoutEdit/shellRegions.ts names the settings ids that style it, with a test that every id resolves in Settings search. The pointing overlay reads it in the next PR.',
+         built=LABS + ': the part registry (ui/shell/src/frame/layoutEdit/partRegistry.ts, with a test that every id resolves in Settings search) and the pointing overlay, opened from the palette command "Change it by pointing".'),
     dict(n='Earned leash', href='agent.html#probation', S=4, U=4, F=3, top=5, size='M',
-         spec='TRUST-SPEC.md §6.12, steps 9b and 9c', after='the Trust ledger (being built)', flows=['AGT-12', 'AGT-15'],
+         spec='TRUST-SPEC.md §6.12, steps 9b and 9c', after='the Trust ledger (merged on the TypeScript side; the Rust host half is being built)', flows=['AGT-12', 'AGT-15'],
          ev=[('missing', 'None found: no clean-use counter, rewind-aware reset, proposal card or ceilings.', 'agent-trust.md §8')],
-         pr='The pure half of TRUST-SPEC step 9b on the TypeScript side: leashProposal and maxLeash in ui/shell/src/state/trustModel.ts with the spec\'s table (streak 2 gives none, 3 gives level 2, send and delete never pass 2, pay and install never propose).'),
+         pr='The pure half of TRUST-SPEC step 9b on the TypeScript side: leashProposal and maxLeash in ui/shell/src/state/trustModel.ts with the spec\'s table (streak 2 gives none, 3 gives level 2, send and delete never pass 2, pay and install never propose).',
+         built=LABS + ': the pure model in ui/shell/src/state/leash.ts (streak per kind and place, maxLeash read off the Trust matrix, leashProposal, accept, decline and rewind) and the proposal card frame/LeashProposal.tsx. Kept out of trustModel.ts because the Trust branch is changing it; no Labs switch, because nothing shows until the card is wired into the ledger.'),
     dict(n='Visible hands: grab to steer', href='agent.html#hands', S=4, U=4, F=3, top=2, size='M',
          spec='agent.html#hands; screen 05', flows=['AGT-68', 'AGT-09'],
          ev=[('partial', 'Browser only: an agent cursor, highlight and label, and a control bar with Pause and Take over. No named cursor per agent, no trail, no grab to take over.', 'agent-trust.md §8 (read)')],
-         pr='Grab to pause: a press on the agent cursor in apps/browser/src/overlay.ts pauses the run through the existing ControlBar pause, and the cursor keeps a short trail of its last three targets (none under reduced motion).'),
+         pr='Grab to pause: a press on the agent cursor in apps/browser/src/overlay.ts pauses the run through the existing ControlBar pause, and the cursor keeps a short trail of its last three targets (none under reduced motion).',
+         built=LABS + ': grab to pause and a trail of the last three targets, in the Browser for off-screen engine pages (the Chromium pack). Native pages need engine-side overlay work in crates/.'),
     dict(n='Passing paper: lend, give, copy', href='frontier.html#passing-paper', S=4, U=4, F=2, top=6, size='L',
-         spec='frontier.html#passing-paper; screen 92', after='Rooms and the approval card (being built)',
+         spec='frontier.html#passing-paper; screen 92', after='Rooms and the approval card (merged)',
          ev=[('missing', 'Screen 92: no symbols for it anywhere in ui/shell, ui/kit or apps.', 'portal.md §2b')],
-         pr='Pure model: a pane-share record {mode lend | give | copy, holder, canEdit, revokedAt} and a "What crossed" log entry in ui/shell/src/state, with tests that revoking ends a lend and never touches a copy. No network yet.'),
+         pr='Pure model: a pane-share record {mode lend | give | copy, holder, canEdit, revokedAt} and a "What crossed" log entry in ui/shell/src/state, with tests that revoking ends a lend and never touches a copy. No network yet.',
+         built=LABS + ': the model and a local store (ui/shell/src/state/passingPaper.ts), "Pass this pane…" and "What crossed" in a pane\'s View options, with Lend / Give / Copy and End lend. A preview: nothing is sent, the record stays on this device.'),
     dict(n='Customs: a wall for what it remembers', href='moonshots.html#customs', S=4, U=4, F=2, top=7, size='L',
-         spec='moonshots.html#customs; CRITIQUE.md §8.1', after='Rooms (being built)',
+         spec='moonshots.html#customs; CRITIQUE.md §8.1', after='Rooms (merged)',
          ev=[('missing', 'No report searched for Customs; it stands on Rooms, which have 0 of 26 requirements shipped.', 'shell-sidebar.md §11; CRITIQUE.md §8.1')],
-         pr='Tag each agent memory write with the room it was made in (apps/agent/src/core/memory) so a later run can be limited to one room; no wall yet, only the tag and a test that a run in room A cannot read room B\'s tagged items.'),
+         pr='Tag each agent memory write with the room it was made in (apps/agent/src/core/memory) so a later run can be limited to one room; no wall yet, only the tag and a test that a run in room A cannot read room B\'s tagged items.',
+         built=LABS + ': Agent notes carry the room they were written in, a run in a room reads only shared notes and its own room\'s, and the shell tells only the Agent its room through a new room bridge message (CONTRACT §5). The Memory sheet shows a room chip. No wall at the border yet.'),
     dict(n='What it can touch', href='portal.html#touch', S=3, U=5, F=4, top=8, size='M', first=5,
          spec='portal.html#touch; screens 14 and 47', flows=['LIB-03', 'LIB-04', 'LIB-05', 'LIB-09', 'BLD-02'],
          ev=[('partial', 'capabilityInfo gives one sentence per capability, shown as a list: no lit map, no press-to-revoke, no new access lit on update.', 'portal.md §2b')],
-         pr='A CapabilityMap component over ui/shell/src/pages/common/capabilities.ts (lit tiles, amber for sensitive, each tile also a sentence for screen readers), shown in InstallFlow\'s permission review in place of the list.'),
+         pr='A CapabilityMap component over ui/shell/src/pages/common/capabilities.ts (lit tiles, amber for sensitive, each tile also a sentence for screen readers), shown in InstallFlow\'s permission review in place of the list.',
+         built=LABS + ': CapabilityMap in the install, update and incoming reviews (lit, dim, amber, New on update, each tile pressable to decline), and press-to-revoke on an app\'s Library page through the existing revokeGrant. No undo after a revoke yet.'),
     dict(n='The bar knows the pane', href='command.html#bar', S=3, U=5, F=3, top=10, size='L', first=3,
          spec='command.html#bar; start-command.md §7 item 18',
          flows=['SRC-01', 'SRC-02', 'SRC-05', 'SRC-06', 'SRC-15', 'SRC-16', 'SRC-17', 'SRC-18'],
          ev=[('partial', 'Screen 07: the palette is centred in the window, not anchored to the pane; no previews.', 'start-command.md §3')],
-         pr='Anchor ⌘K to the focused pane: Palette.tsx reads the focused pane\'s rect from Panes.tsx, opens over it and lists that app\'s own verbs first. Previews of a verb\'s result are the next PR.'),
+         pr='Anchor ⌘K to the focused pane: Palette.tsx reads the focused pane\'s rect from Panes.tsx, opens over it and lists that app\'s own verbs first. Previews of a verb\'s result are the next PR.',
+         built=LABS + ': ⌘K opens over the focused pane (panes 420px wide or more) with a tab pointing at it, and the app\'s own commands lead under "In <app>" with a small boost while typing. The global hotkey palette stays unanchored. Previews not built.'),
     dict(n='Ask from where it asked', href='browse.html#ask-where', S=3, U=5, F=3, top=None, size='S',
          spec='browse.html#ask-where; browse.md §12 item 9', flows=['BRW-12', 'BRW-15'],
          ev=[('partial', 'Screen 10: a permission bar with Allow / Block and a remember box, not anchored to the asking element.', 'browse.md screens')],
@@ -420,6 +434,10 @@ def concept_out(c):
     o['flows'] = c.get('flows', [])
     o['ft'] = tally(o['flows']) if o['flows'] else None
     o['gap'] = round(concept_gap(c), 3)
+    # An item waits only on work that is not merged yet. Everything it stood on
+    # (Rooms, the approval card, the TypeScript Trust ledger) is on main now.
+    o['waits'] = bool(c.get('after')) and '(merged' not in c['after']
+    o['built'] = c.get('built', '')
     if 'S' in c:
         o['su'] = c['S'] * c['U']
         o['score'] = round(o['su'] * o['gap'], 1)
@@ -436,7 +454,7 @@ for i, c in enumerate(queue_out):
 # --------------------------------------------------------------------------
 data = OrderedDict(
     generated='by gen-build-data.py from flows-data.js and ../mini-vision-gap/*.md',
-    branch=BRANCH, building=BUILDING,
+    branch=BRANCH, building=BUILDING, labsBranch=LABS_BRANCH, labs=LABS,
     labels=LABEL, order=STATUS_ORDER,
     sources=[dict(file=s['file'], title=s['title'], scope=s['scope'], light=s['light'], quote=s['quote'],
                   remark=s['remark'], used=SRC_USED.get(i, 0)) for i, s in enumerate(SOURCES)],
@@ -492,23 +510,26 @@ w('')
 w('| # | Pick | Status in the reports | Linked flows |')
 w('|---|---|---|---|')
 for i, c in enumerate(first_out):
-    st = BUILDING if c['building'] else ('; '.join('%s: %s (%s)' % (LABEL[e['s']], e['t'], e['cite']) for e in c['ev']))
+    st = c['status'] if c['building'] else ('; '.join('%s: %s (%s)' % (LABEL[e['s']], e['t'], e['cite']) for e in c['ev']))
     if c['building']:
-        st += '. Today: ' + '; '.join('%s (%s)' % (LABEL[e['s']], e['cite']) for e in c['ev'])
+        st += '. The reports, written before the merge: ' + '; '.join('%s (%s)' % (LABEL[e['s']], e['cite']) for e in c['ev'])
     w('| %d | [%s](%s) (%s) | %s | %s |' % (i + 1, c['n'], c['href'], c['cost'], st, fmt_t(c['ft']) if c['ft'] else '—'))
 w('')
 w('## Next build queue')
 w('')
-w('Ranked by value times gap. **Value** is Surprise x Usefulness from `CRITIQUE.md` (§2, §7.1, §8.1; the top ten of §8.3 is marked). **Gap** is the concept\'s own status in the reports (Missing 1, Partial 0.6, Shipped but unverified 0.2, Shipped 0), averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card + Trust ledger are not in the queue: they are being built now on `%s`. Items that stand on them say so.' % BRANCH)
+w('Ranked by value times gap. **Value** is Surprise x Usefulness from `CRITIQUE.md` (§2, §7.1, §8.1; the top ten of §8.3 is marked). **Gap** is the concept\'s own status in the reports (Missing 1, Partial 0.6, Shipped but unverified 0.2, Shipped 0), averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card + Trust ledger are not in the queue: they are merged to main (PR 7, from `%s`), shipped on the TypeScript side and opt-in, and the Rust host half of Trust is being built separately on its own branch. Items that stood on them say so in the After column and can start now.' % BRANCH)
 w('')
-w('| # | Concept | S x U | Gap | Score | Size | Comes from | After | First PR-sized step |')
-w('|---|---|---:|---:|---:|:-:|---|---|---|')
+w('%d items have a first step built on `%s`, each behind an off-by-default switch in Settings › Labs except Earned leash, which has nothing to show until it is wired into the Trust ledger (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
+    sum(1 for c in queue_out if c['built']), LABS_BRANCH, ', '.join('%d %s' % (c['rank'], c['n']) for c in queue_out if c['built'])))
+w('')
+w('| # | Concept | S x U | Gap | Score | Size | Comes from | After | First PR-sized step | Built so far |')
+w('|---|---|---:|---:|---:|:-:|---|---|---|---|')
 for c in queue_out:
     tag = ' (top ten #%d)' % c['top'] if c['top'] else ''
     pick = ' (build-first #%d)' % c['first'] if c.get('first') else ''
-    w('| %d | [%s](%s)%s%s | %d | %.2f | %.1f | %s | %s | %s | %s |' % (
+    w('| %d | [%s](%s)%s%s | %d | %.2f | %.1f | %s | %s | %s | %s | %s |' % (
         c['rank'], c['n'], c['href'], tag, pick, c['su'], c['gap'], c['score'], c['size'], c['spec'],
-        c.get('after') or '—', c['pr'].replace('|', '/')))
+        c.get('after') or '—', c['pr'].replace('|', '/'), c['built'].replace('|', '/') or '—'))
 w('')
 w('Evidence behind each gap:')
 w('')
@@ -520,8 +541,11 @@ for c in queue_out:
         parts = ['no report assessed it']
     w('%d. **%s**: %s' % (c['rank'], c['n'], ' '.join(p if p.endswith('.') else p + '.' for p in parts)))
 w('')
-now = [c for c in queue_out if not c.get('after')]
-w('Can start now, without waiting on the branch (%d of %d, in queue order): %s.' % (len(now), len(QUEUE), ', '.join('%d %s' % (c['rank'], c['n']) for c in now)))
+now = [c for c in queue_out if not c['waits']]
+if len(now) == len(QUEUE):
+    w('Can start now: all %d. Nothing in the queue waits on unmerged work.' % len(QUEUE))
+else:
+    w('Can start now, without waiting on unmerged work (%d of %d, in queue order): %s.' % (len(now), len(QUEUE), ', '.join('%d %s' % (c['rank'], c['n']) for c in now)))
 w('')
 w('Not in the queue: Pointer tail, Shutter, Mise en place, Cue sheet and the other wave-two and wave-three ideas in `PRODUCT.md`, because no report assessed them. Add a row to the script with its evidence once one does.')
 w('')

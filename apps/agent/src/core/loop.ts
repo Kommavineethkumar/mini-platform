@@ -19,7 +19,7 @@ import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, runDream, type MemoryContext } from "./memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, roomFields, roomOfContext, runDream, type MemoryContext } from "./memory";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -859,6 +859,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     for (const [id, prompt] of saved.prompts) guard.prompts.set(id, prompt);
   }
   if (input.resume?.guard?.flagged) guard.flag(input.resume.guard.source ?? "", input.resume.guard.reasons);
+  // Labs (Stain, off by default): with the switch on, the task keeps the text it read from web pages and where it came from.
+  if (opts.labsStain === true) guard.enableStain();
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
@@ -1160,6 +1162,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     chatId: conv.id,
     workspaceName: opts.context?.workspaceName,
     projectName: conv.project ?? opts.context?.projectName,
+    // Customs (labs): the Room the run started in, as recorded on the run (a resumed run keeps its Room).
+    ...roomFields(roomOfContext(run.context)),
   };
   const memory = new MemoryEngine({ kv: p.store, person: p.personStore, config: memCfg, now, tz: opts.tzOffsetMinutes });
   const canRemember = offered.some((a) => a.id === "agent.memory.remember.v1");
@@ -2402,7 +2406,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       run.sites = [...guard.approved];
       await saveRun();
     }
-    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}) };
+    // Labs (Stain): a call that would send text read from a web page out of Mini carries a "stained" flag (never with the switch off).
+    const stain = simulated ? undefined : guard.stainFor(action.id, input, risk);
+    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
     textSeg = undefined;
@@ -2565,6 +2571,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       let content = resultForModel(extracted.output);
       if (web.web) {
+        guard.recordStain(web.source, cleanOutput.output);
         content = wrapUntrusted(action.id, web, content);
         if (web.flagged) {
           const f = guard.flag(web.source, web.reasons);

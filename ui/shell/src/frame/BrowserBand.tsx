@@ -188,8 +188,14 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
   }, [text, edited]);
   useEffect(() => {
     const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) onClose(false); };
+    // A click inside an app frame or a native Browser surface is not a pointer event in the shell document.
+    const blur = () => onClose(false);
     document.addEventListener("pointerdown", down, true);
-    return () => document.removeEventListener("pointerdown", down, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("blur", blur);
+    };
   }, []);
 
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
@@ -206,7 +212,8 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (rows.length) { setRows([]); setEdited(false); } else onClose(true); }
   };
   return (
-    <div ref={box} class={`bb-addr nodrag${geo ? "" : " centered"}`} style={geo ? { left: geo.left, width: geo.width } : undefined} data-testid="band-address">
+    <div ref={box} class={`bb-addr nodrag${geo ? "" : " centered"}`} style={geo ? { left: geo.left, width: geo.width } : undefined} data-testid="band-address"
+      onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) onClose(false); }}>
       <div class={`bb-field${s.private ? " private" : ""}${s.agent ? " agent" : ""}`}>
         <span class="bb-ic" aria-hidden="true"><Icon name={s.private ? "eyeoff" : "search"} size={14} /></span>
         <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls="bb-list" aria-autocomplete="list"

@@ -6,8 +6,8 @@ import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WOR
 export type FilesActions = {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
-  "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf> } };
-  "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean }; output: { path: string; bytes: number; checkpointId?: string } };
+  "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
+  "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
   "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
@@ -248,7 +248,7 @@ export default defineWorker<FilesActions>({
     try {
       const { content } = await readWire(ctx, path);
       await noteRecent(ctx, path, size, meta.mtime ?? Date.now());
-      return { path, size, preview: previewOf(path, content, size, maxBytes) };
+      return { path, size, preview: previewOf(path, content, size, maxBytes), revision: contentHash(content) };
     } catch {
       return { path, size, preview: { kind: "binary", size, summary: `Binary or unreadable file · ${formatBytes(size)}` } };
     }
@@ -261,11 +261,21 @@ export default defineWorker<FilesActions>({
     if (bytes > MAX_FILE_BYTES) throw new Error(`Writes are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
     const before = await stat(ctx, path);
     if (before.exists && before.kind !== "file") throw new Error(`${path} is not a regular file and cannot be written here.`);
+    const expected = input.expectedRevision;
+    const stale = () => new Error("The file changed since you opened it. Review the current file before saving again.");
+    let checked: string | undefined;
+    if (expected !== undefined) {
+      if (typeof expected !== "string" || !/^[0-9a-f]{16}$/.test(expected) || !before.exists) throw stale();
+      checked = (await readWire(ctx, path)).content;
+      if (contentHash(checked) !== expected) throw stale();
+    }
     let checkpointId: string | undefined;
     if (input.checkpoint !== false && before.exists && before.kind === "file") checkpointId = (await makeCheckpoint(ctx, path, "Before write")).checkpoint.id;
+    // Preflight only: host.fs.write is not an atomic compare-and-write against external processes.
+    if (checked !== undefined && (await readWire(ctx, path)).content !== checked) throw stale();
     await ctx.cap("host.fs", "write", { path: hostPath(path), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
     await noteRecent(ctx, path, bytes);
-    return { path, bytes, ...(checkpointId ? { checkpointId } : {}) };
+    return { path, bytes, ...(checkpointId ? { checkpointId } : {}), ...(expected === undefined ? {} : { revision: contentHash(input.content) }) };
   },
 
   async "files.create.v1"(input, ctx) {

@@ -69,6 +69,8 @@ export async function spillOutput(
 export interface ReadOutputOptions {
   offset?: number;
   length?: number;
+  /** Allow the viewer to distinguish a failed store read from missing output. */
+  reportReadError?: boolean;
   /** A regular expression (case-insensitive; a plain substring when it is not valid) to match lines against. */
   grep?: string;
 }
@@ -100,7 +102,10 @@ function matcher(grep: string): (line: string) => boolean {
 /** Read a slice (or the lines matching `grep`) of a spilled output; undefined when the ref is unknown or gone. */
 export async function readStepOutput(store: KvStore, outputRef: string, opts: ReadOutputOptions = {}): Promise<ReadOutputResult | undefined> {
   if (typeof outputRef !== "string" || !outputRef.startsWith("out:")) return undefined;
-  const raw = await store.get<unknown>(outputRef).catch(() => undefined);
+  const raw = await store.get<unknown>(outputRef).catch((error: unknown) => {
+    if (opts.reportReadError) throw error;
+    return undefined;
+  });
   const doc: SpilledOutput | undefined =
     typeof raw === "string" ? { v: 1, action: "tool", text: raw, chars: raw.length } : raw && typeof raw === "object" && typeof (raw as SpilledOutput).text === "string" ? (raw as SpilledOutput) : undefined;
   if (!doc) return undefined;

@@ -19,6 +19,7 @@ function whatChanged(v: BotVersion, older: BotVersion | undefined): string {
 export function BotHistory({ c, conv, versions, running }: { c: Controller; conv: Conversation; versions: readonly BotVersion[] | undefined; running: boolean }) {
   const id = useFieldId("bs-history");
   const [failed, setFailed] = useState("");
+  const restoring = useRef(false);
   const [busy, setBusy] = useState<number | undefined>();
   const [error, setError] = useState("");
   const [restored, setRestored] = useState(false);
@@ -43,7 +44,8 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
   }, [load]);
 
   const restore = async (v: BotVersion) => {
-    if (busy !== undefined || running) return;
+    if (restoring.current || running) return;
+    restoring.current = true;
     setBusy(v.at);
     setError("");
     setRestored(false);
@@ -53,6 +55,7 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
     } catch (e) {
       setError(saveErrorText(e, conv.title));
     } finally {
+      restoring.current = false;
       setBusy(undefined);
     }
   };

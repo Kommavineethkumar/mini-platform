@@ -253,11 +253,29 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
   const [failure, setFailure] = useState<string>();
-  const load = () => c.scheduledRuns().then(setRuns, () => setRuns([]));
-  useEffect(() => { void load(); }, [bots]);
-  if (!runs.length && !failure) return null;
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const readRevision = useRef(0);
+  const load = async () => {
+    const revision = ++readRevision.current;
+    setChecking(true);
+    try {
+      const latest = await c.scheduledRuns();
+      if (revision !== readRevision.current) return;
+      setRuns(latest);
+      setLoadFailed(false);
+    } catch {
+      if (revision !== readRevision.current) return;
+      setRuns([]);
+      setLoadFailed(true);
+    } finally {
+      if (revision === readRevision.current) setChecking(false);
+    }
+  };
+  useEffect(() => { void load(); return () => { readRevision.current++; }; }, [bots]);
+  if (!bots && !runs.length && !failure && !loadFailed) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
-    if (acting.current) return;
+    if (acting.current || loadFailed || checking) return;
     acting.current = true;
     setBusy(true);
     setFailure(undefined);
@@ -270,8 +288,18 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
   };
   return (
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
-      <header><h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3><Pill kind="agent">{runs.length}</Pill></header>
+      <header>
+        <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
+        {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
+        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={() => void load()}>Check scheduled runs</Button>}
+      </header>
+      {checking && <p role="status">Checking scheduled runs…</p>}
+      {!checking && !loadFailed && !runs.length && <p>No scheduled runs are waiting.</p>}
       {failure && <p class="bs-error" role="alert">{failure}</p>}
+      {loadFailed && <div class="bs-row">
+        <p class="bs-error" role="alert">Could not load scheduled runs.</p>
+        <Button size="sm" disabled={busy || checking} onClick={() => void load()}>Retry scheduled runs</Button>
+      </div>}
       {!!runs.length && <ul class="ag-mail-list">
         {runs.map((r) => (
           <li key={`${r.botId}:${r.id}`}>
@@ -279,8 +307,8 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
             <span class="ag-mail-subject">{r.label}</span>
             {r.source === "app" || r.source === "heartbeat" ? <span class="muted">{r.app ? `from ${r.app}` : "from an agent"}{r.results === "ask" ? " · its answer stays with you" : ""}</span> : null}
             <span class="muted">due {ago(r.scheduledAt)}</span>
-            <Button size="sm" kind="primary" disabled={busy} onClick={() => void act(r, true)}>Start</Button>
-            <Button size="sm" kind="ghost" disabled={busy} onClick={() => void act(r, false)}>Dismiss</Button>
+            <Button size="sm" kind="primary" disabled={busy || checking} onClick={() => void act(r, true)}>Start</Button>
+            <Button size="sm" kind="ghost" disabled={busy || checking} onClick={() => void act(r, false)}>Dismiss</Button>
           </li>
         ))}
       </ul>}

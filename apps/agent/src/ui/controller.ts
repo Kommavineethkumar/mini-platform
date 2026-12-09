@@ -38,6 +38,7 @@ import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } f
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
+import { cleanRoom, roomFields } from "../core/memory/rooms";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
@@ -252,6 +253,7 @@ export class Controller {
   private work?: ControllerWork;
   private workLoading?: Promise<ControllerWork>;
   private disposed = false;
+  private memoryRead?: symbol;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
   private wakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -427,6 +429,7 @@ export class Controller {
       provider: pm.provider,
       model: pm.model,
       research: this.state.research,
+      labsStain: cfg.labsStain,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
       contextWindow: windowFor(this.state.models, pm.provider, pm.model),
@@ -438,7 +441,8 @@ export class Controller {
       rememberTasks: cfg.rememberTasks,
       autoCompact: cfg.autoCompact,
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
-      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org },
+      // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
+      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom() },
       origin: "ui" as const,
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: this.state.interactionMode,
@@ -452,6 +456,15 @@ export class Controller {
     // follow-ups included (Prompt 42).
     const prepared = conv ? this.playbookRuns.get(conv.id) : undefined;
     return prepared ? playbookRunOptions(prepared, base, this.state.actions) : base;
+  }
+
+  /** The Room the shell says this window is in (Customs, labs), as run context fields; none outside a Room or with the lab off. */
+  private customsRoom(): { room?: string; roomName?: string } {
+    try {
+      return roomFields(cleanRoom((this.mini as { room?: unknown }).room));
+    } catch {
+      return {}; // an older SDK, or outside the shell
+    }
   }
 
   private makeSession(conversationId?: string): AgentSession {
@@ -2666,11 +2679,20 @@ export class Controller {
   }
 
   closeMemory() {
+    this.memoryRead = undefined;
     this.set({ memory: { ...this.state.memory, open: false } });
   }
 
   async loadMemory() {
     const ctx = this.memoryContext();
+    const account = this.mini.context?.account;
+    const read = Symbol();
+    this.memoryRead = read;
+    const isCurrent = () => {
+      if (this.disposed || this.memoryRead !== read || this.mini.context?.account !== account) return false;
+      const now = this.memoryContext();
+      return now.workspace === ctx.workspace && now.org === ctx.org && now.project === ctx.project && now.chatId === ctx.chatId;
+    };
     // The names the notes do not hold: a chat's title and a project's name head their files.
     const names = {
       chats: Object.fromEntries(this.state.convs.map((c) => [c.id, c.title])),
@@ -2682,9 +2704,10 @@ export class Controller {
     };
     try {
       const { items: mine, others, files, commits } = await this.memory.sheet(ctx, { names });
+      if (!isCurrent()) return;
       this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
     } catch (e) {
-      this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
+      if (isCurrent()) this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
     }
   }
 

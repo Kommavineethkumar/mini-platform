@@ -96,6 +96,19 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .agent-bar .ab-pulse { position: absolute; inset: 0; border-radius: var(--r-round); box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent) 45%, transparent); animation: ab-pulse 1.8s ease-out infinite; }
 @keyframes ab-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent) 45%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
 @media (prefers-reduced-motion: reduce) { .agent-bar .ab-pulse { animation: none; } }
+/* Visible hands (Labs, ui/HandsLayer.tsx; screen 05): a press target on the agent's cursor, the trail of its last targets and the
+   hint after a grab. Over off-screen pages only; the engine draws the cursor, outline and label in the page itself. */
+.hands-layer { position: absolute; inset: 0; z-index: 2; /* style-ok: above the off-screen page canvas, under the control bar */ pointer-events: none; overflow: hidden; }
+.hands-trail { position: absolute; pointer-events: none; transition: opacity 2.4s var(--ease); }
+.hands-trail.box { border-radius: var(--r-md); box-shadow: 0 0 0 1.5px var(--agent-line); /* style-ok: the engine's own target outline, drawn as a ring */ background: color-mix(in srgb, var(--agent) 5%, transparent); }
+.hands-trail.dot { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--agent); }
+.hands-grab { position: absolute; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; pointer-events: auto; cursor: grab; touch-action: none; }
+.hands-grab:hover { box-shadow: 0 0 0 2px var(--agent-wash); /* style-ok: a focus-like ring in the agent wash, no kit ring for it */ }
+.hands-grab:active { cursor: grabbing; }
+.hands-grab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.hands-hint { position: absolute; display: inline-flex; align-items: center; height: 22px; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); font-size: var(--fs-meta); color: var(--ink2); white-space: nowrap; pointer-events: none; }
+:root[data-motion="reduced"] .hands-trail { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .hands-trail { transition: none; } }
 .agent-bar .ab-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .agent-bar b { font-weight: var(--fw-semibold); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agent-bar .sub { color: var(--muted); font-size: var(--fs-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

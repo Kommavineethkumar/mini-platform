@@ -1148,7 +1148,12 @@ export interface RunOptions {
   rememberTasks?: boolean;
   /** Summarise older messages when the context nears 75% of the window (default true). */
   autoCompact?: boolean;
-  context?: { workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string };
+  /**
+   * Where the run is. `room` and `roomName`: the Room the shell's window is in, sent only while the Customs lab is on
+   * (`labs.customs`); notes the run saves are tagged with it and it reads only shared notes and that Room's
+   * (core/memory/rooms.ts). Kept on the run (`Run.context`), so a memory action the run calls reads the same Room.
+   */
+  context?: { workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string; room?: string; roomName?: string };
   /** The context a sub-agent's calls run in: the project its parent's chat is scoped to. */
   scope?: RunContext;
   /** Memory settings (the Agent's settings, read once per run). Absent: the defaults. */
@@ -1785,3 +1790,14 @@ export interface BotPastChat extends BotPastChatSummary {
  */
 export type StartFreshRefusal = "not_found" | "not_a_bot" | "empty" | "running" | "unsent" | "queued" | "deleting" | "full";
 export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversation: Conversation } | { ok: false; reason: StartFreshRefusal };
+
+// ---------------------------------------------------------------- Labs: Stain (core/stain.ts)
+
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
+  labsStain?: boolean;
+}
+export interface Step {
+  /** Labs (Stain): this call would send text read from a web page out of Mini. Set before the call; the host's request for it is `request`. */
+  stain?: import("./stain").StainFlag;
+}

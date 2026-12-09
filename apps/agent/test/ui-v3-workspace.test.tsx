@@ -535,3 +535,29 @@ describe("6 · Composer: unknown commands, the queue, and export", () => {
     expect(c.state.interactionMode).toBe("act");
   });
 });
+
+it.each(["first", "next"] as const)("retries the %s page of Agent output without losing confirmed text", async failedPage => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "first page ".padEnd(20_000, "x") + "last page";
+  let offline = failedPage === "first";
+  const store = {
+    async get<T>() { if (offline) throw new Error("fixture storage unavailable"); return output as T; },
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:step" title="Read fixture" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Read fixture");
+  const visibleText = () => sheet()?.querySelector(".out-text")?.textContent;
+  if (failedPage === "next") {
+    await vi.waitFor(() => expect(visibleText()).toBe(output.slice(0, 20_000)));
+    offline = true;
+    const next = [...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Load more"))!;
+    await click(next);
+  }
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Could not read the output."));
+  expect(sheet()?.textContent).not.toContain("This output is no longer kept.");
+  if (failedPage === "next") expect(visibleText()).toBe(output.slice(0, 20_000));
+  offline = false;
+  await click([...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Retry output")));
+  await vi.waitFor(() => expect(visibleText()).toBe(failedPage === "first" ? output.slice(0, 20_000) : output));
+  expect(store.set).not.toHaveBeenCalled();
+});

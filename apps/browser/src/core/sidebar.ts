@@ -1,5 +1,6 @@
 // What the Browser publishes to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and how it answers the sidebar's commands.
 // Pure: no DOM, no host calls, so the UI, the headless worker and the tests share it.
+import type { KinLink } from "@mini/types";
 import { fallbackIcon, validIcon } from "./icon";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
 import type { TabAction } from "./tabs";
@@ -19,6 +20,8 @@ export interface SidebarEntry {
   url?: string;
   group?: { id: string; title: string; color?: string };
   parentId?: string;
+  /** Kin (CONTRACT § 3.4 `from`): the tab this one was opened from, as `opened`. Never on or to a private tab. */
+  from?: KinLink[];
   pinned?: boolean;
   openedAt?: number;
   lastActiveAt?: number;
@@ -135,6 +138,10 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   if (mute) e.subtitle = e.subtitle ? `${e.subtitle} · ${muteNote(mute)}` : muteNote(mute);
   if (g && !t.private) e.group = { id: g.id, title: cut(g.name, 80), color: g.color };
   if (parent) e.parentId = parent;
+  // Kin: a tab opened from another tab (a pop-up, a link to a new tab, an agent's new tab) says which one. Ids only, and
+  // never for a private tab or towards one: the other side of a link must be a row anyone may see.
+  const opener = parent ? ix.tabs.get(parent) : undefined;
+  if (opener && !t.private && !opener.private) e.from = [{ rel: "opened", id: opener.id }];
   if (t.pinned) e.pinned = true;
   if (t.snoozedUntil) e.snoozedUntil = t.snoozedUntil;
   const state: NonNullable<SidebarEntry["state"]> = {};
