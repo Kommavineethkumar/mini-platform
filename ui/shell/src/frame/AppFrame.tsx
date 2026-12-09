@@ -1,7 +1,7 @@
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Context, Slot } from "@mini/types";
+import { stampKinSource, type Context, type Slot } from "@mini/types";
 import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
@@ -334,14 +334,16 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "openView": {
           // `context` (checked by bridgeMsg): open it in that workspace; the store switches there first.
           const routing = { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
-          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, params: msg.params, ...routing });
+          // Kin: a hand-off names its sender's own entry (`kinFrom`); who the sender is comes from here, never from the app.
+          const params = stampKinSource(msg.params, a.id);
+          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, params, ...routing });
           // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
-          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params: msg.params, ...routing });
+          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params, ...routing });
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
           else {
             const appId = msg.app;
             void tokenR.then((initial) => {
-              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params: msg.params, ...routing });
+              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
             }).catch((e) => failToast(e));
           }
           break;

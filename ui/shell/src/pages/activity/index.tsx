@@ -5,7 +5,11 @@ import type { ActivityEvent } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
-import { appNames, useApps } from "../common/data";
+import { appNames, useApps, useContexts } from "../common/data";
+import { DenialCard } from "../common/DenialCard";
+import { ledgerParams, readDenial } from "../common/denial";
+import { orgName } from "../common/scopes";
+import { labPremended } from "../../state/labSignals";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
 import { useLoad, useVisiblePoll, useWatch } from "../common/hooks";
 import { activityTick } from "../../state";
@@ -34,12 +38,15 @@ export function ActivityPage(props: PageProps) {
   useEffect(() => { if (routeId) setSel(routeId); }, [routeId]);
 
   const names = appNames(apps.data);
+  const tree = useContexts();
   const all = events.data ?? [];
   const rows = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
   const sum = summarize(stats.data, all);
   const grid = heatDays(stats.data?.days ?? []);
   const busy = busiestWeekday(stats.data?.days ?? []);
   const selected = all.find((e) => e.id === sel);
+  // Pre-mended, STA-07: a refused action says which rule stopped it and opens that rule in the Trust ledger.
+  const denial = labPremended.value && selected?.result === "denied" ? readDenial(selected.detail?.error) : undefined;
   const total = sum.allowed + sum.denied;
 
   const appOptions = [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? id }))];
@@ -111,6 +118,8 @@ export function ActivityPage(props: PageProps) {
             ...(selected.task ? [["Run", <span class="mono">{selected.task}</span>] as [string, any]] : []),
             ...(selected.context?.workspace ? [["Workspace", selected.context.workspace] as [string, any]] : []),
           ]} />
+          {denial && <DenialCard denial={denial} title="Why it was not allowed" level={3}
+            onOpen={(line) => props.navigate("settings", ledgerParams(line))} orgNameOf={(id) => orgName(tree.data, id)} />}
           <div>
             <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Detail</div>
             <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>

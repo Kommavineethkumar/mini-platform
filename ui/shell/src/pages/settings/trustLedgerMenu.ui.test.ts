@@ -343,6 +343,15 @@ describe("a link to one line (the mark left after a permission, spec 5.9)", () =
     expect(said()).toMatch(/^This is the yes that allowed it: /);
   });
 
+  it("a block line opened from a refusal (Pre-mended, STA-07) says it stopped it", async () => {
+    lines = [line(), line({ id: "rule:r3", ref: { store: "rule", id: "r3" }, decision: "deny", action: "notes.delete.v1", status: "active" })];
+    await mountAt("rule:r3");
+    const lit = root.querySelector<HTMLElement>("#tl-line-rule_r3");
+    if (!lit) throw new Error("Expected the rule_r3 line");
+    expect(lit.classList.contains("lit")).toBe(true);
+    expect(said()).toMatch(/^This is the line that stopped it: Never let /);
+  });
+
   it("says so when the line is no longer listed", async () => {
     lines = [line()];
     await mountAt("rule:gone");

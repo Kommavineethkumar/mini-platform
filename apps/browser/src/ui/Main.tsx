@@ -63,8 +63,9 @@ import { lensOn, lensView } from "../lens";
 import { PageActions } from "./PageActions";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
 import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
-import { changePanel, closeChanges, hasKeptReading, lookingAgainFor, noteFor, openChanges } from "../lookAgain";
+import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
 import { changeLabel } from "../core/lookAgain";
+import { returnLabel, returnQuietText } from "../core/lookAgainPlace";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
@@ -554,6 +555,8 @@ export function Main() {
   // Look again's change chip, for the band to draw by its pill while it carries the bar (the in-pane chip stepped aside with it).
   // Only while hosted, so the chip is never in both places at once.
   const changeNote = hosted.on ? noteFor(tab) : undefined;
+  // Back at a place (Look again on the way back): the band's chip says it in the place's words.
+  const placeBack = hosted.on ? placeReturnFor(tab) : undefined;
   const toolbarInput: ToolbarInput = {
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
@@ -567,7 +570,7 @@ export function Main() {
     hosted: hosted.on, hostedTabs: hosted.tabs,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
-    changes: changeNote && tab ? { label: changeLabel(changeNote, Date.now()), count: changeNote.added + changeNote.removed + changeNote.changed, open: changePanel.value === tab.id } : undefined,
+    changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: changeNote.added + changeNote.removed + changeNote.changed, open: changePanel.value === tab.id } : undefined,
   };
   const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
   useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
@@ -579,6 +582,12 @@ export function Main() {
     quietToast(lookingText(looked, Date.now()));
     dismissLookAgain(tab.id);
   }, [looked?.seq, looked?.state]);
+  // The same for a return to a place that found nothing to show ("Nothing changed since you were here on Tue.").
+  useEffect(() => {
+    if (!placeBack || placeBack.state === "changed" || !tab) return;
+    quietToast(returnQuietText(placeBack.state, placeBack.since, Date.now()));
+    dismissPlaceReturn(tab.id);
+  }, [placeBack?.seq, placeBack?.state]);
   const suggestFor = (text: string) => (text.trim() ? suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id }) : []);
   toolbarRef.current = {
     suggest: (text) => ({ rows: suggestionRows(text, suggestFor(text)) }),

@@ -119,7 +119,7 @@ it("does not carry a Weekly Check or a late approval into another signed-in acco
   mocks.call.mockImplementation(async (action: string) => {
     if (action === "checkin.check.list.v1") return nextAccount ? { checks: [] } : listed;
     if (action === "checkin.check.approve.v1") return new Promise(resolve => { finish = resolve; });
-    throw new Error("Unexpected call: " + action);
+    throw new Error(`Unexpected call: ${action}`);
   });
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
