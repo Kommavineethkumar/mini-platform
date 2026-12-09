@@ -104,7 +104,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
             <label for="ms-title">Title</label>
             <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={!canWrite} placeholder="Release 1.4" ref={milestone ? undefined : focusOnMount}
               onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />
-            <span class="lbl">Target date</span>
+            <span class="k">Target date</span>
             <div class="due-row">
               <DateField ariaLabel="Target date" value={due} disabled={!canWrite} min="1970-01-01" max="2200-12-31" onInput={setDue} />
               {due && canWrite && <button type="button" class="btn ghost sm" onClick={() => setDue("")}>Clear</button>}

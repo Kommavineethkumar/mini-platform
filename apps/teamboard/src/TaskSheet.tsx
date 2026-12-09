@@ -429,7 +429,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
                   <>
                     <label class="k" for="ts-held">Report</label>
                     <div class="stack">
-                      <textarea id="ts-held" class="inp" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText((e.target as HTMLTextAreaElement).value)} aria-describedby="ts-held-hint" />
+                      <textarea id="ts-held" class="inp notes" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText((e.target as HTMLTextAreaElement).value)} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
                       {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => onPostReport(task, heldText)}>Post report</Button>}
                     </div>
@@ -437,7 +437,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
                 )}
               </>
             )}
-            <span class="lbl">Due</span>
+            <span class="k">Due</span>
             <div class="due-row">
               <DateField ariaLabel="Due" value={due} disabled={!canEdit} min="1970-01-01" max="2200-12-31" onInput={setDue} />
               {due && canEdit && <button type="button" class="btn ghost sm" onClick={() => setDue("")}>Clear</button>}
@@ -528,7 +528,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
                     if (!e.repeat) void post();
                   }} />
                 <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting} />
-              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(value => `${value} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
+              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(value => `${value} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
             )}
           </div>
         </div>

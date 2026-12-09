@@ -39,10 +39,7 @@ export function StrategyRehearsal({ onClose }: { onClose: () => void }) {
   };
   return <Dialog title="Agent strategy rehearsal" sub="Open an offline rehearsal file to compare fixture results. Nothing is sent, saved to Portal, or promoted." width={700}
     onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
-    <label style={{ display: "grid", gap: "var(--sp-15)" }}>
-      Rehearsal JSON file
-      <FilePicker ariaLabel="Rehearsal file" accept=".json,application/json" onFiles={(fs) => void load(fs[0])} />
-    </label>
+    <FilePicker label="Rehearsal JSON file" accept=".json,application/json" onFiles={(fs) => void load(fs[0])} />
     {reading && <p role="status">Reading rehearsal…</p>}
     {error && <p role="alert">{error}</p>}
     {report && <div>

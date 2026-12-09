@@ -14,6 +14,6 @@ describe("the Now marker", () => {
     const thread = paints(read("./thread.css"), ".th-day .th-now");
     expect(day.length).toBeGreaterThan(0);
     expect(thread.length).toBeGreaterThan(0);
-    for (const v of [...day, ...thread].filter((v) => !v.startsWith("transparent") && v !== "inherit" && !v.includes("--sb-fill"))) expect(v).toBe("var(--sb-red)");
+    for (const v of [...day, ...thread].filter((v) => !v.startsWith("transparent") && v !== "inherit" && !v.includes("--sb-fill"))) expect(["var(--sb-red)", "var(--danger-ink, var(--sb-red))"]).toContain(v);
   });
 });

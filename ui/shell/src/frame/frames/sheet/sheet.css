@@ -7,6 +7,8 @@
 
 :root[data-frame="sheet"] {
   --mt-spring: cubic-bezier(.3, 1.35, .5, 1);
+  /* The tray's grip dots at rest: the mock's grip is 2.1:1 on its pill in light, under the 3:1 a control's mark needs, so light keeps 70% of it and takes the rest from the ink. */
+  --mt-grip-keep: 70%;
   --mt-ease: cubic-bezier(.2, .8, .2, 1);
   --mt-strip: 60px; --mt-listw: 268px; --mt-pull: 0px; --mt-top: 8px;
   --mt-bar-bg: linear-gradient(180deg, #ffffff, #f7f7f5);
@@ -20,16 +22,26 @@
   /* The mock's --lit, by what it draws: the lit key's fill, a small mark (a badge, the current tag's dot) and the ring round a
      focused control. */
   --mt-lit: var(--x-lit); --mt-mark: var(--x-lit); --mt-ring: var(--x-lit);
+  /* How much of the lit fill stays when the current app's key is hovered and pressed; the rest is black (see .mt-lit below). */
+  --mt-lit-hover: 86%; --mt-lit-press: 72%;
   /* frames.css: no sidebar and no top bar; the stage is the sheet's page, inset in it, flat on the chrome, ending above the bar. */
   --frame-left: calc(var(--mt-strip) + var(--mt-pull)); --frame-top: var(--mt-top); --frame-inset: 8px; --frame-key-radius: 14px; --frame-tile-radius: 8px; --frame-radius: 26px;
   --frame-clip: hidden; --frame-ground: var(--ground); --frame-bottom: 100px; --frame-pane-radius: 0; --frame-field-grow: 1;
   --frame-seam: repeating-linear-gradient(180deg, var(--x-dash) 0 5px, transparent 5px 11px);
   --frame-seam-held: var(--ink); --frame-seam-inset: 26px; --frame-seam-width: 1.5px;
 }
+/* The kit's status inks (ok, agent, warn, danger, progress) are drawn for Classic's light ground: on Matte's grey desk and side, in light,
+   all five fall under 4.5:1 as pill text (ok-ink was 4.2:1). The pack carries its own, measured on every surface a pill sits on
+   (themes/matte/contrast.test.ts). Liquid Glass keeps the kit's own inks, which are made for its glass. */
+:root[data-frame="sheet"]:not([data-material="liquid"]) {
+  --ok-ink: var(--x-ok-ink); --agent-ink: var(--x-agent-ink); --warn-ink: var(--x-warn-ink); --danger-ink: var(--x-danger-ink);
+  --progress-ink: var(--x-progress-ink); --info-ink: var(--x-progress-ink);
+}
 /* A pack's accent is only the default (state/themePack.ts): with an accent picked in Appearance the lit key is that accent as a
    fill (its own ink reads on it), the marks are the accent as a mark, and the ring is the shell's focus ring. */
 :root[data-frame="sheet"][data-accent] { --mt-lit: var(--accent-fill); --mt-mark: var(--sys-accent); --mt-ring: var(--focus-ring); }
 :root.dark[data-frame="sheet"] {
+  --mt-lit-hover: 92%; --mt-lit-press: 84%; --mt-grip-keep: 100%;
   --mt-bar-bg: linear-gradient(180deg, #323436, #2a2c2e);
   --mt-bar-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 0 1px rgba(255, 255, 255, .035), 0 0 0 1px rgba(0, 0, 0, .45),
     0 14px 28px -10px rgba(0, 0, 0, .6), 0 34px 60px -24px rgba(0, 0, 0, .6);
@@ -104,8 +116,13 @@
 :root[data-frame="sheet"] .mt-lit {
   position: absolute; left: var(--mt-apps-pad); top: 0; z-index: 0; width: 44px; height: var(--i-size, 0); border-radius: var(--frame-key-radius); background: var(--mt-lit);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22); pointer-events: none; transform: translateY(var(--i-pos, 0));
-  transition: transform .55s var(--mt-spring);
+  transition: transform .55s var(--mt-spring), background-color .16s;
 }
+/* The current app's key is already lit, so its hover and press show in the lit square itself: a step toward black, in both schemes, so the white
+   on it keeps 4.5:1 (it is 4.5:1 at rest in dark, so a step toward the light ink broke it: 3.7:1 hovered, 3.0:1 pressed) and it stays 3:1 off the
+   desk. It follows the accent (--mt-lit). The mock leaves this key unchanged on hover. */
+:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:hover) .mt-lit { background: color-mix(in srgb, var(--mt-lit) var(--mt-lit-hover), oklch(from var(--mt-lit) 0 0 0)); }
+:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:active) .mt-lit { background: color-mix(in srgb, var(--mt-lit) var(--mt-lit-press), oklch(from var(--mt-lit) 0 0 0)); }
 :root[data-frame="sheet"] .mt-app[aria-current="true"], :root[data-frame="sheet"] .mt-app[aria-current="true"]:hover { background: none; color: var(--on-accent); }
 :root[data-frame="sheet"] .mt-app[data-open]::after {
   content: ""; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: var(--r-round); background: var(--faint);
@@ -117,9 +134,11 @@
 :root[data-frame="sheet"] .mt-upd { position: absolute; right: 2px; bottom: 2px; z-index: 2; }
 /* The avatar: a 34px circle, the well's fill and shadow. */
 :root[data-frame="sheet"] .mt-me {
-  position: relative; display: grid; place-items: center; width: 34px; height: 34px; margin-top: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-round);
+  position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-top: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-round);
   background: var(--field); box-shadow: var(--mt-well-shadow); color: var(--muted); font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1; cursor: pointer;
 }
+/* The kit's switch paints "on" with the success green; in Matte "on" is lit like the current app's key (white thumb on lit stays 4.5:1). */
+:root[data-frame="sheet"] .mini-switch[aria-checked="true"] { background: var(--x-lit) !important; }
 :root[data-frame="sheet"] .mt-me b { font-weight: var(--fw-medium); }
 /* The mock's key states on the account well: ink on hover, the key's scale(.93) on press. */
 :root[data-frame="sheet"] .mt-me { transition: color .16s, transform .12s; }
@@ -129,7 +148,7 @@
 
 /* The list: tabs, chats, then the app's own; closed it is clear and a little to the left. */
 :root[data-frame="sheet"] .mt-list {
-  position: relative; z-index: 1; display: flex; flex-direction: column; flex: none; width: var(--mt-listw); min-height: 0; overflow-y: auto;
+  position: relative; z-index: 1; display: flex; flex-direction: column; flex: none; box-sizing: border-box; width: var(--mt-listw); min-height: 0; overflow-y: auto;
   padding: var(--sp-35) var(--sp-3) var(--sp-35) var(--sp-05); opacity: 0; transform: translateX(-10px); scrollbar-width: none; pointer-events: none;
   transition: opacity .25s, transform .45s var(--mt-ease);
 }
@@ -172,6 +191,7 @@
 }
 :root[data-frame="sheet"] .mt-rw:hover .mt-x, :root[data-frame="sheet"] .mt-x:focus-visible { opacity: 1; }
 :root[data-frame="sheet"] .mt-x:hover { background: var(--x-hover); color: var(--ink); }
+:root[data-frame="sheet"] .mt-x:focus-visible { outline: 2px solid var(--x-lit); outline-offset: -2px; } /* inside, like the row it closes: the list's scroll box clips an outer ring */
 :root[data-frame="sheet"] .mt-x svg { width: 15px; height: 15px; }
 :root[data-frame="sheet"] .mt-tile {
   display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: var(--frame-tile-radius); background: var(--field); box-shadow: inset 0 0 0 1px var(--x-hover);
@@ -229,11 +249,16 @@
   content: ""; position: absolute; z-index: -1; /* style-ok: behind the button's own content, inside its isolated stack */ left: 0; top: 0; width: 120px; height: 64px; border-radius: 32px; background: var(--x-tray); box-shadow: var(--mt-tray-shadow); pointer-events: none;
 }
 :root[data-frame="sheet"] .mt-tray:active { cursor: grabbing; }
+/* The mock's tray has no hover, but a grip that looks the same under the pointer does not say it can be dragged: the pill takes a step toward
+   the ink and the dots take the muted ink; pressed is one step more. */
+:root[data-frame="sheet"] .mt-tray:hover::before { background: color-mix(in srgb, var(--x-tray) 90%, var(--ink)); }
+:root[data-frame="sheet"] .mt-tray:active::before { background: color-mix(in srgb, var(--x-tray) 80%, var(--ink)); }
+:root[data-frame="sheet"] .mt-tray:hover .mt-dots { --mt-dot: var(--muted); }
 :root[data-frame="sheet"] .mt-tray:focus-visible { outline: none; }
 :root[data-frame="sheet"] .mt-tray:focus-visible::before { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
 /* The dot grip: two columns of three. */
 :root[data-frame="sheet"] .mt-dots {
-  display: block; width: 20px; height: 30px; background: radial-gradient(circle, var(--x-grip) 0 2.3px, transparent 2.9px) 0 0 / 10px 10px;
+  display: block; width: 20px; height: 30px; background: radial-gradient(circle, var(--mt-dot, color-mix(in srgb, var(--x-grip) var(--mt-grip-keep), var(--ink))) 0 2.3px, transparent 2.9px) 0 0 / 10px 10px;
 }
 :root[data-frame="sheet"] .mt-body {
   position: relative; display: flex; align-items: center; height: 64px; padding: 0 var(--sp-2); border-radius: 32px; background: var(--mt-bar-bg); box-shadow: var(--mt-bar-shadow);
