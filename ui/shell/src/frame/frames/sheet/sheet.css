@@ -180,20 +180,21 @@
 
 /* ───────────── the sheet: one page of paper laid over the under-layer ───────────── */
 :root[data-frame="sheet"] .mt-sheet {
-  position: absolute; z-index: 1; top: var(--mt-top); right: 8px; bottom: 8px; left: calc(var(--mt-strip) + var(--mt-pull)); border-radius: 26px;
+  position: absolute; z-index: 0; top: var(--mt-top); right: 8px; bottom: 8px; left: calc(var(--mt-strip) + var(--mt-pull)); border-radius: 26px;
   background: var(--ground); box-shadow: var(--mt-sheet-shadow); overflow: hidden; isolation: isolate; pointer-events: none;
   transition: left .5s var(--mt-spring);
 }
 /* The stage lies over the sheet's page (frames.css); the sheet itself takes no pointer, only its bar does. */
 :root[data-frame="sheet"] .mt-sheet > * { pointer-events: auto; }
-/* The stage must paint over the sheet's page. The sheet is z-index 1 and the stage (.main) comes after it, so the stage takes z-index 1
-   too; at auto, the sheet's opaque ground covered every page the shell renders itself (Library, Settings) and only hosted views,
-   which lie in the frame layer, showed. */
-:root[data-frame="sheet"] .shell .main { z-index: 1; /* style-ok: matches .mt-sheet's own z-index 1, so DOM order puts the stage over it */ }
-:root[data-frame="sheet"] .mt-scrim { position: absolute; z-index: 6; inset: 0; background: var(--mt-scrim); animation: mt-fade .2s both; }
+/* The stage must paint over the sheet's page: the pages the shell renders itself (Library, Settings) are in it, and an opaque sheet
+   above it left only hosted views, which lie in the frame layer, showing. The sheet is z-index 0 and the stage (.main, z-index auto)
+   comes after it, so the stage is drawn over the sheet without becoming a stacking context of its own: as one (it once took
+   z-index 1) everything in it, the pane resize handle included, lay under the frame layer, so an app's frame covered the handle
+   and its focus ring for all but the pane heads' height. The scrim and the list over it stay above the handle (styles.css .grip, 6). */
+:root[data-frame="sheet"] .mt-scrim { position: absolute; z-index: 7; inset: 0; background: var(--mt-scrim); animation: mt-fade .2s both; }
 @keyframes mt-fade { from { opacity: 0; } }
 /* At the narrow width the list is an overlay over the sheet; the sheet does not move. */
-:root[data-frame="sheet"] .mt-under[data-overlay] { z-index: 7; width: calc(var(--mt-strip) + var(--mt-listw)); }
+:root[data-frame="sheet"] .mt-under[data-overlay] { z-index: 8; width: calc(var(--mt-strip) + var(--mt-listw)); }
 :root[data-frame="sheet"] .mt-under[data-overlay] .mt-list {
   background: var(--raised); box-shadow: var(--mt-sheet-shadow); border-radius: 0 22px 22px 0; padding-left: var(--sp-3);
 }
