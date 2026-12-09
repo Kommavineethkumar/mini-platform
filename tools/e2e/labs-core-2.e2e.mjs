@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "labs-core-2");
 // tide.mjs covers tideline too; the rest are one flag each.
-const ALL = ["tide", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "talkpoint", "mise"];
+const ALL = ["tide", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "tabs", "talkpoint", "mise"];
 const asked = process.argv.slice(2);
 const unknown = asked.filter((name) => !ALL.includes(name));
 if (unknown.length) {
