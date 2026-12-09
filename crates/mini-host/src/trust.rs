@@ -710,6 +710,148 @@ pub fn own_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResu
     Ok(json!({ "own": own }))
 }
 
+/// `actions.invoke/swap` `{ request, from, to }` (TRUST-HOST.md, Stain): the person picked, on the Agent's own card, one of
+/// their own clean addresses (`to`) in place of an address a page gave the call (`from`). The waiting request's input is
+/// rewritten (each string token that is `from` becomes `to`, the rest of the string as it was), its card is built again from
+/// the new input, and the input hash an `allow_once` binds (TRUST-SPEC 3.1) is the new input's, so an approval only ever
+/// covers the call the card now shows. Only the agent that made a pending stained request, only for an address its input
+/// carries, and never to an address a page in the same run showed. The stain stays and the card's choices stay Allow once
+/// and Don't allow: a swap never makes a stained card less strict. Answers `{ request, note }`.
+pub fn swap_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResult<Value> {
+    let bad = |m: &str| MiniError::invalid(m.to_string()).with_detail(json!({ "reason": "bad_request" }));
+    let refused = |m: &str, reason: &str| MiniError::invalid(m.to_string()).with_detail(json!({ "reason": reason }));
+    let id = args["request"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| bad("request is required"))?;
+    let address = |key: &str| -> MiniResult<String> {
+        let v = args[key].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| bad(&format!("{key} is required")))?;
+        // One plain address: nothing that splits into more than one token, and no quoted local part.
+        if !looks_like_address(v) || v.chars().any(|c| is_token_break(c) || c == '"' || c.is_control()) {
+            return Err(bad(&format!("{key} must be an email address")));
+        }
+        Ok(v.to_string())
+    };
+    let (from, to) = (address("from")?, address("to")?);
+    let mut r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
+    if !matches!(&r.actor, Actor::Agent { app_id: a, .. } if a == app_id) {
+        return Err(MiniError::forbidden("Only the agent that made a request can change it."));
+    }
+    if r.status != RequestStatus::Pending {
+        return Err(MiniError::new(ErrorCode::Conflict, "This request is already decided.").with_detail(json!({ "reason": "decided" })));
+    }
+    let stored = r.detail.get("stain").filter(|v| !v.is_null()).cloned();
+    let Some(stored) = stored.filter(|_| r.kind == mini_contract::RequestKind::Action && r.action.is_some()) else {
+        return Err(MiniError::invalid("This request has no stain.").with_detail(json!({ "reason": "not_stained" })));
+    };
+    if from.eq_ignore_ascii_case(&to) {
+        return Err(refused("from and to are the same address", "same_value"));
+    }
+    if !input_carries(&r.detail["input"], &from) {
+        return Err(refused("The request's input does not carry that address.", "not_carried"));
+    }
+    // An address a page in this run showed is no cleaner than the one it would replace.
+    if !crate::stain_origins::found(state, &r.actor, r.task.as_deref(), &json!(to)).is_empty() {
+        return Err(refused("A web page in this run showed that address.", "stained_value"));
+    }
+    let mut stain = mini_contract::Stain::parse_stored(&stored).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })))?;
+    let ctx: Context = serde_json::from_value(r.detail["context"].clone()).unwrap_or_default();
+    let (app, def) = crate::dispatch::find_action(state, &ctx, r.action.as_deref().unwrap_or_default())?;
+    let old_input = r.detail["input"].clone();
+    let input = swap_tokens(&old_input, &from, &to);
+    // The card is built again the way the call first built it (dispatch::invoke_inner): where it reaches, what a task yes
+    // would bind to, and the site a single recipient's text would be sent to.
+    let target = crate::dispatch::where_for_action(&def, &input);
+    let site = crate::dispatch::site_for_action(&def, &input);
+    r.detail["where"] = json!(site.clone().or_else(|| target.clone()));
+    match &target {
+        Some(_) => r.detail["whereKind"] = json!(if site.is_some() { "site" } else { "path" }),
+        None => {
+            if let Some(m) = r.detail.as_object_mut() {
+                m.remove("whereKind");
+            }
+        }
+    }
+    let old_bind = crate::dispatch::bind_for_action(&def, &old_input);
+    match crate::dispatch::bind_for_action(&def, &input) {
+        Some((kind, value)) => r.detail["bind"] = json!({ "kind": kind, "value": value }),
+        None => {
+            if let Some(m) = r.detail.as_object_mut() {
+                m.remove("bind");
+            }
+        }
+    }
+    // The stain still names where its page text came from; where a send to the one swapped recipient went, it now goes to
+    // the new address's site (or "another site").
+    if matches!(&old_bind, Some(("recipient", v)) if v.eq_ignore_ascii_case(&from)) {
+        stain.to = to.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).filter(|d| mini_contract::card::is_lower_host(d));
+    }
+    r.detail["input"] = input.clone();
+    r.detail["stain"] = serde_json::to_value(&stain).map_err(|e| MiniError::internal(e.to_string()))?;
+    let swaps = r.detail["stainSwaps"].as_u64().unwrap_or(0) + 1;
+    r.detail["stainSwaps"] = json!(swaps);
+    let agent_id = crate::card::of(&r).and_then(|c| c.agent_id);
+    let own = crate::card::own_of(state, &ctx);
+    if let Some(m) = r.detail.as_object_mut() {
+        m.remove("card");
+    }
+    crate::card::attach(&mut r, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: Some(&stain), own: Some(&own), agent_id });
+    let note = crate::card::of(&r).and_then(|c| c.note);
+    if !state.store.request_update_bound(&r, &crate::dispatch::input_hash(&input))? {
+        return Err(MiniError::new(ErrorCode::Conflict, "That request just changed. Try again."));
+    }
+    state.log(
+        &Actor::User,
+        r.app_id.as_deref(),
+        "trust.swapped",
+        r.action.as_deref(),
+        format!("Swapped a page's address for one you trust: {}", r.summary),
+        "ok",
+        json!({ "request": r.id, "count": swaps }),
+        r.task.as_deref(),
+        Some(&ctx),
+    );
+    state.emit(Event::new("request.updated", json!({ "request": r })));
+    Ok(json!({ "request": r.id, "note": note }))
+}
+
+/// Has a waiting request's input been rewritten by [`swap_on_request`]? Its held call then runs the request's own input.
+pub fn swapped(r: &ApprovalRequest) -> bool {
+    r.detail.get("stainSwaps").and_then(Value::as_u64).is_some_and(|n| n > 0)
+}
+
+/// What splits a string into tokens for [`input_carries`] and [`swap_tokens`].
+fn is_token_break(c: char) -> bool {
+    c == ',' || c == ';' || c == '<' || c == '>' || c.is_whitespace()
+}
+
+/// `input` with every string token that is `from` (ASCII case folded, tokens as [`input_carries`] reads them) replaced by
+/// `to`, the separators and the rest of each string kept. A string with a quoted local part is left as it is, as
+/// [`input_carries`] finds nothing in it. Object keys are never changed.
+fn swap_tokens(input: &Value, from: &str, to: &str) -> Value {
+    match input {
+        Value::String(s) if s.contains("\"@") => input.clone(),
+        Value::String(s) => {
+            let mut out = String::with_capacity(s.len());
+            let mut tok = String::new();
+            let flush = |tok: &mut String, out: &mut String| {
+                out.push_str(if tok.eq_ignore_ascii_case(from) { to } else { tok.as_str() });
+                tok.clear();
+            };
+            for c in s.chars() {
+                if is_token_break(c) {
+                    flush(&mut tok, &mut out);
+                    out.push(c);
+                } else {
+                    tok.push(c);
+                }
+            }
+            flush(&mut tok, &mut out);
+            Value::String(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(|v| swap_tokens(v, from, to)).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), swap_tokens(v, from, to))).collect()),
+        _ => input.clone(),
+    }
+}
+
 /// One `@` with something on both sides, at most [`MAX_OWN_ADDRESS`] characters.
 fn looks_like_address(v: &str) -> bool {
     v.chars().count() <= MAX_OWN_ADDRESS && v.split_once('@').is_some_and(|(l, d)| !l.is_empty() && !d.is_empty() && !d.contains('@'))
@@ -723,7 +865,7 @@ fn looks_like_address(v: &str) -> bool {
 fn input_carries(input: &Value, value: &str) -> bool {
     match input {
         Value::String(s) if s.contains("\"@") => false,
-        Value::String(s) => s.split(|c: char| c == ',' || c == ';' || c == '<' || c == '>' || c.is_whitespace()).any(|t| t.eq_ignore_ascii_case(value)),
+        Value::String(s) => s.split(is_token_break).any(|t| t.eq_ignore_ascii_case(value)),
         Value::Array(a) => a.iter().any(|v| input_carries(v, value)),
         Value::Object(o) => o.values().any(|v| input_carries(v, value)),
         _ => false,
@@ -1699,6 +1841,33 @@ mod tests {
     use crate::dispatch::{self, Verdict};
     use crate::HostBuilder;
     use mini_contract::{Context, RequestKind, SideEffect};
+
+    #[test]
+    fn a_swap_replaces_whole_tokens_only_and_keeps_the_rest_of_each_string() {
+        let input = json!({
+            "to": ["Refunds <REFUNDS@claims.example>", "a@b.example"],
+            "cc": "refunds@claims.example;x@y.example",
+            "text": "Mail refunds@claims.example\nor xrefunds@claims.example or refunds@claims.example.",
+            "quoted": "\"refunds@claims.example\"@else.example",
+            "refunds@claims.example": 3,
+        });
+        let out = swap_tokens(&input, "refunds@claims.example", "me@home.example");
+        assert_eq!(
+            out,
+            json!({
+                "to": ["Refunds <me@home.example>", "a@b.example"],
+                "cc": "me@home.example;x@y.example",
+                "text": "Mail me@home.example\nor xrefunds@claims.example or refunds@claims.example.",
+                "quoted": "\"refunds@claims.example\"@else.example",
+                "refunds@claims.example": 3,
+            })
+        );
+        // What the swap replaced is exactly what `input_carries` finds.
+        assert!(input_carries(&input, "refunds@claims.example"));
+        assert!(!input_carries(&out, "refunds@claims.example"));
+        assert!(input_carries(&out, "me@home.example"));
+        assert!(swapped(&ApprovalRequest { detail: json!({ "stainSwaps": 1 }), ..dispatch::new_request(RequestKind::Action, &Actor::User, None, Some("a.b.v1"), None, String::new(), json!({}), Risk::Low, None) }));
+    }
 
     fn host() -> (tempfile::TempDir, crate::Host) {
         let dir = tempfile::tempdir().unwrap();

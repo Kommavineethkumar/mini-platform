@@ -85,6 +85,13 @@ describe("the approval card in the review dialog", () => {
     expect(decide).toHaveBeenCalledWith("req_a", "allow_once", undefined);
   });
 
+  it("passes the Stain swaps it showed, so the host takes the yes only for the send as it is now", async () => {
+    open(req({ detail: { input: { to: ["ops@harbour.example"] }, stainSwaps: 1 } }));
+    wait(520);
+    await act(async () => { (button("Allow once") as HTMLButtonElement).click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenCalledWith("req_a", "allow_once", undefined, undefined, undefined, undefined, 1);
+  });
+
   it("closes on Esc without deciding", () => {
     open(req());
     act(() => { document.querySelector(".mini-dialog")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });

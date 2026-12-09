@@ -124,6 +124,19 @@ export function answerOf(req: Record<string, unknown>): WaitResult["answer"] {
   return { ...(typeof o.choiceId === "string" ? { choiceId: o.choiceId } : {}), ...(typeof o.text === "string" ? { text: o.text.slice(0, 2000) } : {}) };
 }
 
+/**
+ * Stain (labs): the input of an action request the host rewrote while it waited, because the person swapped a page's address
+ * for one of theirs on the card (`actions.invoke/swap`, counted in `detail.stainSwaps`). The approval is bound to this input,
+ * so the run calls with it. Undefined for any other request.
+ */
+export function swappedInputOf(req: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  const detail = req?.detail;
+  if (!detail || typeof detail !== "object") return undefined;
+  const d = detail as Record<string, unknown>;
+  const input = d.input;
+  return typeof d.stainSwaps === "number" && d.stainSwaps > 0 && input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : undefined;
+}
+
 /** Ask through `actions.invoke/ask`, then wait for the person. Shared by the view and the worker platforms. */
 export async function askAndWait(
   callAsk: (args: Record<string, unknown>) => Promise<unknown>,

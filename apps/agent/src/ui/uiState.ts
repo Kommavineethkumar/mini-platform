@@ -331,6 +331,11 @@ export interface UiState {
    * an address a waiting stained call carries; kept in memory only, never saved or sent anywhere else.
    */
   stainOwn?: Record<string, string[]>;
+  /**
+   * Stain (labs): the swaps the host made on a waiting stained request (`actions.invoke/swap`), by request id: each the page's
+   * address the person replaced and the clean address they picked. Memory only; the host's request is the record.
+   */
+  stainSwapped?: Record<string, { from: string; to: string }[]>;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */

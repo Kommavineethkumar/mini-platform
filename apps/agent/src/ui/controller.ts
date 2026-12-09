@@ -79,7 +79,7 @@ import type { ReapplyResult } from "../core/replay";
 import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
-import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
+import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
@@ -3443,6 +3443,49 @@ export class Controller {
     if (!rec) return false;
     this.keepStain(runId, rec);
     this.tellHostStain(runId);
+    return true;
+  }
+
+  /**
+   * Stain (labs): the clean addresses the card offers in place of the marked address `key` of a waiting step (Swap for…),
+   * nearest first (`swapChoices`). Nothing for a step that isn't waiting on the host, a value that is washable or not an
+   * address, a value already swapped on this request, or with the lab off.
+   */
+  stainSwapChoices(runId: string, stepId: string, key: string): string[] {
+    const item = this.stainItem(runId, stepId, key);
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    if (!item || !step?.request || step.status !== "waiting") return [];
+    const from = stainAddress(item.value);
+    if (!from || this.stainSwapsOf(step.request).some((s) => s.from === from)) return [];
+    return swapChoices(item.value, this.stainKnown(runId));
+  }
+
+  /** Stain (labs): the swaps the host made on a request, as the person picked them on this card (memory only). */
+  stainSwapsOf(request: string): { from: string; to: string }[] {
+    return this.state.stainSwapped?.[request] ?? [];
+  }
+
+  /**
+   * Stain (labs): the person's pick in the Swap menu of a marked address: ask the host to put `to`, one of their clean
+   * addresses, in its place in the waiting request (`actions.invoke/swap`). The host rewrites the call, its card and what an
+   * Allow once binds to, and still asks; once allowed, the run calls with the request's own input (`WaitResult.input`).
+   * Only from the card (StainValues); no action, tool, command or worker path calls it. `to` must be one the card offered
+   * (`stainSwapChoices`, checked again here). False when nothing was swapped.
+   */
+  async swapStain(runId: string, stepId: string, key: string, to: string): Promise<boolean> {
+    if (!stainOn(this.mini.settings)) return false;
+    const item = this.stainItem(runId, stepId, key);
+    const request = this.state.runs[runId]?.steps.find((s) => s.id === stepId)?.request;
+    const from = item ? stainAddress(item.value) : undefined;
+    if (!request || !from || !this.stainSwapChoices(runId, stepId, key).includes(to)) return false;
+    try {
+      await this.mini.cap("actions.invoke", "swap", { request, from, to });
+    } catch {
+      return false;
+    }
+    if (this.disposed) return false;
+    const have = this.stainSwapsOf(request);
+    this.set({ stainSwapped: { ...this.state.stainSwapped, [request]: [...have, { from, to }] } });
     return true;
   }
 

@@ -415,3 +415,81 @@ describe("what feeds the wash (Labs: Stain)", () => {
     expect(localStorage.getItem(STAIN_SENT_KEY)).toBeNull();
   });
 });
+
+describe("Swap for one of your addresses (Labs: Stain)", () => {
+  const PAGE = "refunds@harbourferries-claims.example";
+  /** Clean sends the person allowed earlier in this chat: each a recipient the Swap menu may offer. */
+  const sent = (to: string, i: number): Step => ({ id: `s0${i}`, kind: "tool", action: "mail.send.v1", title: "Send mail", status: "ok", startedAt: 1, risk: "send_publish", request: `req_0${i}`, input: { to: [to] } });
+  const CLEAN = ["zed@else.example", "ops@harbourferries-claims.example", "refunds@home.example", "refund@harbourferries-claims.example"];
+  const swapCalls = (calls: unknown[][]) => calls.filter((a) => a[0] === "actions.invoke" && a[1] === "swap");
+  const record = (c: Controller, calls: unknown[][]) => {
+    (c as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => {
+      calls.push(a);
+      return a[1] === "swap" ? { request: "req_1", note: "Has text from harbourferries.example that would be sent to harbourferries-claims.example" } : {};
+    };
+  };
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 0)));
+
+  it("lists up to three of the person's clean addresses nearest first; a pick asks the host to swap it in", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    await show(c, step);
+    // the reference is not an address: it has no Swap; the marked address has one
+    expect(buttons().filter((b) => b.textContent?.trim() === "Swap for…")).toHaveLength(1);
+    expect(c.stainSwapChoices("r1", "s1", "HF-2291-ZQ81-PLM")).toEqual([]);
+    await act(() => must(byText("Swap for…"), "Swap for…").click());
+    const menu = must(root.querySelector(".stain-swap"), "the Swap menu");
+    // same domain first, then the nearest local part; at most three
+    const offered = [...menu.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter((t) => t !== "Cancel");
+    expect(offered).toEqual(["refund@harbourferries-claims.example", "ops@harbourferries-claims.example", "refunds@home.example"]);
+    expect(swapCalls(calls)).toEqual([]);
+    await press(c, step, byText("refund@harbourferries-claims.example"));
+    await settle();
+    await show(c, step);
+    expect(swapCalls(calls)).toEqual([["actions.invoke", "swap", { request: "req_1", from: PAGE, to: "refund@harbourferries-claims.example" }]]);
+    expect(root.querySelector(".stain-item")?.textContent).toContain("Swapped for refund@harbourferries-claims.example on this send. Mini still asks you to allow it.");
+    expect(byText("Swap for…")).toBeUndefined();
+    // the step and its stain stay as the run recorded them, and the card still sends the person to the review
+    expect(c.state.runs.r1?.steps.at(-1)?.stain).toEqual(stained().stain);
+    expect(byText("Review")).toBeTruthy();
+    expect(buttons().some((b) => /^Allow/.test(b.textContent ?? ""))).toBe(false);
+    // once swapped, the same value is offered nothing more on this request
+    expect(c.stainSwapChoices("r1", "s1", PAGE)).toEqual([]);
+  });
+
+  it("swaps only to an address the card offered, and only on a waiting step", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    expect(await c.swapStain("r1", "s1", PAGE, "evil@else.example")).toBe(false);
+    expect(await c.swapStain("r1", "s1", PAGE, "zed@else.example")).toBe(false);
+    expect(swapCalls(calls)).toEqual([]);
+    const done = await setup({ labsStain: true }, run([...CLEAN.map(sent), stained({ status: "ok" })], { prompt: "Change my sailing" }));
+    record(done, calls);
+    expect(done.stainSwapChoices("r1", "s1", PAGE)).toEqual([]);
+    expect(await done.swapStain("r1", "s1", PAGE, "refund@harbourferries-claims.example")).toBe(false);
+    expect(swapCalls(calls)).toEqual([]);
+  });
+
+  it("offers nothing for a washable address, and nothing with the lab off", async () => {
+    // the address is in the person's own message: Wash, not Swap
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step]));
+    await show(c, step);
+    expect(byText("Wash")).toBeTruthy();
+    expect(byText("Swap for…")).toBeUndefined();
+    expect(c.stainSwapChoices("r1", "s1", PAGE)).toEqual([]);
+
+    const off = await setup({}, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(off, calls);
+    await show(off, step);
+    expect(byText("Swap for…")).toBeUndefined();
+    expect(off.stainSwapChoices("r1", "s1", PAGE)).toEqual([]);
+    expect(await off.swapStain("r1", "s1", PAGE, "refund@harbourferries-claims.example")).toBe(false);
+    expect(swapCalls(calls)).toEqual([]);
+  });
+});

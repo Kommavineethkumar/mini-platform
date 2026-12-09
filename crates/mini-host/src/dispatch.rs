@@ -832,6 +832,15 @@ fn check_surface(r: &ApprovalRequest, decision: Decision, via: &str) -> MiniResu
 /// `decide_full`, also recording which surface the person decided on (one of `DECIDE_SURFACES`).
 #[allow(clippy::too_many_arguments)]
 pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str, via: Option<&str>) -> MiniResult<ApprovalRequest> {
+    decide_from_seen(state, id, decision, limits, note, answer, by, via, None)
+}
+
+/// [`decide_from`], told how many Stain swaps the deciding surface showed (`seen_swaps`). A swap rewrites a waiting send
+/// (`trust::swap_on_request`), so a yes is taken only from a surface that showed the send as it is now: when the request has
+/// been swapped, an allow must carry the same count, or it is refused with `conflict`, `reason: "changed"`, and nothing is
+/// decided. A surface that does not say (the island, the menu bar, the phone, an admin) can still say no.
+#[allow(clippy::too_many_arguments)]
+pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str, via: Option<&str>, seen_swaps: Option<u64>) -> MiniResult<ApprovalRequest> {
     if let Some(v) = via {
         if !DECIDE_SURFACES.contains(&v) {
             return Err(MiniError::invalid("`via` is menubar, island, phone, lock or dashboard.").with_detail(json!({ "reason": "unknown_surface" })));
@@ -844,6 +853,10 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
     if r.routed_to != by {
         let message = if by == "user" { "An admin of your organization decides this request." } else { "This request is assigned to a different approver." };
         return Err(MiniError::forbidden(message).with_detail(json!({ "routedTo": r.routed_to })));
+    }
+    let swaps = r.detail.get("stainSwaps").and_then(Value::as_u64).unwrap_or(0);
+    if swaps > 0 && decision != Decision::Deny && seen_swaps != Some(swaps) {
+        return Err(MiniError::new(ErrorCode::Conflict, "This send changed since you saw it. Look at it again before you allow it.").with_detail(json!({ "reason": "changed" })));
     }
     let is_question = r.kind == RequestKind::Question;
     if is_question && !matches!(decision, Decision::Answer | Decision::Deny) {
@@ -1909,6 +1922,14 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
                 let decided = wait_request(state, &request.id, req.wait_ms).await?;
                 match decided.status {
+                    // Stain: the person swapped a page's address on the card while this call was held, so the input it was
+                    // asked with is no longer the one they allowed. The call goes through the whole path again with the
+                    // request's own input (rules, policy and stain checked anew), where the allow-once, bound to that input,
+                    // covers it once; the held input never runs.
+                    RequestStatus::Allowed if crate::trust::swapped(&decided) => {
+                        let again = InvokeRequest { input: decided.detail["input"].clone(), wait_ms: 0, ..req.clone() };
+                        return run_swapped(state, actor, again, mode, via_intent, via, caller).await;
+                    }
                     RequestStatus::Allowed => {
                         use_decided(state, &decided)?;
                         approved_by = Some(decided.id.clone());
@@ -1973,6 +1994,20 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             Err(e)
         }
     }
+}
+
+/// A held call whose request the person swapped an address on (Stain, `trust::swap_on_request`) and then allowed: the same
+/// call again, from the start, with the request's own input and no wait. Boxed so the call path can go through itself once.
+fn run_swapped<'a>(
+    state: &'a S,
+    actor: Actor,
+    req: InvokeRequest,
+    mode: Option<String>,
+    via_intent: bool,
+    via: Option<&'static str>,
+    caller: Option<&'a InstalledApp>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = MiniResult<InvokeResponse>> + Send + 'a>> {
+    Box::pin(invoke_inner(state, actor, req, mode, via_intent, via, caller))
 }
 
 /// The `action.invoke` activity row of one call.
