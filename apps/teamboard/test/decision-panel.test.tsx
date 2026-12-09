@@ -91,6 +91,37 @@ describe("the decision record on a decision task", () => {
     expect((a.suggestDecision.mock.calls[0] as unknown[])[1]).toMatchObject({ evidence: [] });
   });
 
+  it("submits the latest suggestion once and keeps it editable on refusal", async () => {
+    let refuse!: (error: Error) => void;
+    const held = new Promise<never>((_, reject) => { refuse = reject; });
+    const suggest = vi.fn().mockReturnValueOnce(held).mockResolvedValue({});
+    await showRecord(api({ suggestDecision: suggest }));
+    await click(btn("Suggest a change"));
+    const form = host.querySelector<HTMLFormElement>(".dr-form")!;
+    const outcome = form.querySelector<HTMLInputElement>("#dr-outcome")!;
+    const rationale = form.querySelector<HTMLTextAreaElement>("#dr-rationale")!;
+    const post = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      outcome.value = "Use Postgres";
+      outcome.dispatchEvent(new Event("input", { bubbles: true }));
+      rationale.value = "The team reviewed the scale tests.";
+      rationale.dispatchEvent(new Event("input", { bubbles: true }));
+      post(); btn("Cancel")!.click(); post();
+    });
+    const reviewed = expect.objectContaining({ outcome: "Use Postgres", rationale: "The team reviewed the scale tests.", baseVersion: 2 });
+    expect(suggest).toHaveBeenCalledExactlyOnceWith("dec", reviewed);
+    expect(btn("Cancel")!.disabled).toBe(true);
+    await act(async () => { refuse(new Error("Suggested decision not recorded")); await held.catch(() => {}); });
+    await flush();
+    expect(text()).toContain("Suggested decision not recorded");
+    expect(outcome.value).toBe("Use Postgres");
+    expect(rationale.value).toBe("The team reviewed the scale tests.");
+    await click(btn("Suggest"));
+    expect(suggest).toHaveBeenCalledTimes(2);
+    expect(suggest).toHaveBeenLastCalledWith("dec", reviewed);
+    expect(host.querySelector(".dr-form")).toBeNull();
+  });
+
   it("offers Approve and Decline only to someone who may decide, and only Decline on a stale suggestion", async () => {
     const pending = ver(3, { status: "suggested", current: false, baseVersion: 2, decidedBy: null, decidedAt: null, canDecide: true, outcome: "Use Postgres" });
     const stale = ver(4, { status: "suggested", current: false, baseVersion: 1, decidedBy: null, decidedAt: null, canDecide: true, stale: true });
