@@ -391,6 +391,37 @@ describe("5 · Command palette and shortcuts", () => {
     expect(root.querySelector(".ag-palette")).toBeNull();
   });
 
+  it("runs only the latest reviewed command after rapid palette input", async () => {
+    const { c } = await setup();
+    await show(c);
+    const chooseMode = vi.spyOn(c, "setInteractionMode");
+    await act(() => c.togglePalette(true));
+    const box = root.querySelector<HTMLInputElement>(".ag-palette-input")!;
+    const fire = (key: string, repeat = false) => box.dispatchEvent(new KeyboardEvent("keydown",
+      { key, bubbles: true, cancelable: true, repeat }));
+    await type(box, "switch");
+    const old = root.querySelector<HTMLButtonElement>(".ag-palette-item")!;
+    await act(() => {
+      box.value = "switch review";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      fire("Enter");
+      old.click();
+    });
+    expect(chooseMode).not.toHaveBeenCalled();
+    expect(c.state.paletteOpen).toBe(true);
+    await type(box, "switch");
+    const review = [...root.querySelectorAll<HTMLButtonElement>(".ag-palette-item")].find(b => b.textContent?.includes("Switch to Review"))!;
+    await act(() => {
+      fire("ArrowDown");
+      fire("ArrowDown", true);
+      fire("Enter", true);
+      fire("Enter");
+      review.click();
+    });
+    expect(chooseMode).toHaveBeenCalledExactlyOnceWith("review");
+    expect(c.state.paletteOpen).toBe(false);
+  });
+
   it("closes on Escape and on a click outside; a click runs a command; chats and templates are a keystroke away", async () => {
     const { c } = await setup();
     await seed(c, chat({ id: "conv_2", title: "Launch plan" }), [], false);
