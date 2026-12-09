@@ -333,7 +333,8 @@ it("prepares the explicit project before the first Send and keeps the Browser dr
   const { mini, requests } = stubMini();
   const scope = { account: "account", org: "account/org", workspace: "account/workspace", project: "account/project" };
   const c = new Controller({ ...mini, context: scope, portal: { request: async () => ({
-    orgs: [{ id: "org", workspaces: [{ id: "workspace", projects: [{ id: "project", name: "Brief review" }] }] }],
+    user: { id: "author", name: "Fixture Author" },
+    orgs: [{ id: "org", name: "Fixture Organisation", workspaces: [{ id: "workspace", projects: [{ id: "project", name: "Brief review" }] }] }],
   }) } } as never, {
     settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" },
     view: { id: "main", instance: "i", slot: "pane" }, context: scope, theme: "light",
@@ -343,7 +344,17 @@ it("prepares the explicit project before the first Send and keeps the Browser dr
     await act(async () => { render(<View c={c} />, root); });
     await act(async () => c.applyLaunch(parseLaunch({ prompt: "Review the brief", page: { title: "Brief", url: "https://fixture.invalid/brief", text: "Selected draft passage." } })));
     await settle(c);
-    await act(async () => { expect(await c.prepareCurrentProjectDraft()).toBe(true); });
+    const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
+    const click = (label: string) => act(async () => button(label)?.click());
+    await click("Use current project…");
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture Organisation / Brief review"));
+    expect(root.textContent).toContain("Portal account: Fixture Author");
+    await click("Cancel");
+    expect(c.state.conv).toBeUndefined();
+    expect(requests).toHaveLength(0);
+    await click("Use current project…");
+    await vi.waitFor(() => expect(button("Use this project")).toBeTruthy());
+    await click("Use this project");
     await settle(c);
     expect(requests).toHaveLength(0);
     expect(c.state.conv?.projectId).toBe(scope.project);
@@ -357,13 +368,14 @@ it("prepares the explicit project before the first Send and keeps the Browser dr
   } finally { c.dispose(); }
 });
 
-it.each(["typing", "account switch"])("does not take over an unsent draft when project preparation overlaps %s", async change => {
+it.each(["typing", "account switch", "Portal identity replacement"])("does not take over an unsent draft when project preparation overlaps %s", async change => {
   const { mini, requests } = stubMini();
   const scope = { account: "account", org: "account/org", workspace: "account/workspace", project: "account/project" };
-  const membership = { orgs: [{ id: "org", workspaces: [{ id: "workspace", projects: [{ id: "project", name: "Brief review" }] }] }] };
+  const membership = { user: { id: "author" }, orgs: [{ id: "org", workspaces: [{ id: "workspace", projects: [{ id: "project", name: "Brief review" }] }] }] };
   let finish!: () => void;
   const pending = new Promise<typeof membership>(resolve => { finish = () => resolve(membership); });
-  const c = new Controller({ ...mini, context: scope, portal: { request: () => pending } } as never, {
+  let calls = 0;
+  const c = new Controller({ ...mini, context: scope, portal: { request: () => ++calls === 1 ? Promise.resolve(membership) : pending } } as never, {
     settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" },
     view: { id: "main", instance: "i", slot: "pane" }, context: scope, theme: "light",
   } as never);
@@ -375,11 +387,14 @@ it.each(["typing", "account switch"])("does not take over an unsent draft when p
     await c.load({ openLast: false });
     await act(async () => { render(<View c={c} />, root); });
     await put("Original private draft");
-    const saving = c.prepareCurrentProjectDraft();
-    await expect(c.prepareCurrentProjectDraft()).resolves.toBe(false);
+    const review = await c.reviewCurrentProjectDraft();
+    if (!review) throw new Error("Expected a preview");
+    const saving = c.prepareCurrentProjectDraft(review);
+    await expect(c.prepareCurrentProjectDraft(review)).resolves.toBe(false);
     await expect(c.send("Must wait for scope")).resolves.toBe(false);
     if (change === "typing") await put("Private draft with new typing");
-    else scope.account = "different-account";
+    else if (change === "account switch") scope.account = "different-account";
+    else membership.user = { id: "other-signed-in-person" };
     finish();
     await expect(saving).resolves.toBe(false);
     expect(c.state.conv).toBeUndefined();
