@@ -58,7 +58,8 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
       return true;
     }),
   };
-  const mini = { context: { ...context }, portal: { request: requests }, kv };
+  const openView = vi.fn();
+  const mini = { context: { ...context }, portal: { request: requests }, kv, ui: { openView } };
   const c = { mini, state: { conv: chat, runs: { run: done }, sessions: {} }, subscribeRun: () => () => {} } as unknown as Controller;
   const show = (allowed: boolean) => act(async () => render(<LiveRunBody runId={done.id} c={c} shareAnswer={allowed} />, root));
   const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
@@ -75,6 +76,7 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
     mini.context.workspace = context.workspace;
     await show(true);
     await has("Share answer"); await click("Share answer"); await has("Share this answer");
+    expect(button("Open in Portal")).toBeUndefined();
     const preview = root.querySelector('[aria-label="Answer to share"]');
     expect(preview?.textContent).toBe("Final displayed answer.");
     expect(root.textContent).toContain("Fixture Organisation / Brief review");
@@ -90,6 +92,13 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
     expect(writes()).toHaveLength(1);
     expect(writes()[0]).toMatchObject(["acct", "POST", expect.stringMatching(/^\/projects\/proj\/answer-shares\//),
       { title: "Agent answer", content: "Final displayed answer." }]);
+    const receiptKey = String(writes()[0][2]).split("/").at(-1);
+    const open = button("Open in Portal")!;
+    await act(async () => { open.click(); open.click(); });
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.portal", view: "main", slot: "pane", newInstance: true,
+      params: { section: "shared", account: "acct", org: "org", workspace: context.workspace, project: context.project,
+        answerSnapshot: "snap_" + sha256Hex(`agent-answer-v1\0author\0${receiptKey}`) } });
+    expect(writes()).toHaveLength(1);
   } finally { render(null, root); root.remove(); }
 });
 
