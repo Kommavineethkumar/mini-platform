@@ -1303,7 +1303,7 @@
   }
   function placeHint() {
     var s = overlayState;
-    if (!s || !s.hn.textContent) return;
+    if (!s?.hn.textContent) return;
     var x = s.cursor ? s.cursor.x + 18 : 12;
     var y = s.cursor ? s.cursor.y + 18 : 12;
     s.hn.style.left = `${Math.max(0, Math.min(x, (globalThis.innerWidth || 0) - 40))}px`;
@@ -1316,7 +1316,7 @@
     s.quietUntil = Date.now() + GRAB_QUIET_MS;
     placeGrab();
   }
-  function finiteBox(b) { return !!b && isFinite(b.x) && isFinite(b.y) && isFinite(b.w) && isFinite(b.h) && b.w > 0 && b.h > 0; }
+  function finiteBox(b) { return !!b && Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.w) && Number.isFinite(b.h) && b.w > 0 && b.h > 0; }
   function drawTrail(list) {
     var s = overlayState;
     while (s.tw.firstChild) s.tw.removeChild(s.tw.firstChild);
@@ -1324,7 +1324,7 @@
     var n = 0;
     for (var i = 0; i < list.length && n < TRAIL_MAX; i++) {
       var t = list[i];
-      if (!t || !isFinite(t.x) || !isFinite(t.y)) continue;
+      if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.y)) continue;
       var m = document.createElement('div');
       m.style.opacity = String(TRAIL_FADE[n]);
       if (finiteBox(t.box)) {

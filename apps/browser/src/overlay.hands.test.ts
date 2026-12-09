@@ -2,7 +2,7 @@
 // the Browser also remembers where the cursor pointed, and forgets it whenever the engine's layer goes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
-import { DEFAULT_SETTINGS, type Settings } from "./core/types";
+import { DEFAULT_SETTINGS, type Settings, type Tab } from "./core/types";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const overlay = vi.fn(async (_id: string, _a: unknown) => ({}));
@@ -71,12 +71,12 @@ describe("with the switch on", () => {
 
 // Native pages: the engine draws Visible hands in place (CONTRACT § 3.1.1 `trail`, `grab`, `hint`, `overlayGrab`).
 describe("on a page the engine draws in place (a native page)", () => {
-  const agentTab = (extra: Record<string, unknown> = {}) => ({ id: "ag", url: "https://a.example/", title: "A", group: null, pinned: false, private: false, agent: true, control: "agent", lastActive: 1, ...extra }) as any;
+  const agentTab = (extra: Record<string, unknown> = {}) => ({ id: "ag", url: "https://a.example/", title: "A", group: null, pinned: false, private: false, agent: true, control: "agent", lastActive: 1, ...extra }) as unknown as Tab;
   const grab = vi.fn(async (_tab: unknown) => true);
   beforeEach(() => {
     O.setEngineHandsCheck((id) => id === "wv1");
     grab.mockClear(); grab.mockResolvedValue(true);
-    H.setGrabHandler(grab as any);
+    H.setGrabHandler(grab as unknown as Parameters<typeof H.setGrabHandler>[0]);
     document.documentElement.removeAttribute("data-motion");
   });
   afterEach(() => { O.setEngineHandsCheck(() => false); document.documentElement.removeAttribute("data-motion"); });
