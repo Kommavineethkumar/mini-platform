@@ -235,6 +235,26 @@ async function assertMoreMenu(page, width, scope) {
   return problems;
 }
 
+// Night: a keyboard-focused title is ringed round its text, clear of the light under it (the ring once ran through the last letter).
+CASES['lamp title ring'] = async (page) => {
+  const r = await page.evaluate(() => {
+    const hit = document.querySelector('.lamp-hit[aria-current="true"]') ?? document.querySelector('.lamp-hit');
+    if (!hit) return null;
+    hit.focus({ focusVisible: true });
+    const span = hit.querySelector('span'), cs = getComputedStyle(span);
+    const t = span.getBoundingClientRect(), off = parseFloat(cs.outlineOffset), w = parseFloat(cs.outlineWidth);
+    const light = document.querySelector('.lamp-light')?.getBoundingClientRect();
+    return { style: cs.outlineStyle, off, right: t.right + off + w, hitRight: hit.getBoundingClientRect().right, bottom: t.bottom + off + w, lightTop: light ? light.top : null, hitOutline: getComputedStyle(hit).outlineStyle };
+  });
+  if (!r) return ['no .lamp-hit'];
+  const problems = [];
+  if (r.style === 'none' || r.hitOutline !== 'none') problems.push(`the focused title's ring is ${r.hitOutline !== 'none' ? 'on the whole hit box' : 'missing'}`);
+  if (r.off < 1) problems.push(`the title's ring sits ${r.off}px from its text, not clear of it`);
+  if (r.right > r.hitRight + 0.5) problems.push(`the title's ring runs ${Math.round(r.right - r.hitRight)}px past its hit box`);
+  if (r.lightTop !== null && r.bottom > r.lightTop + 0.5) problems.push(`the title's ring (bottom ${Math.round(r.bottom)}) covers the light (top ${Math.round(r.lightTop)})`);
+  return problems;
+};
+
 /** Lamp's pane tag: on each pane when two are open, on none when one is. */
 CASES['lamp panes'] = (page) => assertTagSplit(page, '.lamp-tag');
 

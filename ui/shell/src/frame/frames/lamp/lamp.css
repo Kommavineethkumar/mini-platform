@@ -85,9 +85,13 @@
   display: flex; align-items: center; height: var(--lamp-hit); padding: 0 var(--sp-1) 0 var(--sp-3); border: 0; background: none;
   font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); letter-spacing: normal; color: var(--x-dim); cursor: pointer; transition: color .2s;
 }
-:root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
 :root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"], .lamp-lone) { color: var(--ink); }
-:root[data-frame="lamp"] .lamp-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -4px; border-radius: var(--r-sm); }
+/* The keyboard ring wraps the title's text with a 1px gap, not the 30px hit box: the box keeps only 4px after the text (the
+   close button follows), so a ring inset into it ran through the last letter, and its lower edge covered the light under the
+   current title. The text's line box is 1.15 tall so the ring's lower edge stops at the light's top (strip - 8px - 2px). */
+:root[data-frame="lamp"] .lamp-hit:focus-visible { outline: none; }
+:root[data-frame="lamp"] .lamp-hit:focus-visible > span { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: 1px; border-radius: var(--r-2xs); }
 /* The lone title (the view in focus when its app lists nothing) says where you are and presses nothing. */
 :root[data-frame="lamp"] .lamp-lone { cursor: default; }
 :root[data-frame="lamp"] .lamp-tb[data-st]::before { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: var(--r-round); background: var(--faint); }
@@ -106,6 +110,9 @@
 :root[data-frame="lamp"] .lamp-tb:is(:hover, :focus-within, :has([aria-current="true"])) .lamp-x { opacity: 1; }
 :root[data-frame="lamp"] .lamp-x:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="lamp"] .lamp-x:is(:hover, :focus-visible)::after { background: var(--field); }
+/* The ring is the drawn square's (as the rail's buttons draw theirs), rounded with it, not a square box round the 24px hit box. */
+:root[data-frame="lamp"] .lamp-x:focus-visible { outline: none; }
+:root[data-frame="lamp"] .lamp-x:focus-visible::after { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -2px; }
 :root[data-frame="lamp"] .lamp-light {
   position: absolute; left: 0; bottom: 8px; width: var(--i-size, 0); height: 2px; border-radius: var(--r-2xs); pointer-events: none;
   transform: translateX(var(--i-pos, 0)); background: var(--x-lamp); box-shadow: var(--lamp-glow);
