@@ -255,3 +255,9 @@
 /* Sidebar colour (Appearance): the shell's tint washes the hub's list card; the window ground keeps the pack's own colour. */
 :root[data-frame="dial"] .shell { background: var(--shell-glass); }
 :root[data-frame="dial"] .dl-card { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+
+/* No tabs, chats or lists to show: no empty pill. */
+:root[data-frame="dial"] .dl-card:not(:has(.dl-sec)) { display: none; }
+
+/* The narrow pane switcher sits in the top band: keep it clear of macOS's window buttons, as the pane head does. */
+:root[data-frame="dial"] .pane-switch { left: var(--frame-traffic-left, 0px); }
