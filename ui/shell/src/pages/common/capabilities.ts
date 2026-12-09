@@ -49,7 +49,11 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     }
     case "browser.data": return { id, title: "Browser data", sentence: "Read and change browser history, bookmarks and downloads", sensitive: true };
     case "collab.messages": return { id, title: "Team messages", sentence: "Read and send your team chats, mentions and mail as you", sensitive: true };
-    default: return { id, title: id, sentence: reason || "Use a Mini capability", sensitive: false };
+    case "storage.person": return { id, title: "Your own data, across workspaces", sentence: "Keep data for you that other apps and the Agent can also reach, in every workspace", sensitive: true };
+    case "shell.sidebar": return { id, title: "Sidebar", sentence: "Add entries to Mini's sidebar", sensitive: false };
+    case "host.service": return { id, title: "Helper program", sentence: cmds.length ? `Keep a helper program running on this Mac while you use it: ${join(cmds)}` : "Keep a helper program running on this Mac while you use it", sensitive: true };
+    // A name this version of Mini does not know (a newer app): say so and light it, so it is never shown as ordinary.
+    default: return { id, title: id, sentence: `Not recognised by this version of Mini, so it cannot say what this reaches${reason ? `. The app says: ${reason}` : ""}`, sensitive: true };
   }
 }
 

@@ -41,6 +41,7 @@ import {
 } from "./passingPaper";
 import type { DiscardAnswer } from "@mini/types/viewDuplicate";
 import { browserSelf, selfWindowId, type RuntimePeer } from "./runtimeBus";
+import { labPaper } from "./labSignals";
 import { setLockedPanes } from "./paneLocks";
 import { PREVIEW } from "./packPreview";
 
@@ -596,7 +597,12 @@ effect(() => {
 // The owner's window wrote what a lent pane shows now: follow it.
 if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === LIVE_KEY) queue(); });
 // Say on this device whether this window is in a room, so another window can offer to lend to it only while it is in none.
-effect(() => { const room = currentRoomId.value; if (!isAuxiliaryWindow) sayPresence(room); });
+// With the lab off this window writes no line, and takes back one it wrote while the lab was on.
+effect(() => {
+  const room = currentRoomId.value;
+  if (isAuxiliaryWindow) return;
+  if (labPaper.value) sayPresence(room); else dropPresence();
+});
 // A browser tab takes its line out as the page goes, so after a reload it is told apart from a duplicated tab (`selfTab`), and
 // says it again if the page comes back from the back-forward cache.
 if (typeof window !== "undefined" && !isAuxiliaryWindow) {
