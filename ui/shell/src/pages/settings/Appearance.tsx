@@ -2,7 +2,8 @@
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
 import { useEffect, useState } from "preact/hooks";
 import { Button, ErrorNote, formatShortcut, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextSize, TEXT_SIZES, type TextSize } from "@mini/kit";
-import { apps as installedApps, motionPref, setTheme, themePref, type ThemePref } from "../../state";
+import { apps as installedApps, motionPref, themePref, type ThemePref } from "../../state";
+import { switchTheme } from "../../state/themeWipeShell";
 import { reduceTransparency } from "../../state/glass";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
@@ -49,7 +50,7 @@ export function Appearance(props: PageProps) {
         <LookSetting />
         <GlassHereSetting />
         <Setting id="theme" title="Theme" sub="Light, dark, or follow your Mac."
-          control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={setTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
+          control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={switchTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
         <Setting id="motion" title="Motion" sub="Reduced keeps fades, drops movement." help="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting."
           control={<Segmented<"full" | "reduced"> label="Motion" value={motion} onChange={pickMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
         <Setting id="text-size" title="Text size" sub="Scales Mini's text on this device." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
