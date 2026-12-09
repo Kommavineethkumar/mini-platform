@@ -15,3 +15,7 @@
 /* The owner's side (round three): the dashed "Lent to" strip on a pane that is lent now (frame/PassingPaper.tsx `LentToStrip`). */
 .pp-strip { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 1px dashed var(--private); border-radius: var(--r-sm); margin: var(--sp-1) var(--sp-15) 0; color: var(--private); font-size: var(--fs-sm); }
 .pp-strip .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Reading a view-only lend (frame/LentScroll.tsx): an empty layer over the locked body that only scrolls. The frame above it is
+   inert, so hit-testing passes through to this layer; its focus shows as a ring on the pane, since the frame covers the layer. */
+.pp-scroll { position: absolute; touch-action: none; outline: none; }
+.pane:has(> .pp-scroll:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

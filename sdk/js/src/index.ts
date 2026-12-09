@@ -31,6 +31,7 @@ export { captureRectOf, CAPTURE_COMMAND, type CaptureAreaHandler, type CaptureAr
 export { GLASS_MAX_PANELS, type GlassPanel, type MiniGlass } from "./glass";
 export { cleanPartMap, partAt, partsIn, type MiniPoint, type PointPart, type PointPartDef, type AppSettingsSection } from "./pointParts";
 export { guardDuplicate, makeDuplicate, VIEW_DUPLICATE, VIEW_DUPLICATE_DISCARD, type MiniDuplicate, type DuplicateAnswer, type DuplicateRequest, type DiscardAnswer } from "./viewDuplicate";
+export { scrollView, VIEW_SCROLL, type ScrollAnswer, type ScrollRequest } from "./viewScroll";
 export * from "./island";
 export { makeSurface, type MiniSurface, type SurfacePlaceIn, type SurfaceState, type SurfaceTakeAnswer, type SurfaceView } from "./oneSurface";
 export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type LifecycleInfo } from "./lifecycle";

@@ -1,5 +1,5 @@
 // Board templates: choosing one for the organisation, a workspace or a board, and saving a board's setup as a new one.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Chip, Dialog, ErrorNote, Icon, Select, Skeleton } from "@mini/kit";
 import { explain } from "./core";
@@ -40,7 +40,7 @@ export function useTemplates(api: BoardApi) {
 }
 
 /** One template as a tile: its columns in order and its fields. */
-function Tile({ t, selected, onPick, busy }: { t: Template; selected: boolean; onPick: () => void; busy: boolean }) {
+function Tile({ t, selected, onPick, busy, disabled }: { t: Template; selected: boolean; onPick: () => void; busy: boolean; disabled: boolean }) {
   return (
     <div class={`tpl${selected ? " sel" : ""}`}>
       <div class="tpl-head">
@@ -52,7 +52,7 @@ function Tile({ t, selected, onPick, busy }: { t: Template; selected: boolean; o
       <div class="tpl-fields" aria-label="Fields">
         {t.fields.length === 0 ? <span class="muted">No custom fields</span> : t.fields.map((f) => <Chip key={f.id}>{f.name}</Chip>)}
       </div>
-      <Button size="sm" kind={selected ? "primary" : ""} onClick={onPick} disabled={busy}>{busy ? "Applying…" : "Use this template"}</Button>
+      <Button size="sm" kind={selected ? "primary" : ""} onClick={onPick} disabled={disabled}>{busy ? "Applying…" : "Use this template"}</Button>
     </div>
   );
 }
@@ -68,42 +68,81 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
   const [resetBelow, setResetBelow] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [ask, setAsk] = useState<{ id: string; name: string; moves: { board: string; column: string; tasks: number }[]; first: string } | null>(null);
-
-  const run = async (id: string, moveTasks: boolean) => {
+  type Apply = Parameters<BoardApi["applyTemplate"]>[1];
+  type Review = { id: string; name: string; options: Apply; moves: { board: string; column: string; tasks: number }[]; first: string };
+  const [ask, setAsk] = useState<Review | null>(null);
+  const review = useRef<Review | null>(null);
+  const writing = useRef(false);
+  const selectionVersion = useRef(0);
+  const shownVersion = selectionVersion.current;
+  const retireReview = () => { review.current = null; setAsk(null); };
+  const edit = (update: () => void) => {
+    if (writing.current) return;
+    selectionVersion.current++;
+    retireReview();
+    update();
+  };
+  const target = targetOf(board, level);
+  const scope = useMemo(() => ({}), [api, target.workspaceId, target.projectId]);
+  const activeScope = useRef<object>();
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+    setAsk(null);
+    return () => { activeScope.current = undefined; review.current = null; };
+  }, [scope]);
+  const run = async (id: string, options: Apply) => {
+    if (activeScope.current !== scope || writing.current) return;
+    const version = selectionVersion.current;
+    const current = () => activeScope.current === scope && version === selectionVersion.current;
+    writing.current = true;
+    retireReview();
     setBusy(id); setProblem(null);
     try {
-      await api.applyTemplate(id, { ...targetOf(board, level), moveTasks, resetBelow: level !== "project" && resetBelow ? true : undefined });
-      setAsk(null);
+      await api.applyTemplate(id, options);
+      if (!current()) return;
       mini.ui.toast("Template applied");
       onApplied();
     } catch (e) {
+      if (!current()) return;
       const d = columnsInUse(e);
-      if (d && !moveTasks) {
+      if (d && !options.moveTasks) {
         const name = list?.find((t) => t.id === id)?.name ?? "That template";
-        setAsk({ id, name, moves: (d.boards ?? []).map((b) => ({ board: b.board, column: b.column, tasks: b.tasks })), first: d.boards?.[0]?.firstColumn ?? "the first column" });
+        const next = { id, name, options, moves: (d.boards ?? []).map((b) => ({ board: b.board, column: b.column, tasks: b.tasks })), first: d.boards?.[0]?.firstColumn ?? "the first column" };
+        review.current = next;
+        setAsk(next);
       } else setProblem(explain(e));
-    } finally { setBusy(null); }
+    } finally {
+      writing.current = false;
+      setBusy(null);
+    }
+  };
+  const start = (id: string) => {
+    if (shownVersion !== selectionVersion.current || review.current) return;
+    void run(id, { ...target, moveTasks: false, resetBelow: level !== "project" && resetBelow ? true : undefined });
+  };
+  const confirm = (selected: Review) => {
+    if (review.current !== selected) return;
+    void run(selected.id, { ...selected.options, moveTasks: true });
   };
 
   if (choices.length === 0) return <div class="muted">Only an admin can choose a template.</div>;
   return (
     <div class={`tpl-picker${compact ? " compact" : ""}`}>
       <div class="tpl-level">
-        <Select<SettingsLevel> label="Use it for" value={level} onChange={setLevel} options={choices} width={compact ? "100%" : 360} />
-        {level !== "project" && <Checkbox checked={resetBelow} onChange={setResetBelow} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
+        <Select<SettingsLevel> label="Use it for" value={level} disabled={busy !== null} onChange={value => edit(() => setLevel(value))} options={choices} width={compact ? "100%" : 360} />
+        {level !== "project" && <Checkbox checked={resetBelow} disabled={busy !== null} onChange={value => edit(() => setResetBelow(value))} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
       </div>
       {error && <ErrorNote error={error} />}
       {!list && !error && <div class="tpl-grid"><Skeleton height={120} radius={10} /><Skeleton height={120} radius={10} /></div>}
       {list && (
         <div class="tpl-grid">
-          {list.map((t) => <Tile key={t.id} t={t} selected={board.template === t.id} busy={busy === t.id} onPick={() => void run(t.id, false)} />)}
+          {list.map((t) => <Tile key={t.id} t={t} selected={board.template === t.id} busy={busy === t.id} disabled={busy !== null || !!ask} onPick={() => start(t.id)} />)}
         </div>
       )}
       {problem && <ErrorNote error={problem} />}
       {ask && (
-        <Dialog title="Move tasks to a column that exists?" width={420} onClose={() => setAsk(null)}
-          footer={<><Button onClick={() => setAsk(null)}>Cancel</Button><Button kind="primary" disabled={busy !== null} onClick={() => void run(ask.id, true)}>Move tasks and apply</Button></>}>
+        <Dialog title="Move tasks to a column that exists?" width={420} onClose={retireReview}
+          footer={<><Button onClick={retireReview}>Cancel</Button><Button kind="primary" disabled={busy !== null} onClick={() => confirm(ask)}>Move tasks and apply</Button></>}>
           <span>{ask.name} does not have {ask.moves.length === 1 ? "this column" : "these columns"}, and tasks are in {ask.moves.length === 1 ? "it" : "them"}:</span>
           <ul class="plain">{ask.moves.map((m, i) => <li key={i}><b>{m.column}</b> on {m.board}: {m.tasks} {m.tasks === 1 ? "task" : "tasks"}</li>)}</ul>
           <span class="muted">They move to {ask.first}, keeping their order. Nothing is deleted, and field values are kept.</span>
