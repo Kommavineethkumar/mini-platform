@@ -68,3 +68,32 @@ describe("glass scrim while the window is not key", () => {
     expect(document.documentElement.getAttribute(GLASS_KEY_ATTR)).toBe("on");
   });
 });
+
+// The ten theme packs under Liquid Glass: a pack recolours the ink (and, when solid, the surfaces), so the guarantee is
+// recomputed from each pack's own tokens: its ink, ink2, muted and faint over the scrim's worst backdrop. (A pack's faint
+// on its own field/wash surfaces is the pack's choice, not glass's: dial, night, pearl and pencil sit at 4.2 to 4.5 there.)
+import { readdirSync } from "node:fs";
+import { parseThemePack, packTokens } from "./themePack";
+
+describe("theme packs under glass", () => {
+  const dir = resolve(process.cwd(), "src/themes");
+  for (const id of readdirSync(dir).filter((d) => !d.startsWith("."))) {
+    let raw: unknown;
+    try { raw = JSON.parse(readFileSync(resolve(dir, id, "theme.json"), "utf8")); } catch { continue; }
+    const res = parseThemePack(raw);
+    if (!res.ok) continue;
+    for (const mode of ["light", "dark"] as const) {
+      const t = packTokens(res.pack, mode, { liquid: true, contrastMore: false });
+      const dark = mode === "dark";
+      const s = scrim("--lg-scrim", dark);
+      const worstBd: [number, number, number] = dark ? [255, 255, 255] : [0, 0, 0];
+      const grounds = [blendOver(s.rgb, s.alpha, worstBd)];
+      for (const name of ["ink", "ink2", "muted", "faint"]) {
+        it(`${id} ${mode}: ${name} is 4.5:1 over the not-key scrim`, () => {
+          const fg = t[name] ?? ink(`--${name}`, dark);
+          for (const g of grounds) expect(contrastRatio(fg, g), `${name} ${fg} on ${JSON.stringify(g)}`).toBeGreaterThanOrEqual(4.5);
+        });
+      }
+    }
+  }
+});
