@@ -163,6 +163,7 @@ describe("Shades in the composer", () => {
     await show(c, state(running(run([waiting], { status: "waiting" }))));
     const dock = root.querySelector(".ag-shade-now.wait")!;
     expect(dock.textContent).toContain("Waiting for you");
+    expect(dock.getAttribute("role")).toBe("status");
     expect(dock.textContent).toContain("Allow run command?");
     const buttons = [...dock.querySelectorAll("button")].map((b) => b.textContent);
     expect(buttons).toEqual(["Show", "Review"]);
