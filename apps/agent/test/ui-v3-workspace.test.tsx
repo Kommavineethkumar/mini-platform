@@ -747,3 +747,36 @@ it("keeps saved-output matches and offers an exact retry when a jump cannot load
   expect(read).toHaveBeenCalledTimes(4);
   expect(store.set).not.toHaveBeenCalled();
 });
+
+it("never copies blank output while loading or unavailable and copies only the confirmed page", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const fixture = "confirmed first page ".padEnd(20_000, "a") + "not yet loaded";
+  const clipboard = vi.fn(async (_text: string) => {});
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
+  cleanups.push(() => {
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+  let refuseFirst!: (error: Error) => void;
+  const first = new Promise<string>((_, reject) => { refuseFirst = reject; });
+  const read = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(fixture);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:copy" title="Copy output fixture" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Copy output fixture");
+  const copy = (label: string) => byLabel<HTMLButtonElement>(label, sheet()!);
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  await click(copy("Copy output"));
+  expect(clipboard).not.toHaveBeenCalled();
+  expect(copy("Copy output")?.disabled).toBe(true);
+  await act(() => { refuseFirst(new Error("fixture store paused")); });
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Could not read the output."));
+  await click(copy("Copy output"));
+  expect(clipboard).not.toHaveBeenCalled();
+  await click([...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Retry output")));
+  await vi.waitFor(() => expect(copy("Copy what is loaded")?.disabled).toBe(false));
+  await click(copy("Copy what is loaded"));
+  expect(clipboard).toHaveBeenCalledExactlyOnceWith(fixture.slice(0, 20_000));
+  expect(copy("Copied")).toBeTruthy();
+  expect(store.set).not.toHaveBeenCalled();
+});
