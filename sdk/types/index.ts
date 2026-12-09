@@ -656,6 +656,8 @@ export type BridgeMessage =
   | { mini: 1; type: "focus" }
   // One of the shell's reserved global shortcuts (./shellKeys), pressed while this frame had keyboard focus and not taken by the app.
   | { mini: 1; type: "shell.key"; combo: ShellKey }
+  // A Hyper chord (./shellKeys `hyperCodeOf`) pressed while this frame had keyboard focus: the physical key's code only.
+  | { mini: 1; type: "shell.hyper"; code: string }
   | { mini: 1; type: "requestRect"; id?: string }
   | { mini: 1; type: "theme"; theme: "light" | "dark" }
   // shell → app frames (never native pages): the accent chosen in Mini for the current theme, `#rgb`/`#rrggbb`/`rgb(r, g, b)`

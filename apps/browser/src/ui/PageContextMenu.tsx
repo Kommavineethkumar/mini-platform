@@ -15,10 +15,14 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
   const { tabId, hit } = menu, info = pages.value[tabId];
   const privateTab = tabs.value.tabs.find((t) => t.id === tabId)?.private ?? false;
   const handled = useRef<PageMenu>();
-  const run = (fn: () => unknown) => {
-    if (handled.current === menu) return;
+  const claim = () => {
+    if (handled.current === menu) return false;
     handled.current = menu;
     onClose();
+    return true;
+  };
+  const run = (fn: () => unknown) => {
+    if (!claim()) return;
     void Promise.resolve().then(() => {
       if (!isCurrentPageActionSource(menu.source)) { quietToast(pageActionChanged); return; }
       return fn();
@@ -40,7 +44,7 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
     </>}
     {!!hit.selectionText && <MenuItem onClick={() => run(() => copyText(hit.selectionText!))}>Copy</MenuItem>}
     <MenuSep />
-    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} onDone={onClose} />
+    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} onDone={claim} />
     <MenuSep />
     <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in (WebKit)</MenuItem>
     <MenuItem shortcut="⌥⌘I" onClick={() => run(() => inspectTab(tabId))}>Developer Tools</MenuItem>

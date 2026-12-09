@@ -5,7 +5,7 @@ import { siteKey, tabGetsLayout } from "../siteLayout";
 import { revertSite, siteEditCount } from "../siteLayoutLive";
 
 /** "Page layout": the person's saved layout edits for this site (layout editor, phase 3), and the way back to the site's own. */
-export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): void }) {
+export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): boolean | void }) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const site = tab && tabGetsLayout(tab) ? siteKey(tab.url) : null;
   const n = site ? siteEditCount(tab!.url) : 0;
@@ -13,12 +13,12 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): vo
   return <>
     <MenuSep />
     <MenuItem disabled>{`Page layout: ${n} ${n === 1 ? "edit" : "edits"} on ${site}`}</MenuItem>
-    <MenuItem onClick={() => { onDone(); revertSite(site); }}>Revert This Site's Layout</MenuItem>
+    <MenuItem onClick={() => { if (onDone() !== false) revertSite(site); }}>Revert This Site's Layout</MenuItem>
   </>;
 }
 
-export function PageActions({ tabId, selection, source, onDone }: { tabId: string; selection?: string; source?: PageActionSource; onDone(): void }) {
-  const run = (action: PageAction) => { onDone(); void sharePageAction(tabId, action, selection, source); };
+export function PageActions({ tabId, selection, source, onDone }: { tabId: string; selection?: string; source?: PageActionSource; onDone(): boolean | void }) {
+  const run = (action: PageAction) => { if (onDone() !== false) void sharePageAction(tabId, action, selection, source); };
   return <>
     <MenuItem icon="agent" onClick={() => run("askPage")}>Ask Agent about Page</MenuItem>
     <MenuItem icon="file" onClick={() => run("notePage")}>Save Page to Notes</MenuItem>

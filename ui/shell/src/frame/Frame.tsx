@@ -1,9 +1,10 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
-import { wireLabs } from "../state/labs";
+import { labZoomOut, wireLabs } from "../state/labs";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
 import { wireCairn } from "../state/cairnStore";
 import { wireReceiptNote } from "../state/receiptNote";
 import { wireMise } from "../state/miseStore";
+import { wireQuiet } from "../state/quietHour";
 import { wireSeasons } from "../state/seasonsStore";
 import { wireGlance } from "../state/glanceSafeStore";
 import { wireDeskTape } from "../state/deskTapeStore";
@@ -67,7 +68,7 @@ import { wireFrameLink } from "./layoutEdit/frameLink";
 import { handleCentrally } from "./bridge";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
-import { shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
+import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
 import { Glide } from "./Glide";
@@ -84,7 +85,10 @@ function runShellKey(k: ShellKey) {
 }
 // Keyboard focus in an app frame keeps keydown from the shell's window; the frame's SDK runtime forwards the reserved
 // combos instead. Not while the layout editor is on: its keys come first in the shell too.
-function wireShellKeys() { handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off" && shellKeyStillBound(msg.combo)) runShellKey(msg.combo); }); }
+function wireShellKeys() {
+  handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off" && shellKeyStillBound(msg.combo)) runShellKey(msg.combo); });
+  handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runForwardedHyper(msg.code); });
+}
 const desktop = !!(window as any).__MINI__?.token;
 /** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. The room
  * kept for them (`.traffic`) is trafficRoom(), read at render: it is released in full screen, where they are hidden. */
@@ -220,6 +224,8 @@ function useGlobalKeys() {
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
       // Lasso area capture (⌘⇧2 / Ctrl+Shift+2): by code, as Shift changes what `2` types (and ⌘1/2/3 below set the layout).
       if (e.code === "Digit2" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && lassoPrefs.peek().enabled && !paletteOpen.value && !launcherOpen.value) { stop(); runCommandSoon("lasso.capture"); return; }
+      // Zoom out to the desk (⌘⇧D / Ctrl+Shift+D; labs.zoomout): by code, and before the Browser's ⌘D, which would take it. With the lab off the key is left alone.
+      if (e.code === "KeyD" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && labZoomOut.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon("zoomout.toggle"); return; }
       const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
       if (focusedItem?.appId === "dev.mini.browser" && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
         const cmd = browserShortcutCommand(e, mod);
@@ -250,7 +256,7 @@ function useGlobalKeys() {
 export { Overlays };
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);

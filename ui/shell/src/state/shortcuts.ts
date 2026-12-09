@@ -71,6 +71,16 @@ export function shortcutKey(e: KeyboardEvent): "run" | "pass" | "default" {
   return d.kind;
 }
 
+/** A Hyper chord an app frame forwarded (`shell.hyper`, the physical key's code): run what it is bound to, if anything. */
+export function runForwardedHyper(code: string): boolean {
+  if (!labHyper.peek() || recordingChord.peek()) return false;
+  const chord = chordFromEvent({ key: "", code, ctrlKey: true, altKey: true, shiftKey: true, metaKey: true }, shortcutOs);
+  const d = dispatchFor(chord, activeBindings.peek(), shortcutOs);
+  if (d.kind !== "run") return false;
+  runBinding(d.cmd);
+  return true;
+}
+
 /** A reserved combo an app frame forwarded (`shell.key`): false when its action has moved to another key. */
 export function shellKeyStillBound(combo: string): boolean {
   const chord = canonical(combo, shortcutOs);

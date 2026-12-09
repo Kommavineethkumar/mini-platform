@@ -7,6 +7,7 @@ import { KV } from "./core/types";
 import { OWNER_TTL, type Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
+import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
 import { audible, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
@@ -183,7 +184,10 @@ async function perform(e: Effect): Promise<void> {
     case "siteRule": {
       const host = tab ? siteOf(tab.url) : "";
       if (!host) break;
+      const source = capturePageActionSource(e.id);
+      if (!source || source.private) break;
       await saveRule(host, e.engine);
+      if (!isCurrentPageActionSource(source)) break;
       if (e.engine === null) { await reopenTab(e.id, { engine: null }); mini.ui.toast(`${host} opens in the usual engine again`); break; }
       if (engineOfTab(e.id) !== e.engine) {
         await reopenTab(e.id, { engine: e.engine });

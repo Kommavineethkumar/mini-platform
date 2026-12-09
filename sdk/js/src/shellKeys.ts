@@ -6,7 +6,7 @@
 // The app keeps first claim: the listener is on the window in the bubble phase, so the app's own element and document
 // listeners run first, and a key the app took (`defaultPrevented`) is left alone, as the native menu leaves it alone in
 // the macOS window. A forwarded key is `preventDefault`ed, which also keeps the native menu from running it a second time.
-import { shellKeyOf } from "@mini/types/shellKeys";
+import { hyperCodeOf, shellKeyOf } from "@mini/types/shellKeys";
 
 export interface ShellKeysTransport { post(type: string, payload: Record<string, unknown>): void }
 
@@ -25,10 +25,14 @@ export function installShellKeys(t: ShellKeysTransport, doc: Document, opts: { m
     // A synthetic event (`isTrusted` false) is a script, not the person: the shell acts only on real presses.
     if (!e.isTrusted || e.defaultPrevented || e.isComposing) return;
     const combo = shellKeyOf(e, mac);
-    if (!combo) return;
+    // Hyper chords belong to the shell too (Settings › Shortcuts): without this they did nothing while an app had focus.
+    const hyper = combo ? null : hyperCodeOf(e);
+    if (!combo && !hyper) return;
     e.preventDefault();
     // A held key repeats: one press, one action.
-    if (!e.repeat) t.post("shell.key", { combo });
+    if (e.repeat) return;
+    if (combo) t.post("shell.key", { combo });
+    else t.post("shell.hyper", { code: hyper });
   };
   win.addEventListener("keydown", onKey);
   return () => win.removeEventListener("keydown", onKey);

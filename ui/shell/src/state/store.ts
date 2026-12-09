@@ -2,6 +2,7 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { labTide, labTideLine } from "./labSignals";
+import { quietHeldRequests } from "./quietSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
@@ -371,7 +372,9 @@ export function itemTitle(item: ViewItem): { app: string; title: string; icon: s
 /** Everything the island can show: per-app states plus a synthetic "Needs you" for pending requests. */
 export const islandEntries = computed<IslandEntry[]>(() => {
   const list = Object.values(islands.value);
-  const r = requestEntry(pendingRequests.value, dismissedRequests.value);
+  // Quiet hour (labs.quiet) holds requests that can wait: still pending, just not raised here until the hour ends.
+  const held = quietHeldRequests.value;
+  const r = requestEntry(pendingRequests.value, held.size ? new Set([...dismissedRequests.value, ...held]) : dismissedRequests.value);
   return r ? [...list, r] : list;
 });
 const tick = signal(Date.now());
@@ -441,6 +444,12 @@ tapFrameMessages((ctx, msg) => {
   queueMicrotask(() => { if (bridgeToast === note) bridgeToast = null; });
 });
 
+/** Quiet hour (labs.quiet; state/quietHour.ts) may take a notice instead of showing it. `notice` returns true when it took a
+ *  new toast (it is not shown, and goes into the hour's account); `missed` returns true when it took a toast that would have
+ *  collected in the tide line. With no gate set (the lab off, no hour running) nothing changes. */
+export interface ToastGate { notice(item: ToastItem): boolean; missed(item: TideItem): boolean }
+let toastGate: ToastGate | null = null;
+export function setToastGate(g: ToastGate | null): void { toastGate = g; }
 export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean; source?: NoticeSource; undo?: boolean } = {}): number {
   const id = ++toastSeq;
   const ttl = o.ttl ?? (o.action ? 7000 : 4500);
@@ -453,6 +462,7 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   const note = bridgeToast;
   if (o.source) item.source = o.source;
   else if (note && o.from && note.text === text) { item.source = note.source; bridgeToast = null; }
+  if (toastGate?.notice(item)) return id;
   raisedAttention.set(id, attentionMs());
   // Its action's own window starts now (the tide line offers what is left of it if the toast is missed).
   if (o.action && o.onAction) actionWindows.set(id, actionWindow(item, item.at!));
@@ -500,7 +510,9 @@ function actionWindow(t: Pick<ToastItem, "ttl" | "actionFor">, at: number): Acti
  *  offers Open). `appAction`: an app's action that is not its own Undo; the tray never runs it (only its label is kept). */
 export interface TideItem {
   id: number; text: string; icon?: string; action?: string; onAction?: () => void; at: number; missedAt: number;
-  window?: ActionWindow; actionEndedAt?: number; kept?: boolean; source?: NoticeSource; from?: string; appAction?: true;
+  window?: ActionWindow; actionEndedAt?: number; kept?: boolean; source?: NoticeSource; appAction?: true;
+  /** The app that sent it, by name. */
+  from?: string;
 }
 export const tide = signal<TideItem[]>([]);
 
@@ -535,6 +547,7 @@ export function toastTimedOut(id: number): void {
       if (!tideActionLeft(item, now)) { delete item.onAction; delete item.window; item.actionEndedAt = now; }
     }
   }
+  if (toastGate?.missed(item)) return;
   tide.value = trimTide([...tide.peek(), item]);
 }
 /** At most TIDE_MAX, the oldest that are not kept going first. */
@@ -943,9 +956,16 @@ export const layoutHistory = signal<LayoutHistory>(emptyHistory);
 export function recordLayout() { layoutHistory.value = pushLayout(layoutHistory.peek(), layout.peek()); }
 export const canUndoLayoutChange = computed(() => canUndoLayout(layoutHistory.value));
 /** Put back the arrangement from before the last change. Views closed since are dropped from it. False when there is nothing to undo. */
+/**
+ * Called with the history about to be undone, before `undoLayout` puts the arrangement back: a change that also touched
+ * something besides the panes (Zoom out to the desk moving a pane between rooms) undoes that part in the same step.
+ */
+export const layoutUndoTaps = new Set<(h: LayoutHistory) => void>();
 export function undoLayout(): boolean {
-  const r = popLayout(layoutHistory.peek());
+  const before = layoutHistory.peek();
+  const r = popLayout(before);
   if (!r) return false;
+  for (const tap of layoutUndoTaps) { try { tap(before); } catch { /* a tap never blocks the undo */ } }
   layoutHistory.value = r.history;
   const prev = prune(r.layout, available);
   const focus = findItem(prev, focusedId.peek())?.id ?? columns(prev)[0]?.id ?? null;

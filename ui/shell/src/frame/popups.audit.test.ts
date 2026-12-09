@@ -37,6 +37,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "pages/themes/themes.css": { holder: "pages/themes/index.tsx", matches: /useOverlayHold\("themes"\)/ }, // the gallery covers the whole window
   "frame/lasso.css": { holder: "frame/Lasso.tsx", matches: /useOverlayHold\("lasso"\)/ }, // the Lasso card beside a selection
   "frame/lassoCapture.css": { holder: "frame/LassoCapture.tsx", matches: /useOverlayHold\("lasso-capture"\)/ }, // the Lasso area-picking layer
+  "frame/rehearse.css": { holder: "frame/Rehearse.tsx", matches: /useOverlayHold\("rehearse", open\)/ }, // Rehearsal's list and ghosts (labs.rehearse)
   "frame/talkPoint.css": { holder: "frame/TalkPointOverlay.tsx", matches: /useOverlayHold\("talk-point"\)/ }, // "Talk and point" marks while Voice listens (labs.talkpoint)
   "frame/firstLook.css": { holder: "frame/FirstLook.tsx", matches: /useOverlayHold\("first-look"\)/ }, // an app's First look note over its pane (Builder's labsFirstLook)
   "frame/layoutEdit/point.css": { holder: "frame/layoutEdit/PointOverlay.tsx", matches: /useOverlayHold\("point"\)/ }, // "Change it by pointing" (labs.point)
@@ -46,6 +47,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/glanceSafe.css": { holder: "frame/GlanceSafe.tsx", matches: /useOverlayHold\("glance"\)/ }, // the away card covers the window (labs.glance)
 
   "frame/tideLine.css": { holder: "frame/TideLine.tsx", matches: /occlude\("tide"\)/ }, // the tide line's tray (labs.tideline); the 2 px line itself holds nothing
+  "frame/zoomDesk.css": { holder: "frame/ZoomDesk.tsx", matches: /useOverlayHold\("zoom-desk"\)/ }, // Zoom out to the desk covers the window (labs.zoomout)
   "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
   "frame/native.css": { why: "the occlusion pictures themselves" },
   "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },

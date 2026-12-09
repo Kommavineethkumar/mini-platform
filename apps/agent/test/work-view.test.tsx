@@ -43,7 +43,12 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = [], readSc
     const nextState = { ...s, work: { ...s.work!, bots: [{ ...row, tasks: [next], held: { [next.id]: body } }] } };
     act(() => render(<WorkView c={c} s={nextState} />, root));
   };
-  return { root, workAct, startScheduledRun, dismissScheduledRun, recover };
+  const replaceBot = () => {
+    const convs = s.convs.map(bot => ({ ...bot, id: "b2", title: "Replacement" }));
+    c.state.convs = convs;
+    act(() => render(<WorkView c={c} s={{ ...s, convs }} />, root));
+  };
+  return { root, workAct, startScheduledRun, dismissScheduledRun, recover, replaceBot };
 }
 
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
@@ -95,6 +100,41 @@ describe("Bot Studio work settings", () => {
 });
 
 describe("the Work page's scheduled runs", () => {
+  it("loads the replacement bot's queue even when the bot count is unchanged", async () => {
+    const old: ScheduledRun = { id: "old", botId: "b1", triggerId: "daily", label: "Old bot check", scheduledAt: 1, queuedAt: 1 };
+    const next: ScheduledRun = { ...old, id: "new", botId: "b2", label: "Current bot check" };
+    let release!: (rows: ScheduledRun[]) => void;
+    const read = vi.fn<() => Promise<ScheduledRun[]>>().mockImplementationOnce(() => new Promise(resolve => { release = resolve; })).mockResolvedValue([next]);
+    const { root, replaceBot, startScheduledRun } = page(task(), undefined, [], read);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    replaceBot();
+    await act(() => release([old]));
+    await vi.waitFor(() => expect(root.textContent).toContain("Current bot check"));
+    expect(root.textContent).not.toContain("Old bot check");
+    await act(() => button(root, "Start")!.click());
+    expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith("b2", "new");
+  });
+
+  it("ignores the old scheduled action's failure and does not reload after its list was replaced", async () => {
+    const old: ScheduledRun = { id: "old", botId: "b1", triggerId: "daily", label: "Old bot check", scheduledAt: 1, queuedAt: 1 };
+    const next: ScheduledRun = { ...old, id: "new", botId: "b2", label: "Current bot check" };
+    const read = vi.fn<() => Promise<ScheduledRun[]>>().mockResolvedValueOnce([old]).mockResolvedValue([next]);
+    const { root, replaceBot, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [], read);
+    let fail!: (error: Error) => void;
+    startScheduledRun.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    await vi.waitFor(() => expect(button(root, "Start")?.disabled).toBe(false));
+    await act(() => button(root, "Start")!.click());
+    expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", "old");
+    replaceBot();
+    await vi.waitFor(() => expect(root.textContent).toContain("Current bot check"));
+    await act(async () => { fail(new Error("The older run was refused")); });
+    expect(root.textContent).not.toContain("The older run was refused");
+    expect(root.textContent).not.toContain("Old bot check");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(button(root, "Start")?.disabled).toBe(false);
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
+  });
+
   it("does not dismiss a scheduled run while its Start action is pending", async () => {
     const due = Date.now() - 60_000;
     const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };

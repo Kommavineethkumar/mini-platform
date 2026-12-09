@@ -170,6 +170,20 @@ describe("a walkthrough room", () => {
     ben.close();
   });
 
+  it("does not republish the same guest list when Invite is repeated", async () => {
+    const space = fakeSpace();
+    const room = space.join("asha");
+    const asha = await present(room, "Onboarding");
+    const updates = vi.spyOn(room, "update");
+    const ben = { id: "ben", name: "Ben" };
+    await Promise.all([asha.invite([ben]), asha.invite([ben])]);
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(asha.guests()).toEqual([ben]);
+    await asha.invite([{ id: "cara", name: "Cara" }]);
+    expect(updates).toHaveBeenCalledTimes(2);
+    expect(asha.guests().map(guest => guest.id)).toEqual(["ben", "cara"]);
+  });
+
   it("keeps the guest when removing them is refused, even while another guest is invited", async () => {
     const space = fakeSpace();
     const room = space.join("asha");

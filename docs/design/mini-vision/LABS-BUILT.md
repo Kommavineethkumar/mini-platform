@@ -33,6 +33,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
 | First look | Builder app setting `labsFirstLook` | The first time a new app version is opened; Builder › Ship and Workshop | Off: needs a check in a running Mini |
+| Typeset Reader | Browser app setting `labsTypeset` | Browser, in Reader | Off: figures, container queries and hyphenation need a check in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -385,6 +386,14 @@ Change it by pointing (settings in place), Look again (marks in the page) and Cu
 - The count slides along the bottom edge to a spot no native page covers; while the tray is open over a native page it holds occlusion (`tide` is liftable), and the 2 px line itself never holds.
 - Triage: a repeated notice is one row with "N times"; Keep pins a row through "Clear the rest"; Done replaces Remove; Right arrow is Done and Left arrow Keep on a row.
 - Still off by default: not seen in a running Mini. Not built: opening a notice in the pane that owns it, sorting by urgency.
+
+## Doorway (Canvas and Creative)
+
+- The reference: a motion post of a team card whose avatars unfold into a list while new people slide in and the counts roll.
+- Mini makes it about real presence changes: people already here unfold, newcomers step in a beat apart as one wave with a ring in their colour, someone who leaves stays a moment as a ghost, a dropped connection that comes back is a return (not a leave and a join), a Canvas pointer flies out of its chip onto the board and back into it on leaving and glides between updates, and what changed while a frame was hidden is told once and replayed. Details in `docs/design/doorway.md`.
+- One implementation in the kit (`doorway.tsx`, `doorwayModel.ts`, `doorway.css`) on the shared springs (new `SPRINGS.pop` and `SPRINGS.follow`); `LivePeople` takes `doorway`. A theme pack's own token `x-arrival` colours the arrival ring.
+- Off by default: Canvas `labsDoorway` and Creative `labsDoorway`, two rows in Settings › Labs. No new permissions.
+- Not seen in a running Mini, and never with several real people on one board.
 
 ## Round eight
 
