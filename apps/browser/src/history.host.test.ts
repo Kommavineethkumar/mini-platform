@@ -142,7 +142,7 @@ describe("the History page", () => {
     await seed();
     const button = (label: string) => {
       const found = buttons().find(b => b.textContent?.trim() === label);
-      if (!found) throw new Error("Missing History action: " + label);
+      if (!found) throw new Error(`Missing History action: ${label}`);
       return found;
     };
     const clears = () => calls.filter(call => call.path === "/api/v1/data/clear-browsing");
