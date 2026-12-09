@@ -154,20 +154,35 @@ const short = (text: string, n = 80) => (text.length > n ? `${text.slice(0, n - 
 export function Thought({ note, editing, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; onSave(text: string): void; onCancel(): void; label?: string; save?: string }) {
   const [text, setText] = useState(note ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (editing) { setText(note ?? ""); box.current?.focus(); } }, [editing]);
+  const composing = useRef(false);
+  useEffect(() => {
+    composing.current = false;
+    if (editing) { setText(note ?? ""); box.current?.focus(); }
+  }, [editing]);
+  const submit = () => { if (!composing.current && box.current) onSave(box.current.value); };
   if (!editing) return note ? <p class="hl-note">{note}</p> : null;
   return (
     <div class="hl-note-edit">
       <textarea ref={box} aria-label={label} maxLength={LIMITS.note} rows={3} value={text}
         placeholder="Why it matters, what it reminds you of. #tags work in Notes."
         onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(e) => {
-          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onCancel(); }
-          else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); onSave(text); }
+          if (e.defaultPrevented) return;
+          const cancel = e.key === "Escape";
+          if (!cancel && (e.key !== "Enter" || e.shiftKey)) return;
+          if (composing.current || e.isComposing || e.keyCode === 229) {
+            if (cancel) e.stopPropagation();
+            return;
+          }
+          e.preventDefault();
+          if (cancel) e.stopPropagation();
+          if (!e.repeat) { if (cancel) onCancel(); else submit(); }
         }} />
       <div class="hl-note-acts">
         <Button size="sm" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" kind="primary" onClick={() => onSave(text)}>{save}</Button>
+        <Button size="sm" kind="primary" onClick={submit}>{save}</Button>
       </div>
     </div>
   );

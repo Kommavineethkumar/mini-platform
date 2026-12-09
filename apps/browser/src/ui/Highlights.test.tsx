@@ -214,6 +214,39 @@ describe("a thought beside a highlight", () => {
     expect(sent[0]?.data.text).toBe("> \u{1F7E1} live deliberately.\n\nThe whole book in three words. #walden\n\n#highlights");
   });
 
+  it("leaves a thought open through composing or held keys and saves the completed text", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your thought on this passage"]')!;
+    const pressKey = (name: string, init: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init });
+      box.dispatchEvent(e);
+      return e;
+    };
+    await typeInto(box, "入力中");
+    await act(() => {
+      box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      expect(pressKey("Escape", { isComposing: true }).defaultPrevented).toBe(false);
+      expect(pressKey("Enter").defaultPrevented).toBe(false);
+      box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      pressKey("Enter", { repeat: true });
+    });
+    expect(root.querySelector("textarea")).toBe(box);
+    expect(document.activeElement).toBe(box);
+    expect(card()?.querySelector(".hl-note")).toBeNull();
+    await act(() => {
+      box.value = "考えがまとまった";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(pressKey("Enter").defaultPrevented).toBe(true);
+    });
+    await settle();
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("考えがまとまった");
+    const stored = kv.m.get(KV.highlights) as Record<string, { items: { note?: string }[] }>;
+    expect(stored[article.url]?.items[0]?.note).toBe("考えがまとまった");
+  });
+
   it("Escape leaves it as it was, and an empty thought clears it", async () => {
     await show({ url: article.url, title: article.title });
     select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");

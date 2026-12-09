@@ -21,7 +21,9 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
   const live = useRef(true);
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, renderDraft] = useState<Draft>();
+  const currentDraft = useRef<Draft>();
+  const setDraft = (next?: Draft) => { currentDraft.current = next; renderDraft(next); };
   const [needsRefresh, lockDraft] = useState(false);
   const [notice, setNotice] = useState("");
   const active = () => live.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
@@ -51,16 +53,21 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
       if (id === probeId.current) probing.current = false;
     }
   };
-  const patch = (next: Partial<Draft>) => { if (!sending.current && !needsRefresh) setDraft(d => d && { ...d, ...next }); };
+  const patch = (next: Partial<Draft>) => {
+    const exact = currentDraft.current;
+    if (exact && !sending.current && !needsRefresh) setDraft({ ...exact, ...next });
+  };
   const submit = async () => {
-    if (!active() || sending.current || !draft || !fresh || needsRefresh || !draftCurrent
-      || !draft.result || !draft.status || !isVersion(draft.version.trim())) return;
+    const exact = currentDraft.current;
+    if (!active() || sending.current || !draft || !exact || !fresh || needsRefresh || !draftCurrent
+      || exact.rollout !== draft.rollout || exact.revision !== draft.revision
+      || !exact.result || !exact.status || !isVersion(exact.version.trim())) return;
     sending.current = true;
     setBusy(true); setNotice("");
     try {
-      await reportPilotCheck(account, org, draft.rollout.id, { workspaceId: workspace, expectedCheckRevision: draft.revision,
-        ok: draft.result === "passed", note: draft.note.trim() || undefined,
-        portalObservation: { capability: draft.capability, status: draft.status, portalVersion: draft.version.trim() },
+      await reportPilotCheck(account, org, exact.rollout.id, { workspaceId: workspace, expectedCheckRevision: exact.revision,
+        ok: exact.result === "passed", note: exact.note.trim() || undefined,
+        portalObservation: { capability: exact.capability, status: exact.status, portalVersion: exact.version.trim() },
       });
       if (active()) { resetProbe(); setDraft(undefined); setNotice("Pilot check saved."); await res.reload(); }
     } catch (e) {
