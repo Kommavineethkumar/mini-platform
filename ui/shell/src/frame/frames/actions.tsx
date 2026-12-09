@@ -63,17 +63,27 @@ export function useSplit(): { on: boolean; label: string; press: () => void } | 
   return { on: mode > 1, label: mode > 1 ? "One pane" : "Split into two panes", press: () => setMode(next) };
 }
 
+/**
+ * Which way the account menu opens from its button: up from one in the lower half of the window (most frames keep the account
+ * at the bottom), down from one in the upper half (Tint's workspace row is 44px from the top). A menu sent up from there has
+ * no room, is pushed back down over its own button and ends under macOS's window buttons.
+ */
+export function accountMenuSide(button: { top: number; bottom: number }, windowHeight: number): { y: number; up: boolean } {
+  const up = (button.top + button.bottom) / 2 > windowHeight / 2;
+  return { y: up ? button.top - 6 : button.bottom + 6, up };
+}
+
 /** The account control: opens the shared account menu (personal or an organisation, settings, sign out) beside it. */
 export function AccountMenuButton({ class: cls, label, title, children }: { class: string; label: string; title?: string; children: ComponentChildren }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number; up: boolean } | null>(null);
   const open = (e: JSX.TargetedMouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    setAt({ x: Math.max(8, Math.min(r.left, window.innerWidth - 298)), y: r.top - 6 });
+    setAt({ x: Math.max(8, Math.min(r.left, window.innerWidth - 298)), ...accountMenuSide(r, window.innerHeight) });
   };
   return (
     <>
       <button type="button" class={cls} aria-haspopup="menu" aria-expanded={!!at} aria-label={label} title={title} onClick={open}>{children}</button>
-      {at && <AccountMenu x={at.x} y={at.y} onClose={() => setAt(null)} />}
+      {at && <AccountMenu x={at.x} y={at.y} up={at.up} onClose={() => setAt(null)} />}
     </>
   );
 }

@@ -4,14 +4,15 @@
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { askConfirm, contexts, openCore, signOut, switchContext, toast } from "../../state/store";
 
-export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
+/** `up` (the default) grows the menu upwards from `y`, as from the sidebar's account button at the bottom; false hangs it below. */
+export function AccountMenu({ x, y, up = true, onClose }: { x: number; y: number; up?: boolean; onClose: () => void }) {
   const t = contexts.value;
   const act = t?.active;
   const name = t?.accounts[0]?.user.name ?? t?.accounts[0]?.user.email ?? "you";
   const personal = !act?.account;
   const firstLocal = t?.local[0];
   return (
-    <Popover x={x} y={y} width={290} up onClose={onClose} label="Account and organisation">
+    <Popover x={x} y={y} width={290} up={up} onClose={onClose} label="Account and organisation">
       <div class="sb-mh">{t?.accounts.length ? `Signed in as ${name}` : "This Mac"}</div>
       <MenuItem icon="user" check={personal} sub="Your own workspaces" onClick={() => { onClose(); if (!personal && firstLocal) void switchContext({ workspace: firstLocal.id }); }}>Personal</MenuItem>
       {t?.accounts.flatMap((a) => a.orgs.map((o) => (
