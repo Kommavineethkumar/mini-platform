@@ -544,6 +544,7 @@ pub fn create_agent_request(tx: &mut dyn Tx, user: &User, org_key: &str, input: 
         note: None,
         created_at: now,
         expires_at: now + ttl,
+        allowed_for: None,
     };
     tx.insert_agent_request(&r)?;
     audit(tx, Some(&org.id), Some(user), "agent_request.create", "agent_request", &r.id, json!({"summary": r.summary, "risk": r.risk, "routedTo": r.routed_to_role, "requesterId": r.user_id}))?;
@@ -616,11 +617,19 @@ pub fn decide_agent_request(tx: &mut dyn Tx, user: &User, id: &str, input: Agent
         }
         s => return Err(conflict(format!("This request is already {s}."))),
     }
-    r.status = match input.decision.as_str() {
-        "allow" | "allow_once" | "allow_task" | "allow_always" | "approve" => AgentRequestStatus::Allowed,
-        "deny" | "reject" => AgentRequestStatus::Denied,
-        other => return Err(MiniError::invalid(format!("decision must be allow or deny (got '{other}')"))),
+    // Allow once, Allow for this task (only where the Mac's card offered a task yes) or Don't allow. An admin never makes a
+    // lasting line on the person's Mac (T7): an older client's `allow_always` covers this one request, as it always did.
+    let (status, allowed_for) = match input.decision.as_str() {
+        "allow" | "allow_once" | "allow_always" | "approve" => (AgentRequestStatus::Allowed, Some("once")),
+        "allow_task" if card_offers_task(&r.detail) => (AgentRequestStatus::Allowed, Some("task")),
+        "allow_task" => {
+            return Err(MiniError::invalid("This request can only be allowed once.").with_detail(json!({ "reason": "task_not_offered" })))
+        }
+        "deny" | "reject" => (AgentRequestStatus::Denied, None),
+        other => return Err(MiniError::invalid(format!("decision must be allow, allow_task or deny (got '{other}')"))),
     };
+    r.status = status;
+    r.allowed_for = allowed_for.map(String::from);
     r.decided_by = Some(user.id.clone());
     r.decided_at = Some(now_ms());
     r.note = input.note.map(|n| n.trim().chars().take(2000).collect::<String>()).filter(|n| !n.is_empty());
@@ -632,9 +641,21 @@ pub fn decide_agent_request(tx: &mut dyn Tx, user: &User, id: &str, input: Agent
         "agent_request.decide",
         "agent_request",
         &r.id,
-        json!({"decision": input.decision, "status": r.status, "routedTo": r.routed_to_role, "requesterId": r.user_id}),
+        json!({"decision": input.decision, "status": r.status, "allowedFor": r.allowed_for, "routedTo": r.routed_to_role, "requesterId": r.user_id}),
     )?;
     Ok(r)
+}
+
+/// Whether the card the person's Mac built for this request (`detail.card`, TRUST-SPEC.md 5.2) offers a yes for the task:
+/// "Allow for this task" (T) or "Allow for this task, {place} only" (T·). A blocked or flagged card (text from other sites,
+/// a likely injection) offers none, and neither does a request with no card (an older Mac). The Mac decides again from its
+/// own card when it reads the answer; this only keeps the Portal from storing a choice the card never offered.
+pub fn card_offers_task(detail: &Value) -> bool {
+    let card = &detail["card"];
+    let flagged = card["flags"].as_array().is_some_and(|f| f.iter().any(|x| matches!(x.as_str(), Some("injection" | "stained"))));
+    let blocked = card["blocked"].as_str().is_some_and(|b| !b.trim().is_empty());
+    let offered = card["offers"].as_array().is_some_and(|o| o.iter().any(|x| x["id"].as_str() == Some("task")));
+    offered && !flagged && !blocked
 }
 
 // ---------------------------------------------------------------- overview and operator

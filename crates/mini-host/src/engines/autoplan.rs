@@ -448,7 +448,7 @@ pub fn parse_overlay(a: &Value) -> MiniResult<Value> {
     }
     parse_overlay_hands(a, &mut o)?;
     if o.is_empty() {
-        return Err(bad("overlay needs a cursor, highlight, label, frame, trail, grab, hint, xray or clear: true."));
+        return Err(bad("overlay needs a cursor, highlight, label, frame, trail, grab, hint, xray, xrayHold or clear: true."));
     }
     Ok(Value::Object(o))
 }
@@ -508,6 +508,10 @@ fn parse_overlay_hands(a: &Value, o: &mut Map<String, Value>) -> MiniResult<()> 
     // X-ray (Labs): outline what the top document loads from other origins, until `xray: false` or `clear`.
     if let Some(x) = opt_bool(a, "xray")? {
         o.insert("xray".into(), json!(x));
+    }
+    // X-ray, hold to see: arm (or disarm) holding Option (Alt) on the page to show the outlines while held.
+    if let Some(x) = opt_bool(a, "xrayHold")? {
+        o.insert("xrayHold".into(), json!(x));
     }
     Ok(())
 }
@@ -636,6 +640,7 @@ mod tests {
         assert_eq!(parse_overlay(&json!({ "xray": true })).unwrap(), json!({ "xray": true }));
         assert_eq!(parse_overlay(&json!({ "xray": false })).unwrap(), json!({ "xray": false }));
         assert!(parse_overlay(&json!({ "xray": "on" })).is_err());
+        assert_eq!(parse_overlay(&json!({ "xrayHold": true })).unwrap(), json!({ "xrayHold": true }));
         assert!(parse_overlay(&json!({ "hint": 3 })).is_err());
         let long = "a".repeat(200);
         assert_eq!(parse_overlay(&json!({ "hint": long })).unwrap()["hint"].as_str().unwrap().len(), OVERLAY_HINT_MAX);

@@ -224,6 +224,17 @@ describe("switch on: Tab moves the bar", () => {
 describe("switch on: ⇧⌘K for the whole window", () => {
   beforeEach(() => { labBar.value = true; });
 
+  it("the desktop app's windowBar command is the same key (it catches ⇧⌘K before the window sees it)", async () => {
+    const { COMMANDS } = await import("./commands");
+    twoPanes();
+    paletteOpen.value = false;
+    COMMANDS.windowBar();
+    expect(paletteOpen.value).toBe(true);
+    expect(barWholeWindow.value).toBe(true);
+    COMMANDS.windowBar();
+    expect(paletteOpen.value).toBe(false);
+  });
+
   it("opens window-centred, names the window, and no app leads", async () => {
     twoPanes();
     paletteOpen.value = false;

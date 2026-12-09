@@ -268,7 +268,8 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
     .filter(|p| !p.is_empty())
     .unwrap_or("*");
     let revoked_at = r.detail["revokedAt"].as_i64();
-    let via = r.detail["decidedVia"].as_str().map(String::from);
+    // A task yes an org admin gave in the Portal (TRUST-SPEC.md 5.11) says so: it was given there, not on this Mac.
+    let via = r.detail["decidedVia"].as_str().map(String::from).or_else(|| r.decided_by.as_deref().filter(|b| b.starts_with("org:")).map(|_| "portal".to_string()));
     let id = format!("req:{}", r.id);
     let (uses, last_used_at) = uses_of(state, &id);
     // A guest's task yes is its MCP session's: it ends with the session (or its own end), and the line shows the timer.

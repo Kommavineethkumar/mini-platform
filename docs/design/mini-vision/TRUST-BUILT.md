@@ -93,7 +93,10 @@ This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came fi
 
 - **Host.** `DECIDE_SURFACES` is menubar, island, phone, lock and dashboard. From any of them a task yes or Always is refused (`once_only_here`); from the Dashboard Allow once is refused above low risk (`needs_full_card`). A paired phone's decision is recorded as from phone or lock.
 - **Phone (apps/remote).** Stacked cells, Allow once and Don't allow only (Don't allow only when blocked). Allow once checks presence first; Don't allow never does. With `requestDetails` off the lock form says "Something needs you in Mini".
-- **Portal.** The admin sees the Mac's cells, who asked and on which device, and the no-line sentence. An admin's yes covers one request and makes no rule (T7). Allow for this task is not offered: the Portal stores only allowed or denied.
+- **Portal.** The admin sees the Mac's cells, who asked and on which device, and the no-line sentence. An admin's yes covers one request, or the rest of its task, and makes no rule (T7).
+  - "Allow for this task" shows only where the Mac's card offers a task yes (T or T·), in the card's own words ("Allow for this task, ops@acme.test only"). Allow once stays the primary button.
+  - The Portal keeps what a yes covers (`allowedFor: "once" | "task"`, migration `agent_request_allowed_for`). It refuses `allow_task` when the card offers none (`task_not_offered`), and stores an older client's `allow_always` as once.
+  - The host gives the task yes its own card offers (`allow_task`, or `allow_task_where` / `allow_task_site` bound to the request's place), under the usual limits (8-hour cap, no task yes at high risk or for pay or install). Where its card offers none, or the host refuses it, the admin's yes is Allow once. A routed call now carries its place, so a bound admin yes covers only that place. The ledger lists the yes as a task line given "from the portal". TRUST-HOST.md Part 7 has the details.
 - **Dashboard.** Title only. Low risk offers Allow once; medium or high offers Open.
 
 ## Migration, nudge and docs (spec step 13)
@@ -141,9 +144,18 @@ Choices that differ, and why:
 - **Island and menu bar.** Each pending request is a two-line row built from the host card: What and Where, then Cost and Undo. "Allow once" and "Don't allow" show in place only when all four cells are known and short, risk is below high, there are no flags and the host offers Allow once. Every other row, legacy requests included, shows Review, which opens the full card in Mini. Decisions go as `via: island` or `menubar`; a refusal narrows the row. While presenting, rows say "Needs you" and Review only. Grant buttons wait 500 ms and re-arm when a request changes; a new row never takes focus.
 - **Agent thread.** The ask card reads the host card and shows the title, risk, What, Where and Undo, with Review only. The Agent app never decides; Review posts `request.review`.
 
+## Leash glyph in pane headers (row 9c, TRUST-HOST.md Part 7)
+
+- A pane's header shows the leash beads when its app has a line the earned leash widened: a level 2 ask line, or an allow line the leash widened to level 3, each still inside its end. The level is in the beads, and the end shows on hover and focus. Pressing it opens Settings, Agent and access, with that line opened in the ledger (`{section: "agent", row: "trust", line}`), as the Agent's "Allowed by your yes" mark does.
+- A line belongs to an app when its action is one of the app's own action ids, or a pattern (`notes.*`) that matches one. If several lines match, the widest level shows, and of those the one that ends soonest.
+- With no such line it shows nothing. That holds with the Earned leash lab on or off. A widening accepted while the lab was on still runs to its end after the lab is turned off, so the glyph still shows it.
+- It reads `/trust?include=blocks` once per window, only while a pane of an app with actions is open, and reads again on `rules.changed` and `trust.changed`. It never changes a line. The code is `ui/shell/src/state/paneLeash.ts` and `frame/PaneLeash.tsx`, with tests in `paneLeash.test.ts` and `paneLeash.ui.test.ts`.
+
+Differs from the spec: the spec reads the glyph as "that app's leash" without saying which line. Mini shows the widest touched line. A plain allow line shows no glyph, because every allow line is level 3. The host does not mark a level 3 line as widened, so the shell takes a level 3 line as widened when its level holds since after it was given (`leash.since > givenAt`) and it has an end.
+
 ## Not built
 
-- The leash glyph in pane headers.
+Nothing left from the spec's plan rows 9c and 12.
 
 ## Checked, and not checked
 
@@ -161,5 +173,14 @@ Choices that differ, and why:
   - `cargo test -p mini-store` passes.
   - `pnpm -C ui/shell typecheck` passes.
   - `pnpm -C ui/shell test`: 4861 pass and only `storeRemoteLayout.test.ts` fails, as before.
+  - `pnpm lint:style` passes.
+- Part 7, the pane-header leash glyph and the Portal's yes for a task (Dec 9, 2026):
+  - `cargo build --workspace --exclude mini --exclude mini-desktop` passes.
+  - `cargo test -p mini-portal --no-fail-fast`: only the 3 tests that fail on main fail, each with "duplicate column name: closed". They are `a_numbered_database_is_trusted_for_the_numbered_migrations_only`, `every_migration_after_the_numbered_ones_runs_again_harmlessly` and `the_migration_pins_existing_boards_and_adds_task_fields`. The cause is the earlier `template_creation_closure` migration, whose plain `ALTER TABLE` can't run twice. The new migration adds its column through a hook, so it runs again harmlessly.
+  - `cargo test -p mini-host` passes for `--test trust_surfaces`, `--test trust`, `--test leash` and `--test guests`.
+  - `cargo test -p mini-host --lib`: 938 pass and 44 fail, and every one of the 44 also fails on the base commit.
+  - `pnpm -C ui/shell typecheck` and `pnpm -C apps/portal typecheck` pass.
+  - `pnpm -C ui/shell test`: only `storeRemoteLayout.test.ts` fails, as before. In one of two full runs, `importOrder.ui.test.ts` timed out while the machine was busy. It passes when run alone.
+  - `pnpm -C apps/portal test` passes.
   - `pnpm lint:style` passes.
 - No screen was looked at in a running Mini.

@@ -73,7 +73,7 @@ export interface EffectiveItem { packageId: string; version?: string; required: 
 export interface PolicyRowDto { id?: string; area: string; version: number; json: unknown; isDraft: boolean; publishedAt?: number; publishedBy?: string }
 
 export interface Brief { id: string; name: string; email?: string | null }
-export interface AgentRequest { id: string; userId: string; user?: Brief; summary: string; detail: any; risk: "low" | "medium" | "high" | string; status: "pending" | "allowed" | "denied" | "expired" | string; routedToRole?: string; decidedBy?: string | null; decidedAt?: number | null; note?: string | null; createdAt: number; expiresAt: number }
+export interface AgentRequest { id: string; userId: string; user?: Brief; summary: string; detail: any; risk: "low" | "medium" | "high" | string; status: "pending" | "allowed" | "denied" | "expired" | string; routedToRole?: string; decidedBy?: string | null; decidedAt?: number | null; note?: string | null; /** What an allowed request covered: `task` (the rest of that task, no rule) or `once`. */ allowedFor?: "once" | "task" | null; createdAt: number; expiresAt: number }
 
 export interface AuditRow { id: string; actor?: Brief | null; actorUserId?: string | null; actorKind: string; action: string; targetKind: string; targetId: string; detail: any; at: number }
 

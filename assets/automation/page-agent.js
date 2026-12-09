@@ -51,6 +51,10 @@
  *                                X-ray (Labs): `xray: true` outlines each visible frame, image, video, embed or object
  *                                in the top document that loads from another origin, labelled with that host, and keeps
  *                                the outlines in place on scroll and resize until `xray: false` or `clear`.
+ *                                `xrayHold: true` arms the same outlines for as long as the person holds Option (Alt) alone
+ *                                on the page, from 350 ms after the press until the release, another key, or the page
+ *                                losing focus; it lasts for the document, `clear` leaves it armed, `xrayHold: false`
+ *                                disarms. Arming draws nothing and adds nothing to the page until a hold.
  *   watch(leaseMs, event)     -> {ok, armed}  while a wait is pending: a MutationObserver (only while armed) that
  *                                dispatches the DOM event `event` (a host secret) at most every 50 ms, coalesced;
  *                                disarms after `leaseMs` (max 120000), by watch(0), or with the document.
@@ -1233,6 +1237,9 @@
   // X-ray (Labs): at most this many outlines, the visible ones first in document order.
   var XRAY_MAX = 60;
   var XRAY_SEL = 'iframe,frame,img,video,audio,embed,object,input[type=image]';
+  // How long Option (Alt) is held alone before the outlines show: a quick tap or a shortcut never shows them.
+  var XRAY_HOLD_MS = 350;
+  var xrayHold = { armed: false, timer: 0, held: false };
   function ensureOverlay() {
     if (overlayState?.host.isConnected) return overlayState;
     var root = document.documentElement;
@@ -1393,7 +1400,7 @@
     if (!s) return;
     s.xrayRaf = 0;
     while (s.xw.firstChild) s.xw.removeChild(s.xw.firstChild);
-    if (!s.xray) return;
+    if (!s.xray && !xrayHold.held) return;
     var vw = globalThis.innerWidth || 0;
     var vh = globalThis.innerHeight || 0;
     var els;
@@ -1418,7 +1425,7 @@
   }
   function scheduleXray() {
     var s = overlayState;
-    if (!s?.xray || s.xrayRaf) return;
+    if (!s || (!s.xray && !xrayHold.held) || s.xrayRaf) return;
     var raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 16));
     s.xrayRaf = raf(drawXray);
   }
@@ -1429,6 +1436,41 @@
     s.listening = true;
   }
   function onViewChange() { placeHighlight(); scheduleXray(); }
+  /** X-ray, hold to see: the outlines while Option (Alt) is held alone. Only the person's own keys count. */
+  function holdShow() {
+    xrayHold.timer = 0;
+    if (!xrayHold.armed) return;
+    var s = ensureOverlay();
+    if (!s) return;
+    xrayHold.held = true;
+    listenView(s);
+    drawXray();
+  }
+  function holdEnd() {
+    clearTimeout(xrayHold.timer);
+    xrayHold.timer = 0;
+    if (!xrayHold.held) return;
+    xrayHold.held = false;
+    if (overlayState) drawXray();
+  }
+  function onHoldKey(e) {
+    if (!e.isTrusted || !xrayHold.armed) return;
+    if (e.type === 'keydown') {
+      if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (!e.repeat && !xrayHold.timer && !xrayHold.held) xrayHold.timer = setTimeout(holdShow, XRAY_HOLD_MS);
+      } else holdEnd();
+    } else if (e.key === 'Alt') holdEnd();
+  }
+  function onHoldBlur(e) { if (e.target === globalThis || e.target === document) holdEnd(); }
+  function armHold(on) {
+    if (on === xrayHold.armed) return;
+    xrayHold.armed = on;
+    var add = on ? 'addEventListener' : 'removeEventListener';
+    globalThis[add]('keydown', onHoldKey, true);
+    globalThis[add]('keyup', onHoldKey, true);
+    globalThis[add]('blur', onHoldBlur, true);
+    if (!on) holdEnd();
+  }
   function clearOverlay() {
     var s = overlayState;
     if (!s) return;
@@ -1444,7 +1486,12 @@
   function overlay(args) {
     try {
       args = args && typeof args === 'object' ? args : {};
-      if (args.clear === true) { clearOverlay(); return { ok: true }; }
+      if (args.xrayHold === true || args.xrayHold === false) {
+        armHold(args.xrayHold);
+        // Arming alone adds nothing to the page: the layer is made on the first hold.
+        if (Object.keys(args).every((k) => k === 'xrayHold')) return { ok: true };
+      }
+      if (args.clear === true) { holdEnd(); clearOverlay(); return { ok: true }; }
       if (args.grab === true && (typeof args.grabEvent !== 'string' || !args.grabEvent || args.grabEvent.length > 200)) {
         return fail('bad_args', 'grab needs the event to send on a press.');
       }
