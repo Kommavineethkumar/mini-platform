@@ -23,6 +23,8 @@
     if (JSON.parse(localStorage.getItem("mini.density") || '"comfortable"') === "compact") document.documentElement.setAttribute("data-density", "compact");
     if (JSON.parse(localStorage.getItem("mini.transparency") || '"system"') === "reduced") document.documentElement.setAttribute("data-transparency", "reduced");
     if (JSON.parse(localStorage.getItem("mini.contrast") || '"system"') === "more") document.documentElement.setAttribute("data-contrast", "more");
+    if (JSON.parse(localStorage.getItem("mini.targets") || '"default"') === "large") document.documentElement.setAttribute("data-targets", "large");
+    if (JSON.parse(localStorage.getItem("mini.colorFilter") || '"none"') === "greyscale") document.documentElement.setAttribute("data-filter", "greyscale");
   } catch (e) {}
 </script>
 </head>

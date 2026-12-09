@@ -25,3 +25,5 @@ export const labReceipt = signal(false);
 export const labMise = signal(false);
 export const labMoving = signal(false);
 export const labTape = signal(false);
+/** Accessibility that previews (labs.a11ypreview). */
+export const labA11yPreview = signal(false);

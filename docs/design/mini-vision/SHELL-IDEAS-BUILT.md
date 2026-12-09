@@ -103,3 +103,26 @@ shell test suite.
   removes only what that import added (new Browser actions `browser.bookmarks.import.v1` and `.undo.v1`).
 - Chrome, Safari and Firefox boxes show that they need Mini's desktop app to read the profile. Passwords stay sealed and
   the shell never reads one. Host contract for profile readers and the sealed box: MOVING-BUILT.md.
+
+## Accessibility that previews (`settings.html#access`)
+- Switch: Settings › Labs › Accessibility that previews (`labs.a11ypreview`), on by default (works end to end in the shell,
+  needs nothing new from the host, never touches the Agent). Off, Appearance › Look keeps the old rows.
+- On, Settings › Appearance gets an Accessibility group. Motion, Text size, Reduce transparency and Increase contrast move
+  there from Look (the same settings and keys, not copies), joined by two new settings, Bigger targets
+  (`appearance.targets`: `html[data-targets]`, finger-sized hit tokens under a mouse, wins over Compact) and Colour filter
+  (`appearance.colorFilter`: greyscale on the root, so panes and app frames follow), and by Check colour vision
+  (red-, green- or blue-blind simulation, Machado 2009 matrices as SVG filters). That check is a look and is never kept.
+- Each choice first repaints the real shell (this page, sidebar, panes; app frames follow motion through the shell's
+  `motion` message) without storing anything. A bar lists the changes, the numbers measured on a sample of the real UI
+  before and after (body text px, secondary text and border contrast ratios, button height, animation length) and a
+  one-minute countdown. Apply keeps it through the existing setters (localStorage and core settings, as before); Put back,
+  Escape, leaving the page or the minute running out keep nothing. After Apply, "Put back how it was" (in the page for
+  10 minutes and on the toast) restores only what that Apply changed.
+- With the lab off, Bigger targets and Colour filter rows appear in Look only while they are on, so they can always be
+  turned off. index.html applies both before the first paint.
+- Missing: text size and bigger targets do not reach app frames (no `textSize`/`targets` message yet, only motion does);
+  forced colours cannot be set in-app and is not imitated; reduce transparency and the colour filter show no number; no
+  side-by-side two-pane miniature as in the hub mock (the real shell is the preview); not run in a live Mini, so the
+  cost of a root filter over app frames in WebKit is unmeasured.
+- Code: ui/shell/src/state/a11yPreview.ts (pure), a11yPreviewStore.ts, appearance.ts (targets, colour filter),
+  pages/settings/AccessibilityPreview.tsx, a11yPreview.css, styles.css (data-targets, data-filter, data-vision).

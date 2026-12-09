@@ -529,6 +529,17 @@ body { overscroll-behavior: none; }
    written by the kit): a finger keeps the kit's 40-48 px targets whatever is chosen. */
 :root[data-density="compact"][data-pointer="fine"] { --hit: 26px; --hit-sm: 24px; --hit-lg: 30px; --icon-hit: 24px; --row: 26px; --field-h: 28px; --menu-row: 24px; --seg-h: 24px; }
 :root[data-density="compact"][data-pointer="fine"] .sb-item { min-height: max(28px, var(--row)); }
+/* Bigger targets (appearance.targets, Accessibility that previews): a finger's 40-48 px targets under a mouse too, and it
+   wins over Compact (the second selector out-ranks the density rule above). */
+:root[data-targets="large"], :root[data-targets="large"][data-density][data-pointer] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; }
+/* Colour filter (appearance.colorFilter) and the colour-vision checks of the Accessibility preview (never kept): a filter on
+   the root reaches every pane and app frame, and on the root it does not become the containing block of fixed parts. The
+   checks use the SVG matrices state/a11yPreviewStore.ts adds to the page (Machado et al. 2009, full severity). */
+:root[data-filter="greyscale"] { filter: grayscale(1); }
+:root[data-vision="protanopia"] { filter: url(#mini-cvd-protanopia); }
+:root[data-vision="deuteranopia"] { filter: url(#mini-cvd-deuteranopia); }
+:root[data-vision="tritanopia"] { filter: url(#mini-cvd-tritanopia); }
+:root[data-filter="greyscale"][data-vision] { filter: grayscale(1); }
 
 /* Resume strip (frame/ResumeStrip.tsx): sits in the strip of height --resume-h that .main gives up under the top bar. */
 .main.has-resume { top: calc(var(--band-h) + var(--resume-h, 36px)); }
