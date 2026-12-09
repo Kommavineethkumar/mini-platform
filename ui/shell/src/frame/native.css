@@ -28,7 +28,10 @@
    sidebar, top band and stage gutter so there is never a seam or colour split between them. */
 html.mini-vibrant, html.mini-vibrant body, html.mini-vibrant #root { background: transparent; }
 html.mini-vibrant .shell {
-  --shell-vibrant-base: transparent;
+  /* The floor: with no transparency chosen the wash is not nothing. The vibrancy under it follows the desktop (a white desktop
+     under the dark scheme draws mid grey, a black one under the light scheme draws grey too), which took sidebar text, icons
+     and the timeline to 1.2 to 2.8:1. A chosen transparency (below) is the person's own and stands. */
+  --shell-vibrant-base: color-mix(in srgb, var(--side) var(--vibrant-floor, 0%), transparent);
   background: linear-gradient(var(--shell-tint, transparent), var(--shell-tint, transparent)), var(--shell-vibrant-base);
 }
 html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell {

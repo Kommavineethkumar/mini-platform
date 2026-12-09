@@ -321,6 +321,8 @@ function Dial() {
           </nav>
         </div>
       </div>
+      {/* Liquid Glass: the ring's ticks sit on the bare window, so a disc of glass sits under them (it does not turn with the ring). */}
+      <i class="dl-glass" data-glass="" data-glass-id="dial-ring" data-glass-radius="34" aria-hidden="true" />
       <Ring entries={sharedLists.flatMap((l) => l.entries)} />
     </section>
   );

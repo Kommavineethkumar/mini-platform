@@ -219,7 +219,7 @@ function Island() {
   );
 
   return (
-    <section ref={isle} class="is-isle" aria-label="Controls" data-mini-region="shell.sidebar" data-mini-region-label="Island"
+    <section ref={isle} class="is-isle" data-glass="" data-glass-id="island-isle" aria-label="Controls" data-mini-region="shell.sidebar" data-mini-region-label="Island"
       data-open={shown ? "" : undefined} data-working={working ? "" : undefined} data-busy={working || loading ? "" : undefined}
       data-app={kind} onFocusOut={focusOut} onPointerLeave={leave}>
       <div ref={shelfEl} id={shelfId} class="is-shelf" inert={!shown}>

@@ -23,6 +23,9 @@
 :root, .mini {
   --desk:#e9e9ea; --side:#f2f2f3; --field:#ffffff; --ground:#fafafb; --raised:#ffffff; --raised2:#fbfbfc; --wash:#f4f4f6;
   --ink:#111216; --ink2:#24262d; --muted:#545663; --faint:#636572;
+  /* The least share of --side the shell washes over the native vibrancy (frame/native.css): the Classic look's legibility floor, the dense
+     glass floor (TINT_FLOOR_DENSE.chrome) so every ink keeps 4.5:1 over the brightest desktop for the scheme. */
+  --vibrant-floor: 88%;
   --hair:rgba(0,0,0,.10); --hair2:rgba(0,0,0,.16); --hair3:rgba(0,0,0,.24);
   --line:rgba(0,0,0,.10); --line-2:rgba(0,0,0,.16);
   --sel:rgba(0,0,0,.06); --hover:rgba(0,0,0,.035); --press:rgba(0,0,0,.065); --fill:rgba(0,0,0,.035); --fill2:rgba(0,0,0,.055);
@@ -86,6 +89,7 @@
   /* Nightshift obsidian: a deep stage, a matte graphite sidebar, cards one step up, crisp 1 px lines. */
   --desk:#050505; --side:#111112; --field:#18181b; --ground:#0c0c0e; --raised:#18181b; --raised2:#1d1d21; --wash:#121215;
   --ink:#f5f5f7; --ink2:#e4e4ea; --muted:#b0b0bc; --faint:#868693;
+  --vibrant-floor: 90%;
   --hair:rgba(255,255,255,.095); --hair2:rgba(255,255,255,.145); --hair3:rgba(255,255,255,.21);
   --line:rgba(255,255,255,.095); --line-2:rgba(255,255,255,.145);
   --sel:rgba(255,255,255,.085); --hover:rgba(255,255,255,.045); --press:rgba(255,255,255,.075); --fill:rgba(255,255,255,.045); --fill2:rgba(255,255,255,.075);

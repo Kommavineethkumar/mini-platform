@@ -109,7 +109,7 @@ function Rail() {
   const name = frameUserName.value;
   const tip = useRailTip();
   return (
-    <nav class="lamp-rail" data-window-drag="" {...trafficProps()} aria-label="Apps" data-mini-region="shell.sidebar" data-mini-region-label="Apps" {...tip.handlers}>
+    <nav class="lamp-rail" data-glass="" data-glass-id="lamp-rail" data-window-drag="" {...trafficProps()} aria-label="Apps" data-mini-region="shell.sidebar" data-mini-region-label="Apps" {...tip.handlers}>
       <div class="lamp-apps">
         {apps.map((a) => <RailApp key={a.app.id} entry={a} />)}
       </div>
@@ -159,7 +159,7 @@ function Strip() {
   useIndicator(box, lamp, '.lamp-hit[aria-current="true"] > span, .lamp-lone > span', lone ? `lone:${f?.id ?? ""}` : currentKey, { scrollMargin: SCROLL_MARGIN });
 
   return (
-    <DragRegion label="Window" class="lamp-strip" {...trafficProps()} data-working={working ? "" : undefined}>
+    <DragRegion label="Window" class="lamp-strip" data-glass="" data-glass-id="lamp-strip" {...trafficProps()} data-working={working ? "" : undefined}>
       <div ref={box} class="lamp-tabs" onFocusIn={showFocusedTitle}>
         <ul class="lamp-tl" aria-label={f ? `${itemTitle(f).app} titles` : "Titles"}>
           {rows.map((e) => {
