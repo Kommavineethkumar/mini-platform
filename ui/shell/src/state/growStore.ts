@@ -116,6 +116,28 @@ export function wireGrow(): void {
   const tap = (appId: string) => { if (appId !== CORE && growNoting()) update((s) => noteOpen(s, appId, Date.now())); };
   openTaps.add(tap);
   stops.push(() => openTaps.delete(tap));
+  // While the lab is on: focus time is timed, and the tiles look at the clock. With it off none of this is listening or ticking.
+  let stopWatch: (() => void) | null = null;
+  const watch = (): (() => void) => {
+    const onVis = () => growStep();
+    const unsubs: (() => void)[] = [];
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVis);
+      unsubs.push(() => document.removeEventListener("visibilitychange", onVis));
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", onVis);
+      window.addEventListener("blur", onVis);
+      unsubs.push(() => { window.removeEventListener("focus", onVis); window.removeEventListener("blur", onVis); });
+    }
+    unsubs.push(visibleInterval(() => growStep(), GROW_TICK_MS));
+    unsubs.push(visibleInterval(() => {
+      growClock.value = Date.now();
+      if (labGrow.peek()) update((s) => pruneGrow(s, Date.now()));
+    }, CLOCK_MS));
+    return () => { for (const u of unsubs) u(); };
+  };
+  stops.push(() => { stopWatch?.(); stopWatch = null; });
   // The switch: on for the first time starts the record; back on after the person turned it off watches from then.
   let was = false;
   stops.push(effect(() => {
@@ -125,9 +147,13 @@ export function wireGrow(): void {
       try { resumed = typeof local?.getItem(OFF_KEY) === "string"; local?.removeItem(OFF_KEY); } catch { /* storage unavailable */ }
       update((s) => (resumed ? resumeGrow(s, Date.now()) : s));
       growClock.value = Date.now();
+      stopWatch?.();
+      stopWatch = watch();
     } else if (!on && was) {
       try { local?.setItem(OFF_KEY, String(Date.now())); } catch { /* storage unavailable */ }
       track = null;
+      stopWatch?.();
+      stopWatch = null;
     }
     was = on;
   }));
@@ -137,23 +163,8 @@ export function wireGrow(): void {
     if (!labGrow.value || !ids.length) return;
     update((s) => noteInstalled(s, ids, Date.now()));
   }));
-  // Focus moving to another view is a step; so is the window being hidden or shown.
+  // Focus moving to another view is a step.
   stops.push(effect(() => { void focused.value?.appId; void labGrow.value; void lockedNow.value; growStep(); }));
-  const onVis = () => growStep();
-  if (typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", onVis);
-    stops.push(() => document.removeEventListener("visibilitychange", onVis));
-  }
-  if (typeof window !== "undefined") {
-    window.addEventListener("focus", onVis);
-    window.addEventListener("blur", onVis);
-    stops.push(() => { window.removeEventListener("focus", onVis); window.removeEventListener("blur", onVis); });
-  }
-  stops.push(visibleInterval(() => growStep(), GROW_TICK_MS));
-  stops.push(visibleInterval(() => {
-    growClock.value = Date.now();
-    if (labGrow.peek()) update((s) => pruneGrow(s, Date.now()));
-  }, CLOCK_MS));
 }
 
 /** Test hook. */

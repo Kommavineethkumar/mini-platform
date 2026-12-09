@@ -419,20 +419,26 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
   const { view, revision } = p.active;
   const latest = view.review.latestRevision;
   const { draft } = p;
+  const currentDraft = useRef(draft);
+  useLayoutEffect(() => { currentDraft.current = draft; }, [draft]);
   const away = !!draft && draft.ref.page !== p.page;
   const pageText = p.active.pages.find((x) => x.page === p.page);
   const mine = view.comments.filter((n) => n.revision === revision);
   const older = view.comments.filter((n) => n.revision !== revision);
   const passage = draft ? draft.passage : anchorFor(pageText?.text ?? "", p.selection());
   const edit = (body: string) => {
-    if (away || !p.mayDraft || p.busy) return;
-    if (!body) { p.setDraft(); return; }
-    const ref = draft?.ref ?? { reviewId: view.review.id, revision, page: p.page, ...(passage ? { quote: passage.quote } : {}) };
-    p.setDraft({ ...draft, ref, body, passage });
+    const previous = currentDraft.current;
+    if ((previous && previous.ref.page !== p.page) || !p.mayDraft || p.busy) return;
+    const anchor = previous ? previous.passage : anchorFor(pageText?.text ?? "", p.selection());
+    const ref = previous?.ref ?? { reviewId: view.review.id, revision, page: p.page, ...(anchor ? { quote: anchor.quote } : {}) };
+    const next = body ? { ...previous, ref, body, passage: anchor } : undefined;
+    currentDraft.current = next;
+    p.setDraft(next);
   };
   const add = () => {
-    if (!draft?.body.trim() || away) return;
-    return p.submit(draft);
+    const current = currentDraft.current;
+    if (!current?.body.trim() || current.ref.page !== p.page) return;
+    return p.submit(current);
   };
   return (
     <>
@@ -453,7 +459,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
           onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
         <button type="submit" class="open-primary" disabled={p.busy || away || !draft?.body.trim()}>Add comment</button>
         {p.keep && <LinkButton size="inline" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
-          onClick={() => { if (draft) void p.keep?.(draft); }}>Keep draft on device</LinkButton>}
+          onClick={() => { if (currentDraft.current?.body.trim()) void p.keep?.(currentDraft.current); }}>Keep draft on device</LinkButton>}
       </form>
       <h3 class="notes-h">On this revision ({mine.length})</h3>
       <NoteList notes={mine} {...p} />

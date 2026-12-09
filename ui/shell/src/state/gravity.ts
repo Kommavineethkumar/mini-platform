@@ -10,7 +10,7 @@ import { labGravity } from "./labs";
 import { entries } from "./sidebar";
 import {
   GRAVITY, GRAVITY_IDLE, addWeight, decayed, forgetWeights, gravityEligible, gravityStep, isTabsSort, keyOf, lastVisitOf, noteVisit,
-  parseWeights, pruneWeights, serializeWeights, type GravityTrack, type Returns, type SbEntry, type TabsSort, type Weights,
+  parseWeights, pruneWeights, serializeWeights, type GravityTrack, type Returns, type SbEntry, type TabsSort, type Weight, type Weights,
 } from "./sidebarModel";
 import { appById } from "./store";
 import { visibleInterval } from "./visibleInterval";
@@ -94,6 +94,43 @@ export function gravityTick(now: number = Date.now(), list: readonly SbEntry[] =
   if (!sameWeights(next, gravityWeights.peek())) gravityWeights.value = next;
 }
 
+/**
+ * Bring sunk tabs back on the person's press (the related-tabs offer, gravityResurface.ts): each gets `GRAVITY.floatBoost` and
+ * counts as visited now, so it leaves Later and floats up with the "back" cue. Returns an undo that puts back each weight as it
+ * was, but only for a tab whose weight is still the one this press wrote (a visit since keeps its own). Does nothing with the
+ * lab off, or for a key that may not carry weight (`keys` come from rows the weight sort sank, never pinned).
+ */
+export function liftTabs(keys: readonly string[], now: number = Date.now()): () => number {
+  if (!labGravity.peek() || !keys.length) return () => 0;
+  const stored = parseWeights(readJson(WEIGHTS_KEY));
+  const before = new Map(keys.map((k) => [k, stored[k]] as const));
+  let next = stored;
+  for (const k of keys) next = addWeight(next, k, GRAVITY.floatBoost, now);
+  const wrote = new Map(keys.map((k) => [k, next[k]] as const));
+  writeJson(WEIGHTS_KEY, serializeWeights(next));
+  gravityWeights.value = next;
+  for (const k of keys) cue(k);
+  return () => {
+    const cur = parseWeights(readJson(WEIGHTS_KEY));
+    const out: Record<string, Weight> = { ...cur };
+    let n = 0;
+    for (const [k, w] of wrote) {
+      const c = cur[k];
+      // Stored weights are rounded to 3 places, so compare as stored.
+      if (!c || !w || c.at !== w.at || Math.abs(c.w - w.w) > 0.001) continue;
+      const was = before.get(k);
+      if (was) out[k] = was; else delete out[k];
+      n++;
+    }
+    if (n) { writeJson(WEIGHTS_KEY, serializeWeights(out)); gravityWeights.value = out; }
+    return n;
+  };
+}
+
+/** Related-tabs offers the person said "Not now" to this session (by `Resurface.id`), so the same offer does not come back. */
+export const resurfaceNotNow = signal<ReadonlySet<string>>(new Set());
+export function notNowResurface(id: string) { resurfaceNotNow.value = new Set([...resurfaceNotNow.peek(), id]); }
+
 let wired = false;
 /** Follow the focus while the lab is on. Idempotent; called once by the sidebar. */
 export function wireGravity(): void {
@@ -103,12 +140,28 @@ export function wireGravity(): void {
   effect(() => {
     const on = labGravity.value;
     const list = entries.value;
-    if (!on) { track = GRAVITY_IDLE; return; }
+    if (!on) {
+      track = GRAVITY_IDLE;
+      returns = {};
+      for (const t of cueTimers.values()) clearTimeout(t);
+      cueTimers.clear();
+      if (floated.peek().size) floated.value = new Set();
+      return;
+    }
     gravityTick(Date.now(), list);
   });
   // Dwell keeps adding while a tab stays focused; hiding the window ends the visit.
-  visibleInterval(() => gravityTick(), TICK_MS);
-  if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => gravityTick());
+  // The clock and the listener exist only while the lab is on: with it off nothing is left running.
+  effect(() => {
+    if (!labGravity.value) return undefined;
+    const stop = visibleInterval(() => gravityTick(), TICK_MS);
+    const onVisibility = (): void => gravityTick();
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+    };
+  });
   if (typeof window !== "undefined") {
     window.addEventListener("storage", (ev) => {
       if (ev.key === WEIGHTS_KEY) gravityWeights.value = parseWeights(readJson(WEIGHTS_KEY));
@@ -124,6 +177,7 @@ export function resetGravityForTest(): void {
   for (const t of cueTimers.values()) clearTimeout(t);
   cueTimers.clear();
   floated.value = new Set();
+  resurfaceNotNow.value = new Set();
   wired = false;
   gravityWeights.value = parseWeights(readJson(WEIGHTS_KEY));
   const v = readJson(SORT_KEY);

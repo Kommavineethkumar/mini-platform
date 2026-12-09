@@ -112,6 +112,38 @@ describe("applying the sentence", () => {
     expect(state.entered).toEqual([]);
   });
 
+  it("says which kept choice could not be set, keeps the others, and still offers Put it back", async () => {
+    const { io, state } = fakeIo({ roomFails: true });
+    const r = await applyFifteen(pending({ purpose: "ship" }), io);
+    expect(r?.failed).toEqual(["room"]);
+    expect(r?.applied).toContain("quiet");
+    expect(toasts.value.at(-1)?.text).toMatch(/The first room could not be set/);
+    expect(state.seasons).toHaveLength(1);
+    expect(fifteenBack.value?.seasonId).not.toBeNull();
+  });
+
+  it("a write that throws part way is reported, and what was written can still be put back", async () => {
+    const { io, state } = fakeIo({ seasonsOn: false });
+    io.setSeasonsLab = async () => { throw new Error("no"); };
+    const r = await applyFifteen(pending({ purpose: "look", leash: "read" }), io);
+    expect(r?.failed).toEqual(["quiet"]);
+    expect(r?.applied).toContain("leash");
+    expect(toasts.value.at(-1)?.text).toMatch(/Quiet hours could not be set/);
+    expect(fifteenBack.value?.seasonId).not.toBeNull();
+    await putBackFifteen(io, 1);
+    expect(state.seasons).toEqual([]);
+  });
+
+  it("when nothing could be set it still says so", async () => {
+    const { io } = fakeIo({ roomFails: true, have: [] });
+    io.addSeason = () => false;
+    const r = await applyFifteen(pending({ purpose: "ship" }, ["start", "leash"]), io);
+    expect(r?.applied).toEqual([]);
+    expect(r?.failed).toEqual(["quiet"]);
+    expect(toasts.value.at(-1)?.text).toMatch(/could not be applied/);
+    expect(fifteenBack.value).toBeNull();
+  });
+
   it("clears the waiting answers either way", async () => {
     savePending(DEFAULT_ANSWERS, ["quiet"], 10, 20);
     expect(readPending()).toMatchObject({ undone: ["quiet"], startedAt: 10, savedAt: 20 });
