@@ -89,7 +89,7 @@ describe("the wash and Vouch on the request card (Labs: Stain)", () => {
     expect(c.unwashStain("r1", "s1", key)).toBe(true);
     expect(calls[1]).toEqual(["actions.invoke", "vouched", { request: "req_1", vouched: null }]);
 
-    const done = stained({ status: "done" });
+    const done = stained({ status: "ok" });
     const d = await setup({ labsStain: true }, run([done]));
     const after: unknown[][] = [];
     (d as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => { after.push(a); return {}; };

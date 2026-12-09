@@ -406,7 +406,7 @@ export interface TrustLine {
    * TRUST-HOST.md Part 5): the id revoke and restore take.
    */
   id: string;
-  ref: { store: "rule" | "request" | "grant" | "harness" | "agent"; id: string };
+  ref: { store: "rule" | "request" | "grant" | "harness" | "agent" | "vouch"; id: string };
   /** `harness`: an agent's "Allow for this conversation", kept until its process ends (TRUST-HOST.md Part 3). */
   source: "you" | "task" | "guest" | "org" | "app" | "harness" | "vouch";
   decision: RuleDecision;

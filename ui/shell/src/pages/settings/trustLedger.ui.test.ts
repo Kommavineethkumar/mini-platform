@@ -130,7 +130,7 @@ describe("harness lines (TRUST-HOST.md Part 3)", () => {
     whereLabel: "~/Projects/mini-docs", scope: { kind: "session", label: "This conversation" }, risk: "medium", givenAt: Date.now() - 60_000,
     expiresAt: null, endsWith: "session", revocable: "end-session", status: "active", ...o,
   });
-  const row = () => root.querySelector<HTMLElement>("li.tl-row:not(.static)")!;
+  const row = () => root.querySelector("li.tl-row:not(.static)") as HTMLElement;
 
   it("shows the conversation scope and its end, with no amber banner", async () => {
     lines = [harness()];
@@ -203,7 +203,7 @@ describe("a vouch record (Labs Stain)", () => {
     expiresAt: Date.now() + 86_400_000, endsWith: "time", revocable: "now", status: "active",
     vouch: { from: ["harbourferries.example"], to: "claims.example", count: 1, of: 2 }, ...o,
   });
-  const row = () => root.querySelector<HTMLElement>("li.tl-row:not(.static)")!;
+  const row = () => root.querySelector("li.tl-row:not(.static)") as HTMLElement;
 
   it("reads as a vouch for one send, with Forget and no Strike", async () => {
     lines = [vouch()];
@@ -212,7 +212,7 @@ describe("a vouch record (Labs Stain)", () => {
     expect(r.querySelector(".tl-sentence")?.textContent).toBe("Vouched by you from harbourferries.example: the agent's send to claims.example");
     expect([...r.querySelectorAll(".tl-chip")].map((c) => c.textContent)).toContain("This send only");
     expect(button("Strike")).toBeUndefined();
-    await act(async () => { button("Forget")!.click(); await Promise.resolve(); });
+    await act(async () => { (button("Forget") as HTMLButtonElement).click(); await Promise.resolve(); });
     await flush();
     expect(revoke).toHaveBeenCalledWith("vouch:req_1");
   });
