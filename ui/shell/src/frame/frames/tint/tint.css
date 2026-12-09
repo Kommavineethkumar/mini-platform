@@ -330,9 +330,9 @@
 }
 
 /* ───────────── reduced motion ───────────── */
-:root[data-frame="tint"][data-motion="reduced"] :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph) { transition: none; }
+:root[data-frame="tint"][data-motion="reduced"] :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph, .tint-hit, .tint-ib, .tint-add, .tint-x, .tint-tile, .tint-strip .ib, .panes > .pane) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-frame="tint"]:not([data-motion="full"]) :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph) { transition: none; }
+  :root[data-frame="tint"]:not([data-motion="full"]) :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph, .tint-hit, .tint-ib, .tint-add, .tint-x, .tint-tile, .tint-strip .ib, .panes > .pane) { transition: none; }
 }
 
 /* A menu taller than the window (the browser's More menu with Forward and Reload in it is 784px in an 800px window) is placed at the 8px edge

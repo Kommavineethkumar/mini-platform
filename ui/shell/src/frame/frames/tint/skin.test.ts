@@ -66,3 +66,10 @@ describe("tint search row hover", () => {
     expect(css).toMatch(/\.tint-search:hover \{ background: var\(--tint-strip-on\) linear-gradient\(var\(--tint-hover\), var\(--tint-hover\)\); \}/);
   });
 });
+
+describe("tint reduced motion", () => {
+  it("stops the press scale and colour fades of the sidebar rows, tiles and strip buttons too", () => {
+    const n = css.split(".tint-glyph, .tint-hit, .tint-ib, .tint-add, .tint-x, .tint-tile, .tint-strip .ib, .panes > .pane) { transition: none; }").length - 1;
+    expect(n).toBe(2);
+  });
+});
