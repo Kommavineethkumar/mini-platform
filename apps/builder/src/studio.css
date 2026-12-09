@@ -77,17 +77,6 @@
   margin-bottom: var(--sp-35);
   font-size: var(--fs-sm);
 }
-.insp-field .rng {
-  width: 100%;
-}
-.insp-field .color-well {
-  width: 44px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--hair2);
-  border-radius: var(--r-md);
-  background: var(--field);
-}
 .studio-panes h3 {
   font-size: var(--fs-sm);
   text-transform: uppercase;
