@@ -9,7 +9,7 @@ import type { Tab } from "../core/types";
 import { lensChange, lensOptions, lensSite, type LensOption } from "../engines/lens";
 import { siteOf } from "../engines/model";
 import { engineById, engines } from "../engines/registry";
-import { driving, lensView, rememberSite, turnLens, type LensView } from "../lens";
+import { driving, lensLabel, lensView, rememberSite, turnLens, type LensView } from "../lens";
 import { quietToast } from "../live";
 
 type LensTab = Pick<Tab, "id" | "url" | "private" | "agent" | "control" | "engine">;
@@ -17,7 +17,7 @@ const report = (e: unknown) => quietToast((e as Error).message);
 
 /** The ring's mark inside the address field: a coloured dot and the engine's name. Opens the lens. */
 export function LensRing({ view, onOpen }: { view: LensView; onOpen(el: HTMLElement): void }) {
-  const label = `Engine lens: ${view.name}${view.remembered ? `, remembered for ${view.remembered}` : ""}. ${view.why}`;
+  const label = lensLabel(view);
   return (
     <button type="button" class={`omni-lens lens-${view.kind}`} aria-label={label} title={view.why} data-testid="lens-ring"
       onMouseDown={(e) => e.preventDefault()} onClick={(e) => onOpen(e.currentTarget as HTMLElement)}>
