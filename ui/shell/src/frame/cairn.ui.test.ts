@@ -204,4 +204,18 @@ describe("Cairn", () => {
     expect(layout.value.items.some((i) => i.appId === BROWSER)).toBe(true);
     expect(cairnState.value.stones.find((s) => s.id === id)?.state).toBe("dissolved");
   });
+
+  it("reopens the stone's address when its pane has moved on to another page", () => {
+    act(() => { labCairn.value = true; });
+    wireCairn();
+    advance(DWELL_MS + 1000);
+    focus("n1");
+    advance(LEAVE_MS + 10);
+    sidebarEntries.value = [{ appId: BROWSER, id: "t1", kind: "tab", title: "Elsewhere", url: "https://other.example/", state: { active: true } }] as never;
+    act(() => { stonesOpen.value = true; });
+    click(byText(".cn-stone button", "Reopen"));
+    const opened = layout.value.items.filter((i) => i.appId === BROWSER);
+    expect(opened.some((i) => (i.params as { url?: string } | undefined)?.url === "https://example.com/notes")).toBe(true);
+    expect(stones.value).toHaveLength(0);
+  });
 });

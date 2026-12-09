@@ -8,7 +8,7 @@
 import { computed, effect, signal } from "@preact/signals";
 import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import {
-  DWELL_MS, LEAVE_MS, dissolveStone, draftStone, dueStones, editAbout, emptyCairn, forgetStone, keepStone, liveStones, markRung, notThis, parseCairn, prune, putBack,
+  DWELL_MS, LEAVE_MS, cleanAddress, dissolveStone, draftStone, dueStones, editAbout, emptyCairn, forgetStone, keepStone, liveStones, markRung, notThis, parseCairn, prune, putBack,
   serializeCairn, setTrigger, timeFor, undoable,
   type CairnState, type LeftHow, type PaneInfo, type PaneKind, type Stone, type TimeChoice,
 } from "./cairn";
@@ -220,7 +220,9 @@ export function reopenStone(id: string): boolean {
   const l = layout.peek();
   const here = findItem(l, s.paneId);
   let ok: boolean;
-  if (here && here.appId === s.appId) { focusView(here.id); ok = true; }
+  // The pane is still open and still where the stone says (or the stone has no address): give it focus.
+  const moved = !!here && !!s.where.url && cleanAddress(paneInfo(here, l)?.url) !== s.where.url;
+  if (here && here.appId === s.appId && !moved) { focusView(here.id); ok = true; }
   else if (s.kind === "web" && s.where.url) ok = openUrl(s.where.url, s.appId);
   else ok = openView({ appId: s.appId, viewId: s.viewId, ...(s.where.params !== undefined ? { params: s.where.params } : {}) }) !== null;
   if (!ok) return false;
