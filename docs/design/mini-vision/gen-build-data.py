@@ -336,12 +336,12 @@ QUEUE = [
          ev=[('missing', 'Screen 09: no origin tag on data; the agent has only a per-turn tainted boolean that picks a memory scope.', 'browse.md §8'),
              ('missing', 'No stain on values, no wash with a contact, no Vouch step.', 'agent-trust.md §8 (name-only)')],
          pr='Carry an origin on values: strings the browser wraps as untrusted (apps/browser/src/core/injection.ts) keep a tag through the agent guard (apps/agent/src/core/guard.ts) onto tool arguments, and a call that would send one raises a "stained" flag on the request. Tests only; the hatching on the approval card (merged) comes next.',
-         built=LABS + 'ErrorCard in the kit (a slim version of the kit\'s existing FailureCard) and ErrorState drawing it, with a "What is safe" line only where the caller can say it truthfully. Round four adds a staged fix with Fix it and Undo for three real failures: a model route to a provider that was removed, an MCP server that is on but cannot start, and an app setting whose saved choice is no longer an option. On by default.'),
+         built=LABS + "agent-side origin tracking (apps/agent/src/core/stain.ts) flags calls that send page text out of Mini, and since round five the flag travels on actions.invoke to the host, which always asks; the approval card shows the host's stain line with only Allow once and Don't allow. Off by default: wash and vouching are not built, and a routine that quotes a page would stop on every run."),
     dict(n='Kin: pull a thread', href='sidebar.html#kin', S=4, U=4, F=3, top=3, size='M',
          spec='ROOMS-SPEC.md §3.8, open question 11', after='Rooms (merged)', flows=['TAB-18'],
          ev=[('missing', 'SbEntry has no kin field and no app publishes one; needs a contract change in packages/types.', 'shell-sidebar.md §11 (3.8)')],
          pr='Add an optional from: KinLink[] to SbEntry in packages/types and have the Browser publish "opened" from a tab\'s opener (the default in DECISIONS.md R11), with a contract test. "Show kin" in the sidebar is the next PR.',
-         built=LABS + ': from: KinLink[] on sidebar entries (sdk/types/sidebar.ts, contract cases in sdk/js/contract/sidebar-kin.cases.json); the Browser publishes "opened" from a tab\'s opener, and Rooms shows the kin mark and "Show kin". The Rust host\'s sidebar entry check still drops from, so it works only in tests until the host passes it through. Flow TAB-18 keeps its reported status.'),
+         built=LABS + ': from: KinLink[] on sidebar entries (sdk/types/sidebar.ts, contract cases in sdk/js/contract/sidebar-kin.cases.json); the Browser publishes "opened" from a tab\'s opener, and Rooms shows the kin mark and "Show kin". The Rust host keeps from since Trust PR 14 and runs the same shared cases, so the links reach the shell and survive a reload; "Show kin" now pulls the whole thread (the chain a tab was opened from and what was opened from it). On by default since round five: nothing waits on the host and it changes no permissions. Flow TAB-18 keeps its reported status.'),
     dict(n='Change it by pointing', href='settings.html#point', S=4, U=4, F=3, top=4, size='L',
          spec='settings.html#point; settings-looks.md §7 slice 10',
          ev=[('missing', 'Shape by pointing: Missing; the layout editor\'s Inspector is numeric geometry.', 'settings-looks.md §5')],
@@ -371,7 +371,7 @@ QUEUE = [
          spec='portal.html#touch; screens 14 and 47', flows=['LIB-03', 'LIB-04', 'LIB-05', 'LIB-09', 'BLD-02'],
          ev=[('partial', 'capabilityInfo gives one sentence per capability, shown as a list: no lit map, no press-to-revoke, no new access lit on update.', 'portal.md §2b')],
          pr='A CapabilityMap component over ui/shell/src/pages/common/capabilities.ts (lit tiles, amber for sensitive, each tile also a sentence for screen readers), shown in InstallFlow\'s permission review in place of the list.',
-         built=LABS + ': CapabilityMap in the install, update and incoming reviews (lit, dim, amber, New on update, each tile pressable to decline), and press-to-revoke on an app\'s Library page through the existing revokeGrant. No undo after a revoke yet. On by default since round three.'),
+         built=LABS + "CapabilityMap in the install, update and incoming reviews, and press-to-revoke on an app's Library page; since round five a revoke of a grant made from a request can be undone for 10 seconds (install grants have no re-grant path, and the tile says so), and lit tiles show when an agent last used them. On by default."),
     dict(n='The bar knows the pane', href='command.html#bar', S=3, U=5, F=3, top=10, size='L', first=3,
          spec='command.html#bar; start-command.md §7 item 18',
          flows=['SRC-01', 'SRC-02', 'SRC-05', 'SRC-06', 'SRC-15', 'SRC-16', 'SRC-17', 'SRC-18'],
@@ -382,7 +382,7 @@ QUEUE = [
          spec='browse.html#ask-where; browse.md §12 item 9', flows=['BRW-12', 'BRW-15'],
          ev=[('partial', 'Screen 10: a permission bar with Allow / Block and a remember box, not anchored to the asking element.', 'browse.md screens')],
          pr='Three answers in apps/browser/src/ui/Prompts.tsx: PermissionBar offers Allow once, Allow for this task and Don\'t allow in place of Allow / Block plus a remember box, drawn under the address it came from.',
-         built=LABS + ': PermissionBar becomes a card under the address with Allow once, Allow for this task (same tab, same site, same run) and Don\'t allow; a lasting block only from site information. Off by default: it changes how sites get permissions and needs a check in a running Mini.'),
+         built=LABS + "PermissionBar becomes a card under the address with Allow once, Allow for this task and Don't allow; it names an embedded frame from another site that asked, waits 600 ms before allowing, and a task yes covers exactly the permissions asked. Off by default: it drops the lasting Allow and needs a check in a running Mini."),
     dict(n='Replay', href='agent.html#replay', S=3, U=5, F=3, top=None, size='M',
          spec='agent.html#replay; screen 65', flows=['AGT-22', 'AGT-08', 'AGT-24'],
          ev=[('partial', 'RewindScrubber exists in the kit (used by Notes) and the agent has per-run file rewind; no scrubber over runs, no "world at this step".', 'agent-trust.md §8')],
@@ -402,7 +402,7 @@ QUEUE = [
          spec='browse.html#look-again; screen 08; start-command.md §7 item 20',
          ev=[('missing', 'Screen 08: no retained page text and no "changed since you looked".', 'start-command.md §3; agent-trust.md §8')],
          pr='Opt-in page text snapshots: apps/browser keeps the reader-extracted text of visited pages for 30 days on this device, with "Forget what Mini saw". The diff in the address bar is the next PR.',
-         built=LABS + 'the Browser keeps the reader text of http(s) pages you visit (not private or Agent tabs, not pages that look signed in) on this device for 30 days, with "Forget what Mini saw" on the History page. Round four adds the diff: a chip by the address bar ("Changed since Tue: 2 paragraphs added, 1 removed") opens added and removed paragraphs, with a noise filter and a churn rule. Off by default: the filter also hides price changes, and it has not been tried in a running Mini.'),
+         built=LABS + 'the Browser keeps the reader text of http(s) pages you visit on this device for 30 days; a chip by the address bar opens what changed since you looked, with a noise filter that keeps price, fare and percentage changes ("€22 → €24") and drops timestamps and counters, a never-store list for mail, sign-in, bank, payment and health sites, and "Never keep this site". Off by default: it keeps page text, and spotting signed-in pages is a guess.'),
     dict(n='Tide', href='command.html#tide', S=4, U=3, F=3, top=None, size='M',
          spec='command.html#tide; start-command.md §7 items 3 and 10', flows=['NTF-01', 'NTF-02', 'NTF-09', 'NTF-10'],
          ev=[],
@@ -412,7 +412,7 @@ QUEUE = [
          spec='command.html#recall; screen 71', flows=[],
          ev=[('missing', 'Screen 71: no clue form, no fuzzy ranking; only a 20-step layout undo, no stored layout history.', 'browse.md §8')],
          pr='Keep pane-layout history: ui/shell/src/state/layoutHistory.ts grows from a 20-step undo into a dated, on-device record (90 days) that search can read.',
-         built=LABS + ': a dated record of pane layouts kept on this device for 90 days (no page text, private views kept as app only), searched from the palette as "Layouts I had" by app, time word or room, restored through the undoable layout path, with "Forget layout history" in Privacy. Off by default: it keeps a record of what you had open.'),
+         built=LABS + 'a dated record of pane layouts kept on this device for 90 days (no page text), searched from the palette as "Layouts I had", with a clue form (apps, roughly when, room) and "Not it" since round five; restores through the undoable layout path, "Forget layout history" in Privacy. Off by default: it keeps a record of what you had open.'),
     dict(n='Copy as call', href='frontier.html#copy-as-call', S=3, U=4, F=3, top=None, size='M',
          spec='frontier.html#copy-as-call; screen 72', flows=['SET-40'],
          ev=[('partial', 'Screen 72: the mini CLI and mini serve exist; no per-control call view or copy.', 'browse.md §8')],
@@ -422,7 +422,7 @@ QUEUE = [
          spec='sidebar.html#gravity, #places; screen 57', flows=['TAB-04'],
          ev=[('missing', 'Screen 57: no tab gravity (name grep, so "no hit", not proof).', 'shell-sidebar.md §8')],
          pr='Tab weight from visits and dwell in ui/shell/src/state/sidebarModel.ts, and a Tabs-lens sort by weight behind a toggle; floating back comes next.',
-         built=LABS + ': tab weight from visits and dwell with a 2-day half-life, a "Sort tabs: Recent / By weight" control in the Tabs lens and a small weight cue. On by default; the sort stays Recent until you pick By weight.'),
+         built=LABS + 'tab weight from visits and dwell with a 2-day half-life and "Sort tabs: Recent / By weight" in the Tabs lens; in By weight, unvisited light tabs sink into Later and come back when opened, and a tab you keep returning to floats up. On by default; the sort stays Recent until you pick By weight. Pins as places not built.'),
     dict(n='X-ray, with content blocking', href='browse.html#xray', S=4, U=3, F=2, top=None, size='L',
          spec='browse.html#xray; screen 75; PRODUCT.md decision 6', flows=['BRW-20'],
          ev=[('missing', 'Screen 75: only the global third-party cookie policy; needs native request observation.', 'browse.md §8')],
@@ -528,7 +528,7 @@ w('## Next build queue')
 w('')
 w('Ranked by value times gap. **Value** is Surprise x Usefulness from `CRITIQUE.md` (§2, §7.1, §8.1; the top ten of §8.3 is marked). **Gap** is the concept\'s own status in the reports (Missing 1, Partial 0.6, Shipped but unverified 0.2, Shipped 0), averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card + Trust ledger are not in the queue: they are merged to main (PR 7, from `%s`), shipped on the TypeScript side and opt-in, and the Rust host half of Trust is being built separately on its own branch. Items that stood on them say so in the After column and can start now.' % BRANCH)
 w('')
-w('%d items have a first step built on `%s`, each behind its own switch in Settings › Labs except Earned leash, which has nothing to show until it is wired into the Trust ledger. Six are on by default because they work fully and never let the Agent do more without asking (Change it by pointing, What it can touch, The bar knows the pane, Pre-mended, Gravity, Tide); the rest are off, each for the reason in its row (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
+w('%d items have a first step built on `%s`, each behind its own switch in Settings › Labs except Earned leash, which has nothing to show until it is wired into the Trust ledger. Seven are on by default because they work fully and never let the Agent do more without asking (Kin, Change it by pointing, What it can touch, The bar knows the pane, Pre-mended, Gravity, Tide); the rest are off, each for the reason in its row (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
     sum(1 for c in queue_out if c['built']), LABS_BRANCH, ', '.join('%d %s' % (c['rank'], c['n']) for c in queue_out if c['built'])))
 w('')
 w('| # | Concept | S x U | Gap | Score | Size | Comes from | After | First PR-sized step | Built so far |')

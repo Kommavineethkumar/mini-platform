@@ -1,14 +1,14 @@
 # Labs: what was built
 
-After Rooms and the approval card + Trust ledger merged (PR 7), the next four ideas in the hub's final ranking (CRITIQUE.md §8.3) were built on branch `claude/project-thread-ho08o6`. Each is the first PR-sized step from the build queue in [BUILD.md](BUILD.md), and each sits behind its own switch in **Settings › Labs**. From round three, Vinny let labs that work fully be on by default: six are (marked below), because they work end to end with nothing waiting on the host and never let the Agent do more without asking. The rest are off, and with a switch off Mini behaves exactly as before.
+After Rooms and the approval card + Trust ledger merged (PR 7), the next four ideas in the hub's final ranking (CRITIQUE.md §8.3) were built on branch `claude/project-thread-ho08o6`. Each is the first PR-sized step from the build queue in [BUILD.md](BUILD.md), and each sits behind its own switch in **Settings › Labs**. From round three, Vinny let labs that work fully be on by default: seven are (marked below), because they work end to end with nothing waiting on the host and never let the Agent do more without asking. The rest are off, and with a switch off Mini behaves exactly as before.
 
 Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). A second round built ranks 5 to 8 and 10, and a third built Pre-mended (rank 9) and the next five queue rows that need no Rust work (see Round two and Round three below). X-ray, queue row 9, needs request observation in crates/mini-desktop, so it waits.
 
 | Lab | Switch | Where it shows | Default |
 |---|---|---|---|
-| Stain | Agent app setting `labsStain` | The Agent's run steps (not yet the approval card, see below) | Off: needs the host to carry the flag |
+| Stain | Agent app setting `labsStain` | The Agent's run steps and the approval card | Off: wash and vouching not built; a routine that quotes a page would stop on every run |
 | Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page | Off: native pages need engine work |
-| Kin | Core setting `labs.kin` | Sidebar, Rooms layout | Off: the host still drops `from` |
+| Kin | Core setting `labs.kin` | Sidebar, Rooms layout | **On** |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" | **On** |
 | Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed" | Off: a preview, nothing is sent |
 | Customs | Core setting `labs.customs` | The Agent's memory, inside a room | Off: wall built; needs a check in a running Mini |
@@ -16,7 +16,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | The bar knows the pane | Core setting `labs.bar` | ⌘K inside the window | **On** |
 | Earned leash | none yet | Not shown: a model and card for the Trust owner to wire in | Not wired in |
 | Pre-mended | Core setting `labs.premended` | Error messages across Mini | **On** |
-| Look again | Browser app setting `labsLookAgain` | Browser: a chip by the address bar and the diff; History: "Forget what Mini saw" | Off: the noise filter also hides price changes |
+| Look again | Browser app setting `labsLookAgain` | Browser: a chip by the address bar and the diff; History: "Forget what Mini saw" | Off: keeps page text on the device; sign-in detection is a guess |
 | Half-remembered | Core setting `labs.recall` | Palette: "Layouts I had"; Privacy: "Forget layout history" | Off: keeps a record of what you had open |
 | Living seams | Core setting `labs.seams` | The divider between two panes; Settings › Labs: "Seams this session" | Off: pastes and drags inside apps are not seen yet |
 | Gravity | Core setting `labs.gravity` | Sidebar Tabs lens: "Sort tabs" | **On** |
@@ -33,10 +33,10 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - `apps/agent/src/core/stain.ts` records text from web results with the site it came from: value-like tokens (email addresses from 6 characters, other tokens from 12) and whole strings of 12 characters or more, after removing invisible characters, NFKC and collapsing whitespace. It is capped at 20,000 tokens and 400,000 characters, oldest first out.
 - The guard shares one stain table per task, sub-agents included. Just before a call runs, a call that sends out of Mini (navigation, messages, posts, browser fills and clicks, MCP tools, web requests with an http(s) URL) and carries stained text gets `step.stain`: "Has text from example.com that would be sent to mail.google.com."
-- The flag never blocks or changes a call.
+- The flag never blocks a call or changes its input; it makes the host ask (below).
 - Not flagged on purpose: following a link that appeared whole on the page, sending text back to the site it came from, searches, and local writes such as Notes.
-- **Not shown on the approval card yet.** The host builds the request from `invoke(action, input, …)`, which has no place for flags, and the card only draws flags it knows. To show it: the host accepts an optional stain on `actions.invoke` and adds `stained` to `card.flags`; the shell trust model and card learn `stained`. That is the Rust host and the card, which another branch owns now.
-- Default taken: when the card does show it, treat `stained` like `injection` (only Once and Deny). Not built: wash, vouch, hatching, values through Notes, clipboard and drafts, short values like amounts, and stains across a resumed run.
+- **Asks, and shows it on the card.** The Agent passes the stain on the `actions.invoke` of a flagged step (every route: the SDK's invoke, the capability, the HTTP route for a project; also on the invoke that follows an approval), as `{ from, to? }` in exactly the shape the host's `Stain::parse` takes (`stainForHost` in `core/stain.ts`: origins that are site hosts, lower-cased, without a port; `to` is the destination site or one recipient's domain, else left out). The host always asks for it and builds a card with the flag `stained` and only Allow once and Don't allow (Trust PR 14). The shell draws the host's line ("Has text from mail.google.com that would be sent to northwind.example. Only a one-time yes is possible.") in the warn tone with the design's hatch mark, and never more choices than the host's card. With no origin the host would take, the call goes in Ask mode instead. With the switch off, no call carries a stain (tested).
+- Default taken: `stained` acts like `injection` (only Once and Deny), but its line is calm (warn, not danger). Still off by default: nothing has been run in a live Mini, wash and vouch (the feature's point) are not built, and on by default a routine that quotes a page in a mail would stop for a person on every run with no lasting yes possible. Not built: wash, vouch, hatching, values through Notes, clipboard and drafts, short values like amounts, and stains across a resumed run.
 
 ## Visible hands (rank 2)
 
@@ -50,8 +50,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - Contract: `from?: KinLink[]` on sidebar entries (`sdk/types/sidebar.ts`, `checkEntryKin`), with shared cases in `sdk/js/contract/sidebar-kin.cases.json` that the Rust host can run too. Missing `from` is valid. Unknown relations, self links and repeats are dropped; more than 3 are cut; private rows keep none. Documented in `docs/CONTRACT.md` §3.4.
 - The Browser publishes `opened` from a tab's live opener, never for or towards a private tab (DECISIONS.md R11).
-- Rooms, with the lab on: a small branch mark on rows with kin ("Opened from Ring buffers, 2 related"), and "Show kin" in the row menu or K on a focused row lists the thread inline. Arrows move, Enter opens, Escape or K puts it back. With the lab off: no mark, no menu item, nothing stored.
-- **The Rust host still drops `from`** when it checks sidebar entries (`crates/mini-host/src/sidebar.rs`), so in a running Mini the links never reach the shell. The host needs a `from` case that follows `checkEntryKin` and runs the shared cases. Until then Kin works only in tests.
+- Rooms, with the lab on: a small branch mark on rows with kin ("Opened from Ring buffers, 2 related"), and "Show kin" in the row menu or K on a focused row pulls the thread (`kinGraph(...).thread`): the chain the tab was opened from, walked back to where it started (at most 8 steps), then what was opened from it and from those (at most 24 in all; siblings are not on it; a private row ends the walk). It is listed under the row from the start of the chain down, a step further along labelled by its neighbour ("opened Durable queues") with the row itself in its place and a small indent per step; every row on the thread is lit with "opened it", "further back" or "further on" and the rest dim. Focus moves into the list, arrows move, Enter opens, Escape, K or Done puts everything back and returns focus to the row. With the lab off: no mark, no menu item, nothing stored in rooms.
+- The host keeps `from` (Trust PR 14: `check_entry_kin` in `crates/mini-host/src/sidebar.rs`, its test runs every shared case). Checked end to end: the Browser's published `from` passes the check unchanged (test), the host stores it with the entry in `core:sidebar` and returns it from `GET /api/v1/sidebar`, so it survives a reload; the Browser keeps `parentId` in its saved tabs and publishes it again. One mismatch fixed on the TypeScript side: the host trims U+0085 (next line) from link ids and does not trim a byte order mark from the entry's own id; `checkEntryKin` now does the same, with 14 more shared cases (36 in all, all passing in both).
 - Defaults taken: `appId` on a link is optional (absent means the same app); the Browser publishes only while the opener is open and a room keeps its stored copy afterwards ("closed"); reverse labels are "opened from it", "found by it", "cited by it"; "Show kin" appears only on rows that have kin. Not built: `found` from the Agent, `cites` from Notes, a stack from kin, the ring on the miniature.
 
 ## Change it by pointing (rank 4)
@@ -89,7 +89,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - `pages/common/CapabilityMap.tsx` and `touchMap.ts`: tiles in five areas for every capability Mini knows, lit for what the app asks, dim for the rest, amber when sensitive, outlined with "New" for access an update adds. One Tab stop, arrows move, and each tile reads as a sentence for screen readers.
 - With the lab on it replaces the permission list in the install, update and incoming reviews; pressing a lit tile declines that permission, as the list's checkbox did. On an app's Library page the map sits above the Granted table and pressing a lit tile revokes it through the existing `revokeGrant`.
-- Not built: undo after a revoke (no re-grant API), the "In plain words" side list, "Allow once", the compact two-column form.
+- Undo (round five): a revoke from the map of a grant made from a request strikes it in the Trust ledger, and Undo (toast and inline, 10 s) restores that same line; grants from the install review have no re-grant path, so the tile says there is no undo. Lit tiles show "Last used by an agent" from the activity log.
+- Not built: undo for install grants, the "In plain words" side list, "Allow once", the compact two-column form.
 
 ### The bar knows the pane (rank 10)
 
@@ -111,13 +112,15 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - `apps/browser/src/core/lookAgain.ts` and `src/lookAgain.ts`: 2.5 seconds after an http(s) page loads, the Browser reads its reader text and keeps it with the version before it, on this device, for 30 days. Not for private or Agent tabs, pages under 30 words, or pages that look signed in (a cheap guess). Caps: 2,000 pages, 16 million characters, 100,000 per version. `changedSince` counts paragraphs added and removed, for the next step.
 - "Forget what Mini saw" on the History page; clearing history also forgets the snapshots. Turning the switch off forgets everything.
 - The diff (round four): the baseline moves only when you open the diff, so a reload never hides a change. A chip by the address bar ("Changed since Tue: 2 paragraphs added, 1 removed") opens a panel with added paragraphs marked and removed ones struck; Escape returns focus to the chip. Dropped as noise: whitespace, paragraphs that only moved, paragraphs under 4 words, and pairs that differ only in numbers, dates or times. A page that changed on each of the last 3 visits gets no chip.
-- Not built: a never-store list, in-page marks, "Look again" in place of Reload. The number rule also hides price and fare changes, which the mock shows, so it needs a rethink before this is on by default.
+- Round five: figures are judged by what is around them. Amounts with a currency, percentages, a figure near a price or fare word, and the one figure in a short paragraph are real changes, shown inline as "€22 → €24"; dates, relative times, counters and page-chrome numbers stay noise. A never-store list (mail, sign-in, bank, payment and health hosts, and account paths like /login and /checkout) plus "Never keep this site" in the panel, listed on the History page.
+- Not built: in-page marks, "Look again" in place of Reload, engine signals for signed-in pages, encryption per profile.
 
 ### Half-remembered (queue row 8)
 
 - `ui/shell/src/state/layoutRecall.ts` and `layoutRecallStore.ts`: a layout that stands for 10 seconds in the main window is recorded (apps, views, split, workspace, room; no page text or titles; private views keep only their app), merged with the same layout seen within 30 minutes, kept 90 days, at most 400.
 - The palette shows up to 5 "Layouts I had" rows matching app names, time words (yesterday, last week, weekdays, morning…) and room or workspace names; picking one restores it through the same path as Undo layout change, with an Undo toast. "Forget layout history" sits in Settings › Privacy.
-- Not built: the sketch-style clue form, "Not it", the floating palette.
+- Round five: "Layouts I had…" opens a clue form (apps, roughly when, room) that narrows the list live with a fit bar; "Not it" hides a result for this search and ranks it lower next time.
+- Not built: the sketch canvas, how-sure levels for each clue, the floating palette.
 
 ### Living seams (queue row 10)
 
@@ -130,12 +133,14 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - Pure rules in `ui/shell/src/state/sidebarModel.ts`, recorder in `gravity.ts`: a visit counts after 2 seconds of focus, dwell adds up to 3 more per visit, weight halves every 2 days, at most 200 tabs, never pinned, private or redacted rows.
 - The Tabs lens gets "Sort tabs: Recent / By weight" (Recent stays the default) and one to three dots with the weight said in words for screen readers.
-- Not built: floating back, sinking into Later, Pins as places.
+- Round five, in By weight only: a tab under weight 0.5 not visited for 3 days sinks into the existing Later tray (never closed, still found by the filter); opening it floats it back. A third visit within 10 minutes lifts a tab with a short "back" cue. Pinned rows keep their slot.
+- Not built: Pins as places (needs the favourites grid and the Browser).
 
 ### Ask from where it asked (queue row 13)
 
 - With the lab on, a site's permission request is a card under the address bar, naming the site with its registrable domain in bold, with Allow once, Allow for this task and Don't allow (Escape). "For this task" lasts while the tab stays on that site and, on a tab the Agent drives, while that run drives it; it is kept in the Browser's memory only, because the engines have no scoped grant. A lasting block only from site information.
-- Not built: marking the element that asked, pausing the page behind the card.
+- Round five: when an embedded frame from another site asks (Chromium, WebView2), the card says so ("Asked by an embedded frame from ads.example, not by news.example itself"); the allow buttons wait 600 ms so a click meant for the page can't approve; a request for several permissions names them all and a task yes covers exactly that set.
+- Not built: marking the element (no engine reports it), pausing the page behind the card.
 
 ### Pair (not from the hub's ranking)
 
@@ -185,4 +190,5 @@ The bar knows the pane (previews), Pre-mended (the staged fix), Look again (the 
 - Round three, on latest main: `pnpm typecheck` and `lint:style` pass. Shell 3623 pass with the same `storeRemoteLayout.test.ts` failure; Kit 795, Browser 1474 and SDK 1317 pass; Agent 2921 pass with the same `bot-face-sites.test.tsx` failure.
 - Round four: `pnpm typecheck` and `lint:style` pass. Shell 3682 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1493 and SDK 1317 pass; Agent 2946 pass with the same `bot-face-sites.test.tsx` failure.
 - Round four (Talk and point): `pnpm typecheck`, `lint:style` and `check:case` pass; Shell tests pass except the same `storeRemoteLayout.test.ts` failure, Voice tests all pass.
+- Round five: `pnpm typecheck` and `lint:style` pass. Shell 3990 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1572 and SDK 1332 pass; Agent 3007 pass with the same `bot-face-sites.test.tsx` failure; the Rust `kin_tests` pass on the shared cases.
 - Nothing was looked at in a running Mini.
