@@ -2577,13 +2577,16 @@ async function visitPack(browser, { pack, frame }, part) {
     failures.push(`${pack} ${frame}: no case registered for frame ${frame}`);
     console.log(`FAIL ${pack} ${frame} no case registered for frame ${frame}`);
   }
-  const wide = part === 'wide';
+  const wide = part.startsWith('wide');
+  // Dial's wide unit ran about 30 s, so it is split by colour ('wide-light', 'wide-dark'); the other frames keep one 'wide' unit.
+  const onlyMode = part === 'wide-light' ? 'light' : part === 'wide-dark' ? 'dark' : null;
   const fsWhere = `${pack} 1280 light`;
-  if (wide) await visit(fsWhere, browser, { width: 1280 }, async (page) => {
+  if (wide && onlyMode !== 'dark') await visit(fsWhere, browser, { width: 1280 }, async (page) => {
     await checksOn(fsWhere, page, { pack }, 1280)('full screen releases the window buttons\' room', (p) => fullScreenReleasesRoom(p, pack));
   });
   for (const width of WIDTHS.filter((w) => (w >= 1000) === wide)) {
     for (const mode of ['light', 'dark']) {
+      if (onlyMode && mode !== onlyMode) continue;
       const where = `${pack} ${width} ${mode}`;
       const lab = { pack, dark: mode === 'dark' };
       await visit(where, browser, { width, dark: mode === 'dark' }, async (page) => {
@@ -2615,7 +2618,7 @@ async function visitPack(browser, { pack, frame }, part) {
   }
   if (wide) {
     // Tint's strip under a finger at the wide width: see tintWideCoarse.
-    if (frame === 'tint') await tintWideCoarse(browser, pack);
+    if (frame === 'tint' && onlyMode !== 'dark') await tintWideCoarse(browser, pack);
     return;
   }
   // One pane at 390, light and dark, for frames whose mock draws the narrow width with a single pane (SOLO): the lab's default of
@@ -2866,7 +2869,9 @@ if (selftest) await withBrowser('negative controls', negativeControls);
 console.log(`${frames.length} frames`);
 if (process.env.FRAME_SHOTS) mkdirSync(process.env.FRAME_SHOTS, { recursive: true });
 for (const entry of frames) {
-  await withBrowser(`pack ${entry.pack} wide`, (browser) => visitPack(browser, entry, 'wide'));
+  for (const part of entry.frame === 'dial' ? ['wide-light', 'wide-dark'] : ['wide']) {
+    await withBrowser(`pack ${entry.pack} ${part.replace('-', ' ')}`, (browser) => visitPack(browser, entry, part));
+  }
   await withBrowser(`pack ${entry.pack} narrow`, (browser) => visitPack(browser, entry, 'narrow'));
   // Its own browser: the corner pass loads the lab four to six times, and a browser here may be closed from outside at about 30 s.
   await withBrowser(`corner ${entry.pack}`, (browser) => visit(`${entry.pack} 1280 light`, browser, { width: 1280 }, async (page) => {
