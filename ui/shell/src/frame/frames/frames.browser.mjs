@@ -473,6 +473,35 @@ async function assertLeafClose(page, narrow) {
   return problems;
 }
 
+/** Pencil: every control in the leaf and the pane heads, held by the keyboard, draws its ring inside the window and inside whatever scrolls or clips it. */
+async function leafFocusRingsFit(page, sel = '.leaf button, .leaf-head button') {
+  const n = await page.locator(sel).count();
+  const bad = [];
+  for (let i = 0; i < n; i++) {
+    const loc = page.locator(sel).nth(i);
+    if (!(await loc.isVisible().catch(() => false))) continue;
+    await loc.evaluate((e) => { e.scrollIntoView({ block: 'nearest' }); e.focus({ focusVisible: true }); });
+    const r = await page.evaluate(() => {
+      const el = document.activeElement; if (!el || el === document.body) return null;
+      const cs = getComputedStyle(el); const b = el.getBoundingClientRect();
+      const ow = cs.outlineStyle !== 'none' ? parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset) : 0;
+      const ring = { l: b.left - ow, t: b.top - ow, r: b.right + ow, b: b.bottom + ow };
+      let clipBy = null;
+      for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const pc = getComputedStyle(p); if (pc.overflowX === 'visible' && pc.overflowY === 'visible') continue;
+        const pb = p.getBoundingClientRect(); const ex = pc.overflowX !== 'visible'; const ey = pc.overflowY !== 'visible';
+        if ((ex && (ring.l < pb.left - 0.5 || ring.r > pb.right + 0.5)) || (ey && (ring.t < pb.top - 0.5 || ring.b > pb.bottom + 0.5))) { clipBy = (p.className || p.tagName).toString().slice(0, 24); break; }
+      }
+      const inside = ring.l >= -0.5 && ring.t >= -0.5 && ring.r <= innerWidth + 0.5 && ring.b <= innerHeight + 0.5;
+      return { id: (el.getAttribute('aria-label') || el.className || el.tagName).toString().slice(0, 40), clipBy, inside, ring: el.matches(':focus-visible') };
+    });
+    if (!r) continue;
+    if (r.clipBy) bad.push(`"${r.id}": its focus ring is clipped by ${r.clipBy}`);
+    else if (!r.inside) bad.push(`"${r.id}": its focus ring runs past the window edge`);
+  }
+  return bad;
+}
+
 /** Pencil: an app's row opens its context menu from the keyboard (the menu key or Shift+F10), and Escape puts focus back on the row. */
 async function leafRowMenuFromKeyboard(page) {
   const row = page.locator('.leaf-sec[data-kind="app"] .leaf-hit').first();
@@ -582,6 +611,7 @@ CASES.leaf = async (page, width) => {
     });
     if (!open.open || open.expanded !== 'true') problems.push('the strip button did not open the drawer');
     { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
+    for (const e of await leafFocusRingsFit(page, '.leaf button')) problems.push(e);
     // ── Pencil ── The open drawer lies over the page and says so with a soft edge shadow to its right, dark in both schemes: the page
     // behind it must not read as a second column, and a shadow drawn in the ink would be a pale glow on the dark ground.
     {
@@ -645,10 +675,12 @@ CASES.leaf = async (page, width) => {
     tabbed.shut = await page.waitForFunction(() => !document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 2000 }).then(() => true).catch(() => false);
     if (!tabbed.to) problems.push(`could not move focus from "${tabbed.from}" to the pane head`);
     else if (!tabbed.shut) problems.push(`focus leaving the drawer ("${tabbed.from}") for the pane head did not close it`);
+    for (const e of await leafFocusRingsFit(page, '.leaf-head button')) problems.push(e);
   } else {
     const leaf = await boxOf(page, '.leaf');
     if (!leaf || !near(leaf.width, LEAF.width)) problems.push(`the leaf is ${leaf?.width}px wide, not ${LEAF.width}`);
     { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
+    for (const e of await leafFocusRingsFit(page)) problems.push(e);
     if (cover && cover.width > 0) problems.push('the strip button shows at a wide width');
     { const e = await assertLeafEllipsis(page); if (e) problems.push(e); }
     const rowH = coarse ? 44 : 32;

@@ -58,11 +58,18 @@
   border: 0; border-bottom: 1px solid var(--leaf-rule); background: none; color: var(--muted);
   font: inherit; font-size: var(--fs-lead); text-align: left; cursor: pointer; transition: color .15s, border-color .15s;
 }
-:root[data-frame="leaf"] .leaf-key:is(:hover, :focus-visible) { color: var(--ink); border-bottom-color: var(--leaf-mark); outline: none; }
+:root[data-frame="leaf"] .leaf-key:is(:hover, :focus-visible) { color: var(--ink); border-bottom-color: var(--leaf-mark); }
+/* Hover is the mock's: the rule turns to the pencil. A key held by the keyboard needs more than a hairline, so it also gets the ring. */
+:root[data-frame="leaf"] .leaf-key:focus-visible { outline: 2px solid var(--leaf-mark); outline-offset: 2px; border-radius: var(--r-xs); }
 :root[data-frame="leaf"] .leaf-key > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one line at any text size */
 :root[data-frame="leaf"] .leaf-key kbd { flex: none; margin-left: auto; font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--leaf-faint); }
 
-:root[data-frame="leaf"] .leaf-run { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="leaf"] .leaf-run {
+  flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none;
+  /* A scroller clips what it draws outside itself, and a row's focus ring sits 2px off its box: the list is a ring's width larger on every
+     side, its rows kept where they were by the same width of padding. */
+  margin: calc(var(--sp-1) * -1); padding: var(--sp-1); scroll-padding-block: var(--sp-1);
+}
 :root[data-frame="leaf"] .leaf-run::-webkit-scrollbar { display: none; }
 /* A cut edge fades (data-fade, LeafFrame.tsx): the list has no scrollbar, so the fade says there is more. */
 :root[data-frame="leaf"] .leaf-run[data-fade="end"] { mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 28px), transparent); }
@@ -213,6 +220,7 @@
 :root[data-frame="leaf"] :is(.leaf-ib, .leaf-add, .leaf-x, .leaf-key, .leaf-status):active:not(:disabled),
 :root[data-frame="leaf"] .leaf-me:active svg { color: var(--leaf-mark); }
 /* The mock's account hover: the name underlined in the accent. */
+:root[data-frame="leaf"] .leaf-me:focus-visible { outline-offset: calc(var(--sp-05) * -1); } /* the person's button is the window's bottom edge: its ring stays inside */
 :root[data-frame="leaf"] .leaf-me:is(:hover, :focus-visible) .leaf-lb { text-decoration: underline; text-decoration-color: var(--leaf-mark); text-underline-offset: 4px; }
 :root[data-frame="leaf"] .leaf-scrawl {
   display: inline-block; width: 36px; height: 8px; background: var(--leaf-mark);
