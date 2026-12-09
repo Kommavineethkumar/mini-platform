@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css', 'ui/shell/src/frame/browserBand.css', 'ui/shell/src/frame/sidebar/thread.css', 'ui/shell/src/styles.css'].map((p) => readFile(p, 'utf8')))).join('\n');
+const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css', 'ui/shell/src/frame/browserBand.css', 'ui/shell/src/frame/sidebar/thread.css', 'ui/shell/src/frame/frames/frames.css', 'ui/shell/src/styles.css'].map((p) => readFile(p, 'utf8')))).join('\n');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 try {
   const page = await browser.newPage({ viewport: { width: 600, height: 300 } });
@@ -73,6 +73,18 @@ try {
     assert.ok(ws.every((w) => w >= 23.99), `a split-map cell is ${Math.min(...ws).toFixed(1)}px wide (< 24)`);
     await pg.close();
     console.log('ok   sidebar: every cell of the split map is at least 24px wide, even with a sliver of the weight');
+  }
+
+  // A framed shell's group of panes is rounded while its panes are square: the group clips them, so no square corner pokes out.
+  {
+    const pg = await browser.newPage({ viewport: { width: 600, height: 300 } });
+    await pg.setContent(`<style>${css}</style><div class="shell"><div class="panes" data-cols="2"><section class="pane">A</section><section class="pane">B</section></div></div>`);
+    await pg.evaluate(() => document.documentElement.setAttribute('data-frame', 'lamp'));
+    const o = await pg.$eval('.panes', (e) => ({ ov: getComputedStyle(e).overflow, r: getComputedStyle(e).borderTopLeftRadius }));
+    assert.ok(parseFloat(o.r) > 0, `the group of panes is not rounded (${o.r})`);
+    assert.equal(o.ov, 'clip', `a rounded group of panes under a frame does not clip its square panes (overflow ${o.ov})`);
+    await pg.close();
+    console.log('ok   panes: under a frame the rounded group clips its square panes');
   }
 } finally {
   await browser.close();
