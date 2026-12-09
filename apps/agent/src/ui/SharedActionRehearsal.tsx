@@ -24,7 +24,12 @@ export function SharedActionRehearsal({ actions, shared, revision }: {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [missing, setMissing] = useState(false);
-  const [discard, setDiscard] = useState(false);
+  const [discard, showDiscard] = useState<symbol>();
+  const discardReview = useRef<symbol>();
+  const setDiscard = (review?: symbol) => {
+    discardReview.current = review;
+    showDiscard(review);
+  };
   const [error, setError] = useState<string>();
   const active = useRef(false);
   const running = useRef(false);
@@ -56,18 +61,20 @@ export function SharedActionRehearsal({ actions, shared, revision }: {
       <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
         const saved = await api.check();
         if (!active.current) return;
-        if (saved) { setPending(false); setMissing(false); setDiscard(false); setResult(saved); }
+        if (saved) { setPending(false); setMissing(false); setDiscard(); setResult(saved); }
         else setMissing(true);
       })}>Check rehearsal result</Button>
       {missing && <p role="status">No result is recorded yet. The original confirmation could still arrive.</p>}
-      {missing && !discard && <Button size="sm" disabled={busy} onClick={() => setDiscard(true)}>Dismiss local check</Button>}
+      {missing && !discard && <Button size="sm" disabled={busy} onClick={() => setDiscard(Symbol())}>Dismiss local check</Button>}
       {discard && <>
         <p>This only removes the check from this device. It does not cancel the original confirmation.</p>
-        <Button size="sm" disabled={busy} onClick={() => setDiscard(false)}>Keep checking</Button>
+        <Button size="sm" disabled={busy} onClick={() => { if (discardReview.current === discard) setDiscard(); }}>Keep checking</Button>
         <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
+          if (discardReview.current !== discard) return;
+          setDiscard();
           const saved = await api.dismiss();
           if (active.current) {
-            setPending(false); setMissing(false); setDiscard(false);
+            setPending(false); setMissing(false);
             if (saved) setResult(saved);
           }
         })}>Confirm local dismissal</Button>
