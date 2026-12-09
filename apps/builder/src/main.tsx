@@ -62,11 +62,6 @@ async function boot() {
   let themeNow: "light" | "dark" = inside && mini.theme === "dark" ? "dark" : document.documentElement.classList.contains("dark") ? "dark" : "light";
   const listeners: Array<(t: "light" | "dark") => void> = [];
   if (inside) mini.on("theme", (t) => { themeNow = t === "dark" ? "dark" : "light"; listeners.forEach((f) => f(themeNow)); });
-  // Labs: First look, Builder's own manifest setting (off by default; also in Settings › Labs). Followed live, like the theme.
-  const firstLookOf = (s: unknown) => !!s && typeof s === "object" && (s as Record<string, unknown>).labsFirstLook === true;
-  let firstLookNow = inside && firstLookOf(mini.settings);
-  const firstLookListeners: Array<(on: boolean) => void> = [];
-  if (inside) mini.on("settings", (s) => { firstLookNow = firstLookOf(s); firstLookListeners.forEach((f) => f(firstLookNow)); });
   let workshopPromise: Promise<WorkshopStore> | null = null;
   const loadWorkshop = () => (workshopPromise ??= Promise.all([
     import("./core/workshopStore"),
@@ -84,8 +79,6 @@ async function boot() {
     fsState: inside ? probe() : Promise.resolve<FsState>("standalone"),
     theme: () => themeNow,
     onTheme: (f) => listeners.push(f),
-    firstLook: () => firstLookNow,
-    onFirstLook: (f) => { firstLookListeners.push(f); },
     // Read-only and dry: the agent only answers with a plan. It rejects when Agent is not installed, and Builder drafts by itself.
     ask: inside
       ? (prompt) => Promise.race([
@@ -96,6 +89,9 @@ async function boot() {
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
     embedded: inShell(),
     loadWorkshop,
+    // Builder's own Labs switches (manifest `settings`). Outside Mini there are none, so every lab is off.
+    settings: () => (inside ? mini.settings : null),
+    onSettings: (f) => { if (inside) mini.on("settings", (s) => f(s as Record<string, unknown>)); },
   };
   render(h(App, { initial: draft, host }), root);
 }

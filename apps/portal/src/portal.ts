@@ -1198,6 +1198,24 @@ export const createTemplate = (o: string, body: { scopeKind: string; scopeId: st
 /** The server only lets a template's name and items change. */
 export const putTemplate = (id: string, body: { name: string; items: TemplateItem[] }) => req("PUT", `/templates/${enc(id)}`, body);
 export const deleteTemplate = (id: string) => req("DELETE", `/templates/${enc(id)}`);
+/** The reviewed endpoint is intentionally separate: older Portals must not silently ignore the precondition. */
+async function reviewedTemplateRequest(account: string, method: "PUT" | "DELETE", id: string, expectedUpdatedAt: number, body?: { name: string; items: TemplateItem[] }) {
+  const path = `/templates/${enc(id)}/reviewed`;
+  try {
+    return await req(method, method === "DELETE" ? path + qs({ expectedUpdatedAt }) : path,
+      method === "PUT" ? { ...body, expectedUpdatedAt } : undefined, account);
+  } catch (e) {
+    const err = toPortalError(e);
+    if (err.code === "not_found" && err.message === "No such endpoint.") {
+      throw toPortalError({ code: "not_found", message: "This Portal does not support guarded template changes. Update Portal before saving or deleting this template." });
+    }
+    throw err;
+  }
+}
+export const putReviewedTemplate = (account: string, id: string, stamp: number, body: { name: string; items: TemplateItem[] }) =>
+  reviewedTemplateRequest(account, "PUT", id, stamp, body);
+export const deleteReviewedTemplate = (account: string, id: string, stamp: number) =>
+  reviewedTemplateRequest(account, "DELETE", id, stamp);
 export async function effectiveTemplate(o: string, workspace?: string): Promise<EffectiveItem[]> {
   const r: any = await req("GET", `/orgs/${enc(o)}/templates/effective${qs({ workspace })}`);
   return asList<any>(r, "apps", "installs", "packages").map((i) => ({ packageId: String(i.packageId ?? i.id ?? ""), version: i.version, required: !!i.required || i.availability === "required", name: i.name }));

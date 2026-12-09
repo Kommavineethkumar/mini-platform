@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "firstlook";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "firstlook";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -30,8 +30,9 @@ export interface Lab {
 export const AGENT_APP = "dev.mini.agent";
 export const BROWSER_APP = "dev.mini.browser";
 export const CANVAS_APP = "dev.mini.canvas";
-/** The same id as `BUILDER_APP` in builderHook.ts, kept here so labs.ts imports nothing from the Builder hook. */
-export const BUILDER_LAB_APP = "dev.mini.builder";
+export const BUILDER_APP = "dev.mini.builder";
+/** Builder's id under the name First look uses (FirstLook.tsx). */
+export const BUILDER_LAB_APP = BUILDER_APP;
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
 export const LABS: readonly Lab[] = [
@@ -275,8 +276,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "wipe",
     name: "Theme wipe",
-    sentence: "Switching between light and dark sweeps a line across the window that wipes in the new theme. Hold both Shift keys to flip the theme, and let go before the line reaches the edge to keep the old one.",
-    where: "Settings › Appearance › Theme, the Look panel, or both Shift keys held",
+    sentence: "Changing the theme sweeps a line across the window that wipes in the new one, for light and dark and for every theme pack, your own and installed ones too. A pack can choose how it arrives. Hold both Shift keys to bring back the theme you used before, and keep holding to go further back; let go before the line lands to stay where you are.",
+    where: "Settings › Appearance, the Themes gallery, the Look panel, or both Shift keys held",
     switch: { kind: "core", key: "labs.wipe" },
   },
   // Not from the hub's ranking: a post about a team reviewing a live prototype together on one canvas.
@@ -311,6 +312,14 @@ export const LABS: readonly Lab[] = [
     sentence: "Setup draws a moving background in your theme: fine particles lit by a slow light, with a shadow passing over, that move away from your pointer. Pick your look on setup's first screen and the background turns into it. Each theme pack sets its own, and you can change it.",
     where: "Setup, and Settings › Appearance › Theme pack › Background",
     switch: { kind: "core", key: "labs.backdrop" },
+  },
+  // Not from the hub's ranking: a design post's "Set up with Agent" (a chat that fills a live, editable form beside it).
+  {
+    id: "setuptalk",
+    name: "Set up by talking",
+    sentence: "Start a new app in Builder with a short conversation: it asks one thing at a time, a card beside it fills in as you answer and every field stays yours to change, and nothing changes until you press Create app.",
+    where: "Builder: \"Set up by talking\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSetupTalk" },
   },
   // Not from the hub's ranking: a post of a "New" callout an app shows once; here an app published to the organisation introduces itself.
   {
