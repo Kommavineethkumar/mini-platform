@@ -463,7 +463,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers });
           break;
         case "app.error":
-          if (!faultQuiet.current) {
+          // Dismissing the small "ran into a problem" note quiets later small notes only: a page left blank always says so.
+          if (msg.blank || !faultQuiet.current) {
             const now = Date.now();
             const again = !!msg.blank && stoppedAgain(lastStop.current, attempt, now);
             if (msg.blank && !(lastStop.current && lastStop.current.attempt === attempt)) lastStop.current = { at: now, attempt };

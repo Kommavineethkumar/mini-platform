@@ -136,6 +136,12 @@ describe("labs", () => {
     expect(answers.defaultOn).toBeUndefined();
     expect(labWaitsOn(answers, { baranswers: true, bar: false })?.name).toBe("The bar knows the pane");
     expect(labWaitsOn(answers, { baranswers: true, bar: true })).toBeNull();
+    // Requests wait for an answer does nothing without Tide, and Labs says so while Tide is off.
+    const snooze = LABS.find((l) => l.id === "tidesnooze");
+    if (!snooze) throw new Error("no tidesnooze lab");
+    expect(snooze).toMatchObject({ switch: { kind: "core", key: "labs.tidesnooze" }, alsoNeeds: "tide" });
+    expect(labWaitsOn(snooze, { tidesnooze: true, tide: false })?.name).toBe("Tide");
+    expect(labWaitsOn(snooze, { tidesnooze: true, tide: true })).toBeNull();
     const tape = LABS.find((l) => l.id === "tape");
     if (!tape) throw new Error("no tape lab");
     expect(labWaitsOn(tape, { tape: false })).toBeNull();

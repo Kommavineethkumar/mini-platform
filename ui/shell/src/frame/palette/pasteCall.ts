@@ -68,6 +68,10 @@ export function shellWords(text: string): { words: string[]; script: boolean } |
   return { words, script };
 }
 
+const PLACEHOLDER = /<[\w.|:-]{0,200}>/y;
+/** A pasted line longer than this is not read as a call (the bar is typed into on every key). */
+export const MAX_CALL_LINE = 16_384;
+
 /** Parse JSON that may hold the copy side's bare placeholders (`<count>`, `<a|b>`), each read as null. */
 export function parseLooseJson(text: string): unknown {
   let out = "";
@@ -82,8 +86,10 @@ export function parseLooseJson(text: string): unknown {
     }
     if (c === '"') { inStr = true; out += c; continue; }
     if (c === "<") {
-      const end = text.indexOf(">", i);
-      if (end > i && /^<[\w.|:-]*>$/.test(text.slice(i, end + 1))) { out += "null"; i = end; continue; }
+      // Looked for from here only, and no longer than a name: a long line of "<" is read once, not once per "<".
+      PLACEHOLDER.lastIndex = i;
+      const m = PLACEHOLDER.exec(text);
+      if (m) { out += "null"; i += m[0].length - 1; continue; }
     }
     out += c;
   }
@@ -100,6 +106,7 @@ export const isPlaceholder = (v: unknown): boolean => typeof v === "string" && /
 export function parseCallLine(text: string): PastedCall | null {
   const t = text.trim().replace(/^[$%]\s+/, "");
   if (!/^mini\s+call(\s|$)/.test(t)) return null;
+  if (t.length > MAX_CALL_LINE) return { actionId: "", input: {}, ignored: [], error: "This line is too long for Mini to read as a mini call." };
   const split = shellWords(t);
   if (!split) return { actionId: "", input: {}, ignored: [], error: "This line has a quote that is never closed." };
   const [, , actionId = "", ...rest] = split.words;
