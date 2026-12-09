@@ -13,6 +13,9 @@ describe("toolbar hit targets and narrow bar", () => {
     expect(/^\.quiet-toast button \{[^}]*height: 24px/m.test(css)).toBe(true);
     expect(/^\.engine-progress button \{[^}]*min-height: 24px/m.test(css)).toBe(true);
   });
+  it("History and Bookmarks row links are at least 24px high", () => {
+    expect(/^\.hist-row \.lnk \{[^}]*min-height: 24px/m.test(css)).toBe(true);
+  });
   it("on a narrow bar the profile and engine chips shrink to icons so the address keeps room", () => {
     const narrow = css.slice(css.indexOf("@media (max-width: 520px)"));
     expect(narrow).toMatch(/\.br-bar \.id-chip \.id-name \{ display: none; \}/);

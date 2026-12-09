@@ -150,7 +150,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .hist-row { display: flex; align-items: center; gap: var(--sp-25); height: 34px; padding: 0 var(--sp-2); border-radius: 7px; }
 .hist-row:hover { background: var(--hover); }
 .hist-row .time { width: 44px; flex: none; color: var(--muted); font-size: var(--fs-sm); }
-.hist-row .lnk { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; display: flex; align-items: baseline; gap: var(--sp-2); overflow: hidden; }
+.hist-row .lnk { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; min-height: 24px; text-align: left; display: flex; align-items: center; gap: var(--sp-2); overflow: hidden; }
 .hist-row .lnk .ti { font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-row .lnk .ho { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 
