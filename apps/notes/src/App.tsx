@@ -381,7 +381,7 @@ export function App() {
     baseRef.current = open.kind === "note" ? { id: open.id, text: c.theirs, ...(c.theirsSeq !== undefined ? { seq: c.theirsSeq } : {}) } : null;
     setDraft(r.text);
     pending.current = r.text === c.theirs ? null : r.text;
-    if (pending.current === null) { setSave("saved"); setSaveErr(null); } else await flush();
+    if (pending.current === null) { setSave("saved"); setSaveErr(null); } else if (!await flush()) return;
     announce(choice === "mine" ? "Kept your version." : choice === "theirs" ? "Kept their version." : "Kept both versions.");
   };
 

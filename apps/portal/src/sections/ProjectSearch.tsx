@@ -2,7 +2,7 @@
 // published notes and research packets (PORTAL_API § Search this project). Every result says where it came from and
 // whether it is historical; opening one or sending picked ones to the Agent rechecks them first, so nothing revoked,
 // hidden or moved since the search is shown or handed over.
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
@@ -18,7 +18,11 @@ import { SnapshotBody } from "./Shared";
 
 const ICON = { task: "check", note: "doc", packet: "book" } as const;
 
-export function ProjectSearch({ projectId, projectName }: { projectId: string; projectName: string }) {
+export function ProjectSearch(props: { projectId: string; projectName: string }) {
+  return <SearchView key={props.projectId} {...props} />;
+}
+
+function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>[0]) {
   const [q, setQ] = useState("");
   const [data, setData] = useState<SearchData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +31,11 @@ export function ProjectSearch({ projectId, projectName }: { projectId: string; p
   const [open, setOpen] = useState<Checked | null>(null);
   const [busy, wrap] = useBusy();
 
-  useEffect(() => { setData(null); setPicked([]); setDropped([]); setError(null); }, [projectId]);
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   const deps = (query: string) => ({ search: () => api.projectSearch(projectId, query), snapshot: api.snapshot, task: api.task });
 
@@ -35,9 +43,11 @@ export function ProjectSearch({ projectId, projectName }: { projectId: string; p
     setError(null); setDropped([]);
     try {
       const r = await api.projectSearch(projectId, q);
+      if (!active.current) return;
       setData(r);
       setPicked((p) => prunePicks(p, r.results));
     } catch (e: any) {
+      if (!active.current) return;
       setData(null); setPicked([]);
       setError(e?.code === "not_found" ? "You no longer have access to this project." : e?.message ?? String(e));
     }
@@ -47,32 +57,33 @@ export function ProjectSearch({ projectId, projectName }: { projectId: string; p
   const checked = async (rs: SearchResult[]): Promise<Checked[] | null> => {
     try {
       const r = await recheck(rs, projectId, deps(data?.query ?? cleanQuery(q)));
+      if (!active.current) return null;
       setDropped(r.dropped);
       if (r.fresh) { setData(r.fresh); setPicked((p) => prunePicks(p, r.fresh!.results)); } else { setData(null); setPicked([]); }
       return r.ok;
     } catch (e: any) {
-      toast(e?.message ?? String(e), "error");
+      if (active.current) toast(e?.message ?? String(e), "error");
       return null;
     }
   };
 
   const openOne = (r: SearchResult) => wrap(async () => {
     const ok = await checked([r]);
-    if (ok?.length) setOpen(ok[0]);
+    if (active.current && ok?.length) setOpen(ok[0]);
   });
 
   const toAgent = () => wrap(async () => {
     if (!data) return;
     const rs = data.results.filter((r) => picked.includes(r.id));
     const ok = await checked(rs);
-    if (!ok) return;
+    if (!active.current || !ok) return;
     if (!ok.length) { toast("None of the picked results can be shared any more.", "error"); return; }
     const h = agentHandoff(ok, data.project, data.results);
     try {
       await mini.ui.openView({ app: AGENT_APP, view: "main", slot: "full-page", params: h });
-      toast(ok.length < rs.length ? `Opened the Agent with ${ok.length} of ${rs.length} picked sources.` : "Opened the Agent. Review the prompt before sending.");
+      if (active.current) toast(ok.length < rs.length ? `Opened the Agent with ${ok.length} of ${rs.length} picked sources.` : "Opened the Agent. Review the prompt before sending.");
     } catch {
-      toast("The Agent could not be opened. Check that it is installed.", "error");
+      if (active.current) toast("The Agent could not be opened. Check that it is installed.", "error");
     }
   });
 
