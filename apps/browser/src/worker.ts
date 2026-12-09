@@ -1,6 +1,7 @@
 // Headless worker: the data-only agent actions. Reads and writes the same storage.kv keys as the UI.
 // Private tabs live in a different key and are never read here.
 import { addBookmark, addFolder, emptyBookmarks } from "./core/bookmarks";
+import { IMPORT_BATCHES_MAX, mergeBookmarkImport, parseBookmarkHtml, undoBookmarkImport, type ImportBatch } from "./core/bookmarkImport";
 import { searchHistory } from "./core/history";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
@@ -169,6 +170,58 @@ export default {
       if (!await write(KV.bookmarks, stored, b)) continue;
       const final = b.items.find((x) => x.id === bid) ?? b.items.find((x) => x.url === url)!;
       return { id: final.id, created: b.items.length > before };
+    }
+    throw new Error("Bookmarks kept changing while saving.");
+  },
+
+  /**
+   * Import a Netscape bookmarks file (the HTML Safari, Chrome, Arc, Edge and Firefox export). With `dryRun` nothing is
+   * stored: it says what would move. Otherwise new bookmarks are merged in (folders matched by name or created, bookmarks
+   * already here left alone) and the import is remembered by id, so `browser.bookmarks.import.undo.v1` can take it back.
+   * Only http(s) links are kept; the file is read as text and nothing in it is loaded or run.
+   */
+  async "browser.bookmarks.import.v1"(input: { html?: string; dryRun?: boolean; source?: string } | undefined, ctx: Ctx) {
+    const html = typeof input?.html === "string" ? input.html : "";
+    if (!html.trim()) throw new InvalidInput("html must be the text of an exported bookmarks file.");
+    const source = (typeof input?.source === "string" ? input.source : "").replace(/[^\w .-]/g, "").trim().slice(0, 40) || "file";
+    const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
+    for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+      const stored = await get<BookmarksState>(ctx, KV.bookmarks);
+      const cur = stored ?? emptyBookmarks();
+      const imp = parseBookmarkHtml(html, { existing: cur.items.map((b) => b.url) });
+      const known = new Set(cur.folders.map((f) => f.name.toLowerCase()));
+      const base = {
+        recognized: imp.recognized, found: imp.found, duplicates: imp.skipped.duplicate, overCap: imp.skipped.overCap, unsafe: imp.skipped.unsafe,
+        newFolders: imp.folders.filter((f) => !known.has(f.toLowerCase())).length,
+      };
+      if (input?.dryRun === true || !imp.items.length) return { ...base, added: input?.dryRun === true ? imp.items.length : 0, foldersAdded: 0, batch: null };
+      const r = mergeBookmarkImport(cur, imp, id);
+      if (!r.added) return { ...base, added: 0, foldersAdded: 0, batch: null };
+      if (!await write(KV.bookmarks, stored, r.state)) continue;
+      const batch: ImportBatch = { id: id("imp"), at: Date.now(), source, ids: r.ids, folderIds: r.folderIds };
+      const batches = (await get<ImportBatch[]>(ctx, KV.bookmarkImports)) ?? [];
+      await set(ctx, KV.bookmarkImports, [...(Array.isArray(batches) ? batches : []), batch].slice(-IMPORT_BATCHES_MAX));
+      return { ...base, added: r.added, foldersAdded: r.foldersAdded, batch: batch.id };
+    }
+    throw new Error("Bookmarks kept changing while saving.");
+  },
+
+  /** Take back one import made by `browser.bookmarks.import.v1`: only the bookmarks and empty folders it added go. */
+  async "browser.bookmarks.import.undo.v1"(input: { batch?: string } | undefined, ctx: Ctx) {
+    const want = typeof input?.batch === "string" ? input.batch : "";
+    if (!want) throw new InvalidInput("batch must be the id an import returned.");
+    const raw = (await get<ImportBatch[]>(ctx, KV.bookmarkImports)) ?? [];
+    const batches = Array.isArray(raw) ? raw : [];
+    const rec = batches.find((b) => b && b.id === want);
+    if (!rec) return { found: false, removed: 0, foldersRemoved: 0 };
+    const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
+    for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+      const stored = await get<BookmarksState>(ctx, KV.bookmarks);
+      const cur = stored ?? emptyBookmarks();
+      const r = undoBookmarkImport(cur, { ids: Array.isArray(rec.ids) ? rec.ids : [], folderIds: Array.isArray(rec.folderIds) ? rec.folderIds : [] });
+      if (r.state !== cur && !await write(KV.bookmarks, stored, r.state)) continue;
+      await set(ctx, KV.bookmarkImports, batches.filter((b) => b !== rec));
+      return { found: true, removed: r.removed, foldersRemoved: r.foldersRemoved };
     }
     throw new Error("Bookmarks kept changing while saving.");
   },
