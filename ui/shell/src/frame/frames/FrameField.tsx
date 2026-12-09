@@ -3,13 +3,16 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BTN, GAP } from "@mini/types/toolbar";
 import type { ViewItem } from "../../state/layout";
 import { hostedBands, wireToolbar, type BandView } from "../../state/toolbar";
-import { BandLeft, BandRight, useBandFit, type BandVariant } from "../BrowserBand";
+import { BandLeft, BandRight, useBandFit, type BandFit, type BandVariant } from "../BrowserBand";
 
 /** Shares of its own width the field gives the left group (navigation and address) and the right group (page items, tabs, more). */
 const LEFT_SHARE = 0.6;
 const RIGHT_SHARE = 0.4;
 
 /** The room the band's fit sets aside for back, (forward,) reload and the gap before the pill; see `fitBand`. */
+/** A pane narrower than this has no room for forward and reload beside the address and the right-hand buttons: they move into More. */
+export const NAV_COLLAPSE_BELOW = 420;
+
 const navRoom = (tier: BandView["tier"]) => (tier === "full" ? 3 * BTN + 2 * GAP : 2 * BTN + GAP) + 8;
 
 /**
@@ -39,6 +42,7 @@ export function FrameField({ item, fallback, class: cls, variant = "filled", nav
   const view = hostedView && !tabChip && hostedView.tabChip ? { ...hostedView, tabChip: false } : hostedView;
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [paneW, setPaneW] = useState(Infinity);
   const hosted = !!view;
   const split = nav !== undefined;
 
@@ -46,18 +50,21 @@ export function FrameField({ item, fallback, class: cls, variant = "filled", nav
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || !hosted) return;
-    const measure = () => setWidth(Math.floor(el.getBoundingClientRect().width));
+    const pane = el.closest<HTMLElement>(".pane");
+    const measure = () => { setWidth(Math.floor(el.getBoundingClientRect().width)); const pw = pane ? Math.floor(pane.getBoundingClientRect().width) : 0; setPaneW(pw > 0 ? pw : Infinity); };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
+    if (pane) ro.observe(pane);
     return () => ro.disconnect();
   }, [hosted, split]);
 
   // With the navigation in its own box, the field's box holds only the address and the page items: the pill gets the left share.
   const extra = nav !== undefined && view ? navRoom(view.tier) : 0;
   const measured = useBandFit(view, { left: Math.floor(width * LEFT_SHARE) + extra, right: Math.floor(width * RIGHT_SHARE) }, keepItems ? "compact" : undefined);
-  const fit = measured && nav !== undefined ? { ...measured, forward: true } : measured;
+  const collapsed = nav !== undefined && paneW < NAV_COLLAPSE_BELOW;
+  const fit: BandFit | null = measured && nav !== undefined ? { ...measured, forward: !collapsed, reload: !collapsed } : measured;
 
   if (!view) return <>{fallback}</>;
   const field = cls ? `frame-field ${cls}` : "frame-field";

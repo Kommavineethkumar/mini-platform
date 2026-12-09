@@ -666,6 +666,29 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   );
 }
 
+/** Marks a scrolling body `data-more-top` / `data-more-bottom` while content is hidden past that edge, so the CSS can fade it (a scroll cue). */
+function useScrollCue(ref: RefObject<HTMLElement>) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Only content that is hidden counts: an edge that has scrolled past nothing but the body's own padding hides no text, so no fade.
+    const mark = () => {
+      const cs = getComputedStyle(el);
+      const padTop = parseFloat(cs.paddingTop) || 0;
+      const padBottom = parseFloat(cs.paddingBottom) || 0;
+      el.toggleAttribute("data-more-top", el.scrollTop > padTop + 1);
+      el.toggleAttribute("data-more-bottom", el.scrollHeight - el.clientHeight - el.scrollTop > padBottom + 1);
+    };
+    mark();
+    el.addEventListener("scroll", mark, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
+    ro?.observe(el);
+    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(mark);
+    mo?.observe(el, { childList: true, subtree: true });
+    return () => { el.removeEventListener("scroll", mark); ro?.disconnect(); mo?.disconnect(); };
+  }, []);
+}
+
 /**
  * A side sheet (a bottom sheet on a phone). Modal by default: `role="dialog"` with `aria-modal`, Tab stays inside,
  * Escape calls `onClose` and focus goes back to what had it before. `modal={false}` makes it a panel the person can
@@ -674,6 +697,8 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
 export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const subId = useFieldId("sheet");
+  const body = useRef<HTMLDivElement>(null);
+  useScrollCue(body);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: OVERLAY_FIRST });
   useOverlayHold("sheet");
   return (
@@ -686,7 +711,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
             {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
           </div>
         )}
-        <div class="db">{children}</div>
+        <div class="db" ref={body}>{children}</div>
         {footer && <div class="df">{footer}</div>}
       </aside>
     </>
