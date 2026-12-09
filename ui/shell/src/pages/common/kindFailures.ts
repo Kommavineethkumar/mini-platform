@@ -29,7 +29,7 @@ export type FailureKind =
 export type KindFix =
   | { id: "retry"; label: string }
   | { id: "reload"; label: string }
-  | { id: "settings"; label: string; section: string; row?: string }
+  | { id: "settings"; label: string; section: string; row?: string; /** A Trust ledger line to open there ("rule:<id>"). */ line?: string }
   | { id: "library"; label: string; appId: string };
 
 export interface KindFailure {

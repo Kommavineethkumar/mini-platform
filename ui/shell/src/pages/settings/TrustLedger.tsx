@@ -96,7 +96,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
     setQuery("");
     setDetails((d) => new Set(d).add(l.id));
     setLit(l.id);
-    setSaid(`This is the yes that allowed it: ${l.sentence}.`);
+    // A block line is opened from a refusal (Pre-mended, STA-07): it stopped something rather than allowed it.
+    setSaid(l.decision === "deny" ? `This is the line that stopped it: ${l.sentence}.` : `This is the yes that allowed it: ${l.sentence}.`);
     setTimeout(() => {
       const el = document.getElementById(ledgerRowId(l.id));
       el?.scrollIntoView?.({ block: "center" });
