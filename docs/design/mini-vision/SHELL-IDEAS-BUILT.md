@@ -1191,3 +1191,44 @@ change to that spec, previewed on the same value the Tools surface already previ
   ToolEditor, Tools, BasicViews (`RowNote`), core/views.ts (row `tone`/`note`), core/session.ts, services.ts (`Labs`), main.tsx,
   manifest.json (`labsMoldTalk`); ui/shell/src/state/labs.ts, pages/settings/search.ts. Tests: apps/moldable/test/molds.test.ts,
   test/ui-moldtalk.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+
+## The web, rewritten for you (`frontier.html#rewritten-web`; CRITIQUE row 3/4/3: Arc Boosts, Safari Reader, Perplexity Pages)
+- Switch: Browser app setting `labsRewrite` (Settings › Labs › The web, rewritten for you), off by default. It lives entirely in
+  the Browser's Reader (plain and Typeset); no new app, store, permission or provider.
+- In Reader, "Rewrite for me" (a button at the page's corner, and "Rewrite it for me" in Reader settings) opens the rewrite in
+  front of the article. The person picks Shorter, Plainer or For a goal (and types the goal), then presses Rewrite; nothing is
+  sent before that press. "Show original" puts the untouched article back in one press ("Show rewrite" returns), Close forgets it.
+- The model path is exactly Pinch to shorten's: `mini.condense.text` (`condense/text`, the Browser's existing `condense`
+  capability) with the article's text blocks, level `short`, kind `article`. The host never takes instructions from an app, so a
+  goal never reaches the model: the sentences that match the goal's words go as `keep` (at most 20, the host keeps them word for
+  word) and the goal itself stays on the device. Plainer is always local: the host can shorten but not reword, and the view says so.
+- Grounding (`core/rewrite.ts` `ground`): every sentence of the model's answer is matched against the page's sentences (content
+  words with light stems, stop words out): the fewest sentences, at most three, holding at least 75% of its words, preferring the
+  ones after the last match. A sentence is not grounded when too few of its words are in the page, when a number in it is not in
+  its sources, or when it says "not" and its sources don't (or the other way round). Grounded sentences make the rewrite, each
+  with a mark (¶3) naming its source paragraph and a label quoting the source; hovering the sentence or focusing its mark lights
+  the source sentences in "The original" beside it (a strip at the bottom in a narrow pane). Sentences Mini can't ground are never
+  part of the rewrite: they sit, struck through, under "N sentences Mini couldn't find in the page", with why.
+- "What I dropped" lists the original passages no grounded sentence uses (consecutive sentences of one paragraph), each with why
+  ("Left out of the rewrite", "Not among the main points", "Doesn't mention ‘…’", "A long sentence (31 words)"), its paragraph
+  and its words, and a Restore that puts it back where it stood in the page (splitting a paragraph of the rewrite if need be),
+  marked "Restored from the original", with Drop again. A running line says how many of the page's words are shown.
+- No model: when the condense call fails (no model set up, an error), the same ask is made on this device and says so; for the rest
+  of the session only local rewrites are offered ("Try my model again" asks once more). The person can also tick "Only on this
+  device". Local modes only keep the page's own sentences: Shorter keeps about a third of the words by a centrality and position
+  score, Plainer keeps sentences of 25 words or fewer without stacked asides or many long words, For a goal keeps the sentences
+  that mention the goal's words (two of them once one would match most of the page), with the headings above what is kept.
+- Never on a private tab: the button only says "Mini never rewrites a private tab", nothing opens, and the store refuses to open or
+  run one even if asked (tested). Nothing is saved: the rewrite is in memory, keyed to Reader's own copy of the article, so a
+  reload, leaving Reader or another page forgets it; no storage is written (tested).
+- Defaults taken: grounding thresholds (75% coverage, three sources); the source mark shows paragraph numbers; local Shorter's
+  third. Not built: the hub's checklist and table shapes and its servings edit (marked edits need a model path that takes a task,
+  which `condense` deliberately doesn't); per-site shapes kept as rules; scroll sync with a source pane; the Reader app's PDF
+  Reading view (its only model path is handing a page to the Agent, which returns no text to ground). Grounding is lexical: a
+  faithful paraphrase in other words is set apart as unchecked rather than shown, which is the safe side. Not yet looked at in a
+  running Mini with a real model.
+- Code: apps/browser/src/core/rewrite.ts (sentences, grounding, local modes, `makeRewrite`, `withRestored`), src/rewrite.ts
+  (per-tab state in memory), ui/Rewrite.tsx, the `.rw-*` rules in ui/styles.css, ui/Main.tsx (the entry and the view),
+  ui/Reader.tsx (`onRewrite`); setting in core/types.ts, state.ts and manifest.json; Labs entry in ui/shell/src/state/labs.ts.
+  Tests: core/rewrite.test.ts, rewrite.test.ts, ui/Rewrite.test.tsx, ui/Main.rewrite.test.ts, settings.rewrite.test.ts,
+  ui/shell/src/state/labs.ui.test.ts.

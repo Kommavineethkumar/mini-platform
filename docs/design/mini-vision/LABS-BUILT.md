@@ -37,6 +37,8 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | X-ray | Browser app setting `labsXray` | Browser, in Site information | Off: first step only (counts, no blocking); not yet seen in a running Mini |
 | From sentence to app | Builder app setting `labsSentenceApp` | Builder: "From a sentence" | Off: not yet seen in a running Mini; publishing goes to you only |
 
+| The web, rewritten for you | Browser app setting `labsRewrite` | Browser, in Reader: "Rewrite for me" | Off: sends the article to the person's model when asked; grounding is word overlap, not yet tried on many real pages or seen in a running Mini |
+
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
 ## Stain (rank 1)
