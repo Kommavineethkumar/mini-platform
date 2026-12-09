@@ -662,9 +662,13 @@ function useScrollCue(ref: RefObject<HTMLElement>) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // Only content that is hidden counts: an edge that has scrolled past nothing but the body's own padding hides no text, so no fade.
     const mark = () => {
-      el.toggleAttribute("data-more-top", el.scrollTop > 1);
-      el.toggleAttribute("data-more-bottom", el.scrollHeight - el.clientHeight - el.scrollTop > 1);
+      const cs = getComputedStyle(el);
+      const padTop = parseFloat(cs.paddingTop) || 0;
+      const padBottom = parseFloat(cs.paddingBottom) || 0;
+      el.toggleAttribute("data-more-top", el.scrollTop > padTop + 1);
+      el.toggleAttribute("data-more-bottom", el.scrollHeight - el.clientHeight - el.scrollTop > padBottom + 1);
     };
     mark();
     el.addEventListener("scroll", mark, { passive: true });
