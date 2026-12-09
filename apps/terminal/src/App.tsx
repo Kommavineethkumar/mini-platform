@@ -130,6 +130,7 @@ export function App() {
   const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
   const findRef = useRef<FindState>(FIND_CLOSED);
   findRef.current = find;
+  const findSeq = useRef(0);
   const screen = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const live = useRef(new Map<string, LiveSession>());
@@ -204,7 +205,7 @@ export function App() {
       return () => Boolean(target) && live.current.get(id) === target && activeRef.current === id && lookingRef.current && pasteScope.current === epoch;
     },
     onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); },
-    onFindResults: (index, count) => setFind((f) => (f.open ? { ...f, index, count } : f)),
+    onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
     onCommand: (line) => { history.add(line); saveHistory(); },
     onShortcut: (sc) => shortcut(sc),
@@ -247,7 +248,17 @@ export function App() {
     const t = tabsRef.current.find((x) => x.key === activeTabRef.current);
     const where = t ? rects(t.layout) : new Map();
     const focus = t?.focus ?? null;
-    if (activeRef.current !== focus) { pasteScope.current++; cancelPaste(); }
+    if (activeRef.current !== focus) {
+      pasteScope.current++;
+      cancelPaste();
+      findSeq.current++;
+      if (findRef.current.open || findRef.current.query) {
+        const prior = activeRef.current, hadFind = findRef.current.open;
+        findRef.current = FIND_CLOSED;
+        setFind(FIND_CLOSED);
+        if (prior && hadFind) live.current.get(prior)?.clearFind();
+      }
+    }
     activeRef.current = focus;
     setActiveId(focus);
     // Not before the first session list: restored tabs can name sessions that ended or were closed while this view was away
@@ -404,7 +415,6 @@ export function App() {
 
   // ---- find in output (xterm search addon, lazy-loaded on Cmd+F)
   const activeLive = () => (activeRef.current ? live.current.get(activeRef.current) : undefined);
-  const findSeq = useRef(0);
   const runFind = (f: FindState, dir: 1 | -1 = 1, incremental = false) => {
     const s = activeLive();
     if (!s) return;
@@ -421,7 +431,12 @@ export function App() {
     setFind((f) => {
       const q = sel && !sel.includes("\n") && sel.length < 200 ? sel : f.query;
       const next = { ...f, open: true, query: q };
-      if (q && q !== f.query) setTimeout(() => runFind(next, 1, true), 0);
+      if (q && q !== f.query) {
+        const pane = activeRef.current, opening = findSeq.current;
+        setTimeout(() => {
+          if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, 1, true);
+        }, 0);
+      }
       return next;
     });
     setFindTick((n) => n + 1);
@@ -431,7 +446,13 @@ export function App() {
     if (!findRef.current.open) { openFind(); return; }
     runFind(findRef.current, dir);
   };
-  const closeFind = () => { activeLive()?.clearFind(); setFind((f) => ({ ...f, open: false, index: -1, count: 0 })); activeLive()?.focus(); };
+  const closeFind = () => {
+    findSeq.current++;
+    findRef.current = { ...findRef.current, open: false, index: -1, count: 0 };
+    setFind(findRef.current);
+    activeLive()?.clearFind();
+    activeLive()?.focus();
+  };
   const changeFind = (patch: Partial<FindState>) => {
     const next = { ...findRef.current, ...patch };
     setFind(next);

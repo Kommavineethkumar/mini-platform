@@ -36,6 +36,10 @@ vi.mock("../src/live", async (actual) => {
     shown = false;
     constructor(_: HTMLElement, private o: { hooks: LiveHooks }) {}
     bind(id: string) { this.id = id; fixture.panes.set(id, this.o.hooks); }
+    term = { getSelection: () => "" };
+    preloadFind() {}
+    async find() { return true; }
+    clearFind() {}
     place() {}
     show() { this.shown = true; }
     hide() { this.shown = false; }
@@ -84,4 +88,39 @@ it.each(["tab", "hidden"])("dismisses a paste approval when Terminal changes %s"
   expect(await accepted).toBe(false);
   expect(valid()).toBe(false);
   expect(fixture.settings).not.toHaveBeenCalled();
+});
+
+it("starts a fresh Find when switching panes and rejects late background pane counts", async () => {
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  const field = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in terminal output"]');
+  const openFind = async () => {
+    await act(() => {
+      root.querySelector<HTMLButtonElement>('button[aria-label^="Find in this session"]')!.click();
+    });
+    await vi.waitFor(() => expect(field()).not.toBeNull());
+  };
+  const report = (pane: string, total: number) => {
+    const handle = fixture.panes.get(pane)?.onFindResults as ((index: number, count: number, id: string) => void) | undefined;
+    handle?.(0, total, pane);
+  };
+  const typeQuery = (query: string) => act(() => {
+    const input = field()!;
+    input.value = query;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await openFind();
+  await typeQuery("first query");
+  await act(() => report("one", 3));
+  expect(root.querySelector(".findn")?.textContent).toBe("1 of 3");
+  await act(() => { tab()!.click(); });
+  await vi.waitFor(() => expect(fixture.panes.has("two")).toBe(true));
+  expect(field()).toBeNull();
+  await openFind();
+  expect(field()?.value).toBe("");
+  await typeQuery("second query");
+  await act(() => report("two", 2));
+  await act(() => report("one", 99));
+  expect(root.querySelector(".findn")?.textContent).toBe("1 of 2");
 });
