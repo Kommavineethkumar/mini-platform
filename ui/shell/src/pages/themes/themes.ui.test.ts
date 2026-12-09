@@ -301,3 +301,18 @@ describe("the desk's contrast", () => {
     expect(ratio(tok("ink"), desk, desk)).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("the header beside macOS's window buttons", () => {
+  const css = readFileSync("src/pages/themes/themes.css", "utf8");
+  const macos = readFileSync("../../crates/mini-desktop/src/macos.rs", "utf8");
+  const px = (m: RegExpExecArray | null, what: string) => Number(must(m, what)[1]);
+
+  it("puts the title on the buttons' centre line and after their room", () => {
+    const centre = px(/pub const LIGHTS_CENTRE_Y: f64 = ([\d.]+);/.exec(macos), "LIGHTS_CENTRE_Y");
+    // The header centres its children, so its height is twice the line the window buttons are centred on.
+    expect(px(/\.shell\.traffic \.th-top \{ height: (\d+)px; \}/.exec(css), "the header's height under the buttons")).toBe(2 * centre);
+    expect(css).toContain(".shell.traffic .th-top { padding-left: calc(var(--traffic-w) + var(--sp-3)); }");
+    // The windows keep their place: the row still starts where the taller, unshared header ends.
+    expect(px(/\.th-row \{ position: absolute; top: (\d+)px;/.exec(css), "the row's top")).toBe(px(/\.th-top \{[^}]*height: (\d+)px;/.exec(css), "the header's height"));
+  });
+});

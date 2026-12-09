@@ -369,7 +369,7 @@ export function DialPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
           {entry ? <AppIcon src={api.iconUrl(entry.app.id)} size={16} fallback={categoryIcon(entry.app)} /> : <Icon name="grid" size={16} />}
         </button>
       )}
-      <FrameField item={item} class="dl-well" variant="bare" nav="dl-nav" fallback={<span class="dl-well dl-ttl" title={title}>{title}</span>} />
+      <FrameField item={item} class="dl-well" variant="bare" nav="dl-nav" fallback={<span class="dl-well dl-ttl window-drag-space" title={title}>{title}</span>} />
       <div class="dl-tools">
         {focusedPane && <WorkingStatus item={item} />}
         {split && (

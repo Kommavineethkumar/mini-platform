@@ -1,4 +1,4 @@
-// Run from the repository root: node ui/shell/src/frame/topband.browser.mjs
+// Runs from any directory (paths resolve from this file): node ui/shell/src/frame/topband.browser.mjs
 // The top band's title and right group, laid out by the real stylesheets:
 //   a lone view's long title ends in an ellipsis inside its slot instead of running past it under the centred island;
 //   in a phone-width window the band's right group leaves the island room (Edit layout steps aside unless it is on).
@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/styles.css', 'ui/shell/src/frame/voice/voice.css'].map((p) => readFile(p, 'utf8')))).join('\n');
+const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/styles.css', 'ui/shell/src/frame/voice/voice.css'].map((p) => readFile(new URL(`../../../../${p}`, import.meta.url), 'utf8')))).join('\n');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 const long = 'A very long note title that keeps going and going well past any sensible width of a top bar';
 const band = (title, editOn = false) => `<div class="shell"><header class="topband"><div class="tb-lead"><button class="ib" aria-label="Hide sidebar">S</button>

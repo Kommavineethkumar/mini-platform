@@ -1734,6 +1734,155 @@ async function dialOpen(page, problems, why, settle = false) {
   return true;
 }
 
+/** What a control of the dial draws: its disc's ring and fill (the ::after), its scale and its outline. */
+const dialLook = (page, sel) => page.evaluate((s) => {
+  const el = document.querySelector(s);
+  if (!el) return null;
+  const a = getComputedStyle(el, '::after'), b = getComputedStyle(el);
+  return { ring: a.boxShadow, fill: a.backgroundColor, scale: b.scale, outline: `${b.outlineStyle} ${b.outlineWidth}`, radius: b.borderTopLeftRadius };
+}, sel);
+const dialLookKey = (l) => `${l.ring}|${l.fill}|${l.scale}`;
+
+/** Rest, hover, press and keyboard focus of the dial's controls, and the round shape of the card's small buttons. */
+async function dialControlStates(page, width) {
+  const problems = [];
+  if ((await dialState(page)).open) { await page.keyboard.press('Escape'); await twoFrames(page); }
+  await page.locator('.dl-hub').click();
+  await dialSettle(page);
+  const away = async () => { await page.mouse.move(width * 0.6, 2); await twoFrames(page); };
+  const ink = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--ink)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; });
+  const targets = [
+    ['the hub', '.dl-hub', false],
+    ['an app that is not current', '.dl-arc[aria-label="Apps"] button:not([aria-current])', false],
+    ['an action', '.dl-arc[aria-label="Actions"] button', false],
+    ['the current app', '.dl-arc[aria-label="Apps"] button[aria-current="true"]', true],
+  ];
+  for (const [what, sel, withFocus] of targets) {
+    const loc = page.locator(sel).first();
+    if (!(await loc.count())) { if (what !== 'an app that is not current') problems.push(`no ${what} to check the states of`); continue; }
+    await away();
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    const rest = await dialLook(page, sel);
+    await loc.hover(); await twoFrames(page);
+    const hover = await dialLook(page, sel);
+    if (dialLookKey(hover) === dialLookKey(rest)) problems.push(`${what} looks the same hovered as at rest`);
+    await page.mouse.down(); await twoFrames(page);
+    const press = await dialLook(page, sel);
+    if (dialLookKey(press) === dialLookKey(hover)) problems.push(`${what} looks the same pressed as hovered`);
+    await page.mouse.move(width * 0.6, 2); await page.mouse.up(); await twoFrames(page);
+    if (!withFocus) continue;
+    await page.keyboard.down('Shift'); await page.keyboard.up('Shift');
+    await loc.evaluate((el) => el.focus());
+    await twoFrames(page);
+    const focus = await dialLook(page, sel);
+    if (dialLookKey(focus) === dialLookKey(rest) || !focus.ring.includes(ink)) problems.push(`${what} shows no ink focus ring when focused from the keyboard (${focus.ring})`);
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  }
+  // The card's small buttons are round, so their focus outline follows the hover disc instead of boxing it.
+  for (const sel of ['.dl-add', '.dl-x']) {
+    const l = await dialLook(page, sel);
+    if (l && (parseFloat(l.radius) < 12 || l.radius.includes('%') && parseFloat(l.radius) < 50)) problems.push(`${sel}'s box has a ${l.radius} radius, so its focus outline is square round a round button`);
+  }
+  await page.keyboard.press('Escape');
+  await twoFrames(page);
+  // A disabled tool in a pane head (Back and Reload on a new tab) takes no hover fill.
+  const dead = page.locator('.dl-head button:disabled').first();
+  if (await dead.count()) {
+    await dead.hover({ force: true }); await twoFrames(page);
+    const bg = await dead.evaluate((el) => getComputedStyle(el).backgroundColor);
+    if (!/rgba\(0, 0, 0, 0\)|transparent/.test(bg)) problems.push(`a disabled tool in a pane head fills ${bg} under the pointer`);
+    await away();
+  }
+  return problems;
+}
+
+/**
+ * Dial: each control of the dial answers the pointer and the keyboard in a way the eye can tell apart (a ring, a fill, a press);
+ * the current app, whose accent ring used to hide both its hover and its focus, answers them too; a dead tool lights up for neither.
+ * A case of its own (run in light only, like the other extras: the states are tokens, not colours) to keep each browser's unit short.
+ */
+CASES['dial control states'] = async (page, width) => {
+  const problems = await dialControlStates(page, width);
+  await reopen(page, {}); // the shared checks after it measure a page nothing has touched
+  return problems;
+};
+
+/**
+ * Dial, reduced motion: while an app works the ring turns and its tick and the card's dot pulse; asked for reduced motion (the OS
+ * setting, or Settings > Motion > Reduced) none of them may run, with the dial shut or open. The lab's `working` parameter
+ * makes an app work. The first step proves the animations do run without it, so a pass is not an empty measurement.
+ */
+CASES['dial reduced motion'] = async (page) => {
+  const problems = [];
+  const running = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.dl')).map((a) => a.animationName || a.transitionProperty || '?'));
+  await reopen(page, { working: true });
+  const live = await running();
+  if (!live.some((n) => n === 'dl-turn')) problems.push(`the ring does not turn while an app works at full motion (running: ${live.join(', ') || 'nothing'}), so reduced motion cannot be measured`);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await twoFrames(page);
+  const shut = await running();
+  if (shut.length) problems.push(`with the OS asking for reduced motion and the dial shut, ${shut.join(', ')} still run`);
+  await page.locator('.dl-hub').click();
+  await dialSettle(page);
+  const open = (await running()).filter((n) => n.startsWith('dl-'));
+  if (open.length) problems.push(`with the OS asking for reduced motion and the dial open, ${open.join(', ')} still run`);
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: null });
+  await page.evaluate(() => { document.documentElement.dataset.motion = 'reduced'; });
+  await twoFrames(page);
+  const setting = await running();
+  if (setting.length) problems.push(`with Settings > Motion on Reduced, ${setting.join(', ')} still run`);
+  await reopen(page, {});
+  return problems;
+};
+
+/**
+ * Dial, tinted card: Settings > Appearance > Sidebar color washes the card (orange, green, blue). The labels drawn in --faint (the
+ * section names, the + and x marks, the times) must keep 4.5:1 on the washed card in dark, where the wash lifts the ground most.
+ */
+CASES['dial tinted card'] = async (page) => {
+  const problems = [];
+  await reopen(page, { dark: true });
+  await page.locator('.dl-hub').click();
+  await dialSettle(page);
+  for (const tint of ['orange', 'green', 'blue']) {
+    await page.evaluate((t) => document.querySelector('.shell').setAttribute('data-tint', t), tint);
+    await twoFrames(page);
+    // The card's marks fade to their new colour (--dl-fade); a reading taken mid-fade is neither the old ink nor the new one.
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+    const r = await page.evaluate(() => {
+      // Any CSS colour (rgb, color(srgb ...), oklab from a color-mix) read back as 0-255 channels and alpha, by painting one pixel.
+      const cx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+      const rgba = (s) => {
+        cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = s; cx.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = cx.getImageData(0, 0, 1, 1).data;
+        return { c: [r, g, b], a: a / 255 };
+      };
+      const over = (top, under) => top.c.map((v, i) => v * top.a + under[i] * (1 - top.a));
+      const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+      const card = document.querySelector('.dl-card');
+      const cs = getComputedStyle(card);
+      const base = rgba(cs.backgroundColor).c;
+      const wash = rgba(cs.backgroundImage.match(/(?:rgba?|oklab|oklch|color)\([^)]*\)/)?.[0] ?? 'rgba(0,0,0,0)');
+      const ground = over(wash, base);
+      const out = [];
+      for (const el of card.querySelectorAll('.dl-sec > header, .dl-sec h2, .dl-sec h3, .dl-add, .dl-x, .dl-sec time, .dl-sec i')) {
+        const r = el.getBoundingClientRect();
+        if (!r.width) continue;
+        const fg = rgba(getComputedStyle(el).color);
+        const c = over(fg, ground);
+        const [hi, lo] = [lum(c), lum(ground)].sort((a, b) => b - a);
+        out.push({ el: `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 12)}`, ratio: (hi + 0.05) / (lo + 0.05) });
+      }
+      return out;
+    });
+    if (!r.length) { problems.push('no faint label found on the card to measure'); break; }
+    for (const x of r) if (x.ratio < 4.5) problems.push(`${x.el} is ${x.ratio.toFixed(2)}:1 on the ${tint}-tinted card in dark, under 4.5`);
+  }
+  await reopen(page, {});
+  return problems;
+};
+
 CASES.dial = async (page, width) => {
   const problems = [];
   const narrow = width <= 560;
@@ -1770,6 +1919,10 @@ CASES.dial = async (page, width) => {
   if (await dialOpen(page, problems, 'geometry', true)) {
     const st = await dialState(page);
     if (st.expanded !== 'true' || st.fanInert) problems.push(`the open dial says aria-expanded=${st.expanded}, fan inert=${st.fanInert}`);
+    // Dial: nothing of the open dial may reach past the window edge into .shell's scrollable overflow. A guide circle clipped to a
+    // quarter did (162px below the hub), and the hub's focus then scrolled the whole shell, pushing the pane heads out of the window.
+    const reach = await page.evaluate(() => { const s = document.querySelector('.shell'); return s ? { y: s.scrollHeight - s.clientHeight, x: s.scrollWidth - s.clientWidth, top: s.scrollTop } : null; });
+    if (reach && (reach.y > 0 || reach.x > 0)) problems.push(`the open dial adds ${reach.y}px below and ${reach.x}px beside the window to the shell's scrollable area (it is scrolled ${reach.top}px)`);
     const o = await dialGeometry(page);
     const rIn = narrow ? DIAL.innerNarrow : DIAL.inner, rOut = narrow ? DIAL.outerNarrow : DIAL.outer;
     if (!o.inner.length) problems.push('the inner arc holds no apps');
@@ -3049,13 +3202,16 @@ async function visitPack(browser, { pack, frame }, part) {
     failures.push(`${pack} ${frame}: no case registered for frame ${frame}`);
     console.log(`FAIL ${pack} ${frame} no case registered for frame ${frame}`);
   }
-  const wide = part === 'wide';
+  const wide = part.startsWith('wide');
+  // Dial's wide unit ran about 30 s, so it is split by colour ('wide-light', 'wide-dark'); the other frames keep one 'wide' unit.
+  const onlyMode = part === 'wide-light' ? 'light' : part === 'wide-dark' ? 'dark' : null;
   const fsWhere = `${pack} 1280 light`;
-  if (wide) await visit(fsWhere, browser, { width: 1280 }, async (page) => {
+  if (wide && onlyMode !== 'dark') await visit(fsWhere, browser, { width: 1280 }, async (page) => {
     await checksOn(fsWhere, page, { pack }, 1280)('full screen releases the window buttons\' room', (p) => fullScreenReleasesRoom(p, pack));
   });
   for (const width of WIDTHS.filter((w) => (w >= 1000) === wide)) {
     for (const mode of ['light', 'dark']) {
+      if (onlyMode && mode !== onlyMode) continue;
       const where = `${pack} ${width} ${mode}`;
       const lab = { pack, dark: mode === 'dark' };
       await visit(where, browser, { width, dark: mode === 'dark' }, async (page) => {
@@ -3087,7 +3243,7 @@ async function visitPack(browser, { pack, frame }, part) {
   }
   if (wide) {
     // Tint's strip under a finger at the wide width: see tintWideCoarse.
-    if (frame === 'tint') await tintWideCoarse(browser, pack);
+    if (frame === 'tint' && onlyMode !== 'dark') await tintWideCoarse(browser, pack);
     return;
   }
   // One pane at 390, light and dark, for frames whose mock draws the narrow width with a single pane (SOLO): the lab's default of
@@ -3338,7 +3494,9 @@ if (selftest) await withBrowser('negative controls', negativeControls);
 console.log(`${frames.length} frames`);
 if (process.env.FRAME_SHOTS) mkdirSync(process.env.FRAME_SHOTS, { recursive: true });
 for (const entry of frames) {
-  await withBrowser(`pack ${entry.pack} wide`, (browser) => visitPack(browser, entry, 'wide'));
+  for (const part of entry.frame === 'dial' ? ['wide-light', 'wide-dark'] : ['wide']) {
+    await withBrowser(`pack ${entry.pack} ${part.replace('-', ' ')}`, (browser) => visitPack(browser, entry, part));
+  }
   await withBrowser(`pack ${entry.pack} narrow`, (browser) => visitPack(browser, entry, 'narrow'));
   // Its own browser: the corner pass loads the lab four to six times, and a browser here may be closed from outside at about 30 s.
   await withBrowser(`corner ${entry.pack}`, (browser) => visit(`${entry.pack} 1280 light`, browser, { width: 1280 }, async (page) => {
