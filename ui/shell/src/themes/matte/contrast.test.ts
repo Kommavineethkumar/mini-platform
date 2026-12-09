@@ -22,4 +22,8 @@ describe.each(["light", "dark"] as const)("matte %s", (mode) => {
   it("muted and faint ink are 4.5:1 on the ground, raised, field and desk", () => {
     for (const ink of ["muted", "faint"]) for (const s of ["ground", "raised", "field", "desk"]) expect(ratio(t[ink]!, t[s]!), `${ink} on ${s}`).toBeGreaterThanOrEqual(4.5);
   });
+  // The gate measured the segmented control's unselected label (muted ink) on the track's fill, #3c3e3f in dark, at 4.46:1 as drawn.
+  it("muted ink clears 4.5:1 with room on the kit's segmented-control track", () => {
+    if (mode === "dark") expect(ratio(t.muted!, "#3c3e3f")).toBeGreaterThanOrEqual(4.65);
+  });
 });

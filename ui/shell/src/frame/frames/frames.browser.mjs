@@ -1638,6 +1638,37 @@ CASES.sheet = async (page, width) => {
   });
   problems.push(...(await focusRingCut(page, '.mt-apps .mt-key, .mt-apps .mt-row, .mt-apps button')).map((m) => `focus ${m}`));
   await page.evaluate(() => document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()));
+  // Matte: the open list's rows, close keys and add keys keep their whole focus ring inside the list's scroll box (the close key's outer ring was cut 7px at 390).
+  await page.evaluate(() => document.querySelector('.mt-under')?.setAttribute('data-open', ''));
+  problems.push(...(await focusRingCut(page, '.mt-list .mt-x, .mt-list .mt-row, .mt-list .mt-add')).map((m) => `list focus ${m}`));
+  // The list is as wide as the mock's 268px, padding included: its rows end inside the under-layer instead of 12px past it (under the sheet).
+  const listFit = await page.evaluate(() => {
+    const under = document.querySelector('.mt-under')?.getBoundingClientRect();
+    const list = document.querySelector('.mt-list')?.getBoundingClientRect();
+    const nav = document.querySelector('.mt-list nav')?.getBoundingClientRect();
+    return under && list && nav ? { under: under.right, list: list.right, nav: nav.right } : null;
+  });
+  if (listFit && (listFit.list > listFit.under + 0.5 || listFit.nav > listFit.under - 8)) problems.push(`the open list runs to ${Math.round(listFit.list)} (rows to ${Math.round(listFit.nav)}) in an under-layer ending at ${Math.round(listFit.under)}`);
+  await page.evaluate(() => document.querySelector('.mt-under')?.removeAttribute('data-open'));
+  // Matte: the lit square answers hover and press (the current app's key has no fill of its own to change).
+  if (!coarse && (await page.locator('.mt-app[aria-current="true"]').count()) > 0) {
+    const litBg = () => page.evaluate(() => getComputedStyle(document.querySelector('.mt-lit')).backgroundColor);
+    const key = page.locator('.mt-app[aria-current="true"]');
+    await page.mouse.move(700, 742);
+    await page.waitForTimeout(350);
+    const litRest = await litBg();
+    await key.hover();
+    await page.waitForTimeout(350);
+    const litHover = await litBg();
+    await page.mouse.down();
+    await page.waitForTimeout(350);
+    const litPress = await litBg();
+    await page.mouse.move(700, 742);
+    await page.mouse.up();
+    await page.waitForTimeout(350);
+    if (litHover === litRest) problems.push(`hovering the current app's key leaves the lit square at ${litRest}`);
+    if (litPress === litHover || litPress === litRest) problems.push(`pressing the current app's key leaves the lit square at ${litPress} (hover ${litHover})`);
+  }
   const strip = await page.evaluate(() => {
     // Raise the restored-session strip as the shell does (a has-resume stage with a strip in it) when the lab has none.
     const main = document.querySelector('.shell .main');

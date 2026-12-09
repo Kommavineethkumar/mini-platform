@@ -97,8 +97,12 @@
 :root[data-frame="sheet"] .mt-lit {
   position: absolute; left: var(--mt-apps-pad); top: 0; z-index: 0; width: 44px; height: var(--i-size, 0); border-radius: var(--frame-key-radius); background: var(--x-lit);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22); pointer-events: none; transform: translateY(var(--i-pos, 0));
-  transition: transform .55s var(--mt-spring);
+  transition: transform .55s var(--mt-spring), background-color .16s;
 }
+/* The current app's key is already lit, so its hover and press show in the lit square itself: a step toward the ink (darker in light, lighter in dark, so it
+   keeps its contrast with the desk). The mock leaves this key unchanged on hover. */
+:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:hover) .mt-lit { background: color-mix(in srgb, var(--x-lit) 86%, var(--ink)); }
+:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:active) .mt-lit { background: color-mix(in srgb, var(--x-lit) 72%, var(--ink)); }
 :root[data-frame="sheet"] .mt-app[aria-current="true"], :root[data-frame="sheet"] .mt-app[aria-current="true"]:hover { background: none; color: var(--on-accent); }
 :root[data-frame="sheet"] .mt-app[data-open]::after {
   content: ""; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: var(--r-round); background: var(--faint);
@@ -122,7 +126,7 @@
 
 /* The list: tabs, chats, then the app's own; closed it is clear and a little to the left. */
 :root[data-frame="sheet"] .mt-list {
-  position: relative; z-index: 1; display: flex; flex-direction: column; flex: none; width: var(--mt-listw); min-height: 0; overflow-y: auto;
+  position: relative; z-index: 1; display: flex; flex-direction: column; flex: none; box-sizing: border-box; width: var(--mt-listw); min-height: 0; overflow-y: auto;
   padding: var(--sp-35) var(--sp-3) var(--sp-35) var(--sp-05); opacity: 0; transform: translateX(-10px); scrollbar-width: none; pointer-events: none;
   transition: opacity .25s, transform .45s var(--mt-ease);
 }
@@ -165,6 +169,7 @@
 }
 :root[data-frame="sheet"] .mt-rw:hover .mt-x, :root[data-frame="sheet"] .mt-x:focus-visible { opacity: 1; }
 :root[data-frame="sheet"] .mt-x:hover { background: var(--x-hover); color: var(--ink); }
+:root[data-frame="sheet"] .mt-x:focus-visible { outline: 2px solid var(--x-lit); outline-offset: -2px; } /* inside, like the row it closes: the list's scroll box clips an outer ring */
 :root[data-frame="sheet"] .mt-x svg { width: 15px; height: 15px; }
 :root[data-frame="sheet"] .mt-tile {
   display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: var(--frame-tile-radius); background: var(--field); box-shadow: inset 0 0 0 1px var(--x-hover);
