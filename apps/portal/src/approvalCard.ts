@@ -1,11 +1,13 @@
 // The Portal's approval card (TRUST-SPEC.md 5.11, safety rule 6). Pure, no I/O.
 //
 // An admin sees the full card the person's Mac built (`detail.card`, its four cells), plus who asked and on which Mac, the SLA
-// countdown and a redacted preview. The admin may allow this one request or not. An admin never makes a lasting line on the
-// person's Mac: an organization makes lasting rules with its policies.
+// countdown and a redacted preview. The admin may allow this one request, allow it for the rest of its task where the Mac's
+// card offers that (plan row 12: "Allow for this task" or "Allow for this task, {place} only"), or not. An admin never makes a
+// lasting line on the person's Mac: an organization makes lasting rules with its policies. The Mac decides again from its own
+// card when it reads the answer, so the Portal can only ever narrow what the card offered.
 import type { AgentRequest } from "./types";
 
-export type PortalOffer = "deny" | "once";
+export type PortalOffer = "deny" | "once" | "task";
 export interface PortalCell { label: "What" | "Where" | "Cost" | "Undo"; text: string; fromAgent: boolean; unknown: boolean }
 export interface PortalCard {
   title: string;
@@ -13,19 +15,53 @@ export interface PortalCard {
   cells: PortalCell[];
   /** Redacted: values that look like secrets are hidden. Empty when there is nothing to show. */
   preview: string;
-  /** The safest first. Don't allow is never the primary button. */
+  /** The safest first. Don't allow is never the primary button. `task` only where the Mac's card offers a task yes. */
   offers: PortalOffer[];
+  /** The task button's words, as the Mac's card says them ("Allow for this task, ops@acme.test only"). */
+  taskLabel?: string;
   /** Why only Don't allow is left, when the card is blocked. */
   blocked?: string;
   /** The host's line under the cells (text from other sites, for one). */
   note?: string;
 }
 
-export const PORTAL_OFFER_LABEL: Record<PortalOffer, string> = { deny: "Don't allow", once: "Allow once" };
+export const PORTAL_OFFER_LABEL: Record<PortalOffer, string> = { deny: "Don't allow", once: "Allow once", task: "Allow for this task" };
 
-/** The no-line rule, in the card's own words (safety rule 6). */
-export function noLineSentence(who: string): string {
-  return `Your answer covers this one request. It makes no lasting rule on ${who}'s Mac. To allow this every time, change a policy.`;
+/** What each button sends to `POST /agent-requests/{id}/decide`. */
+export const PORTAL_DECISION: Record<PortalOffer, "deny" | "allow" | "allow_task"> = { deny: "deny", once: "allow", task: "allow_task" };
+
+/** The no-line rule, in the card's own words (safety rule 6). With a task offer it also says how far that yes reaches. */
+export function noLineSentence(who: string, task = false): string {
+  const covers = task ? "Your answer covers this one request, or the rest of this task if you allow it for the task." : "Your answer covers this one request.";
+  return `${covers} It makes no lasting rule on ${who}'s Mac. To allow this every time, change a policy.`;
+}
+
+/** What an allowed request covered, as the Portal keeps it (`allowedFor`): `task`, or `once` (also for a request decided before). */
+export function allowedFor(r: AgentRequest): "once" | "task" {
+  return (r as AgentRequest & { allowedFor?: unknown }).allowedFor === "task" ? "task" : "once";
+}
+
+/** A decided request's words: "Allowed for this task", "Allowed once", "Not allowed" or "Expired". */
+export function decidedWords(r: AgentRequest): string {
+  if (r.status === "allowed") return allowedFor(r) === "task" ? "Allowed for this task" : "Allowed once";
+  if (r.status === "denied") return "Not allowed";
+  if (r.status === "expired") return "Expired";
+  return "Waiting";
+}
+
+/**
+ * The Mac card's task offer ("Allow for this task", or bound: "Allow for this task, {place} only"), or undefined when it
+ * offers none: no task offer, a blocked card, or a card flagged for text from other sites or a likely injection.
+ */
+function taskOffer(card: Record<string, unknown>): { label: string } | undefined {
+  if (text(card.blocked)) return undefined;
+  const flags = Array.isArray(card.flags) ? card.flags : [];
+  if (flags.some((f) => f === "injection" || f === "stained")) return undefined;
+  const offers = Array.isArray(card.offers) ? card.offers : [];
+  const o = offers.find((x) => isRecord(x) && x.id === "task");
+  if (!isRecord(o)) return undefined;
+  const label = text(o.label);
+  return { label: label.startsWith("Allow for this task") ? label : PORTAL_OFFER_LABEL.task };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -83,12 +119,14 @@ export function portalCard(r: AgentRequest, who: string): PortalCard {
   const preview = cardPreview ? (looksLikeSecret(cardPreview) ? "[hidden]" : cardPreview) : redactedJson(d.input);
   const blocked = text(card.blocked) || undefined;
   const note = text(card.note) || undefined;
+  const task = blocked ? undefined : taskOffer(card);
   return {
     title: text(card.title) || r.summary,
     askedBy: device ? `Asked by ${who} on ${device}` : `Asked by ${who}`,
     cells,
     preview,
-    offers: blocked ? ["deny"] : ["deny", "once"],
+    offers: blocked ? ["deny"] : task ? ["deny", "task", "once"] : ["deny", "once"],
+    ...(task ? { taskLabel: task.label } : {}),
     ...(blocked ? { blocked } : {}),
     ...(note ? { note } : {}),
   };
