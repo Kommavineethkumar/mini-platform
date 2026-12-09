@@ -953,15 +953,14 @@ describe("teammate", () => {
       expect(button("Remember walkthrough")?.disabled).toBe(true);
       expect(savedWalkthroughs.size).toBe(0);
       await act(async () => { release(false); await held; });
-      await vi.waitFor(() => expect(toast).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough."));
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough."));
       expect(button("Remember walkthrough")?.disabled).toBe(false);
       expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(1);
       await act(async () => { press("Remember walkthrough"); });
       await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
       expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(2);
-      expect(toast.mock.calls.map(([message]) => message)).toEqual([
-        "Mini could not remember this walkthrough.", "Walkthrough remembered in this project.",
-      ]);
+      expect(toastError.mock.calls.map(([message]) => message)).toEqual(["Mini could not remember this walkthrough."]);
+      expect(toast.mock.calls.map(([message]) => message)).toEqual(["Walkthrough remembered in this project."]);
       const [saved] = savedWalkthroughs.values();
       expect(saved).toMatchObject({ room: "walkthrough-abc", presenter: "u-asha", started: 17 });
       expect(JSON.stringify(saved)).not.toContain("Private fixture title");
@@ -988,10 +987,10 @@ describe("teammate", () => {
       await vi.waitFor(() => expect(localWalkthrough.get).toHaveBeenCalledTimes(1));
       room.get.mockReturnValue({ ...meta, seq: 2, value: { ...meta.value, ended: 18 } });
       await act(async () => { release(undefined); await held; });
-      await vi.waitFor(() => expect(toast).toHaveBeenCalled());
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
       expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
       expect(savedWalkthroughs.size).toBe(0);
-      expect(toast).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough.");
+      expect(toastError).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough.");
       expect(checkWalkthrough).not.toHaveBeenCalled();
       expect(openRoom).toHaveBeenCalledTimes(1);
       expect(openTab).not.toHaveBeenCalled();

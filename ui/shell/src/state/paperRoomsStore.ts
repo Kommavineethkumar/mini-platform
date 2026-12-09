@@ -467,6 +467,8 @@ export function dropPresence(): void {
 
 /** Write this window's line in `PRESENCE_KEY`, keeping only the newest few windows. */
 export function sayPresence(room: string | null, now = Date.now()): void {
+  // A theme-pack preview page is a picture of the chrome, not a window: it writes nothing about itself.
+  if (typeof location !== "undefined" && new URLSearchParams(location.search).has("preview")) return;
   const map = readMap(PRESENCE_KEY);
   const tab = selfTab();
   map[selfWindowId()] = { room, at: now, ...(tab ? { tab } : {}) };
