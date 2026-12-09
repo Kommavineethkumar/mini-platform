@@ -127,6 +127,15 @@
       }
     }
   ],
+  "settings": [
+    {
+      "key": "labsRiver",
+      "type": "boolean",
+      "title": "Labs: The day as a river",
+      "description": "A River view of one day: events are stones, free time is open water labelled in plain words, overlaps show as a narrowing, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "roles": [
     "desktop",
     "server"

@@ -45,6 +45,15 @@
       "reason": "Open the Agent when you choose"
     }
   ],
+  "settings": [
+    {
+      "key": "labsCapitalWords",
+      "type": "boolean",
+      "title": "Labs: Capital in plain sentences",
+      "description": "Above the numbers on 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "actions": [
     {
       "id": "capital.hour.plan.v1",

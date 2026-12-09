@@ -47,6 +47,11 @@ export interface AgentSettings {
   fanoutConcurrency?: number;
   /** Labs: Porthole (off by default). A card for the run: its plan, where it acts, and Stop (see `ui/porthole.ts`). */
   labsPorthole: boolean;
+  /**
+   * Labs: Notebook (off by default). Memory reads as a notebook with who said each line and where; lines whose words came
+   * from a page, a file or another tool, or that read like an instruction, wait for you (see `core/memory/notebook.ts`).
+   */
+  labsNotebook: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
@@ -81,5 +86,6 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsCrew: crewOn(s),
     fanoutConcurrency: crewConcurrency(s),
     labsPorthole: s.labsPorthole === true,
+    labsNotebook: s.labsNotebook === true,
   };
 }
