@@ -10,6 +10,7 @@ import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { publishSidebar } from "./ui/sidebar";
 import { watchSeams } from "./seams";
+import { watchPointParts } from "./pointParts";
 
 const root = document.getElementById("app")!;
 document.documentElement.classList.add("mini");
@@ -25,6 +26,8 @@ async function boot() {
     return;
   }
   const view = init.view?.id ?? viewParam ?? "main";
+  // Change it by pointing: name the parts every view may show (the Run, Tasks and Stream views return early below).
+  watchPointParts();
   // A deliberately inert view: opening an accepted handoff never initializes a chat/controller or starts any work.
   if (view === "handoff-preview") {
     const { HandoffPreview } = await import("./ui/HandoffPreview");
