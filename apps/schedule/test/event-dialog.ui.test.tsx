@@ -80,7 +80,13 @@ it("does not save an edited event while deciding whether to delete it", async ()
     title().value = "Keep this draft";
     title().dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(() => button("Delete").click());
+  const saveButton = button("Save");
+  await act(() => {
+    button("Delete").click();
+    title().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    saveButton.click();
+  });
+  expect(onSave).not.toHaveBeenCalled();
   expect(button("Keep it")).toBeTruthy();
   await act(() => {
     title().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));

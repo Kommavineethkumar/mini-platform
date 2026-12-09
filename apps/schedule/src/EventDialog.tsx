@@ -52,9 +52,14 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const form = useRef<HTMLFormElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const reviewingDeletion = useRef(false);
+  const focusedReview = useRef(false);
+  const setDeleteReview = (open: boolean) => {
+    reviewingDeletion.current = open;
+    setConfirming(open);
+  };
   useLayoutEffect(() => {
-    const wasReviewing = reviewingDeletion.current;
-    reviewingDeletion.current = confirming;
+    const wasReviewing = focusedReview.current;
+    focusedReview.current = confirming;
     if (confirming) keep.current?.focus({ preventScroll: true });
     else if (wasReviewing) form.current?.querySelector("input")?.focus({ preventScroll: true });
   }, [confirming]);
@@ -68,7 +73,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   };
   const dismiss = () => {
     if (writing.current) return;
-    if (reviewingDeletion.current) setConfirming(false);
+    if (reviewingDeletion.current) setDeleteReview(false);
     else onClose();
   };
 
@@ -98,7 +103,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
         setFailure(e instanceof CollabConflictError
           ? "Someone else changed this event. Look at it again before trying again."
           : `${explain(e)} Check the schedule before trying again.`);
-        setConfirming(false);
+        setDeleteReview(false);
       }
     } finally {
       writing.current = false;
@@ -106,7 +111,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     }
   };
   const save = () => {
-    if (confirming) return;
+    if (reviewingDeletion.current) return;
     setTried(true);
     const exact = currentDraft.current;
     const event = eventOf(exact, host, known, base);
@@ -138,7 +143,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           </>
         ) : (
           <>
-            {onDelete && <Button kind="ghost" icon="trash" onClick={() => setConfirming(true)} disabled={busy !== null}>Delete</Button>}
+            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (!writing.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
             <span class="grow" />
             <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
