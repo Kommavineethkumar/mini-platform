@@ -736,10 +736,17 @@ describe("phone remote over a relay pairing link", () => {
     const cmd = env.requests.find((r) => r.url.endsWith("/command") && r.body.op === "focus_app");
     expect(cmd?.body).toMatchObject({ op: "focus_app", appId: "core", viewId: "sayland", openIfClosed: false, target: "host", params: { sayland: 1, kind: "capture", line: "Book the venue", room: "rm_plan0001", to: "notes" } });
     expect(host.querySelector(".sl-item")?.textContent).toContain("Sent to the Mac.");
-    // The lab turned off on the Mac: the tab stays while a capture is still on its way, and nothing new is sent.
+    // The lab turned off on the Mac: the tab goes even with a capture still on its way, and the capture is kept
+    // on the phone, so it is there again (and resent) once the Mac publishes its Rooms again.
     await act(async () => { es.emit("snapshot", snapshot()); });
     await flush();
+    expect(tabNames()).not.toContain("Capture");
+    expect(host.querySelector(".sl")).toBeNull();
+    await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [digestItem(rooms) as never] })); });
+    await flush();
     expect(tabNames()).toContain("Capture");
+    await click(btn("Capture"));
+    expect(host.querySelector(".sl-item")?.textContent).toContain("Book the venue");
   });
 
   it("shows Hand only while the Mac publishes it (labs.remotehand): the pad's moves and clicks go over the link as a core focus", async () => {
