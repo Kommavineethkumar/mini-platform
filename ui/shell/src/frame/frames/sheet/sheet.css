@@ -214,11 +214,11 @@
 :root[data-frame="sheet"] .mt-tray {
   /* The button is the part that shows (38px left of the bar) plus 6px of the bar's own padding, still short of the first key at 8px; the pill goes on under the bar, drawn by ::before, so the
      button's box never overlaps the bar's first key. */
-  position: absolute; left: -38px; top: 0; display: flex; align-items: center; width: 44px; height: 64px; padding: 0 0 0 11px; border: 0; border-radius: 32px 0 0 32px;
+  position: absolute; left: -38px; top: 0; display: flex; align-items: center; width: 44px; height: 64px; padding: 0 0 0 11px; border: 0; border-radius: 32px 0 0 32px; /* style-ok: the mock's pill, half the bar's 64px height */
   background: none; cursor: grab; touch-action: none; isolation: isolate;
 }
 :root[data-frame="sheet"] .mt-tray::before {
-  content: ""; position: absolute; z-index: -1; left: 0; top: 0; width: 120px; height: 64px; border-radius: 32px; background: var(--x-tray); box-shadow: var(--mt-tray-shadow); pointer-events: none;
+  content: ""; position: absolute; z-index: -1; /* style-ok: behind the button's own content, inside its isolated stack */ left: 0; top: 0; width: 120px; height: 64px; border-radius: 32px; background: var(--x-tray); box-shadow: var(--mt-tray-shadow); pointer-events: none;
 }
 :root[data-frame="sheet"] .mt-tray:active { cursor: grabbing; }
 :root[data-frame="sheet"] .mt-tray:focus-visible { outline: none; }
