@@ -3,6 +3,9 @@
 // them in step with core settings.
 import { signal } from "@preact/signals";
 
+/** True once the core settings have been read at least once, so "off" means switched off, not "not read yet". */
+export const labsKnown = signal(false);
+
 /** Shell-side lab switches, followed from core settings. */
 export const labKin = signal(false);
 export const labPoint = signal(false);

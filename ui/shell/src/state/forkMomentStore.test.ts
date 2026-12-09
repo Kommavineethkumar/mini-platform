@@ -10,7 +10,7 @@ import { backFromFork, closeFork, forkFromMoment, keepFork } from "./forkMomentS
 import { labFork, labTape } from "./labs";
 import { columns, type ViewItem } from "./layout";
 import { emptyHistory } from "./layoutHistory";
-import { SAVE_DELAY, __resetRoomsForTests, currentRoom, currentRoomId, leaveRoom, roomsState, saveAsRoom } from "./roomsStore";
+import { SAVE_DELAY, __resetRoomsForTests, currentRoom, currentRoomId, deleteRoomWithUndo, leaveRoom, roomsState, saveAsRoom } from "./roomsStore";
 import { sidebarEntries, sidebarLayout } from "./sidebar";
 import { apps, hooks, layout, layoutHistory, sidebarSheet, toasts, undoLayout, winW } from "./store";
 
@@ -177,5 +177,35 @@ describe("leaving", () => {
     settle();
     leaveRoom();
     expect(roomsState.value.rooms.find((r) => r.id === fork.id)?.fork?.fromName).toBe("Write");
+  });
+
+  it("closing a fork whose desk is gone keeps the fork and says where the person is", () => {
+    const write = must(saveAsRoom({ name: "Write" }));
+    settle();
+    const fork = must(forkFromMoment("a"));
+    settle();
+    expect(deleteRoomWithUndo(write.id)).toBe(true);
+    settle();
+    expect(currentRoomId.value).toBe(fork.id);
+    expect(closeFork(fork.id)).toBe(false);
+    expect(roomsState.value.rooms.some((r) => r.id === fork.id)).toBe(true);
+    expect(currentRoomId.value).toBe(fork.id);
+    expect(must(lastToast()).text).toContain("was not closed");
+    expect(must(lastToast()).text).toContain("is gone");
+  });
+
+  it("a pane a narrow window has no room for is reported, not counted as put back", () => {
+    localStorage.setItem(TAPE_KEY, JSON.stringify({ moments: [{ id: "w", at: at(10), until: at(11), mode: 3, weights: [1, 1, 1], workspace: "", panes: [
+      { col: 0, appId: "browser", viewId: "main", app: "Browser", address: "https://github.com/mini/pull/12" },
+      { col: 1, appId: "notes", viewId: "main", app: "Notes" },
+      { col: 2, appId: "term", viewId: "main", app: "Terminal" },
+    ] }] }));
+    __resetTapeForTests();
+    winW.value = 700;
+    const fork = must(forkFromMoment("w"));
+    const f = must(fork.fork);
+    const shown = columns(layout.value).length;
+    expect(shown).toBeLessThan(3);
+    expect(f.panes.filter((p) => p.how === "empty").length).toBe(3 - shown);
   });
 });

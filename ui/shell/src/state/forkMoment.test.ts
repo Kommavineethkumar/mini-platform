@@ -42,6 +42,19 @@ describe("the fork's name", () => {
 });
 
 describe("forkPlan", () => {
+  it("records a pane a narrow window has no room for as empty, so the count and the note are true", () => {
+    const m = moment({ dock: undefined, panes: [
+      { col: 0, appId: "browser", viewId: "main", app: "Browser", address: "https://github.com/mini/pull/12" },
+      { col: 1, appId: "notes", viewId: "main", app: "Notes" },
+      { col: 2, appId: "term", viewId: "main", app: "Terminal" },
+    ] });
+    const p = must(forkPlan(m, env({ maxCols: 2 }), { id: "rm_abcdefgh" }));
+    expect(p.layout.panes?.map((x) => x.col)).toEqual([0, 1]);
+    expect(p.panes.map((x) => x.how)).toEqual(["page", "now", "empty"]);
+    expect(p.panes[2]?.note).toBe("This window has no room for Terminal's pane, so it is left out.");
+    const info: ForkInfo = { at: m.at, madeAt: NOW, fromName: "Research", panes: p.panes };
+    expect(forkSummary(info)).toBe("1 of 3 panes put back as it was, pages at their address. 1 opens as it is now. 1 left empty.");
+  });
   it("lays the room out as the moment was and says how each pane came back", () => {
     const p = must(forkPlan(moment(), env(), { id: "rm_abcdefgh" }));
     expect(p.name).toBe("Fork of Research at 2:20 PM");

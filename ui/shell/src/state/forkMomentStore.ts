@@ -43,7 +43,8 @@ export function forkFromMoment(id: string, now = Date.now()): Room | null {
   const env = bundleEnv();
   const page = pageAppId();
   const roomId = newRoomId();
-  const plan = forkPlan(m, { available: env.available, opensAddress: (a) => a !== CORE && a === page, appName: recallAppName, now }, { id: roomId });
+  const maxCols = maxPanes.peek() as Mode;
+  const plan = forkPlan(m, { available: env.available, opensAddress: (a) => a !== CORE && a === page, appName: recallAppName, now, maxCols }, { id: roomId });
   if (!plan) {
     toast(m.panes.every((p) => p.blank) && (!m.dock || m.dock.blank)
       ? "Every pane in that moment was private, so there is nothing to fork."
@@ -51,7 +52,6 @@ export function forkFromMoment(id: string, now = Date.now()): Room | null {
     return null;
   }
   const l = layout.peek();
-  const maxCols = maxPanes.peek() as Mode;
   // Fresh views, never the ones on screen or parked: moving those would take them from the desk you are on, and they show
   // their own page rather than the address the moment had. Only the sidebar panel stays where it is.
   const base: ShellLayout = { ...l, items: l.items.filter((i) => i.slot === "sidebar-panel") };
@@ -103,10 +103,17 @@ export function backFromFork(id: string): boolean {
   return false;
 }
 
-/** Close a fork: back to the desk it came from when it is on screen, then delete it (with Undo). */
+/**
+ * Close a fork: back to the desk it came from when it is on screen, then delete it (with Undo). When that desk is gone
+ * there is nowhere to go back to, so the fork stays (Keep it, or delete it from Rooms) and the person is told so.
+ */
 export function closeFork(id: string): boolean {
   const room = roomsState.peek().rooms.find((r) => r.id === id);
   if (!room?.fork) return false;
+  if (currentRoomId.peek() === id && !forkParent(room.fork) && !room.fork.back) {
+    toast(`${quoted(room.name)} was not closed: the desk it was forked from is gone, so there is nowhere to go back to. It stays in Rooms to keep or delete.`, { icon: "warn" });
+    return false;
+  }
   if (currentRoomId.peek() === id) backFromFork(id);
   return deleteRoomWithUndo(id);
 }

@@ -30,8 +30,11 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
 }) {
   const st = rewriteFor(tabId, article);
   const srcEl = useRef<HTMLElement>(null);
+  const headEl = useRef<HTMLHeadingElement>(null);
+  const prevStatus = useRef(st?.status);
   const [lit, setLit] = useState<{ key: string; ids: number[] } | null>(null);
   const rw = st?.rewrite;
+  const noText = !!rw && !rw.sentences.length;
   const restored = useMemo(() => new Set(st?.restored ?? []), [st?.restored]);
   const items = useMemo(() => (rw ? withRestored(rw, restored) : []), [rw, restored]);
   const used = useMemo(() => new Set(items.flatMap((it) => (it.kind === "para" ? it.para.sentences.flatMap((s) => s.sources) : it.passage.sentences))), [items]);
@@ -44,6 +47,12 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     const top = first.offsetTop - box.offsetTop;
     if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - first.offsetHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
   }, [lit]);
+  // When the answer lands, focus goes to the result's heading: the form that had it is gone, and it would fall to the page.
+  const status = st?.status;
+  useEffect(() => {
+    if (prevStatus.current === "working" && status === "ready") headEl.current?.focus();
+    prevStatus.current = status;
+  }, [status]);
   if (!st || isPrivate) return null;
 
   const missing = modelMissing.value;
@@ -125,18 +134,29 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
 
       {st.status === "working" && <div class="rw-wait" role="status"><Spinner color="var(--muted)" /> {onDevice ? "Choosing sentences…" : "Your model is rewriting it…"}</div>}
 
+      {/* Mounted before it has anything to say, so a screen reader announces what the rewrite turned out to be. */}
+      <div class="rw-status" role="status">
+        {st.status === "ready" && rw && (
+          <>
+            {rw.note && <p class="rw-note">{rw.note}</p>}
+            {noText
+              ? <p class="rw-empty">This page has no text to rewrite. The original is unchanged.</p>
+              : rw.nothing
+                ? <p class="rw-empty">Nothing on the page mentions those words. The original is unchanged; try other words.</p>
+                : !rw.paragraphs.length && <p class="rw-empty">None of the rewrite could be found in the page, so none of it is shown. The original is one press away.</p>}
+          </>
+        )}
+      </div>
+
       {st.status === "ready" && rw && (
         <>
-          {rw.note && <p class="rw-note">{rw.note}</p>}
           <div class="rw-cols">
             <article class="rw-out" style={{ fontSize: prefs.size }} aria-label={`${article.title}, rewritten`} onMouseMove={hover} onMouseLeave={() => setLit(null)}>
-              <h1 class="rt">{article.title}</h1>
+              <h1 class="rt" ref={headEl} tabIndex={-1}>{article.title}</h1>
               <div class="rm">
                 <span>{MODES.find((m) => m.value === rw.ask.mode)?.label}{rw.ask.mode === "goal" && rw.ask.goal ? `: ${clip(rw.ask.goal, 60)}` : ""}</span>
-                <button type="button" class="zoom-link" onClick={() => askAgain(tabId)}>Change</button>
+                {!noText && <button type="button" class="zoom-link" onClick={() => askAgain(tabId)}>Change</button>}
               </div>
-              {rw.nothing && <p class="rw-empty">Nothing on the page mentions those words. The original is unchanged; try other words.</p>}
-              {!rw.nothing && !rw.paragraphs.length && <p class="rw-empty">None of the rewrite could be found in the page, so none of it is shown. The original is one press away.</p>}
               {items.map((it) => it.kind === "restored"
                 ? restoredBlock(it.passage)
                 : it.para.heading
@@ -165,7 +185,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
               })}
             </aside>
           </div>
-          <section class="rw-drops" aria-labelledby={`rw-drops-${tabId}`}>
+          {!noText && <section class="rw-drops" aria-labelledby={`rw-drops-${tabId}`}>
             <h3 class="rw-drops-h" id={`rw-drops-${tabId}`}>What I dropped</h3>
             <p class="rw-stat" aria-live="polite">Kept {keptLine(rw, restored)}</p>
             {rw.dropped.length ? (
@@ -183,7 +203,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
                 })}
               </ul>
             ) : <p class="rw-empty">{rw.nothing ? "Nothing was rewritten." : "Nothing. Every passage of the page is in the rewrite."}</p>}
-          </section>
+          </section>}
         </>
       )}
     </section>

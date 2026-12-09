@@ -637,11 +637,7 @@ export function App() {
         setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
       }
       // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
-      const link = surfaceOf(surfRef.current, ws ?? "", id);
-      const stays = link ? link.elsewhere.map((e) => e.where) : [];
-      if (link) { surfaceApi()?.unlink(link.id, "deleted"); setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) })); }
-      const done = inRoom ? "Note deleted" : "Note moved to Trash";
-      mini.ui.toast(stays.length ? `${done}. Still on ${stays.join(", ")}.` : done, inRoom ? undefined : UNDO);
+      mini.ui.toast(stillOn(unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom ? undefined : UNDO);
     } catch (e) { setError(explain(e)); if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); } }
     finally { deletingRef.current = null; setDeleting(null); }
   };
@@ -792,6 +788,15 @@ export function App() {
   const surfRef = useRef(surf); surfRef.current = surf;
   /** Per object, the text Notes and the object last agreed on; per note, text being written into it now. */
   const surfSync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>() });
+  /** A note went to Trash by any path: its link ends, so a canvas does not keep saying "Also in Notes". Where it still is, or null if it was not linked. */
+  const unlinkTrashed = (ws: string, id: string): string[] | null => {
+    const link = surfaceOf(surfRef.current, ws, id);
+    if (!link) return null;
+    surfaceApi()?.unlink(link.id, "deleted");
+    setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) }));
+    return link.elsewhere.map((e) => e.where);
+  };
+  const stillOn = (stays: string[], done: string) => (stays.length ? `${done}. Still on ${stays.join(", ")}.` : done);
   useEffect(() => {
     const sf = surfaceApi();
     if (!sf) return;
@@ -923,10 +928,13 @@ export function App() {
     },
     read: async (id) => (await store.current.list()).find((n) => n.id === id)?.text ?? null,
     trash: async (id) => {
-      await store.current.remove(id, workspace.current);
+      const ws = workspace.current;
+      await store.current.remove(id, ws);
       listVersion.current++;
       setNotes((c) => (c ?? []).filter((n) => n.id !== id));
       void loadTrash();
+      const stays = unlinkTrashed(ws ?? "", id);
+      if (stays) mini.ui.toast(stillOn(stays, "Note moved to Trash"));
     },
   };
   const dupActs = useMemo(() => makeNotesDuplicate(() => dupDeps.current as DuplicateDeps), []);
