@@ -197,6 +197,18 @@ The bar knows the pane (previews), Pre-mended (the staged fix), Look again (the 
   - Together with Pair: drop a tab on the Agent's icon, then talk and point at the page. The words, the marks and their pictures land in the chat that already has the page attached, beside it, instead of a second Agent in the side panel.
 - Not built: pop-out windows and the top band, pictures from apps other than the Browser, a marked sentence to a named bot.
 
+### Shades (from a reference, not in the hub's queue)
+
+From a design post ("50 shades of composer"): one message box that changes shape with what is going on, instead of status, requests and tools living elsewhere. Agent app setting `labsShades`, off by default. Pure part `apps/agent/src/ui/shades.ts`, view `apps/agent/src/ui/Shades.tsx`.
+
+- First round (PR 24): a live line over the box with what the run is doing and for how long, a request waiting for you docked there (Review opens the shell's review, as from the card), what came of it for a moment after, dictation where the device has speech recognition, Research and Ensemble as removable chips, and the workspace and branch under the box.
+- Second round: the box covers the whole run, not only its middle.
+  - How it ended. A run that failed, was stopped or was cut off stays on the line in words ("The run failed: …") with Send again (the same `retryRun` as the thread's retry) and a dismiss, until a new run starts. A run you watched finish says "Done in 1m 05s · 6 steps · you allowed 2" for a moment; one that hit its step or token limit says which. A chat opened after its run finished says nothing.
+  - A short question answered on the line. When the agent asks something with up to four choices, the choices sit on the line and a press answers through the shell (`question.answer`), exactly as the card in the thread does; a typed answer, several questions or a hand-off still go to the card (More / Answer).
+  - With Crew on too, a split across sub-agents shows on the line as a dot per sub-agent in its crew colour (beating while it works) and the count in words ("Crew: 2 working, 1 waiting, 1 returned"), with Show to bring the crew card into view. When Porthole is on its card already says this, so the line leaves it to Porthole.
+- Nothing here answers a request: requests are still reviewed in the shell. Tests: `apps/agent/test/shades.test.tsx`, `apps/agent/test/shades-round2.test.tsx`.
+- Not built: typing a question's answer in the box itself, and the line's look in a running Mini.
+
 ### Crew (from a reference, not in the hub's queue)
 
 From a design post ("One agent plans. Four agents build"): a lead agent's plan fans out to sub-agents that run side by side, each on a card that follows it live, and the results merge back into one summary that says how much faster running them at once was. Mini already had the engine (`delegate_parallel`, up to 4 children); Crew changes how it reads and lets the person narrow it. Agent app setting `labsCrew`, off by default.
@@ -204,6 +216,7 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - `apps/agent/src/core/crew.ts` is the pure model: each child's phase (waiting for a slot, working, trying again, returned, failed, stopped), what the lead is doing (N working, writing summary, done), the summary (the lead's next words after the fan-out step), and tokens, cost, wall time against one-after-another time with the speed-up.
 - `apps/agent/src/ui/CrewCard.tsx` replaces the fan-out grid while the lab is on: the lead's plan with one colour per sub-agent, rails down to a card per sub-agent (model, time, short title, latest step, result, tokens and cost, details and its trace), rails back into the summary, the four figures, "N× faster than one after another" and Copy summary. Stop stops the lead run.
 - "At once 1 2 3 4" on the card saves the app setting `crewConcurrency`. With the lab on, the loop runs at most that many children of one call at once, counting the ones that take turns (`Slots` in `core/subagents.ts`); it only narrows today's limit of 4, never widens it, and with the lab off nothing changes. A change takes effect on the next split.
+- With Shades on too, the crew also shows in the message box's live line: a dot per sub-agent in its colour and the count in words, with Show to bring this card into view (see Shades).
 - Not built: a "Run again" button (re-sending a turn takes the earlier answer out of the chat), and the card's look in a running Mini.
 
 ### Theme wipe (from a reference, not in the hub's queue)

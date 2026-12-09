@@ -1228,3 +1228,15 @@ button.todo-strip:hover { background: var(--hover); }
 .ph-wake li.here .ph-wake-stop { background: var(--agent-wash); color: var(--agent-ink); }
 .ph-wake li.held button { background: var(--sel); color: var(--ink); }
 .ph-wake-more { padding: 0 var(--sp-1); }
+/* Shades, round two: a question's choices on the line, the crew out on a split, and how the run ended. */
+.ag-shade-choices { display: inline-flex; gap: var(--sp-05); flex-wrap: wrap; }
+.ag-shade-now.ended { background: var(--wash); color: var(--ink); padding: var(--sp-1) var(--sp-15); }
+.ag-shade-now.done.limit { color: var(--ink2); }
+.ag-shade-dots { display: inline-flex; gap: var(--sp-05); }
+.ag-shade-dots i { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--c); opacity: .35; }
+.ag-shade-dots i.working { opacity: 1; animation: ag-shade-beat 1.2s ease-in-out infinite; }
+.ag-shade-dots i.returned { opacity: 1; }
+.ag-shade-dots i.failed { opacity: 1; background: var(--danger, var(--c)); }
+.ag-shade-dots i.stopped { opacity: .2; }
+@keyframes ag-shade-beat { 50% { transform: scale(.7); } }
+@media (prefers-reduced-motion: reduce) { .ag-shade-dots i.working { animation: none; } }
