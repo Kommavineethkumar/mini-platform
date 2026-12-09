@@ -150,6 +150,18 @@ describe("Scrim", () => {
 });
 
 describe("Dialog", () => {
+  it("Escape closes only the dialog opened last; the one under it takes the next Escape", () => {
+    const under = vi.fn(), over = vi.fn();
+    act(() => { render(<><Dialog title="Under" onClose={under}>a</Dialog><Dialog title="Over" onClose={over}>b</Dialog></>, root); });
+    key("Escape");
+    expect(over).toHaveBeenCalledTimes(1);
+    expect(under).not.toHaveBeenCalled();
+    act(() => { render(<><Dialog title="Under" onClose={under}>a</Dialog></>, root); });
+    key("Escape");
+    expect(under).toHaveBeenCalledTimes(1);
+    expect(over).toHaveBeenCalledTimes(1);
+  });
+
   it("is a dialog, and an alert dialog when it asks before something that cannot be undone", () => {
     act(() => { render(<Dialog title="Rename" onClose={() => {}}>b</Dialog>, root); });
     expect(root.querySelector(".mini-dialog")!.getAttribute("role")).toBe("dialog");

@@ -524,11 +524,16 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
  * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons, and
  * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do). `items` names
  * another role for those rows (`option`, for a list of choices). `first` picks what gets focus on mount; a list is
- * tried in order, the first selector that matches anything wins.
+ * tried in order, the first selector that matches anything wins. When several scopes are open, Escape goes to the one opened last.
  */
+/** The open scopes that answer Escape, oldest first. Each listens on the document, so without this one Escape would close them all. */
+const escapeScopes: object[] = [];
+
 export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
   useEffect(() => {
     const el = ref.current;
+    const me = {};
+    if (o.onEscape) escapeScopes.push(me);
     const prev = document.activeElement as HTMLElement | null;
     const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
@@ -541,6 +546,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       if (!el) return;
       if (e.key === "Escape" && o.onEscape) {
         if (e.isComposing || e.keyCode === 229) return;
+        // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
+        if (escapeScopes[escapeScopes.length - 1] !== me) return;
         e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
       }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
@@ -567,6 +574,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      const at = escapeScopes.indexOf(me);
+      if (at >= 0) escapeScopes.splice(at, 1);
       if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
