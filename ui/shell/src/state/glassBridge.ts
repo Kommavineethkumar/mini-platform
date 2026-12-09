@@ -607,6 +607,26 @@ let installed = false;
  * Wire the bridge to the desktop. Idempotent; call once at startup. `dark` reads the resolved theme (a signal read, so
  * the tint follows it); passed in because store.ts must not be imported from state modules it imports.
  */
+/**
+ * The window's key state on the root as `data-glass-key="on" | "off"`. macOS draws native glass without its tint while
+ * the window is not key (the owner sees this as the sidebar going pale and hard to read when coming back from another
+ * app), so liquid.css puts a scheme-matched scrim of the same alpha as the floor under glass panels while it is "off":
+ * the text targets then hold whether or not the native tint is drawn. Its own attribute, not `data-frame`.
+ */
+export const GLASS_KEY_ATTR = "data-glass-key";
+export function syncGlassKey(doc: Document, key: boolean): void {
+  const v = key ? "on" : "off";
+  if (doc.documentElement.getAttribute(GLASS_KEY_ATTR) !== v) doc.documentElement.setAttribute(GLASS_KEY_ATTR, v);
+}
+function trackGlassKey(w: Window): void {
+  const sync = () => syncGlassKey(w.document, w.document.hasFocus());
+  w.addEventListener("focus", sync); w.addEventListener("blur", sync);
+  w.document.addEventListener("visibilitychange", sync);
+  // Hiding then showing the window can drop root attributes: restore this one on every pass of the observer below.
+  new MutationObserver(() => { if (!w.document.documentElement.hasAttribute(GLASS_KEY_ATTR)) sync(); }).observe(w.document.documentElement, { attributes: true, attributeFilter: [GLASS_KEY_ATTR] });
+  sync();
+}
+
 export function installGlassBridge(opts: { dark: () => boolean }): void {
   darkTheme = opts.dark;
   const w = typeof window === "undefined" ? undefined : (window as Window & { __MINI_SHELL__?: Record<string, unknown> });
@@ -617,6 +637,7 @@ export function installGlassBridge(opts: { dark: () => boolean }): void {
   // main.tsx replaces `__MINI_SHELL__` after the imports ran: add ours again once it did.
   queueMicrotask(hook);
   setTimeout(hook, 0);
+  trackGlassKey(w);
   if (!isDesktop()) return;
 
   effect(() => {
