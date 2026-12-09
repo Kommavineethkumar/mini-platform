@@ -103,6 +103,28 @@ describe("noting use", () => {
     expect(growTiles.value.get("dev.mini.notes")?.stage).toBe("growing");
   });
 
+  it("runs no timers and no focus or visibility listeners with the lab off, and stops them again when it goes off", () => {
+    const added = vi.spyOn(window, "addEventListener");
+    wireGrow();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(added.mock.calls.some(([t]) => t === "focus" || t === "blur")).toBe(false);
+    labGrow.value = true;
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    expect(added.mock.calls.some(([t]) => t === "focus")).toBe(true);
+    const removed = vi.spyOn(window, "removeEventListener");
+    labGrow.value = false;
+    expect(vi.getTimerCount()).toBe(0);
+    expect(removed.mock.calls.some(([t]) => t === "focus")).toBe(true);
+    // Going on again after off watches again, once.
+    labGrow.value = true;
+    labGrow.value = false;
+    labGrow.value = true;
+    const on = vi.getTimerCount();
+    labGrow.value = false;
+    expect(on).toBeGreaterThan(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("Not now quiets a wilted app's nudge, and Start over deletes the record", () => {
     labGrow.value = true;
     wireGrow();

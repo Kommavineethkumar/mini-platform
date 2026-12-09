@@ -8,7 +8,8 @@
 export interface SayApp { id: string; name: string }
 /** A pane on screen: its view item id, its app and the name Mini shows it under. */
 export interface SayPane { id: string; appId: string; name: string }
-export interface SayCommand { name: string; title: string; keywords: readonly string[] }
+/** `risky`: the command throws something away (`commandRisky`), so voice never runs it: confirming only opens it in the bar. */
+export interface SayCommand { name: string; title: string; keywords: readonly string[]; risky?: boolean }
 export interface SayAction {
   id: string;
   title: string;
@@ -212,7 +213,7 @@ export function build(kind: SayKind, args: SayArgs, sure: readonly SlotKey[], ca
       if (!c) return null;
       const alts = args.alts ? args.alts.split("\n") : [];
       const choices = [c.name, ...alts.filter((n) => n !== c.name)].map((n) => cat.commands.find((x) => x.name === n)).filter((x): x is SayCommand => !!x).map((x) => ({ value: x.name, label: x.title }));
-      return { ...base, parts: [slot("command", c.name, c.title, sure, choices)], gate: "run" };
+      return { ...base, parts: [slot("command", c.name, c.title, sure, choices)], gate: c.risky ? "review" : "run" };
     }
     case "action": {
       const a = cat.actions.find((x) => x.id === args.action);
@@ -325,7 +326,12 @@ export function stepOf(plan: SayPlan, cat: SayCatalog): SayStep | null {
   switch (plan.kind) {
     case "open": return a.app ? { kind: "open", appId: a.app, beside: a.beside || null } : null;
     case "focus": return { kind: "invoke", action: FOCUS_START, input: { minutes: Number(a.minutes ?? FOCUS_DEFAULT) }, title: sentence(plan) };
-    case "command": return a.command ? { kind: "command", name: a.command } : null;
+    case "command": {
+      const c = cat.commands.find((x) => x.name === a.command);
+      if (!c) return null;
+      // Read from the catalog, not only from the plan, so a command that throws something away is reviewed however the plan was drawn.
+      return c.risky || plan.gate !== "run" ? { kind: "review", action: c.name, title: c.title } : { kind: "command", name: c.name };
+    }
     case "action": {
       const act = cat.actions.find((x) => x.id === a.action);
       if (!act) return null;
@@ -358,6 +364,12 @@ export function actionRisky(a: { id: string; sideEffect?: string; card?: { kind?
   if (a.card?.kind && RISKY_KINDS.has(a.card.kind)) return true;
   if (a.card?.cost?.money || a.card?.cost?.dataOut) return true;
   return a.id.startsWith("agent.");
+}
+
+const RISKY_WORDS = new Set(["delete", "discard"]);
+/** A command of Mini's own that voice never runs: it throws something away (a bin for its icon, or deleting among its search words). */
+export function commandRisky(c: { icon?: string; keywords: readonly string[] }): boolean {
+  return c.icon === "trash" || c.keywords.some((k) => RISKY_WORDS.has(k));
 }
 
 /** The action's input has required fields the bar's form would ask for. */

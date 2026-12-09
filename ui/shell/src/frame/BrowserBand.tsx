@@ -228,10 +228,28 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
   const [text, setText] = useState(blank ? "" : s.url);
   const [edited, setEdited] = useState(false);
   const [rows, setRows] = useState<ToolbarSuggestion[]>([]);
-  const [sel, setSel] = useState(0);
+  const [sel, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setSel = (index: number) => { selection.current = index; renderSelection(index); };
+  const currentText = useRef(text);
+  const suggestedFor = useRef<string>();
+  const closed = useRef(false);
   const moved = useRef(false);
   const seq = useRef(0);
   const [geo] = useState(() => addressGeometry(pill.current));
+  const close = (focusPage: boolean) => {
+    if (closed.current) return;
+    closed.current = true;
+    seq.current++;
+    onClose(focusPage);
+  };
+  const change = (value: string) => {
+    if (closed.current) return;
+    currentText.current = value;
+    if (value !== text) { seq.current++; suggestedFor.current = undefined; moved.current = false; setRows([]); setSel(0); }
+    setText(value);
+    setEdited(true);
+  };
   useLayoutEffect(() => occlude("address"), []);
   useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
   useEffect(() => {
@@ -239,14 +257,14 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     const n = ++seq.current;
     const t = setTimeout(async () => {
       const out = await toolbarCall(view.itemId, "toolbar.suggest", { text });
-      if (n === seq.current) { setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
+      if (!closed.current && n === seq.current) { suggestedFor.current = text; setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
     }, 50);
     return () => clearTimeout(t);
   }, [text, edited]);
   useEffect(() => {
-    const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) onClose(false); };
+    const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(false); };
     // A click inside an app frame or a native Browser surface is not a pointer event in the shell document.
-    const blur = () => onClose(false);
+    const blur = () => close(false);
     document.addEventListener("pointerdown", down, true);
     window.addEventListener("blur", blur);
     return () => {
@@ -256,27 +274,39 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
   }, []);
 
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
-    onClose(false);
+    if (closed.current || (row && suggestedFor.current !== currentText.current)) return;
+    const text = currentText.current;
+    close(false);
     void toolbarCall(view.itemId, "toolbar.commit", { text, row, alt: !!mods.alt, meta: !!mods.meta });
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i - 1 + rows.length) % rows.length : 0)); }
-    else if (e.key === "Tab" && rows.length && !e.shiftKey) {
-      const c = (rows[sel] ?? rows[0])?.complete;
-      if (c) { e.preventDefault(); setText(c); setEdited(true); }
-    } else if (e.key === "Enter") { e.preventDefault(); commit(moved.current ? rows[sel] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey }); }
-    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (rows.length) { setRows([]); setEdited(false); } else onClose(true); }
+    if (closed.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    const active = suggestedFor.current === currentText.current ? rows : [];
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!active.length) return;
+      e.preventDefault(); moved.current = true;
+      setSel((selection.current + (e.key === "ArrowDown" ? 1 : active.length - 1)) % active.length);
+    } else if (e.key === "Tab" && active.length && !e.shiftKey) {
+      const c = (active[selection.current] ?? active[0])?.complete;
+      if (c) { e.preventDefault(); change(c); }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (!e.repeat) commit(moved.current ? active[selection.current] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
+    } else if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (active.length) { seq.current++; suggestedFor.current = undefined; setRows([]); setEdited(false); }
+      else close(true);
+    }
   };
   return (
     <div ref={box} class={`bb-addr nodrag${geo ? "" : " centered"}`} style={geo ? { left: geo.left, width: geo.width } : undefined} data-testid="band-address"
-      onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) onClose(false); }}>
+      onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
       <div class={`bb-field${s.private ? " private" : ""}${s.agent ? " agent" : ""}`}>
         <span class="bb-ic" aria-hidden="true"><Icon name={s.private ? "eyeoff" : "search"} size={14} /></span>
         <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls="bb-list" aria-autocomplete="list"
           aria-activedescendant={rows.length ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
-          onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }} onKeyDown={onKey} />
+          onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey} />
       </div>
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>

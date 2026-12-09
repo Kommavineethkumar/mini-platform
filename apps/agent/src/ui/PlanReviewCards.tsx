@@ -2,7 +2,7 @@
 // (findings by severity, each with a way to ask for the fix). The callbacks are optional: without them the cards only show.
 import { Button, Icon, Pill, StepsBar } from "@mini/kit";
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { Mode, PlanArtifact, PlanStep, ReviewFinding, ReviewReport } from "../core/types";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -49,6 +49,8 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   const [revising, setRevising] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [sent, setSent] = useState("");
+  const decided = useRef(false);
+  const composingFeedback = useRef(false);
   const steps = plan.steps ?? [];
   const done = steps.filter((s) => s.status === "done").length;
   const current = steps.findIndex((s) => s.status === "in_progress");
@@ -56,13 +58,15 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   const risks = (plan.risks ?? []).filter(Boolean);
   const canAct = plan.status === "draft" && !sent && (!!onApprovePlan || !!onRevisePlan);
   const approve = (mode?: Mode) => {
-    if (busy || !onApprovePlan) return;
+    if (!canAct || busy || decided.current || !onApprovePlan) return;
+    decided.current = true;
     setSent(mode === "full" ? "Approved. Running the plan without asking at each step…" : "Approved. Running the plan…");
     onApprovePlan(mode);
   };
-  const revise = () => {
-    const t = feedback.trim();
-    if (!t || busy || !onRevisePlan) return;
+  const revise = (value: string) => {
+    const t = value.trim();
+    if (!canAct || !t || busy || decided.current || composingFeedback.current || !onRevisePlan) return;
+    decided.current = true;
     setSent("Sent back for changes.");
     setRevising(false);
     onRevisePlan(t);
@@ -125,11 +129,23 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
         </div>
       )}
       {canAct && revising && onRevisePlan && (
-        <form class="plan-revise" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }} onSubmit={(e) => { e.preventDefault(); revise(); }}>
-          <input class="inp" style={{ flex: 1, minWidth: 0 }} aria-label="What should change in the plan" placeholder="What should change?" value={feedback} maxLength={2000} disabled={busy}
+        <form class="plan-revise" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }} onSubmit={(e) => {
+          e.preventDefault();
+          revise(String(new FormData(e.currentTarget).get("feedback") ?? ""));
+        }}>
+          <input class="inp" style={{ flex: 1, minWidth: 0 }} name="feedback" aria-label="What should change in the plan" placeholder="What should change?" value={feedback} maxLength={2000} disabled={busy}
             ref={(el) => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
             onInput={(e) => setFeedback(e.currentTarget.value)}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setRevising(false); } }} />
+            onCompositionStart={() => { composingFeedback.current = true; }}
+            onCompositionEnd={() => { composingFeedback.current = false; }}
+            onKeyDown={(e) => {
+              if (composingFeedback.current || e.isComposing || e.keyCode === 229) {
+                if (e.key === "Escape") e.stopPropagation();
+                return;
+              }
+              if (e.key === "Enter" && e.repeat) e.preventDefault();
+              if (e.key === "Escape") { e.stopPropagation(); setRevising(false); }
+            }} />
           <Button type="submit" size="sm" kind="primary" disabled={busy || !feedback.trim()}>Send feedback</Button>
         </form>
       )}
@@ -172,6 +188,13 @@ export interface ReviewCardProps {
 
 export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
   const [asked, setAsked] = useState<string[]>([]);
+  const requested = useRef(new Set<string>());
+  const requestFix = (key: string, prompt?: string) => {
+    if (busy || !onApplyFix || !prompt || requested.current.has(key)) return;
+    requested.current.add(key);
+    setAsked([...requested.current]);
+    onApplyFix(prompt);
+  };
   const findings = sortFindings(review.findings ?? []);
   const v = VERDICT[review.verdict] ?? VERDICT.comment;
   const counts = SEVERITY_ORDER.map((sev) => ({ sev, n: findings.filter((f) => f.severity === sev).length })).filter((x) => x.n > 0);
@@ -206,7 +229,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
                 {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.body}</div>}
                 {f.fixPrompt && onApplyFix && (
                   <div>
-                    <Button size="sm" icon="wand" disabled={busy || was} label={was ? undefined : `Fix this: ${f.title}`} onClick={() => { setAsked([...asked, key]); onApplyFix(f.fixPrompt!); }}>{was ? "Asked for the fix" : "Fix this"}</Button>
+                    <Button size="sm" icon="wand" disabled={busy || was} label={was ? undefined : `Fix this: ${f.title}`} onClick={() => requestFix(key, f.fixPrompt)}>{was ? "Asked for the fix" : "Fix this"}</Button>
                   </div>
                 )}
               </li>
