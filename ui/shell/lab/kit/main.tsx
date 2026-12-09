@@ -10,7 +10,7 @@
 //   window.__ready true once the page has rendered and its fonts and images have settled
 //
 // Nothing here may read the clock, a random number or the network. Every "now" is passed in as FIXED_NOW.
-// URL: ?theme=light|dark &density=compact &look=liquid &contrast=more &transparency=reduced &accent=<name>
+// URL: ?pack=<theme pack id> ?theme=light|dark &density=compact &look=liquid &contrast=more &transparency=reduced &accent=<name>
 import { render, type ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import {
@@ -20,12 +20,14 @@ import {
   MetricExplainer, ModelEffortSelector, NeedsRing, PageHead, PeerCursor, PeerSelection, Pill, Popover, PresenceStack,
   ProgressLine, ProgressRing, Radio, RedactedBody, RewindScrubber, Ring, Scrim, SegBar, Section, Segmented, Select,
   SetupChecklistCard, SettingRow, Sheet, Shimmer, Skeleton, Spinner, Stat, StatePanel, StepsBar, Stepper, SubNav, SvgIcon,
+  ColorField, DateField, FilePicker, NumberField, Range, TimeField,
   Table, Tabs, TextArea, Thinking, Ticks, Tile, Toast, ToastStack, Toggle, WidgetBody, WidgetCard, WidgetDetail,
   WidgetSkeleton, WidgetStateLine, WidgetSummary, Who,
   ApprovalCard, Banner, BecauseLine, ButtonLink, Chip, ChipGroup, EmptyPanel, FailureCard, LinkButton, ListRow, PaneMark,
   PermissionMark, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
   type CollabPeerLike, type CollabScopeLike, type LiveSessionLike, type WgData,
 } from "@mini/kit";
+import { applyThemePack, parseThemePack } from "../../src/state/themePack";
 import "./gallery.css";
 
 const FIXED_NOW = Date.UTC(2026, 0, 15, 9, 30, 0);
@@ -42,6 +44,14 @@ set("transparency", "data-transparency", "system");
 set("accent", "data-accent", "system");
 if (q.get("look") === "liquid") root.setAttribute("data-material", "liquid");
 root.setAttribute("data-motion", "reduced");
+// ?pack=<id> paints one of the ten bundled theme packs' palette, so the form controls can be looked at in every theme.
+const bundledPacks = import.meta.glob("../../src/themes/*/theme.json", { eager: true, import: "default" });
+const packId = q.get("pack");
+if (packId) {
+  const raw = Object.entries(bundledPacks).find(([path]) => path.includes(`/themes/${packId}/`))?.[1];
+  const parsed = raw ? parseThemePack(raw) : null;
+  if (parsed?.ok) applyThemePack(parsed.pack);
+}
 
 // ------------------------------------------------------------------ layout helpers
 const Sec = ({ id, title, children }: { id: string; title: string; children: ComponentChildren }) => (
@@ -200,6 +210,50 @@ function App() {
         <Cell id="kit-listbox--placeholder" col><Listbox label="Item" value="" placeholder="Choose" options={LB_OPTIONS} onChange={noop} width={220} /></Cell>
         <Cell id="kit-listbox--invalid" col><Listbox label="Item" value="b" options={LB_OPTIONS} onChange={noop} invalid width={220} /></Cell>
         <Cell id="kit-listbox--disabled" col><Listbox label="Item" value="a" options={LB_OPTIONS} onChange={noop} disabled width={220} /></Cell>
+      </Sec>
+
+      <Sec id="controls" title="Form controls: range, number, date, time, colour, file, textarea, baseline">
+        <Cell id="kit-controls--range-rest" col><Range label="Volume" value={40} width={220} /></Cell>
+        <Cell id="kit-controls--range-hover" col><Force state="hover"><Range label="Volume" value={40} width={220} /></Force></Cell>
+        <Cell id="kit-controls--range-focus" col><Force state="focus-visible"><Range label="Volume" value={40} width={220} /></Force></Cell>
+        <Cell id="kit-controls--range-disabled" col><Range label="Volume" value={40} disabled width={220} /></Cell>
+        <Cell id="kit-controls--range-invalid" col><Range label="Volume" value={40} invalid width={220} /></Cell>
+        <Cell id="kit-controls--number-rest" col><NumberField label="Retries" value={3} min={0} max={9} width={220} /></Cell>
+        <Cell id="kit-controls--number-hover" col><Force state="hover"><NumberField label="Retries" value={3} min={0} max={9} width={220} /></Force></Cell>
+        <Cell id="kit-controls--number-focus" col><Force state="focus-visible"><NumberField label="Retries" value={3} min={0} max={9} width={220} /></Force></Cell>
+        <Cell id="kit-controls--number-disabled" col><NumberField label="Retries" value={3} min={0} max={9} disabled width={220} /></Cell>
+        <Cell id="kit-controls--number-invalid" col><NumberField label="Retries" value={3} min={0} max={9} invalid width={220} /></Cell>
+        <Cell id="kit-controls--date-rest" col><DateField label="Due" value="2026-12-09" width={220} /></Cell>
+        <Cell id="kit-controls--date-hover" col><Force state="hover"><DateField label="Due" value="2026-12-09" width={220} /></Force></Cell>
+        <Cell id="kit-controls--date-focus" col><Force state="focus-visible"><DateField label="Due" value="2026-12-09" width={220} /></Force></Cell>
+        <Cell id="kit-controls--date-disabled" col><DateField label="Due" value="2026-12-09" disabled width={220} /></Cell>
+        <Cell id="kit-controls--date-invalid" col><DateField label="Due" value="2026-12-09" invalid width={220} /></Cell>
+        <Cell id="kit-controls--time-rest" col><TimeField label="At" value="09:30" width={220} /></Cell>
+        <Cell id="kit-controls--time-hover" col><Force state="hover"><TimeField label="At" value="09:30" width={220} /></Force></Cell>
+        <Cell id="kit-controls--time-focus" col><Force state="focus-visible"><TimeField label="At" value="09:30" width={220} /></Force></Cell>
+        <Cell id="kit-controls--time-disabled" col><TimeField label="At" value="09:30" disabled width={220} /></Cell>
+        <Cell id="kit-controls--time-invalid" col><TimeField label="At" value="09:30" invalid width={220} /></Cell>
+        <Cell id="kit-controls--color-rest" col><ColorField label="Accent" value="#3366ff" width={220} /></Cell>
+        <Cell id="kit-controls--color-hover" col><Force state="hover"><ColorField label="Accent" value="#3366ff" width={220} /></Force></Cell>
+        <Cell id="kit-controls--color-focus" col><Force state="focus-visible"><ColorField label="Accent" value="#3366ff" width={220} /></Force></Cell>
+        <Cell id="kit-controls--color-disabled" col><ColorField label="Accent" value="#3366ff" disabled width={220} /></Cell>
+        <Cell id="kit-controls--color-invalid" col><ColorField label="Accent" value="#3366ff" invalid width={220} /></Cell>
+        <Cell id="kit-controls--file-rest" col><FilePicker label="Attachment" fileNames={[]} width={220} /></Cell>
+        <Cell id="kit-controls--file-hover" col><Force state="hover"><FilePicker label="Attachment" fileNames={[]} width={220} /></Force></Cell>
+        <Cell id="kit-controls--file-focus" col><Force state="focus-visible"><FilePicker label="Attachment" fileNames={[]} width={220} /></Force></Cell>
+        <Cell id="kit-controls--file-disabled" col><FilePicker label="Attachment" fileNames={[]} disabled width={220} /></Cell>
+        <Cell id="kit-controls--range-full" col><Range label="Zoom" value={100} max={100} format={(v) => `${v}%`} width={220} /></Cell>
+        <Cell id="kit-controls--number-steppers" col><NumberField label="Count" value={4} steppers unit="px" width={220} /></Cell>
+        <Cell id="kit-controls--number-empty" col><NumberField label="Count" value={null} placeholder="0" width={220} /></Cell>
+        <Cell id="kit-controls--file-chosen" col><FilePicker label="Attachment" fileNames={["quarterly-report-final.pdf"]} width={220} /></Cell>
+        <Cell id="kit-controls--textarea-rest" col><TextArea label="Notes" value="No grip, themed scrollbar" rows={3} /></Cell>
+        <Cell id="kit-controls--textarea-invalid" col><TextArea label="Notes" value="Bad" invalid rows={2} /></Cell>
+        <Cell id="kit-controls--textarea-resizable" col><TextArea label="Notes" value="Themed grip" resizable rows={2} /></Cell>
+        <Cell id="kit-controls--raw-select" col><select class="inp" aria-label="Raw select" style={{ width: 200 }}><option>Raw select.inp</option><option>Second</option></select></Cell>
+        <Cell id="kit-controls--raw-select-disabled" col><select class="inp" aria-label="Raw select disabled" disabled style={{ width: 200 }}><option>Raw, disabled</option></select></Cell>
+        <Cell id="kit-controls--select-popup" col><Select popup label="Themed list" value="a" options={OPTIONS} onChange={noop} width={200} /></Cell>
+        <Cell id="kit-controls--raw-native" col><span style={{ display: "inline-flex", gap: 12, alignItems: "center" }}><input type="checkbox" checked aria-label="Raw check" /><input type="radio" checked aria-label="Raw radio" /><input type="range" aria-label="Raw range" /></span></Cell>
+        <Cell id="kit-controls--chip-switch" col><span style={{ display: "inline-flex", gap: 12, alignItems: "center" }}><button type="button" class="chip">Raw chip</button><Toggle on label="Switch" /></span></Cell>
       </Sec>
 
       <Interactive />
