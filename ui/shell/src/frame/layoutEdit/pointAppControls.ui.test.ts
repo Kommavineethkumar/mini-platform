@@ -164,6 +164,9 @@ describe("a part's setting in place", () => {
     expect(stored.sort).toBe("recent");
     expect(pointUndo.value).toEqual([]);
     expect(must(panel.querySelector<HTMLSelectElement>('[data-point-setting="sort"] select')).value).toBe("recent");
+    // The Undo button is gone; focus stayed inside the panel (on the page it would go to the app's frame and end pointing).
+    expect(pointPhase.value).toBe("open");
+    expect(panel.contains(document.activeElement)).toBe(true);
   });
 
   it("Editor area: a switch for Wrap long lines; two presses are one Undo step, and ⌘Z takes it back", async () => {
