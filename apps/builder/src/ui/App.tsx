@@ -245,7 +245,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const redo = () => { switchSeq.current += 1; const d = history.current.redo(); currentDraft.current = d; edited.current = true; setDraft(d); };
   const tools = PANES.filter((p) => p !== "workshop" || hasWorkshop);
   const sideRef = useRef<HTMLElement>(null);
-  useEdgeCue(sideRef);
+  useEdgeCue(sideRef, pane);
 
   return (
     <div class={`bd${embedded ? " embedded" : ""}`}>

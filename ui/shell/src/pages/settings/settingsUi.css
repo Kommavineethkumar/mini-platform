@@ -2,6 +2,8 @@
 .set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: var(--sp-05) var(--sp-4); }
 .set-group[data-flush] { padding: 0; }
 .set-group-head { padding: var(--sp-3) 0 var(--sp-05); }
+/* A group that only says why it has no options here (Appearance, Top bar in a theme frame): the same room under the note as over it. */
+.set-group-head:last-child { padding-bottom: var(--sp-3); }
 .set-group-head .t { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); transition: background-color var(--dur-layout) var(--ease); }
@@ -60,5 +62,6 @@
    rows, card heads and the section list get a step tighter too, so the choice shows on the page and not only in the controls. */
 :root[data-density="compact"][data-pointer="fine"] .set-row { padding: var(--sp-2) 0; }
 :root[data-density="compact"][data-pointer="fine"] .set-group-head { padding: var(--sp-25) 0 0; }
+:root[data-density="compact"][data-pointer="fine"] .set-group-head:last-child { padding-bottom: var(--sp-25); }
 :root[data-density="compact"][data-pointer="fine"] .set-layout > nav .row { min-height: max(28px, var(--row)); }
 :root[data-density="compact"][data-pointer="fine"] .set-sub { gap: var(--sp-2); }

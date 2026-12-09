@@ -54,13 +54,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev { position: absolute; box-sizing: border-box; padding: 1px var(--sp-05) 1px 1px; z-index: 1; }
 .schedule-app .ev-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: var(--sp-1) var(--sp-15); overflow: hidden; border: 0; border-left: 3px solid var(--k); border-radius: var(--r-sm); background: linear-gradient(var(--k-wash), var(--k-wash)), var(--ground); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; touch-action: none; }
 .schedule-app .ev-body:focus-visible, .schedule-app .card-open:focus-visible, .schedule-app .row-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.schedule-app .ev-time, .schedule-app .ev-meta { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.85; }
+.schedule-app .ev-time, .schedule-app .ev-meta { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .schedule-app .ev.xs .ev-body { flex-direction: row; align-items: center; gap: var(--sp-15); padding-block: 1px; }
 .schedule-app .ev.xs .ev-title { flex: 0 1 auto; }
 /* The kind wash is translucent: it sits on --ground so hour lines don't run through the event text. A past event
    fades its fill and stripe, not its text (opacity took the title to 2.7:1 and the time below that). */
 .schedule-app .ev.past .ev-body { background: linear-gradient(color-mix(in srgb, var(--k-wash) 45%, transparent), color-mix(in srgb, var(--k-wash) 45%, transparent)), var(--ground); border-left-color: color-mix(in srgb, var(--k) 40%, transparent); color: var(--ink2); }
-.schedule-app .ev.past .ev-time, .schedule-app .ev.past .ev-meta { opacity: 1; }
 .schedule-app .ev.live .ev-body { box-shadow: inset 0 0 0 1.5px var(--k); }
 .schedule-app .ev.dragging { z-index: 4; }
 .schedule-app .ev.dragging .ev-body { box-shadow: var(--pop-shadow); cursor: grabbing; }
@@ -105,7 +104,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- other apps' dates: outlined, dashed, never an event */
 .schedule-app .show-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); }
 .schedule-app .show-row .lbl { color: var(--muted); font-size: var(--fs-sm); margin-right: var(--sp-05); }
-.schedule-app .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px dashed var(--muted); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.schedule-app .chip { display: inline-flex; align-items: center; gap: 5px; height: auto; min-height: var(--hit-sm); padding: 3px 9px; border: 1px dashed var(--muted); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .schedule-app .chip.on { border-style: solid; border-color: var(--hair2, var(--hair)); background: var(--fill2, var(--raised)); color: var(--ink); }
 .schedule-app .chip:hover { color: var(--ink); }
 .schedule-app .chip:focus-visible, .schedule-app .ov-body:focus-visible, .schedule-app .ov-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

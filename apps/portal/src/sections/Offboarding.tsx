@@ -1,5 +1,5 @@
 import { useMemo, useState } from "preact/hooks";
-import { Button, Pill, Select, Sheet, Table, Who, Icon, KV } from "@mini/kit";
+import { Button, DateTimeField, Icon, KV, Pill, Select, Sheet, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
 import { ROLE_LABEL, can, type OrgRole } from "../perms";
@@ -100,8 +100,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
       </div>
       {when === "custom" && (
         <div>
-          <label class="lbl" for="offboard-when">Date and time</label>
-          <input id="offboard-when" class="inp" type="datetime-local" value={custom} onInput={(e) => setCustom((e.target as HTMLInputElement).value)} />
+          <DateTimeField label="Date and time" value={custom} onInput={setCustom} />
           {custom && at < Date.now() - 60_000 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Pick a time in the future.</div>}
         </div>
       )}

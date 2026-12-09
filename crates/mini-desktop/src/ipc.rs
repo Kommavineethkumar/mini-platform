@@ -279,6 +279,8 @@ pub enum WindowOp {
     Title(String),
     /// Follow the shell's theme (macOS: the window's `NSAppearance`, so vibrancy and the traffic lights match).
     Appearance(Appearance),
+    /// The main window's ground: the scheme and the stage colour the shell paints, kept for the next start's first frame.
+    Ground { rgb: [u8; 3], dark: bool },
     /// Any shell window: show the main window (un-hide, un-minimize, focus).
     ShowMain,
     /// Shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the height stay.
@@ -936,6 +938,15 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 Some("dark") => Ok(ShellIpc::Window(WindowOp::Appearance(Appearance::Dark))),
                 _ => Err(MiniError::invalid("appearance must be system, light or dark.")),
             },
+            Some("ground") => {
+                let rgb = v.get("value").and_then(|o| o.as_str()).and_then(crate::window_state::Ground::parse_hex).ok_or_else(|| MiniError::invalid("ground must be #rrggbb."))?;
+                let dark = match v.get("scheme").and_then(|o| o.as_str()) {
+                    Some("dark") => true,
+                    Some("light") => false,
+                    _ => return Err(MiniError::invalid("scheme must be light or dark.")),
+                };
+                Ok(ShellIpc::Window(WindowOp::Ground { rgb, dark }))
+            }
             Some("showMain") => Ok(ShellIpc::Window(WindowOp::ShowMain)),
             Some("stage") => match v.get("value").and_then(|o| o.as_str()) {
                 Some("strip") => {
@@ -1298,6 +1309,9 @@ mod tests {
         assert!(parse(r#"{"type":"viewport","w":0,"h":10}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"appearance","value":"dark"}"#).unwrap(), ShellIpc::Window(WindowOp::Appearance(Appearance::Dark)));
         assert!(parse(r#"{"type":"window","op":"appearance","value":"pink"}"#).is_err());
+        assert_eq!(parse(r##"{"type":"window","op":"ground","value":"#ebebea","scheme":"light"}"##).unwrap(), ShellIpc::Window(WindowOp::Ground { rgb: [235, 235, 234], dark: false }));
+        assert!(parse(r##"{"type":"window","op":"ground","value":"red","scheme":"light"}"##).is_err());
+        assert!(parse(r##"{"type":"window","op":"ground","value":"#ebebea"}"##).is_err());
     }
 
     #[test]

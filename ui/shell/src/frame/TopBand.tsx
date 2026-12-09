@@ -222,18 +222,21 @@ export function TopBand() {
   useEffect(() => {
     const el = rightRef.current;
     if (!el) return;
+    const root = document.documentElement;
     const free = spaceRef.current, band = headerRef.current;
     const write = () => {
-      document.documentElement.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
+      root.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
       // The widest pill that fits in the middle of the band without covering the buttons either side (styles.css `.island-wrap`).
-      if (free && band) document.documentElement.style.setProperty("--tb-room-w", `${centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect())}px`);
+      if (free && band) root.style.setProperty("--tb-room-w", `${centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect())}px`);
     };
     write();
-    if (typeof ResizeObserver === "undefined") return;
+    // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
+    const clear = () => { root.style.removeProperty("--tb-right-w"); root.style.removeProperty("--tb-room-w"); };
+    if (typeof ResizeObserver === "undefined") return clear;
     const ro = new ResizeObserver(write);
     ro.observe(el);
     if (free) ro.observe(free);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); clear(); };
   }, []);
   return (
     <>

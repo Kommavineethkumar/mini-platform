@@ -2,7 +2,7 @@
 // maintainers review and decide; everyone on the project can see the catalog. The gate lives in core/workshop.ts
 // and core/workshopStore.ts; this screen only asks and shows the answer in plain words.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Chip, ErrorNote, Icon } from "@mini/kit";
+import { Banner, Checkbox, Chip, ErrorNote, Field, Icon, Select } from "@mini/kit";
 import { patchCapability, toggleCapability } from "../core/edit";
 import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type ReviewView } from "../core/workshop";
 import { explain, type CatalogItem, type InstallResult, type SubmissionRow, type WorkshopStore } from "../core/workshopStore";
@@ -245,15 +245,11 @@ function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean
     <section class="ws-block" aria-label="Build from a template">
       <h3 class="cap-t">Build from a template</h3>
       <div class="row-gap">
-        <label class="lbl" for="ws-template">Template</label>
-        <select id="ws-template" class="inp" value={templateId} onChange={(e) => { setTemplateId((e.target as HTMLSelectElement).value); reset(); }}>
-          {WORKSHOP_TEMPLATES.map((t) => <option key={t.appId} value={t.appId}>{t.title}</option>)}
-        </select>
-        <label class="lbl" for="ws-version">Version</label>
-        <input id="ws-version" class="inp mono" value={version} onInput={(e) => { setVersion((e.target as HTMLInputElement).value); reset(); }} />
+        <Select label="Template" width={280} value={templateId} options={WORKSHOP_TEMPLATES.map((t) => ({ value: t.appId, label: t.title }))} onChange={(v) => { setTemplateId(v); reset(); }} />
+        <Field label="Version" mono width={140} value={version} onInput={(v) => { setVersion(v); reset(); }} />
       </div>
       <div class="row-gap">
-        <label><input type="checkbox" checked={site} aria-label="Also read tickets from another site" onChange={(e) => { setSite((e.target as HTMLInputElement).checked); reset(); }} /> Also read tickets from another site</label>
+        <Checkbox checked={site} label="Also read tickets from another site" onChange={(v) => { setSite(v); reset(); }} />
         {site && <input class="inp mono" aria-label="Site it may reach" value={host} onInput={(e) => { setHost((e.target as HTMLInputElement).value); reset(); }} />}
       </div>
       <div class="row-gap">
@@ -313,9 +309,9 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
           <li key={c.id} data-change={c.change}>
             {c.change === "unchanged"
               ? <span class="mono">{c.id}</span>
-              : <label><input type="checkbox" checked={acked.has(c.id)} aria-label={`Acknowledge ${c.id}`} onChange={(e) => {
-                  const next = new Set(acked); (e.target as HTMLInputElement).checked ? next.add(c.id) : next.delete(c.id); setAcked(next);
-                }} /> <span class="mono">{c.id}</span></label>}
+              : <Checkbox checked={acked.has(c.id)} label={<><span class="sr-only">Acknowledge </span><span class="mono">{c.id}</span></>} onChange={(on) => {
+                  const next = new Set(acked); on ? next.add(c.id) : next.delete(c.id); setAcked(next);
+                }} />}
             <Chip tone={changeTone(c.change)}>{c.change}</Chip> <span class="muted">{c.reason}</span>
           </li>
         ))}

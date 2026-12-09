@@ -151,11 +151,32 @@ function Field() {
   // No sliding mark (the current row is inverted); the hook only scrolls the current row into view when it changes.
   useIndicator(run, noMark, '.po-pick[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
+  const MORE_MIN = 26; // the "More" label's own height, px
   // Rows hidden below the list's end mark the list (data-more), so poster.css can say "More" instead of cutting a row silently.
   useEffect(() => {
     const el = run.current;
     if (!el) return;
-    const mark = () => el.toggleAttribute("data-more", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    const mark = () => {
+      el.toggleAttribute("data-more", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+      // The "More" block covers the list's bottom edge; its height is whatever makes the rows above it end on a row edge, so a half
+      // row never shows. Edges are measured with the block out of the way (--po-more-h: 0px), against the list's own top.
+      // When no row fits above the block (a short window), the headings step aside (data-bare) so the first row can, and "More"
+      // carries the count of rows below.
+      const measure = () => {
+        el.style.setProperty("--po-more-h", "0px");
+        const top = el.getBoundingClientRect().top - el.scrollTop;
+        let fit = 0;
+        const picks = [...el.querySelectorAll<HTMLElement>(".po-pick")];
+        const edges = picks.map((r) => r.getBoundingClientRect().bottom - top);
+        for (const edge of edges) if (edge <= el.clientHeight - MORE_MIN && edge > fit) fit = edge;
+        return { fit, below: edges.filter((e) => e > fit + 1).length };
+      };
+      el.removeAttribute("data-bare");
+      let m = measure();
+      if (m.fit === 0 && el.scrollHeight > el.clientHeight + 1) { el.setAttribute("data-bare", ""); m = measure(); }
+      el.style.setProperty("--po-more-h", el.scrollHeight > el.clientHeight + 1 && m.fit > 0 ? `${el.clientHeight - m.fit}px` : "0px");
+      el.setAttribute("data-below", String(m.below));
+    };
     mark();
     const ro = new ResizeObserver(mark);
     ro.observe(el);

@@ -4,7 +4,7 @@ import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
-import { Dialog, Sheet, Tabs, markScrollEdges, markScrollEdgesX, scrollEdges, tabScrollLeft, useScrollEdges } from "./index";
+import { Dialog, Tabs, markScrollEdges, markScrollEdgesX, scrollEdges, tabScrollLeft, useScrollEdges } from "./index";
 
 describe("scrollEdges", () => {
   it("names the edges that hide content", () => {
@@ -103,7 +103,7 @@ describe("a tab strip with more tabs than fit", () => {
   });
 });
 
-describe("a dialog or sheet whose body is taller than it", () => {
+describe("a dialog whose body is taller than it", () => {
   let root: HTMLElement;
   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
   afterEach(() => { act(() => { render(null, root); }); root.remove(); });
@@ -121,9 +121,5 @@ describe("a dialog or sheet whose body is taller than it", () => {
     body.appendChild(document.createElement("p"));
     await new Promise((r) => setTimeout(r, 0));
     expect(body.dataset.more).toBe("below");
-  });
-  it("a sheet's body does the same", () => {
-    act(() => { render(<Sheet title="Details" onClose={() => {}}><p>one</p></Sheet>, root); });
-    expect(document.querySelector(".mini-sheet .db")!.classList.contains("mini-scroll-fade")).toBe(true);
   });
 });

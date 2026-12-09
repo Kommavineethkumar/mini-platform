@@ -107,3 +107,13 @@
 :root[data-material="liquid"] .tb-st[data-tint="agent"] { color: var(--agent-ink); }
 :root[data-material="liquid"] .tb-st[data-tint="ok"] { color: var(--ok-ink); }
 :root[data-material="liquid"] .tb-st[data-tint="danger"] { color: var(--danger-ink); }
+
+/* Minimum legibility under glass when the window is not key. macOS then draws the native glass without its tint, so
+   the backdrop (a white document, a bright wallpaper, a dark app) reaches the text. glassBridge.ts sets
+   data-glass-key="off" on the root and this puts a scrim of the floor's own alpha (TINT_FLOOR, scheme base colour)
+   under every glass panel: faint ink holds 4.5:1 over pure white (dark) or pure black (light) with no native tint at
+   all (glassScrim.test.ts computes it). The alphas are TINT_FLOOR; keep them equal. Not under a content floor's apps. */
+:root[data-material="liquid"] .shell { --lg-scrim: rgb(255 255 255 / .72); --lg-scrim-content: rgb(255 255 255 / .74); } /* style-ok: equals TINT_FLOOR, pinned by glassScrim.test.ts */
+:root[data-material="liquid"].dark .shell { --lg-scrim: rgb(0 0 0 / .76); --lg-scrim-content: rgb(0 0 0 / .78); } /* style-ok: equals TINT_FLOOR, pinned by glassScrim.test.ts */
+:root[data-material="liquid"][data-glass-key="off"] .shell [data-glass]:not([data-glass-tint="content"]) { background-color: var(--lg-scrim); }
+:root[data-material="liquid"][data-glass-key="off"] .shell [data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }

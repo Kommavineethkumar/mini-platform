@@ -711,19 +711,19 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
             </label>
           ))}
         </fieldset>
-        <label class="wk-field"><span>Decision title</span><input value={title} maxLength={LIMITS.task} onInput={(e) => setTitle(e.currentTarget.value)} /></label>
-        <label class="wk-field"><span>Why (optional)</span><textarea rows={2} value={rationale} maxLength={LIMITS.rationale} onInput={(e) => setRationale(e.currentTarget.value)} /></label>
-        <label class="wk-field"><span>Review date (optional)</span><input type="date" value={review} onInput={(e) => setReview(e.currentTarget.value)} /></label>
+        <label class="wk-field"><span>Decision title</span><input class="inp" value={title} maxLength={LIMITS.task} onInput={(e) => setTitle(e.currentTarget.value)} /></label>
+        <label class="wk-field"><span>Why (optional)</span><textarea class="inp" rows={2} value={rationale} maxLength={LIMITS.rationale} onInput={(e) => setRationale(e.currentTarget.value)} /></label>
+        <label class="wk-field"><span>Review date (optional)</span><input class="inp" type="date" value={review} onInput={(e) => setReview(e.currentTarget.value)} /></label>
         <fieldset class="wk-field">
           <legend>Follow-up tasks</legend>
           {rows.map((r, i) => (
             <section key={i} class="wk-row" aria-label={`Follow-up ${i + 1}`}>
-              <input aria-label={`Follow-up ${i + 1} title`} value={r.title} maxLength={LIMITS.task} placeholder="What needs doing" onInput={(e) => setRow(i, { title: e.currentTarget.value })} />
-              <select aria-label={`Follow-up ${i + 1} owner`} value={r.assignee} onChange={(e) => setRow(i, { assignee: e.currentTarget.value })}>
+              <input class="inp" aria-label={`Follow-up ${i + 1} title`} value={r.title} maxLength={LIMITS.task} placeholder="What needs doing" onInput={(e) => setRow(i, { title: e.currentTarget.value })} />
+              <select class="inp" aria-label={`Follow-up ${i + 1} owner`} value={r.assignee} onChange={(e) => setRow(i, { assignee: e.currentTarget.value })}>
                 <option value="">Owner…</option>
                 {people.map((x) => <option key={x.id} value={x.id}>{x.id === me.id ? `${x.name} (you)` : x.name}</option>)}
               </select>
-              <input type="date" aria-label={`Follow-up ${i + 1} due date`} value={r.due} onInput={(e) => setRow(i, { due: e.currentTarget.value })} />
+              <input class="inp" type="date" aria-label={`Follow-up ${i + 1} due date`} value={r.due} onInput={(e) => setRow(i, { due: e.currentTarget.value })} />
               {rows.length > 1 && <IconButton icon="trash" label={`Remove follow-up ${i + 1}`} onClick={() => setRows(rows.filter((_, k) => k !== i))} />}
             </section>
           ))}

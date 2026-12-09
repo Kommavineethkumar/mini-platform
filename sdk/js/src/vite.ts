@@ -115,6 +115,27 @@ function miniSharedKitCss(): Plugin {
   };
 }
 
+/**
+ * The page's first frame in the shell's scheme and pack. The shell opens a frame on an address with `mb={"d":1|0,"t":{token:colour}}`
+ * (ui/shell AppFrame `withBoot`); this classic script, loaded first in `<head>` and blocking, sets the `dark` class, `color-scheme`
+ * and the pack's custom properties on the root before anything paints. It is a file of the app's own package, not inline, because
+ * the host's CSP for an app allows no inline script. The SDK writes the same values when `init`/`pack` arrive, so nothing changes.
+ * A page opened without `mb` (a tab, a dev server) is left as it is.
+ */
+export const BOOT_SCRIPT_FILE = "mini-boot.js";
+export const BOOT_SCRIPT = `(function(){try{var q=new URLSearchParams(location.search).get("mb");if(!q)return;var b=JSON.parse(q),r=document.documentElement;
+if(b.d===1)r.classList.add("dark");r.style.colorScheme=b.d===1?"dark":"light";var t=b.t;
+if(t&&typeof t==="object")for(var k in t){var v=t[k];if(/^[a-z][a-z0-9-]{0,40}$/.test(k)&&typeof v==="string"&&v.length<80&&/^[#a-zA-Z0-9(),.%\\s/+-]+$/.test(v))r.style.setProperty("--"+k,v)}}catch(e){}})();
+`;
+function miniBootScript(): Plugin {
+  return {
+    name: "mini-boot-script",
+    apply: "build",
+    generateBundle() { this.emitFile({ type: "asset", fileName: BOOT_SCRIPT_FILE, source: BOOT_SCRIPT }); },
+    transformIndexHtml: { order: "post", handler: () => [{ tag: "script", attrs: { src: `./${BOOT_SCRIPT_FILE}` }, injectTo: "head-prepend" }] },
+  };
+}
+
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const ID = /^[a-z0-9.-]{3,100}$/;
 
@@ -261,7 +282,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const base: UserConfig = {
     root,
     base: "./",
-    plugins: [...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), pack],
+    plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), pack],
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
     build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },

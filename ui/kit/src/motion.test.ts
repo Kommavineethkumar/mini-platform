@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyFrameHidden, applyMotion, frameHidden, getMotion, onFrameHidden, onMotion, reducedMotion, setMotion } from "./motion";
+import { applyFrameHidden, applyMotion, frameHidden, getMotion, motionLevel, onFrameHidden, onMotion, reducedMotion, setMotion } from "./motion";
 
 const attrs = new Map<string, string>();
 const g = globalThis as any;
@@ -43,6 +43,35 @@ describe("motion preference", () => {
   });
 });
 
+describe("motion off", () => {
+  it("is reduced with a second mark, so every reduced rule still applies", () => {
+    setMotion("off");
+    expect(getMotion()).toBe("off");
+    expect(attrs.get("data-motion")).toBe("reduced");
+    expect(attrs.has("data-motion-off")).toBe(true);
+    expect(reducedMotion()).toBe(true);
+    expect(motionLevel()).toBe("off");
+  });
+  it("leaving off takes the second mark away", () => {
+    setMotion("off");
+    setMotion("reduced");
+    expect(attrs.has("data-motion-off")).toBe(false);
+    expect(motionLevel()).toBe("reduced");
+    setMotion("off");
+    setMotion("system");
+    expect(attrs.has("data-motion")).toBe(false);
+    expect(attrs.has("data-motion-off")).toBe(false);
+    expect(motionLevel()).toBe("full");
+  });
+  it("the level follows the system when nothing was picked", () => {
+    expect(motionLevel()).toBe("full");
+    g.__osReduce = true;
+    expect(motionLevel()).toBe("reduced");
+    setMotion("full");
+    expect(motionLevel()).toBe("full");
+  });
+});
+
 describe("frame hidden", () => {
   it("reads the mark and tells listeners only when it changes", () => {
     const seen: boolean[] = [];
@@ -55,6 +84,15 @@ describe("frame hidden", () => {
     off();
     applyFrameHidden(true);
     expect(seen).toEqual([true, false]);
+  });
+  it("never touches data-frame, which names the shell's theme pack frame", () => {
+    attrs.set("data-frame", "lamp");
+    applyFrameHidden(true);
+    expect(attrs.get("data-frame")).toBe("lamp");
+    expect(attrs.has("data-frame-hidden")).toBe(true);
+    applyFrameHidden(false);
+    expect(attrs.get("data-frame")).toBe("lamp");
+    expect(attrs.has("data-frame-hidden")).toBe(false);
   });
   it("a frame the shell starts parked (`init` with visible: false) stays hidden when the window's visibility changes", async () => {
     const parent = {};

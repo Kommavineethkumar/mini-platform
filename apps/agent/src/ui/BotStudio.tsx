@@ -2,7 +2,7 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
+import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, Tile, TimeField, Toggle, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
@@ -202,16 +202,12 @@ const TRIGGER_KIND: Record<BotTriggerKind, string> = { schedule: "Schedule", eve
 const HANDOFF_ON: Record<BotHandoffRule["on"], string> = { always: "On finish", escalation: "On escalation", keyword: "On keyword", explicit: "When the bot decides" };
 
 function NumField({ label, value, bound, hint, placeholder, onChange }: { label: string; value: number | undefined; bound: BotBound; hint?: string; placeholder?: string; onChange: (v: number | undefined) => void }) {
-  const id = useFieldId("bs-num");
   const { min, max } = BOT_BOUNDS[bound];
   const off = value !== undefined && (!Number.isInteger(value) || value < min || value > max);
   return (
-    <div>
-      <label class="lbl" for={id}>{label}</label>
-      <input id={id} class="inp" type="number" inputMode="numeric" min={min} max={max} step={1} value={value ?? ""} placeholder={placeholder} aria-invalid={off || undefined} aria-describedby={hint ? `${id}-d` : undefined}
-        onInput={(e) => { const t = e.currentTarget.value.trim(); const n = Number(t); onChange(t && Number.isFinite(n) ? n : undefined); }} />
-      {hint && <div id={`${id}-d`} class="hint">{off ? `A whole number from ${min} to ${max.toLocaleString()}. ` : ""}{hint}</div>}
-    </div>
+    <NumberField label={label} min={min} max={max} step={1} steppers={false} value={value ?? null} placeholder={placeholder}
+      error={off ? `A whole number from ${min} to ${max.toLocaleString()}.` : undefined} hint={hint}
+      onInput={(v) => onChange(v === null ? undefined : v)} />
   );
 }
 
@@ -416,10 +412,10 @@ function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversa
       <div class="bs-row">
         {kind === "every" ? (
           <>
-            <input class="inp bs-n" type="number" min={1} step={1} aria-label="Every" value={n} onInput={(e) => setN(e.currentTarget.value)} />
+            <NumberField ariaLabel="Every" min={1} step={1} steppers={false} value={n.trim() === "" || !Number.isFinite(Number(n)) ? null : Number(n)} onInput={(v) => setN(v === null ? "" : String(v))} />
             <Select ariaLabel="Unit" value={unit} options={[{ value: "minutes", label: "minutes" }, { value: "hours", label: "hours" }]} onChange={setUnit} />
           </>
-        ) : <input class="inp bs-time" type="time" aria-label="Time of day" value={at} onInput={(e) => setAt(e.currentTarget.value)} />}
+        ) : <TimeField ariaLabel="Time of day" value={at} onInput={setAt} />}
         {kind === "days" && (
           <div class="bs-days" role="group" aria-label="Days of the week">
             {DAYS.map((d, i) => <button type="button" class="bs-day" aria-pressed={days.includes(i)} onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{d}</button>)}
