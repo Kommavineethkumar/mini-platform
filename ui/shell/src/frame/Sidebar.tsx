@@ -9,7 +9,7 @@ import { SidebarStatus } from "./SidebarStatus";
 import { EnvironmentBadge } from "./EnvironmentMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useFocusScope } from "@mini/kit";
+import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useFocusScope, useScrollEdges } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
@@ -180,6 +180,9 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const resizeFrom = useRef(sidebarWidth.peek());
   useLayoutEffect(() => () => cancelResize.current?.(), [rail, sheet]);
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
+  // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
+  const listRef = useRef<HTMLElement>(null);
+  useScrollEdges(listRef, entries.value.length);
   useEffect(() => {
     if (!peek || (!menu && !entryMenu)) return;
     const onMenuBlur = (event: FocusEvent) => {
@@ -318,7 +321,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       {!rail && <PinnedLayouts />}
 
-      <nav class="sb-scroll" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+      <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
         {rail ? present(entries.value, now.value).filter((e) => e.kind === "tab").map((e) => (
           <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
             <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}

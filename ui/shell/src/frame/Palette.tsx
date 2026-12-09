@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useFocusScope, useScrollEdges, textPx, longTip } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -455,6 +455,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null]);
   useEffect(() => { setSel(0); }, [q, scope]);
   useEffect(() => { if (cur) document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" }); }, [cur?.id]);
+  // Rows past the list's edge fade out (kit .mini-scroll-fade) instead of being cut by the footer line.
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useScrollEdges(listRef, flat.length);
 
   const installed = (id: string) => appById.value.get(id)?.enabled === true;
   /**
@@ -833,7 +836,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <Button type="submit" size="sm">Save snippet</Button>
         </form>}
         <div class="pal-body">
-          <div class="pal-list" id="pal-list" role="listbox" aria-label="Results">
+          <div class="pal-list mini-scroll-fade" id="pal-list" role="listbox" aria-label="Results" ref={listRef}>
             {groups.map((g) => (
               <div key={g.key ?? g.kind} role="group" aria-label={g.title} data-group={g.key}>
                 <div class="pal-sec" aria-hidden="true">{g.title}</div>
@@ -844,7 +847,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       onMouseMove={() => { const i = flat.indexOf(it); if (i !== sel) setSel(i); }}
                       onClick={() => { const i = flat.indexOf(it); setSel(i); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
                       <ItemMark it={it} size={28} />
-                      <span class="tl"><span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}</span>
+                      <span class="tl"><span class="a" title={longTip(it.title)}>{it.title}</span>{it.sub && <span class="b" title={longTip(it.sub, 40)}>{it.sub}</span>}</span>
                       {selected && <Kbd>↵</Kbd>}
                     </button>
                   );
