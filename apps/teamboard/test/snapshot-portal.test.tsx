@@ -28,10 +28,10 @@ it.skipIf(!fixture)("shares one reviewed board snapshot on a disposable Portal",
   }
   const raw = (token: string, method: string, path: string, body?: unknown) => fetch(f.base + path, {
     method, redirect: "error", signal: AbortSignal.timeout(5000),
-    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const ctx = { account: "fixture", org: "fixture/" + f.org, workspace: "fixture/" + f.workspace, project: "fixture/" + f.project };
+  const ctx = { account: "fixture", org: `fixture/${f.org}`, workspace: `fixture/${f.workspace}`, project: `fixture/${f.project}` };
   const exactTitle = "Reviewed snapshot without notes";
   const marker = "PRIVATE-FIXTURE-NOTE: not included in the share";
   const board: Board = { id: "fixture-board", workspace: { id: f.workspace, name: "Shared area" }, project: { id: f.project, name: "Project area" },

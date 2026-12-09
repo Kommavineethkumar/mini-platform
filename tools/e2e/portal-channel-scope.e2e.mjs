@@ -25,7 +25,7 @@ let portal,stage='start fixture';
 try {
   const socket=createServer().listen(0,'127.0.0.1');
   await once(socket,'listening');
-  const listen='127.0.0.1:'+socket.address().port, base='http://'+listen;
+  const listen=`127.0.0.1:${socket.address().port}`, base=`http://${listen}`;
   await new Promise(close=>socket.close(close));
   portal=spawn(resolve(bin), ['portal','--data',join(home,'portal'),'--closed','--listen',listen,'--public-url',base],{cwd:home,env,stdio:['ignore','pipe','pipe']});
   let output='',error=false;
@@ -33,39 +33,39 @@ try {
   for(const stream of [portal.stdout,portal.stderr]) stream.on('data',b=>{output+=b;});
   let setup;
   for(let i=0;i<100&&!setup&&!error;i++){
-    setup=output.includes('Mini portal running at '+base) && /Setup code:\s*([\w-]+)/.exec(output)?.[1];
+    setup=output.includes(`Mini portal running at ${base}`) && /Setup code:\s*([\w-]+)/.exec(output)?.[1];
     if(!setup) await pause(50);
   }
   assert(setup);
   async function post(path,body,token){
-    const r=await fetch(base+'/portal/v1'+path,{method:'POST',headers:{'Content-Type':'application/json',...(token ? {Authorization:'Bearer '+token} : {})},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(5000)});
+    const r=await fetch(`${base}/portal/v1${path}`,{method:'POST',headers:{'Content-Type':'application/json',...(token ? {Authorization:`Bearer ${token}`} : {})},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(5000)});
     assert(r.ok);
     return r.json();
   }
   stage='enroll fixture members';
   const owner=await post('/auth/register',{name:'Operator',email:'owner@fixture.test',password:randomUUID(),setupCode:setup});
   const org=(await post('/orgs',{name:'Fixture messages',slug:'fixture-messages'},owner.token)).org.id;
-  const workspace=(await post('/orgs/'+org+'/workspaces',{name:'Shared area'},owner.token)).workspace.id;
-  const elsewhere=(await post('/orgs/'+org+'/workspaces',{name:'Control area'},owner.token)).workspace.id;
-  const project=(await post('/workspaces/'+workspace+'/projects',{name:'Project area',slug:'fixture-area'},owner.token)).project.id;
+  const workspace=(await post(`/orgs/${org}/workspaces`,{name:'Shared area'},owner.token)).workspace.id;
+  const elsewhere=(await post(`/orgs/${org}/workspaces`,{name:'Control area'},owner.token)).workspace.id;
+  const project=(await post(`/workspaces/${workspace}/projects`,{name:'Project area',slug:'fixture-area'},owner.token)).project.id;
   const member=async (name,ws)=>{
-    const email=name.toLowerCase()+'@fixture.test';
-    const invite=await post('/orgs/'+org+'/invites',{email,role:'member',workspaceIds:[ws]},owner.token);
+    const email=`${name.toLowerCase()}@fixture.test`;
+    const invite=await post(`/orgs/${org}/invites`,{email,role:'member',workspaceIds:[ws]},owner.token);
     const result=await post('/auth/register',{email,name,password:randomUUID(),inviteToken:invite.token});
     return {id:result.user.id,token:result.token};
   };
   const author=await member('Author',workspace);
   const peer=await member('Teammate',workspace);
   const control=await member('Control',elsewhere);
-  stage='rendered '+scenario+' checks';
+  stage=`rendered ${scenario} checks`;
   const [file,pattern,key,workdir="apps/portal"]=cases[scenario];
   const test=spawn(resolve(bun),['run','test',file,'-t',pattern],{cwd:resolve(workdir),stdio:'inherit',env:{
-    ...env,[key]:JSON.stringify({base:base+'/portal/v1',org,workspace,project,author,peer,control}),
+    ...env,[key]:JSON.stringify({base:`${base}/portal/v1`,org,workspace,project,author,peer,control}),
   }});
   const [status]=await once(test,'exit');
   assert.equal(status,0);
-  console.log('PASS: '+scenario+' rehearsal');
-} catch { throw new Error('Disposable Portal rehearsal stopped at '+stage); }
+  console.log(`PASS: ${scenario} rehearsal`);
+} catch { throw new Error(`Disposable Portal rehearsal stopped at ${stage}`); }
 finally {
   if(portal?.pid && portal.exitCode===null && portal.signalCode===null){
     const done=once(portal,'exit');portal.kill('SIGTERM');
