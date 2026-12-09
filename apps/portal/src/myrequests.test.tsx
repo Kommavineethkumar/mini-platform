@@ -10,7 +10,7 @@ import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFi
 import type { Listing } from "./types";
 
 const DAY = 86_400_000;
-const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, loseWithdrawal: false }));
+const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
   hostStatus: async () => ({ portals: [] }),
@@ -22,7 +22,7 @@ vi.mock("./host", async (orig) => ({
         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
         if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [] }; }
         if (path === "/me/devices") return { devices: state.devices };
-        if (method === "POST") { state.posts.push(path); if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
+        if (method === "POST") { state.posts.push(path); await state.holdWithdrawal; if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
         return {};
       },
     },
@@ -75,6 +75,7 @@ beforeEach(() => {
   state.posts.length = 0;
   state.reads = 0;
   state.loseWithdrawal = false;
+  state.holdWithdrawal = null;
   document.body.append(root);
 });
 afterEach(() => { press("Cancel"); press("Dismiss"); act(() => render(null, root)); root.remove(); });
@@ -147,4 +148,45 @@ it.each(["approved", "absent"] as const)("checks the exact workspace request rea
   expect(state.reads).toBe(from + 1);
   expect(state.posts).toHaveLength(1);
   expect(root.textContent).not.toContain("Request withdrawn");
+});
+
+it("keeps only the original withdrawal on hold when reopening details", async () => {
+  state.loseWithdrawal = true;
+  state.mine.push({ ...state.mine[0], id: "war_2", workspaceId: "ws_q", workspaceName: "Quality" });
+  act(() => render(h(Harness, {}), root));
+  await findText("Access to Platform");
+  press("Access to Platform");
+  await findText("Priya Nair");
+  press("Withdraw");
+  await findText("It leaves the queue");
+  press("Withdraw");
+  await findText("Portal did not confirm the withdrawal.");
+  press("Access to Quality");
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Portal did not confirm the withdrawal."));
+  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(true);
+  press("Access to Platform");
+  await findText("Check request status");
+  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(false);
+  expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]);
+});
+
+it("does not offer a second withdrawal while its first reply is pending or after late success", async () => {
+  let release!: () => void;
+  state.holdWithdrawal = new Promise<void>(resolve => { release = resolve; });
+  state.mine.push({ ...state.mine[0], id: "war_2", workspaceId: "ws_q", workspaceName: "Quality" });
+  act(() => render(h(Harness, {}), root));
+  await findText("Access to Platform");
+  press("Access to Platform");
+  await findText("Priya Nair");
+  press("Withdraw");
+  await findText("It leaves the queue");
+  press("Withdraw");
+  await findText("Waiting for Portal to confirm");
+  press("Access to Quality");
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Waiting for Portal to confirm"));
+  await act(async () => { release(); await state.holdWithdrawal; });
+  press("Access to Platform");
+  await findText("Portal confirmed this request was withdrawn.");
+  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(false);
+  expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]);
 });
