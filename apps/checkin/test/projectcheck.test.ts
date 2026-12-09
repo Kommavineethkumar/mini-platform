@@ -450,12 +450,20 @@ describe("reconnect", () => {
     const fx = await scheduled(now);
     const at = nextWindow(fx.check.schedule, now.t);
     now.t = at + 1000;
-    await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: at });
+    const prepared = await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: at });
+    const originalReview = { checkId: fx.check.id, period: "2026-W48", reviewedScopeHash: prepared.run!.scopeHash! };
     fx.f.members.push({ userId: "usr_new", name: "Newcomer" });
-    await expect(approveRun(fx.env, { checkId: fx.check.id, period: "2026-W48" }, { kind: "user" })).rejects.toMatchObject({ code: "scope_changed" });
+    await expect(approveRun(fx.env, originalReview, { kind: "user" })).rejects.toMatchObject({ code: "scope_changed" });
     expect(fx.f.posts).toBe(0);
-    // Now the run shows the audience it would reach; approving it publishes.
-    expect((await approveRun(fx.env, { checkId: fx.check.id, period: "2026-W48" }, { kind: "user" })).run.status).toBe("published");
+    const latest = (await loadRuns(fx.env, fx.check.id)).find(r => r.period === originalReview.period)!;
+    expect(latest.scopeHash).not.toBe(originalReview.reviewedScopeHash);
+    expect(latest.audience?.some(member => member.userId === "usr_new")).toBe(true);
+
+    // A second pane still showing the original audience cannot approve the refreshed record.
+    await expect(approveRun(fx.env, originalReview, { kind: "user" })).rejects.toMatchObject({ code: "approval_stale" });
+    expect(fx.f.posts).toBe(0);
+    expect((await approveRun(fx.env, { ...originalReview, reviewedScopeHash: latest.scopeHash }, { kind: "user" })).run.status).toBe("published");
+    expect(fx.f.posts).toBe(1);
   });
 
   it("fewer readers is still within the approval", async () => {
