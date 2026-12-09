@@ -297,6 +297,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-3); }
 .lib-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-2); min-height: 124px; padding: var(--sp-35); cursor: default; }
 .lib-card.sel { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); }
+/* A press anywhere on the card opens its details (the name's button is stretched over it): the card answers the pointer there,
+   and not over Get or Update, which sit above and answer for themselves. */
+.lib-card:not(.sel):has(.lib-open:hover) { box-shadow: 0 0 0 var(--bw-md) var(--hair3), var(--card-shadow); }
 .lib-top { display: flex; align-items: center; gap: var(--sp-25); }
 .lib-name { flex: 1; min-width: 0; }
 .lib-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; font-size: var(--fs-title); font-weight: 650; letter-spacing: var(--track-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
