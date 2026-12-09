@@ -311,6 +311,9 @@ export const LABS: readonly Lab[] = [
     sentence: "Setup draws a moving background in your theme: fine particles lit by a slow light, with a shadow passing over, that move away from your pointer. Pick your look on setup's first screen and the background turns into it. Each theme pack sets its own, and you can change it.",
     where: "Setup, and Settings › Appearance › Theme pack › Background",
     switch: { kind: "core", key: "labs.backdrop" },
+  },
+  // Not from the hub's ranking: a post of a "New" callout an app shows once; here an app published to the organisation introduces itself.
+  {
     id: "firstlook",
     name: "First look",
     sentence: "Apps your organisation publishes can introduce themselves with a short note the first time you open each new version, and Builder lets you write one.",
