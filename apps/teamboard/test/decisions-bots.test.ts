@@ -175,8 +175,8 @@ describe("board", () => {
     await click(btn("Mark as decision"));
     await click(btn("Insert decision template"));
     await click(btn("Save"));
-    await flush(3);
-    expect(host.querySelector(`[data-task="${firstId}"] .t-labels`)?.textContent).toContain("Decision");
+    // The save goes through the portal and back before the card redraws, which a loaded machine can stretch past a fixed flush.
+    await vi.waitFor(() => expect(host.querySelector(`[data-task="${firstId}"] .t-labels`)?.textContent).toContain("Decision"));
     const seg = (name: string) => [...host.querySelectorAll('[aria-label="Show tasks or decisions"] button, [aria-label="Show tasks or decisions"] [role="radio"]')].find((b) => b.textContent === name)!;
     await click(seg("Decisions"));
     expect(titles()).toEqual([firstTitle]);

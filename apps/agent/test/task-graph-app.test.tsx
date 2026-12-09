@@ -836,9 +836,14 @@ describe("task graph in the Agent app", () => {
     const view = () => render(<Inspector c={c} s={c.state} />,root);
     const preview = () => root.querySelector('[aria-label="Private progress preview"]');
     const reviewed = () => root.querySelector('[aria-label="Reviewed progress recipient"]');
+    // A button shows (or is enabled again) only once the review has read its local send check, which hashes with
+    // crypto.subtle and so can resolve after the render that showed the preview: wait for that state, not a flush.
     const click = async (label:string) => {
-      const b = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
-      if (!b || b.disabled) throw new Error(`Missing or disabled ${label}`);
+      const b = await vi.waitFor(() => {
+        const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+        if (!found || found.disabled) throw new Error(`Missing or disabled ${label}`);
+        return found;
+      });
       await act(async () => b.click());
     };
     const select = async (id:string) => {

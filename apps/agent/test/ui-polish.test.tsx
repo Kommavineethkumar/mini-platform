@@ -134,8 +134,12 @@ describe("Bot Studio: blueprints", () => {
     const preview = root.querySelector<HTMLElement>('[aria-label="Preview"]')!;
     expect(preview.textContent).toContain("Daybreak");
     const previewHue = preview.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h");
-    await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 20)); });
-    expect(root.querySelector(".mini-sheet")).toBeNull();
+    // the first bot action loads the controller's bot actions on demand, so wait for the sheet to close, not a fixed time
+    await act(() => { btn("Create bot")!.click(); });
+    await vi.waitFor(async () => {
+      await act(async () => { await Promise.resolve(); });
+      expect(root.querySelector(".mini-sheet")).toBeNull();
+    });
     const saved = data.get(`conv:${c.state.conv!.id}`) as any;
     expect(saved).toMatchObject({ bot: true, title: "Daybreak", botRole: "Daily briefing writer", botMode: "read", botModel: "test::deep", botAllowedActions: ["notes.*", "teamboard.*"] });
     // the template's tagline, first words and starters are the new bot's own
