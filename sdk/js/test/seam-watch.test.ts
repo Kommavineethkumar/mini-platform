@@ -105,6 +105,72 @@ describe("mini.seam.watch", () => {
   });
 });
 
+describe("drops the SDK reports by itself (drags between panes)", () => {
+  let sent: Record<string, unknown>[];
+  let t: number;
+  let seam: ReturnType<typeof makeSeam>;
+  let stop: () => void;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sent = []; t = 50_000;
+    document.body.innerHTML = '<textarea id="ta"></textarea><div id="list"></div>';
+    seam = makeSeam((p) => sent.push(p), () => t, () => document);
+    stop = seam.watchDrops(document);
+  });
+  afterEach(() => { stop(); vi.useRealTimers(); });
+  const el = (id: string) => document.getElementById(id)!;
+  const next = () => { vi.runAllTimers(); t += SEAM_CROSSED_INTERVAL_MS; };
+
+  it("reports a drop the app takes, by kind only, with no watch called", () => {
+    fire(el("list"), "drop", { types: ["Files"], files: [{ type: "image/png" }] }, (e) => e.preventDefault());
+    next();
+    fire(el("ta"), "drop", { types: ["text/plain"], data: { "text/plain": "a private line" } });
+    next();
+    expect(sent).toEqual([{ kind: "image", via: "drop" }, { kind: "text", via: "drop" }]);
+    expect(JSON.stringify(sent)).not.toContain("private");
+  });
+
+  it("never a paste, and never a drop the app leaves alone", () => {
+    fire(el("ta"), "paste", { types: ["text/plain"], data: { "text/plain": "x" } });
+    next();
+    fire(el("list"), "drop", { types: ["text/plain"], data: { "text/plain": "x" } });
+    next();
+    expect(sent).toEqual([]);
+  });
+
+  it("leaves every drop to the app's own watch while one is on, so its skip holds, and comes back when it stops", () => {
+    const unwatch = seam.watch(undefined, { skip: () => true }); // how an app reports nothing
+    fire(el("ta"), "drop", { types: ["text/plain"], data: { "text/plain": "x" } });
+    next();
+    expect(sent).toEqual([]);
+    unwatch();
+    unwatch(); // a second stop changes nothing
+    fire(el("ta"), "drop", { types: ["text/plain"], data: { "text/plain": "x" } });
+    next();
+    expect(sent).toEqual([{ kind: "text", via: "drop" }]);
+  });
+
+  it("a drop under a watch is reported once, not twice", () => {
+    const unwatch = seam.watch();
+    fire(el("ta"), "drop", { types: ["text/plain"], data: { "text/plain": "x" } });
+    vi.runAllTimers();
+    expect(sent).toEqual([{ kind: "text", via: "drop" }]);
+    unwatch();
+  });
+
+  it("asks skip with the event, while its data can still be read", () => {
+    const seen: string[] = [];
+    const unwatch = seam.watch(undefined, { skip: (e) => { seen.push(`${e.type}:${(e.target as Element).id}:${kindOfTransfer((e as DragEvent).dataTransfer)}`); return (e.target as Element).id !== "ta"; } });
+    fire(el("list"), "drop", { types: ["Files"], files: [{ type: "application/pdf" }] }, (e) => e.preventDefault());
+    next();
+    fire(el("ta"), "drop", { types: ["text/plain"], data: { "text/plain": "x" } });
+    next();
+    expect(seen).toEqual(["drop:list:file", "drop:ta:text"]);
+    expect(sent).toEqual([{ kind: "text", via: "drop" }]);
+    unwatch();
+  });
+});
+
 describe("mini.seam.report", () => {
   it("sends the kind of a paste or drop event, or nothing when it carries none of the four", () => {
     const sent: Record<string, unknown>[] = [];
@@ -216,5 +282,21 @@ describe("through a ready mini", () => {
     ]);
     expect(JSON.stringify(seams)).not.toContain("words");
     stop(); shell.close();
+  });
+
+  it("a frame whose app never calls watch still reports a drop it takes, as seam.crossed with the kind only", async () => {
+    const { readyMini, tick } = await import("./harness");
+    document.body.innerHTML = '<div id="zone"></div>';
+    const { shell } = await readyMini(() => ({ json: {} }), { document });
+    const zone = document.getElementById("zone")!;
+    zone.addEventListener("drop", (x) => x.preventDefault(), { once: true });
+    const e = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "dataTransfer", { value: dt({ types: ["text/uri-list", "text/plain"], data: { "text/plain": "https://a.invalid/secret" } }) });
+    zone.dispatchEvent(e);
+    await tick(20);
+    const crossed = shell.fromApp.filter((m) => m?.type === "seam.crossed");
+    expect(crossed.map(({ kind, via }) => ({ kind, via }))).toEqual([{ kind: "link", via: "drop" }]);
+    expect(JSON.stringify(crossed)).not.toContain("secret");
+    shell.close();
   });
 });
