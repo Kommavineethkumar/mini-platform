@@ -18,6 +18,7 @@ import { RecallSection } from "./PrivacyRecall";
 import { TapeSection } from "./PrivacyTape";
 import { JournalSection } from "./PrivacyJournal";
 import { ReceiptSection } from "./PrivacyReceipt";
+import { TouchSection } from "./PrivacyTouch";
 import { CLEAR_RANGES, type ClearRange, clearSince, clearTitle, levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
@@ -33,7 +34,7 @@ const CLASSES: { id: RetentionClass; title: string; sub: string }[] = [
 ];
 const SOURCE: Record<string, string> = { org_max: "Your organization limits this.", org_hold: "Your organization keeps this for at least this long." };
 
-export function Privacy(_props: PageProps) {
+export function Privacy(props: PageProps) {
   const st = useLoad(() => api.dpStatus(), []);
   const s = st.data;
   return (
@@ -43,12 +44,12 @@ export function Privacy(_props: PageProps) {
         : !s ? <Loading rows={4} />
         : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
         : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
-        : <Ready s={s} reload={() => void st.reload()} />}
+        : <Ready s={s} reload={() => void st.reload()} navigate={props.navigate} />}
     </>
   );
 }
 
-function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
+function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () => void; navigate?: PageProps["navigate"] }) {
   return (
     <>
       <Status s={s} />
@@ -58,6 +59,7 @@ function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
       <LockSection s={s} reload={reload} />
       <WidgetsSection />
       <GlanceSection />
+      <TouchSection navigate={navigate} />
       <ReleaseSection />
       <RetentionSection />
       <RecallSection />

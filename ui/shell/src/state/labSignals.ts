@@ -111,3 +111,6 @@ export const labTabletRooms = signal(false);
 
 /** Say it, land it (labs.sayland): a thought said or typed on the paired phone lands in the right Room's Notes (or as an Agent draft), settled on the phone first. */
 export const labSayLand = signal(false);
+
+/** Recent answers in the bar (labs.baranswers): an action's answer, run from the bar, stays under that app's commands for a while, in memory only. */
+export const labBarAnswers = signal(false);

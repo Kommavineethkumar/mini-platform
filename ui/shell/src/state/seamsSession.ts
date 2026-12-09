@@ -21,7 +21,7 @@ export const seamPairsNow = computed(() => seamPairs(seamLog.value));
 export const seamTotal = signal(0);
 
 /** Record one crossing. False (and nothing kept) with the lab off or when the parts do not make a crossing. */
-export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; place?: SeamPlace; landing?: string }, at: number = Date.now()): boolean {
+export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; place?: SeamPlace; landing?: string; source?: string }, at: number = Date.now()): boolean {
   if (!labSeams.peek()) return false;
   const s = makeSeam(input, at);
   if (!s) return false;
@@ -56,6 +56,36 @@ export function markSeamUndone(item: string, landing: string): boolean {
   if (!was) return false;
   const next = log.slice();
   next[i] = { ...was, undone: true };
+  seamLog.value = next;
+  return true;
+}
+
+/**
+ * The pane `item` said that what it lifted under `source` changed there since (`seam.changed`). Marks every crossing that
+ * carried it and is still where it landed (not undone). With the lab off, nothing. Returns how many were newly marked.
+ */
+export function markSourceChanged(item: string, source: string): number {
+  if (!labSeams.peek()) return 0;
+  const log = seamLog.peek();
+  let n = 0;
+  const next = log.map((s) => {
+    if (s.from.item !== item || s.source !== source || s.undone || s.changed) return s;
+    n++;
+    return { ...s, changed: true as const };
+  });
+  if (n) seamLog.value = next;
+  return n;
+}
+
+/** The person took the change into what landed at `landing` in pane `item`: that crossing is no longer marked changed. */
+export function markChangeTaken(item: string, landing: string): boolean {
+  const log = seamLog.peek();
+  const i = log.findIndex((s) => s.to.item === item && s.landing === landing && s.changed);
+  const was = log[i];
+  if (!was) return false;
+  const { changed: _c, ...rest } = was;
+  const next = log.slice();
+  next[i] = rest;
   seamLog.value = next;
   return true;
 }

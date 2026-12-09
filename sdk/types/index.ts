@@ -90,10 +90,9 @@ export interface FsReadRange { size: number; offset: number; length: number; eof
 export interface FsByteRange { start: number; end: number }
 export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
 
-export type CapabilityId =
-  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model" | "condense"
-  | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
-  | "schedule" | "speech" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read" | "collab.messages";
+import type { CAPABILITY_IDS } from "./capabilities";
+export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
+export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
 export interface Manifest {
   schema: "mini.app/v1";
@@ -597,6 +596,15 @@ export interface TrustKeepBody { ids: string[]; days?: number }
 export interface TrustKeepResult { kept: TrustLine[]; skipped: { id: string; reason: "not_found" | "org_line" | "not_a_yes" | "has_end" }[] }
 /** `GET /api/v1/trust/export` (spec 6.10): every line, request ids left out. */
 export interface TrustExport { format: "mini-trust.v1"; exportedAt: number; device: { name: string; os: string }; lines: TrustLine[] }
+/**
+ * `GET /api/v1/trust/stain-stats` (Labs "Stain", shell only): Stain's own health check over the last `days` days, kept only on
+ * this device. Counts and durations only. `stained` counts the stained cards the person was asked; `allowed` and `denied` their
+ * own Allow once and Don't allow on them; `vouched` the allowed ones that carried a vouch. `vouchShare` is `vouched / (allowed +
+ * denied)` (null when nothing was decided) and `medianVouchMs` the median time from a card being made to the first vouch on it
+ * (null with no vouch). `theatre` is the spec's kill criterion: at least 10 decided and more than 3 in 10 vouched, or at least 5
+ * vouches and a median under 2 seconds.
+ */
+export interface StainStats { days: number; stained: number; allowed: number; denied: number; vouched: number; vouchShare: number | null; medianVouchMs: number | null; theatre: boolean }
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
@@ -804,7 +812,10 @@ export type BridgeMessage =
   | { mini: 1; type: "seam.crossed"; kind: "text" | "link" | "file" | "image"; via?: "paste" | "drop"; landing?: string }
   // App → shell: this frame copied something or started (or ended) a drag (`./seam` `parseSeamLifted`, CONTRACT § 5 "Seam crossings").
   // Nothing about what (`place`, ids only, is where in the app, set with `mini.seam.place`); the SDK sends it by itself. The shell uses it to tell a paste or drop from another pane from one from outside Mini.
-  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean> }
+  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean>; source?: string }
+  // App → shell: the passage a lift named with `source` (a token, ids only, `mini.seam.source`) changed in the app since (`mini.seam.changed`,
+  // `./seam` `parseSeamChanged`). Nothing about how. The seam's ledger may then offer "Take the change"; only the person's press runs it.
+  | { mini: 1; type: "seam.changed"; source: string }
   // App → shell: One surface (labs `surface`; `./oneSurface`, CONTRACT § 5 "One surface"). An item here is the same object as an item in
   // another app; the shell keeps the links on this device and answers with the commands `surface.state` and `surface.take`. Ignored with the lab off.
   | { mini: 1; type: "surface.hello" }

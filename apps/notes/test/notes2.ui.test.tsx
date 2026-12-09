@@ -367,6 +367,25 @@ describe("Trash", () => {
     expect(host.querySelector(".trash-open")?.textContent).toBe("Trash");
   });
 
+  it.each(["Empty Trash", "Delete permanently"])("ignores stale %s confirmation after Cancel", async (action) => {
+    apiMocks.trash.mockResolvedValue([GONE]);
+    sdk.params = { trash: true };
+    await mount();
+    if (action === "Delete permanently") await click(host.querySelector(".item") ?? undefined);
+    const open = () => buttons(new RegExp(`^${action}$`))[0];
+    await click(open());
+    const dialog = document.querySelector('[role="dialog"]');
+    const cancel = [...(dialog?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Cancel");
+    const confirm = [...(dialog?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === action);
+    if (!cancel || !confirm) throw new Error("Trash confirmation missing");
+    await act(() => { cancel.click(); confirm.click(); confirm.click(); });
+    expect(apiMocks.remove).not.toHaveBeenCalled();
+    expect(sdk.toast).not.toHaveBeenCalledWith(expect.stringContaining("deleted permanently"));
+    await click(open());
+    await click(buttons(new RegExp(`^${action}$`)).pop());
+    expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith(GONE.id, "local:ws_1", true, GONE.trashedAt);
+  });
+
   it("requires a fresh Empty Trash review if another note arrives before confirmation", async () => {
     const newer = { ...GONE, id: "n_8", title: "Another deleted note", text: "Another deleted note", trashedAt: 2_000 };
     apiMocks.trash.mockResolvedValue([GONE]);

@@ -969,6 +969,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
     }
     // Stain: a stained call the person vouched for and allowed once leaves a one-day record in the ledger (never a yes).
     trust::vouched(state, &r, now)?;
+    // Stain's own health check: the person's Allow once or Don't allow on a stained card, and whether it carried a vouch.
+    crate::stain_stats::decided(state, &r, by, now);
     if r.kind == RequestKind::AgentConnect {
         if let Some(agent_id) = r.detail.get("agentId").and_then(|v| v.as_str()) {
             state.store.agent_set_status(agent_id, if decision == Decision::Deny { "denied" } else { "active" })?;
@@ -1874,6 +1876,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     crate::leash::narrow_to_task(&mut nr);
                 }
                 let request = create_request_bound(state, nr, Some(&hash))?;
+                // Stain's own health check: one stained card the person is asked, counted once when it is made.
+                if crate::stain_stats::counts(&request) {
+                    crate::stain_stats::note(state, crate::stain_stats::Count::Stained, request.created_at);
+                }
                 if let Some((policy_detail, _)) = &routed {
                     crate::policy::route_to_admins(state, &request, &ctx, policy_detail);
                 }

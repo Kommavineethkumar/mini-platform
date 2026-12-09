@@ -83,6 +83,29 @@ describe("with the switch on", () => {
     expect(root.querySelector("[role=group]")?.textContent).not.toContain("fern.example");
   });
 
+  it("does not forget after Cancel and claims a fresh confirmation only once", async () => {
+    const forget = vi.spyOn(L.snapshots(), "forgetAll");
+    try {
+      await show();
+      await press("Forget what Mini saw");
+      const cancel = button("Cancel"), stale = button("Forget");
+      if (!cancel || !stale) throw new Error("Missing Forget review controls");
+      await act(() => { cancel.click(); stale.click(); });
+      await settle();
+      expect(forget).not.toHaveBeenCalled();
+      expect(await L.snapshots().count()).toBe(2);
+      await press("Forget what Mini saw");
+      const fresh = button("Forget");
+      if (!fresh) throw new Error("Missing fresh Forget review");
+      await act(() => { fresh.click(); fresh.click(); });
+      await settle();
+      expect(forget).toHaveBeenCalledTimes(1);
+      expect(await L.snapshots().count()).toBe(0);
+    } finally {
+      forget.mockRestore();
+    }
+  });
+
   it("Cancel keeps everything", async () => {
     await show();
     await press("Forget what Mini saw");

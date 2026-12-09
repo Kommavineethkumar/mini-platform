@@ -95,7 +95,9 @@ export function App() {
   const [bookmarkPending, setBookmarkPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, paintDraft] = useState("");
+  const currentDraft = useRef("");
+  const setDraft = useCallback((text: string) => { currentDraft.current = text; paintDraft(text); }, []);
   const [openedRevision, setOpenedRevision] = useState<string>();
   const draftRevision = useRef(0);
   const writingFile = useRef(false);
@@ -113,13 +115,24 @@ export function App() {
   const [checkpointRows, setCheckpointRows] = useState<Checkpoint[]>([]);
   const [diffText, setDiffText] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
-  const [restoreTarget, setRestoreTarget] = useState<RestoreChoice | null>(null);
+  const [restoreTarget, paintRestoreTarget] = useState<RestoreChoice | null>(null);
+  const activeRestoreTarget = useRef<RestoreChoice | null>(null);
+  const setRestoreTarget = (choice: RestoreChoice | null) => {
+    activeRestoreTarget.current = choice ? { ...choice } : null;
+    paintRestoreTarget(activeRestoreTarget.current);
+  };
   const restoreComparison = useRef<RestoreChoice | null>(null);
   const [restoring, setRestoring] = useState(false);
   const restoreFlight = useRef(false);
   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
+  const [pendingNav, paintPendingNav] = useState<(() => void) | null>(null);
+  const currentPendingNav = useRef<typeof pendingNav>(null);
+  const setPendingNav = useCallback((action: typeof pendingNav) => {
+    const review = action ? () => action() : null;
+    currentPendingNav.current = review;
+    paintPendingNav(() => review);
+  }, []);
   const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
   const setNameDialog = (next: typeof nameDialog) => {
@@ -148,7 +161,7 @@ export function App() {
   const dirty = edit && !!preview && draft !== (rawText(preview) ?? "");
   dirtyRef.current = dirty;
   /** Unsaved edits are never dropped silently: navigation asks first, then runs `action`. */
-  const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(() => action); else action(); }, []);
+  const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(action); else action(); }, [setPendingNav]);
   const loadFolder = useCallback(async (folder: string, force = false): Promise<FileEntry[]> => {
     if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
     const request = ++folderRequest.current;
@@ -292,8 +305,15 @@ export function App() {
     finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
   checkpointAction.current = createCheckpoint;
-  const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => () => {}); else { setEdit(false); setDraft(rawText(preview) ?? ""); } };
-  const discardAndGo = () => { const go = pendingNav; setPendingNav(null); setEdit(false); setDraft(rawText(preview) ?? ""); dirtyRef.current = false; go?.(); };
+  const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => {}); else { setEdit(false); setDraft(rawText(preview) ?? ""); } };
+  const discardAndGo = () => {
+    if (!pendingNav || currentPendingNav.current !== pendingNav) return;
+    setPendingNav(null);
+    setEdit(false);
+    setDraft(rawText(preview) ?? "");
+    dirtyRef.current = false;
+    pendingNav();
+  };
   const openNameDialog = (mode: NameMode, target: string) => { setNameDialog({ mode, target, workspace: mini.context?.workspace }); setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : ""); setNameError(""); };
   const restoreNow = async ({ checkpoint: target, review }: RestoreChoice) => {
     if (restoreFlight.current) return;
@@ -302,6 +322,14 @@ export function App() {
     try { await api.restore(target.id, review); setRestoreTarget(null); await openFile(target.path, true); await loadCheckpointList(target.path); mini.ui.toast("Checkpoint restored"); }
     catch (e) { restoreComparison.current = null; setRestoreTarget(null); setDiffText(""); setError(explain(e)); }
     finally { restoreFlight.current = false; setRestoring(false); }
+  };
+  const confirmRestore = (target: RestoreChoice) => {
+    if (activeRestoreTarget.current !== target || restoreFlight.current) return;
+    activeRestoreTarget.current = null;
+    if (dirtyRef.current) {
+      setRestoreTarget(null);
+      guard(() => void restoreNow(target));
+    } else void restoreNow(target);
   };
   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
   const submitName = async () => {
@@ -330,14 +358,18 @@ export function App() {
         else if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
-        if (!edit || selection !== original) throw new Error("Reopen Save a copy from the file you are editing.");
+        const workspace = nameDialog.workspace, originalView = previewRequest.current;
+        if (workspace !== mini.context?.workspace || !edit || selection !== original) {
+          throw new Error("The file or workspace changed. Reopen Save a copy from the file you are editing.");
+        }
         const folder = parent(original);
         const destination = joinPath(folder, name);
         if (destination === original) throw new Error("Choose a different name for the copy.");
-        await api.create(destination, draft);
+        await api.create(destination, currentDraft.current);
         setNameDialog(null);
-        if (path === folder) await loadFolder(folder, true);
-        mini.ui.toast(`Saved a copy as ${name}`);
+        if (workspace !== mini.context?.workspace) return;
+        if (path === folder && originalView === previewRequest.current) await loadFolder(folder, true);
+        if (workspace === mini.context?.workspace) mini.ui.toast(`Saved a copy as ${name}`);
       } else {
         const workspace = nameDialog.workspace;
         const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
@@ -372,15 +404,16 @@ export function App() {
       return;
     }
     const revision = draftRevision.current;
+    const text = currentDraft.current;
     const view = previewRequest.current;
     writingFile.current = true;
     setSavingFile(true);
     setSaveError("");
     try {
-      const saved = await api.write(selection, draft, openedRevision);
+      const saved = await api.write(selection, text, openedRevision);
       if (view !== previewRequest.current) return;
       setOpenedRevision(saved.revision);
-      setPreview((old) => old ? { ...previewOf(selection, draft, saved.bytes), hint: old.hint } : old);
+      setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const unchanged = revision === draftRevision.current;
       if (unchanged) setEdit(false);
       setError("");
@@ -502,7 +535,7 @@ export function App() {
     if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false })}</div>;
-    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => { draftRevision.current++; setDraft(e.currentTarget.value); }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
+    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => { const text = e.currentTarget.value; draftRevision.current++; dirtyRef.current = text !== (rawText(preview) ?? ""); setDraft(text); }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
   };
 
   const shell = inShell();
@@ -553,6 +586,6 @@ export function App() {
       <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
-    {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => { const target = restoreTarget; if (dirtyRef.current) { setRestoreTarget(null); guard(() => void restoreNow(target)); } else void restoreNow(target); }}>Restore file</Button></>}><p class="restore-copy">Restore only if the current file still matches this comparison.</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreTarget.diff}</pre></Dialog>}
+    {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => confirmRestore(restoreTarget)}>Restore file</Button></>}><p class="restore-copy">Restore only if the current file still matches this comparison.</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreTarget.diff}</pre></Dialog>}
   </main>;
 }

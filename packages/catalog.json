@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.10.0",
-    "sha256": "e1a2c887b8dd7f3f8d53c12e647e28944275ea9ee77f92146899736700221049",
-    "size": 969701,
+    "sha256": "43374e801606c1cc8618a0b55966f8e1ac876b9c043ffdc480943655340b5200",
+    "size": 983014,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3933,6 +3933,13 @@
           "type": "boolean",
           "title": "Labs: Notebook",
           "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsWakeLater",
+          "type": "boolean",
+          "title": "Labs: Wake me later",
+          "description": "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],

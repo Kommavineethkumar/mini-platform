@@ -15,7 +15,8 @@ import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine }
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep } from "@mini/types/oneSurface";
 import { BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG, deleteWords, separateWords, surfaceRefusal, tooLongForSticky } from "./surface";
-import { createLandings, landedEdit, landSeams, placeSeams, SEAM_UNDO, seamUndoRefusal, undoLanding } from "./seams";
+import { createLandings, createSources, landedEdit, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamUndoRefusal, sourceChangedSeam, sourceSeams, swapLanding, undoLanding } from "./seams";
+import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
 
@@ -116,7 +117,12 @@ export function App() {
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
   const [trashError, setTrashError] = useState<string | null>(null);
-  const [confirmPurge, setConfirmPurge] = useState<PurgeChoice | null>(null);
+  const [confirmPurge, paintConfirmPurge] = useState<PurgeChoice | null>(null);
+  const purgeReview = useRef<PurgeChoice | null>(null);
+  const setConfirmPurge = (choice: PurgeChoice | null) => {
+    purgeReview.current = choice;
+    paintConfirmPurge(choice);
+  };
   const [purging, setPurging] = useState(false);
   const purgeFlight = useRef(false);
   const [createLink, setCreateLink] = useState<string | null>(null);
@@ -133,6 +139,16 @@ export function App() {
   const shownSel = useRef(sel); shownSel.current = sel;
   // Living seams (labs): a copy or drag from here names the note it came from (its id only), so the seam can bring you back.
   useEffect(() => placeSeams(() => (shownSel.current.kind === "note" ? shownSel.current.id : null)), []);
+  // Living seams, a living source (labs; src/seams.ts): a passage copied or dragged out of the note being written is
+  // followed through this pane's edits, in memory only; the first time it reads differently, Notes says so by its token,
+  // and the seam's "Take the change" asks for it as it reads now. A cut leaves nothing to follow.
+  const sources = useRef(createSources((token) => sourceChangedSeam(token)));
+  useEffect(() => sourceSeams((how) => {
+    const ta = taRef.current;
+    const open = shownSel.current;
+    if (how === "cut" || !ta || open.kind !== "note" || ta.ownerDocument.activeElement !== ta) return null;
+    return sources.current.add(open.id, ta.value, ta.selectionStart, ta.selectionEnd);
+  }), []);
   const pending = useRef<string | null>(null);
   const timer = useRef<number>();
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
@@ -357,6 +373,9 @@ export function App() {
     return true;
   }, [runSave]);
   const onInput = (text: string) => {
+    // A passage lifted from this note is followed through the edit (a living source, above).
+    const drawn = shownSel.current;
+    if (drawn.kind === "note") sources.current.seen(drawn.id, text);
     navigation.current++;
     setDraft(text); pending.current = text; setSave("idle");
     window.clearTimeout(timer.current);
@@ -689,7 +708,7 @@ export function App() {
     await restoreNote(last.id);
   };
   const purge = async (target: PurgeChoice) => {
-    if (purgeFlight.current) return;
+    if (purgeFlight.current || purgeReview.current !== target) return;
     const ws = workspace.current;
     setConfirmPurge(null);
     if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
@@ -899,6 +918,31 @@ export function App() {
     announce("Took it back out of the note.");
     return { ok: true };
   };
+  // Take the change into what landed here: swap it for the passage as it reads where it came from, through the same path
+  // as typing, only while the note is open in this pane and what landed is still as it landed. Undo afterwards puts back
+  // what the first paste replaced.
+  const seamUpdateActs = useRef(async (_i: unknown): Promise<{ ok: boolean; reason?: string }> => ({ ok: false }));
+  seamUpdateActs.current = async (input) => {
+    const { landing: token, text } = (input ?? {}) as { landing?: unknown; text?: unknown };
+    const l = landings.current.get(token);
+    if (!l || typeof token !== "string") return { ok: false, reason: "Notes no longer knows where that went." };
+    if (typeof text !== "string" || !text.trim() || text.length > SEAM_TAKE_MAX) return { ok: false, reason: "Notes could not take that change." };
+    const open = selRef.current;
+    const no = seamUndoRefusal({
+      readOnly: readOnlyRef.current, conflict: !!conflictRef.current,
+      trash: open.kind === "trash" || (open.kind === "none" && viewScope === "trash"),
+      locked: open.kind === "note" && deletingRef.current?.id === open.id,
+      openNote: open.kind === "note" ? open.id : null,
+    }, l.noteId);
+    if (no) return { ok: false, reason: no };
+    const next = swapLanding(draftRef.current, l, text);
+    if (next === null) return { ok: false, reason: "It was changed since, so Notes left it as it is." };
+    l.at = next.at; l.inserted = text;
+    draftRef.current = next.draft;
+    onInput(next.draft);
+    announce("Took the change into the note.");
+    return { ok: true };
+  };
   useEffect(() => {
     const offLand = landSeams((e) => {
       const ta = taRef.current;
@@ -913,7 +957,14 @@ export function App() {
       };
     });
     const offUndo = mini.handle(SEAM_UNDO, (input: unknown) => seamUndoActs.current(input));
-    return () => { offLand(); offUndo(); };
+    // A living source: the passage as it reads now, only on the person's "Take the change" in the seam's ledger.
+    const offSource = mini.handle(SEAM_SOURCE, (input: unknown) => {
+      const open = shownSel.current;
+      if (open.kind === "note") sources.current.seen(open.id, draftRef.current);
+      return sources.current.take((input as { source?: unknown } | null | undefined)?.source);
+    });
+    const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => seamUpdateActs.current(input));
+    return () => { offLand(); offUndo(); offSource(); offUpdate(); };
   }, []);
   // Passing paper's Copy (src/duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of the
   // note open here; only on their second press after Undo does it ask to delete that copy (to Trash, and only while unchanged).

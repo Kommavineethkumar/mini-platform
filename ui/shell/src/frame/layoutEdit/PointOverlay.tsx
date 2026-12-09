@@ -274,15 +274,23 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   const [pos, setPos] = useState(at);
   // The page lights the row if the app has it, else the section.
   const open = () => openAppSettings(fp.appId, fp.part.section, fp.part.row);
-  // Undo from its button: when the button goes (nothing left to undo), focus moves to the control that was put back.
+  // Undo from its button: when the button goes (nothing left to undo), focus moves to the control that was put back. That control
+  // is off while the app saves, so focus waits on the panel itself until then. Left on the page, the shell's focus keeper would
+  // hand it to the app's frame, the window would lose focus and pointing would end with the panel.
+  const [refocus, setRefocus] = useState(0);
   const undoAndRefocus = () => {
-    undoPointChange();
-    requestAnimationFrame(() => {
-      const el = ref.current;
-      if (!el || el.contains(document.activeElement)) return;
-      el.querySelector<HTMLElement>('.pt-ctl select, .pt-row [role="switch"], .pt-link, button')?.focus({ preventScroll: true });
-    });
+    if (!undoPointChange() || pointUndo.peek().length) return;
+    ref.current?.focus({ preventScroll: true });
+    setRefocus((n) => n + 1);
   };
+  const saving = vals?.saving ?? null;
+  useEffect(() => {
+    const el = ref.current;
+    if (!refocus || saving || !el) return;
+    const a = document.activeElement;
+    if (a && a !== el && el.contains(a)) return;
+    el.querySelector<HTMLElement>('.pt-ctl select:not(:disabled), .pt-row [role="switch"]:not(:disabled), .pt-link, button')?.focus({ preventScroll: true });
+  }, [refocus, saving]);
   useFocusScope(ref, { trap: true, restore: false, first: '.pt-ctl select, .pt-row [role="switch"], .pt-link, button' });
   useEffect(() => {
     if (defs) announce(`${fp.part.label} settings. In ${app} settings${setting ? `, ${setting.title}` : `, under ${where}`}.${kind ? " It changes here at once." : ""}`, { key: "point" });
@@ -297,7 +305,7 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   }, [at.x, at.y, !!setting, live, !!undo]);
   return (
     <div ref={ref} class="pt-panel" role="dialog" aria-modal="false" aria-labelledby={`${ids}-t`} aria-describedby={`${ids}-d`} data-mle-ui="" data-ready={ready ? "1" : "0"}
-      data-point-app={fp.appId} style={{ left: pos.x, top: pos.y, width: PANEL_W }}>
+      data-point-app={fp.appId} tabIndex={-1} style={{ left: pos.x, top: pos.y, width: PANEL_W }}>
       <div class="pt-head"><b id={`${ids}-t`}>{fp.part.label} settings</b><span id={`${ids}-d`}>{live ? `Changes apply at once and are saved in ${app} settings` : `${app} keeps them in its own settings`}</span></div>
       <div class="pt-rows">
         {setting && kind && live && vals

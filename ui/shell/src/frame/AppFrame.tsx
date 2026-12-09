@@ -14,6 +14,7 @@ import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
+import { sourceChanged } from "../state/seamTake";
 import { cableSelection } from "../state/cablesStore";
 import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
@@ -419,6 +420,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "seam.lifted": // Living seams (labs): this pane copied or started a drag; a hidden frame's copy only makes the last copy unknown
           recordAppLift({ app: a.id, item: it.id }, msg, { hidden: hid });
+          break;
+        case "seam.changed": // Living seams (labs): what this pane lifted changed here since; marks the crossings, moves nothing
+          sourceChanged(it.id, msg.source, a.manifest.name);
           break;
         case "glass.panels":
           glass.report(msg.panels);

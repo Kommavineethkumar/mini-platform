@@ -78,7 +78,13 @@ struct T {
 
 impl T {
     async fn start() -> T {
+        T::start_with(|_| {}).await
+    }
+    /// [`T::start`] with the profile seeded first (for example a signed-in Portal account).
+    async fn start_with(seed: impl FnOnce(&Path)) -> T {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("profile")).unwrap();
+        seed(&dir.path().join("profile"));
         let host =
             HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).worker(Arc::new(Ok200)).build().unwrap().serve().await.unwrap();
         std::fs::create_dir_all(dir.path().join("pkgs")).unwrap();
@@ -666,6 +672,206 @@ async fn a_vouched_send_allowed_once_leaves_a_one_day_record_that_covers_nothing
         let (st, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", bad.clone()).await;
         assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "{bad}: {r}");
     }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_agent_asks_whether_an_address_its_stained_call_carries_is_the_persons_own() {
+    // One signed-in Portal account: its address is the person's own; its organization's domain is not.
+    let t = T::start_with(|profile| {
+        let s = mini_store::Store::open(&profile.join("mini.db")).unwrap();
+        s.account_upsert(&mini_store::AccountRow {
+            id: "acct1".into(),
+            portal_url: "http://127.0.0.1:9".into(),
+            user: json!({ "id": "u1", "email": "Me@Acme.test", "name": "Me" }),
+            me: json!({ "orgs": [{ "id": "org1", "name": "Acme", "workspaces": [] }] }),
+            status: "online".into(),
+            token_item: None,
+            created_at: now_ms(),
+            updated_at: now_ms(),
+        })
+        .unwrap();
+    })
+    .await;
+    let own_url = format!("{}/api/v1/cap/actions.invoke/own", t.host.url());
+    let stain = json!({"from": ["mail.example"], "to": "acme.test"});
+    let input = json!({"to": ["Me <me@acme.test>", "other@elsewhere.example; colleague@acme.test"], "text": "the booking ref"});
+    let (_, r) = t.invoke_stained("work.send.v1", input, "run_1", stain.clone()).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+    let own = |body: Value| call("POST", own_url.clone(), &t.agent, Some(body));
+    let activity = || async {
+        let (st, r) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+        assert_eq!(st, 200, "{r}");
+        r.as_array().cloned().or_else(|| r["items"].as_array().cloned()).unwrap_or_default().len()
+    };
+    let (_, before) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    let rows = activity().await;
+
+    // The person's own address, carried in the call's input: true, in any case and with spaces around it.
+    for v in ["me@acme.test", "ME@acme.TEST", "  me@acme.test "] {
+        let (st, r) = own(json!({"request": id, "value": v})).await;
+        assert_eq!((st, &r), (200, &json!({"own": true})), "{v}");
+    }
+    // An address the call carries that is not the person's: false. One at their organization's domain is not theirs either.
+    for v in ["other@elsewhere.example", "colleague@acme.test"] {
+        let (st, r) = own(json!({"request": id, "value": v})).await;
+        assert_eq!((st, &r), (200, &json!({"own": false})), "{v}");
+    }
+    // Asking changes nothing and logs nothing.
+    assert_eq!(t.sh("GET", &format!("/api/v1/requests/{id}"), None).await.1, before);
+    assert_eq!(activity().await, rows);
+    // The person's own address in a call that doesn't carry it: false, so the op can't test arbitrary addresses.
+    let (_, r) = t.invoke_stained("work.send.v1", json!({"to": "other@elsewhere.example", "text": "x"}), "run_1", stain.clone()).await;
+    let elsewhere = r["request"].as_str().unwrap().to_string();
+    let (st, r) = own(json!({"request": elsewhere, "value": "me@acme.test"})).await;
+    assert_eq!((st, &r), (200, &json!({"own": false})), "not in the input");
+
+    // Asked wrong: no request, no value, a value that isn't an address.
+    for body in [
+        json!({"value": "me@acme.test"}),
+        json!({"request": id}),
+        json!({"request": id, "value": ""}),
+        json!({"request": id, "value": 5}),
+        json!({"request": id, "value": "me"}),
+        json!({"request": id, "value": "@acme.test"}),
+        json!({"request": id, "value": "me@"}),
+        json!({"request": id, "value": "me@a@acme.test"}),
+        json!({"request": id, "value": format!("{}@acme.test", "a".repeat(320))}),
+    ] {
+        let (st, r) = own(body.clone()).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{body}: {r}");
+    }
+    // A request with no stain.
+    let plain = t.asked("work.send.v1", json!({"to": "me@acme.test", "text": "x"}), "run_1").await;
+    let (st, r) = own(json!({"request": plain, "value": "me@acme.test"})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_stained")), "{r}");
+    // Another app, and the same app calling as itself rather than as the agent that made the request.
+    let other = t
+        .install(
+            json!({
+                "schema": "mini.app/v1", "id": "dev.test.other", "name": "Other", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+                "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+                "capabilities": [{"id": "actions.invoke", "as": "agent", "reason": "Run tasks"}]
+            }),
+            &["actions.invoke"],
+        )
+        .await;
+    let (st, _) = call("POST", own_url.clone(), &other, Some(json!({"request": id, "value": "me@acme.test"}))).await;
+    assert_eq!(st, 403);
+    let (_, r) = call(
+        "POST",
+        format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()),
+        &t.agent,
+        Some(json!({ "action": "work.send.v1", "input": {"to": "me@acme.test", "text": "x"}, "stain": stain })),
+    )
+    .await;
+    let as_app = r["request"].as_str().expect("an app's stained call asks").to_string();
+    let (st, _) = own(json!({"request": as_app, "value": "me@acme.test"})).await;
+    assert_eq!(st, 403);
+    // A decided request.
+    let (st, _) = t.decide(&id, json!({"decision": "deny"})).await;
+    assert_eq!(st, 200);
+    let (st, r) = own(json!({"request": id, "value": "me@acme.test"})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("decided")), "{r}");
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- Stain's own health check
+
+/// Every value in the stain stats body is a number, a bool or null: nothing from a call's input, its sites or recipients.
+fn numbers_only(body: &Value) {
+    let o = body.as_object().unwrap_or_else(|| panic!("an object: {body}"));
+    let keys: Vec<&str> = o.keys().map(String::as_str).collect();
+    assert_eq!(keys.len(), 8, "{body}");
+    for k in ["days", "stained", "allowed", "denied", "vouched", "vouchShare", "medianVouchMs", "theatre"] {
+        assert!(o.contains_key(k), "{k} in {body}");
+    }
+    assert!(o.values().all(|v| v.is_number() || v.is_boolean() || v.is_null()), "numbers only: {body}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stain_stats_count_cards_decisions_and_vouch_speeds_and_only_the_shell_reads_them() {
+    let t = T::start().await;
+    let stats = || async {
+        let (st, r) = t.sh("GET", "/api/v1/trust/stain-stats", None).await;
+        assert_eq!(st, 200, "{r}");
+        numbers_only(&r);
+        r
+    };
+    let counts = |r: &Value| (r["stained"].as_u64(), r["allowed"].as_u64(), r["denied"].as_u64(), r["vouched"].as_u64());
+    let vouch_op = |body: Value| call("POST", format!("{}/api/v1/cap/actions.invoke/vouched", t.host.url()), &t.agent, Some(body));
+
+    // Nothing yet.
+    let r = stats().await;
+    assert_eq!(counts(&r), (Some(0), Some(0), Some(0), Some(0)), "{r}");
+    assert_eq!((r["days"].as_u64(), &r["vouchShare"], &r["medianVouchMs"], &r["theatre"]), (Some(30), &json!(null), &json!(null), &json!(false)), "{r}");
+
+    // A call with no stain that asks is not a stained card.
+    t.asked("work.save.v1", json!({"path": "/w/plain.txt"}), "run_1").await;
+    assert_eq!(stats().await["stained"], 0);
+
+    // A stained card is counted once, when it is made; the first vouch on it is timed, an Undo and a second vouch are not.
+    let stain = json!({"from": ["mail.example"], "to": "evil.example", "washed": {"count": 1, "of": 3}});
+    let (_, r) = t.invoke_stained("work.send.v1", json!({"to": "secret-recipient@evil.example", "text": "secret booking ref"}), "run_1", stain.clone()).await;
+    let first = r["request"].as_str().expect("a stained call asks").to_string();
+    let r = stats().await;
+    assert_eq!(counts(&r), (Some(1), Some(0), Some(0), Some(0)), "{r}");
+    let (st, out) = vouch_op(json!({"request": first, "vouched": {"count": 2, "of": 3}})).await;
+    assert_eq!(st, 200, "{out}");
+    let (st, _) = vouch_op(json!({"request": first, "vouched": null})).await;
+    assert_eq!(st, 200);
+    let (st, _) = vouch_op(json!({"request": first, "vouched": {"count": 1, "of": 3}})).await;
+    assert_eq!(st, 200);
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{first}"), None).await;
+    assert!(req["detail"]["stainVouchMs"].as_i64().is_some_and(|ms| ms >= 0), "the first vouch is marked on the request: {req}");
+    let r = stats().await;
+    assert!(r["medianVouchMs"].as_i64().is_some_and(|ms| ms >= 0), "one sample: {r}");
+    assert_eq!(r["theatre"], false, "one sample is too few to judge: {r}");
+
+    // The person's Allow once counts as allowed, and as vouched since it carried a vouch.
+    let (st, _) = t.decide(&first, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200);
+    let r = stats().await;
+    assert_eq!(counts(&r), (Some(1), Some(1), Some(0), Some(1)), "{r}");
+    assert_eq!(r["vouchShare"], 1.0, "{r}");
+
+    // Don't allow counts as denied; an Allow once with no vouch counts as allowed only.
+    let (_, r) = t.invoke_stained("work.edit.v1", json!({"path": "/w/d.txt", "text": "x"}), "run_1", stain.clone()).await;
+    let denied = r["request"].as_str().unwrap().to_string();
+    t.decide(&denied, json!({"decision": "deny"})).await;
+    let (_, r) = t.invoke_stained("work.edit.v1", json!({"path": "/w/o.txt", "text": "x"}), "run_1", stain.clone()).await;
+    let once = r["request"].as_str().unwrap().to_string();
+    t.decide(&once, json!({"decision": "allow_once"})).await;
+    let r = stats().await;
+    assert_eq!(counts(&r), (Some(3), Some(2), Some(1), Some(1)), "{r}");
+    assert!((r["vouchShare"].as_f64().unwrap() - 1.0 / 3.0).abs() < 1e-9, "{r}");
+    assert_eq!(r["theatre"], false, "fewer than ten decided and one sample: {r}");
+
+    // Five fast vouches: the median is under two seconds, so the check may have become a habit.
+    for i in 0..4 {
+        let (_, r) = t.invoke_stained("work.edit.v1", json!({"path": format!("/w/f{i}.txt"), "text": "x"}), "run_1", stain.clone()).await;
+        let id = r["request"].as_str().unwrap().to_string();
+        let (st, out) = vouch_op(json!({"request": id, "vouched": {"count": 1, "of": 3}})).await;
+        assert_eq!(st, 200, "{out}");
+    }
+    let r = stats().await;
+    assert_eq!(counts(&r), (Some(7), Some(2), Some(1), Some(1)), "pending cards are stained, not decided: {r}");
+    assert!(r["medianVouchMs"].as_i64().is_some_and(|ms| ms < 2_000), "{r}");
+    assert_eq!(r["theatre"], true, "{r}");
+    let body = r.to_string();
+    for word in ["mail.example", "evil.example", "secret", "work.", "run_1", "req"] {
+        assert!(!body.contains(word), "{word} in {body}");
+    }
+
+    // Only the shell reads it: not the CLI, not the agent app, not another app.
+    let url = format!("{}/api/v1/trust/stain-stats", t.host.url());
+    for (who, token) in [("cli", t.host.cli_token.clone()), ("agent app", t.agent.clone())] {
+        let (st, r) = call("GET", url.clone(), &token, None).await;
+        assert_eq!(st, 403, "{who}: {r}");
+    }
+    let (_, tok) = t.sh("POST", "/api/v1/apps/dev.test.work/token", Some(json!({ "instance": "i2" }))).await;
+    let (st, r) = call("GET", url.clone(), tok["token"].as_str().unwrap(), None).await;
+    assert_eq!(st, 403, "another app: {r}");
     t.host.stop().await.unwrap();
 }
 

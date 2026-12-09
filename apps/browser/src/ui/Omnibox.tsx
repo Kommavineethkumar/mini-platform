@@ -184,7 +184,7 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
           ); })}
-          <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> {changeOf(rows[sel]) ? "open at the change" : "go"}</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
+          <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> {changeOf(enterPick(text, rows, sel, moved.current && query === text, settings.value.searchEngine)) ? "open at the change" : "go"}</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
         </div>
       )}
     </div>
