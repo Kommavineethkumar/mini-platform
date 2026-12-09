@@ -200,4 +200,15 @@ describe("stylesheet rules", () => {
     expect(css).toMatch(/\.chip:not\(\.mini-chip\):is\([^)]*button[^)]*\)::after[^}]*var\(--hit-sm\)/);
     expect(css).toMatch(/\.mini-switch::before[^}]*var\(--hit-sm\)/);
   });
+  it("the picker icon has its own reserved strip, so it never sits over the last segment (the M of AM)", () => {
+    const rule = (sel: string) => css.match(new RegExp(sel.replace(/[[\]().*+?^${}|]/g, "\\$&") + "\\s*\\{([^}]*)\\}"))?.[1] ?? "";
+    // the input pads its right side by the strip, and the strip is built from tokens
+    expect(rule('.inp[type="date"], .inp[type="time"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"]')).toMatch(/padding-right:\s*var\(--picker-room\)/);
+    expect(css).toMatch(/--picker-room:\s*calc\(var\(--sp-25\) \+ var\(--picker-w\) \+ var\(--sp-2\)\)/);
+    // the button is taken out of the flow into that strip, not left to share the line with the text
+    expect(css).toMatch(/::-webkit-calendar-picker-indicator\s*\{[^}]*position:\s*absolute/);
+    // and the edit area is limited to the content width left of the strip
+    expect(css).toMatch(/::-webkit-datetime-edit\s*\{[^}]*max-width:\s*100cqw[^}]*overflow:\s*hidden/);
+    expect(css).not.toMatch(/margin:\s*0 -3px 0 auto/);
+  });
 });
