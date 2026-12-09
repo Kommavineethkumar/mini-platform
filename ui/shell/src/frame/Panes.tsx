@@ -55,6 +55,7 @@ import { MiseCard } from "./MiseCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
 import { LentBand } from "./PassingPaper";
+import { paperDropRoom, paperHot, passByDrop } from "./paperDrop";
 import { LentScroll } from "./LentScroll";
 import { lockedPanes } from "../state/paneLocks";
 import { frameDef } from "./frames/registry";
@@ -228,6 +229,7 @@ function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null |
     const hit = document.elementsFromPoint?.(ev.clientX, ev.clientY).find((n) => (n as HTMLElement).dataset?.drop) as HTMLElement | undefined;
     const key = hit?.dataset.drop ?? (isOutside(ev) ? "tear" : null);
     dropHover.value = key;
+    paperHot.value = paperDropRoom(key);
     tearChip.value = key === "tear" ? { x: Math.max(64, Math.min(window.innerWidth - 64, ev.clientX)), y: Math.max(18, Math.min(window.innerHeight - 18, ev.clientY)) } : null;
   };
   const finish = (ev: PointerEvent | null, cancel: boolean) => {
@@ -237,13 +239,16 @@ function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null |
     window.removeEventListener("keydown", key, true);
     try { head.releasePointerCapture(e.pointerId); } catch { /* already released */ }
     if (!active) return;
-    const drop = cancel ? null : parseDrop(dropHover.value) ?? (ev && isOutside(ev) ? { kind: "tear" as const } : null);
+    // Passing paper (labs.paper): let go on another Room's row opens "Pass this pane…" with that Room picked; the pane stays put.
+    const passTo = cancel ? null : paperDropRoom(dropHover.value);
+    const drop = cancel || passTo ? null : parseDrop(dropHover.value) ?? (ev && isOutside(ev) ? { kind: "tear" as const } : null);
     const vis = el.getBoundingClientRect();
     settleInfo = { id: item.id, x: vis.left, y: vis.top };
     el.classList.remove("lifting");
     el.style.transform = "";
     dragging.value = null;
     dropHover.value = null;
+    paperHot.value = null;
     tearChip.value = null;
     if (drop) {
       if (drop.kind === "insert") insertItem(item.id, drop.index);
@@ -252,6 +257,7 @@ function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null |
       else if (drop.kind === "side") moveItem(item.id, { slot: "sidebar-panel" });
       else tearOff([item.id]);
     }
+    if (passTo) passByDrop(item, passTo);
     requestAnimationFrame(() => requestAnimationFrame(() => runSettle(el, item.id)));
   };
   const up = (ev: PointerEvent) => finish(ev, false);

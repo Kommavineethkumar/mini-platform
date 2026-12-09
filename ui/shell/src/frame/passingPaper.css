@@ -19,3 +19,8 @@
    inert, so hit-testing passes through to this layer; its focus shows as a ring on the pane, since the frame covers the layer. */
 .pp-scroll { position: absolute; touch-action: none; outline: none; }
 .pane:has(> .pp-scroll:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Drag it over (round twenty-five, frame/paperDrop.ts): while a pane is lifted, each other Room's row in the Rooms sidebar is
+   marked as a place to pass it; the row under the pointer lights up (rooms.css `data-over`) and says what letting go does. */
+.rm-row[data-pp-drop] { outline: 1px dashed var(--private); outline-offset: -2px; }
+.rm-row[data-pp-drop="hot"] { outline-style: solid; }
+.rm-row[data-pp-drop="hot"] .meta { color: var(--private); }

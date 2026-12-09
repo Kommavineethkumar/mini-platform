@@ -10,6 +10,8 @@
 // Round fourteen: a Copy to a room or a window first asks the app behind the pane for a duplicate (frame/paperDuplicate.ts), only
 // on the press of Hand across; the Copy pane opens what the app made ("Copy of Queue notes"), with Undo on its notice. An app that
 // makes none keeps today's Copy, and its notice says that it opens the same item.
+// Round twenty-five, drag it over: a pane dropped on another Room's row in the Rooms sidebar opens this dialog with that Room
+// picked (frame/paperDrop.ts); nothing crosses until Hand across is pressed.
 // Round eighteen: a Give with "Keep a copy for me" to a room or a window asks the app the same way, on the same press; the holder
 // gets the pane as it was, and the giver's pane turns to the duplicate. With none, the kept copy opens the same item, as before.
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -105,7 +107,11 @@ function PassDialog() {
   const [keepCopy, setKeepCopy] = useState(false);
   const [q, setQ] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
-  const [who, setWho] = useState<Holder | null>(null);
+  // A pane dropped on a Room's row (frame/paperDrop.ts) opens with that Room picked; the person still picks how and presses.
+  const [who, setWho] = useState<Holder | null>(() => {
+    const r = d.to ? rooms.peek().find((x) => x.id === d.to?.roomId && x.id !== currentRoomId.peek()) : undefined;
+    return r ? roomHolder(r) : null;
+  });
   const [msg, setMsg] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
   /** While the app makes its copy the dialog stays: a Copy the person pressed either lands or says why not. */

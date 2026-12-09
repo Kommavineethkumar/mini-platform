@@ -555,7 +555,8 @@ export const paper = signal<PaperState>(load());
 // Another window of this Mini recorded a pass (or ended one): follow it, so a lend ended there ends here at once.
 if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === PAPER_KEY) paper.value = load(); });
 /** The pane the "Pass this pane…" dialog is about, or null. */
-export const passDialogFor = signal<{ pane: PaneRef; params?: unknown } | null>(null);
+/** `to`: a Room picked before the dialog opened (a pane dropped on that Room in the sidebar, frame/paperDrop.ts); still only picked. */
+export const passDialogFor = signal<{ pane: PaneRef; params?: unknown; to?: { roomId: string } } | null>(null);
 /** Whether the "What crossed" panel is open. */
 export const crossedOpen = signal(false);
 /** Ticks while "What crossed" is open, so a lend's end time shows as it passes. */
