@@ -18,7 +18,7 @@ it("searches the exact latest text and discards results after the query changes"
   search.mockReset().mockReturnValueOnce(held).mockResolvedValue(latest);
   try {
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
-    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]')!;
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]') as HTMLInputElement;
     const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
     const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await act(() => { type("old"); enter(); enter(); });

@@ -201,7 +201,7 @@ it("keeps one Agent recipe save with the run that started it", async () => {
   let finish!: (value: Saved) => void;
   const pending = new Promise<Saved>(resolve => { finish = resolve; });
   const save = vi.spyOn(c, "saveRecipe").mockReturnValueOnce(pending).mockResolvedValue({ where: "recipes", title: "Next fixture recipe", recipeId: "new" });
-  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save as recipe")!;
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save as recipe") as HTMLButtonElement;
   try {
     await act(() => render(<RunView c={c} runId={first.id} />, root));
     await vi.waitFor(() => expect(button()).toBeTruthy());

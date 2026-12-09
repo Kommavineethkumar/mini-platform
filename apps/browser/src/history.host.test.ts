@@ -172,7 +172,7 @@ describe("the History page", () => {
     S.history.value = local;
     await act(() => render(h(HistoryPage, { onOpen: () => {} }), root));
     await settle();
-    const choice = root.querySelector<HTMLButtonElement>('[aria-label="Remove Fixture project from history"]')!;
+    const choice = root.querySelector<HTMLButtonElement>('[aria-label="Remove Fixture project from history"]') as HTMLButtonElement;
     expect(choice).toBeTruthy();
     await act(() => choice.click());
     await settle();
