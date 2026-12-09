@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "sentenceapp";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -669,6 +669,14 @@ export const LABS: readonly Lab[] = [
     sentence: "Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action (\"Open Notes beside Browser\", \"Start a 25-minute focus block\"), the parts it filled in highlighted and yours to change. Nothing runs until you say \"do it\" or press Return, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses.",
     where: "The command bar's microphone, or the command bar: \"Say a command\" (needs the Voice app)",
     switch: { kind: "core", key: "labs.sayit" },
+  },
+  // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
+  {
+    id: "sentenceapp",
+    name: "From sentence to app",
+    sentence: "Start an app in Builder from one sentence: the app forms beside it, each phrase lights the part of the app it made (hover a part and its words light), what Builder could not make is said plainly, and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit, and it goes to you only.",
+    where: "Builder: \"From a sentence\"",
+    switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsSentenceApp" },
   },
 ];
 

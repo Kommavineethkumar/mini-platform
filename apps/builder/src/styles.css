@@ -253,6 +253,41 @@ select.inp { padding-right: var(--sp-2); }
 .st-sw { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-15); }
 .st-live { display: grid; gap: var(--sp-1); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
 @media (max-width: 1039px) { .st { grid-template-columns: minmax(0, 1fr); } }
+/* From sentence to app (Labs, `labsSentenceApp`): the sentence and what Builder heard on the left, the app it made on the right.
+   A phrase and the parts it made light together. Parts arrive one after another; with Reduce Motion --t-stagger is 0, so at once. */
+.sa { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--r-panel); box-shadow: var(--card-shadow); padding: var(--pad); }
+.sa-say, .sa-app, .sa-heard { display: grid; gap: var(--sp-2); align-content: start; min-width: 0; }
+.sa-in { height: auto; padding: var(--sp-1) var(--sp-15); resize: vertical; line-height: 1.45; }
+.sa-sentence { font-size: var(--fs-body); line-height: 1.9; overflow-wrap: anywhere; }
+.sa-w { display: inline; font: inherit; color: inherit; background: var(--sel); border: 0; border-radius: var(--r-sm); padding: 1px var(--sp-05); cursor: default; box-shadow: inset 0 -1px 0 var(--accent); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.sa-w.miss { background: var(--warn-wash); box-shadow: inset 0 -1px 0 var(--warn-ink); text-decoration: line-through; text-decoration-color: var(--warn-ink); }
+.sa-w[data-lit="true"] { background: var(--accent); color: var(--on-accent); }
+.sa-w.miss[data-lit="true"] { background: var(--warn-wash); color: var(--warn-ink); box-shadow: inset 0 0 0 1px var(--warn-ink); }
+.sa-miss ul { display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+.sa-win { display: grid; gap: var(--sp-2); padding: var(--sp-25); border-radius: var(--r-in); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.sa-bar { display: flex; align-items: center; gap: var(--sp-1); padding-bottom: var(--sp-15); border-bottom: 1px solid var(--hair); }
+.sa-desc { overflow-wrap: anywhere; }
+.sa-parts { display: grid; gap: var(--sp-05); }
+.sa-li { animation: mini-line-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 8); }
+.sa-ex { border: 0; margin: 0; padding: 0; min-width: 0; }
+.sa-part { display: flex; width: 100%; text-align: left; font: inherit; color: inherit; border: 0; cursor: default; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-in); font-size: var(--fs-sm); background: var(--fill); box-shadow: inset 0 0 0 1px transparent; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.sa-part .txt { display: grid; min-width: 0; flex: 1; }
+.sa-part .txt > * { overflow-wrap: anywhere; }
+.sa-part .ico { flex: none; color: var(--muted); }
+.sa-part[data-asked="false"] { opacity: 0.75; }
+.sa-part[data-lit="true"] { opacity: 1; background: var(--sel); box-shadow: inset 0 0 0 1px var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; }
+.sa-part[data-lit="true"] .ico { color: var(--accent); }
+.sa-from { flex: none; }
+.sa-try { border-top: 1px solid var(--hair); padding-top: var(--sp-15); }
+.sa-try > summary { cursor: default; font-size: var(--fs-sm); color: var(--muted); padding-bottom: var(--sp-1); }
+.sa-sheet .cap-t { padding: 0 0 var(--sp-1); }
+.sa-who { border: 0; margin: 0; padding: 0; display: grid; gap: var(--sp-1); min-width: 0; }
+.sa-opt { display: flex; gap: var(--sp-15); align-items: flex-start; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-in); }
+.sa-opt:has(input:checked) { background: var(--sel); }
+.sa-opt.off { opacity: 0.7; }
+.sa-opt .txt { display: grid; gap: var(--sp-05); min-width: 0; }
+@media (max-width: 1039px) { .sa { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) { .sa-w[data-lit="true"], .sa-part[data-lit="true"] { outline: 2px solid Highlight; } }
 .plus { color: var(--ok-ink); } .minus { color: var(--danger-ink); }
 
 /* ---- copy: both labels share one cell, so the button keeps its size and only opacity changes */

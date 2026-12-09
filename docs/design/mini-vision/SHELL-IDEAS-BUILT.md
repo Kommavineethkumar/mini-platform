@@ -988,3 +988,35 @@ sentence and keeps every number one press away.
   (pure model), state/sayItStore.ts (runtime, followed through state/islandWire.ts), frame/SayItBar.tsx + sayIt.css,
   frame/sayItRun.ts (real catalog and steps, wired in Frame.tsx), frame/sayItCommands.ts, the microphone in frame/Palette.tsx.
   Tests: apps/voice/test/sayit.test.ts, state/sayIt.test.ts, frame/sayIt.ui.test.ts, state/labs.ui.test.ts.
+
+## From sentence to app (`portal.html#sentence`; CRITIQUE row 2/4/3: Replit Agent, Lovable, GPT builder, Shortcuts "describe")
+
+- Switch: Settings › Labs › From sentence to app (`sentenceapp`), off by default. It lives entirely in Builder, so the switch is
+  Builder's own setting `labsSentenceApp` (like Set up by talking and First look); without Builder installed it stays off.
+- Open it with "From a sentence" beside Builder's "Describe what to build" bar. One sentence (or one of the hub's three examples:
+  Timer, Snippets, Standup bot) and Form it. The app is made exactly the way "Draft with Agent" makes it: Builder's own reading
+  (`planFromPrompt`), or, when Agent is installed, the same read-only dry-run `agent.ask.v1` question (`agentPrompt`) checked field
+  by field (`parseAgentPlan`), then `applyPlan`. No new call, no new provider, nothing generated beyond Builder's blueprints.
+- "What I heard" shows the sentence again with each phrase that made something marked. On the right, "Your app" lists the app part
+  by part as it forms (What you see: top bar alert, its page, Dashboard widget, palette action, schedule, agent skill, bot pack;
+  What it does: its actions; What it can touch: each capability in the install review's own words), with the real running preview
+  under it. Hover or focus a phrase and the parts it made light; hover or focus a part and the words that made it light. A part no
+  word asked for is marked "with <blueprint>". Phrases Builder could not make ("posts one summary", "asks everyone", "at 09:30"
+  on a blueprint with no schedule) are struck through and listed under "What Builder could not make", each with a plain reason.
+  The word-to-part reading is local rules over the made draft (core/sentenceApp.ts `readSentence`), the same for any blueprint
+  choice, so it also explains an agent-made plan.
+- Publish… is one review sheet: what it can touch (the install review's sentences and the app's reasons, marking what Mini grants
+  without a prompt) and who gets it. Only the options Builder really has are live: Just me (the default), which on Submit writes
+  the app's folder to `exports/<slug>/` in the workspace with Ship's own writer (core/exportFolder.ts, now shared with Ship; it stops
+  and asks before writing over an existing app folder) or saves a .zip when files are not available, then opens the app in
+  Builder (the previous project stays saved under its own blueprint). My project, A workspace and Whole org are shown but off,
+  each saying who publishes and approves there (Workshop and a project maintainer; Library › Publish and a workspace or org admin).
+  Nothing is written, opened, installed or sent before Submit, and nothing leaves the device.
+- Missing: lighting parts inside the running preview itself (it is a sandboxed frame, so the part list beside it lights instead);
+  submitting to the project's Workshop from the sheet (the Workshop needs a visual project and a fixture run, which a sentence app
+  does not have yet); publishing to a workspace or the organisation from Builder; adding a capability a phrase asks for but the
+  blueprint lacks (Builder only says so). Not yet looked at in a running Mini.
+- Code: apps/builder/src/core/sentenceApp.ts (forming, parts, reading, sheet options), core/exportFolder.ts, ui/SentenceApp.tsx,
+  App.tsx (switch and mode), styles.css (`.sa*`), manifest.json (`labsSentenceApp`); `SIGNALS` exported from core/scaffold.ts so the
+  words that chose the blueprint light its page. Shell: state/labs.ts, pages/settings/search.ts. Tests: apps/builder/test/
+  sentenceApp.test.ts, sentenceApp.ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
