@@ -463,3 +463,29 @@ it("keeps Reader Find open and on the same match for composition or held Enter",
     expect(host.contains(input)).toBe(false);
   } finally { search.mockRestore(); }
 });
+
+it("does not show or step through the previous Find results while newer text debounces", async () => {
+  const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockImplementation((q) => ({
+    hits: [{ page: 1, ordinal: 0, snippet: q }, ...(q === "first" ? [{ page: 2, ordinal: 0, snippet: q }] : [])],
+    searched: 300, total: 300, truncated: false,
+  }));
+  try {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    const count = () => host.querySelector(".findbar .count")?.textContent;
+    const next = () => host.querySelector<HTMLButtonElement>('button[aria-label="Next match"]')!;
+    await act(() => { type("first"); });
+    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+    await act(() => {
+      type("second");
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(count()).toBe("");
+    expect(next().disabled).toBe(true);
+    expect(host.querySelector(".findbar")?.textContent).toContain("Searching");
+    await vi.waitFor(() => expect(count()).toBe("1 of 1"));
+    expect(next().disabled).toBe(false);
+    expect(search.mock.calls.map(([query]) => query)).toEqual(["first", "second"]);
+  } finally { search.mockRestore(); }
+});
