@@ -26,7 +26,7 @@ it.each(["cancel", "change scope"] as const)("keeps repository changes after %s 
       const text = el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";
       return typeof label === "string" ? text === label : label.test(text);
     });
-    if (!found) throw new Error("Missing Changes action: " + label);
+    if (!found) throw new Error(`Missing Changes action: ${label}`);
     return found;
   };
   try {
