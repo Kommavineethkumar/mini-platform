@@ -141,7 +141,7 @@
 :root[data-frame="lamp"] .lamp-field::before, :root[data-frame="lamp"] .lamp-field::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; pointer-events: none; }
 :root[data-frame="lamp"] .lamp-field::before { height: 1px; background: var(--lamp-line); }
 :root[data-frame="lamp"] .lamp-field::after { height: 2px; border-radius: var(--r-2xs); background: var(--x-lamp); box-shadow: var(--lamp-glow); transform: scaleX(0); transform-origin: 0 50%; transition: transform .4s var(--lamp-ease); }
-:root[data-frame="lamp"] .lamp-field:focus-within::after { transform: none; }
+:root[data-frame="lamp"] .lamp-field:has(.bb-text:focus-visible, .bb-pill.open)::after { transform: none; }
 /* The band's buttons keep the shell's 24/44px target floor through frames.css (.frame-field), shared by every frame. */
 :root[data-frame="lamp"][data-pointer="coarse"] .lamp-field { min-height: 52px; }
 

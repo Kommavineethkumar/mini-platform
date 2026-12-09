@@ -54,7 +54,7 @@
 :root[data-frame="wall"] .wall-status .wall-sh { flex: none; width: 18px; height: 18px; fill: var(--wall-coral); stroke: var(--wall-coral); }
 :root[data-frame="wall"][data-motion="reduced"] .wall-sh { transition: none; }
 /* the field draws its own ring, so what is inside it needs none */
-:root[data-frame="wall"] .wall-field .bb-pill :focus-visible { outline: none; }
+:root[data-frame="wall"] .wall-field .bb-pill .bb-text:focus-visible { outline: none; }
 
 :root[data-frame="wall"] .wall-apps {
   /* Six whole-pixel 40px cells (the mock's 1fr over the 272px wall gives 40.67px cells and blurred icons); the side
@@ -208,7 +208,7 @@
   box-sizing: border-box; height: 44px; max-width: 560px; padding: 0 var(--sp-15) 0 var(--sp-4); border: 0; border-radius: var(--r-pill);
   background: var(--field); color: var(--ink); box-shadow: none; transition: background .15s, box-shadow .15s;
 }
-:root[data-frame="wall"] .wall-field .bb-pill:focus-within { background: var(--raised); box-shadow: 0 0 0 2px var(--sys-accent); }
+:root[data-frame="wall"] .wall-field .bb-pill:is(.open, :has(.bb-text:focus-visible)) { background: var(--raised); box-shadow: 0 0 0 2px var(--sys-accent); }
 
 :root[data-frame="wall"] .wall-tools { flex: none; display: flex; align-items: center; gap: var(--sp-05); margin-left: auto; }
 :root[data-frame="wall"] .wall-ib { --hit: 40px; --draw: 40px; color: var(--muted); transition: color .15s; }

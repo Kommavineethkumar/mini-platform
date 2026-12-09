@@ -241,7 +241,7 @@
   display: flex; align-items: center; flex: 1; gap: var(--sp-1); min-width: 0; height: 48px; padding: 0 var(--sp-15) 0 18px; border-radius: 24px;
   background: var(--field); box-shadow: var(--mt-well-shadow); --frame-field-grow: 1;
 }
-:root[data-frame="sheet"] .mt-field:focus-within { box-shadow: var(--mt-well-shadow), 0 0 0 2px color-mix(in srgb, var(--ink) 16%, transparent); }
+:root[data-frame="sheet"] .mt-field:has(.bb-text:focus-visible, .bb-pill.open) { box-shadow: var(--mt-well-shadow), 0 0 0 var(--bw-strong) var(--focus-ring); }
 :root[data-frame="sheet"] .mt-field .bb-left { min-width: 0; }
 :root[data-frame="sheet"] .mt-field .bb-pill { max-width: none; height: 48px; margin-left: 0; padding: 0; color: var(--ink); font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--fw-medium); }
 :root[data-frame="sheet"] .mt-field .bb-right > button, :root[data-frame="sheet"] .mt-field .bb-right .bb-btn { border-radius: var(--r-round); }

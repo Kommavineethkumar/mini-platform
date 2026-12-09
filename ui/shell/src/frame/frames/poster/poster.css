@@ -188,7 +188,7 @@
   border-bottom: 4px solid var(--k); color: inherit;
 }
 :root[data-frame="poster"] .po-band span.po-line { border-bottom: 0; }
-:root[data-frame="poster"] .po-band .po-line:focus-within { border-bottom-width: 8px; }
+:root[data-frame="poster"] .po-band .po-line:has(.bb-text:focus-visible, .bb-pill.open) { box-shadow: inset 0 calc(-1 * var(--sp-1)) 0 var(--k); }
 :root[data-frame="poster"] .po-line .bb-pill { height: 100%; margin-left: 0; color: inherit; font: 700 calc(18px * var(--text-scale, 1))/1 var(--po-font); letter-spacing: -.02em; }
 :root[data-frame="poster"] .po-line :is(.bb-ic, .bb-lock, .bb-pill .bb-t.ph, .bb-tag) { color: inherit; }
 /* The lock chip is square like everything else in the band. */

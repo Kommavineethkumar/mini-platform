@@ -246,11 +246,11 @@
   flex: 0 1 auto; min-width: 96px; width: clamp(200px, 40cqi, 460px); display: flex; align-items: center; justify-content: center;
   transition: width .34s var(--tint-ease); --frame-field-grow: 1;
 }
-:root[data-frame="tint"] .tint-field:focus-within { width: clamp(240px, 52cqi, 600px); }
+:root[data-frame="tint"] .tint-field:has(.bb-text:focus-visible, .bb-pill.open) { width: clamp(240px, 52cqi, 600px); }
 :root[data-frame="tint"] .tint-field > * { flex: 1 1 auto; min-width: 0; max-width: 100%; }
 :root[data-frame="tint"] .tint-field .bb-pill { height: var(--tint-btn); margin-left: 0; border-radius: var(--tint-r-md); background: var(--tint-strip); box-shadow: inset 0 0 0 1px var(--tint-strip-edge); font-size: var(--tint-fs-sm); }
 :root[data-frame="tint"] .tint-field .bb-pill:hover { background: var(--tint-strip-on); }
-:root[data-frame="tint"] .tint-field .bb-pill:focus-within { background: var(--raised); box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 4px var(--tint-sel); }
+:root[data-frame="tint"] .tint-field .bb-pill:is(.open, :has(.bb-text:focus-visible)) { background: var(--raised); box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 4px var(--tint-sel); }
 :root[data-frame="tint"] .tint-ttl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--ink2); font-size: var(--tint-fs-sm); font-weight: var(--fw-medium); }
 :root[data-frame="tint"] .tint-tools { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-05); margin-left: auto; }
 /* in a pane wide enough for it the two side groups share the room equally; narrower, the groups keep their own width */

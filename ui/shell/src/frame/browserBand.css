@@ -19,12 +19,15 @@
 .bb-pill .bb-t.ph { color: var(--faint, var(--muted)); }
 .bb-ic { display: inline-flex; flex: none; color: var(--muted); }
 .bb-tag { flex: none; }
-.bb-pill:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.bb-pill button:focus-visible { outline: none; }
+/* The pill wears the address button's ring, for the keyboard only (a press with the mouse opens the address field instead); the lock
+   inside it rings on its own, so the two can be told apart. */
+.bb-pill:has(.bb-text:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.bb-pill .bb-text:focus-visible { outline: none; }
+.bb-pill .bb-lock:focus-visible { outline-offset: 0; }
 /* variant "bare" (BandLeft, set by a theme frame's FrameField): the pill loses its box in every state, and the host draws the
    line under it and lights it on focus (a frame's field ::after). The band's own pill never carries .bare. */
 .bb-pill.bare, .bb-pill.bare:hover, .bb-pill.bare.open, .bb-pill.bare.private, .bb-pill.bare.agent { border-radius: 0; background: none; box-shadow: none; }
-.bb-pill.bare:focus-within { outline: none; }
+.bb-pill.bare:has(.bb-text:focus-visible) { outline: none; }
 
 /* The address field: floats over the middle of the band (over the island), with suggestions hanging below it. */
 .bb-addr { position: absolute; top: 6px; z-index: 30; }

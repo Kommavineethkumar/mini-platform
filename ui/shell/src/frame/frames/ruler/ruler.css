@@ -138,7 +138,7 @@
 }
 :root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-field { flex: 1 1 0; max-width: 620px; margin-left: var(--sp-3); }
 :root[data-frame="ruler"] .ruler-field:hover { border-color: var(--ruler-pale); }
-:root[data-frame="ruler"] .ruler-field:focus-within { border-color: var(--sys-accent); box-shadow: 0 1px 0 var(--sys-accent); }
+:root[data-frame="ruler"] .ruler-field:has(.bb-text:focus-visible, .bb-pill.open) { border-color: var(--sys-accent); box-shadow: 0 1px 0 var(--sys-accent); }
 :root[data-frame="ruler"] .ruler-tools { flex: none; display: flex; align-items: center; height: 56px; margin-left: auto; margin-right: var(--sp-3); }
 :root[data-frame="ruler"] .ruler-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color .15s; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-ib { --hit: 44px; }
@@ -178,7 +178,7 @@
   :root[data-frame="ruler"] .ruler-mark::before { background: CanvasText; forced-color-adjust: none; }
   :root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-mark::before { width: calc(var(--w) + 12px); background: Highlight; }
   :root[data-frame="ruler"] .ruler-row[data-st="working"] .ruler-mark::before, :root[data-frame="ruler"] .ruler-caret { background: Highlight; forced-color-adjust: none; }
-  :root[data-frame="ruler"] .ruler-field:focus-within { border-color: Highlight; }
+  :root[data-frame="ruler"] .ruler-field:has(.bb-text:focus-visible, .bb-pill.open) { border-color: Highlight; }
   :root[data-frame="ruler"] .ruler[data-open] { border-right: 1px solid CanvasText; }
 }
 
