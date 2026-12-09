@@ -59,7 +59,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
       const a = [...actions, own].find((x) => x.id === p);
       if (a && a.appId !== "dev.mini.recipes") apps.add(a.appId);
     }
-    for (const a of base.apps) if (picked.some((p) => p.startsWith(a.split(".").pop() + "."))) apps.add(a);
+    for (const a of base.apps) if (picked.some((p) => p.startsWith(`${a.split(".").pop()}.`))) apps.add(a);
     const hasBotStep = steps.some((s) => s.bot);
     const parsedSteps: RecipeStep[] = steps.map((s, i) => {
       if (s.bot) {
@@ -192,7 +192,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
 
       <TextArea label="Prompt for the agent (optional)" value={prompt} onInput={setPrompt} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
       {error && <div class="rc-err" role="alert">{error}</div>}
-      {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!pending.current && !review.current) setConfirmDelete(review.current = Symbol()); }} disabled={busy}>Delete recipe</Button></div>}
+      {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
       {confirmDelete && deletable && (
         <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
           sub={`"${deletable.title}" will be removed and cannot be recovered.${dependants ? ` ${dependants === 1 ? "The routine that runs it is" : `The ${dependants} routines that run it are`} paused, and keep their history.` : ""}`}

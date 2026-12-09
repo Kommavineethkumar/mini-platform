@@ -483,3 +483,17 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 @keyframes sb-ask-breathe { 50% { opacity: .45 } }
 :root[data-motion="reduced"] .sb-ask, :root[data-motion="reduced"] .sb-ask-pin { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-ask, :root:not([data-motion="full"]) .sb-ask-pin { animation: none; } }
+
+/* Apps that grow (labs.grow): a tiny size mark under an app button, one to four steps wide; a wilted app's icon is greyed. The
+   button's tooltip says the tile's sentence, so the mark is never the only signal. */
+.app-wrap[data-grow]::before {
+  content: ""; position: absolute; left: 50%; bottom: 0; translate: -50% 0;
+  height: var(--bw-strong); border-radius: var(--r-pill); background: var(--muted); opacity: var(--op-dim); pointer-events: none;
+  width: calc(var(--sp-1) * var(--grow-steps, 1));
+}
+.app-wrap[data-grow="2"] { --grow-steps: 2; }
+.app-wrap[data-grow="3"] { --grow-steps: 3; }
+.app-wrap[data-grow="4"] { --grow-steps: 4; }
+.app-wrap[data-grow-stage="wilted"] > .app-btn { filter: grayscale(1); opacity: var(--op-soft); }
+.app-wrap[data-grow-stage="wilted"]::before { background: transparent; border: var(--bw) dashed var(--muted); height: 0; }
+@media (forced-colors: active) { .app-wrap[data-grow]::before { background: CanvasText; } }

@@ -42,7 +42,7 @@ it("imports only into the current workspace with the complete current identity m
     const [destination, a, b] = fields();
     await act(() => change(a, "-"));
     await act(() => change(b, "-"));
-    const submit = [...document.querySelectorAll("button")].find(el => el.textContent === "Import")!;
+    const submit = [...document.querySelectorAll("button")].find(el => el.textContent === "Import") as HTMLButtonElement;
     expect(submit.disabled).toBe(false);
     await act(() => {
       change(destination, "second");
@@ -72,7 +72,7 @@ it("does not import a project after its dialog was cancelled", async () => {
   const button = (label: string) => [...document.querySelectorAll("button")].find(el => el.textContent === label);
   try {
     await act(() => render(<ImportProjectDialog org="org" workspaces={[{ id: "fixture-ws", name: "Fixture" }]} onClose={onClose} />, root));
-    const picker = document.querySelector<HTMLInputElement>("#pm-bundle")!;
+    const picker = document.querySelector("#pm-bundle") as HTMLInputElement;
     const file = new File([payload], "cancelled.miniproject.json");
     Object.defineProperty(file, "text", { value: async () => payload });
     Object.defineProperty(picker, "files", { value: [file], configurable: true });
