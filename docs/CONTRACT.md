@@ -1152,6 +1152,15 @@ The shell turns the points into window coordinates, draws the trace, and when th
 
 An arrow from a Notes block to the Agent or another Notes pane plugs a Patch cable from Notes' `selection` to that pane's input (the same `plugCable` as a press on the ports, so every cable rule holds) and carries the block once as a crossing; Undo takes the crossing back and unplugs. A scribble across a seam unplugs the cable that runs there; Undo plugs it back. The Browser takes no cable, and an arrow into it is told so. Without a pen, the command bar offers "Pick the paragraph at the cursor" and "Cut the paragraph at the cursor" in Notes, which ask the same question. Nothing leaves the device, and nothing here widens what an app or the Agent may do.
 
+### Pointer tail (labs)
+
+With core setting `labs.pointertail` on (off by default; docs/design/mini-vision/command.html, "Pointer tail"), the shell shows what is running as a small tail beside the pointer, or under the caret's line while the person types. The shell cannot see the pointer or the caret over an app's frame, so a frame tells it where they are, positions only. Types and checks: `sdk/types/tail.ts`; SDK: `sdk/js/src/tail.ts`; shell: `ui/shell/src/state/pointerTail.ts` (the model) and `pointerTailStore.ts`.
+
+- Shell → app `{mini:1, type:"tail.watch", on}`: start or stop telling the shell where the pointer and the caret are. Sent when the lab turns on (and once to each frame at `init` while it is on) and when it turns off. While off, the SDK has no listener.
+- App → shell `{mini:1, type:"tail.at", ...}` with exactly one of: `x, y` (the pointer, at most one per 32 ms; trusted mouse and pen only, never touch); `caret: {x, y, w, h}` (the caret's box after an `input` or `keyup`, from a text field, a textarea or editable content, never a password field); `out: true` (the pointer left the frame); `unfurl: true` (Shift+Escape that the app did not take, so the shell unfurls the tail). Coordinates are in the frame's viewport, CSS pixels, finite and within ±100000; `w`, `h` ≥ 0. Never the text, the key or the element. Malformed messages are dropped.
+
+The unfurled tail's Stop is the sidebar run row's own Stop, and its Steer sends one line through the Agent's own `agent.run.steer.v1`, invoked as the person like any other action, so the host's grants and approvals apply unchanged. An approval waiting is shown as a mark whose only press opens the shell's normal approval card; nothing is approved from the tail. Nothing leaves the device, and nothing here widens what an app or the Agent may do.
+
 ### Pointing at an app's parts (Change it by pointing, labs)
 
 While the person points at parts of Mini (core setting `labs.point`, on by default; docs/design/mini-vision/settings.html#point), the shell draws a layer over the whole window, so an app frame never sees the pointer. Without anything from the app, the whole frame is one part, the pane. An app may name its own parts so the person can point at them too. Types and checks: `sdk/types/pointParts.ts`; SDK: `sdk/js/src/pointParts.ts`; shell: `ui/shell/src/frame/layoutEdit/pointFrame.ts`.

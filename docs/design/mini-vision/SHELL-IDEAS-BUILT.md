@@ -1763,3 +1763,45 @@ the open note; the person's first keystroke takes the pen back.
   frame/commonsCommands.ts; the switch in frame/Panes.tsx; palette in frame/commands.ts; Labs entry in state/labs.ts, signal in
   state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/commons.test.ts, frame/commons.ui.test.ts,
   state/labs.ui.test.ts.
+
+## Pointer tail (`command.html`, "Pointer tail" and "One island (for an unfocused window)"; core Labs `pointertail`, off by default)
+- Switch: core lab `labs.pointertail` (signal `labPointerTail`, Settings › Labs › Pointer tail), off by default. Search finds it
+  by "Pointer tail", "Status at the pointer", "Unfurl the status" and "Stop and Steer".
+- What it does: while the window is focused and the pointer is a mouse or pen, the island's status moves to a small tail 16 px
+  beside the pointer (flipped at the window's edges), or under the caret's line while the person types (above it when there is
+  no room; never over it). It shows what is running: Agent runs (each run named, from the sidebar's run rows), downloads,
+  timers, voice and the other island activities, braided as up to three coloured strands with "+N" when several run, the top
+  one named. After 3 s of stillness, or when the pointer leaves the window, it parks at the edge of the pane the work is in,
+  nearest the work. While the pointer moves towards it, it stops following, so it can be caught.
+- Unfurl: press and hold the tail (450 ms, 8 px slop), Shift+Esc anywhere (also inside an app's frame, unless the app took
+  it), or "Unfurl the pointer tail" in the command bar. It becomes the kit's menu (Popover: above frames, holding occlusion so
+  a page the Browser draws natively steps aside; arrow keys, typeahead; Escape, Tab or a press elsewhere folds it): each
+  running thing with Stop (the sidebar run row's own Stop), Steer… for Agent runs, the
+  actions an activity declared (routed as the island routes them), Open, and Review for a waiting approval. Steer opens a
+  one-line box (role dialog, labelled, focus trapped, holding occlusion while open, up to 2000 characters) that sends the line through the Agent's own
+  `agent.run.steer.v1`, invoked as the person like any other action, so grants and approvals apply as before; a steer that
+  needs an approval says "This needs your approval. Open Requests to decide."; a run that already ended says so. Escape in the
+  box goes back to the menu, with focus on that run's Steer.
+- The tail approves nothing: a waiting approval is a mark whose only press (Review) opens the shell's normal approval card.
+- The island: with the lab on and the tail showing, the built-in island hides its status pill; the voice button, the
+  "Mic in use" chip and the screen-reader live region stay. When the Island app presents the island, its docked pill steps
+  aside the same way (laid out unseen, inert and aria-hidden, frame/voice/IslandHost.tsx) and the shell's quiet Voice pill
+  stands in for it; an open island card stays. Unfocused window, touch, coarse pointer or tablet mode: the island
+  is the status as before and the tail is not drawn. The folded tail is aria-hidden; screen readers keep the island's live
+  region. The tail takes no pointer but its own.
+- Reduced motion: no trailing, it jumps. Forced colors handled.
+- Frames: the shell cannot see the pointer over an app's frame, so the SDK (sdk/js/src/tail.ts) listens only while the shell
+  has sent `tail.watch {on: true}` and forwards positions only as `tail.at` (pointer at most every 32 ms, the caret's box,
+  pointer out, Shift+Esc); never text, keys or a password field's caret; touch and synthetic events ignored
+  (docs/CONTRACT.md "Pointer tail"). No Rust change, no host op. Nothing leaves the device; nothing widens what an app or the
+  Agent may do.
+- Missing: not yet tried against a running Mini window; the folded tail sits under a page the Browser draws natively (the menu and the Steer box make
+  it step aside), and the caret in native fields would need the host's accessibility API (Rust, out of scope); frames on an SDK that predates `tail.watch` give no pointer or
+  caret, so the tail parks over them; Stop has no Undo; Steer is for Agent runs only (other runs have Stop and Open).
+- Code: sdk/types/tail.ts (messages, parser), sdk/types/index.ts, sdk/js/src/tail.ts and mini.ts, sdk/js/package.json;
+  ui/shell/src/state/pointerTail.ts (pure model: items, braid, follow, caret, park, reaching), state/pointerTailStore.ts
+  (signals, hold, Stop, Steer, listeners, `wirePointerTail`), state/islandPresented.ts (shared with the island),
+  frame/PointerTail.tsx and pointerTail.css, frame/pointerTailCommands.ts, frame/commands.ts, frame/Island.tsx, Frame.tsx,
+  AppFrame.tsx (`tail.watch` at init), state/bridgeMsg.ts, labs.ts, labSignals.ts, pages/settings/search.ts.
+- Tests: sdk/js/test/tail.test.ts; ui/shell/src/state/pointerTail.test.ts, frame/pointerTail.ui.test.ts,
+  state/labs.ui.test.ts, frame/bridgeTypes.test.ts, frame/popups.audit.test.ts (the Steer box registered in FIXED).

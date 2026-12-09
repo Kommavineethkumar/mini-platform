@@ -758,6 +758,12 @@ export type BridgeMessage =
   | { mini: 1; type: "ink.watch"; on: boolean }
   // A pen stroke in this frame while Circle it is on (./ink `parseInkStroke`): points in the frame's viewport, nothing else.
   | { mini: 1; type: "ink.stroke"; phase: "start" | "move" | "end" | "cancel"; pts: [number, number][] }
+  // Shell → app: Pointer tail (the lab `labs.pointertail`, ./tail) wants to know where the pointer and the caret are in this
+  // frame; sent once that is on, and again (`on: false`) when it goes off. While it is on the frame says `tail.at`.
+  | { mini: 1; type: "tail.watch"; on: boolean }
+  // Where the pointer is in this frame, the caret's box while the person types in a text field here, the pointer leaving the
+  // frame, or Shift+Escape pressed here (./tail `parseTailAt`: exactly one of them). Positions in the frame's viewport only.
+  | { mini: 1; type: "tail.at"; x?: number; y?: number; caret?: { x: number; y: number; w: number; h: number }; out?: true; unfurl?: true }
   | { mini: 1; type: "requestRect"; id?: string }
   | { mini: 1; type: "theme"; theme: "light" | "dark" }
   // shell → app frames (never native pages): the accent chosen in Mini for the current theme, `#rgb`/`#rrggbb`/`rgb(r, g, b)`

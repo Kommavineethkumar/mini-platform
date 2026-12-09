@@ -133,3 +133,6 @@ export const labDeskTab = signal(false);
 
 /** Standing in the Commons, the flat fallback (labs.commons): the panes on screen stand around you as cards; the one you face is the focused pane (state/commonsStore.ts). */
 export const labCommons = signal(false);
+
+/** Pointer tail (labs.pointertail): while the window is focused, what is running follows the pointer (or the caret) as a small tail; hold it for Stop and Steer (state/pointerTailStore.ts). */
+export const labPointerTail = signal(false);
