@@ -413,6 +413,27 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.create).toHaveBeenCalledWith("todo.txt");
   });
 
+  it("keeps the newer Files preview after an earlier rename finishes", async () => {
+    apiMocks.rename.mockClear();
+    let finish!: (result: { path: string; from: string }) => void;
+    const pending = new Promise<{ path: string; from: string }>(resolve => { finish = resolve; });
+    apiMocks.rename.mockReturnValueOnce(pending);
+    await mount();
+    await click(host.querySelector('[aria-label="Rename file"]'));
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, "renamed.md");
+    try {
+      await click(byText("Rename"));
+      expect(apiMocks.rename).toHaveBeenCalledExactlyOnceWith("README.md", "renamed.md");
+      await act(async () => { sdkMocks.command?.({ name: "view.params", args: { path: "another/current.md" } }); });
+      await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md"));
+      const before = apiMocks.list.mock.calls.length;
+      await act(async () => { finish({ path: "renamed.md", from: "README.md" }); await pending; });
+      expect(apiMocks.list.mock.calls).toHaveLength(before);
+      expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md");
+      expect(apiMocks.read).not.toHaveBeenCalledWith("renamed.md");
+    } finally { finish({ path: "renamed.md", from: "README.md" }); }
+  });
+
   it("renames the selected file and surfaces a conflict from the worker", async () => {
     await mount();
     await click(host.querySelector('[aria-label="Rename file"]'));
