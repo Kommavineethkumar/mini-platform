@@ -21,7 +21,7 @@ export const seamPairsNow = computed(() => seamPairs(seamLog.value));
 export const seamTotal = signal(0);
 
 /** Record one crossing. False (and nothing kept) with the lab off or when the parts do not make a crossing. */
-export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; place?: SeamPlace }, at: number = Date.now()): boolean {
+export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; place?: SeamPlace; landing?: string }, at: number = Date.now()): boolean {
   if (!labSeams.peek()) return false;
   const s = makeSeam(input, at);
   if (!s) return false;
@@ -43,6 +43,21 @@ export function recordIntentSeam(from: SeamEnd, toApp: string, intent: string, d
 export function tabDropSeam(tab: BrowserTabDrag, targetInstance: string | undefined): { from: SeamEnd; to: SeamEnd; kind: "drop"; content: "link" } | null {
   if (!targetInstance || !tab.sourceInstance || targetInstance === tab.sourceInstance) return null;
   return { from: { app: tab.appId, item: tab.sourceInstance }, to: { app: tab.appId, item: targetInstance }, kind: "drop", content: "link" };
+}
+
+/**
+ * Mark the crossing that landed at `landing` in pane `item` as taken back out (the person's Undo, answered ok by that pane's
+ * app). True when one was marked.
+ */
+export function markSeamUndone(item: string, landing: string): boolean {
+  const log = seamLog.peek();
+  const i = log.findIndex((s) => s.to.item === item && s.landing === landing && !s.undone);
+  const was = log[i];
+  if (!was) return false;
+  const next = log.slice();
+  next[i] = { ...was, undone: true };
+  seamLog.value = next;
+  return true;
 }
 
 /** Forget the session's seams. */
