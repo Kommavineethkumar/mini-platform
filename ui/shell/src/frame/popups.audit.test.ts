@@ -46,6 +46,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/glanceSafe.css": { holder: "frame/GlanceSafe.tsx", matches: /useOverlayHold\("glance"\)/ }, // the away card covers the window (labs.glance)
 
   "frame/tideLine.css": { holder: "frame/TideLine.tsx", matches: /occlude\("tide"\)/ }, // the tide line's tray (labs.tideline); the 2 px line itself holds nothing
+  "frame/zoomDesk.css": { holder: "frame/ZoomDesk.tsx", matches: /useOverlayHold\("zoom-desk"\)/ }, // Zoom out to the desk covers the window (labs.zoomout)
   "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
   "frame/native.css": { why: "the occlusion pictures themselves" },
   "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },

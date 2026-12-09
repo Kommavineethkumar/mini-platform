@@ -844,9 +844,16 @@ export const layoutHistory = signal<LayoutHistory>(emptyHistory);
 export function recordLayout() { layoutHistory.value = pushLayout(layoutHistory.peek(), layout.peek()); }
 export const canUndoLayoutChange = computed(() => canUndoLayout(layoutHistory.value));
 /** Put back the arrangement from before the last change. Views closed since are dropped from it. False when there is nothing to undo. */
+/**
+ * Called with the history about to be undone, before `undoLayout` puts the arrangement back: a change that also touched
+ * something besides the panes (Zoom out to the desk moving a pane between rooms) undoes that part in the same step.
+ */
+export const layoutUndoTaps = new Set<(h: LayoutHistory) => void>();
 export function undoLayout(): boolean {
-  const r = popLayout(layoutHistory.peek());
+  const before = layoutHistory.peek();
+  const r = popLayout(before);
   if (!r) return false;
+  for (const tap of layoutUndoTaps) { try { tap(before); } catch { /* a tap never blocks the undo */ } }
   layoutHistory.value = r.history;
   const prev = prune(r.layout, available);
   const focus = findItem(prev, focusedId.peek())?.id ?? columns(prev)[0]?.id ?? null;

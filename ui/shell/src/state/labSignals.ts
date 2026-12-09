@@ -39,3 +39,5 @@ export const labGlance = signal(false);
 export const labGlide = signal(false);
 export const labAgentIds = signal(false);
 export const labReel = signal(false);
+/** Zoom out to the desk (labs.zoomout). */
+export const labZoomOut = signal(false);

@@ -201,3 +201,35 @@ shell test suite.
   hub's lock mock are not built (widgets use the existing private/secret marks). Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/glanceSafe.ts, glanceSafeStore.ts, frame/GlanceSafe.tsx, frame/glanceCommands.ts,
   pages/settings/PrivacyGlance.tsx.
+
+## Zoom out to the desk (`shell.html#zoom-desk`)
+- Switch: Settings › Labs › Zoom out to the desk (`labs.zoomout`), off by default. Built on Rooms (ROOMS-BUILT.md): the desk is the
+  rooms of the active workspace, so it is most useful once you have saved two or more rooms.
+- ⌘⇧D (Ctrl+Shift+D), or the palette's "Zoom out to the desk", zooms the window out: the room on screen shrinks from filling the
+  window to its card, and every room lies beside it as a card drawing its panes at their split, the dock under them. While no room
+  is current, the screen itself is a card ("On screen, not a room") with "Save as room". The key is new in the Shortcuts table
+  (`zoomout.toggle`), on no one else's chord (the test checks the reserved list per OS); it is read by physical key and taken before
+  the Browser's ⌘D, and only while the lab is on.
+- Zoom into a room: click it, Enter, or ⌘/Ctrl-wheel (a trackpad pinch) over it. That enters the room the way Rooms does (one undo
+  step, old views parked). Clicking a pane zooms in with that pane focused. Escape or "Back in" returns to the window as it was.
+- Move a pane: drag it onto another room, or Tab to it, press M, choose a room with the arrows and press Enter. A column becomes a new
+  column at the right of the other room (or fills an empty slot); a docked pane goes to a free dock. The pane keeps its view, its
+  params (the page) and the tabs the room remembered for it. Refused with a sentence when the other room already has three columns
+  or the room would be left with no pane. When either room is on screen the panes follow at once.
+- One undo: the move's toast, the desk's "Undo move", ⌘Z on the desk, the palette's "Undo the last desk move" and the shell's own
+  "Undo layout change" each put back both rooms and, if the panes changed, the panes, in one step. (`layoutUndoTaps` in
+  state/store.ts lets a change that touched more than the panes undo the rest with the same step.)
+- Pictures are honest, not live: native pages cannot be drawn inside the shell, so the room on screen shows the pictures the desktop
+  already takes of its pages while a full-window overlay is up (state/occlusion.ts), matched to panes by where they sit. A room you are
+  not in shows the picture from when the desk last saw it, with its age ("a picture from 4 minutes ago"), or a labelled card (app,
+  the tab's title, its site). Apps drawn inside Mini's own page, the browser shell and private panes always get the card. Pictures are
+  kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
+  turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
+- Missing: the native macOS menu has no key equivalent for ⌘⇧D, and app frames do not forward it (it is not in `SHELL_KEYS`), so the
+  key works while the shell has the keyboard and the palette works everywhere; pop-out windows, saved layouts and the launcher strip
+  from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
+  inside a room on the desk; a live or periodically refreshed thumbnail (needs ScreenCaptureKit / Graphics Capture / PipeWire in the
+  host); Ctrl-scroll to zoom out from the window itself (native pages and app frames take the wheel). Not yet looked at in a running
+  Mini: the zoom animation, the card grid and the drop highlight are unseen.
+- Code: ui/shell/src/state/zoomDesk.ts, zoomDeskStore.ts, frame/ZoomDesk.tsx, frame/zoomDesk.css, frame/zoomCommands.ts; small
+  hooks in state/roomsStore.ts (`setRoomsState`, `showOnScreen`) and state/store.ts (`layoutUndoTaps`).
