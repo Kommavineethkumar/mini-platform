@@ -18,11 +18,11 @@ it("only hands project search picks to Agent while their search is open", async 
   const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
   const results = normSearch({ project, results: [{ id: "s1", source: "note", title: "A shared note", projectId: "p1" }] }, "p1");
   const snap: Snapshot = { id: "s1", projectId: "p1", workspaceId: "ws1", title: "A shared note", kind: "note", authorId: "u1", createdAt: 1, body: "Synthetic source" };
-  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label) ?? fail(label);
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
   const draw = () => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root);
   const choose = async () => {
     await act(async () => { button("Search").click(); });
-    act(() => (root.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? fail("checkbox")).click());
+    act(() => (root.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
     await act(async () => { button("Ask the Agent with 1").click(); });
   };
   let finish!: (s: Snapshot) => void;
@@ -46,7 +46,3 @@ it("only hands project search picks to Agent while their search is open", async 
     root.remove();
   }
 });
-
-function fail(what: string): never {
-  throw new Error(`missing ${what}`);
-}

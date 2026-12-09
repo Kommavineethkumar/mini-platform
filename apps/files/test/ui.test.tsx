@@ -578,3 +578,39 @@ it("restores a checkpoint once on repeated confirmation before repaint", async (
   await vi.waitFor(() => expect(host.textContent).not.toContain("Restore this checkpoint?"));
   await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenLastCalledWith("Checkpoint restored"));
 });
+
+it("opens a PDF once while Reader is busy and allows a new explicit open afterward", async () => {
+  sdkMocks.send.mockClear();
+  let finish!: (value: { ok: boolean; handler: string | null }) => void;
+  sdkMocks.send.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document", size: 1 } });
+  await mount();
+  const open = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")) as HTMLButtonElement;
+  await act(() => { const button = open(); button.click(); button.click(); });
+  expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+  expect(open().disabled).toBe(true);
+  await act(async () => { finish({ ok: true, handler: "dev.mini.reader" }); });
+  await vi.waitFor(() => expect(open().disabled).toBe(false));
+  await act(async () => { open().click(); });
+  expect(sdkMocks.send).toHaveBeenCalledTimes(2);
+});
+
+it("does not try the legacy PDF handler after the workspace changes", async () => {
+  sdkMocks.send.mockClear();
+  sdkMocks.toast.mockClear();
+  let finish!: (value: { ok: boolean; handler: string | null; status: string }) => void;
+  sdkMocks.send.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document", size: 1 } });
+  const originalWorkspace = sdkMocks.currentWorkspace;
+  try {
+    await mount();
+    const open = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")) as HTMLButtonElement;
+    await act(() => { open().click(); });
+    sdkMocks.currentWorkspace = "another-workspace";
+    await act(async () => { finish({ ok: false, handler: null, status: "none" }); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+    expect(sdkMocks.toast).not.toHaveBeenCalled();
+  } finally {
+    sdkMocks.currentWorkspace = originalWorkspace;
+  }
+});
