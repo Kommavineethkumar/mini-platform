@@ -16,6 +16,7 @@ import "./frame/frames/island/island.css";
 import "./frame/frames/dial/dial.css";
 import "./frame/frames/sheet/sheet.css";
 import "./frame/frames/tint/tint.css";
+import "./motion.css";
 import { App, preloadWindow } from "./App";
 import { previewPackId } from "./state/packPreview";
 import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams } from "./state/store";
