@@ -126,7 +126,7 @@ export function Menu({ name, label, opener, focusFirst = false, children }: { na
 
 export function Bar(p: BarProps) {
   const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => { const n = Number(draft); setDraft(null); if (Number.isFinite(n) && n >= 1) p.onPage(Math.min(p.pages, Math.floor(n))); };
+  const composingPage = useRef(false);
   const sizeLabel = p.view === "reflow" ? "text size" : "zoom";
   // Fit, zoom and rotation belong to the page view: their controls are off in the reading view, and their menus closed.
   const pageOnly = p.view === "page";
@@ -149,8 +149,20 @@ export function Bar(p: BarProps) {
         <label class="pageno">
           <span class="sr">Page number</span>
           <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`}
-            onFocus={(e) => (e.currentTarget as HTMLInputElement).select()} onInput={(e) => setDraft((e.currentTarget as HTMLInputElement).value.replace(/\D/g, ""))}
-            onBlur={() => setDraft(null)} onKeyDown={(e) => { if (e.key === "Enter") { commit(); (e.currentTarget as HTMLInputElement).blur(); } else if (e.key === "Escape") { setDraft(null); (e.currentTarget as HTMLInputElement).blur(); } e.stopPropagation(); }} />
+            onFocus={(e) => e.currentTarget.select()}
+            onCompositionStart={() => { composingPage.current = true; }}
+            onCompositionEnd={(e) => { composingPage.current = false; setDraft(e.currentTarget.value.replace(/\D/g, "")); }}
+            onInput={(e) => setDraft(composingPage.current ? e.currentTarget.value : e.currentTarget.value.replace(/\D/g, ""))}
+            onBlur={() => { composingPage.current = false; setDraft(null); }}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (composingPage.current || e.isComposing || e.keyCode === 229 || e.repeat) return;
+              if (e.key === "Enter") {
+                const page = Number(e.currentTarget.value.replace(/\D/g, ""));
+                if (Number.isFinite(page) && page >= 1) p.onPage(Math.min(p.pages, page));
+                e.currentTarget.blur();
+              } else if (e.key === "Escape") e.currentTarget.blur();
+            }} />
           <span class="of" aria-hidden="true">/ {p.pages}</span>
         </label>
         <Tool icon="down" label="Next page" onClick={step(1)} disabled={p.stepTo(1) === p.page} command="next" />
