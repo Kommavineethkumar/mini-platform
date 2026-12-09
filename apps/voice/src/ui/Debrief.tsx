@@ -84,7 +84,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
             <div key={t.id} class="task-row">
               <LineRow text={t.text} included={t.included} onText={(x) => s.editLine("tasks", t.id, { text: x })} onInclude={(v) => s.editLine("tasks", t.id, { included: v })} />
               {t.assignee.heard && !t.assignee.member && <p class="muted" role="note">{t.assignee.note ?? `Heard "${t.assignee.heard}". Pick who it is, or leave it unassigned.`}</p>}
-              <select aria-label={`Assignee for ${t.text}`} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
+              <select aria-label={`Assignee for ${t.text}`} disabled={st.projectPending} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
                 <option value="">Unassigned</option>
                 {d.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>

@@ -191,7 +191,7 @@ export class DebriefSession {
   setExcerptRemoved(id: string, removed: boolean) { this.edit((d) => setExcerptRemoved(d, id, removed)); }
   editLine(group: "summary" | "questions" | "tasks", id: string, patch: { text?: string; included?: boolean }) { this.edit((d) => editLine(d, group, id, patch)); }
   addLine(group: "summary" | "questions" | "tasks", text: string) { this.edit((d) => addLine(d, group, text, this.nextId)); }
-  setAssignee(taskId: string, memberId: string | null) { this.edit((d) => setTaskAssignee(d, taskId, memberId)); }
+  setAssignee(taskId: string, memberId: string | null) { if (this.s.projectPending) return; this.edit((d) => setTaskAssignee(d, taskId, memberId)); }
   setKeepTranscript(keep: boolean) { this.edit((d) => setKeepTranscript(d, keep)); }
 
   listProjects(): Promise<Project[]> { return this.p.projects(); }
@@ -202,7 +202,7 @@ export class DebriefSession {
     if (!draft || (phase !== "draft" && phase !== "previewing")) return;
     const mine = this.token;
     const choice = ++this.projectChoice;
-    this.set({ draft: setProject(draft, project, []), phase: "draft", preview: null, error: null, projectPending: !!project });
+    this.set({ draft: project && draft.project?.id === project.id ? draft : setProject(draft, project, []), phase: "draft", preview: null, error: null, projectPending: !!project });
     if (!project) return;
 
     let members: Member[] = [];
