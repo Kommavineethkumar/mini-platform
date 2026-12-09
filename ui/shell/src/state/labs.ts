@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "shades";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "shades" | "tagbots";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -29,6 +29,7 @@ export interface Lab {
 
 export const AGENT_APP = "dev.mini.agent";
 export const BROWSER_APP = "dev.mini.browser";
+export const CANVAS_APP = "dev.mini.canvas";
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
 export const LABS: readonly Lab[] = [
@@ -214,6 +215,14 @@ export const LABS: readonly Lab[] = [
     sentence: "The Agent's message box changes with the run: a live line of what it is doing, a request waiting for you docked on top, dictation, and your tools as chips.",
     where: "Agent, the message box",
     switch: { kind: "app", app: AGENT_APP, key: "labsShades" },
+  },
+  // Not from the hub's ranking: a post about agents that subscribe to a board and answer when tagged in a comment.
+  {
+    id: "tagbots",
+    name: "Tag a bot on the board",
+    sentence: "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and answers there, for everyone on the board to read. Only comments you write start your bots.",
+    where: "Canvas › Comments",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsTagBots" },
   },
 ];
 
