@@ -131,9 +131,15 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
     if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current + 1) % rows.length : 0); }
     else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current - 1 + rows.length) % rows.length : 0); }
     else if (e.key === "Tab" && open && !e.shiftKey) {
-      const now = rowsNow();
-      const c = completion(text, now[selection.current] ?? now[0]);
-      if (c) { e.preventDefault(); setText(c); setEdited(true); }
+      const el = input.current;
+      const value = el?.value ?? text;
+      const now = value === text ? rowsNow() : listFor(value);
+      const c = completion(value, (value === query ? now[selection.current] : undefined) ?? now[0]);
+      if (c && el) {
+        e.preventDefault();
+        el.value = c; // Enter can read this completion before Preact paints again.
+        setText(c); setEdited(true);
+      }
     } else if (e.key === "Enter") {
       e.preventDefault();
       const value = input.current?.value ?? text;
