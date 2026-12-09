@@ -653,6 +653,7 @@ impl McpServer {
             context: None,
             task: session.map(String::from),
             wait_ms: self.wait_ms,
+            stain: None,
         };
         Ok(self.invoke(actor, request).await)
     }
@@ -876,7 +877,7 @@ mod tests {
         let now = 2_000_000_000_000;
         let call = |expires_at: i64| PendingCall {
             actor: Actor::External { agent_id: "ag_1".into(), name: "A".into() },
-            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0 },
+            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0, stain: None },
             expires_at,
         };
         let mut m = HashMap::new();

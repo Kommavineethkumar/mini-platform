@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, textPx } from "@mini/kit";
 import {
-  CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, sentenceFor,
-  type ApprovalCard, type CardCell, type Offer, type UndoCell,
+  CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, middleEllipsis, placeChoices, sentenceFor, stainNote,
+  type ApprovalCard, type CardCell, type CardFlag, type Offer, type UndoCell,
 } from "../state/trustModel";
 
 const FLAG_TEXT: Record<string, string> = {
@@ -19,6 +19,18 @@ const FLAG_TEXT: Record<string, string> = {
   public: "Anyone can read it.",
   legacy_expired: "Your earlier yes for this has ended.",
 };
+/** Flags whose note is shown in the danger tone: each of them leaves only a one-time yes, or runs as administrator. */
+const DANGER_FLAGS = new Set<string>(["injection", "stained", "sudo"]);
+
+/**
+ * A flag's note. `stained` shows the host's note (`card.note`), or the same words built from the request's stain when the host
+ * did not build the card (TRUST-HOST.md Part 2).
+ */
+function flagNote(card: ApprovalCard, f: CardFlag): string | undefined {
+  if (f !== "stained") return FLAG_TEXT[f];
+  const note = card.note?.trim() || (card.stain ? stainNote(card.stain) : "Has text from another site that would be sent on");
+  return `${note.replace(/\.$/, "")}. Only a one-time yes is possible.`;
+}
 
 /** Grant buttons stay disabled for 500 ms after the card mounts or its content changes (spec 5.10, click-through guard). */
 export function useClickGuard(card: ApprovalCard): boolean {
@@ -48,8 +60,11 @@ function Cell({ term, c, undo }: { term: string; c: CardCell; undo?: UndoCell })
   );
 }
 
-/** The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. */
-export function ApprovalCardBody({ card, extra }: { card: ApprovalCard; extra?: ComponentChildren }) {
+/**
+ * The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. `refusal` is the plain
+ * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left.
+ */
+export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string }) {
   const who = card.who.kind === "external" ? `Guest · ${card.who.name}${card.via === "mcp" ? " · via MCP" : ""}` : card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
@@ -68,7 +83,8 @@ export function ApprovalCardBody({ card, extra }: { card: ApprovalCard; extra?: 
         <Cell term="Undo" c={card.undo} undo={card.undo} />
       </dl>
       {card.blocked && <div class="ac-note danger" role="note">{card.blocked}</div>}
-      {card.flags.filter((f) => FLAG_TEXT[f]).map((f) => <div key={f} class={`ac-note ${f === "injection" || f === "sudo" ? "danger" : "warn"}`} role="note">{FLAG_TEXT[f]}</div>)}
+      {card.flags.map((f) => [f, flagNote(card, f)] as const).filter(([, note]) => note).map(([f, note]) => <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}
+      {refusal && <div class="ac-note warn ac-refused" role="alert">{refusal}</div>}
       {card.preview && (
         <pre class={`ac-preview ${card.preview.kind}`} tabIndex={0} aria-label="Exactly what will happen">
           {card.preview.text}{card.preview.more ? `\n…and ${card.preview.more} more` : ""}
@@ -96,21 +112,33 @@ export function ApprovalCardButtons({ card, busy, armed, onPick }: { card: Appro
 }
 
 /**
- * "Always for this…" (spec 5.9): one sentence with the place and an end. The place is the request's own (the host binds the
- * line to it); the end is one of 1, 7, 30 or 90 days, never longer than the risk allows.
+ * "Always for this…" (spec 5.9): one sentence with the place and an end, and two chips. Where: the request's own place (the
+ * default) or a parent folder or domain the host accepts. Until: 1, 7, 30 or 90 days, never longer than the risk allows.
+ * `onConfirm` gets the end and, when the person picked a parent, that parent (sent as `whereValue`).
  */
-export function ScopeSheet({ card, offer, action, place, busy, onConfirm, onCancel }: { card: ApprovalCard; offer: Offer; action: string; place: string; busy: boolean; onConfirm: (ms: number) => void; onCancel: () => void }) {
+export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm, onCancel }: { card: ApprovalCard; offer: Offer; action: string; place: string; isSite: boolean; busy: boolean; onConfirm: (ms: number, parent?: string) => void; onCancel: () => void }) {
   const max = offer.maxExpiryMs ?? 0;
   const choices = EXPIRY_CHOICES.filter((ms) => ms <= max);
   const [ms, setMs] = useState(offer.defaultExpiryMs && choices.includes(offer.defaultExpiryMs) ? offer.defaultExpiryMs : choices[choices.length - 1]);
+  const places = placeChoices(place, isSite);
+  const [where, setWhere] = useState(places[0] ?? place);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus(); }, []);
   const days = Math.round(ms / 86_400_000);
   const until = new Date(Date.now() + ms).toLocaleDateString([], { day: "numeric", month: "long" });
-  const sentence = `${sentenceFor({ decision: "allow", who: card.who.kind === "agent" ? "the agent" : card.who.name, kind: card.kind, action, whereLabel: place })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
+  const sentence = `${sentenceFor({ decision: "allow", who: card.who.kind === "agent" ? "the agent" : card.who.name, kind: card.kind, action, whereLabel: where })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
+  const parent = where !== places[0] ? where : undefined;
   return (
     <div class="ac-sheet" ref={ref} role="group" aria-label="Always for this">
-      <div class="ac-sentence">{sentence}</div>
+      <div class="ac-sentence" aria-live="polite">{sentence}</div>
+      {places.length > 1 && (
+        <div class="ac-chips" role="radiogroup" aria-label="Where">
+          {places.map((p, i) => (
+            <button key={p} type="button" role="radio" aria-checked={p === where} class={`ac-chip${p === where ? " on" : ""}`} title={p}
+              aria-label={i === 0 ? `${p}, only here` : `${p}, and everything in it`} onClick={() => setWhere(p)}>{middleEllipsis(p, 32)}</button>
+          ))}
+        </div>
+      )}
       <div class="ac-chips" role="radiogroup" aria-label="Until">
         {choices.map((c) => {
           const d = Math.round(c / 86_400_000);
@@ -120,7 +148,7 @@ export function ScopeSheet({ card, offer, action, place, busy, onConfirm, onCanc
       <div class="muted" style={{ fontSize: textPx(12) }}>It ends by itself and never renews. You can strike it any time in Settings, Agent and access.</div>
       <div class="ac-sheet-row">
         <Button onClick={onCancel} disabled={busy}>Back</Button>
-        <Button kind="primary" disabled={busy} onClick={() => onConfirm(ms)}>Allow always for this</Button>
+        <Button kind="primary" disabled={busy} onClick={() => onConfirm(ms, parent)}>Allow always for this</Button>
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ApprovalRequest } from "@mini/types";
-import { api } from "../api/client";
+import { api, HostError } from "../api/client";
 import { pendingRequests, reviewRequestId } from "../state/store";
 import { RequestReview } from "./Overlays";
 
@@ -109,6 +109,54 @@ describe("the approval card in the review dialog", () => {
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 7 * 86_400_000, where: "site" });
   });
 
+  it("lets the person bind Always to a parent folder, and says so in the sentence", async () => {
+    open(req({ action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
+    wait(520);
+    act(() => { button("Always for this…")!.click(); });
+    const where = document.querySelector('[role="radiogroup"][aria-label="Where"]')!;
+    const radios = [...where.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(radios.map((b) => b.textContent)).toEqual(["~/Projects/mini-docs", "~/Projects"]);
+    expect(radios[0].getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(radios[0]);
+    expect(document.querySelector(".ac-sentence")?.textContent).toContain("in ~/Projects/mini-docs, until");
+    act(() => { radios[1].click(); });
+    expect(document.querySelector(".ac-sentence")?.textContent).toContain("in ~/Projects, until");
+    expect(radios[1].getAttribute("aria-checked")).toBe("true");
+    act(() => { button("30 days")!.click(); });
+    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 30 * 86_400_000, whereValue: "~/Projects" });
+  });
+
+  it("shows no Where chip when the place has no parent the host accepts, and binds to the place", async () => {
+    open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
+    wait(520);
+    act(() => { button("Always for this…")!.click(); });
+    expect(document.querySelector('[role="radiogroup"][aria-label="Where"]')).toBeNull();
+  });
+
+  it("says where stained text came from, and offers only a one-time yes", () => {
+    open(req({ action: "mail.send.v1", detail: { input: { to: ["accounts@northwind.example"] }, bind: { kind: "recipient", value: "accounts@northwind.example" }, stain: { from: ["docs.example"], to: "mail.example" } } }));
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    const note = [...document.querySelectorAll(".ac-note")].find((n) => n.textContent?.includes("docs.example"));
+    expect(note?.textContent).toContain("Has text from docs.example that would be sent to mail.example");
+    expect(note?.classList.contains("danger")).toBe(true);
+    expect(note?.getAttribute("role")).toBe("note");
+  });
+
+  it("never widens a stained host card", () => {
+    const base = req();
+    const card = {
+      v: 1, kind: "edit", risk: "low", title: "Edit a.md", who: { kind: "agent", name: "Agent" },
+      what: { text: "Edit 1 line in a.md", source: "mini" }, where: { text: "Files · ~/p", source: "mini" },
+      cost: { text: "Free", source: "mini" }, undo: { text: "Rewind restores it", state: "undoable", source: "mini" },
+      offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }, { id: "task", decision: "allow_task", label: "Allow for this task" }, { id: "always", decision: "allow_always", label: "Always for this…", maxExpiryMs: 90 * 86_400_000 }],
+      flags: ["stained"], note: "Has text from docs.example, wiki.example that would be sent to mail.example", routedTo: "user", expiresAt: base.expiresAt,
+    };
+    open(req({ action: "files.write.v1", summary: "Edit a.md", risk: "low", detail: { card, where: "~/p", whereKind: "path", stain: { from: ["docs.example"] } } }));
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(document.body.textContent).toContain("Has text from docs.example, wiki.example that would be sent to mail.example. Only a one-time yes is possible.");
+  });
+
   it("offers no Always when there is no place to bind it to", () => {
     open(req({ action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { input: { path: "~/p/budget.test.js" } } }));
     expect(offerLabels()).not.toContain("Always for this…");
@@ -121,3 +169,53 @@ describe("the approval card in the review dialog", () => {
   });
 });
 
+
+describe("a decision the host refuses (TRUST-HOST.md Decide, Part 2)", () => {
+  const refuse = (reason: string) => decide.mockImplementationOnce(async () => { throw new HostError(400, { code: "invalid_input" as never, message: "Refused.", detail: { reason } }); });
+  const site = () => req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } });
+  const refusalNote = () => document.querySelector(".ac-refused");
+
+  it("says a stained refusal on the card and leaves only Allow once and Don't allow", async () => {
+    refuse("stained");
+    open(site());
+    wait(520);
+    await act(async () => { button("Allow northwind.example for this task")!.click(); await Promise.resolve(); });
+    expect(refusalNote()?.textContent).toBe("This has text from other sites, so it can only be allowed once.");
+    expect(refusalNote()?.getAttribute("role")).toBe("alert");
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(reviewRequestId.value).toBe("req_a"); // still open: the person decides again
+    wait(520);
+    await act(async () => { button("Allow once")!.click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenLastCalledWith("req_a", "allow_once", undefined);
+  });
+
+  it("says a blocked refusal on the card and leaves only Don't allow", async () => {
+    refuse("blocked");
+    open(site());
+    wait(520);
+    await act(async () => { button("Allow once")!.click(); await Promise.resolve(); });
+    expect(refusalNote()?.textContent).toContain("without a stated amount");
+    expect(offerLabels()).toEqual(["Don't allow"]);
+  });
+
+  it("closes the scope sheet and drops Always when a lasting yes is made in Settings", async () => {
+    refuse("lasting_needs_ledger");
+    open(site());
+    wait(520);
+    act(() => { button("Always for this…")!.click(); });
+    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    expect(document.querySelector(".ac-sheet")).toBeNull();
+    expect(refusalNote()?.textContent).toMatch(/made in Settings/);
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task"]);
+  });
+
+  it("shows any other refusal as an error, and keeps every offer", async () => {
+    decide.mockImplementationOnce(async () => { throw new HostError(500, { code: "internal", message: "The host fell over." }); });
+    open(site());
+    wait(520);
+    await act(async () => { button("Allow once")!.click(); await Promise.resolve(); });
+    expect(refusalNote()).toBeNull();
+    expect(document.body.textContent).toContain("The host fell over.");
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Always for this…"]);
+  });
+});

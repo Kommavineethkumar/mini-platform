@@ -64,18 +64,26 @@ This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came fi
 - **Bound task yes.** Requests carry `detail.bind` (site, path or one recipient). `allow_task_where` covers only that place in that task; every task yes ends after 8 hours. High risk, pay and install get no task yes; an unbound task yes is refused for send, delete and share. Harness asks are left alone until step 10.
 - **Read model.** `GET /api/v1/trust` merges rules, live task yeses and request grants, with end dates, uses and struck lines. `POST /api/v1/trust/{id}/revoke` and `/restore` keep 30-day tombstones.
 - **Shell.** The ledger reads `/trust`, shows real end dates, strikes and restores through the host, and falls back to the PR 7 behaviour on an older host. Approval cards bind the task yes to `detail.bind`, so send, delete (one item at medium) and share (with a stated size) offer "Allow for this task, {place} only" again.
-- Still not built from 5 to 8: "Add a line" (ledger-made lines, including high risk and capped pay), and choosing a parent place in the scope sheet (the host accepts `whereValue`; the sheet does not offer it yet).
+
+## Host, steps 2, 8 and 10 (TRUST-HOST.md Parts 2 and 3)
+
+- **Host-built card.** `card.rs` builds `detail.card` (What, Where, Cost, Undo, offers) from the action's declared card fields; the shell narrows by the host's offers and keeps its own card for an older host.
+- **Stain and Kin on the host.** `actions.invoke` takes `stain {from, to}`; the request gets the `stained` flag, the card says where the text came from, and only Allow once or Don't allow are offered. `sidebar.rs` keeps Kin's `from` links instead of dropping them.
+- **Add a line.** `POST /api/v1/trust/lines` (and `/preview`) makes a ledger line, including high risk and capped pay, only with the typed confirm sentence. The ledger sheet offers it and retypes the host's sentence on `confirm_mismatch`.
+- **Parent place.** The Always sheet's Where chip offers the place or a parent folder or domain and sends `whereValue`.
+- **Harness yeses (step 10).** Claude Code, Codex and ACP asks carry the call and get a host card ("Allow for this conversation", never Always, none at high risk). A lasting answer records a harness line that lives with the agent's process and shows in the ledger. Striking it ends the agent after the turn or now; it cannot be restored. ACP lines carry the T6 note.
+- **Refusals.** The approval card narrows itself on `blocked`, `stained` and the other decide refusals and says why.
 
 ## Not built
 
 - These host steps:
-  - card.rs (2)
-  - the add-line endpoint (8)
   - earned leash (9b, 9c)
-  - harness and guest integration (10, 11)
+  - guest integration (11)
   - phone, Portal and Dashboard (12)
+  - a `trust.ended` activity row when a harness line ends with its process
 - The thread card in the Agent app, the island and the menu bar (the rest of step 4).
-- "Add a line" in the ledger, Renew, Export, Disconnect in the row menu, and the harness rows.
+- Renew, Export and Disconnect in the row menu.
+- Refusal wording on the Requests page, the menu bar glance and commands (they still show the plain error).
 
 ## Checked, and not checked
 

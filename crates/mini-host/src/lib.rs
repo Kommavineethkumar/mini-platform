@@ -51,6 +51,7 @@ mod provider_login;
 mod provider_quota;
 mod acp_session; // ACP agents kept between the turns of a conversation
 mod acp_turn;
+mod harness; // Trust: the lasting yeses a harness keeps for itself, alive while its process runs
 mod claude_runtime;
 mod codex_runtime;
 mod pi_runtime;
@@ -70,6 +71,7 @@ pub mod retention;
 pub mod schedule;
 pub mod service;
 pub mod shell_env; // PATH and API keys from the login shell, imported once at startup
+pub mod card; // Trust: the approval card the host builds for a request (TRUST-SPEC.md 5.2)
 pub mod sidebar;
 pub mod skills;
 pub mod state;
@@ -361,6 +363,13 @@ impl HostBuilder {
             caches: Default::default(),
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
+        // A harness line appeared, was struck or ended with its agent: the ledger changed (TRUST-HOST.md Part 3).
+        let me = Arc::downgrade(&state);
+        state.acp_sessions.harness().on_change(move |line| {
+            if let Some(state) = me.upgrade() {
+                state.emit(mini_contract::Event::new("trust.changed", serde_json::json!({ "line": line })));
+            }
+        });
         schedule_cap.bind(&state);
         person_cap.bind(&state);
         services.bind(&state);

@@ -14,7 +14,7 @@ import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, inPlace, type Offer } from "../state/trustModel";
+import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, placeIsSite, type DecideRefusal, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
 import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard } from "./ApprovalCard";
 
@@ -252,9 +252,11 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [sheet, setSheet] = useState<Offer | undefined>();
+  // Decisions the host refused (TRUST-HOST.md "Decide", Part 2): each narrows the card to what is left, the latest is said on it.
+  const [refused, setRefused] = useState<DecideRefusal[]>([]);
   const base = useMemo(() => cardFor(r), [r]);
   const place = placeOf(r);
-  const card = useMemo(() => ({ ...base, offers: base.offers.filter((o) => o.id !== "always" || !!place) }), [base, place]);
+  const card = useMemo(() => refused.reduce(narrowForRefusal, { ...base, offers: base.offers.filter((o) => o.id !== "always" || !!place) }), [base, place, refused]);
   const armed = useClickGuard(card);
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
@@ -274,7 +276,15 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       await api.decide(r.id, d, limits); await refreshRequests();
       toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { icon: d === "deny" ? "x" : "check" });
       close();
-    } catch (e) { setErr(explain(e)); setBusy(false); }
+    } catch (e) {
+      const no = decideRefusal(e);
+      if (no) {
+        setRefused((x) => [...x, no]);
+        // A wrong place keeps the scope sheet open to pick another; any other refusal closes it.
+        if (no.reason !== "where_not_a_parent") setSheet(undefined);
+      } else setErr(explain(e));
+      setBusy(false);
+    }
   };
   const pick = (o: Offer) => { if (o.id === "always") setSheet(o); else void decide(o.decision); };
   const org = r.routedTo.startsWith("org:");
@@ -287,9 +297,9 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         <span style={{ flex: 1 }} />
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
       </>}>
-      <ApprovalCardBody card={card}
-        extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} busy={busy}
-          onCancel={() => setSheet(undefined)} onConfirm={(ms) => void decide("allow_always", alwaysLimits(sheet, ms, true))} /> : null} />
+      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text}
+        extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
+          onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, true, parent))} /> : null} />
       <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
         <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>

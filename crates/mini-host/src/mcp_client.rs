@@ -769,6 +769,7 @@ impl McpHub {
             timeout_ms: Some(cfg.timeout_ms),
             view: None,
             reads: None,
+            card: None,
         })
     }
 

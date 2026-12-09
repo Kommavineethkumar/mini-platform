@@ -2,7 +2,7 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
@@ -606,10 +606,28 @@ export const api = {
     try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${opts.includeBlocks ? "?include=blocks" : ""}`); }
     catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
   },
-  /** Strike a line: a rule or grant is removed with a 30-day tombstone, a task yes ends now. Org lines are refused. */
-  revokeTrust: (lineId: string) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/revoke`),
+  /**
+   * Strike a line: a rule or grant is removed with a 30-day tombstone, a task yes ends now. Org lines are refused. A harness line
+   * (TRUST-HOST.md Part 3) ends its agent: `body.when` is `after_turn` (the host's default) or `now`; it can't be restored.
+   */
+  revokeTrust: (lineId: string, body?: TrustRevokeBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/revoke`, body),
   /** Put a struck line back within 30 days, same id and end; `conflict` with `reason: "expired_while_struck"` if it ended meanwhile. */
   restoreTrust: (lineId: string) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/restore`),
+  /**
+   * The sentence the person must type back for a line made in the ledger, and its end (TRUST-HOST.md Part 2). It makes nothing.
+   * An older host without the endpoint (404): `null`. A draft the host refuses throws, with `detail.reason`.
+   */
+  previewTrustLine: async (draft: TrustLineDraft): Promise<TrustLinePreview | null> => {
+    try { return await req<TrustLinePreview>("POST", "/api/v1/trust/lines/preview", draft); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+  },
+  /** Whether this host makes lines from the ledger: an empty preview is refused by a host that has the endpoint, and 404s on one that doesn't. */
+  trustLinesSupported: async (): Promise<boolean> => {
+    try { await req("POST", "/api/v1/trust/lines/preview", {}); return true; }
+    catch (e) { return (e as { status?: number })?.status !== 404; }
+  },
+  /** Make a line from the ledger, with the sentence typed back (`confirm`); refused with `reason: "confirm_mismatch"` if it differs. */
+  createTrustLine: (body: TrustLineCreate) => req<{ line: TrustLine }>("POST", "/api/v1/trust/lines", body),
   requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
   /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
   decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island") =>

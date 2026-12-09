@@ -7,8 +7,8 @@ use crate::dispatch::GRANTED_BY_REQUEST;
 use crate::state::HostState;
 use crate::trust_model::{self, DAY_MS};
 use mini_contract::{
-    now_ms, ActionKind, Actor, ApprovalRequest, Decision, ErrorCode, Event, Grant, MiniError, MiniResult, RequestStatus, Risk, Rule, RuleDecision, RuleOrigin,
-    ScopeKind,
+    new_id, now_ms, ActionKind, Actor, AmountMax, ApprovalRequest, Decision, ErrorCode, Event, Grant, MiniError, MiniResult, RequestStatus, Risk, Rule,
+    RuleConstraints, RuleDecision, RuleOrigin, ScopeKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -40,6 +40,9 @@ pub struct LineWho {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// For a harness line: `claude`, `codex` or `acp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -58,7 +61,7 @@ pub struct LineLock {
 }
 
 /// One line of the ledger, in the shape of `TrustLine` in TRUST-HOST.md.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TrustLine {
     pub id: String,
@@ -92,6 +95,9 @@ pub struct TrustLine {
     pub uses: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used_at: Option<i64>,
+    /// What a line made in the ledger is limited to (a pay line's `amountMax`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<RuleConstraints>,
 }
 
 fn status_of(expires_at: Option<i64>, now: i64, revoked_at: Option<i64>) -> String {
@@ -119,15 +125,15 @@ fn who_of_rule(actor_kind: &str) -> LineWho {
         "user" => "you",
         _ => "anyone",
     };
-    LineWho { kind: actor_kind.to_string(), name: name.into(), id: None }
+    LineWho { kind: actor_kind.to_string(), name: name.into(), id: None, harness: None }
 }
 
 fn who_of_actor(actor: &Actor) -> LineWho {
     match actor {
-        Actor::Agent { app_id, .. } => LineWho { kind: "agent".into(), name: actor.label(), id: Some(app_id.clone()) },
-        Actor::External { agent_id, name } => LineWho { kind: "external".into(), name: name.clone(), id: Some(agent_id.clone()) },
-        Actor::App { app_id } => LineWho { kind: "app".into(), name: app_id.clone(), id: Some(app_id.clone()) },
-        Actor::User | Actor::System => LineWho { kind: "user".into(), name: "you".into(), id: None },
+        Actor::Agent { app_id, .. } => LineWho { kind: "agent".into(), name: actor.label(), id: Some(app_id.clone()), harness: None },
+        Actor::External { agent_id, name } => LineWho { kind: "external".into(), name: name.clone(), id: Some(agent_id.clone()), harness: None },
+        Actor::App { app_id } => LineWho { kind: "app".into(), name: app_id.clone(), id: Some(app_id.clone()), harness: None },
+        Actor::User | Actor::System => LineWho { kind: "user".into(), name: "you".into(), id: None, harness: None },
     }
 }
 
@@ -155,11 +161,25 @@ fn uses_of(state: &HostState, line_id: &str) -> (Option<u64>, Option<i64>) {
 
 /// A rule keeps no risk: one made from a request shows the risk that request had; any other the lowest its kind can have.
 fn rule_line_risk(state: &HostState, rule: &Rule, kind: ActionKind) -> Risk {
+    if let Some(risk) = rule.risk {
+        return trust_model::risk_for_kind(kind, risk);
+    }
     let from = rule.created_from.as_ref().and_then(|o| o.request_id.as_deref());
     match from.and_then(|id| state.store.request_get(id).ok().flatten()) {
-        Some(r) => trust_model::effective_risk(&r, kind),
+        Some(r) => request_risk(&r, kind),
         None => trust_model::rule_risk(kind),
     }
+}
+
+/// The risk a request was decided at: the host's effective risk, and never below its card's.
+fn request_risk(r: &ApprovalRequest, kind: ActionKind) -> Risk {
+    let risk = trust_model::effective_risk(r, kind);
+    crate::card::of(r).map_or(risk, |c| risk.max(c.risk))
+}
+
+/// The kind a request was decided as: its card's, else the host's reading.
+fn request_kind(r: &ApprovalRequest) -> ActionKind {
+    crate::card::of(r).map_or_else(|| trust_model::kind_of(r), |c| c.kind)
 }
 
 /// A rule's line.
@@ -200,6 +220,7 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
         created_from: rule.created_from.clone(),
         uses,
         last_used_at,
+        constraints: rule.constraints.clone().filter(|c| !c.is_empty()),
     }
 }
 
@@ -207,7 +228,7 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
 pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> Option<TrustLine> {
     let end = mini_store::task_yes_end(r)?;
     let task = r.task.clone()?;
-    let kind = trust_model::kind_of(r);
+    let kind = request_kind(r);
     let bind = &r.detail["bind"];
     let place = match r.decision {
         Some(Decision::AllowTaskWhere) => bind["value"].as_str(),
@@ -231,7 +252,7 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         r#where: place.to_string(),
         where_label: where_label(place),
         scope: LineScope { kind: "task".into(), id: Some(task), label: "This task".into() },
-        risk: trust_model::effective_risk(r, kind),
+        risk: request_risk(r, kind),
         given_at: r.decided_at.unwrap_or(r.created_at),
         given_via: via.clone(),
         expires_at: Some(end),
@@ -244,6 +265,7 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         created_from: Some(RuleOrigin { request_id: Some(r.id.clone()), via }),
         uses,
         last_used_at,
+        constraints: None,
     })
 }
 
@@ -260,7 +282,7 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         id,
         source: "app".into(),
         decision: g.decision,
-        who: LineWho { kind: "app".into(), name, id: Some(g.app_id.clone()) },
+        who: LineWho { kind: "app".into(), name, id: Some(g.app_id.clone()), harness: None },
         kind,
         action,
         r#where: "*".into(),
@@ -279,6 +301,7 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         created_from: None,
         uses,
         last_used_at,
+        constraints: None,
     }
 }
 
@@ -289,6 +312,37 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
 const TASK_WINDOW_MS: i64 = mini_contract::TASK_YES_MAX_MS + DAY_MS;
 
 /// Tombstones of `ns`, dropping those past their 30 days.
+/// A harness line (TRUST-HOST.md Part 3): a lasting yes a harness keeps for itself, alive while its agent's process runs.
+pub(crate) fn line_from_harness(line: &crate::harness::Line) -> TrustLine {
+    let g = &line.grant;
+    TrustLine {
+        id: format!("harness:{}", line.id),
+        r#ref: LineRef { store: "harness".into(), id: line.id.clone() },
+        source: "harness".into(),
+        decision: RuleDecision::Allow,
+        who: LineWho { kind: "harness".into(), name: line.agent_name.clone(), id: Some(line.agent_id.clone()), harness: Some(line.harness.into()) },
+        kind: g.kind,
+        action: g.action.clone(),
+        r#where: g.r#where.clone(),
+        where_label: where_label(&g.r#where),
+        scope: LineScope { kind: "session".into(), id: None, label: "This conversation".into() },
+        risk: g.risk,
+        given_at: line.given_at,
+        given_via: g.via.clone(),
+        expires_at: None,
+        ends_with: Some("session".into()),
+        legacy: None,
+        revocable: "end-session".into(),
+        locked: None,
+        status: status_of(None, 0, line.revoked_at),
+        revoked_at: line.revoked_at,
+        created_from: Some(RuleOrigin { request_id: Some(g.request_id.clone()), via: g.via.clone() }),
+        uses: None,
+        last_used_at: None,
+        constraints: None,
+    }
+}
+
 fn tombstones(state: &HostState, ns: &str, now: i64) -> MiniResult<Vec<(String, Value)>> {
     let mut out = Vec::new();
     for (k, v) in state.store.kv_get_prefix(ns, "")? {
@@ -313,7 +367,8 @@ pub fn lines(state: &HostState, include_blocks: bool) -> MiniResult<Vec<TrustLin
     }
     let ended = state.ended_tasks.lock().unwrap().clone();
     for r in state.store.request_task_yeses(now - TASK_WINDOW_MS, MAX_LINES * 2)? {
-        if r.task.as_deref().is_some_and(|t| ended.contains(t)) {
+        // A harness's "Allow for this conversation" is its harness line below, not a task yes.
+        if r.task.as_deref().is_some_and(|t| ended.contains(t)) || crate::dispatch::is_harness_ask(&r) {
             continue;
         }
         let Some(line) = line_from_task_yes(state, &r, now) else { continue };
@@ -334,6 +389,7 @@ pub fn lines(state: &HostState, include_blocks: bool) -> MiniResult<Vec<TrustLin
             out.push(line);
         }
     }
+    out.extend(state.acp_sessions.harness().lines().iter().map(line_from_harness));
     tombstones(state, ENDED_NS, now)?; // only pruned here: an ended line is not listed
     if !include_blocks {
         out.retain(|l| l.decision == RuleDecision::Allow);
@@ -407,7 +463,7 @@ pub fn note_use(state: &HostState, line_id: &str, action: &str) {
 
 fn parse_line_id(line_id: &str) -> MiniResult<(&str, &str)> {
     let (store, id) = line_id.split_once(':').ok_or_else(|| MiniError::not_found("No such line."))?;
-    if id.is_empty() || !matches!(store, "rule" | "req" | "grant") {
+    if id.is_empty() || !matches!(store, "rule" | "req" | "grant" | "harness") {
         return Err(MiniError::not_found("No such line."));
     }
     Ok((store, id))
@@ -438,9 +494,40 @@ fn live_task_yes(state: &HostState, id: &str) -> MiniResult<ApprovalRequest> {
 /// `POST /api/v1/trust/{lineId}/revoke`: strike a line. A rule or grant is deleted and kept as a tombstone for 30 days;
 /// a task yes gets `detail.revokedAt`. Org lines are refused. Returns the struck line.
 pub fn revoke(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
+    revoke_when(state, line_id, crate::harness::End::AfterTurn)
+}
+
+/// The body of `POST /api/v1/trust/{lineId}/revoke`: for a harness line, when its agent ends (default after the turn).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RevokeBody {
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+impl RevokeBody {
+    pub(crate) fn end(&self) -> MiniResult<crate::harness::End> {
+        match self.when.as_deref() {
+            None | Some("after_turn") => Ok(crate::harness::End::AfterTurn),
+            Some("now") => Ok(crate::harness::End::Now),
+            Some(_) => Err(MiniError::invalid("`when` is after_turn or now.").with_detail(json!({ "reason": "bad_when" }))),
+        }
+    }
+}
+
+/// [`revoke`], with when a harness line's agent ends: a harness line is struck by ending the agent process that keeps it
+/// (`Sessions::end_thread`), now or once its running turn finishes. It cannot be restored.
+pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness::End) -> MiniResult<TrustLine> {
     let now = now_ms();
     let (store, id) = parse_line_id(line_id)?;
     let line = match store {
+        "harness" => {
+            let (line, process) = state.acp_sessions.harness().strike(id).ok_or_else(|| MiniError::not_found("No such line. Its agent may have ended."))?;
+            state.acp_sessions.end_thread(process, when);
+            let mut line = line_from_harness(&line);
+            line.status = "revoked".into();
+            line.revoked_at.get_or_insert(now);
+            line
+        }
         "rule" => {
             let rule = state.store.rule_get(id)?.ok_or_else(|| MiniError::not_found("No such line."))?;
             if rule.source != "local" {
@@ -491,6 +578,11 @@ pub fn restore(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
     let now = now_ms();
     let (store, id) = parse_line_id(line_id)?;
     let line = match store {
+        // The agent that kept it was ended, so there is nothing to put back: it will ask again.
+        "harness" => {
+            return Err(MiniError::new(ErrorCode::Conflict, "This agent was ended, so its yes cannot come back. It will ask again.")
+                .with_detail(json!({ "reason": "harness_cannot_restore" })))
+        }
         "rule" | "grant" => {
             let line_id = format!("{store}:{id}");
             let stone = state
@@ -538,6 +630,226 @@ pub fn restore(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
     Ok(line)
 }
 
+// ---------------------------------------------------------------- making a line in the ledger (spec 6.8)
+
+/// The body of `POST /api/v1/trust/lines` and `/preview` (TRUST-HOST.md Part 2). `confirm` is ignored by the preview.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewLine {
+    pub who: String,
+    pub action: String,
+    #[serde(default)]
+    pub r#where: Option<String>,
+    pub kind: ActionKind,
+    pub risk: Risk,
+    #[serde(default)]
+    pub expires_in_ms: Option<i64>,
+    #[serde(default)]
+    pub never: bool,
+    #[serde(default)]
+    pub amount_max: Option<AmountMax>,
+    #[serde(default)]
+    pub confirm: Option<String>,
+}
+
+/// A line the ledger may make, checked: what it covers, its end, and the sentence the person types back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedLine {
+    pub who: String,
+    pub action: String,
+    pub r#where: String,
+    pub kind: ActionKind,
+    pub risk: Risk,
+    /// `None`: a low-risk line with no end.
+    pub expires_in_ms: Option<i64>,
+    pub amount_max: Option<AmountMax>,
+    pub sentence: String,
+}
+
+/// The longest a line made in the ledger may last, and how long it lasts when no end is given: high 7 days by default and 30
+/// at most, medium 30, low 90 (or no end with `never`).
+pub fn ledger_expiry(risk: Risk) -> (i64, i64) {
+    match risk {
+        Risk::High => (7 * DAY_MS, 30 * DAY_MS),
+        Risk::Medium => (30 * DAY_MS, 30 * DAY_MS),
+        Risk::Low => (90 * DAY_MS, 90 * DAY_MS),
+    }
+}
+
+/// Kinds whose line must name the exact action and a place (spec 9 rule 2).
+fn exact_kind(kind: ActionKind) -> bool {
+    trust_model::lasting_needs_ledger(kind)
+}
+
+/// The lowest risk a line of `kind` can have in the ledger. A run line covers any command, so it is high.
+fn line_floor(kind: ActionKind) -> Risk {
+    if kind == ActionKind::Run {
+        Risk::High
+    } else {
+        trust_model::rule_risk(kind)
+    }
+}
+
+fn duration_words(ms: i64) -> String {
+    const HOUR: i64 = 3_600_000;
+    let (n, unit) = if ms % DAY_MS == 0 {
+        (ms / DAY_MS, "day")
+    } else if ms % HOUR == 0 {
+        (ms / HOUR, "hour")
+    } else {
+        ((ms + 59_999) / 60_000, "minute")
+    };
+    format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
+}
+
+/// The sentence for a line made in the ledger, the one the person reads on the confirm button and types back (spec 6.8). One
+/// deterministic wording: "Allow {who} to {verb} {action}{place}{cap}{end}", for example
+/// "Allow the agent to send with mail.send.v1 to northwind.example for 7 days" or
+/// "Allow the agent to pay with shop.pay.v1 at shop.example, up to 50.00 GBP a payment, for 7 days".
+pub fn line_sentence(who: &str, kind: ActionKind, action: &str, where_: &str, amount_max: Option<&AmountMax>, expires_in_ms: Option<i64>) -> String {
+    let who = if who == "external" { "external agents" } else { "the agent" };
+    let verb = match kind {
+        ActionKind::Send => "send with",
+        ActionKind::Pay => "pay with",
+        ActionKind::Delete => "delete with",
+        ActionKind::Share => "share with",
+        ActionKind::Install => "install with",
+        ActionKind::Run => "run commands with",
+        ActionKind::Edit => "edit with",
+        ActionKind::Site => "open sites with",
+        ActionKind::Guest => "work in",
+        ActionKind::Credential => "fill saved logins with",
+        ActionKind::Connect => "connect with",
+        ActionKind::Update => "update with",
+        ActionKind::Other => "use",
+    };
+    let place = match where_.trim() {
+        "" | "*" => " anywhere".to_string(),
+        w if kind == ActionKind::Send => format!(" to {w}"),
+        w => format!(" at {w}"),
+    };
+    let cap = amount_max.map(|a| format!(", up to {:.2} {} a payment,", a.value, a.currency)).unwrap_or_default();
+    let end = match expires_in_ms {
+        Some(ms) => format!(" for {}", duration_words(ms)),
+        None => if cap.is_empty() { ", with no end".to_string() } else { " with no end".to_string() },
+    };
+    format!("Allow {who} to {verb} {action}{place}{cap}{end}")
+}
+
+fn line_refusal(message: &str, reason: &str) -> MiniError {
+    MiniError::invalid(message).with_detail(json!({ "reason": reason }))
+}
+
+/// The kind the host gives an action: an installed action's declared `card.kind`, else the words of its id.
+fn host_kind_of(state: &HostState, action: &str) -> ActionKind {
+    let declared = state.cached_apps().ok().and_then(|apps| {
+        apps.iter().flat_map(|a| a.manifest.actions.iter()).find(|d| d.id == action).and_then(|d| d.card.as_ref().and_then(|c| c.kind))
+    });
+    declared.unwrap_or_else(|| trust_model::kind_of_action(&action.replace('*', ""), None))
+}
+
+/// Check a line the person typed out in the ledger (TRUST-HOST.md Part 2, spec 6.8).
+pub fn plan_line(state: &HostState, b: &NewLine) -> MiniResult<PlannedLine> {
+    if !matches!(b.who.as_str(), "agent" | "external") {
+        return Err(line_refusal("A line is for the agent or for external agents.", "bad_who"));
+    }
+    let action = b.action.trim();
+    if action.is_empty() || action.len() > 200 || action.chars().any(|c| c.is_whitespace() || c.is_control()) || !action.contains('.') {
+        return Err(line_refusal("Name the action, such as mail.send.v1.", "bad_action"));
+    }
+    let host_kind = host_kind_of(state, action);
+    if host_kind != ActionKind::Other && host_kind != b.kind {
+        return Err(line_refusal(&format!("Mini reads {action} as {}, not {}.", host_kind.as_str(), b.kind.as_str()), "kind_mismatch"));
+    }
+    let kind = b.kind;
+    let risk = trust_model::risk_for_kind(kind, b.risk.max(line_floor(kind)));
+    if exact_kind(kind) && action.contains(['*', '?']) {
+        return Err(line_refusal("A line that sends, pays, deletes, shares or installs names one exact action.", "action_must_be_exact"));
+    }
+    let where_ = b.r#where.as_deref().map(str::trim).unwrap_or("").to_string();
+    let open = where_.is_empty() || where_ == "*" || where_.contains(['*', '?']);
+    if open && (exact_kind(kind) || risk == Risk::High) {
+        return Err(line_refusal("Name the one place this line covers.", "place_required"));
+    }
+    let where_ = if where_.is_empty() { "*".to_string() } else { where_ };
+    let amount_max = match (&b.amount_max, kind) {
+        (None, ActionKind::Pay) => return Err(line_refusal("A pay line needs the most it may pay at once.", "amount_max_required")),
+        (Some(_), k) if k != ActionKind::Pay => return Err(line_refusal("Only a pay line has an amount.", "amount_max_pay_only")),
+        (Some(a), _) => {
+            let currency = a.currency.trim().to_ascii_uppercase();
+            if !(a.value.is_finite() && a.value > 0.0) || currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_alphabetic()) {
+                return Err(line_refusal("The amount is a number above zero with a three-letter currency, such as GBP.", "bad_amount_max"));
+            }
+            Some(AmountMax { value: a.value, currency })
+        }
+        (None, _) => None,
+    };
+    let expires_in_ms = if b.never {
+        if risk != Risk::Low {
+            return Err(line_refusal("Only a low-risk line can have no end.", "never_needs_low_risk"));
+        }
+        if b.expires_in_ms.is_some() {
+            return Err(line_refusal("A line with no end takes no end time.", "never_has_no_end"));
+        }
+        None
+    } else {
+        let (default_ms, max_ms) = ledger_expiry(risk);
+        match b.expires_in_ms {
+            None => Some(default_ms),
+            Some(ms) if ms > 0 => Some(ms.min(max_ms)),
+            Some(_) => return Err(line_refusal("The end must be a time in the future.", "bad_expiry")),
+        }
+    };
+    let sentence = line_sentence(&b.who, kind, action, &where_, amount_max.as_ref(), expires_in_ms);
+    Ok(PlannedLine { who: b.who.clone(), action: action.to_string(), r#where: where_, kind, risk, expires_in_ms, amount_max, sentence })
+}
+
+/// `POST /api/v1/trust/lines/preview`: the sentence and the end a line would have.
+pub fn preview_line(state: &HostState, b: &NewLine) -> MiniResult<Value> {
+    let p = plan_line(state, b)?;
+    Ok(json!({ "sentence": p.sentence, "expiresAt": p.expires_in_ms.map(|ms| now_ms() + ms), "risk": p.risk, "kind": p.kind }))
+}
+
+/// `POST /api/v1/trust/lines`: make the line, once the person typed its sentence back (`confirm`). Logs `trust.created`
+/// with `via: "settings"` and emits `trust.changed`. Returns the line.
+pub fn create_line(state: &HostState, b: &NewLine) -> MiniResult<TrustLine> {
+    let p = plan_line(state, b)?;
+    if b.confirm.as_deref().map(str::trim) != Some(p.sentence.as_str()) {
+        return Err(line_refusal("Type the sentence exactly as it is shown.", "confirm_mismatch").with_detail(json!({ "reason": "confirm_mismatch", "sentence": p.sentence })));
+    }
+    let now = now_ms();
+    let rule = Rule {
+        id: new_id("rule"),
+        actor_kind: p.who.clone(),
+        action_pattern: p.action.clone(),
+        r#where: p.r#where.clone(),
+        decision: RuleDecision::Allow,
+        scope: None,
+        source: "local".into(),
+        created_at: now,
+        expires_at: p.expires_in_ms.map(|ms| now + ms),
+        created_from: Some(RuleOrigin { request_id: None, via: Some("settings".into()) }),
+        kind: Some(p.kind),
+        risk: Some(p.risk),
+        constraints: p.amount_max.clone().map(|a| RuleConstraints { amount_max: Some(a) }),
+    };
+    state.store.rule_insert(&rule)?;
+    let line = line_from_rule(state, &rule, now);
+    state.log(
+        &Actor::User,
+        None,
+        "trust.created",
+        Some(&rule.action_pattern),
+        p.sentence.clone(),
+        "ok",
+        json!({ "line": line.id, "createdFrom": { "via": "settings" }, "expiresAt": rule.expires_at, "risk": p.risk, "constraints": rule.constraints }),
+        None,
+        None,
+    );
+    changed(state, &line.id, true);
+    Ok(line)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -564,6 +876,8 @@ mod tests {
             expires_at,
             created_from,
             kind: None,
+            risk: None,
+            constraints: None,
         }
     }
 

@@ -7,7 +7,7 @@ use crate::{trust, trust_model};
 use mini_contract::{
     new_id, now_ms, ActionDef, ActionKind, Actor, ApprovalRequest, Context, Decision, ErrorCode, Event, Grant, Handler,
     InstalledApp, InvokeRequest, InvokeResponse, MiniError, MiniResult, RequestKind, RequestStatus, Risk, Rule,
-    RuleDecision, RuleOrigin, Scope, ScopeKind, SideEffect, AUTO_GRANTED,
+    OfferId, RuleDecision, RuleOrigin, Scope, ScopeKind, SideEffect, Stain, AUTO_GRANTED,
 };
 use mini_store::{ActionApprovalScope, CallPlace};
 use serde_json::{json, Value};
@@ -182,6 +182,50 @@ fn where_matches(rule_where: &str, target: Option<&str>) -> bool {
     }
 }
 
+/// Every recipient is the place `w` itself or an address at exactly that domain (case-insensitive). No recipients: no.
+fn recipients_within(w: &str, recipients: &[String]) -> bool {
+    let w = w.trim().to_ascii_lowercase();
+    if w.is_empty() || w == "*" || w.contains(['*', '?', '/']) || recipients.is_empty() {
+        return false;
+    }
+    recipients.iter().all(|r| *r == w || r.rsplit_once('@').is_some_and(|(_, d)| d == w))
+}
+
+/// Every recipient a call names, from its declared `to`, `recipient` or `email` input (a string, or a list of strings; a
+/// string with `,` or `;` names several), lower-cased.
+pub fn recipients_for_action(def: &ActionDef, input: &Value) -> Vec<String> {
+    let Some(props) = declared_properties(def) else { return Vec::new() };
+    let mut out = Vec::new();
+    for key in RECIPIENT_KEYS.into_iter().filter(|k| props.contains_key(*k)) {
+        let mut push = |s: &str| {
+            for one in s.split([',', ';']).map(str::trim).filter(|x| !x.is_empty()) {
+                out.push(one.to_ascii_lowercase());
+            }
+        };
+        match &input[key] {
+            Value::String(s) => push(s),
+            Value::Array(list) => list.iter().filter_map(Value::as_str).for_each(&mut push),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// What the dispatcher knows about one call beyond its action and place, for rules made in the ledger: its recipients, and
+/// the money it states through `card.cost.money` (TRUST-HOST.md Part 2).
+#[derive(Debug, Default, Clone)]
+pub struct CallFacts {
+    pub recipients: Vec<String>,
+    pub money: Option<crate::card::Money>,
+}
+
+/// A rule's constraints hold for a call: a pay line's `amountMax` covers a call only when the call states its amount and
+/// currency, the currency is the cap's and the amount (with any declared fee) is at most the cap.
+pub fn constraints_hold(rule: &Rule, facts: &CallFacts) -> bool {
+    let Some(cap) = rule.constraints.as_ref().and_then(|c| c.amount_max.as_ref()) else { return true };
+    facts.money.as_ref().is_some_and(|m| m.currency.eq_ignore_ascii_case(&cap.currency) && m.amount + m.fee.unwrap_or(0.0) <= cap.value + 1e-9)
+}
+
 /// A person's "allow" bound to a folder covers that folder and what is inside it, by whole segments, and never a path that
 /// climbs out with `..` (`/a/b` does not cover `/a/bc`). Ask and deny rules keep their wider match, so this only tightens.
 fn allow_path_within(rule: &Rule, target: Option<&str>) -> bool {
@@ -262,12 +306,26 @@ fn set_aside_by_ceiling(capped: bool, r: &Rule) -> bool {
 /// `matching_rule` over only the rules `keep` accepts. A rule that is left out here never beats the others, so the next
 /// best rule decides (not nothing).
 fn matching_rule_among<'a>(rules: &'a [Rule], actor_kinds: &[&str], id: &str, target: Option<&str>, ctx: &Context, keep: impl Fn(&Rule) -> bool) -> Option<&'a Rule> {
+    matching_rule_for(rules, actor_kinds, id, target, &[], ctx, keep)
+}
+
+/// `matching_rule_among`, where a call with no "where" of its own but with recipients matches a rule bound to a place when
+/// every recipient is that address or at that domain (a ledger-made send line, TRUST-HOST.md Part 2).
+fn matching_rule_for<'a>(
+    rules: &'a [Rule],
+    actor_kinds: &[&str],
+    id: &str,
+    target: Option<&str>,
+    recipients: &[String],
+    ctx: &Context,
+    keep: impl Fn(&Rule) -> bool,
+) -> Option<&'a Rule> {
     rules
         .iter()
         .filter(|r| keep(r))
         .filter(|r| actor_kinds.contains(&r.actor_kind.as_str()))
         .filter(|r| glob_match(&r.action_pattern, id))
-        .filter(|r| where_matches(&r.r#where, target))
+        .filter(|r| where_matches(&r.r#where, target) || (target.is_none() && recipients_within(&r.r#where, recipients)))
         .filter(|r| allow_path_within(r, target))
         .filter(|r| rule_scope_applies(r, ctx))
         .max_by_key(|r| {
@@ -350,6 +408,23 @@ pub fn evaluate_detailed(
     ctx: &Context,
     mode_cap: Option<&str>,
 ) -> MiniResult<(Verdict, Option<String>)> {
+    evaluate_call(state, actor, id, side, target, ctx, mode_cap, &CallFacts::default())
+}
+
+/// [`evaluate_detailed`] for a call whose recipients and stated money are known (`facts`): a rule bound to a place also
+/// matches a call whose every recipient is at that place, and an allow rule with constraints (a capped pay line) covers
+/// only a call they hold for. A capped line that does not hold never lets the call run on another rule or the mode: it asks.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_call(
+    state: &HostState,
+    actor: &Actor,
+    id: &str,
+    side: SideEffect,
+    target: Option<&str>,
+    ctx: &Context,
+    mode_cap: Option<&str>,
+    facts: &CallFacts,
+) -> MiniResult<(Verdict, Option<String>)> {
     let rules = live_rules(state)?;
     let denied = |r: &Rule| {
         MiniError::new(
@@ -388,9 +463,13 @@ pub fn evaluate_detailed(
             let capped = ctx.org.is_some()
                 && side != SideEffect::None
                 && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
-            let rule = matching_rule_among(&rules, &[kind, "any"], id, target, ctx, |r| !set_aside_by_ceiling(capped, r));
+            let held = |r: &Rule| r.decision != RuleDecision::Allow || constraints_hold(r, facts);
+            let rule = matching_rule_for(&rules, &[kind, "any"], id, target, &facts.recipients, ctx, |r| !set_aside_by_ceiling(capped, r) && held(r));
+            // A capped line that matched but does not hold (amount above the cap, another currency, no stated amount).
+            let cap_missed = matching_rule_for(&rules, &[kind, "any"], id, target, &facts.recipients, ctx, |r| !set_aside_by_ceiling(capped, r) && !held(r)).is_some();
             if let Some(r) = rule {
                 return Ok(match r.decision {
+                    RuleDecision::Allow if cap_missed => (Verdict::Ask, None),
                     RuleDecision::Allow => (Verdict::Allow, Some(r.id.clone())),
                     RuleDecision::Ask => (Verdict::Ask, None),
                     RuleDecision::Deny => (Verdict::Deny(denied(r)), None),
@@ -415,6 +494,7 @@ pub fn evaluate_detailed(
                 ("full", SideEffect::Local) => Verdict::Allow,
                 _ => Verdict::Ask,
             };
+            let verdict = if cap_missed && matches!(verdict, Verdict::Allow) { Verdict::Ask } else { verdict };
             Ok((verdict, None))
         }
     }
@@ -427,7 +507,16 @@ pub fn create_request(state: &HostState, req: ApprovalRequest) -> MiniResult<App
 }
 
 /// Create a request bound to the hash of the input the person is shown (see [`input_hash`]).
-pub fn create_request_bound(state: &HostState, req: ApprovalRequest, input_hash: Option<&str>) -> MiniResult<ApprovalRequest> {
+pub fn create_request_bound(state: &HostState, mut req: ApprovalRequest, input_hash: Option<&str>) -> MiniResult<ApprovalRequest> {
+    // Capability, credential, install, update and connect requests get a card where the host can state the cells (spec
+    // step 2); an action call's card was built with its action definition before it got here.
+    let mcp_consent = req.kind == RequestKind::Capability && req.capability.as_deref() == Some("mcp");
+    if matches!(req.kind, RequestKind::Capability | RequestKind::Credential | RequestKind::Install | RequestKind::Update | RequestKind::AgentConnect)
+        && !mcp_consent
+        && req.detail.get("card").is_none()
+    {
+        crate::card::attach(&mut req, &crate::card::CardInputs::default());
+    }
     state.store.request_insert_bound(&req, input_hash)?;
     state.emit(Event::new("request.created", json!({ "request": req })));
     state.log(
@@ -523,7 +612,10 @@ impl Drop for WithdrawOnDrop {
 
 /// Ask the person whether the local agent `agent` may make one of its own tool calls, and wait for the
 /// answer. The agent runs the tool with its own access, outside Mini, so there is no action or
-/// permission to name: "always allow" stores no rule here and lasts only as long as the agent keeps it.
+/// permission to name. The request carries a card Mini builds from the call (spec 8): its cells come
+/// from the structured call where the harness sent one, and from the agent's words, marked as such,
+/// where it did not. "Allow for this conversation" stores no rule here: the agent keeps it, and Mini
+/// records it as a harness line that lasts as long as the agent's process (TRUST-HOST.md Part 3).
 /// If the turn is dropped while this waits, the request is withdrawn.
 pub(crate) async fn agent_permission(state: &S, asker: &Actor, agent: &str, ask: PermissionAsk) -> Permission {
     let summary = if ask.title.is_empty() {
@@ -531,32 +623,84 @@ pub(crate) async fn agent_permission(state: &S, asker: &Actor, agent: &str, ask:
     } else {
         format!("{agent} wants to use its own tool: {}", ask.title)
     };
-    let risk = match ask.kind.as_str() {
-        "read" | "search" | "think" => Risk::Low,
-        "edit" | "delete" | "move" | "execute" => Risk::High,
-        _ => Risk::Medium,
-    };
     let (app_id, task) = match asker {
         Actor::Agent { run_id, app_id } => (Some(app_id.as_str()), Some(run_id.as_str())),
         Actor::App { app_id } => (Some(app_id.as_str()), None),
         _ => (None, None),
     };
-    let detail = json!({
+    let harness = ask.process.and_then(|p| state.acp_sessions.harness().who(p));
+    let call = crate::card::HarnessCall {
+        agent,
+        harness: harness.as_ref().map(|(h, _)| *h),
+        title: &ask.title,
+        agent_kind: &ask.kind,
+        tool: ask.tool.as_deref(),
+        input: ask.input.as_ref(),
+        cwd: ask.cwd.as_deref(),
+        lasting: ask.lasting.is_some(),
+    };
+    let mut detail = json!({
         "agent": agent,
         "tool": ask.kind,
         "agentOffers": ask.offered,
-        "about": "The agent runs this with its own access, outside Mini. A lasting choice is kept by the agent, not by Mini.",
+        "about": "The agent runs this with its own access, outside Mini. A lasting choice is kept by the agent, not by Mini, until Mini ends the agent.",
     });
-    let request = new_request(RequestKind::Action, asker, app_id, None, None, summary, detail, risk, task);
+    if let Some(h) = &harness {
+        detail["harness"] = json!(h.0);
+    }
+    if let Some(tool) = &ask.tool {
+        detail["harnessTool"] = json!(tool);
+    }
+    let mut request = new_request(RequestKind::Action, asker, app_id, None, None, summary, detail, Risk::Medium, task);
+    let card = crate::card::harness(&request, &call);
+    request.risk = card.risk;
+    let (kind, risk) = (card.kind, card.risk);
+    let where_ = card.offers.iter().find_map(|o| o.bound.clone()).filter(|b| b != "this conversation");
+    if let Ok(v) = serde_json::to_value(&card) {
+        request.detail["cardKind"] = json!(kind);
+        if let Some(w) = &where_ {
+            request.detail["where"] = json!(w);
+        }
+        // The command the card shows, so the host's own risk of the request agrees with the card's (TRUST-HOST.md).
+        if let Some(command) = ask.input.as_ref().and_then(|i| i["command"].as_str()).filter(|_| kind == ActionKind::Run) {
+            request.detail["input"] = json!({ "command": command });
+        }
+        request.detail["card"] = v;
+    }
     let Ok(request) = create_request(state, request) else { return Permission::Unanswered };
     let _withdraw = WithdrawOnDrop { state: state.clone(), id: request.id.clone() };
     let Ok(decided) = wait_request(state, &request.id, MAX_WAIT_MS).await else { return Permission::Unanswered };
-    match (decided.status, decided.decision) {
+    let answer = match (decided.status, decided.decision) {
         (RequestStatus::Denied, _) => Permission::Refused,
         (RequestStatus::Allowed, Some(Decision::AllowOnce)) => Permission::Once,
         (RequestStatus::Allowed, Some(Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere | Decision::AllowAlways)) => Permission::Lasting,
         _ => Permission::Unanswered,
+    };
+    // The agent keeps a lasting choice only when it offered one; Mini shows it while the agent's process runs.
+    if let (Permission::Lasting, Some(covers), Some(process)) = (answer, ask.lasting, ask.process) {
+        let grant = crate::harness::Grant {
+            kind,
+            action: covers,
+            r#where: where_.unwrap_or_else(|| "*".into()),
+            risk,
+            request_id: decided.id.clone(),
+            via: decided.detail["decidedVia"].as_str().map(String::from),
+        };
+        if let Some(line) = state.acp_sessions.harness().record(process, grant) {
+            state.log(
+                &Actor::User,
+                decided.app_id.as_deref(),
+                "trust.created",
+                None,
+                format!("Allowed for this conversation: {}", decided.summary),
+                "ok",
+                json!({ "line": format!("harness:{}", line.id), "createdFrom": { "requestId": decided.id, "via": line.grant.via } }),
+                None,
+                None,
+            );
+        }
     }
+    answer
 }
 
 /// Wait until the request leaves `pending`, or `timeout_ms` passes.
@@ -696,8 +840,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
             m.insert("decidedVia".into(), Value::String(v.into()));
         }
     }
-    if decision == Decision::AllowTask && r.task.is_none() {
-        // No task to cover: behave like allow_once.
+    if decision == Decision::AllowTask && r.task.is_none() && !is_harness_ask(&r) {
+        // No task to cover: behave like allow_once. (A harness's "Allow for this conversation" covers its conversation.)
         r.decision = Some(Decision::AllowOnce);
     }
     if !state.store.request_finish(&r)? {
@@ -736,6 +880,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
                         expires_at: Some(now + lasting.ms),
                         created_from: Some(RuleOrigin { request_id: Some(r.id.clone()), via: via.map(String::from) }),
                         kind: Some(lasting.kind),
+                        risk: None,
+                        constraints: None,
                     };
                     state.store.rule_insert(&rule)?;
                     trust::created(state, &format!("rule:{}", rule.id), &rule.action_pattern, &r);
@@ -785,8 +931,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
 }
 
 /// A harness's own permission ask (`agent_permission`): an action request that names no action. Its lasting choice is
-/// kept by the agent, not by Mini, so the Trust limits on lasting and task yeses wait for spec step 10.
-fn is_harness_ask(r: &ApprovalRequest) -> bool {
+/// kept by the agent, not by Mini: the harness line (TRUST-HOST.md Part 3), not a rule or a task yes.
+pub(crate) fn is_harness_ask(r: &ApprovalRequest) -> bool {
     r.kind == RequestKind::Action && r.action.is_none() && r.capability.is_none()
 }
 
@@ -823,13 +969,31 @@ fn place_or_parent(where_: &str, is_site: bool, value: &str) -> Option<String> {
 /// decision, which makes nothing lasting (T7).
 fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&Value>, by: &str) -> MiniResult<Option<Lasting>> {
     let is_mcp_consent = r.kind == RequestKind::Capability && r.capability.as_deref() == Some("mcp");
-    if r.kind == RequestKind::Question || is_harness_ask(r) || is_mcp_consent || decision == Decision::Deny {
+    if is_harness_ask(r) {
+        // The harness keeps its own lasting choice (spec step 10): "Allow for this conversation" is the card's task offer,
+        // and a lasting choice the card did not offer (high risk, or nothing the agent keeps) is refused. An ask from before
+        // the host built harness cards keeps every choice it had.
+        let lasting = matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere | Decision::AllowAlways);
+        if lasting && crate::card::of(r).is_some_and(|c| !c.offers.iter().any(|o| o.id == OfferId::Task)) {
+            return Err(trust_refusal("This can only be allowed once.", "task_yes_not_offered"));
+        }
+        return Ok(None);
+    }
+    if r.kind == RequestKind::Question || is_mcp_consent || decision == Decision::Deny {
         return Ok(None);
     }
     let kind = trust_model::kind_of(r);
     let risk = trust_model::effective_risk(r, kind);
     let limit = |k: &str| limits.map(|l| &l[k]).filter(|v| !v.is_null());
     let task_yes = matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere);
+    // The card's own limits (TRUST-HOST.md Part 2): a blocked card (pay with no stated amount) has only Don't allow, and a
+    // stained request only Allow once and Don't allow.
+    if crate::card::of(r).is_some_and(|c| c.blocked.is_some()) {
+        return Err(trust_refusal("Mini won't let anything spend without a stated amount.", "blocked"));
+    }
+    if (task_yes || decision == Decision::AllowAlways) && r.detail.get("stain").is_some_and(|v| !v.is_null()) {
+        return Err(trust_refusal("This has text from other sites, so it can only be allowed once.", "stained"));
+    }
     if task_yes {
         let bind = &r.detail["bind"];
         let bound = bind["kind"].as_str().is_some() && bind["value"].as_str().is_some_and(|v| !v.is_empty());
@@ -945,12 +1109,27 @@ fn has_allowance_at(state: &HostState, actor: &Actor, id: &str, task: Option<&st
 /// The approved request that covers this call, if any: [`has_allowance_at`] with the call's place of any kind, so an
 /// `allow_task_where` approval bound to that place covers it too.
 fn allowance_for(state: &HostState, actor: &Actor, id: &str, task: Option<&str>, input_hash: Option<&str>, place: Option<CallPlace<'_>>, action_scope: Option<ActionApprovalScope<'_>>) -> MiniResult<Option<ApprovalRequest>> {
+    allowance_for_opts(state, actor, id, task, input_hash, place, action_scope, false)
+}
+
+/// [`allowance_for`]; with `once_only` only an `allow_once` for exactly this input covers the call (a stained call).
+#[allow(clippy::too_many_arguments)]
+fn allowance_for_opts(
+    state: &HostState,
+    actor: &Actor,
+    id: &str,
+    task: Option<&str>,
+    input_hash: Option<&str>,
+    place: Option<CallPlace<'_>>,
+    action_scope: Option<ActionApprovalScope<'_>>,
+    once_only: bool,
+) -> MiniResult<Option<ApprovalRequest>> {
     if let Some(t) = task {
         if state.ended_tasks.lock().unwrap().contains(t) {
             return Ok(None);
         }
     }
-    state.store.request_take_allowance_bound(actor, id, task, input_hash, place, action_scope)
+    state.store.request_take_allowance_opts(actor, id, task, input_hash, place, action_scope, once_only)
 }
 
 /// After a waiting call's request was allowed: use it. An `allow_once` approval is consumed
@@ -1398,9 +1577,15 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     }
     validate_input(&def, &req.input)?;
     check_undeclared(&def, &req.input, &actor)?;
+    // Trust (TRUST-HOST.md Part 2): a stained call carries text from other sites; it is never covered by a rule or a task yes.
+    let stain = match req.stain.as_ref() {
+        Some(v) => Some(Stain::parse(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })))?),
+        None => None,
+    };
 
     let target = where_for_action(&def, &req.input);
-    let (mut verdict, allowed_by_rule) = evaluate_detailed(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref())?;
+    let facts = CallFacts { recipients: recipients_for_action(&def, &req.input), money: crate::card::money_of(&def, &req.input) };
+    let (mut verdict, allowed_by_rule) = evaluate_call(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref(), &facts)?;
     let rule_verdict_allowed = matches!(verdict, Verdict::Allow);
     // Org policy `agent.highRisk` & `agent.domains`: fetch effective policy once per invoke.
     let mut routed: Option<(Value, String)> = None;
@@ -1464,6 +1649,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             verdict = crate::release::gate(state, v, &actor, &def, target.as_deref(), &ctx, verdict)?;
         }
     }
+    // A stained call asks whatever a rule or the mode says (the person's own calls are never asked).
+    if stain.is_some() && !matches!(actor, Actor::User | Actor::System) && matches!(verdict, Verdict::Allow) {
+        verdict = Verdict::Ask;
+    }
     let log_ctx = Some(&ctx);
     let mut approved_by: Option<String> = None;
     // The Trust line a call used (`rule:<id>` or `req:<id>`), counted in kv `core:trust-use`.
@@ -1495,7 +1684,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let scope = ActionApprovalScope { context: &ctx, app_id: &app.id, routed_to: &routed_to };
             let bind = bind_for_action(&def, &req.input);
             let place = bind.as_ref().filter(|_| routed.is_none()).map(|(kind, value)| CallPlace { kind, value });
-            if let Some(used) = allowance_for(state, &actor, &def.id, task, Some(&hash), place, Some(scope))? {
+            if let Some(used) = allowance_for_opts(state, &actor, &def.id, task, Some(&hash), place, Some(scope), stain.is_some())? {
                 approved_by = Some("allowance".into());
                 if mini_store::task_yes_end(&used).is_some() {
                     trust_use = Some(format!("req:{}", used.id));
@@ -1516,6 +1705,12 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if let Some((kind, value)) = &bind {
                     detail["bind"] = json!({ "kind": kind, "value": value });
                 }
+                if let Some(k) = def.card.as_ref().and_then(|c| c.kind) {
+                    detail["cardKind"] = json!(k);
+                }
+                if let Some(st) = &stain {
+                    detail["stain"] = json!(st);
+                }
                 let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, summarize(&app, &def, &actor), detail, risk_for(def.side_effect), task);
                 if let Some(v) = via {
                     crate::release::mark_request(&mut nr, v, crate::release::reads_sealed(&def));
@@ -1526,6 +1721,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     nr.expires_at = nr.created_at + sla.max(10) * 60_000;
                     nr.detail["policy"] = policy_detail.clone();
                 }
+                // The card (spec step 2): Mini states the cells from the action, the input and its own stores.
+                let own = crate::card::own_of(state, &ctx);
+                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: stain.as_ref(), own: Some(&own) });
                 let request = create_request_bound(state, nr, Some(&hash))?;
                 if let Some((policy_detail, _)) = &routed {
                     crate::policy::route_to_admins(state, &request, &ctx, policy_detail);
@@ -1773,6 +1971,8 @@ mod tests {
             expires_at: None,
             created_from: None,
             kind: None,
+            risk: None,
+            constraints: None,
         };
         let rules = vec![mk("local", "notes.create.v1", RuleDecision::Allow), mk("org:o1", "notes.*", RuleDecision::Deny)];
         let ctx = Context { workspace: "w".into(), org: Some("o1".into()), account: Some("a".into()), project: None };
@@ -1795,6 +1995,8 @@ mod tests {
             expires_at: None,
             created_from: None,
             kind: None,
+            risk: None,
+            constraints: None,
         };
         let rules = vec![mk("local", "notes.create.v1", RuleDecision::Allow), mk("local", "notes.*", RuleDecision::Deny)];
         let ctx = Context { workspace: "w".into(), ..Default::default() };
@@ -1832,6 +2034,7 @@ mod tests {
             timeout_ms: None,
             view: None,
             reads: None,
+            card: None,
         }
     }
 
@@ -2109,6 +2312,8 @@ mod tests {
             expires_at,
             created_from: None,
             kind: None,
+            risk: None,
+            constraints: None,
         };
         for (id, exp) in [("r_dead", Some(now - 1)), ("r_live", Some(now + 60_000)), ("r_forever", None), ("r_zero", Some(0))] {
             st.store.rule_insert(&rule(id, exp)).unwrap();

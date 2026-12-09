@@ -33,6 +33,8 @@ pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
 pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and publisher ids)
+pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
+pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, UndoCell, UndoState};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";
@@ -477,6 +479,9 @@ pub struct ActionDef {
     /// memory). CLI, MCP and cross-app callers then need an approval (data protection, D7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads: Option<String>,
+    /// Trust (TRUST-SPEC.md 5.8): optional hints for the approval card (kind, undo, cost, extra Where keys).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<ActionCardHint>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -961,6 +966,10 @@ pub struct InvokeRequest {
     /// Wait for a pending request up to this long before returning `pending` (ms). 0 = return at once.
     #[serde(default)]
     pub wait_ms: u64,
+    /// Trust (TRUST-HOST.md Part 2): the input carries text from other sites, `{ from: string[], to?: string }`. Checked by
+    /// the host (`Stain::parse`); a stained call is never covered by a rule or a task yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stain: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1039,6 +1048,12 @@ pub struct Rule {
     /// The kind the host worked out when the rule was made from a request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<ActionKind>,
+    /// The risk the line was made at (a line made in the ledger: the person's reading, never below the kind's floor).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk: Option<Risk>,
+    /// What a line made in the ledger is limited to (a pay line's `amountMax`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<RuleConstraints>,
 }
 
 /// Where a rule was made (Trust, TRUST-HOST.md).
