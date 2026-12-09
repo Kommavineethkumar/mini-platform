@@ -93,3 +93,29 @@ describe("states", () => {
     expect(rule(".steps-toggle:hover")).toContain("background: var(--hover)");
   });
 });
+
+describe("create flow styling", () => {
+  it("loads the stylesheet that draws the scope picker from the picker itself (the create flow showed it unstyled: icon above the field, default grey buttons)", () => {
+    expect(readFileSync("src/ui/bots/ScopePicker.tsx", "utf8")).toContain('import "./bot-studio.css";');
+  });
+});
+
+describe("inspector", () => {
+  it("fits the five section tabs in the 320px panel and keeps the open tab in view when the row scrolls (Context was cut to 'Conte')", () => {
+    expect(rule(".ag-insp-tabs .mini-tabs")).toContain("gap: var(--sp-3)");
+    const src = readFileSync("src/ui/Inspector.tsx", "utf8");
+    expect(src).toContain("function InspectorTabs");
+    expect(src).toContain("scrollIntoView");
+  });
+});
+describe("step rows", () => {
+  it("shows the whole step title on hover when a narrow pane cuts it", () => {
+    expect(readFileSync("src/ui/parts.tsx", "utf8")).toMatch(/<span class="t" title=\{`\$\{title\}/);
+  });
+});
+
+describe("failed run box", () => {
+  it("lets the box under the artwork carry the only danger wash (the kit's ErrorNote paints its own inline, so the stack showed a seam at Retry)", () => {
+    expect(css).toMatch(/\.ag-art-thread \.run-failed > \[role="alert"\] \{ background: transparent !important; \}/);
+  });
+});

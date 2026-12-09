@@ -513,6 +513,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-status-dot.done, .ag-status-dot.ok { background: var(--ok); }
 .ag-status-dot.error, .ag-status-dot.failed { background: var(--danger); }
 .ag-status-dot.unread { background: var(--agent); }
+.ag-insp-tabs { scrollbar-width: none; }
+.ag-insp-tabs::-webkit-scrollbar { display: none; }
+.ag-insp-tabs .mini-tabs { gap: var(--sp-3); }
 .ag-fork-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-fork-badge { max-width: 100%; min-width: 0; display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); box-sizing: border-box; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
 .ag-branch-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
@@ -906,7 +909,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .run-stopped { background: var(--cushion); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
 /* A failed run is one danger box over the artwork: the cushion carries the danger tint, the note inside draws no second box. */
 .ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
-.ag-art-thread .run-failed > [role="alert"] { background: transparent; }
+/* The kit's ErrorNote paints its own wash inline, so this one rule needs !important: without it the note's wash stacked on the box's and the row showed a seam at the Retry button. */
+.ag-art-thread .run-failed > [role="alert"] { background: transparent !important; }
 .ag-art-thread .run-stopped { align-self: flex-start; }
 .ag-art-thread :is(.bot-welcome-id, .bot-turn, .run-working) { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
