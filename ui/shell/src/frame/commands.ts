@@ -40,7 +40,7 @@ import { PANE_KEYS, paneFocusCommand } from "../state/shortcutsModel";
 import { columnSlots } from "../state/layout";
 import { announce } from "../state/announce";
 import { focusView } from "../state/store";
-import { PANE_COMMANDS, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, undoLayoutCommand } from "./paneCommands";
+import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, runRecallCommand } from "./recallCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
@@ -156,6 +156,7 @@ export const COMMANDS: Record<string, () => void> = {
   // Pane arrangement (frame/paneCommands.ts): restore the default, undo, and moves that need no drag.
   "layout.restoreDefault": restoreDefaultCommand,
   "layout.undo": undoLayoutCommand,
+  "layout.restorePair": restorePairCommand,
   ...paneRunners,
   // One "My layout" toggle. The two old names stay as aliases (menus and saved shortcuts may still send them).
   "layoutEdit.toggleMine": () => { void (layoutEditSaved.value.enabled ? revertToOriginal() : setLayoutEnabled(true)); },
@@ -215,6 +216,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
   { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "wand", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
   { name: "layout.restoreDefault", title: "Restore default layout", sub: "One pane, no dock; your other views stay open out of sight. Undo brings it back", keywords: ["restore", "reset", "default", "layout", "panes", "arrange", "original", "fresh", "one pane"], icon: "refresh", available: () => true },
+  { name: "layout.restorePair", title: "Restore Pair split", sub: "Put the two views a Pair drag opened side by side again", keywords: ["pair", "split", "restore", "side by side", "layout", "panes", "back"], icon: "columns", available: canRestorePairSplit },
   { name: "layout.undo", title: "Undo layout change", sub: "Go back one arrangement change (restore, preset, move, swap, dock)", keywords: ["undo", "layout", "revert", "back", "arrange", "panes", "move"], icon: "refresh", available: canUndoLayout },
   ...PANE_COMMANDS.map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
   // One toggle whose title says what it does now (the getter reads the signal each time the palette builds its list).
