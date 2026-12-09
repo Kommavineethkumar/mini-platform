@@ -266,14 +266,28 @@
   .studio-panes {
     grid-template-columns: 150px minmax(280px, 1fr);
   }
+  /* Under the canvas the inspector lays its fields in columns that fill the width; headings, notes and the remove button
+     take a full row, so none of them lands in a field column (a wrapping flex row put "Appearance" beside "Content"). */
   .studio-inspector {
     grid-column: 1/-1;
-    display: flex;
-    gap: var(--sp-4);
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: var(--sp-3) var(--sp-4);
+    align-content: start;
+    align-items: start;
   }
-  .studio-inspector label {
-    min-width: 170px;
+  .studio-inspector > * {
+    margin-bottom: 0;
+    min-width: 0;
+  }
+  .studio-inspector > h3,
+  .studio-inspector > h4,
+  .studio-inspector > p,
+  .studio-inspector > button {
+    grid-column: 1/-1;
+  }
+  .studio-inspector > button {
+    justify-self: start;
   }
   .intent-start {
     gap: var(--sp-15);
