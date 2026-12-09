@@ -60,12 +60,16 @@ export function createPopupManager(env: PopupEnv) {
   let poll: unknown = null;
   let hadFocus = false;
   let lastPress: FocusableLike | null = null;
+  /** The last control outside every pop-up that had focus: where the person was working when nothing was pressed or focused at the moment a menu opens. */
+  let lastFocusOut: FocusableLike | null = null;
   let swallowUntil = 0;
   let swallowAt = { x: 0, y: 0 };
   let tabAt = -Infinity;
   /** Where the keyboard was while a menu is open (the menu's item, or the opener). */
   let lastFocus: FocusableLike | null = null;
   const closing = new Set<Entry>();
+  /** Told about every pop-up as it opens (the shell closes its command palette unless the palette opened it). */
+  const openers = new Set<(info: { label?: string; trigger: FocusableLike | null }) => void>();
 
   const insideAny = (n: unknown) => entries.some((e) => e.el.contains(n));
   const asNode = (t: unknown) => t;
@@ -198,11 +202,21 @@ export function createPopupManager(env: PopupEnv) {
   // Always on (two passive capture listeners): the press that opens a menu happens before the menu exists.
   env.win.addEventListener("pointerdown", track, true);
   env.win.addEventListener("keydown", track, true);
+  env.win.addEventListener("focusin", (ev) => {
+    const t = (ev as { target: unknown }).target as FocusableLike | null;
+    if (t && t !== env.doc.body && !insideAny(t)) lastFocusOut = t;
+  }, true);
 
   function focusedTrigger(): FocusableLike | null {
     const a = env.doc.activeElement as FocusableLike | null;
     if (a && a !== env.doc.body && !insideAny(a)) return a;
-    return lastPress && lastPress.isConnected !== false ? lastPress : null;
+    // Opened from inside another pop-up (a menu item that opens the next menu): the new one gives focus back to where the first
+    // one would have, not to whichever control was pressed last.
+    const parent = a && entries.find((e) => e.el.contains(a));
+    if (parent?.trigger && parent.trigger.isConnected !== false) return parent.trigger;
+    if (lastPress && lastPress.isConnected !== false) return lastPress;
+    // Nothing is focused or was pressed (a command ran with focus on the page itself): back to where the person last was.
+    return lastFocusOut && lastFocusOut.isConnected !== false ? lastFocusOut : null;
   }
 
   return {
@@ -213,6 +227,7 @@ export function createPopupManager(env: PopupEnv) {
       const entry: Entry = { ...spec, trigger };
       entries.push(entry);
       attach();
+      for (const f of [...openers]) f({ label: spec.label, trigger });
       return (reason?: PopupReason) => {
         const i = entries.indexOf(entry);
         if (i >= 0) { entries.splice(i, 1); if (!entries.length) detach(); }
@@ -226,8 +241,19 @@ export function createPopupManager(env: PopupEnv) {
         if (free && t && t.isConnected !== false && t.focus) t.focus({ preventScroll: true });
       };
     },
+    /**
+     * Give the open pop-ups a place for focus to go back to when they end, where what they recorded is not one: a menu a command
+     * opened from the palette recorded the palette's own field, which is gone by the time the menu closes (and Tab out of it then
+     * landed on whichever control came first). `stale` says which recorded triggers `el` replaces; one that is gone is always replaced.
+     */
+    adoptTrigger(el: FocusableLike | null, stale?: (trigger: FocusableLike) => boolean) {
+      if (!el || el.isConnected === false) return;
+      for (const e of entries) if (!e.trigger || e.trigger.isConnected === false || stale?.(e.trigger)) e.trigger = el;
+    },
     /** Close every open pop-up (navigation, locking, a native click, opening the palette). */
     closeAll,
+    /** Hear every pop-up that opens, with what opened it. Returns the unsubscribe. */
+    onOpen(f: (info: { label?: string; trigger: FocusableLike | null }) => void): () => void { openers.add(f); return () => { openers.delete(f); }; },
     /** The desktop saw a click on a native page. The shell never gets a DOM event for it. */
     nativeClick() { closeAll("native-click"); },
     get count() { return entries.length; },

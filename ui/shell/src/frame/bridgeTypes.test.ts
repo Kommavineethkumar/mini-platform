@@ -10,7 +10,7 @@ import type { BridgeMessage } from "@mini/types";
 /** Every `type` of the union. The `Record` makes the compiler fail when the union gains or loses a member. */
 const KNOWN = {
   hello: true, init: true, "events.sub": true, "host.event": true, "events.status": true, "handoff.done": true, "handoff.mode": true, setTitle: true, island: true, openView: true, toast: true, focus: true, requestRect: true,
-  theme: true, accent: true, contrast: true, pack: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
+  theme: true, accent: true, contrast: true, appearance: true, pack: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
   sidebar: true, motion: true, audience: true, room: true, command: true, commandResult: true, occlude: true, "seam.crossed": true, "seam.lifted": true, "surface.hello": true, "surface.put": true, "surface.edit": true, "surface.seen": true, "surface.unlink": true, "surface.open": true, selection: true, "glass.panels": true, contextMenu: true,
   "intent.send": true, "intent.result": true,
   "widgets.suggest": true, "widgets.suggest.result": true, suggestions: true, "suggestion.act": true, "suggestions.watch": true, "dashwrite": true, "dashwrite.clear": true, "widgets.library": true, "widget.place": true,
@@ -22,7 +22,7 @@ const KNOWN = {
   "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true,
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
-  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true,
+  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true, "app.error": true,
   "toolbar.state": true, "toolbar.omnibox": true, "shell.key": true, "shell.hyper": true,
   "point.at": true, "point.end": true, "point.part": true, "point.list": true, "point.parts": true,
   "layoutEdit.apply": true, "layoutEdit.enter": true, "layoutEdit.mode": true, "layoutEdit.scope": true, "layoutEdit.overrides": true,

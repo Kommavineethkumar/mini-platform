@@ -1,4 +1,4 @@
-import { Button, Icon, Pill } from "@mini/kit";
+import { Button, Field, Icon, Pill, Select } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, appInfo, formatWhen, deviceTzOffset } from "../core";
@@ -71,6 +71,24 @@ export function DayPicker({ days, onChange }: { days: number[]; onChange: (days:
         <button key={d} type="button" class="rc-day" aria-pressed={days.includes(d)} aria-label={name} onClick={() => onChange(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{s}</button>
       ))}
     </div>
+  );
+}
+
+/** Events a routine can wait for. Any other event name can still be typed in. */
+export const KNOWN_EVENTS = ["teamboard.task.assigned", "teamboard.task.moved", "notes.updated", "portal.bot.published"];
+const OTHER_EVENT = "__other__";
+
+/** "Event trigger (optional)": a list of the known events plus an "Another event…" row that opens a text field, drawn with the kit's own select and field instead of a browser datalist. */
+export function EventTrigger({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [other, setOther] = useState(value !== "" && !KNOWN_EVENTS.includes(value));
+  const shown = other ? OTHER_EVENT : value;
+  return (
+    <>
+      <Select<string> label="Event trigger (optional)" value={shown}
+        options={[{ value: "", label: "No event" }, ...KNOWN_EVENTS.map((e) => ({ value: e, label: e })), { value: OTHER_EVENT, label: "Another event…" }]}
+        onChange={(v) => { if (v === OTHER_EVENT) { setOther(true); if (KNOWN_EVENTS.includes(value)) onChange(""); } else { setOther(false); onChange(v); } }} />
+      {other && <Field label="Event name" ariaLabel="Event name" value={value} onInput={onChange} mono placeholder="app.thing.happened" />}
+    </>
   );
 }
 
@@ -149,9 +167,9 @@ export function RunResult({ run }: { run: RunRecord }) {
 
 function copyText(text: string) {
   const done = () => mini.ui.toast("Prompt copied");
-  if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, () => mini.ui.toast("Could not copy")); return; }
+  if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, () => mini.ui.toastError("Could not copy")); return; }
   const ta = document.createElement("textarea");
   ta.value = text; document.body.append(ta); ta.select();
   const ok = document.execCommand("copy"); ta.remove();
-  mini.ui.toast(ok ? "Prompt copied" : "Could not copy");
+  ok ? mini.ui.toast("Prompt copied") : mini.ui.toastError("Could not copy");
 }

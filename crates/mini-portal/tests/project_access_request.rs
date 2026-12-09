@@ -109,7 +109,7 @@ fn dismissing_a_notice_is_per_person_and_lasts() {
     let p = start();
     let t = removed(&p);
     let n = notices(&p, &t.dana);
-    assert_eq!(n[0]["removedBy"]["name"].is_string(), true, "the notice names who removed her");
+    assert!(n[0]["removedBy"]["name"].is_string(), "the notice names who removed her");
     let id = n[0]["id"].as_str().unwrap().to_string();
     // nobody else can put her notice away
     assert_eq!(p.post(&format!("/me/access-notices/{id}/dismiss"), &t.mia, json!({})).0, 404);

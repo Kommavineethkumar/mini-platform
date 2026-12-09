@@ -109,6 +109,8 @@ const btnStarting = (text: string) => [...document.querySelectorAll("button")].f
 const byLabel = <T extends Element = HTMLElement>(label: string) => document.querySelector<T>(`[aria-label="${label}"]`);
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** Wait for a condition instead of a fixed sleep: image reads finish on a timer whose length depends on machine load. */
+const until = async (check: () => void) => { await act(async () => { await vi.waitFor(check, { timeout: 5000, interval: 5 }); }); };
 const idle = async (c: Controller) => { await act(async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 5)); await c.session.idle(); } }); };
 
 // ---- fixtures
@@ -443,7 +445,7 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(ev.defaultPrevented).toBe(true);
     expect(box.classList.contains("drag")).toBe(false);
     expect(c.state.attachments.map((x) => x.label)).toEqual(["shot.png"]);
-    await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); });
     expect(root.querySelector(".composer-inner")!.textContent).toContain(IMAGE_ERRORS.type);
   });
 
@@ -563,6 +565,25 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     await act(async () => { reply(shell, msg.id, true); await Promise.resolve(); });
     expect(root.textContent).toContain("Answered. The agent carries on");
     expect(root.querySelector(".ask-choice")).toBeNull();
+  });
+
+  it("locks a question reply before paint and allows an explicit retry after refusal", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices })} c={c} />, root));
+    const tuesday = need(root.querySelector<HTMLButtonElement>(".ask-choice"), "Tuesday choice");
+    const cancel = need(btn("Cancel"), "Cancel button");
+    await act(() => { tuesday.click(); cancel.click(); });
+    expect(sent(shell)).toEqual([expect.objectContaining({ requestId: "req_1", decision: "answer", choiceId: "tue" })]);
+    const first = need(sent(shell)[0], "first answer");
+    await act(async () => { reply(shell, first.id, false, "Try again."); await Promise.resolve(); });
+    expect(root.querySelector(".ask-error")?.textContent).toBe("Try again.");
+    await act(() => { tuesday.click(); tuesday.click(); });
+    expect(sent(shell)).toHaveLength(2);
+    const retry = need(sent(shell)[1], "retried answer");
+    expect(retry).toMatchObject({ requestId: "req_1", decision: "answer", choiceId: "tue" });
+    await act(async () => { reply(shell, retry.id, true); await Promise.resolve(); });
+    expect(root.textContent).toContain("Answered. The agent carries on");
   });
 
   it("a typed answer goes with Send, a choice can carry it; Cancel sends deny; a refusal shows in the card", async () => {

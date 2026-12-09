@@ -55,7 +55,7 @@ ol.bsx-list { counter-reset: none; }
 .bsx-scope-family { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .bsx-scope-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .bsx-scope-head > :first-child { flex: 1; min-width: 0; }
-.bsx-more { border: 0; background: transparent; color: var(--agent-ink); font: inherit; font-size: var(--fs-micro); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; }
+.bsx-more { border: 0; background: transparent; color: var(--agent-ink); font: inherit; font-size: var(--fs-micro); padding: var(--sp-1) var(--sp-15); min-height: var(--hit-sm, 24px); border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; }
 .bsx-more:hover { background: var(--hover); }
 .bsx-scope-actions { display: flex; flex-direction: column; gap: var(--sp-1); margin-left: 22px; padding-left: var(--sp-25); border-left: 1px solid var(--hair); }
 .bsx-ledger-row { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); min-width: 0; }
@@ -66,3 +66,9 @@ ol.bsx-list { counter-reset: none; }
 .bsx-home:hover { background: var(--hover); color: var(--ink); }
 .bsx-home[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
 .bsx-home:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+
+/* The tone presets sit in a card that can be narrower than the five segments (the kit's segmented control never shrinks): fill the card, tighten the padding, and scroll rather than spill if even that is too wide. */
+.ag-seg-fit { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.ag-seg-fit::-webkit-scrollbar { display: none; }
+.ag-seg-fit .mini-seg { display: flex; width: 100%; }
+.ag-seg-fit .mini-seg > button { flex: 1 1 auto; justify-content: center; padding: 0 var(--sp-1); }

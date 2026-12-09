@@ -118,6 +118,12 @@
 .sb-item:hover { background: var(--sb-fill); }
 .sb-item.sel { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 .sb-item:has(.sb-r:active):not([data-drop]) { background: var(--sb-fill3); }
+/* Pressed, for the sidebar's buttons with no pressed state of their own: one more wash over whatever fill hover gave. Under the
+   wash the search pill's quiet label would fall just short of 4.5:1, so it takes the full label colour; Tidy's tint is already as
+   deep as its ink allows, so it takes a line instead. */
+.sidebar :is(.ctx-btn, .sb-ib, .search-pill, .sb-allapps, .sw-add, .acct-btn, .th-card, .th-cell, .th-lens [role="radio"], .sb-loose button.t):active:not(:disabled) { background-image: linear-gradient(var(--sb-fill2), var(--sb-fill2)); }
+.sidebar .search-pill:active :is(.t, .kbd) { color: var(--sb-label); }
+.sidebar .sb-tidy:active { box-shadow: inset 0 0 0 var(--bw) var(--agent-line); }
 .sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 var(--sp-1) 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: var(--sp-2); text-align: left; border-radius: 7px; color: inherit; }
 .sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 450; }
 .sb-item.sel .sb-r .t { font-weight: 550; }
@@ -128,14 +134,19 @@
 .sb-gly { color: var(--sb-label3); display: flex; flex: none; }
 .sb-gly.acc { color: var(--sb-accent); }
 .sb-dot { width: 7px; height: 7px; border-radius: var(--r-round); background: var(--sb-accent); flex: none; }
-.sb-hov { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: none; gap: 0; }
-.sb-item:hover .sb-hov, .sb-item:focus-within .sb-hov { display: flex; }
-.sb-item:has(.sb-hov > button):hover .sb-right, .sb-item:has(.sb-hov > button):focus-within .sb-right { visibility: hidden; }
+/* Drawn only for the pointer and for keyboard focus (after a press on the row they would stay up until focus moved on), but always
+   there: display: none made them unfocusable while the row was not focused, so Shift+Tab from the next row skipped Snooze and Close,
+   and Tab itself lost them for the instant between leaving the row's button and arriving. Unseen, they take no press. */
+.sb-hov { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: flex; gap: 0; opacity: 0; pointer-events: none; }
+.sb-item:hover .sb-hov, .sb-item:has(:focus-visible) .sb-hov { opacity: 1; pointer-events: auto; }
+.sb-item:has(.sb-hov > button):hover .sb-right, .sb-item:has(.sb-hov > button):has(:focus-visible) .sb-right { visibility: hidden; }
 .sb-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
 .sb-x:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .sb-fw { position: relative; flex: none; display: block; color: var(--sb-label); }
 .sb-fw > img, .sb-fw > svg, .sb-fw > span { display: block; width: 100%; height: 100%; border-radius: var(--r-xs); object-fit: contain; }
-.sb-fb { position: absolute; right: -4px; bottom: -3px; width: 10px; height: 10px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--sb-ring); display: grid; place-items: center; }
+.sb-fb { position: absolute; right: -4px; bottom: -3px; width: 10px; height: 10px; border-radius: var(--r-round); /* style-ok: deepens the brand orange so the white bolt holds 4.5:1 */ background: color-mix(in srgb, var(--agent) 70%, black); box-shadow: 0 0 0 1.5px var(--sb-ring); display: grid; place-items: center; }
+/* In the dark theme the brand orange is bright enough on its own, so the fill stays bright and the bolt goes dark (8:1); in light the fill is deepened so the white bolt holds. */
+.dark .sb-fb, .mini.dark .sb-fb { background: var(--agent); --on-fb: var(--on-upd-tip); }
 .sb-fb svg { width: 7px !important; height: 7px !important; }
 .sb-disc { position: absolute; left: calc(var(--l) * 16px - 6px); top: 50%; transform: translateY(-50%); width: 14px; height: 16px; border: 0; background: transparent; padding: 0; display: grid; place-items: center; color: var(--sb-label3); z-index: 1; }
 .sb-disc.in { position: static; transform: none; margin-right: -4px; width: 14px; }
@@ -163,7 +174,7 @@
 .sb-slot .bd::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--sb-sep); }
 .sb-slot .sb-item { margin-left: var(--sp-15); margin-right: var(--sp-2); }
 .sb-now { display: grid; grid-template-columns: 44px minmax(0, 1fr); height: 16px; align-items: center; flex: none; }
-.sb-now .tm { font-size: calc(10.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); color: var(--sb-red); text-align: right; padding-right: var(--sp-15); font-variant-numeric: tabular-nums; }
+.sb-now .tm { font-size: calc(10.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); color: var(--danger-ink, var(--sb-red)); text-align: right; padding-right: var(--sp-15); font-variant-numeric: tabular-nums; }
 .sb-now .ln { height: 1.5px; background: var(--sb-red); position: relative; margin-right: var(--sp-25); border-radius: 1px; }
 .sb-now .ln::before { content: ""; position: absolute; left: -4px; top: -3.25px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--sb-red); }
 .sb-dusk { margin: var(--sp-15) var(--sp-4) 0; display: flex; gap: 7px; align-items: flex-start; font-size: calc(11px * var(--text-scale, 1)); line-height: 1.4; color: var(--sb-label3); }
@@ -189,8 +200,14 @@
 .sb-th .sb-fw { position: absolute; right: 3px; bottom: 3px; width: 8px; height: 8px; }
 .sb-pilerow:hover .sb-th { left: calc(var(--i) * 7px); }
 .sb-loose { display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--row, 28px)); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-15) 0 var(--sp-2); border-radius: var(--r-md); flex: none; color: var(--sb-label2); }
-.sb-loose .t { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The button fills the row (its hit area is the whole row height, never just the text line); a button centres its text vertically itself. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.sb-loose .t { flex: 1; align-self: stretch; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-loose button.t:hover { color: var(--sb-label); }
+/* The count is a button as tall as its row (a 24px target at the least), with room about the words for its focus ring: the
+   padding is taken back by the margin, so the words sit where they did. */
+.sb-loose button.t { align-self: stretch; min-height: var(--hit-sm, 24px); margin: 0 calc(-1 * var(--sp-15)); padding: 0 var(--sp-15); border-radius: var(--r-sm); }
+.sb-loose button.t:focus-visible { outline-offset: -2px; }
 .sb-tidy { display: flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 9px 0 7px; border: 0; border-radius: var(--r-sm); color: var(--agent-ink) !important; font-weight: var(--fw-medium); font-size: calc(12px * var(--text-scale, 1)); background: color-mix(in srgb, var(--agent) 11%, transparent); flex: none; }
 .sb-tidy:hover { background: color-mix(in srgb, var(--agent) 18%, transparent); }
 
@@ -244,15 +261,27 @@
 /* Full-skin, sidebar: the sidebar is the window, capped at 420 px and centred above that. */
 .shell[data-stage="full-skin"][data-skin="sidebar"] .sidebar:not(.sheet) { width: min(100%, 420px); left: max(0px, calc(50% - 210px)); }
 .shell[data-stage="full-skin"][data-skin="sidebar"] .sb-grip { display: none; }
-.sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: var(--r-2xl); background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-bg) 88%, var(--sb-ring)); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--pop-shadow); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
+.sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: var(--r-2xl); background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--pop-shadow); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
+/* The slide-over sheet hides what is beneath it: the collapsed rail's icons and status ("This Mac / connecting…") must
+   not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
+.shell:has(> .sidebar.sheet) > .sidebar.rail > * { visibility: hidden; }
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
 .sb-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 44; animation: mini-fade var(--t-quick) var(--e-quick); }
 
 /* rail (narrow window or collapsed) */
-.sidebar.rail .sb-top { padding: 0 var(--sp-3); align-items: center; }
+/* The rail's pinned apps give up height before the footer does: in a short window they scroll, and Library, the spark and the
+   account stay in the window. The last --sp-4 is padding under a fade, so a list that fits loses nothing and one that scrolls
+   shows that it goes on. */
+.sidebar.rail .sb-top {
+  padding: 0 var(--sp-3) var(--sp-4); align-items: center; flex-shrink: 1; min-height: 0; overflow-x: hidden; overflow-y: auto;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-4)), transparent); /* style-ok: mask alpha stops, not colours */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-4)), transparent); /* style-ok: mask alpha stops, not colours */
+}
 .sidebar.rail .app-row { flex-direction: column; align-items: center; gap: var(--sp-05); }
 .sidebar.rail .app-btn { width: max(44px, var(--hit-lg, 34px)); height: max(36px, var(--hit, 28px)); border-radius: 9px; }
 .sidebar.rail .app-btn[aria-pressed="true"], .sidebar.rail .app-btn[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+/* The app in front still answers the pointer. After the rules above, which set the whole background. */
+.app-btn[aria-pressed="true"]:hover, .sidebar .app-btn[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
 .sidebar.rail .sb-scroll { padding: var(--sp-2); display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); }
 .sidebar.rail .sb-foot { flex-direction: column; height: auto; padding: var(--sp-2) 0; gap: var(--sp-1); }
 .sidebar.rail .drag { padding: 0; justify-content: center; }
@@ -279,7 +308,7 @@
 .app-wrap { position: relative; display: flex; flex: none; }
 .sb-pins .app-wrap { min-width: 0; }
 .sb-pins .app-wrap > .app-btn { flex: 1; min-width: 0; }
-.upd-btn { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--accent); color: var(--on-accent, #fff); cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.upd-btn { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--accent-fill); color: var(--on-accent, #fff); cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 /* The 16 px badge takes a 24 px press (WCAG 2.5.8), a ring that reaches little into its neighbours. Under a finger it stays
    24 px rather than cover the app button it sits on: the same update is a full-size button in the Library and the app's settings. */
 .upd-btn::before { content: ""; position: absolute; inset: -4px; border-radius: var(--r-round); }
@@ -347,9 +376,14 @@
 
 /* Docked .sidebar.glass stays transparent so .shell paints one unified plane across sidebar, top band and gutter;
    only the floating slide-over .sheet paints its own card surface. */
+/* The slide-over floats over page text and must hide it, so it is solid (even 5% lets a page ghost through): the
+   transparency slider tunes the docked sidebar fully and the sheet only within that floor. */
 html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
-  background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) calc(100% - var(--sidebar-transparency)), transparent);
+  background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop));
 }
+/* Above live native pages (lifted) no blur reaches them: the sheet is solid there, like every other overlay. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-overlays-lifted] .sidebar.sheet { background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); }
 
 /* ---- direct manipulation (B2): lifted row, insertion hairline, folder and pile drop targets ---- */
 .sb-item[draggable="true"] { -webkit-user-drag: element; }
@@ -470,6 +504,11 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 .sb-env.rail { padding: var(--sp-1) var(--sp-05); align-items: center; text-align: center; }
 .sb-env-line { display: flex; gap: var(--sp-15); min-width: 0; }
 .sb-env.rail .sb-env-line { flex-direction: column; gap: 0; }
+/* In the 68px rail each line truncates on one line and the full status is the badge's tooltip (EnvironmentMenu.tsx). */
+.sb-env.rail { max-width: 100%; box-sizing: border-box; }
+.sb-env.rail .sb-env-line { max-width: 100%; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.sb-env.rail .sb-env-line > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-env-name { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sb-env-state { flex: none; }
 .sb-env[data-state="revoked"] .sb-env-state, .sb-env[data-state="mismatch"] .sb-env-state, .sb-env[data-state="port-in-use"] .sb-env-state { color: var(--warn-ink); }

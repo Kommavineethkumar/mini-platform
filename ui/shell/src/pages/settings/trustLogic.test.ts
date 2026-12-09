@@ -424,3 +424,20 @@ describe("guests (TRUST-HOST.md Part 5)", () => {
     expect(rows["Recent IDs"]).toBe("agent/dev.mini.agent 1 min ago for docs in local:ws_work; agent/dev.mini.agent 3 min ago for tickets");
   });
 });
+
+describe("a vouch record (Labs Stain)", () => {
+  const vouch = (o: Partial<HostTrustLine> = {}) => one({
+    id: "vouch:req_1", ref: { store: "vouch", id: "req_1" }, source: "vouch", kind: "send", action: "mail.send.v1", where: "claims.example",
+    whereLabel: "claims.example", scope: { kind: "once", label: "This send only" }, risk: "high", givenAt: NOW - 60_000, expiresAt: NOW + DAY - 60_000,
+    vouch: { from: ["harbourferries.example"], to: "claims.example", count: 1, of: 2 }, ...o,
+  });
+  it("reads as a record of one send, never as a yes to renew", () => {
+    const l = vouch();
+    expect(l.sentence).toBe("Vouched by you from harbourferries.example: the agent's send to claims.example");
+    expect(canRenew(l, NOW)).toBe(false);
+    expect(struckMessage(l)).toBe("Forgot: Vouched by you from harbourferries.example: the agent's send to claims.example. It was for one send, and the next one asks again.");
+    expect(restoreRefusal(new HostError(409, { code: "conflict" as never, message: "x", detail: { reason: "vouch_cannot_restore" } }))).toBe("A vouch was for one send, so there is nothing to put back.");
+    // without the record's own words it says where the send went
+    expect(vouch({ vouch: { from: ["a.example", "b.example"], count: 1, of: 1 } }).sentence).toBe("Vouched by you from a.example, b.example: the agent's send to claims.example");
+  });
+});

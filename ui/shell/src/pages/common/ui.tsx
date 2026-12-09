@@ -9,9 +9,10 @@ import { failureNote, horizonWords, reconnectDelay, UNDO_HORIZON_MS, type FixPar
 import { canKeep, dropKept, readKept, saveKept, type FixKeep } from "./fixKeep";
 import { clock } from "./format";
 import { fixAction, kindFailure, plainEnough } from "./kindFailures";
-import { readDenial } from "./denial";
+import { denialTarget, readDenial } from "./denial";
 import { DenialCard } from "./DenialCard";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
+import "./pages.css";
 
 /** Root of a page: fills the pane, positions sheets. */
 export function Page({ children }: { children?: ComponentChildren }) {
@@ -403,7 +404,7 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
       <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
         <div style={{ width: "100%", maxWidth: 520 }}>
           <DenialCard denial={denial} title={title} onRetry={onRetry}
-            onOpen={open ? (line) => fixAction({ id: "settings", label: "", section: "agent", row: "trust", ...(line ? { line } : {}) })?.run() : undefined} />
+            onOpen={open ? (line, to) => fixAction({ id: "settings", label: "", ...denialTarget({ line, to }) })?.run() : undefined} />
         </div>
       </div>
     );
@@ -584,7 +585,7 @@ export function ConfirmDialog(props: {
 
 /** Row used by lists of things with an icon, text and trailing controls. */
 export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?: ComponentChildren; title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; onClick?: () => void; selected?: boolean }) {
-  const common = { style: { display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 10, width: "100%", border: 0, textAlign: "left" as const, background: selected ? "var(--sel)" : "transparent" } };
+  const common = { class: "pg-row", style: { background: selected ? "var(--sel)" : "transparent" } };
   const body = (
     <>
       {lead}
@@ -595,7 +596,7 @@ export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?:
       {right}
     </>
   );
-  return onClick ? <button type="button" class="row" onClick={onClick} {...common} style={{ ...common.style, height: "auto" }}>{body}</button> : <div {...common}>{body}</div>;
+  return onClick ? <button type="button" onClick={onClick} {...common} class="row pg-row" style={{ ...common.style, height: "auto" }}>{body}</button> : <div {...common}>{body}</div>;
 }
 
 export function BackLink({ label, onClick }: { label: string; onClick: () => void }) {

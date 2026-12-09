@@ -148,7 +148,7 @@ describe("Privacy and data: backup and restore", () => {
     const restore = vi.spyOn(api, "dpRestore").mockResolvedValue({ restored: { kv: { restored: 5, skipped: 2 }, history: { restored: 1, skipped: 0 } } });
     await click(button("Restore from a backup"));
     expect(button("Restore") && (button("Restore") as HTMLButtonElement).disabled).toBe(true);
-    const input = document.getElementById("mini-restore-file") as HTMLInputElement;
+    const input = document.querySelector(".mini-file-in") as HTMLInputElement;
     const file = new File([new Uint8Array([77, 73, 78, 73])], "mine.minibackup");
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -168,7 +168,7 @@ describe("Privacy and data: backup and restore", () => {
     vi.spyOn(api, "dpBackupInspect").mockResolvedValue({ version: 1, createdAt: 1, wrap: "passphrase", producer: "mini" });
     const restore = vi.spyOn(api, "dpRestore").mockResolvedValue({ restored: {} });
     await click(button("Restore from a backup"));
-    const input = document.getElementById("mini-restore-file") as HTMLInputElement;
+    const input = document.querySelector(".mini-file-in") as HTMLInputElement;
     Object.defineProperty(input, "files", { value: [new File(["abc"], "a.minibackup")], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await settle();
@@ -183,7 +183,7 @@ describe("Privacy and data: backup and restore", () => {
     await mountPrivacy(ready());
     vi.spyOn(api, "dpBackupInspect").mockRejectedValue(Object.assign(new Error("This file is not a Mini backup."), { code: "invalid_input", status: 400 }));
     await click(button("Restore from a backup"));
-    const input = document.getElementById("mini-restore-file") as HTMLInputElement;
+    const input = document.querySelector(".mini-file-in") as HTMLInputElement;
     Object.defineProperty(input, "files", { value: [new File(["nope"], "x.txt")], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await settle();

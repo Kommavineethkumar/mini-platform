@@ -166,7 +166,8 @@ export function customsAsk(actionId: string, input: unknown): { query?: string; 
 /** What the Memory sheet shows on a note the person brought across. */
 export function broughtWords(item: Pick<MemoryItem, "brought">): string | undefined {
   if (!item.brought) return undefined;
-  return item.brought.fromName ? `Brought from ${item.brought.fromName}` : "Brought from another room";
+  const from = item.brought.fromName ? `Brought from ${item.brought.fromName}` : "Brought from another room";
+  return item.brought.edited ? `${from}, edited` : from;
 }
 
 /** The longest customs note the person can send across, in characters. */

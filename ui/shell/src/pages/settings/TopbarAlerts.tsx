@@ -6,6 +6,7 @@ import { EmptyPanel, Locked, Toggle, textPx } from "@mini/kit";
 import { Setting, SettingGroup } from "./SettingsUi";
 import { dnd, overview, refreshOverview, setAppAlerts, setDnd, setTrigger, wireProactive } from "../../state/proactive";
 import { describeTrigger, droppedLine } from "../../state/proactiveModel";
+import { activityLabel } from "./topbarAlertsModel";
 
 export function TopbarAlerts() {
   useEffect(() => { wireProactive(); void refreshOverview(); }, []);
@@ -24,14 +25,14 @@ export function TopbarAlerts() {
       {o?.apps.map((a) => {
         const held = droppedLine(a.dropped);
         return (
-          <div key={a.appId} data-app={a.appId} style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-25) 0" }}>
+          <div key={a.appId} data-app={a.appId} style={{ borderTop: "1px solid var(--hair)" }}>
             <Setting title={a.name}
               sub={a.muted ? "Muted. Nothing from this app shows in the top bar." : !a.consent ? "Not allowed. You did not allow alerts when you added it." : a.live ? `${a.live} showing now` : "Allowed"}
               control={<Toggle label={`Alerts from ${a.name}`} on={!a.muted} disabled={!a.consent || !o.policyAllowed} onChange={(v) => void setAppAlerts(a.appId, { muted: !v })} />} />
             {a.activities.map((x) => x.triggers.map((t) => (
-              <Setting key={t.key} title={x.title}
+              <Setting key={t.key} title={activityLabel(x)}
                 sub={`${describeTrigger(t)}${x.priority === "urgent" || x.priority === "high" ? ` · ${x.priority}` : ""}`}
-                control={<Toggle label={`${x.title}: ${t.id}`} on={!t.off} disabled={a.muted || !a.consent || !o.policyAllowed} onChange={(v) => void setTrigger(a.appId, t.key, v)} />} />
+                control={<Toggle label={`${activityLabel(x)}: ${t.id}`} on={!t.off} disabled={a.muted || !a.consent || !o.policyAllowed} onChange={(v) => void setTrigger(a.appId, t.key, v)} />} />
             )))}
             {a.activities.some((x) => x.priority === "urgent") && (
               <Setting title="Let it show urgent alerts"

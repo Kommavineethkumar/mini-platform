@@ -1,5 +1,5 @@
 import { bare, boardDoneColumn, reviewMoveReason } from "./core";
-import { Fragment } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
@@ -7,7 +7,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, BotAvatar, Button, Dialog, EmptyPanel, ErrorNote, Icon, Listbox, Pill, Sheet, Skeleton, ago } from "@mini/kit";
+import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Listbox, Pill, Sheet, Skeleton, ago, useCollabRoom } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
@@ -27,8 +27,12 @@ import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOp
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
+  /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
+  linked?: ComponentChildren;
+  /** One surface (labs): what the delete dialog adds for a linked card (the other places keep it), or "". */
+  deleteNote?: string;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
   /** The board's milestones, for the picker. */
   milestones?: Milestone[];
@@ -367,6 +371,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
           )
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
+          {linked}
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <CollabAvatarStack peers={presence.peers.filter(p=>p.selection?.includes(task.id))}/>
           <CollabFieldLock peers={presence.peers} field={`${task.id}:ts-notes`} />
@@ -429,7 +434,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
                   <>
                     <label class="k" for="ts-held">Report</label>
                     <div class="stack">
-                      <textarea id="ts-held" class="inp" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText((e.target as HTMLTextAreaElement).value)} aria-describedby="ts-held-hint" />
+                      <textarea id="ts-held" class="inp notes" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText((e.target as HTMLTextAreaElement).value)} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
                       {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => onPostReport(task, heldText)}>Post report</Button>}
                     </div>
@@ -437,9 +442,9 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
                 )}
               </>
             )}
-            <label for="ts-due">Due</label>
+            <span class="k">Due</span>
             <div class="due-row">
-              <input id="ts-due" class="inp" type="date" value={due} disabled={!canEdit} min="1970-01-01" max="2200-12-31" onInput={(e) => setDue((e.target as HTMLInputElement).value)} />
+              <DateField ariaLabel="Due" value={due} disabled={!canEdit} min="1970-01-01" max="2200-12-31" onInput={setDue} />
               {due && canEdit && <button type="button" class="btn ghost sm" onClick={() => setDue("")}>Clear</button>}
             </div>
             {(ready.length > 0 || task.milestoneId) && (
@@ -481,7 +486,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
           </div>
 
-          <div>
+          <div class="notes-field">
             {canEdit && (
               <div class="t-labels" role="group" aria-label="Decision record">
                 <Button size="sm" icon="check" aria-pressed={decision} onClick={toggleDecision}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
@@ -506,7 +511,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
               <Button size="sm" onClick={() => { setCommentLoadError(null); setCommentRefresh(value => value + 1); }}>Retry comments</Button>
             </div>}
             {comments === null && !commentLoadError && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
-            {comments?.length === 0 && <EmptyPanel size="inline" icon={null} title="No comments yet." />}
+            {comments?.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No comments yet." />}
             {comments?.map((c) => (
               <div class="cm" key={c.id}>
                 <Avatar name={c.author.name} size={22} />
@@ -528,7 +533,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
                     if (!e.repeat) void post();
                   }} />
                 <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting} />
-              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(value => `${value} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
+              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(value => `${value} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
             )}
           </div>
         </div>
@@ -553,7 +558,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
           {deletionHere.phase === "loading" ? <p role="status">Checking the current shared task…</p>
             : deletionHere.phase === "expired" ? <p role="alert">The task or its shared records changed. Nothing was deleted. Close this dialog and review the task again.</p>
             : deletionHere.phase === "unknown" ? <p role="alert">Deletion wasn’t confirmed. Close and refresh the board to check whether the task is still there. Mini won’t send the request again.</p>
-            : personal ? <span class="muted">It is removed from your personal board on this device, with its comments.</span>
+            : personal ? <><span class="muted">It is removed from your personal board on this device, with its comments.</span>{deleteNote && <p class="muted tb-surface-delete">{deleteNote}</p>}</>
             : <span class="muted">This removes the task for everyone, including {deletionHere.review?.commentCount ?? 0} {(deletionHere.review?.commentCount ?? 0) === 1 ? "comment" : "comments"}.
                 Links to this task may change. Portal records the deletion in the organisation’s audit log.</span>}
         </Dialog>

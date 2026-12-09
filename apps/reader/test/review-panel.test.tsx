@@ -56,6 +56,36 @@ async function press(label: string) {
 }
 
 describe("review panel", () => {
+  it("leaves Escape to the input method without closing the review or losing its comment", async () => {
+    const { c, request } = client();
+    const onClose = vi.fn();
+    await act(async () => { render(<ReviewPanel {...base} client={c} active={active()} onClose={onClose} selection={() => "two percent"} />, host); });
+    const box = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    box.focus();
+    await type(box, "確認したい点");
+    const pressEscape = (options: KeyboardEventInit = {}) =>
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
+    const tracked = pressEscape();
+    const flagged = pressEscape({ isComposing: true });
+    const legacy = pressEscape();
+    Object.defineProperty(legacy, "keyCode", { value: 229 });
+    await act(() => {
+      box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      box.dispatchEvent(tracked);
+      box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      box.dispatchEvent(flagged);
+      box.dispatchEvent(legacy);
+      box.dispatchEvent(pressEscape({ repeat: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect([tracked, flagged, legacy].map(e => e.defaultPrevented)).toEqual([false, false, false]);
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe("確認したい点");
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
+    await act(() => { box.dispatchEvent(pressEscape()); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("quotes the passage picked in the document, tied to the revision and hash on screen", async () => {
     const { c, request } = client();
     await act(async () => { render(<ReviewPanel {...base} client={c} active={active()} selection={() => "two percent"} />, host); });
@@ -298,9 +328,16 @@ describe("review panel", () => {
     expect(field().value).toBe("First review reply");
     expect(posts()).toHaveLength(0);
     try {
-      await submit(must(field().form, "reply form"));
+      await act(() => {
+        const reply = field();
+        reply.value = "First review reply, with the final words";
+        reply.dispatchEvent(new Event("input", { bubbles: true }));
+        const form = must(reply.form, "reply form");
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
       expect(posts().map((call) => [call[2], call[3]])).toEqual([
-        ["/document-reviews/drv_1/comments/note_same/replies", { body:"First review reply" }],
+        ["/document-reviews/drv_1/comments/note_same/replies", { body:"First review reply, with the final words" }],
       ]);
       await show("drv_2", 1);
       expect(field().value).toBe("Second review reply");

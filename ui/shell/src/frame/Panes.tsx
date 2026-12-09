@@ -9,14 +9,14 @@ import { PaneRim, rimLabel } from "./Rim";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../state/focusDimSignals";
 import "./focusDim.css";
 import { signal } from "@preact/signals";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, textPx } from "@mini/kit";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip, textPx } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
 import { pushLayout } from "../state/layoutHistory";
 import {
-  CORE, DEFAULT_DOCK, MIN_DOCK, MIN_PANE, PANE_GAP, applyWidths, clampDock, columnDetents, columnSlots, columns, detentPositions, dockOf, magnetizePoints, parseDrop, resetWidths, resizePair,
+  CORE, DEFAULT_DOCK, MIN_DOCK, MIN_PANE, PANE_GAP, applyWidths, clampDock, columnDetents, columnSlots, columns, columnsFit, pixelTracks, shownColumn, detentPositions, dockOf, magnetizePoints, parseDrop, resetWidths, resizePair,
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
@@ -168,10 +168,10 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       <span class="ico" aria-hidden="true">
         {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={16} fallback={t.icon} />}
       </span>
-      <span class="app">{t.app}</span>
-      {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{t.title}</span></>}
-      {sub && <span class="sub">{sub}</span>}
-      {word && <span style={{ fontSize: textPx(11.5), color: state!.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
+      <span class="app" title={longTip(t.app)}>{t.app}</span>
+      {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" title={longTip(t.title)}>{t.title}</span></>}
+      {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
+      {word && <span style={{ fontSize: textPx(11.5), color: state?.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
       {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
     </div>
@@ -294,7 +294,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver }: 
 }
 
 // ---------------------------------------------------------------- empty slot
-function EmptySlot({ index, style, mise }: { index: number; style: Record<string, string | number>; /** The first empty pane offers the desk of the moment (labs.mise). */ mise?: boolean }) {
+function EmptySlot({ index, style, joinLeft = false, joinRight = false, mise }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; /** The first empty pane offers the desk of the moment (labs.mise). */ mise?: boolean }) {
   const apps = launchable.value.slice(0, 8);
   // Always this column of the split, never the full page; an app already open in another column gets a second pane here.
   const open = (appId: string) => openView({ appId, slot: "pane", placement: "replace", column: index, newInstance: columns(layout.value).some((c) => c.appId === appId) });
@@ -319,7 +319,7 @@ function EmptySlot({ index, style, mise }: { index: number; style: Record<string
     </>
   );
   return (
-    <div class={desk ? "slot-empty desk-hour" : "slot-empty"} data-slot={index} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+    <div class={desk ? "slot-empty desk-hour" : "slot-empty"} data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
       {desk ? <DeskHour column={index}>{body}</DeskHour> : body}
     </div>
   );
@@ -441,6 +441,22 @@ export function Panes() {
   const allCols = columns(l);
   const lm = layoutMode.value;
   const resize = useRef<{ grip: HTMLElement; cancel: () => void } | null>(null);
+  // The stage's width, so a layout whose columns cannot each get MIN_PANE shows one pane at a time instead (columnsFit).
+  const [stageW, setStageW] = useState(0);
+  const stageObs = useRef<ResizeObserver | null>(null);
+  const stageRef = useCallback((el: HTMLDivElement | null) => {
+    stageObs.current?.disconnect();
+    stageObs.current = null;
+    if (!el) return;
+    // The grid's content box, untransformed (an entrance animation may scale the stage; getBoundingClientRect would
+    // report the scaled width and no resize follows to correct it): what its tracks share out.
+    const cs = getComputedStyle(el);
+    setStageW(el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0));
+    if (typeof ResizeObserver !== "undefined") {
+      stageObs.current = new ResizeObserver((entries) => { const w = entries[entries.length - 1]?.contentRect.width; if (w !== undefined) setStageW(w); });
+      stageObs.current.observe(el);
+    }
+  }, []);
   useLayoutEffect(() => {
     if (resize.current && !resize.current.grip.isConnected) resize.current.cancel();
   });
@@ -450,7 +466,7 @@ export function Panes() {
     if (lm === "shell") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
-      if (dragging.value !== null || editable(e.target) || document.querySelector("[role='dialog'], [role='menu'], .mini-menu")) return;
+      if (dragging.value !== null || editable(e.target) || document.querySelector("[role='dialog']:not([inert]), [role='menu']:not([inert]), .mini-menu:not([inert])")) return;
       e.preventDefault();
       setLayoutMode("shell");
     };
@@ -466,21 +482,30 @@ export function Panes() {
       </div>
     );
   }
-  const n = l.mode;
-  const slots = columnSlots(l, n);
+  const focusId = focused.value?.id ?? null;
+  // Too narrow for the stored columns: one pane at a time (the focused one) with a switcher above it, no empty slots.
+  // Nothing is written back, so the stored layout returns as soon as the stage is wide enough.
+  const storedSlots = columnSlots(l, l.mode);
+  // Rooms on a tablet (labs.tabletrooms): a third column waits as the slide-over, so only the two side by side need room.
+  const tablet = tabletMode.value;
+  const narrow = !columnsFit(stageW, l.mode) && !(tablet && columnsFit(stageW, tabletSplit(l.mode, tablet).shown));
+  const n: Mode = narrow ? 1 : l.mode;
+  const slots = narrow ? [shownColumn(storedSlots, focusId)] : storedSlots;
   const cols = slots.filter((c): c is ViewItem => c !== null);
+  const switchable = narrow ? storedSlots.filter((c): c is ViewItem => c !== null) : [];
   const dock = dockOf(l);
   const spanAll = !!dock && l.dockSpan === "all";
-  const focusId = focused.value?.id ?? null;
   const soloId = soloPane.value?.id ?? null;
   const ws = weights(allCols);
   // Rooms on a tablet (labs.tabletrooms): two columns side by side (`vis`); a third waits as the slide-over. Off, vis is n.
-  const tablet = tabletMode.value;
   const split = tabletSplit(n, tablet);
   const vis = split.shown;
   const slideItem = split.slide !== null ? slots[split.slide] ?? null : null;
   const slideOut = !!slideItem && slideOpen.value;
-  const { cols: templateCols, rows: templateRows, colW, dockH } = gridTracks(l, n, vis);
+  // The slide-over takes no track (gridTracks' `shown`), so only the columns side by side share the stage's pixels.
+  const tracks = gridTracks(l, l.mode, narrow ? l.mode : vis);
+  const { rows: templateRows, colW, dockH } = tracks;
+  const templateCols = narrow ? "minmax(0, 1fr)" : pixelTracks(colW.slice(0, vis), stageW) ?? tracks.cols;
   /** Sizes each grip had when it got focus (Escape puts them back). */
   const atFocus = useRef<Record<string, number[]>>({});
   const [snapMenu, setSnapMenu] = useState<{ grip: Grip; x: number; y: number } | null>(null);
@@ -648,7 +673,8 @@ export function Panes() {
 
   // ---- drop zones (§ 3.2): per column, left 26% inserts before, right 26% inserts after, the rest swaps
   const hot = (key: string) => (dropHover.value === key ? " hot" : "");
-  const canPane = allowed.has("pane");
+  // One pane of several on screen: its column indexes are not the stored ones, so moving between columns waits for room.
+  const canPane = allowed.has("pane") && !narrow;
   const self = dragItem?.slot === "pane" ? slotIndex.get(dragItem.id) ?? -1 : -1;
   const sparse = slots.some((s) => s === null);
   // Inserting right next to where the pane already is (or inside a split that still has empty slots) would change nothing.
@@ -673,13 +699,15 @@ export function Panes() {
   const seams = labSeams.value && dragId === null && !tabDrag.value && !extOn ? dividerSeams(seamPairsNow.value, slots, rendered).filter((sm) => sm.index < vis - 1) : [];
 
   return (
-    <div class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={tablet && n > 1 ? undefined : n} data-tablet={tablet ? n : undefined} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: templateRows }}>
+    <>
+    {switchable.length > 1 && <PaneSwitch items={switchable} shown={cols[0]?.id ?? null} />}
+    <div ref={stageRef} class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={tablet && n > 1 ? undefined : n} data-tablet={tablet ? n : undefined} data-narrow={narrow ? "" : undefined} data-switch={switchable.length > 1 ? "" : undefined} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: templateRows }}>
       {rendered.map((it) => (
         <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id)!) : undefined} bare={it.id === soloId}
           style={it.slot === "dock" ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id)!)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
-      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} mise={k === 0} />)}
+      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} mise={k === 0} />)}
 
       {Array.from({ length: vis - 1 }, (_, i) => {
         const v = colValue(i);
@@ -688,7 +716,7 @@ export function Panes() {
             aria-valuemin={v.min} aria-valuemax={v.max} aria-valuenow={v.now} aria-valuetext={v.text} aria-controls={slots[i] ? `pane-${slots[i]!.id}` : undefined}
             style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }}
             onPointerDown={(e) => startColResize(e as PointerEvent, i)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, i)} onFocus={() => gripFocus(i)}
-            onDblClick={() => setLayout(resetWidths(layout.value))} />
+            onDblClick={() => setLayout(resetWidths(layout.value))}><span class="grip-hit" aria-hidden="true" /></div>
         );
       })}
       {seams.map((sm) => (
@@ -703,7 +731,7 @@ export function Panes() {
         <div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize the dock" tabIndex={0} style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }}
           aria-valuemin={dv.min} aria-valuemax={dv.max} aria-valuenow={dv.now} aria-valuetext={dv.text} aria-controls={`pane-${dock.id}`}
           onPointerDown={(e) => startDockResize(e as PointerEvent)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, "dock")} onFocus={() => gripFocus("dock")}
-          onDblClick={() => setLayout(setDockHeight(layout.value, DEFAULT_DOCK))} />
+          onDblClick={() => setLayout(setDockHeight(layout.value, DEFAULT_DOCK))}><span class="grip-hit" aria-hidden="true" /></div>
       )}
 
       {tabDrag.value && Array.from({ length: vis }, (_, i) => {
@@ -801,6 +829,36 @@ export function Panes() {
           </div>
         </>
       )}
+    </div>
+    </>
+  );
+}
+
+/**
+ * Above the stage while it shows one pane of several (columnsFit): one tab per view, the shown one selected; choosing a
+ * tab focuses that view, which is what decides the pane shown. Frames skin it with --pane-switch-* (styles.css).
+ */
+function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null }) {
+  return (
+    <div class="pane-switch" role="tablist" aria-label="Views in this layout">
+      {items.map((it) => {
+        const on = it.id === shown;
+        return (
+          <button key={it.id} type="button" role="tab" aria-selected={on} aria-controls={on ? `pane-${it.id}` : undefined} tabIndex={on ? 0 : -1}
+            onClick={() => focusView(it.id)}
+            onKeyDown={(e) => {
+              const k = (e as KeyboardEvent).key;
+              const d = k === "ArrowRight" ? 1 : k === "ArrowLeft" ? -1 : 0;
+              if (!d) return;
+              e.preventDefault();
+              const next = items[(items.indexOf(it) + d + items.length) % items.length]!;
+              focusView(next.id);
+              requestAnimationFrame(() => document.querySelector<HTMLElement>('.pane-switch [aria-selected="true"]')?.focus());
+            }}>
+            <span class="ps-title">{itemTitle(it).app}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

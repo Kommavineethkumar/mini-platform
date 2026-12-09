@@ -157,7 +157,8 @@ export async function removeCheck(env: CheckEnv, id: string, actor: Actor = { ki
 // ------------------------------------------------------------------------------------------------- a run
 
 type Trigger = CheckRun["trigger"];
-export interface RunResult { run: CheckRun | null; duplicate?: boolean; missed?: string[]; note?: string; unknown?: boolean }
+export interface RunResult { run: CheckRun | null; duplicate?: boolean; missed?: string[]; note?: string; unknown?: boolean; retryUnavailable?: boolean }
+interface RunInput { checkId: string; scheduledFor?: number; trigger?: Trigger; retryPeriod?: string }
 
 const activeSince = (c: ProjectCheck) => c.activeSince ?? c.createdAt;
 
@@ -176,22 +177,28 @@ export async function recordMissed(env: CheckEnv, c: ProjectCheck, excluding?: s
  * One window of a check: the host's wake (`scheduledFor`), the owner's "Run now", or a retry. Idempotent per week. Whatever
  * the outcome, the host entry is set again afterwards for the offset at the next window (and off while paused).
  */
-export async function runCheck(env: CheckEnv, input: { checkId: string; scheduledFor?: number; trigger?: Trigger }): Promise<RunResult> {
+export async function runCheck(env: CheckEnv, input: RunInput): Promise<RunResult> {
   const r = await runWindow(env, input);
-  if (r.unknown) return r;
+  if (r.unknown || r.retryUnavailable) return r;
   const c = await loadCheck(env, input.checkId);
   const note = c ? await syncHost(env, c) : undefined;
   return note ? { ...r, note } : r;
 }
 
-async function runWindow(env: CheckEnv, input: { checkId: string; scheduledFor?: number; trigger?: Trigger }): Promise<RunResult> {
+async function runWindow(env: CheckEnv, input: RunInput): Promise<RunResult> {
   const c = await loadCheck(env, input.checkId);
   if (!c) { try { await env.schedule?.remove(`pc.${input.checkId}`.slice(0, 64)); } catch { /* gone already */ } return { run: null, unknown: true }; }
   const now = env.now(), trigger: Trigger = input.trigger ?? "schedule";
   const at = typeof input.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? input.scheduledFor : now;
-  const period = periodOf(at, c.schedule.timeZone);
-  const { missed, runs } = await recordMissed(env, c, period);
+  const retryPeriod = trigger === "retry" ? input.retryPeriod : undefined;
+  const exactRetry = retryPeriod !== undefined;
+  if (trigger === "retry" && !exactRetry && !Number.isFinite(input.scheduledFor)) return { run: null, retryUnavailable: true };
+  const period = retryPeriod ?? periodOf(at, c.schedule.timeZone);
+  const { missed, runs } = exactRetry ? { missed: [], runs: await loadRuns(env, c.id) } : await recordMissed(env, c, period);
   const existing = runs.find(r => r.period === period);
+  if (exactRetry && (!existing?.failure?.retryable || (existing.status !== "failed" && existing.status !== "publishing"))) {
+    return { run: null, retryUnavailable: true };
+  }
   if (c.status === "paused" && trigger === "schedule") {
     if (existing) return { run: existing, duplicate: true, missed };
     const run: CheckRun = { period, scheduledFor: at, status: "skipped_paused", trigger, startedAt: now, finishedAt: now, attempts: 0, duplicateWakes: 0, note: c.pausedReason === "owner_access_lost" ? "Paused: the owner lost access to the project." : c.pausedReason === "scope_widened" ? "Paused: the audience grew and waits for the owner's approval." : "Paused by the owner." };
@@ -270,13 +277,21 @@ async function publish(env: CheckEnv, c: ProjectCheck, run: CheckRun, finish: (p
 }
 
 /** The owner approves a run that waits for them (the first publication, or a grown audience), as themselves. */
-export async function approveRun(env: CheckEnv, input: { checkId: string; period: string }, actor: Actor) {
+export async function approveRun(env: CheckEnv, input: { checkId: string; period: string; reviewedScopeHash?: string }, actor: Actor) {
   if (!isPerson(actor)) throw PERSON_ONLY("approve a publication");
   const c = await loadCheck(env, input.checkId);
   if (!c) throw new Error("No such check.");
-  const run = (await loadRuns(env, c.id)).find(r => r.period === input.period);
+  const readStamp = async () => (await loadRuns(env, c.id)).find(r => r.period === input.period);
+  const run = await readStamp();
   if (!run || !["awaiting_approval", "held_scope"].includes(run.status) || !run.digest) throw Object.assign(new Error("That run is not waiting for approval."), { code: "not_waiting" });
+  const staleReview = () => Object.assign(new Error("The audience shown in this pane is out of date. Review the current audience before approving."), { code: "approval_stale" });
+  const reviewed = input.reviewedScopeHash;
+  if (reviewed !== undefined && (!reviewed || reviewed !== run.scopeHash)) throw staleReview();
   const live = await readProject(env.client, c.scope.project, false);
+  if (reviewed !== undefined) {
+    const latest = await readStamp();
+    if (latest?.scopeHash !== reviewed || latest.status !== run.status || latest.attempts !== run.attempts) throw staleReview();
+  }
   if (live.owner.userId !== c.owner.userId) throw Object.assign(new Error(`Only ${c.owner.name} can approve this check.`), { code: "not_owner" });
   const hash = scopeHash({ ...c.scope, audience: live.audience });
   if (hash !== run.scopeHash) {

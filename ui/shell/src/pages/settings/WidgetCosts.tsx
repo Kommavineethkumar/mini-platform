@@ -1,7 +1,8 @@
 // Settings > Diagnostics > Widgets (AK19): what each running widget costs, why one was slowed down or paused, and Resume. The numbers are
 // the host runtime's own measurements (processor time per refresh, payload size), so a widget that misbehaves is visible here.
 import { useEffect } from "preact/hooks";
-import { Button, Pill, Section, Table, textPx } from "@mini/kit";
+import { Button, Pill, Table, textPx } from "@mini/kit";
+import { SettingsSubsection } from "./SettingsUi";
 import type { WidgetUsageRow } from "@mini/types";
 import { api } from "../../api/client";
 import { visibleInterval } from "../../state/visibleInterval";
@@ -18,7 +19,7 @@ export function WidgetCosts() {
   const act = async (r: WidgetUsageRow) => { await resume.run(() => api.widgetResume(r.appId, r.widget)); void usage.reload(); };
   const lim = usage.data?.limits;
   return (
-    <Section title="Widgets" sub={lim ? `Each refresh may use ${lim.cpuMsPerRefresh} ms of processor time and ${Math.round(lim.payloadBytes / 1024)} KB of data. A widget over its limit refreshes every ${Math.round(lim.throttledRefreshSec / 60)} minutes, and is paused after ${lim.pauseAfterOverruns} overruns in a row.` : "What running widgets cost."}>
+    <SettingsSubsection title="Widgets" sub={lim ? `Each refresh may use ${lim.cpuMsPerRefresh} ms of processor time and ${Math.round(lim.payloadBytes / 1024)} KB of data. A widget over its limit refreshes every ${Math.round(lim.throttledRefreshSec / 60)} minutes, and is paused after ${lim.pauseAfterOverruns} overruns in a row.` : "What running widgets cost."}>
       <Table rows={rows} empty={<span class="muted" style={{ fontSize: textPx(12.5) }}>No widgets are running. A widget runs only while it is on screen.</span>}
         columns={[
           { key: "w", title: "Widget", render: (r) => <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{r.appName}</span></span> },
@@ -28,6 +29,6 @@ export function WidgetCosts() {
           { key: "b", title: "Data", render: (r) => <span class="num">{bytes(r.bytes)}</span> },
           { key: "a", title: "", align: "right", render: (r) => r.status === "paused" ? <Button size="sm" disabled={resume.busy} onClick={() => void act(r)}>Resume</Button> : null },
         ]} />
-    </Section>
+    </SettingsSubsection>
   );
 }

@@ -8,7 +8,7 @@
 
 /* ---------------------------------------------------------------- IconSwapButton */
 .mk-swap { position: relative; }
-.mk-swap-ib { min-width: 32px; height: 32px; flex: none; border: 0; padding: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--t-press) var(--e-press); }
+.mk-swap-ib { min-width: var(--icon-hit); height: var(--icon-hit); flex: none; border: 0; padding: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--t-press) var(--e-press); }
 .mk-swap-ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .mk-swap-ib:active:not(:disabled) { background: var(--press); transform: scale(.96); }
 .mk-swap-ib:disabled { opacity: .4; }

@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "tabletrooms";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "tabletrooms";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -719,8 +719,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "surface",
     name: "One surface",
-    sentence: "Put a note on a canvas and it is the same note, not a copy: edit the sticky or the note and the other follows, each says where else it lives (\"Also on: Launch canvas\") with a press to open it there, and \"Make a separate copy\" breaks the link. Deleting in one place says what happens to the others and never deletes anything elsewhere. Only notes and boards on this device are linked, the links are kept on this device and nothing is sent anywhere; turning this off forgets the links and leaves every note and sticky as it is.",
-    where: "Notes: \"Put on a canvas\" and \"Also on\" above a note; Canvas: \"Also on\" on a selected sticky",
+    sentence: "Put a note on a canvas or on your personal Team board and it is the same note, not a copy: edit the note, the sticky or the card and the others follow, each says where else it lives (\"Also on: Notes, Launch canvas\") with a press to open it there, and \"Make a separate copy\" breaks the link. Deleting in one place says what happens to the others and never deletes anything elsewhere. Only notes and boards on this device are linked (a team's board is refused, so nothing reaches a team), the links are kept on this device and nothing is sent anywhere; turning this off forgets the links and leaves every note, sticky and card as it is.",
+    where: "Notes: \"Put on a canvas\", \"Put on a board\" and \"Also on\" above a note; Canvas: \"Also on\" on a selected sticky; Team board: \"Also on\" on a card and in its sheet",
     switch: { kind: "core", key: "labs.surface" },
   },
   // Apps hub: Moldable by talking (apps.html, CRITIQUE row 3/4/2). Lives entirely in Moldable (core/molds.ts, ui/MoldTalk.tsx),
@@ -755,6 +755,13 @@ export const LABS: readonly Lab[] = [
     where: "Palette: \"Rewind the desk\", then \"Fork from here\"; the fork in the Rooms sidebar",
     switch: { kind: "core", key: "labs.fork" },
     alsoNeeds: "tape",
+  },
+  {
+    id: "wakelater",
+    name: "Wake me later",
+    sentence: "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules.",
+    where: "Agent bots",
+    switch: { kind: "app", app: AGENT_APP, key: "labsWakeLater" },
   },
   // Rooms on a tablet (mobile.html#tablet-rooms): at 640 to 1024 px, or on a touch-first device, Rooms work by touch. The
   // Rooms list opens as a bottom sheet of room cards, a two-finger or bottom-edge swipe moves between rooms, two panes

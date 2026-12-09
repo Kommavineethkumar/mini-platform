@@ -5,7 +5,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { replayAt, replayScope, replayTurns } from "../src/core/replay";
+import { keepFiles, replayAt, replayScope, replayTurns } from "../src/core/replay";
 import { readSettings } from "../src/core/settings";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
@@ -90,14 +90,14 @@ const chat = (o: Partial<Conversation> = {}): Conversation => ({
   ...o,
 });
 
-async function setup(settings: Record<string, unknown> = { labsReplay: true }, opts: { runs?: Run[] } = {}) {
+async function setup(settings: Record<string, unknown> = { labsReplay: true }, opts: { runs?: Run[]; conv?: Conversation } = {}) {
   const s = stub(settings);
   s.files.set("src/a.ts", "v2");
   const c = new Controller(s.mini as never, init);
   controllers.push(c);
   await c.load();
   for (const r of opts.runs ?? runs()) await c.store.saveRun(r);
-  await c.store.saveConversation(chat(), { raw: true });
+  await c.store.saveConversation(opts.conv ?? chat(), { raw: true });
   c.set({ convs: await c.store.listConversations() });
   await act(async () => { await c.open("conv_1"); });
   return { c, ...s };
@@ -662,5 +662,97 @@ describe("Replay: from a row of the run inspector's trace", () => {
     await act(() => { c.set({ error: undefined, sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: true, queue: [] } } }); });
     await act(() => { c.applyReplayParams({ conversationId: "conv_1", replay: { runId: "r1", stepId: "w0" } }); });
     expect(c.state.error).toBe("Wait for the run to finish first.");
+  });
+});
+
+describe("Replay: keep some files as they are", () => {
+  // r2 changed two files; the person likes src/b.ts as it is now and wants only src/a.ts back.
+  const snapB = { action: "editor.write.v1", app: "dev.mini.editor", path: "src/b.ts", existed: true, beforeContent: "b1", afterContent: "b2", at: 11 };
+  const two = () => chat({ checkpoints: [{ id: "cp_2", runId: "r2", label: "Before “Rewrite it”", itemCount: 3, historyLength: 2, createdAt: 2, files: [snapshot, snapB] }] });
+  const setupTwo = async () => { const s = await setup(undefined, { conv: two() }); s.files.set("src/b.ts", "b2"); return s; };
+  const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
+  const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  const must = <T,>(v: T | null | undefined, what: string): T => {
+    if (v == null) throw new Error(`missing ${what}`);
+    return v;
+  };
+  const box = (scope: Element, path: string) => [...scope.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]')].find((i) => must(i.closest("li"), "li").textContent?.includes(path));
+  const untick = async (el: HTMLInputElement | undefined) => {
+    expect(el).toBeTruthy();
+    if (!el) throw new Error("missing checkbox");
+    await act(async () => { el.checked = false; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+
+  it("leaves the kept files out of the scope, by the label the preview names them", () => {
+    const all = Object.fromEntries(runs().map((r) => [r.id, r]));
+    const r = replayScope(two(), "m2", all);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const k = keepFiles(r.scope, ["src/b.ts", "not/in/scope.ts"]);
+    expect(k.files.map((f) => f.path)).toEqual(["src/a.ts"]);
+    expect(k.kept).toEqual(["src/b.ts"]);
+    expect(k.runIds).toEqual(["r2"]);
+    expect(keepFiles(r.scope, undefined)).toMatchObject({ kept: [], files: r.scope.files });
+  });
+
+  it("an unticked file in the check stays as it is: the turns and the other files go back, and Undo leaves it alone", async () => {
+    const { c, files, writes } = await setupTwo();
+    await show(c);
+    await click(rewindButtons()[1]);
+    await settleUntil(() => document.querySelectorAll('.ag-replay [aria-label="Files this takes back"] li').length === 2);
+    const panel = must(document.querySelector<HTMLElement>(".ag-replay"), "replay panel");
+    expect(btn("Rewind and restore 2 files")).toBeTruthy();
+    await untick(box(panel, "src/b.ts"));
+    expect([...panel.querySelectorAll('[aria-label="Files this takes back"] li')].map((li) => li.textContent)).toEqual(["Keepsrc/b.ts", "Restoresrc/a.ts"]);
+    expect(panel.textContent).toContain("1 file stays as it is now. The turns still go back, and Undo leaves it alone.");
+    expect(files.get("src/b.ts")).toBe("b2");
+    await click(btn("Rewind and restore 1 file"));
+    await settleUntil(() => files.get("src/a.ts") === "v1" && !!document.querySelector(".mini-toasts .mini-toast"));
+    expect(files.get("src/a.ts")).toBe("v1");
+    expect(files.get("src/b.ts")).toBe("b2");
+    expect(writes.map(([, i]) => (i as { path: string }).path)).toEqual(["src/a.ts"]);
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+    expect(must(must(await c.store.getConversation("conv_1"), "conversation").replayUndo, "replayUndo").changed).toEqual(["src/a.ts"]);
+    await click(btn("Undo rewind"));
+    await settleUntil(() => files.get("src/a.ts") === "v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    expect(writes.map(([, i]) => (i as { path: string }).path)).toEqual(["src/a.ts", "src/a.ts"]);
+    expect(files.get("src/b.ts")).toBe("b2");
+  });
+
+  it("with every file unticked it still sets the turns aside and writes nothing", async () => {
+    const { c, files, writes } = await setupTwo();
+    const r = await c.rewindToMessage("m2", { keep: ["src/a.ts", "src/b.ts"] });
+    expect(r.ok && r.kept.sort()).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(r.ok && r.files.changed).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+  });
+
+  it("the scrubber's side list has the same boxes, and Rewind to here keeps what was unticked", async () => {
+    const { c, files } = await setupTwo();
+    const rewind = c.rewindToMessage.bind(c);
+    const calls: unknown[] = [];
+    c.rewindToMessage = (id, choice) => { calls.push([id, choice]); return rewind(id, choice); };
+    await show(c);
+    await click(btn("Replay"));
+    await settleUntil(() => !!slider());
+    // At the newest turn nothing goes back, so no boxes.
+    expect(box(must(root.querySelector(".ag-replay-side"), "side list"), "src/a.ts")).toBeUndefined();
+    await key(must(slider(), "slider"), "ArrowLeft");
+    const side = must(root.querySelector<HTMLElement>(".ag-replay-side"), "side list");
+    expect(must(box(side, "src/a.ts"), "src/a.ts box").checked).toBe(true);
+    await untick(box(side, "src/a.ts"));
+    expect(must(root.querySelector(".ag-replay-scrub [role=status]"), "status").textContent).toBe("Rewind to here keeps turn 1 and sets aside 1 later turn; 1 file goes back; 1 file stays as it is now.");
+    // Unticking changed nothing by itself.
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(calls).toEqual([]);
+    await click(btn("Rewind to here"));
+    await settleUntil(() => files.get("src/b.ts") === "b1");
+    expect(calls).toEqual([["m2", { keep: ["src/a.ts"] }]]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(files.get("src/b.ts")).toBe("b1");
+    expect(userIds(c)).toEqual(["m1", "i1"]);
   });
 });

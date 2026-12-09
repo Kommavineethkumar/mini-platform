@@ -11,9 +11,10 @@ import type { ViewItem } from "../../state/layout";
 import type { BandView } from "../../state/toolbar";
 
 const bands = signal<ReadonlyMap<string, BandView>>(new Map());
+const wire = vi.fn();
 vi.mock("../../state/toolbar", async (orig) => {
   const m = await orig<typeof import("../../state/toolbar")>();
-  return { ...m, hostedBands: bands };
+  return { ...m, hostedBands: bands, wireToolbar: wire };
 });
 vi.mock("../bridge", async (orig) => {
   const m = await orig<typeof import("../bridge")>();
@@ -100,4 +101,10 @@ it("with `items`, draws the page items (and `itemsEnd`) in a box of their own ri
   act(() => render(h(FrameField, { item, class: "x-field", nav: "x-nav" }), root));
   expect(root.innerHTML).toBe(before);
   expect(root.querySelector("[data-testid=frame-items]")).toBeNull();
+});
+
+it("wires the toolbar's messages itself: a window that starts in a theme frame never mounts Classic's TopBand", () => {
+  wire.mockClear();
+  act(() => render(h(FrameField, { item, fallback: h("span", { class: "fb" }) }), root));
+  expect(wire).toHaveBeenCalled();
 });

@@ -352,7 +352,16 @@ export interface InvokeRequest {
   stain?: TrustStain;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
-export interface TrustStain { from: string[]; to?: string }
+/**
+ * A stained call (Labs: Stain): its input carries text from the sites `from` that would reach `to`. `washed` (Mini's Agent
+ * only) counts the marked values the person washed earlier in the run; the host's card says so, and offers no more.
+ */
+/**
+ * A stained call (TRUST-HOST.md Part 2): text from the sites `from` that would reach `to`. `washed` and `vouched` are words on
+ * the host's card from Mini's Agent (a vouch also leaves a one-day "Vouched by you" ledger record once the person allows the
+ * send once); neither changes what the card offers.
+ */
+export interface TrustStain { from: string[]; to?: string; washed?: { count: number; of: number }; vouched?: { count: number; of: number } }
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }
   | { status: "pending"; request: string; expiresAt: number; invocation: string }
@@ -397,9 +406,9 @@ export interface TrustLine {
    * TRUST-HOST.md Part 5): the id revoke and restore take.
    */
   id: string;
-  ref: { store: "rule" | "request" | "grant" | "harness" | "agent"; id: string };
+  ref: { store: "rule" | "request" | "grant" | "harness" | "agent" | "vouch"; id: string };
   /** `harness`: an agent's "Allow for this conversation", kept until its process ends (TRUST-HOST.md Part 3). */
-  source: "you" | "task" | "guest" | "org" | "app" | "harness";
+  source: "you" | "task" | "guest" | "org" | "app" | "harness" | "vouch";
   decision: RuleDecision;
   /** `harness` names the agent ("Claude Code") and which harness runs it. */
   who: { kind: "agent" | "external" | "any" | "user" | "app" | "harness"; name: string; id?: string; harness?: HarnessKind };
@@ -410,8 +419,8 @@ export interface TrustLine {
   where: string;
   /** The place, or `"Anywhere"`. */
   whereLabel: string;
-  /** `session`: a harness line, "This conversation". */
-  scope: { kind: "everywhere" | "workspace" | "project" | "task" | "session"; id?: string; label: string };
+  /** `session`: a harness line, "This conversation". `once`: a vouch record, "This send only". */
+  scope: { kind: "everywhere" | "workspace" | "project" | "task" | "session" | "once"; id?: string; label: string };
   risk: Risk;
   givenAt: number;
   givenVia?: string;
@@ -448,6 +457,11 @@ export interface TrustLine {
    * line's agent and that server. Read-only; never a grant.
    */
   agentIds?: TrustLineAgentIds;
+  /**
+   * A vouch record (`source: "vouch"`, Labs Stain): "Vouched by you from <from>" for one send to `to`, kept for a day. A record,
+   * never a yes: it covers no call, and striking it forgets it (it cannot be restored).
+   */
+  vouch?: { from: string[]; to?: string; count: number; of: number };
 }
 
 /** One Agent ID Mini issued: `agent/<name>`, its scope and workspace, and when (never the grant or its id). */
@@ -723,6 +737,10 @@ export type BridgeMessage =
   // shell → app frames (never native pages): Increase contrast for this app, "more" or null (follow the system). Sent after
   // `init` when "more" and on every change; the SDK sets or removes `data-contrast="more"` on the root. Older shells never send it.
   | { mini: 1; type: "contrast"; contrast: "more" | null }
+  // shell → app frames (never native pages): Text size as a multiplier (0.75-1.6, null for the design size), Compact density
+  // and Reduce transparency (null for comfortable and for following the system). Sent after `init` when any is not the
+  // default and on every change; the SDK writes `--text-scale`, `data-density` and `data-transparency` on the root.
+  | { mini: 1; type: "appearance"; textScale: number | null; density: "compact" | null; transparency: "reduced" | null }
   // shell → app frames (never native pages): the tokens of the theme pack chosen in Mini, for the current theme, or null for
   // Mini's own colours. Sent after `init` when a pack is on and on every change; each message replaces the last. The SDK keeps
   // only kit surface, text and radius names and a pack's own `x-` names, with plain colours and px lengths. Older shells never send it.
@@ -777,7 +795,8 @@ export type BridgeMessage =
   | { mini: 1; type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
   // App → shell: something was pasted or dropped into the app from outside it (`mini.seam.crossed`, `./seam`, CONTRACT § 5 "Seam crossings").
   // Kinds only, never the content; at most one a second per frame; ignored unless the Living seams lab is on. The shell answers nothing.
-  | { mini: 1; type: "seam.crossed"; kind: "text" | "link" | "file" | "image"; via?: "paste" | "drop" }
+  // `landing` (a token, ids only) names where the app put it, when the app can take it back out on the shell's `seam.undo`.
+  | { mini: 1; type: "seam.crossed"; kind: "text" | "link" | "file" | "image"; via?: "paste" | "drop"; landing?: string }
   // App → shell: this frame copied something or started (or ended) a drag (`./seam` `parseSeamLifted`, CONTRACT § 5 "Seam crossings").
   // Nothing about what (`place`, ids only, is where in the app, set with `mini.seam.place`); the SDK sends it by itself. The shell uses it to tell a paste or drop from another pane from one from outside Mini.
   | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean> }
@@ -839,6 +858,9 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }
+  // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).
+  // `blank`: the page has nothing left on it. The shell offers a Reload, or its error state when blank.
+  | { mini: 1; type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
   // App links (docs/INTEGRATION.md): provider/consumer handshake, state and signal stream, calls. Always through the shell.
   | { mini: 1; type: "link.hello"; link: string; role: "provider"; version: string; features?: string[] }
   | { mini: 1; type: "link.hello"; link: string; role: "consumer"; range: string; features?: string[] }

@@ -41,7 +41,7 @@ import { LeashStrip } from "./LeashStrip";
 const kvGet = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage full or off: the strike still happened */ } };
 
-const SOURCE_WORD: Record<TrustLine["source"], string> = { you: "You", task: "Task", harness: "Agent", guest: "Guest", org: "Organisation", app: "App" };
+const SOURCE_WORD: Record<TrustLine["source"], string> = { you: "You", task: "Task", harness: "Agent", guest: "Guest", org: "Organisation", app: "App", vouch: "Vouch" };
 
 export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
   rules: Rule[]; orgNameOf: (id: string) => string | undefined; reload: () => void; toast: (t: string) => void;
@@ -313,6 +313,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
                       <div class="tl-chips">
                         <span class="tl-chip">{SOURCE_WORD[l.source]}</span>
                         {isHarnessLine(l) && <span class="tl-chip">{l.scope?.label || "This conversation"}</span>}
+                        {l.source === "vouch" && <span class="tl-chip">{l.scope?.label || "This send only"}</span>}
                         {l.session && <span class="tl-chip" title={l.session.id}>{l.scope?.label || "This MCP session"}</span>}
                         {l.via === "mcp" && <span class="tl-chip">via MCP</span>}
                         <span class="tl-chip">{l.whereLabel}</span>
@@ -341,6 +342,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
                           l.status === "revoked" ? <span class="muted tl-gone">It will ask to connect again.</span>
                             : disconnectTarget(l) ? <Button size="sm" disabled={act.busy} onClick={() => setDisconnecting(disconnectTarget(l))}>Disconnect</Button>
                             : null)
+                        // A vouch record (Stain): one send that has happened. Forget is its strike, and it can't come back.
+                        : l.source === "vouch" && l.fromHost ? (
+                          l.status === "revoked" ? <span class="muted tl-gone">Forgotten. The next send asks again.</span>
+                            : <Button size="sm" disabled={act.busy} onClick={() => void strike(l)}>Forget</Button>)
                         : l.revocable !== "now" ? null
                         : renewing?.id === l.id ? null
                         : (l.status === "revoked" && expiredWhileStruck(l, now)) || l.status === "expired"

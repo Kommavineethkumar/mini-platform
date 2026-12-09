@@ -32,7 +32,7 @@ function Card({ c }: { c: SuggestionCard }) {
           : <Button size="sm" kind="primary" onClick={() => void act(c.id, "build")}>Build one</Button>}
         <Button size="sm" kind="ghost" onClick={() => void act(c.id, "notNow")}>Not now</Button>
         {c.source === "usage"
-          ? <Button size="sm" kind="ghost" onClick={() => void act(c.id, "neverUsage")}>Don't suggest from my usage</Button>
+          ? <Button size="sm" kind="ghost" title="Don't suggest from my usage" onClick={() => void act(c.id, "neverUsage")}>Not from my usage</Button>
           : <Button size="sm" kind="ghost" onClick={() => void act(c.id, "neverApp")}>Don't suggest this</Button>}
       </div>
     </article>

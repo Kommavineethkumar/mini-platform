@@ -10,8 +10,10 @@
 // Round fourteen: a Copy to a room or a window first asks the app behind the pane for a duplicate (frame/paperDuplicate.ts), only
 // on the press of Hand across; the Copy pane opens what the app made ("Copy of Queue notes"), with Undo on its notice. An app that
 // makes none keeps today's Copy, and its notice says that it opens the same item.
+// Round eighteen: a Give with "Keep a copy for me" to a room or a window asks the app the same way, on the same press; the holder
+// gets the pane as it was, and the giver's pane turns to the duplicate. With none, the kept copy opens the same item, as before.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Icon, MenuItem, MenuSep, Segmented, Toggle, useOverlayHold } from "@mini/kit";
+import { Banner, Button, Icon, MenuItem, MenuSep, Segmented, Toggle, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import "./passingPaper.css";
@@ -118,6 +120,7 @@ function PassDialog() {
     const t = setTimeout(() => { findPeople(q).then((p) => { if (live) setPeople(p); }, () => { if (live) setPeople([]); }); }, 200);
     return () => { live = false; clearTimeout(t); };
   }, [q]);
+  useFocusScope(box, { trap: true, autofocus: false });
   useEffect(() => { box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(); }, []);
 
   const here = currentRoomId.value;
@@ -136,6 +139,7 @@ function PassDialog() {
     const windowId = holderWindowId(who);
     const roomTo = holderRoomId(who);
     if (mode === "copy" && (windowId || roomTo)) { void copyAcross(windowId, roomTo); return; }
+    if (mode === "give" && keepCopy && (windowId || roomTo)) { void copyAcross(windowId, roomTo, "give"); return; }
     if (windowId) {
       const rw = passToWindow({ itemId: d.pane.key, title: d.pane.title, windowId, mode, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy }, now);
       if (!rw.ok) { setMsg(rw.message); return; }
@@ -156,17 +160,20 @@ function PassDialog() {
   };
 
   /**
-   * A Copy to a room or a window on this device: checked first, so nothing is made for a pass that would be refused; then the app
-   * behind the pane is asked for a duplicate; then the pass. A copy the app made stays if the pass is refused after all.
+   * A Copy, or a Give that keeps a copy, to a room or a window on this device: checked first, so nothing is made for a pass that
+   * would be refused; then the app behind the pane is asked for a duplicate; then the pass. A Copy sends the duplicate; a Give
+   * sends the pane as it was and leaves the duplicate here. A copy the app made stays if the pass is refused after all.
    */
-  const copyAcross = async (windowId: string | null, roomTo: string | null) => {
-    const base = { itemId: d.pane.key, title: d.pane.title, mode: "copy" as const };
+  const copyAcross = async (windowId: string | null, roomTo: string | null, how: "copy" | "give" = "copy") => {
+    const base = { itemId: d.pane.key, title: d.pane.title, mode: how };
     const problem = passProblem(windowId ? { ...base, windowId } : { ...base, roomId: roomTo as string });
     if (problem) { setMsg(problem); return; }
     busy.current = true; setCopying(true); setMsg(null);
     const copy = await askDuplicate(d.pane.key, d.pane.appId, d.params).catch(() => null);
     busy.current = false; setCopying(false);
-    const r = windowId ? passToWindow({ ...base, windowId, ...(copy ? { copy } : {}) }) : passToRoom({ ...base, roomId: roomTo as string, ...(copy ? { copy } : {}) });
+    const made = copy ? (how === "copy" ? { copy } : { kept: copy }) : {};
+    const extra = how === "give" ? { keepCopy: true, ...made } : made;
+    const r = windowId ? passToWindow({ ...base, windowId, ...extra }) : passToRoom({ ...base, roomId: roomTo as string, ...extra });
     if (!r.ok) { setMsg(copy ? `${r.message} “${copy.title}” was already made and stays in the app.` : r.message); return; }
     close();
   };
@@ -187,13 +194,14 @@ function PassDialog() {
             <div class="sl-h">Ends</div>
             <div class="sl-people" role="radiogroup" aria-label="When the lend ends">
               {([["never", "When I end it"], ["hour", "In one hour"], ["today", "At the end of today"]] as const).map(([v, l]) => (
-                <label key={v} class="sl-opt"><input type="radio" name="pp-ends" checked={ends === v} onChange={() => setEnds(v)} />{l}</label>
+                <Radio key={v} name="pp-ends" checked={ends === v} onChange={() => setEnds(v)} label={l} />
               ))}
             </div>
           </>
         )}
         {mode === "give" && (
-          <label class="sl-opt"><input type="checkbox" checked={keepCopy} onChange={() => setKeepCopy(!keepCopy)} />Keep a copy for me</label>
+          <Checkbox checked={keepCopy} onChange={() => setKeepCopy(!keepCopy)} label="Keep a copy for me"
+            sub="In a room or window here, an app that can makes a duplicate for you to keep. Others keep the same item." />
         )}
 
         <div class="sl-h">Rooms on this device</div>
@@ -229,10 +237,10 @@ function PassDialog() {
         <input class="lp-input" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
         <div class="sl-people" role="radiogroup" aria-label="People">
           {people.map((p) => (
-            <label key={p.userId} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === p.userId} onChange={() => { setWho(p); setMsg(null); }} />{p.name}</label>
+            <Radio key={p.userId} name="pp-who" checked={who?.userId === p.userId} onChange={() => { setWho(p); setMsg(null); }} label={p.name} />
           ))}
           {offerName && (
-            <label class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === LOCAL_PREFIX + typed} onChange={() => setWho({ userId: LOCAL_PREFIX + typed, name: typed })} />{typed}<small>just a name, for this preview</small></label>
+            <Radio name="pp-who" checked={who?.userId === LOCAL_PREFIX + typed} onChange={() => setWho({ userId: LOCAL_PREFIX + typed, name: typed })} label={typed} sub="just a name, for this preview" />
           )}
           {!people.length && !offerName && <div class="lp-empty">No one found. Type a name to try it out.</div>}
         </div>
@@ -264,7 +272,7 @@ export function standingText(e: CrossedEntry, p: PanePass | undefined, now: numb
   if (e.mode === "give") {
     if (undone !== undefined) return p?.window && p.window.landedAt === undefined ? `Called off, ${when(undone, now)}` : `Undone, ${when(undone, now)}`;
     if (p?.givenBackAt !== undefined) return `Given back, ${when(p.givenBackAt, now)}`;
-    const kept = p && giverKeeps(p) === "copy" ? " · you kept a copy" : "";
+    const kept = p && giverKeeps(p) === "copy" ? (p.keptAs ? ` · you kept “${p.keptAs}”` : " · you kept a copy") : "";
     return `${room ? "Moved there" : "Theirs now"}${kept}${p ? askLine(p, now) : ""}`;
   }
   const end = p ? lendEnd(p, now) : e.endedAt !== undefined ? { at: e.endedAt, why: e.ended ?? "ended" } : undefined;
@@ -285,6 +293,7 @@ function CrossedPanel() {
   const close = () => { crossedOpen.value = false; };
   const backdrop = useBackdrop(close);
   useOverlayHold("what-crossed");
+  useFocusScope(box, { trap: true, autofocus: false });
   useEffect(() => {
     paperNow.value = Date.now();
     const t = setInterval(() => { paperNow.value = Date.now(); }, 30_000);

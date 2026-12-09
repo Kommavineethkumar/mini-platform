@@ -14,7 +14,9 @@ import { boardDoneColumn, reviewMoveReason } from "./core";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, postPersonalHeld, startPersonalWork } from "./personal";
+import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, personalKey, postPersonalHeld, startPersonalWork } from "./personal";
+import { useBoardSurface } from "./BoardSurface";
+import { SURFACE_WRITER } from "./surface";
 import { runPersonalTask, stopPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason, sharedHandoffReason } from "./handoff";
@@ -168,6 +170,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const personal = !inOrganisation(ctx);
   const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
   const api = useMemo(() => local?.api ?? apiFor(ctx), [local, ctx.account, ctx.workspace, ctx.project]);
+  // One surface (labs): a linked card's words come from a note or a sticky, so they are written as One surface's, not the owner's
+  const linkApi = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx, Date.now, SURFACE_WRITER).api : null), [personal, ctx.workspace]);
   const [data, setData] = useState<BoardData | null>(null);
   const [me, setMe] = useState<{ id: string; name: string } | null>(personal ? PERSONAL_ME : null);
   const [query, setQuery] = useState("");
@@ -187,6 +191,23 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [wantTick, setWantTick] = useState(0);
   const [quick, setQuick] = useState<Quick[]>([]);
   const [view, setView] = useState<ViewMode>(DEFAULT_PREFS.view);
+  // Where columns are hidden past an edge of the board, that edge fades (CSS), so a cut-off column reads as "scroll".
+  const colsRef = useRef<HTMLDivElement>(null);
+  const colsCue = useCallback(() => {
+    const el = colsRef.current;
+    if (!el) return;
+    el.toggleAttribute("data-more-start", el.scrollLeft > 1);
+    el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  }, []);
+  useEffect(() => {
+    const el = colsRef.current;
+    colsCue();
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(colsCue);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [view, data, colsCue]);
   const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
   const [undo, setUndo] = useState<UndoMove | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -369,7 +390,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const id = wanted.current;
     wanted.current = undefined;
     if (data.tasks.some((t) => t.id === id)) setOpenId(id);
-    else mini.ui.toast("That task was not found on this board. It may be on another board, or deleted.");
+    else mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
   }, [data, wantTick]);
 
   // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
@@ -473,7 +494,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const blocked = sharedHandoffReason(t, fresh, who?.id);
       if (blocked) {
         if (fresh?.id === t.id && fresh.boardId === t.boardId && fresh.workspaceId === t.workspaceId && fresh.projectId === t.projectId) replaceTask(fresh);
-        mini.ui.toast(blocked);
+        mini.ui.toastError(blocked);
         return;
       }
       const approved = runBlockedReason(fresh, data?.board);
@@ -483,7 +504,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         const orgId = bare(ctx.org);
         const reviewedRevision = review.reviewedRevision;
         if (!orgId || !reviewedRevision || !/^[0-9a-f]{64}$/.test(reviewedRevision)) {
-          mini.ui.toast("Portal did not confirm this assignment for Agent. Reopen the card with a current Portal.");
+          mini.ui.toastError("Portal did not confirm this assignment for Agent. Reopen the card with a current Portal.");
           return;
         }
         // The shell can fall back to an older Agent's main view. Pass no prompt or other launch effect.
@@ -495,7 +516,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       }
       handoff(fresh);
     } catch {
-      if (handoffRead.current === attempt && liveBoardApi.current === api) mini.ui.toast("Could not verify the current task and assignee. Nothing was opened in Agent.");
+      if (handoffRead.current === attempt && liveBoardApi.current === api) mini.ui.toastError("Could not verify the current task and assignee. Nothing was opened in Agent.");
     } finally {
       if (handoffRead.current === attempt) handoffRead.current = undefined;
     }
@@ -504,10 +525,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const write = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     busy.current++;
     try { return await fn(); }
-    catch (e) { mini.ui.toast(explain(e)); void load(); }
+    catch (e) { mini.ui.toastError(explain(e)); void load(); }
     finally { busy.current--; flush(); }
   };
   const say = (msg: string) => setAnnounce((p) => (p === msg ? `${msg}\u00a0` : msg));
+  // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
+  const surface = useBoardSurface({ scope: personal ? personalKey(ctx.workspace) : `org:${bare(ctx.workspace)}`, personal, data, setData, linkApi, openId, say });
   const currentChecks = (store: typeof checkStore) => !!store && liveBoardApi.current === api && checkScope.current === store;
   const refreshChecks = async (store: NonNullable<typeof checkStore>) => {
     const entries = await store.list().catch(() => undefined);
@@ -515,7 +538,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const forgetCheck = async (store: NonNullable<typeof checkStore>, entry: PendingCompletion) => {
     await store.clear(entry).catch(() => {
-      if (currentChecks(store)) mini.ui.toast("Mini could not remove the local completion check.");
+      if (currentChecks(store)) mini.ui.toastError("Mini could not remove the local completion check.");
     });
     await refreshChecks(store);
   };
@@ -531,7 +554,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         : status
           ? "Portal has no matching record of your review. Mini did not resend the move."
           : "Mini could not confirm whether Portal recorded your review. Mini did not resend the move.";
-    mini.ui.toast(message);
+    if (status?.receipt) mini.ui.toast(message); else mini.ui.toastError(message);
     say(message);
     if (status?.receipt) await forgetCheck(store, entry);
     else await refreshChecks(store);
@@ -641,7 +664,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     try {
       if (reviewed) {
         if (!checkStore || !currentChecks(checkStore)) {
-          mini.ui.toast("Mini could not save a private completion check. Mini did not send the move.");
+          mini.ui.toastError("Mini could not save a private completion check. Mini did not send the move.");
           return;
         }
         try {
@@ -649,12 +672,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
           if (!currentChecks(checkStore)) return;
           if (reservation.kind === "pending") {
             await refreshChecks(checkStore);
-            if (currentChecks(checkStore)) mini.ui.toast("Check the pending completion for this task first. Mini did not send the move.");
+            if (currentChecks(checkStore)) mini.ui.toastError("Check the pending completion for this task first. Mini did not send the move.");
             return;
           }
           saved = reservation.entry;
         } catch (e) {
-          if (currentChecks(checkStore)) mini.ui.toast(`${explain(e)} Mini did not send the move.`);
+          if (currentChecks(checkStore)) mini.ui.toastError(`${explain(e)} Mini did not send the move.`);
           return;
         }
       }
@@ -690,7 +713,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             // Only retain what this reviewer saw, in this mounted account/board. Never write it to storage.
             staleReviewedView.current = { api, taskId: id, checkScope: checkStore, reviewed };
           }
-          mini.ui.toast(explain(e)); void load();
+          mini.ui.toastError(explain(e)); void load();
         }
       }
     } finally { completing.current.delete(id); busy.current--; flush(); }
@@ -984,9 +1007,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && !empty && view === "board" && (
-        <div class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns">
+        <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
-            <ColumnView key={c.id} column={c} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length}
+            <ColumnView key={c.id} column={c} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn}
               heads={heads} cardDefs={cardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
               canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
@@ -996,7 +1019,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
+        <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
           onClose={() => setOpenId(null)} onSaved={afterSave} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");
@@ -1009,7 +1032,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             setOpenId(null);
             void applyMove(open.id, column, undefined);
           }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: async (t: Task) => (await local.work.held(t.id))?.text, onPostReport: (t: Task, text: string) => void postReport(t, text), onDeclineWork: (t: Task) => void declineWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
-          onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void sync(true); }} />
+          onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
       {msManager && data && (
@@ -1158,6 +1181,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${UNDO_MS}ms` }} />
         </div>
       )}
+      {surface.picker}
       <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
     </div>
   );
@@ -1166,6 +1190,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
 function ColumnView(p: {
   column: Column; tasks: Task[]; total: number; filtered: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
   heads: Map<string, TaskGroup>; cardDefs: FieldDef[]; people: Person[]; requiredDefs: FieldDef[]; agents: string[]; meId: string; msTitles: Map<string, string>; personal: boolean;
+  /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
+  alsoOn: (taskId: string) => string;
   canWrite: boolean; allowAdd: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues) => Promise<boolean>;
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
@@ -1177,7 +1203,7 @@ function ColumnView(p: {
     const head = p.heads.get(t.id);
     if (head) items.push(<div key={`g-${head.key}`} class="grp-h"><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
-    items.push(<Card key={t.id} task={t} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
+    items.push(<Card key={t.id} task={t} alsoOn={p.alsoOn(t.id)} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
   if (p.dropIndex !== null && p.dropIndex >= k) items.push(line);
   return (
@@ -1191,7 +1217,7 @@ function ColumnView(p: {
       </div>
       <div class="col-body">
         {items}
-        {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <EmptyPanel size="inline" icon={null} title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
+        {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
         {p.adding && <QuickAdd column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
       </div>
     </section>
@@ -1252,8 +1278,8 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   );
 }
 
-function Card({ task, cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
-  task: Task; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
+function Card({ task, alsoOn = "", cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
+  task: Task; alsoOn?: string; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const due = dueInfo(task.due, today);
@@ -1270,6 +1296,7 @@ function Card({ task, cardDefs, people, today, milestone, personal, selected, dr
       <span class="t-title" id={titleId}>{task.title}</span>
       {(labels.length > 0 || blockedByServer(task) || highRisk || isDecision(task)) && <span class="t-labels">{isDecision(task) && <Pill kind={reviewOverdue(task, today) ? "warn" : "agent"} icon="check">Decision{reviewOverdue(task, today) ? " · review due" : ""}</Pill>}<BlockedPill task={task} /><RiskPills task={task} personal={personal} />{labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</span>}
       {milestone && <MilestoneBadge title={milestone} />}
+      {alsoOn && <span class="t-also"><Icon name="link" size={11} /> {alsoOn}</span>}
       {cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id])) && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       <span class="t-meta">
         <AssigneeMark task={task} />

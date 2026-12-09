@@ -67,10 +67,10 @@ const BASE_OPS: &[&str] = &[
 ];
 /// Ops added by § 3.6.
 const ENGINE_OPS: &[&str] = &[
-    "adopt", "syncCookies", "setMuted", "edit", "hitTest", "cancelDownload",
+    "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload",
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
-    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored",
+    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
     "setStorePolicy", "clearStore", "clearStore.check",
 ];
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
@@ -1865,7 +1865,7 @@ impl WebviewRouter {
                             result => result,
                         };
                     }
-                    if matches!(op.as_str(),"edit"|"setMuted"|"hitTest"|"cancelDownload") && !eng.system_has(&op) {
+                    if matches!(op.as_str(),"edit"|"setMuted"|"setBlocked"|"hitTest"|"cancelDownload") && !eng.system_has(&op) {
                         return Err(MiniError::new(ErrorCode::UnsupportedRole,format!("The native view handles {op} directly or does not support it.")));
                     }
                     if matches!(op.as_str(), "frameAck" | "input") && !eng.system_has(&op) {
@@ -1875,6 +1875,7 @@ impl WebviewRouter {
                 }
                 let out = match op.as_str() {
                     "adopt" => cr.adopt(&id, &app, arg_str(&args,"instance")?, opt_fence(&args)?).await?,
+                    "setBlocked" => cr.set_blocked(&id, &app, view_of(&args), crate::engines::sites::parse_block_hosts(args.get("hosts").unwrap_or(&Value::Null)).map_err(MiniError::invalid)?).await?,
                     "setMuted" => cr.set_muted(&id,&app,view_of(&args),opt_bool(&args,"muted")?.ok_or_else(|| MiniError::invalid("muted is required."))?,opt_request(&args)?).await?,
                     "edit" => cr.edit(&id,&app,acting_of(&call.actor,&args)?,&args).await?,
                     "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
@@ -1953,6 +1954,7 @@ impl WebviewRouter {
                     "anchor" => cr.anchor_op(&id, &app, &args).await?,
                     "marks" => cr.marks_op(&id, &app, &args).await?,
                     "stored" => cr.stored_op(&id, &app).await?,
+                    "docCache" => cr.doc_cache_op(&id, &app)?,
                     "overlay" => cr.overlay(&id, &app, &args).await?,
                     "watch" => cr.watch_op(&id, &app, &args).await?,
                     "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => cr.answer(&id, &app, &op, &args).await?,
@@ -2002,7 +2004,7 @@ impl Capability for WebviewRouter {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
             "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "syncCookies" | "adopt" | "setMuted" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "clearStore" => SideEffect::Local,
+            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "clearStore" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }

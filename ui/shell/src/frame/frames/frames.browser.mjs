@@ -99,6 +99,9 @@ async function assertSheet(page, { left, inset, radius, wall, paper, tol = 6 }) 
     const px = (x, y) => [...ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data.slice(0, 3)];
     const vw = window.innerWidth, vh = window.innerHeight;
     const top = inset, right = vw - inset, bottom = vh - inset;
+    // A narrow stage showing one view of several puts the shared pane switcher at the sheet's top; the paper is sampled in the gap under it.
+    const sw = document.querySelector('.pane-switch')?.getBoundingClientRect();
+    const paperY = sw ? Math.max(top + 40, sw.bottom + 3) : top + 40;
     const w = resolve(wall), p = resolve(paper);
     return {
       wall: w,
@@ -109,7 +112,7 @@ async function assertSheet(page, { left, inset, radius, wall, paper, tol = 6 }) 
         { name: 'bottom-left corner', want: 'wall', at: [left + 4, bottom - 4] },
         { name: 'bottom-right corner', want: 'wall', at: [right - 4, bottom - 4] },
         { name: 'strip below the sheet', want: 'wall', at: [(left + right) / 2, bottom + inset / 2] },
-        { name: 'inside the sheet', want: 'paper', at: [left + 40, top + 40] },
+        { name: 'inside the sheet', want: 'paper', at: [left + 40, paperY] },
       ].map((pt) => ({ ...pt, got: px(...pt.at) })),
     };
   }, { shot, left, inset, wall, paper });
@@ -160,13 +163,16 @@ async function assertIndicatorFollows(page, { markSel, itemSel, labelSel = '', m
   return problems;
 }
 
+/** Where two columns do not fit, the shared pane grid shows one view and its switcher holds a tab per view (no pane tags). */
+const switcherTabs = (page) => page.evaluate(() => document.querySelectorAll('.pane-switch [role="tab"]').length);
+
 /** A pane tag (`tagSel`) is drawn on each pane when two are open and on none when one is (the lab's `panes` parameter). */
 async function assertTagSplit(page, tagSel) {
   const problems = [];
   const count = () => page.evaluate((s) => window.__chrome(s).length, tagSel);
   await reopen(page, { panes: 2 });
-  const two = await count();
-  if (two !== 2) problems.push(`${two} pane tags with two panes open, not 2`);
+  const two = await count(), tabs = await switcherTabs(page);
+  if (tabs ? tabs !== 2 || two !== 0 : two !== 2) problems.push(tabs ? `one view of two shows ${tabs} switcher tabs and ${two} pane tags, not 2 and 0` : `${two} pane tags with two panes open, not 2`);
   await reopen(page, { panes: 1 });
   const one = await count();
   if (one !== 0) problems.push(`${one} pane tags with one pane open, not 0`);
@@ -196,6 +202,8 @@ CASES.lamp = async (page, width) => {
   }
   problems.push(...await assertIndicatorFollows(page, { markSel: '.lamp-light', itemSel: '.lamp-hit', labelSel: '> span', markHeight: 2 }));
   problems.push(...await assertMoreActions(page, width, '.lamp-strip'));
+  // The focus rings on the strip's titles and close buttons, in the scheme this visit opened (the extra case below runs light only).
+  problems.push(...await CASES['lamp title ring'](page));
   return problems;
 };
 
@@ -228,6 +236,55 @@ async function assertMoreMenu(page, width, scope) {
   if (!back) problems.push(`focus is not back on "More actions" after Escape at ${width}px`);
   return problems;
 }
+
+// Night: a keyboard-focused title is ringed round its text, clear of the light under it (the ring once ran through the last letter).
+CASES['lamp title ring'] = async (page) => {
+  const r = await page.evaluate(() => {
+    const hit = document.querySelector('.lamp-hit[aria-current="true"]') ?? document.querySelector('.lamp-hit');
+    if (!hit) return null;
+    hit.focus({ focusVisible: true });
+    const span = hit.querySelector('span'), cs = getComputedStyle(span);
+    const t = span.getBoundingClientRect(), off = parseFloat(cs.outlineOffset), w = parseFloat(cs.outlineWidth);
+    const light = document.querySelector('.lamp-light')?.getBoundingClientRect();
+    return { style: cs.outlineStyle, off, right: t.right + off + w, hitRight: hit.getBoundingClientRect().right, bottom: t.bottom + off + w, lightTop: light ? light.top : null, hitOutline: getComputedStyle(hit).outlineStyle };
+  });
+  if (!r) return ['no .lamp-hit'];
+  const problems = [];
+  if (r.style === 'none' || r.hitOutline !== 'none') problems.push(`the focused title's ring is ${r.hitOutline !== 'none' ? 'on the whole hit box' : 'missing'}`);
+  if (r.off < 1) problems.push(`the title's ring sits ${r.off}px from its text, not clear of it`);
+  if (r.right > r.hitRight + 0.5) problems.push(`the title's ring runs ${Math.round(r.right - r.hitRight)}px past its hit box`);
+  if (r.lightTop !== null && r.bottom > r.lightTop + 0.5) problems.push(`the title's ring (bottom ${Math.round(r.bottom)}) covers the light (top ${Math.round(r.lightTop)})`);
+  // The close button's ring is its drawn square's (rounded, inside the hit box), not a square box round the hit box.
+  const x = await page.evaluate(async () => {
+    const b = document.querySelector('.lamp-x');
+    if (!b) return null;
+    b.focus({ focusVisible: true });
+    await new Promise((done) => setTimeout(done, 300)); // the button fades in (.15s) when its title is focused
+    const a = getComputedStyle(b, '::after'), h = b.getBoundingClientRect();
+    return { box: getComputedStyle(b).outlineStyle, style: a.outlineStyle, radius: parseFloat(a.borderTopLeftRadius), drawn: parseFloat(a.width), hit: h.width, opacity: getComputedStyle(b).opacity };
+  });
+  if (!x) problems.push('no .lamp-x');
+  else {
+    if (x.box !== 'none') problems.push(`the focused close button's ring is a ${x.box} box round its whole hit box, not its drawn square`);
+    if (x.style === 'none') problems.push("the focused close button's drawn square has no ring");
+    if (!(x.radius > 0)) problems.push("the close button's ring is square");
+    if (x.opacity !== '1') problems.push(`the focused close button is drawn at opacity ${x.opacity}, so its ring is not seen`);
+  }
+  return problems;
+};
+
+// Night: under a full-window page (Themes, which makes the shell .is-covered) the rail and the strip are out of the Tab order.
+CASES['lamp covered'] = async (page) => {
+  const r = await page.evaluate(() => {
+    const shell = document.querySelector('.shell');
+    shell.classList.add('is-covered');
+    const reach = (sel) => [...document.querySelectorAll(`${sel} :is(button, [tabindex]:not([tabindex="-1"]))`)].filter((el) => !el.disabled && getComputedStyle(el).visibility !== 'hidden').length;
+    const found = { rail: reach('.lamp-rail'), strip: reach('.lamp-strip') };
+    shell.classList.remove('is-covered');
+    return found;
+  });
+  return Object.entries(r).filter(([, n]) => n > 0).map(([part, n]) => `${n} controls in the ${part} stay reachable while a full-window page covers the shell`);
+};
 
 /** Lamp's pane tag: on each pane when two are open, on none when one is. */
 CASES['lamp panes'] = (page) => assertTagSplit(page, '.lamp-tag');
@@ -323,6 +380,10 @@ CASES.ruler = async (page, width) => {
   else await page.mouse.move(RULER.closed / 2, 300);
   if (!(await rulerSettled(page, RULER.open))) problems.push(`the ruler did not open to ${RULER.open}px (it is ${await rulerWidth(page)}px)`);
   problems.push(...await rulerStage(page, 'open'));
+  // ── Spine ── (round 2: states a press and a hover must tell apart; more Spine checks go in this block)
+  problems.push(...await spinePressed(page, width));
+  problems.push(...await spineAccentLabel(page, width));
+  problems.push(...await spineKeyRoom(page));
   const live = await page.evaluate(() => {
     const b = document.querySelector('.ruler-in .ruler-hit');
     if (!b) return null;
@@ -402,6 +463,81 @@ CASES.ruler = async (page, width) => {
   return problems;
 };
 
+/** Spine: the current app's name is the accent used as text, so it reads 4.5:1 on the ruler with every preset accent (it once used the raw accent). */
+const SPINE_ACCENTS = ['#0a63d6', '#7c3fd6', '#c4246e', '#d0281f', '#b04a00', '#1a7a35', '#5c5f66', '#2a6fe3', '#8750e3', '#cc3579', '#d63a30', '#c2570a', '#23833c', '#6e7179', '#fff3a0', '#10104a'];
+async function spineAccentLabel(page, width) {
+  if (await isCoarse(page)) return [];
+  if (!near(await rulerWidth(page), RULER.open)) return [`accent label: the ruler is not open at ${width}`];
+  const problems = [];
+  const lb = await page.evaluate(() => {
+    const el = document.querySelector('.ruler-hit[aria-current="true"] .ruler-lb');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  });
+  if (!lb) return ['accent label: the ruler has no current row'];
+  for (const accent of SPINE_ACCENTS) {
+    await page.evaluate((a) => { document.documentElement.style.setProperty('--accent', a); document.documentElement.style.setProperty('--sys-accent', a); }, accent);
+    await twoFrames(page);
+    const colour = await page.evaluate(() => {
+      const el = document.querySelector('.ruler-hit[aria-current="true"] .ruler-lb');
+      const c = document.createElement('canvas'); c.width = c.height = 1;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#000'; x.fillStyle = getComputedStyle(el).color; x.fillRect(0, 0, 1, 1);
+      return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    });
+    // The ruler's own paint behind the word: the text hidden, one pixel read from the screenshot.
+    const hide = await page.addStyleTag({ content: '.ruler-hit[aria-current="true"] .ruler-lb { color: transparent !important; -webkit-text-fill-color: transparent !important; }' });
+    const bg = await page.evaluate(async (shot) => {
+      const bmp = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), (ch) => ch.charCodeAt(0))], { type: 'image/png' }));
+      const c = new OffscreenCanvas(bmp.width, bmp.height); const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+      return shot && [...x.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }, (await page.screenshot({ clip: { x: lb.x + 2, y: lb.y + lb.h / 2, width: 1, height: 1 }, animations: 'disabled' })).toString('base64'));
+    await hide.evaluate((n) => n.remove());
+    const lum = (rgb) => { const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
+    const [hi, lo] = [lum(colour), lum(bg)].sort((a, b) => b - a);
+    const ratio = (hi + 0.05) / (lo + 0.05);
+    if (ratio < 4.5) problems.push(`accent label: with accent ${accent} the current app's name is ${ratio.toFixed(2)}:1 on the ruler, under 4.5`);
+  }
+  await page.evaluate(() => { document.documentElement.style.removeProperty('--accent'); document.documentElement.style.removeProperty('--sys-accent'); });
+  await twoFrames(page);
+  return problems;
+}
+
+/** Spine: the text keys (Search, Layout) keep room round the word inside their box, so the focus ring is not a box clipped to the text. */
+async function spineKeyRoom(page) {
+  const keys = await page.evaluate(() => [...document.querySelectorAll('.ruler-key')].map((k) => {
+    const b = k.getBoundingClientRect(), l = k.querySelector('.ruler-lb')?.getBoundingClientRect();
+    return l ? { name: k.getAttribute('aria-label'), room: l.left - b.left, width: b.width } : null;
+  }).filter(Boolean));
+  if (!keys.length) return ['key room: no .ruler-key with a label'];
+  return keys.filter((k) => k.room < 6).map((k) => `key room: "${k.name}" has ${k.room}px between its box edge and its word, under 6`);
+}
+
+/** Spine: a press on a row or a text key must look different from a hover on it (it once looked the same). */
+async function spinePressed(page, width) {
+  if (await isCoarse(page)) return [];
+  const problems = [];
+  if (!near(await rulerWidth(page), RULER.open)) return [`pressed: the ruler is not open at ${width}`];
+  const probe = (sel, what) => page.evaluate(([s, w]) => {
+    const el = document.querySelector(s); if (!el) return null;
+    const t = el.querySelector(w === 'mark' ? '.ruler-mark' : '.ruler-lb');
+    return w === 'mark' ? getComputedStyle(t, '::before').height : getComputedStyle(t).transform;
+  }, [sel, what]);
+  for (const [sel, what] of [['.ruler-hit:not([aria-current="true"])', 'mark', null], ['.ruler-key', 'lb', 'none']]) {
+    const box = await boxOf(page, sel);
+    if (!box) { problems.push(`pressed: no ${sel}`); continue; }
+    await page.mouse.move(box.left + (what === 'mark' ? 40 : box.width / 2), box.top + box.height / 2);
+    await page.waitForTimeout(350);
+    const hover = await probe(sel, what);
+    await page.mouse.down(); await page.waitForTimeout(250);
+    const pressed = await probe(sel, what);
+    await page.mouse.move(width - 30, 60); await page.mouse.up();
+    if (pressed === hover) problems.push(`pressed: ${sel} looks the same pressed as hovered (${pressed})`);
+    await page.mouse.move(RULER.closed / 2, 300); await page.waitForTimeout(300);
+  }
+  return problems;
+}
+
 // Leaf (Pencil): a 236px leaf that pushes the stage, with a red margin line at its right edge; rows are 32px (44 under a
 // finger), the current one underlined by the wave. At 720 and below it folds into a 44px strip whose button opens it over the
 // stage as a drawer; Escape closes it and puts focus back on the button. A pane head is at least 48px tall.
@@ -467,6 +603,68 @@ async function assertLeafClose(page, narrow) {
   return problems;
 }
 
+/** Pencil: a menu that has closed leaves an inert, hidden copy of itself in the page for its exit fade (kit exit.ts: the component is gone at
+ *  once, a ghost fades), and the ghost still has role="menu". A menu that is open is the one that is not inert. */
+const LIVE_MENU = '[role="menu"]:not([inert])';
+
+/** A menu is ready for the keyboard once its focus scope has mounted and taken focus (kit useFocusScope's effect, which also attaches its
+ *  Escape listener); the node being in the page is not enough, and an Escape sent before that reaches the page behind it. */
+async function menuTakesFocus(page) {
+  return page.waitForFunction((sel) => { const m = document.querySelector(sel); return !!m && m.contains(document.activeElement); }, LIVE_MENU, { timeout: 2000 }).then(() => true).catch(() => false);
+}
+
+/** The open menu is gone (its ghost does not count). */
+async function menuGone(page) {
+  return page.waitForFunction((sel) => !document.querySelector(sel), LIVE_MENU, { timeout: 2000 }).then(() => true).catch(() => false);
+}
+
+/** Pencil: every control in the leaf and the pane heads, held by the keyboard, draws its ring inside the window and inside whatever scrolls or clips it. */
+async function leafFocusRingsFit(page, sel = '.leaf button, .leaf-head button') {
+  const n = await page.locator(sel).count();
+  const bad = [];
+  for (let i = 0; i < n; i++) {
+    const loc = page.locator(sel).nth(i);
+    if (!(await loc.isVisible().catch(() => false))) continue;
+    await loc.evaluate((e) => { e.scrollIntoView({ block: 'nearest' }); e.focus({ focusVisible: true }); });
+    const r = await page.evaluate(() => {
+      const el = document.activeElement; if (!el || el === document.body) return null;
+      const cs = getComputedStyle(el); const b = el.getBoundingClientRect();
+      const ow = cs.outlineStyle !== 'none' ? parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset) : 0;
+      const ring = { l: b.left - ow, t: b.top - ow, r: b.right + ow, b: b.bottom + ow };
+      let clipBy = null;
+      for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const pc = getComputedStyle(p); if (pc.overflowX === 'visible' && pc.overflowY === 'visible') continue;
+        const pb = p.getBoundingClientRect(); const ex = pc.overflowX !== 'visible'; const ey = pc.overflowY !== 'visible';
+        if ((ex && (ring.l < pb.left - 0.5 || ring.r > pb.right + 0.5)) || (ey && (ring.t < pb.top - 0.5 || ring.b > pb.bottom + 0.5))) { clipBy = (p.className || p.tagName).toString().slice(0, 24); break; }
+      }
+      const inside = ring.l >= -0.5 && ring.t >= -0.5 && ring.r <= innerWidth + 0.5 && ring.b <= innerHeight + 0.5;
+      return { id: (el.getAttribute('aria-label') || el.className || el.tagName).toString().slice(0, 40), clipBy, inside, ring: el.matches(':focus-visible') };
+    });
+    if (!r) continue;
+    if (r.clipBy) bad.push(`"${r.id}": its focus ring is clipped by ${r.clipBy}`);
+    else if (!r.inside) bad.push(`"${r.id}": its focus ring runs past the window edge`);
+  }
+  return bad;
+}
+
+/** Pencil: an app's row opens its context menu from the keyboard (the menu key or Shift+F10), and Escape puts focus back on the row. */
+async function leafRowMenuFromKeyboard(page) {
+  const row = page.locator('.leaf-sec[data-kind="app"] .leaf-hit').first();
+  await row.focus();
+  await page.keyboard.press('Shift+F10');
+  const menu = await page.waitForSelector(LIVE_MENU, { timeout: 2000 }).then(() => true).catch(() => false);
+  if (!menu) return 'Shift+F10 on an app row did not open its menu';
+  if (!(await menuTakesFocus(page))) return "an app row's menu did not take focus";
+  const inView = await page.evaluate((sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; }, LIVE_MENU);
+  await page.keyboard.press('Escape');
+  await menuGone(page);
+  const back = await page.evaluate((sel) => ({ menu: !!document.querySelector(sel), row: document.activeElement?.classList.contains('leaf-hit') ?? false }), LIVE_MENU);
+  if (!inView) return "an app row's menu runs past the window edge";
+  if (back.menu) return "Escape did not close an app row's menu";
+  if (!back.row) return "focus is not back on the app row after its menu closes";
+  return null;
+}
+
 CASES.leaf = async (page, width) => {
   const problems = [];
   const coarse = await isCoarse(page);
@@ -491,11 +689,95 @@ CASES.leaf = async (page, width) => {
   } else if (!near(line.width, 1.5, 0.01) || !near(line.left, LEAF.width - 1, 0.5)) {
     problems.push(`the margin line is ${line.width}px wide from ${line.left}px, not 1.5px from ${LEAF.width - 1}px`);
   }
+  // ── Pencil ── Under each sidebar colour's wash the leaf's faint text (the shortcut, the workspace) holds 4.5:1, and the pencil colour
+  // holds 3:1 where it is drawn and 4.5:1 where it is read (a working chat's note), whatever accent the person chose.
+  {
+    const bad = await page.evaluate(() => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+      const rgba = (c) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+      const over = (f, b) => [0, 1, 2].map((i) => f[i] * f[3] + b[i] * (1 - f[3])).concat(1);
+      const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+      const lum = (p) => 0.2126 * f(p[0]) + 0.7152 * f(p[1]) + 0.0722 * f(p[2]);
+      const ratio = (a, b) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const shell = document.querySelector('.shell'); const leaf = document.querySelector('.leaf');
+      const probe = (v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; leaf.appendChild(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+      const out = [];
+      const was = shell.getAttribute('data-tint');
+      for (const tint of ['orange', 'green', 'blue']) {
+        shell.setAttribute('data-tint', tint);
+        const cs = getComputedStyle(leaf); let bg = over(rgba(cs.backgroundColor), [255, 255, 255, 1]);
+        const wash = cs.backgroundImage.match(/linear-gradient\(((?:rgba?|color)\([^)]*\))/); if (wash) bg = over(rgba(wash[1]), bg);
+        for (const sel of ['.leaf-key kbd', '.leaf-ctx']) {
+          const el = leaf.querySelector(sel); if (!el) continue;
+          const r = ratio(over(rgba(getComputedStyle(el).color), bg), bg);
+          if (r < 4.5) out.push(`${sel} is ${r.toFixed(2)}:1 under the ${tint} wash`);
+        }
+        const mark = ratio(over(rgba(probe('--leaf-mark')), bg), bg); if (mark < 3) out.push(`the pencil colour is ${mark.toFixed(2)}:1 under the ${tint} wash`);
+        const text = ratio(over(rgba(probe('--leaf-accent-text')), bg), bg); if (text < 4.5) out.push(`the pencil as text is ${text.toFixed(2)}:1 under the ${tint} wash`);
+      }
+      if (was === null) shell.removeAttribute('data-tint'); else shell.setAttribute('data-tint', was);
+      return out;
+    });
+    for (const b of bad) problems.push(b);
+  }
+  // ── Pencil ── A list taller than the leaf scrolls without a scrollbar, so its cut edge fades: at the end while more lies below, at
+  // the start once scrolled, both between, and not at all when it fits.
+  {
+    const fade = await page.evaluate(async () => {
+      const box = document.querySelector('.leaf-run'); if (!box) return { none: true };
+      const tick = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const read = () => ({ fade: box.dataset.fade ?? null, mask: getComputedStyle(box).maskImage });
+      const fits = read();
+      box.style.maxHeight = '120px'; await tick();
+      const cut = read();
+      box.scrollTop = 40; await tick(); const mid = read();
+      box.scrollTop = box.scrollHeight; await tick(); const end = read();
+      box.style.maxHeight = ''; box.scrollTop = 0; await tick();
+      return { fits, cut, mid, end };
+    });
+    if (fade.none) problems.push('no .leaf-run');
+    else {
+      const masked = (x) => !!x.mask && x.mask !== 'none';
+      if (fade.cut.fade !== 'end' || !masked(fade.cut)) problems.push(`a cut list does not fade at its end: ${JSON.stringify(fade.cut)}`);
+      if (fade.mid.fade !== 'both' || !masked(fade.mid)) problems.push(`a list scrolled part-way does not fade at both edges: ${JSON.stringify(fade.mid)}`);
+      if (fade.end.fade !== 'start' || !masked(fade.end)) problems.push(`a list scrolled to its end does not fade at its start: ${JSON.stringify(fade.end)}`);
+      if (fade.fits.fade !== null && masked(fade.fits) && fade.fits.fade !== 'end') problems.push(`a list that fits fades: ${JSON.stringify(fade.fits)}`);
+    }
+  }
+  // ── Pencil ── The page is flat: the panes' group and its empty slots have square corners and no ring (the Classic look's rounded cards
+  // would show as a rounded box around an empty stage), and an empty slot is the page's ground.
+  {
+    const flat = await page.evaluate(() => {
+      const root = getComputedStyle(document.querySelector('.shell')); const out = [];
+      for (const v of ['--pane-r', '--slot-r', '--slot-ring-w']) if (parseFloat(root.getPropertyValue(v)) !== 0) out.push(`${v} is ${root.getPropertyValue(v).trim() || 'unset'}, not 0`);
+      const panes = document.querySelector('.panes'); if (panes && parseFloat(getComputedStyle(panes).borderTopLeftRadius) > 0) out.push(`the panes' group has ${getComputedStyle(panes).borderTopLeftRadius} corners`);
+      const probe = document.createElement('div'); probe.className = 'slot-empty'; probe.style.cssText = 'position:absolute;visibility:hidden;width:10px;height:10px';
+      (panes ?? document.body).appendChild(probe); const cs = getComputedStyle(probe);
+      if (parseFloat(cs.borderTopLeftRadius) > 0) out.push(`an empty slot has ${cs.borderTopLeftRadius} corners`);
+      if (cs.boxShadow !== 'none' && !/0px 0px 0px 0px/.test(cs.boxShadow.split(/,(?![^(]*\))/)[0] ?? '')) { const ring = cs.boxShadow.split(/,(?![^(]*\))/).some((part) => /inset/.test(part) && !/ 0px 0px 0px 0px/.test(part) && /\d/.test(part.replace(/rgba?\([^)]*\)/g, '').replace(/ 0px/g, ''))); if (ring) out.push(`an empty slot has a ring: ${cs.boxShadow.slice(0, 80)}`); }
+      probe.remove(); return out;
+    });
+    for (const f of flat) problems.push(f);
+  }
+  // ── Pencil ── A small control held by the keyboard reads apart from one under the pointer (the mock draws one ring for both; here the
+  // keyboard's is doubled), and both read apart from the control at rest.
+  {
+    const ring = await page.evaluate(() => {
+      const el = document.querySelector('.leaf-head .leaf-ib'); if (!el) return { none: true };
+      const shadow = () => getComputedStyle(el, '::after').boxShadow;
+      const rest = shadow(); el.focus({ focusVisible: true }); const focus = shadow(); el.blur();
+      return { rest, focus, doubled: (focus.match(/inset/g) ?? []).length };
+    });
+    if (ring.none) problems.push('no small control in a pane head');
+    else if (ring.focus === ring.rest || ring.focus === 'none') problems.push(`a pane head's control shows no ring under the keyboard: ${ring.focus}`);
+    else if (ring.doubled < 3) problems.push(`the keyboard's ring is not doubled (${ring.doubled} inset layers): ${ring.focus}`);
+  }
   const cover = await boxOf(page, '.leaf-cover');
   if (narrow) {
     if (!cover || !near(cover.width, 44) || !near(cover.height, 44)) problems.push(`the strip button is ${cover ? `${cover.width}x${cover.height}` : 'missing'}, not 44x44`);
     const shut = await page.evaluate(() => { const n = document.querySelector('.leaf'); return !!n && n.hasAttribute('inert') && getComputedStyle(n).visibility === 'hidden'; });
     if (!shut) problems.push('the closed drawer is not inert and hidden');
+    { const shut2 = await page.evaluate(() => getComputedStyle(document.querySelector('.leaf')).boxShadow); if (shut2 && shut2 !== 'none') problems.push(`the closed drawer has an edge shadow: ${shut2}`); }
     await page.locator('.leaf-cover').click();
     await page.waitForFunction(() => { const n = document.querySelector('.leaf'); return !!n && n.hasAttribute('data-open') && n.getAnimations().every((a) => a.playState !== 'running'); }, null, { timeout: 3000 }).catch(() => {});
     const open = await page.evaluate(() => {
@@ -503,10 +785,30 @@ CASES.leaf = async (page, width) => {
       return { open: !!n?.hasAttribute('data-open') && !n.hasAttribute('inert'), expanded: b?.getAttribute('aria-expanded') };
     });
     if (!open.open || open.expanded !== 'true') problems.push('the strip button did not open the drawer');
+    { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
+    for (const e of await leafFocusRingsFit(page, '.leaf button')) problems.push(e);
+    // ── Pencil ── The open drawer lies over the page and says so with a soft edge shadow to its right, dark in both schemes: the page
+    // behind it must not read as a second column, and a shadow drawn in the ink would be a pale glow on the dark ground.
+    {
+      const sh = await page.evaluate(() => {
+        const num = (c) => (c.match(/-?\d*\.?\d+/g) ?? []).map(Number);
+        const lum = ([r, g, b]) => { const f = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const cs = getComputedStyle(document.querySelector('.leaf'));
+        const shadow = cs.boxShadow; if (!shadow || shadow === 'none') return { none: true };
+        const color = shadow.match(/(rgba?\([^)]*\)|color\([^)]*\))/)?.[0] ?? '';
+        const rest = shadow.replace(color, '').trim().split(/\s+/).map((x) => parseFloat(x));
+        const c = num(color.replace(/^color\(srgb/, '(')); const g = num(cs.backgroundColor);
+        const scaled = color.startsWith('color(') ? c.slice(0, 3).map((x) => x * 255) : c.slice(0, 3);
+        return { shade: lum(scaled.map((x) => x / 255)), ground: lum(g.slice(0, 3).map((x) => x / 255)), alpha: c.length > 3 ? c[3] : 1, x: rest[0], blur: rest[2] };
+      });
+      if (sh.none) problems.push('the open drawer has no edge shadow');
+      else if (!(sh.x > 0 && sh.blur > 0) || !(sh.shade < sh.ground) || !(sh.alpha >= 0.3)) problems.push(`the open drawer's edge shadow is wrong: ${JSON.stringify(sh)} (wants an offset to the right, a blur, a colour darker than the drawer's ground, at least 30% opaque)`);
+    }
     { const e = await assertLeafEllipsis(page); if (e) problems.push(e); }
     const main2 = await boxOf(page, '.shell .main');
     if (main2 && !near(main2.left, LEAF.strip)) problems.push(`the open drawer moved the stage to ${main2.left}px`);
     await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 2000 }).catch(() => {});
     const back = await page.evaluate(() => ({
       shut: !document.querySelector('.leaf')?.hasAttribute('data-open'),
       focus: document.activeElement?.classList.contains('leaf-cover') ?? false,
@@ -519,16 +821,19 @@ CASES.leaf = async (page, width) => {
     // Opened from the keyboard: what is under test is Escape inside it, and a coarse-pointer tap here races the drawer's slide.
     await page.locator('.leaf-me').focus();
     await page.keyboard.press('Enter');
-    const menu = await page.waitForSelector('[role="menu"]', { timeout: 3000 }).then(() => true).catch(() => false);
+    const menu = await page.waitForSelector(LIVE_MENU, { timeout: 3000 }).then(() => true).catch(() => false);
     if (!menu) problems.push('the account menu did not open from the drawer');
     else {
+      if (!(await menuTakesFocus(page))) problems.push('the account menu did not take focus');
       await page.keyboard.press('Escape');
-      const after = await page.evaluate(() => ({ menu: !!document.querySelector('[role="menu"]'), open: !!document.querySelector('.leaf')?.hasAttribute('data-open') }));
+      await menuGone(page);
+      const after = await page.evaluate((sel) => ({ menu: !!document.querySelector(sel), open: !!document.querySelector('.leaf')?.hasAttribute('data-open') }), LIVE_MENU);
       if (after.menu) problems.push('Escape did not close the account menu');
       if (!after.open) problems.push('Escape in the account menu closed the drawer too');
       else {
         // With the menu gone, a second Escape closes the drawer and puts focus on the strip button.
         await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 2000 }).catch(() => {});
         const second = await page.evaluate(() => ({ shut: !document.querySelector('.leaf')?.hasAttribute('data-open'), focus: document.activeElement?.classList.contains('leaf-cover') ?? false }));
         if (!second.shut) problems.push('a second Escape did not close the drawer');
         if (!second.focus) problems.push('focus is not on the strip button after the second Escape');
@@ -549,9 +854,25 @@ CASES.leaf = async (page, width) => {
     tabbed.shut = await page.waitForFunction(() => !document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 2000 }).then(() => true).catch(() => false);
     if (!tabbed.to) problems.push(`could not move focus from "${tabbed.from}" to the pane head`);
     else if (!tabbed.shut) problems.push(`focus leaving the drawer ("${tabbed.from}") for the pane head did not close it`);
+    for (const e of await leafFocusRingsFit(page, '.leaf-head button')) problems.push(e);
   } else {
     const leaf = await boxOf(page, '.leaf');
     if (!leaf || !near(leaf.width, LEAF.width)) problems.push(`the leaf is ${leaf?.width}px wide, not ${LEAF.width}`);
+    // ── Pencil ── At the largest text size the leaf grows (12px for each tenth past 1) so the search key's words are not cut.
+    {
+      const big = await page.evaluate(async () => {
+        const root = document.documentElement; root.style.setProperty('--text-scale', '1.3');
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const key = document.querySelector('.leaf-key > span');
+        const out = { width: document.querySelector('.leaf').getBoundingClientRect().width, cut: key ? key.scrollWidth - key.clientWidth : null };
+        root.style.removeProperty('--text-scale'); return out;
+      });
+      if (big.cut === null) problems.push('no search key label');
+      else if (big.cut > 0) problems.push(`at text size 1.3 the search key's label is cut by ${big.cut}px (the leaf is ${big.width}px wide)`);
+      if (!near(big.width, LEAF.width + 36, 1)) problems.push(`at text size 1.3 the leaf is ${big.width}px wide, not ${LEAF.width + 36}`);
+    }
+    { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
+    for (const e of await leafFocusRingsFit(page)) problems.push(e);
     if (cover && cover.width > 0) problems.push('the strip button shows at a wide width');
     { const e = await assertLeafEllipsis(page); if (e) problems.push(e); }
     const rowH = coarse ? 44 : 32;
@@ -789,6 +1110,30 @@ async function inkRules(page, box, ink, ground) {
     return rules;
   }, { shot, box, ink, ground });
 }
+/** A focused control's outline (width + offset) must fit inside every scrolling/clipping ancestor: returns the px cut off. */
+async function focusRingCut(page, selector) {
+  return page.evaluate((sel) => {
+    const out = [];
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.getClientRects().length === 0) continue;
+      el.focus({ preventScroll: false });
+      if (document.activeElement !== el) continue;
+      const cs = getComputedStyle(el);
+      const ring = (parseFloat(cs.outlineWidth) || 0) + Math.max(0, parseFloat(cs.outlineOffset) || 0);
+      const r = el.getBoundingClientRect();
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const o = getComputedStyle(a);
+        if (!/(hidden|auto|scroll|clip)/.test(o.overflowX + o.overflowY)) continue;
+        const b = a.getBoundingClientRect();
+        const cut = Math.max(0, b.left - (r.left - ring), r.right + ring - b.right, b.top - (r.top - ring), r.bottom + ring - b.bottom);
+        if (cut > 0.5) { out.push(`${(el.getAttribute('aria-label') || el.title || el.className).toString().slice(0, 24)} ring cut ${cut.toFixed(1)}px by ${a.className.toString().slice(0, 20)}`); break; }
+      }
+      el.blur();
+    }
+    return out;
+  }, selector);
+}
+
 CASES.poster = async (page, width) => {
   const problems = [];
   const narrow = width <= 720;
@@ -935,6 +1280,73 @@ CASES.poster = async (page, width) => {
     await page.keyboard.press('Escape');
     await pal.waitFor({ state: 'detached', timeout: 3000 }).catch(() => problems.push('Escape did not close the palette'));
   } catch { problems.push(`"Search everything" opened no palette at ${width}px`); }
+  // The Tabs list never shows half a row: with rows hidden below, the last visible row ends on a row edge (the "More" block takes the rest).
+  const half = await page.evaluate(() => {
+    const run = document.querySelector('.po-run');
+    if (!run || run.getClientRects().length === 0) return null;
+    // The lab's lists are short: rows are cloned in until the list overflows, as it does with the real catalogue, and the frame is told (its scroll listener marks the list).
+    const proto = run.querySelector('.po-pick');
+    for (let i = 0; proto && i < 14; i++) { const c = proto.parentElement.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.closest('.po-grp, ul, div')?.parentElement === run ? run.append(c) : proto.parentElement.parentElement.append(c); }
+    run.dispatchEvent(new Event('scroll'));
+    const box = run.getBoundingClientRect();
+    const more = run.hasAttribute('data-more') ? parseFloat(getComputedStyle(run, '::after').height) || 0 : 0;
+    const limit = box.bottom - more;
+    const cut = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top < limit - 1 && b.bottom > limit + 1 && b.bottom > box.top; });
+    const shown = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= limit + 1; }).length;
+    return { cut: cut.length, shown, more: run.hasAttribute('data-more'), h: Math.round(box.height) };
+  });
+  if (half?.cut) problems.push(`${half.cut} Tabs row(s) cut through by the More block or the list's end at ${width}px`);
+  await page.evaluate(() => { document.querySelectorAll('[data-lab-clone]').forEach((c) => { c.remove(); }); document.querySelector('.po-run')?.dispatchEvent(new Event('scroll')); });
+  if (half?.more && half.shown === 0) problems.push(`Tabs shows no full row, only More, at ${width}px (list ${half.h}px tall)`);
+  // ── Poster: the narrow band's name box is as tall as its content (the name or the Lists button), with no empty strip below it left
+  // from the wide field's tall name box (a min-height in cqi that the band does not need).
+  if (narrow) {
+    const slack = await page.evaluate(() => {
+      const head = document.querySelector('.po-field .po-head');
+      if (!head || head.getClientRects().length === 0) return null;
+      const content = Math.max(...[...head.children].map((c) => c.getBoundingClientRect().height));
+      return Math.round(head.getBoundingClientRect().height - content);
+    });
+    if (slack !== null && slack > 2) problems.push(`Poster narrow band has ${slack}px of empty space under the name at ${width}px`);
+  }
+  // ── Poster: an empty pane slot wears the band's height and an ink band with its tag, so it reads as a pane waiting for an app.
+  const emptyBand = await page.evaluate(() => {
+    const panes = document.querySelector('.panes');
+    if (!panes || panes.getClientRects().length === 0) return null;
+    const slot = document.createElement('div'); slot.className = 'slot-empty'; slot.setAttribute('data-lab-clone', ''); panes.append(slot);
+    const cs = getComputedStyle(slot, '::before'); const band = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--po-band'));
+    const out = { height: parseFloat(cs.height), band, content: cs.content, bg: cs.backgroundColor, text: cs.color };
+    slot.remove();
+    return out;
+  });
+  if (emptyBand && (emptyBand.content === 'none' || Math.abs(emptyBand.height - emptyBand.band) > 1)) problems.push(`Poster empty pane slot has no band (::before ${emptyBand.height}px, content ${emptyBand.content}, band is ${emptyBand.band}px)`);
+  // ── Poster: a short window. At 1000x400 the list still shows a full row (the lab's dock is short, so only the headings stepping aside lets a row fit), never only "More".
+  if (width >= 900) {
+    const vp = page.viewportSize();
+    for (const tall of [400, 300]) {
+    await page.setViewportSize({ width: 1000, height: tall });
+    await twoFrames(page);
+    const short = await page.evaluate(() => {
+      const run = document.querySelector('.po-run');
+      if (!run || run.getClientRects().length === 0) return null;
+      const proto = run.querySelector('.po-pick');
+      for (let i = 0; proto && i < 14; i++) { const c = proto.parentElement.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.parentElement.parentElement.append(c); }
+      run.dispatchEvent(new Event('scroll'));
+      const box = run.getBoundingClientRect();
+      const limit = box.bottom - (parseFloat(run.style.getPropertyValue('--po-more-h')) || 0);
+      const shown = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= limit + 1; }).length;
+      document.querySelectorAll('[data-lab-clone]').forEach((c) => { c.remove(); });
+      run.dispatchEvent(new Event('scroll'));
+      const foot = document.querySelector('.po-foot')?.getBoundingClientRect();
+      const dock = document.querySelector('.po-dock')?.getBoundingClientRect();
+      return { shown, h: Math.round(box.height), overlap: foot && dock ? Math.round(foot.bottom - dock.top) : 0 };
+    });
+    if (short && short.shown < 1) problems.push(`Poster Tabs shows no full row at 1000x${tall} (list ${short.h}px tall)`);
+    if (short && short.overlap > 1) problems.push(`Poster foot overlaps the app blocks by ${short.overlap}px at 1000x${tall}`);
+    }
+    if (vp) await page.setViewportSize(vp);
+    await twoFrames(page);
+  }
   return problems;
 };
 
@@ -984,10 +1396,16 @@ const shelfState = (page) => page.evaluate(() => {
     onOrb: document.activeElement?.classList.contains('is-orb') ?? false,
   };
 });
+// Open means grown AND settled: the shelf grows over .4s and a press made while its pills still move lands on another element on
+// the way up than on the way down (pointerdown on one, pointerup on another: no click). Wait for its animations to end and its height to hold.
 const shelfOpened = (page) => page.waitForFunction(() => {
   const s = document.querySelector('.is-shelf');
-  return !!s && !s.inert && s.getBoundingClientRect().height > 40;
-}, undefined, { timeout: 3000 }).then(() => true, () => false);
+  if (!s || s.inert) return false;
+  const h = s.getBoundingClientRect().height;
+  const still = h > 40 && s.getAnimations({ subtree: true }).every((a) => a.playState !== 'running') && h === window.__shelfH;
+  window.__shelfH = h;
+  return still;
+}, undefined, { timeout: 5000, polling: 'raf' }).then(() => true, () => false);
 const shelfClosed = (page) => page.waitForFunction(() => document.querySelector('.is-shelf')?.inert === true, undefined, { timeout: 3000 }).then(() => true, () => false);
 
 /** The shelf: closed and inert at rest; the pearl opens it; Escape, a press outside, a chosen pill and focus leaving close it. */
@@ -1044,6 +1462,48 @@ async function islandShelf(page, width) {
   }
   return problems;
 }
+
+/** A long shelf in a short window: the open shelf is capped so its top stays below every pane's tag (it used to ride up over the page header). */
+CASES['island shelf cap'] = async (page, width) => {
+  const problems = [];
+  await page.setViewportSize({ width, height: 420 });
+  await twoFrames(page);
+  await page.evaluate(() => { const nav = document.querySelector('.is-shelf nav'); for (let i = 0; i < 14; i++) nav.appendChild(nav.firstElementChild.cloneNode(true)); });
+  await page.locator('.is-orb').click();
+  if (!(await shelfOpened(page))) problems.push('the pearl did not open the long shelf');
+  await page.waitForTimeout(700);
+  const m = await page.evaluate(() => {
+    const rows = document.querySelector('.is-rows');
+    return { top: document.querySelector('.is-isle').getBoundingClientRect().top,
+      tags: [...document.querySelectorAll('.is-tag')].filter((t) => t.getClientRects().length).map((t) => t.getBoundingClientRect().bottom),
+      scrolls: rows.scrollHeight > rows.clientHeight + 1, oy: getComputedStyle(rows).overflowY };
+  });
+  const tagBottom = Math.max(0, ...m.tags);
+  if (m.top < tagBottom + 4) problems.push(`the open shelf's top is ${Math.round(m.top)}px, not below the pane tags' bottom ${Math.round(tagBottom)}px (+4) in a 420px window at ${width}`);
+  if (!m.scrolls || m.oy !== 'auto') problems.push(`the long shelf does not scroll inside the island (scrollable ${m.scrolls}, overflow-y ${m.oy})`);
+  await page.keyboard.press('Escape');
+  await shelfClosed(page);
+  await resize(page, width);
+  return problems;
+};
+
+// Pearl: a pane seam (grip) must not draw across the open shelf; the island paints above the seam.
+CASES['island shelf over seam'] = async (page) => {
+  const problems = [];
+  await reopen(page, { panes: 2 });
+  await twoFrames(page);
+  const grip = await page.evaluate(() => { const g = document.querySelector('.grip.v'); if (!g) return null; const b = g.getBoundingClientRect(); return { x: b.left + b.width / 2 }; });
+  if (!grip) { await reopen(page, { panes: 1 }); return []; } // narrow windows drop to one pane: no seam to cross
+  await page.locator('.is-orb').click();
+  if (!(await shelfOpened(page))) problems.push('the pearl did not open the shelf');
+  await page.waitForTimeout(700);
+  const hit = await page.evaluate((x) => { const r = document.querySelector('.is-isle').getBoundingClientRect(); const y = r.top + 20; if (x < r.left || x > r.right) return 'outside'; const e = document.elementFromPoint(x, y); return e?.closest('.is-isle') ? 'island' : (e ? e.className : 'none'); }, grip.x);
+  if (hit !== 'island' && hit !== 'outside') problems.push(`the pane seam draws over the open shelf (element at the seam inside the shelf: ${hit})`);
+  await page.keyboard.press('Escape');
+  await shelfClosed(page);
+  await reopen(page, { panes: 1 });
+  return problems;
+};
 
 CASES.island = async (page, width) => {
   const problems = [];
@@ -1149,7 +1609,8 @@ CASES.island = async (page, width) => {
     const r = el.getBoundingClientRect(), p = el.closest('.pane')?.getBoundingClientRect();
     return { h: r.height, mid: r.left + r.width / 2, top: r.top, paneMid: p ? p.left + p.width / 2 : null, paneTop: p?.top ?? null };
   }));
-  if (tags.length !== 2) problems.push(`${tags.length} pane tags with two panes, not 2`);
+  const tabs = await switcherTabs(page);
+  if (tabs ? tabs !== 2 || tags.length !== 0 : tags.length !== 2) problems.push(tabs ? `one view of two shows ${tabs} switcher tabs and ${tags.length} pane tags, not 2 and 0` : `${tags.length} pane tags with two panes, not 2`);
   for (const t of coarse ? [] : tags) {
     if (!near(t.h, ISLAND.tag)) problems.push(`a pane tag is ${Math.round(t.h)}px tall, not ${ISLAND.tag}`);
     if (t.paneMid === null || !near(t.mid, t.paneMid)) problems.push('a pane tag is not centred on its pane');
@@ -1273,6 +1734,155 @@ async function dialOpen(page, problems, why, settle = false) {
   return true;
 }
 
+/** What a control of the dial draws: its disc's ring and fill (the ::after), its scale and its outline. */
+const dialLook = (page, sel) => page.evaluate((s) => {
+  const el = document.querySelector(s);
+  if (!el) return null;
+  const a = getComputedStyle(el, '::after'), b = getComputedStyle(el);
+  return { ring: a.boxShadow, fill: a.backgroundColor, scale: b.scale, outline: `${b.outlineStyle} ${b.outlineWidth}`, radius: b.borderTopLeftRadius };
+}, sel);
+const dialLookKey = (l) => `${l.ring}|${l.fill}|${l.scale}`;
+
+/** Rest, hover, press and keyboard focus of the dial's controls, and the round shape of the card's small buttons. */
+async function dialControlStates(page, width) {
+  const problems = [];
+  if ((await dialState(page)).open) { await page.keyboard.press('Escape'); await twoFrames(page); }
+  await page.locator('.dl-hub').click();
+  await dialSettle(page);
+  const away = async () => { await page.mouse.move(width * 0.6, 2); await twoFrames(page); };
+  const ink = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--ink)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; });
+  const targets = [
+    ['the hub', '.dl-hub', false],
+    ['an app that is not current', '.dl-arc[aria-label="Apps"] button:not([aria-current])', false],
+    ['an action', '.dl-arc[aria-label="Actions"] button', false],
+    ['the current app', '.dl-arc[aria-label="Apps"] button[aria-current="true"]', true],
+  ];
+  for (const [what, sel, withFocus] of targets) {
+    const loc = page.locator(sel).first();
+    if (!(await loc.count())) { if (what !== 'an app that is not current') problems.push(`no ${what} to check the states of`); continue; }
+    await away();
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    const rest = await dialLook(page, sel);
+    await loc.hover(); await twoFrames(page);
+    const hover = await dialLook(page, sel);
+    if (dialLookKey(hover) === dialLookKey(rest)) problems.push(`${what} looks the same hovered as at rest`);
+    await page.mouse.down(); await twoFrames(page);
+    const press = await dialLook(page, sel);
+    if (dialLookKey(press) === dialLookKey(hover)) problems.push(`${what} looks the same pressed as hovered`);
+    await page.mouse.move(width * 0.6, 2); await page.mouse.up(); await twoFrames(page);
+    if (!withFocus) continue;
+    await page.keyboard.down('Shift'); await page.keyboard.up('Shift');
+    await loc.evaluate((el) => el.focus());
+    await twoFrames(page);
+    const focus = await dialLook(page, sel);
+    if (dialLookKey(focus) === dialLookKey(rest) || !focus.ring.includes(ink)) problems.push(`${what} shows no ink focus ring when focused from the keyboard (${focus.ring})`);
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  }
+  // The card's small buttons are round, so their focus outline follows the hover disc instead of boxing it.
+  for (const sel of ['.dl-add', '.dl-x']) {
+    const l = await dialLook(page, sel);
+    if (l && (parseFloat(l.radius) < 12 || l.radius.includes('%') && parseFloat(l.radius) < 50)) problems.push(`${sel}'s box has a ${l.radius} radius, so its focus outline is square round a round button`);
+  }
+  await page.keyboard.press('Escape');
+  await twoFrames(page);
+  // A disabled tool in a pane head (Back and Reload on a new tab) takes no hover fill.
+  const dead = page.locator('.dl-head button:disabled').first();
+  if (await dead.count()) {
+    await dead.hover({ force: true }); await twoFrames(page);
+    const bg = await dead.evaluate((el) => getComputedStyle(el).backgroundColor);
+    if (!/rgba\(0, 0, 0, 0\)|transparent/.test(bg)) problems.push(`a disabled tool in a pane head fills ${bg} under the pointer`);
+    await away();
+  }
+  return problems;
+}
+
+/**
+ * Dial: each control of the dial answers the pointer and the keyboard in a way the eye can tell apart (a ring, a fill, a press);
+ * the current app, whose accent ring used to hide both its hover and its focus, answers them too; a dead tool lights up for neither.
+ * A case of its own (run in light only, like the other extras: the states are tokens, not colours) to keep each browser's unit short.
+ */
+CASES['dial control states'] = async (page, width) => {
+  const problems = await dialControlStates(page, width);
+  await reopen(page, {}); // the shared checks after it measure a page nothing has touched
+  return problems;
+};
+
+/**
+ * Dial, reduced motion: while an app works the ring turns and its tick and the card's dot pulse; asked for reduced motion (the OS
+ * setting, or Settings > Motion > Reduced) none of them may run, with the dial shut or open. The lab's `working` parameter
+ * makes an app work. The first step proves the animations do run without it, so a pass is not an empty measurement.
+ */
+CASES['dial reduced motion'] = async (page) => {
+  const problems = [];
+  const running = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.dl')).map((a) => a.animationName || a.transitionProperty || '?'));
+  await reopen(page, { working: true });
+  const live = await running();
+  if (!live.some((n) => n === 'dl-turn')) problems.push(`the ring does not turn while an app works at full motion (running: ${live.join(', ') || 'nothing'}), so reduced motion cannot be measured`);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await twoFrames(page);
+  const shut = await running();
+  if (shut.length) problems.push(`with the OS asking for reduced motion and the dial shut, ${shut.join(', ')} still run`);
+  await page.locator('.dl-hub').click();
+  await dialSettle(page);
+  const open = (await running()).filter((n) => n.startsWith('dl-'));
+  if (open.length) problems.push(`with the OS asking for reduced motion and the dial open, ${open.join(', ')} still run`);
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: null });
+  await page.evaluate(() => { document.documentElement.dataset.motion = 'reduced'; });
+  await twoFrames(page);
+  const setting = await running();
+  if (setting.length) problems.push(`with Settings > Motion on Reduced, ${setting.join(', ')} still run`);
+  await reopen(page, {});
+  return problems;
+};
+
+/**
+ * Dial, tinted card: Settings > Appearance > Sidebar color washes the card (orange, green, blue). The labels drawn in --faint (the
+ * section names, the + and x marks, the times) must keep 4.5:1 on the washed card in dark, where the wash lifts the ground most.
+ */
+CASES['dial tinted card'] = async (page) => {
+  const problems = [];
+  await reopen(page, { dark: true });
+  await page.locator('.dl-hub').click();
+  await dialSettle(page);
+  for (const tint of ['orange', 'green', 'blue']) {
+    await page.evaluate((t) => document.querySelector('.shell').setAttribute('data-tint', t), tint);
+    await twoFrames(page);
+    // The card's marks fade to their new colour (--dl-fade); a reading taken mid-fade is neither the old ink nor the new one.
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+    const r = await page.evaluate(() => {
+      // Any CSS colour (rgb, color(srgb ...), oklab from a color-mix) read back as 0-255 channels and alpha, by painting one pixel.
+      const cx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+      const rgba = (s) => {
+        cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = s; cx.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = cx.getImageData(0, 0, 1, 1).data;
+        return { c: [r, g, b], a: a / 255 };
+      };
+      const over = (top, under) => top.c.map((v, i) => v * top.a + under[i] * (1 - top.a));
+      const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+      const card = document.querySelector('.dl-card');
+      const cs = getComputedStyle(card);
+      const base = rgba(cs.backgroundColor).c;
+      const wash = rgba(cs.backgroundImage.match(/(?:rgba?|oklab|oklch|color)\([^)]*\)/)?.[0] ?? 'rgba(0,0,0,0)');
+      const ground = over(wash, base);
+      const out = [];
+      for (const el of card.querySelectorAll('.dl-sec > header, .dl-sec h2, .dl-sec h3, .dl-add, .dl-x, .dl-sec time, .dl-sec i')) {
+        const r = el.getBoundingClientRect();
+        if (!r.width) continue;
+        const fg = rgba(getComputedStyle(el).color);
+        const c = over(fg, ground);
+        const [hi, lo] = [lum(c), lum(ground)].sort((a, b) => b - a);
+        out.push({ el: `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 12)}`, ratio: (hi + 0.05) / (lo + 0.05) });
+      }
+      return out;
+    });
+    if (!r.length) { problems.push('no faint label found on the card to measure'); break; }
+    for (const x of r) if (x.ratio < 4.5) problems.push(`${x.el} is ${x.ratio.toFixed(2)}:1 on the ${tint}-tinted card in dark, under 4.5`);
+  }
+  await reopen(page, {});
+  return problems;
+};
+
 CASES.dial = async (page, width) => {
   const problems = [];
   const narrow = width <= 560;
@@ -1309,6 +1919,10 @@ CASES.dial = async (page, width) => {
   if (await dialOpen(page, problems, 'geometry', true)) {
     const st = await dialState(page);
     if (st.expanded !== 'true' || st.fanInert) problems.push(`the open dial says aria-expanded=${st.expanded}, fan inert=${st.fanInert}`);
+    // Dial: nothing of the open dial may reach past the window edge into .shell's scrollable overflow. A guide circle clipped to a
+    // quarter did (162px below the hub), and the hub's focus then scrolled the whole shell, pushing the pane heads out of the window.
+    const reach = await page.evaluate(() => { const s = document.querySelector('.shell'); return s ? { y: s.scrollHeight - s.clientHeight, x: s.scrollWidth - s.clientWidth, top: s.scrollTop } : null; });
+    if (reach && (reach.y > 0 || reach.x > 0)) problems.push(`the open dial adds ${reach.y}px below and ${reach.x}px beside the window to the shell's scrollable area (it is scrolled ${reach.top}px)`);
     const o = await dialGeometry(page);
     const rIn = narrow ? DIAL.innerNarrow : DIAL.inner, rOut = narrow ? DIAL.outerNarrow : DIAL.outer;
     if (!o.inner.length) problems.push('the inner arc holds no apps');
@@ -1419,6 +2033,24 @@ CASES.dial = async (page, width) => {
     if (h2.sides !== h2.n) problems.push(`with ${h2.n} panes only ${h2.sides} heads have a side button`);
     if (h2.currentSides !== 1) problems.push(`${h2.currentSides} side buttons are aria-current, not 1`);
     if (h2.bars !== 1) problems.push(`${h2.bars} pane heads draw the focus bar, not 1`);
+  }
+  // Every head is one height, however many panes and however narrow; its well and its tools lie inside it (well clear of the
+  // tools, both caps inside the head's own padding); the head's own top is the window's (no band above the stage).
+  const fit = await page.evaluate(() => {
+    const heads = [...document.querySelectorAll('.dl-head')].filter((h) => h.getClientRects().length > 0);
+    return heads.map((h) => {
+      const hb = h.getBoundingClientRect();
+      const well = h.querySelector('.dl-well')?.getBoundingClientRect();
+      const tools = h.querySelector('.dl-tools')?.getBoundingClientRect();
+      const out = [...h.querySelectorAll('.dl-side, .dl-nav button, .dl-well, .dl-tools > *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.left < hb.left - 0.5 || r.right > hb.right + 0.5); }).length;
+      return { h: hb.height, top: hb.top, out, wellPastTools: !!(well && tools && well.right > tools.left + 0.5), wellPastEdge: !!(well && well.right > hb.right - 4) };
+    });
+  });
+  if (new Set(fit.map((f) => Math.round(f.h))).size > 1) problems.push(`pane heads differ in height: ${fit.map((f) => Math.round(f.h)).join(', ')}px`);
+  for (const f of fit) {
+    if (f.out) problems.push(`${f.out} head control(s) lie outside their pane head`);
+    if (f.wellPastTools) problems.push("a head's well runs under its tools");
+    if (f.wellPastEdge) problems.push("a head's well reaches the head's edge, its cap is not inside the padding");
   }
   await reopen(page, { panes: 1 });
   const h1 = await head();
@@ -1546,6 +2178,94 @@ CASES.sheet = async (page, width) => {
   if (!bar) return [...problems, 'no bar'];
   problems.push(...barProblems(bar, narrow));
   problems.push(...(await sheetFit(page)));
+  // Matte: the tray (the drag handle peeking out of the bar's left end) is a button whose box never overlaps a control in the bar.
+  const trayOver = await page.evaluate(() => {
+    const t = document.querySelector('.mt-tray')?.getBoundingClientRect();
+    if (!t?.width) return [];
+    return [...document.querySelectorAll('.mt-body button, .mt-body input, .mt-body a')].filter((el) => el.getClientRects().length > 0).filter((el) => {
+      const b = el.getBoundingClientRect();
+      return b.left < t.right - 0.5 && b.right > t.left + 0.5 && b.top < t.bottom - 0.5 && b.bottom > t.top + 0.5;
+    }).map((el) => el.getAttribute('aria-label') || el.title || el.className);
+  });
+  if (trayOver.length) problems.push(`the tray's box overlaps ${trayOver.join(', ')}`);
+  // Matte: the list cannot be pinned in a narrow window. The pin key stays in the strip but is disabled, unpressed and says why; wide, it is live.
+  const pin = await page.evaluate(() => { const e = document.querySelector('.mt-pin'); return e ? { disabled: e.disabled, pressed: e.getAttribute('aria-pressed'), title: e.title } : null; });
+  if (!pin) problems.push('no pin key');
+  else if (narrow && (!pin.disabled || pin.pressed === 'true' || !/too narrow/.test(pin.title))) problems.push(`the pin key is not disabled and unpressed with a reason when narrow (${JSON.stringify(pin)})`);
+  else if (!narrow && pin.disabled) problems.push('the pin key is disabled in a wide window');
+  // Every key and row in the app list shows its whole focus ring (no ancestor clips it), and the restored-session strip follows the sheet's corners.
+  // The lab holds few apps, so twelve more keys are cloned in to make the list scroll, as it does with the real catalogue; the first and last must show their whole ring.
+  await page.evaluate(() => {
+    const list = document.querySelector('.mt-apps');
+    const proto = list?.querySelector('.mt-key');
+    if (!list || !proto) return;
+    for (let i = 0; i < 12; i++) { const c = proto.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.parentElement.append(c); }
+  });
+  problems.push(...(await focusRingCut(page, '.mt-apps .mt-key, .mt-apps .mt-row, .mt-apps button')).map((m) => `focus ${m}`));
+  await page.evaluate(() => document.querySelectorAll('[data-lab-clone]').forEach((c) => { c.remove(); }));
+  // Matte: the open list's rows, close keys and add keys keep their whole focus ring inside the list's scroll box (the close key's outer ring was cut 7px at 390).
+  await page.evaluate(() => document.querySelector('.mt-under')?.setAttribute('data-open', ''));
+  problems.push(...(await focusRingCut(page, '.mt-list .mt-x, .mt-list .mt-row, .mt-list .mt-add')).map((m) => `list focus ${m}`));
+  // Matte: in a short window the account button keeps its 34px circle (it was squeezed to 13px high at 400px tall); only the app list gives way.
+  const tallBefore = page.viewportSize();
+  await page.setViewportSize({ width: tallBefore.width, height: 400 });
+  await twoFrames(page);
+  const me = await page.evaluate(() => { const r = document.querySelector('.mt-me')?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null; });
+  await page.setViewportSize(tallBefore);
+  await twoFrames(page);
+  if (me && me.h < 34) problems.push(`the account button is ${me.w}x${me.h}px in a 400px tall window, not a 34px circle`);
+  // A switch that is on is lit (the kit paints it with the success green inline), and its thumb stays white on it.
+  const sw = await page.evaluate(() => {
+    const b = document.createElement('button');
+    b.className = 'mini-switch'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', 'true'); b.setAttribute('style', 'background:var(--ok);position:absolute;left:0;top:0;width:30px;height:18px');
+    document.body.append(b);
+    const lit = getComputedStyle(document.querySelector('.mt-key[aria-current="true"]') || document.body).getPropertyValue('--x-lit').trim();
+    const probe = document.createElement('i'); probe.style.background = lit; document.body.append(probe);
+    const out = { on: getComputedStyle(b).backgroundColor, lit: getComputedStyle(probe).backgroundColor };
+    b.remove(); probe.remove();
+    return out;
+  });
+  if (sw.on !== sw.lit) problems.push(`a switch that is on is ${sw.on}, not the lit ${sw.lit}`);
+  // The list is as wide as the mock's 268px, padding included: its rows end inside the under-layer instead of 12px past it (under the sheet).
+  const listFit = await page.evaluate(() => {
+    const under = document.querySelector('.mt-under')?.getBoundingClientRect();
+    const list = document.querySelector('.mt-list')?.getBoundingClientRect();
+    const nav = document.querySelector('.mt-list nav')?.getBoundingClientRect();
+    return under && list && nav ? { under: under.right, list: list.right, nav: nav.right } : null;
+  });
+  if (listFit && (listFit.list > listFit.under + 0.5 || listFit.nav > listFit.under - 8)) problems.push(`the open list runs to ${Math.round(listFit.list)} (rows to ${Math.round(listFit.nav)}) in an under-layer ending at ${Math.round(listFit.under)}`);
+  await page.evaluate(() => document.querySelector('.mt-under')?.removeAttribute('data-open'));
+  // Matte: the lit square answers hover and press (the current app's key has no fill of its own to change).
+  if (!coarse && (await page.locator('.mt-app[aria-current="true"]').count()) > 0) {
+    const litBg = () => page.evaluate(() => getComputedStyle(document.querySelector('.mt-lit')).backgroundColor);
+    const key = page.locator('.mt-app[aria-current="true"]');
+    await page.mouse.move(700, 742);
+    await page.waitForTimeout(350);
+    const litRest = await litBg();
+    await key.hover();
+    await page.waitForTimeout(350);
+    const litHover = await litBg();
+    await page.mouse.down();
+    await page.waitForTimeout(350);
+    const litPress = await litBg();
+    await page.mouse.move(700, 742);
+    await page.mouse.up();
+    await page.waitForTimeout(350);
+    if (litHover === litRest) problems.push(`hovering the current app's key leaves the lit square at ${litRest}`);
+    if (litPress === litHover || litPress === litRest) problems.push(`pressing the current app's key leaves the lit square at ${litPress} (hover ${litHover})`);
+  }
+  const strip = await page.evaluate(() => {
+    // Raise the restored-session strip as the shell does (a has-resume stage with a strip in it) when the lab has none.
+    const main = document.querySelector('.shell .main');
+    let made = null;
+    if (main && !main.querySelector('.resume-strip')) { made = document.createElement('div'); made.className = 'resume-strip'; main.classList.add('has-resume'); main.append(made); }
+    const r = document.querySelector('.resume-strip');
+    if (!r) return null;
+    setTimeout(() => { made?.remove(); main?.classList.remove('has-resume'); }, 0);
+    const cs = getComputedStyle(r);
+    return { tl: parseFloat(cs.borderTopLeftRadius), tr: parseFloat(cs.borderTopRightRadius), want: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--frame-radius')) || 0 };
+  });
+  if (strip && (strip.tl < strip.want - 0.5 || strip.tr < strip.want - 0.5)) problems.push(`the restored-session strip's top corners (${strip.tl}/${strip.tr}px) are squarer than the sheet's ${strip.want}px`);
   // Below the mock's breakpoint the bar shows no address pill: the hosted field is hidden (it is reachable at the sheet's wider widths).
   if (narrow) {
     const shown = await page.evaluate(() => [...document.querySelectorAll('.mt-bar .mt-field, .mt-bar .mt-well')].filter((el) => el.getClientRects().length > 0).length);
@@ -1575,8 +2295,16 @@ CASES.sheet = async (page, width) => {
       if (!grip.image.includes('repeating-linear-gradient')) problems.push(`the seam is not dashed: ${grip.image.slice(0, 60)}`);
       if (!near(grip.width, 1.5, 0.2)) problems.push(`the seam is ${grip.width}px wide, not 1.5`);
     }
-    const heads = await page.evaluate(() => [...document.querySelectorAll('.mt-head')].filter((el) => el.getClientRects().length > 0).length);
-    if (heads !== 2) problems.push(`${heads} pane heads with two panes, not 2`);
+    // Where the two columns do not fit, the stage shows one view and the shared switcher holds one tab per view instead of two heads.
+    const two = await page.evaluate(() => ({
+      heads: [...document.querySelectorAll('.mt-head')].filter((el) => el.getClientRects().length > 0).length,
+      tabs: document.querySelectorAll('.pane-switch [role="tab"]').length,
+      sw: (() => { const e = document.querySelector('.pane-switch'); if (!e) return null; const r = e.getBoundingClientRect(), s = document.querySelector('.mt-sheet')?.getBoundingClientRect(); return s ? { dx: r.left - s.left, dy: r.top - s.top, dr: s.right - r.right } : null; })(),
+    }));
+    if (two.tabs) {
+      if (two.tabs !== 2 || two.heads !== 0) problems.push(`one view of two shows ${two.tabs} switcher tabs and ${two.heads} heads, not 2 and 0`);
+      if (!two.sw || [two.sw.dx, two.sw.dy, two.sw.dr].some((d) => !near(d, 10, 1))) problems.push(`the pane switcher is not inset 10px in the sheet: ${JSON.stringify(two.sw)}`);
+    } else if (two.heads !== 2) problems.push(`${two.heads} pane heads with two panes, not 2`);
     await reopen(page, { panes: undefined });
   }
 
@@ -1803,7 +2531,8 @@ CASES.tint = async (page, width) => {
     list = again;
     if (same) break;
   }
-  if (list.length < 8) problems.push(`only ${list.length} tabbable controls in the sidebar and strips`);
+  // A finger-sized strip in a pane under 460px has no tab chip (the sidebar lists the tabs), so seven is the least there can be.
+  if (list.length < 7) problems.push(`only ${list.length} tabbable controls in the sidebar and strips`);
   const orderProblems = tintOrderProblems(list);
   if (orderProblems.length) problems.push(...orderProblems, `(DOM order: ${list.map((e) => `${e.region}:${e.name}@${Math.round(e.left)},${Math.round(e.top)}`).join(' ')})`);
   const want = list.slice(0, 8).map((e) => e.name);
@@ -1821,7 +2550,7 @@ CASES.tint = async (page, width) => {
     start.focus();
   });
   const tabbed = [];
-  for (let i = 0; i < 24 && tabbed.length < 8; i++) {
+  for (let i = 0; i < 24 && tabbed.length < want.length; i++) {
     await page.evaluate(() => { window.tintWalkPrev = document.activeElement; });
     await page.keyboard.press('Tab');
     const moved = await page.waitForFunction(() => document.activeElement !== window.tintWalkPrev, undefined, { timeout: 2000 }).then(() => true, () => false);
@@ -1992,12 +2721,42 @@ CASES.tint = async (page, width) => {
     const closed = await page.evaluate(() => ({ expanded: document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'), focus: document.activeElement === document.querySelector('[data-tint-side-btn]'), inert: document.querySelector('.shell .tint-side').hasAttribute('inert') }));
     if (closed.expanded !== 'false' || !closed.inert) problems.push('Escape did not close the card');
     if (!closed.focus) problems.push('focus did not return to the sidebar button after Escape');
+    // Tint: the palette opened from the card's search row hands focus back to the sidebar button on Escape (the row is inert once the card shuts).
+    await btn.click();
+    await twoFrames(page);
+    await page.locator('.shell .tint-search').click();
+    await page.waitForSelector('[role="listbox"][aria-label="Results"], [role="dialog"][aria-label*="alette" i]', { timeout: 3000 }).catch(() => {});
+    await page.keyboard.press('Escape');
+    await twoFrames(page);
+    const afterPalette = await page.evaluate(() => document.activeElement?.hasAttribute('data-tint-side-btn') === true);
+    if (!afterPalette) problems.push('focus did not return to the sidebar button after the palette opened from the card closed with Escape');
+    const cardLeft = await page.evaluate(() => document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'));
+    if (cardLeft === 'true') { await page.keyboard.press('Escape'); await twoFrames(page); } // the card is still open under the palette's scrim: close it for the checks that follow
     // A press that starts and is cancelled on the edge zone does not open the card.
     const edge = await page.evaluate(() => { const e = document.querySelector('.shell .tint-edge'); if (!e) return false; for (const type of ['pointerdown', 'pointercancel']) e.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 9 })); return true; });
     await twoFrames(page);
     const still = await page.evaluate(() => document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'));
     if (!edge) problems.push('no edge zone to press');
     else if (still !== 'false') problems.push('a cancelled press on the edge zone opened the card');
+  }
+
+  // Tint: a strip never runs wider than its pane, at rest or with the pointer on it (the lead's name slides in on hover, and in a narrow pane
+  // that pushed More and More actions out past the card). Every drawn strip is measured, the pointer parked off it and then on it.
+  {
+    const strips = await page.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((s) => s.getClientRects().length > 0).length);
+    for (let i = 0; i < strips; i++) {
+      const strip = page.locator('.shell .tint-strip').locator('visible=true').nth(i);
+      const over = () => strip.evaluate((s) => ({ extra: s.scrollWidth - s.clientWidth, app: s.getAttribute('data-app') }));
+      await page.mouse.move(2, 400);
+      await twoFrames(page);
+      const rest = await over();
+      if (rest.extra > 0) problems.push(`strip ${i} (${rest.app}) is ${rest.extra}px wider than its pane at rest`);
+      const box = await strip.boundingBox();
+      if (box) { await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.waitForTimeout(450); }
+      const hover = await over();
+      if (hover.extra > 0) problems.push(`strip ${i} (${hover.app}) is ${hover.extra}px wider than its pane with the pointer on it`);
+    }
+    await page.mouse.move(2, 400);
   }
 
   if (coarse) {
@@ -2163,7 +2922,7 @@ async function narrowingKeepsChromeLive(page, width) {
  * buttons' box (--traffic-w × --traffic-h from the window's top-left). The lab draws no buttons, so the mark is put on for
  * the measurement and taken off after.
  */
-const NARROW_TOP_LEFT = { leaf: 720, wall: 860, tint: 720 };
+const NARROW_TOP_LEFT = { dial: 720, leaf: 720, wall: 860, tint: 720 };
 async function clearsWindowButtons(page, width) {
   const frame = await page.evaluate(() => document.documentElement.dataset.frame);
   if (!(frame in NARROW_TOP_LEFT) || width > NARROW_TOP_LEFT[frame]) return [];
@@ -2180,6 +2939,12 @@ async function clearsWindowButtons(page, width) {
         if (!leaf || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
         const b = el.getBoundingClientRect();
         if (b.width < 1 || b.height < 1) continue;
+        // An empty overlay that paints nothing (the cable layer with no cables: inset 0, no ink) is not content under the buttons.
+        const cs = getComputedStyle(el), clearInk = (c) => c === 'transparent' || /,\s*0\)$|\/\s*0\)$/.test(c);
+        const paintsNothing = el.tagName.toLowerCase() === 'div' && !el.textContent.trim() && clearInk(cs.backgroundColor) && cs.backgroundImage === 'none'
+          && cs.boxShadow === 'none' && parseFloat(cs.borderTopWidth) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth) + parseFloat(cs.borderBottomWidth) === 0
+          && cs.backdropFilter === 'none' && getComputedStyle(el, '::before').content === 'none' && getComputedStyle(el, '::after').content === 'none';
+        if (paintsNothing) continue;
         if (b.left < tw - 0.5 && b.top < th - 0.5 && b.right > 0.5 && b.bottom > 0.5) hits.push(`${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''} at ${Math.round(b.left)},${Math.round(b.top)}`);
       }
       return { tw, th, hits: hits.slice(0, 4) };
@@ -2431,20 +3196,28 @@ async function withBrowser(label, unit) {
 /** Frames whose mock draws the narrow width with one pane; they get a single-pane visit at 390 (see visitPack). */
 const SOLO = new Set(['poster', 'island']);
 
-/** One pack's visits: both widths, light and dark, a single pane at 390 for SOLO frames, then the touch pass. */
-async function visitPack(browser, { pack, frame }) {
+/**
+ * One pack's visits, in two parts so each runs in its own browser well under the ~30 s at which one may be closed from outside:
+ * 'wide' is full screen and 1280 light and dark; 'narrow' is 390 light and dark, a single pane at 390 for SOLO frames, then the
+ * touch pass.
+ */
+async function visitPack(browser, { pack, frame }, part) {
   const shots = process.env.FRAME_SHOTS;
   const extras = extraCasesOf(frame);
   if (!CASES[frame]) {
     failures.push(`${pack} ${frame}: no case registered for frame ${frame}`);
     console.log(`FAIL ${pack} ${frame} no case registered for frame ${frame}`);
   }
+  const wide = part.startsWith('wide');
+  // Dial's wide unit ran about 30 s, so it is split by colour ('wide-light', 'wide-dark'); the other frames keep one 'wide' unit.
+  const onlyMode = part === 'wide-light' ? 'light' : part === 'wide-dark' ? 'dark' : null;
   const fsWhere = `${pack} 1280 light`;
-  await visit(fsWhere, browser, { width: 1280 }, async (page) => {
+  if (wide && onlyMode !== 'dark') await visit(fsWhere, browser, { width: 1280 }, async (page) => {
     await checksOn(fsWhere, page, { pack }, 1280)('full screen releases the window buttons\' room', (p) => fullScreenReleasesRoom(p, pack));
   });
-  for (const width of WIDTHS) {
+  for (const width of WIDTHS.filter((w) => (w >= 1000) === wide)) {
     for (const mode of ['light', 'dark']) {
+      if (onlyMode && mode !== onlyMode) continue;
       const where = `${pack} ${width} ${mode}`;
       const lab = { pack, dark: mode === 'dark' };
       await visit(where, browser, { width, dark: mode === 'dark' }, async (page) => {
@@ -2474,6 +3247,11 @@ async function visitPack(browser, { pack, frame }) {
       });
     }
   }
+  if (wide) {
+    // Tint's strip under a finger at the wide width: see tintWideCoarse.
+    if (frame === 'tint' && onlyMode !== 'dark') { await tintWideCoarse(browser, pack); await tintStripWidths(browser, pack); await tintMenuClearOfButtons(browser, pack); }
+    return;
+  }
   // One pane at 390, light and dark, for frames whose mock draws the narrow width with a single pane (SOLO): the lab's default of
   // two stacked panes cannot be held against that mock. Its screenshots are <pack>-390-light-solo.png and <pack>-390-dark-solo.png.
   if (SOLO.has(frame)) {
@@ -2502,8 +3280,11 @@ async function visitPack(browser, { pack, frame }) {
     await check('targets big enough', async (p, w) => (await coarsePointer()).length ? ['skipped: the pointer is not coarse'] : targetsBigEnough(p, w));
     if (CASES[frame]) await check(`${frame} case`, CASES[frame]);
   });
-  // Tint's strip under a finger at the wide width: its buttons grow to 44px, and the nav box and the pill's balance must grow with them.
-  if (frame === 'tint') {
+}
+
+/** Tint's strip under a finger at the wide width: its buttons grow to 44px, and the nav box and the pill's balance must grow with them. */
+async function tintWideCoarse(browser, pack) {
+  {
     const wide = `${pack} 1280 coarse`;
     await visit(wide, browser, { width: 1280, coarse: true }, async (touch) => {
       await openLab(touch, { pack });
@@ -2514,6 +3295,101 @@ async function visitPack(browser, { pack, frame }) {
       await check('strip, one pane', async (p) => { await reopen(p, { panes: 1 }); await p.emulateMedia({ reducedMotion: 'reduce' }); await twoFrames(p); return [...tintPillProblems(await tintPillsOff(p), 'one pane, coarse'), ...(await tintNavProblems(p))]; });
     });
   }
+}
+
+/**
+ * Tint's browser strip in the narrow panes its CSS has container rules for (tint.css: the name that slides in only from 520px, the
+ * address field's floor of 80px under 460px and 36px under 340px, no tab chip under a finger below 460px). A strip never runs wider
+ * than its pane and each of its buttons lies inside it, at rest and with the pointer on it, with Back and either Forward and Reload
+ * or the More menu that holds them. Without those rules More and More actions sat 44-78px past the card.
+ */
+async function tintStripWidths(browser, pack) {
+  const cases = [
+    { name: '390 one pane, finger', width: 390, panes: 1, coarse: true },
+    { name: '460 one pane, finger', width: 460, panes: 1, coarse: true },
+    { name: '600 two panes', width: 600, panes: 2, coarse: false },
+    { name: '600 two panes, finger', width: 600, panes: 2, coarse: true },
+  ];
+  for (const c of cases) {
+    const where = `${pack} strip ${c.name}`;
+    await visit(where, browser, { width: c.width, coarse: c.coarse }, async (page) => {
+      await openLab(page, { pack, panes: c.panes });
+      const check = checksOn(where, page, { pack, panes: c.panes }, c.width);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await check('strips stay inside their panes', async (p) => {
+        await twoFrames(p);
+        const problems = [];
+        const count = await p.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((s) => s.getClientRects().length > 0).length);
+        let withField = 0;
+        for (let i = 0; i < count; i++) {
+          const strip = p.locator('.shell .tint-strip').locator('visible=true').nth(i);
+          const read = () => strip.evaluate((s) => {
+            const box = s.getBoundingClientRect();
+            const buttons = [...s.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).map((b) => ({ name: b.getAttribute('aria-label') || b.getAttribute('data-testid') || b.textContent.trim(), r: b.getBoundingClientRect() }));
+            return {
+              extra: s.scrollWidth - s.clientWidth,
+              out: buttons.filter((b) => b.r.left < box.left - 0.5 || b.r.right > box.right + 0.5).map((b) => `${b.name} ${Math.round(b.r.left)}-${Math.round(b.r.right)} in ${Math.round(box.left)}-${Math.round(box.right)}`),
+              field: !!s.querySelector('.tint-field'),
+              named: buttons.map((b) => b.name),
+            };
+          });
+          await p.mouse.move(2, 700);
+          await twoFrames(p);
+          const rest = await read();
+          if (rest.field) withField++;
+          if (rest.extra > 0) problems.push(`${c.name}: strip ${i} is ${rest.extra}px wider than its pane at rest`);
+          for (const o of rest.out) problems.push(`${c.name}: strip ${i} at rest, ${o}`);
+          const box = await strip.boundingBox();
+          if (box) { await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await p.waitForTimeout(450); }
+          const hover = await read();
+          if (hover.extra > 0) problems.push(`${c.name}: strip ${i} is ${hover.extra}px wider than its pane with the pointer on it`);
+          for (const o of hover.out) problems.push(`${c.name}: strip ${i} with the pointer on it, ${o}`);
+          if (rest.field) {
+            const has = (re) => rest.named.some((n) => re.test(n));
+            if (!has(/^Back/)) problems.push(`${c.name}: strip ${i} has no Back button`);
+            if (!(has(/^Forward/) && has(/^Reload/)) && !rest.named.includes('band-more') && !has(/^More$/)) problems.push(`${c.name}: strip ${i} lost Forward and Reload and has no More menu for them`);
+          }
+        }
+        if (!withField) problems.push(`${c.name}: no browser strip (address field) was drawn to measure`);
+        await p.mouse.move(2, 700);
+        return problems;
+      });
+    });
+  }
+}
+
+/**
+ * Tint's browser More menu in a window about as tall as the menu, beside the macOS window buttons (the lab's mac=1): the kit places a menu at
+ * max(8px, ...) of its own height, so a menu as tall as the window sat at y=8 and, opened in the left pane, under the buttons' 80x40.
+ * tint.css caps its height, so it scrolls and its top stays below them.
+ */
+async function tintMenuClearOfButtons(browser, pack) {
+  const where = `${pack} 600 menu beside the window buttons`;
+  await visit(where, browser, { width: 600 }, async (page) => {
+    await openLab(page, { pack, panes: 2, mac: true });
+    const check = checksOn(where, page, { pack, panes: 2, mac: true }, 600);
+    await check('a More menu as tall as the window stays out from under the window buttons', async (p) => {
+      await p.setViewportSize({ width: 600, height: 150 }); // shorter than the lab's 148px More menu plus its margins
+      await twoFrames(p);
+      const more = p.locator('.shell .tint-strip [data-testid="band-more"]').locator('visible=true').first();
+      if (!(await more.count())) return ['no More button in a strip'];
+      await more.click();
+      await p.waitForTimeout(500);
+      const m = await p.evaluate(() => {
+        const el = document.querySelector('.mini-menu[role="menu"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: Math.round(r.left), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), scrolls: el.scrollHeight > el.clientHeight, traffic: !!document.querySelector('.shell.traffic') };
+      });
+      await p.keyboard.press('Escape');
+      if (!m) return ['the More menu did not open'];
+      const problems = [];
+      if (!m.traffic) problems.push('the lab has no window buttons (.shell.traffic) to keep clear of');
+      if (m.left < 80 && m.top < 40) problems.push(`the menu at ${m.left},${m.top} ${m.w}x${m.h} lies under the window buttons (80x40)`);
+      if (m.top + m.h > 150) problems.push(`the menu at ${m.left},${m.top} ${m.w}x${m.h} runs past the window's bottom edge`);
+      return problems;
+    });
+  });
 }
 
 // ------------------------------------------------------------------ full screen
@@ -2659,7 +3535,8 @@ async function cornerProblems(page, label) {
     const el = document.elementFromPoint(6, 25);
     if (!el) return 'nothing at 6,25';
     const ctl = el.closest('button, input, select, textarea, a, [role], [tabindex], [contenteditable], .nodrag');
-    if (ctl) return `${ctl.tagName.toLowerCase()}.${String(ctl.className).split(' ')[0]} sits at 6,25, beside the window buttons, where the chrome should be bare`;
+    // The stage's own group role (`.panes`) is not a control: a pane head under the buttons (Dial) is bare drag ground inside it.
+    if (ctl && !ctl.matches('.shell, .main, .panes')) return `${ctl.tagName.toLowerCase()}.${String(ctl.className).split(' ')[0]} sits at 6,25, beside the window buttons, where the chrome should be bare`;
     // Bare window ground (the shell or the stage itself, e.g. Tint's 8px margin) neither drags nor takes a press; anything else must drag.
     if (el.matches('.shell, .main, .panes')) return '';
     return el.closest('[data-window-drag], .frame-band, .pop-bar, .tb') ? '' : `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} at 6,25 does not drag the window`;
@@ -2718,7 +3595,10 @@ if (selftest) await withBrowser('negative controls', negativeControls);
 console.log(`${frames.length} frames`);
 if (process.env.FRAME_SHOTS) mkdirSync(process.env.FRAME_SHOTS, { recursive: true });
 for (const entry of frames) {
-  await withBrowser(`pack ${entry.pack}`, (browser) => visitPack(browser, entry));
+  for (const part of entry.frame === 'dial' ? ['wide-light', 'wide-dark'] : ['wide']) {
+    await withBrowser(`pack ${entry.pack} ${part.replace('-', ' ')}`, (browser) => visitPack(browser, entry, part));
+  }
+  await withBrowser(`pack ${entry.pack} narrow`, (browser) => visitPack(browser, entry, 'narrow'));
   // Its own browser: the corner pass loads the lab four to six times, and a browser here may be closed from outside at about 30 s.
   await withBrowser(`corner ${entry.pack}`, (browser) => visit(`${entry.pack} 1280 light`, browser, { width: 1280 }, async (page) => {
     await checksOn(`${entry.pack} 1280 light`, page, { pack: entry.pack }, 1280)('nothing under the window buttons', (p) => nothingUnderWindowButtons(p, entry.pack, entry.frame));

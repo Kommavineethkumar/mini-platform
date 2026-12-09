@@ -230,7 +230,7 @@ export function weights(cols: ViewItem[]): number[] {
  */
 export function resizePair(widths: number[], i: number, delta: number, min = MIN_PANE): number[] {
   if (i < 0 || i >= widths.length - 1) return widths;
-  const a = widths[i]!, b = widths[i + 1]!;
+  const a = widths[i] ?? 0, b = widths[i + 1] ?? 0;
   const total = a + b;
   const lower = Math.min(min, total / 2);
   const na = Math.max(lower, Math.min(total - lower, a + delta));
@@ -261,6 +261,42 @@ export function setDockHeight(l: ShellLayout, height: number): ShellLayout {
 }
 
 /** How many columns fit a window width (S3/F5 breakpoints). */
+/**
+ * Whether `n` columns fit a stage `width` px wide with each at least `min` wide. They do not in a narrow window (or a
+ * frame whose chrome eats the width): then the stage shows one pane at a time (`shownColumn`) with a switcher, and the
+ * stored layout comes back untouched as soon as the stage is wide enough again. 0 (not measured yet) always fits.
+ */
+export function columnsFit(width: number, n: number, min = MIN_PANE, gap = PANE_GAP): boolean {
+  return n <= 1 || width <= 0 || width + 0.5 >= n * min + (n - 1) * gap;
+}
+
+/** The one view shown when the columns do not fit: the focused one if it is a column, else the first that holds a view. */
+export function shownColumn(slots: readonly (ViewItem | null)[], focusId: string | null): ViewItem | null {
+  return slots.find((c) => c && c.id === focusId) ?? slots.find((c) => c !== null) ?? null;
+}
+
+/**
+ * The column tracks in whole CSS pixels for a stage `stageW` wide: every column but the last gets its share rounded (and at
+ * least MIN_PANE); the last takes what is left, so the fraction lands in one pane and every edge, seam and grip sits on a
+ * whole pixel (fr tracks put them on fractions, which blur at 1x). Null before the stage is measured or for one column.
+ */
+export function pixelTracks(colW: readonly number[], stageW: number, min = MIN_PANE, gap = PANE_GAP): string | null {
+  const n = colW.length;
+  if (n < 2 || stageW <= 0) return null;
+  const avail = Math.floor(stageW) - (n - 1) * gap;
+  const sum = colW.reduce((a, b) => a + b, 0) || n;
+  const out: string[] = [];
+  let used = 0;
+  for (let i = 0; i < n - 1; i++) {
+    const room = avail - used - (n - 1 - i) * min; // what this column may take and still leave the rest their minimum
+    const px = Math.max(Math.min(min, room), Math.min(room, Math.round((colW[i]! / sum) * avail)));
+    used += px;
+    out.push(`${px}px`);
+  }
+  out.push(`minmax(${Math.max(0, Math.min(min, avail - used))}px, 1fr)`);
+  return out.join(` ${gap}px `);
+}
+
 export function maxPanesFor(width: number): Mode {
   if (width >= 1280) return 3;
   if (width >= 1100) return 2;
@@ -296,7 +332,7 @@ export function fromLayout(raw: Partial<Layout> | null | undefined): ShellLayout
   const m = Number(raw.mode);
   const mode: Mode = isMode(m) ? m : 1;
   const seen = new Set<string>();
-  const uid = (id?: string) => { let x = id && !seen.has(id) ? id : newId(); seen.add(x); return x; };
+  const uid = (id?: string) => { const x = id && !seen.has(id) ? id : newId(); seen.add(x); return x; };
   const items: ViewItem[] = [];
   for (const p of Array.isArray(raw.panes) ? raw.panes : []) {
     if (!p || typeof p.appId !== "string" || typeof p.viewId !== "string") continue;

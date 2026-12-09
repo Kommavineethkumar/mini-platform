@@ -45,7 +45,7 @@ it.skipIf(!raw)("imports one source Portal bundle into the workspace selected in
     select.dispatchEvent(new Event("change", { bubbles: true }));
   };
   const choose = async () => {
-    const input = document.querySelector("#pm-bundle") as HTMLInputElement;
+    const input = document.querySelector('[role="dialog"] input[type="file"]') as HTMLInputElement;
     const file = new File([""], "source.miniproject.json");
     Object.defineProperty(file, "text", { value: async () => JSON.stringify(f.bundle) });
     Object.defineProperty(input, "files", { value: [file] });

@@ -1,6 +1,7 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
 import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
 import type { MemoryConfig } from "./memory/config";
+import type { WashRecord } from "./stain-wash";
 
 export type { ActionInfo, InvokeResponse, MiniError, SideEffect };
 
@@ -1115,6 +1116,8 @@ export interface AgentPlatform {
   store: KvStore;
   /** Person-wide storage (`storage.person`): absent when the host or the grant has none. */
   personStore?: KvStore;
+  /** Labs (Stain): the person's washes still in force for a run (its lead run's), so a stained call can tell the host. */
+  stainWashes?(runId: string): WashRecord | undefined;
   emit(ev: AgentEvent): void;
   /** Tell the host the task ended so "allow for this task" decisions stop applying. */
   endTask?(task: string): Promise<void>;
@@ -1840,6 +1843,10 @@ export interface InvokeExtra {
 export interface RunOptions {
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
+  /** Labs (off by default, app setting `labsWakeLater`): a bot run gets the tools to set its own next run (core/bot-wakes.ts). */
+  labsWakeLater?: boolean;
+  /** Called after a bot run set or cancelled a wake-up, so Mini's host scheduler takes the change. */
+  onBotWakesChanged?: () => Promise<void>;
   /**
    * Labs (Crew, off by default): how many sub-agents of one `delegate_parallel` call run at once, 1 to 4, counting the
    * ones that take turns. Absent: the loop's own limit. It can only make a fan-out narrower, never wider.

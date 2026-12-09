@@ -32,7 +32,7 @@ import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from 
 import { placeSeams, seamShape } from "./seams";
 
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
-import { SURFACE_PARAM, boardWhere, deletedWords, stickyHeight, stickyShape, surfaceRefusal, surfaceShapeParam, textOfShape } from "./surface";
+import { SURFACE_PARAM, boardWhere, deletedWords, openLabel, separateWords, stickyHeight, stickyShape, surfaceRefusal, surfaceShapeParam, textOfShape } from "./surface";
 import { type BoardRef, type Places, type PlaceState, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -771,7 +771,7 @@ export function App() {
   const separateSticky = () => {
     const link = selectedLink;
     if (!link || !surfaceApi()?.unlink(link.id, "copy")) return;
-    const words = `Separate now: ${link.elsewhere.map((e) => e.where).join(", ") || "the other place"} keeps its own copy and no longer follows this sticky.`;
+    const words = separateWords(link.elsewhere.map((e) => e.where));
     setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) }));
     setToast(words); say(words);
   };
@@ -1099,15 +1099,15 @@ export function App() {
         {room && (team ? <Pill kind={status.kind} dot>{status.text}</Pill> : <Pill kind="neutral">On this device</Pill>)}
         {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
         {team && !doorwayOn && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
-        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} />}
+        {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} />}
       </header>
       <ErrorNote error={error} />
       {surf.on && selectedLink && (
         <fieldset class="surface-strip" aria-label="Where else this sticky lives" data-mini-region="surface" data-mini-region-label="Also on">
           <span>{alsoOnLine(selectedLink) || "Linked"}</span>
-          {selectedLink.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(selectedLink.id, e.app)}>Open in {e.appName}</Button>)}
+          {selectedLink.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(selectedLink.id, e.app)}>{openLabel(e)}</Button>)}
           <span class="grow" />
-          {!readOnly && <Button size="sm" kind="ghost" onClick={separateSticky} title="This sticky and the note keep their words and stop following each other">Make a separate copy</Button>}
+          {!readOnly && <Button size="sm" kind="ghost" onClick={separateSticky} title="This sticky and the other places keep their words and stop following each other">Make a separate copy</Button>}
         </fieldset>
       )}
       {cap.state !== "ok" && (

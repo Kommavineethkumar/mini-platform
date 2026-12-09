@@ -24,6 +24,8 @@ export interface MiniUi extends OccludeUi, SelectionUi {
   /** Dynamic-island content: state is a short word ("working", "done", …). */
   island(state: string, text: string, progress?: number): void;
   toast(text: string, action?: string): void;
+  /** A toast for something that did not work ("Couldn't copy the link"): drawn with the failure icon and colour, not the neutral check mark. */
+  toastError(text: string): void;
   /** Ask the shell to open a view (of this app, or another installed app). */
   openView(opts: OpenViewOptions): void;
   engineAction(req: EngineActionRequest): Promise<EngineActionResult>;
@@ -61,6 +63,7 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
     setTitle: (title, subtitle) => bridge.post("setTitle", { title, ...(subtitle !== undefined ? { subtitle } : {}) }),
     island: (state, text, progress) => bridge.post("island", { state, text, ...(progress !== undefined ? { progress } : {}) }),
     toast: (text, action) => bridge.post("toast", { text, ...(action ? { action } : {}) }),
+    toastError: (text) => bridge.post("toast", { text, tone: "error" }),
     openView: (o) => {
       const { context, popout, ...rest } = o;
       bridge.post("openView", { ...rest, ...(popout ? { slot: "window" } : {}), ...(context && typeof context.workspace === "string" && context.workspace ? { context: { ...context } } : {}) });

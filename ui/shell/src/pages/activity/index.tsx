@@ -7,7 +7,7 @@ import { api } from "../../api/client";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { DenialCard } from "../common/DenialCard";
-import { ledgerParams, readDenial } from "../common/denial";
+import { denialTarget, readDenial } from "../common/denial";
 import { orgName } from "../common/scopes";
 import { labPremended } from "../../state/labSignals";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
@@ -64,7 +64,7 @@ export function ActivityPage(props: PageProps) {
     <Page>
       <Body max={1180}>
         <PageHead icon="chart" title="Activity" sub="Everything people, agents and apps did" right={<Pill>Kept 90 days</Pill>} />
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1.3fr) minmax(260px, 1fr) minmax(200px, .7fr)", gap: "var(--sp-3)" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-3)" }}>
           <div class="card" style={{ padding: "var(--sp-4)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Actions</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
@@ -119,7 +119,7 @@ export function ActivityPage(props: PageProps) {
             ...(selected.context?.workspace ? [["Workspace", selected.context.workspace] as [string, any]] : []),
           ]} />
           {denial && <DenialCard denial={denial} title="Why it was not allowed" level={3}
-            onOpen={(line) => props.navigate("settings", ledgerParams(line))} orgNameOf={(id) => orgName(tree.data, id)} />}
+            onOpen={(line, to) => props.navigate("settings", denialTarget({ line, to }))} orgNameOf={(id) => orgName(tree.data, id)} context={selected.context} />}
           <div>
             <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Detail</div>
             <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>

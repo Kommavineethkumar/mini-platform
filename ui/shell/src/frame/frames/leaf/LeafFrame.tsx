@@ -7,7 +7,7 @@
 // selector (../model.ts); the current row scrolls into view through ../indicator.ts and is optimistic through ../useCurrent.ts.
 // The drawer's open/close rules are pure (../drawer.ts).
 import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
-import { Icon, formatShortcut } from "@mini/kit";
+import { Icon, formatShortcut, longTip } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { openApp } from "../../../state/launcher";
 import { focused, itemTitle, openCore } from "../../../state/store";
@@ -33,7 +33,9 @@ const SCROLL_MARGIN = 28;
 /** A kit menu, list or dialog layered over the page (they render through the kit's portal, so they are found by role, not by
  *  place): one opened from inside the drawer takes Escape and focus before the drawer does. Read-only; nothing here draws one. */
 const LAYERS = ["menu", "listbox", "dialog"].map((r) => `[role="${r}"]`).join(", ");
-const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
+// A menu that has just closed leaves an inert, hidden copy of itself for its exit fade (kit exit.ts); that copy is not a layer, or a
+// second Escape right after the menu closed would be taken as the menu's and never reach the drawer.
+const layerOpen = (): boolean => document.querySelector(LAYERS.split(", ").map((l) => `${l}:not([inert])`).join(", ")) !== null;
 
 // ───────────── rows ─────────────
 
@@ -67,7 +69,14 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
     <li class="leaf-row" data-st={working ? "working" : needs ? "new" : undefined}>
       <button type="button" class="leaf-hit" aria-label={label} title={label} aria-current={current ? "true" : undefined}
         data-open={open ? "" : undefined} {...props}
-        onClick={() => { click?.(); onPick(); }}>
+        onClick={() => { click?.(); onPick(); }}
+        onKeyDown={(ev) => {
+          // The menu a right click opens, from the keyboard too (the menu key, or Shift+F10), at the row's lower left.
+          if (ev.key !== "ContextMenu" && !(ev.shiftKey && ev.key === "F10")) return;
+          ev.preventDefault();
+          const r = ev.currentTarget.getBoundingClientRect();
+          props.onContextMenu({ preventDefault() {}, clientX: r.left, clientY: r.bottom } as unknown as Parameters<typeof props.onContextMenu>[0]);
+        }}>
         <Mark kind="app" ticked={open} />
         <span class="leaf-lb">{app.manifest.name}</span>
       </button>
@@ -148,6 +157,24 @@ function Leaf() {
   const palette = formatShortcut("Mod+K");
 
   useIndicator(run, noMark, '.leaf-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
+
+  // More rows than the leaf is tall: they scroll inside it (no scrollbar, as the mock), and the cut edge fades so that reads as "more".
+  useEffect(() => {
+    const box = run.current;
+    if (!box) return;
+    const fade = () => {
+      const more = box.scrollHeight - box.clientHeight > 1;
+      const start = more && box.scrollTop > 1, end = more && box.scrollTop + box.clientHeight < box.scrollHeight - 1;
+      if (start && end) box.dataset.fade = "both"; else if (end) box.dataset.fade = "end"; else if (start) box.dataset.fade = "start"; else delete box.dataset.fade;
+    };
+    fade();
+    box.addEventListener("scroll", fade, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fade);
+    ro?.observe(box);
+    const mo = new MutationObserver(fade);
+    mo.observe(box, { childList: true, subtree: true });
+    return () => { box.removeEventListener("scroll", fade); ro?.disconnect(); mo.disconnect(); };
+  }, []);
 
   // The window widening past the narrow width closes the drawer.
   useEffect(() => { send({ type: "resize", width: window.innerWidth }); }, [narrow]);
@@ -243,7 +270,7 @@ function Leaf() {
               {context && <span class="leaf-ctx">{context}</span>}
             </span>
           </AccountMenuButton>
-          <FrameMenuButton class="frame-hit leaf-ib" omit={["library", "settings"]}><Icon name="layers" size={17} stroke={1.6} /></FrameMenuButton>
+          <FrameMenuButton class="frame-hit leaf-ib" omit={["library", "settings"]}><Icon name="layers" size={18} stroke={1.6} /></FrameMenuButton>
         </div>
       </nav>
     </>
@@ -284,18 +311,18 @@ export function LeafPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHe
         data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
         <h2 class="leaf-ttl">
           {focusedPane && multi && <i class="leaf-tick leaf-on" aria-hidden="true" />}
-          {title !== app && <><span data-crumb="">{app}</span><span class="leaf-sl" aria-hidden="true">/</span></>}
-          <span>{title}</span>
+          {title !== app && <><span data-crumb="" title={longTip(app)}>{app}</span><span class="leaf-sl" aria-hidden="true">/</span></>}
+          <span title={longTip(title)}>{title}</span>
         </h2>
         <div class="leaf-tools">
           {focusedPane && <WorkingStatus item={item} />}
           {split && (
             <button type="button" class="frame-hit leaf-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-              <Icon name="split" size={17} stroke={1.6} />
+              <Icon name="split" size={18} stroke={1.6} />
             </button>
           )}
           <MoreActionsButton class="frame-hit leaf-ib">
-            <Icon name="more" size={17} stroke={1.6} />
+            <Icon name="more" size={18} stroke={1.6} />
           </MoreActionsButton>
         </div>
       </div>

@@ -142,7 +142,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       },
       play: createPlayer(),
       spareProvider: () => known[0]?.id,
-      onFail: (message) => mini.ui.toast(`Voice: ${message}${browserTts ? " Using the browser voice for this reply." : ""}`),
+      onFail: (message) => mini.ui.toastError(`Voice: ${message}${browserTts ? " Using the browser voice for this reply." : ""}`),
     }),
   };
   const packs = async () => readPacks(await mini.cap("speech", "catalog", {}));

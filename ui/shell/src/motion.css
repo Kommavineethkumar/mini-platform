@@ -1,0 +1,35 @@
+/* The shell's motion, on top of the kit's (ui/kit/src/motion.css). One file, loaded last, so the rules that move things
+   are not scattered through the stylesheets that draw them. Transform and opacity only; durations and easings are the
+   kit's tokens, so a frame retunes all of it by setting tokens on `:root[data-frame="..."]` (see "frames" at the end).
+   What moves, why, and what was left still: docs/design/design-system/motion.md. */
+
+/* ---------------------------------------------------------------- whole-window changes (state/crossfade.ts)
+   Light to dark, another pack, a saved Look: the old pixels fade into the new. The transition's layer takes no pointer
+   events, so the window can be used while it fades. */
+::view-transition { pointer-events: none; }
+:root[data-crossfade]::view-transition-old(root), :root[data-crossfade]::view-transition-new(root) { animation-duration: var(--dur-slow); animation-timing-function: var(--ease-in-out); }
+
+/* ---------------------------------------------------------------- exits (kit exit.ts)
+   Each surface leaves the way it came. Distances and scales are the kit's tokens (--motion-shift, --motion-pop), so a
+   frame that retunes them retunes every exit below.
+   The palette goes up a little, and smaller. Its own window (standalone) has nothing behind it to fade over. */
+.pal-scrim, .lc-scrim, .sb-scrim { --exit: on; }
+.palette, .lc-panel { --exit: on; --exit-y: calc(var(--motion-shift) * -1); --exit-scale: var(--motion-pop); }
+.palette.standalone { --exit: none; }
+/* The Look panel and the activity card shrink back toward where they opened from (their transform-origin). */
+.qs { --exit: on; --exit-y: calc(var(--motion-shift) * -1); --exit-scale: var(--motion-pop); }
+.island-card { --exit: on; --exit-scale: var(--motion-pop); }
+/* In a narrow window the Look panel is a bottom sheet: it leaves downwards. */
+@media (max-width: 720px) { .qs { --exit-y: calc(var(--motion-shift) * 2); --exit-scale: 1; } }
+/* The sidebar's floating sheet goes back to the edge it came from: the left, or the bottom where a pack puts it there
+   (sidebar.css, data-pack-narrow="sheet"). The docked sidebar is in flow and takes no part. */
+.sidebar.sheet { --exit: on; --exit-x: calc(var(--motion-shift) * -2); }
+@media (max-width: 799.98px) { :root[data-pack-narrow="sheet"] .sidebar.sheet { --exit-x: 0px; --exit-y: calc(var(--motion-shift) * 2); } }
+
+/* ---------------------------------------------------------------- frames
+   Motion is the same in every theme unless a frame has a reason to differ, and then it differs by tokens.
+   Poster is flat print: blocks of colour with hard edges, nothing that grows or drifts. Its surfaces cut in with a fade
+   and leave with one: no scale, no travel. */
+:root[data-frame="poster"] { --motion-pop: 1; --motion-shift: 0px; }
+:root[data-frame="poster"] :is(.mini-dialog, .mini-menu, .qs) { animation-name: mini-fade; }
+:root[data-frame="poster"] :is(.palette, .lc-panel, .island-card) { animation-name: mini-fade-c; }

@@ -9,6 +9,7 @@ import { wireReceiptNote } from "../state/receiptNote";
 import { wireMise } from "../state/miseStore";
 import { wireSayItRun } from "./sayItRun";
 import { wireRecdo } from "../state/recdoStore";
+import { wireCallAgent } from "./callAgent";
 import { wireNextThing } from "../state/nextThingStore";
 import { wireDashWrite } from "../state/dashWriteStore";
 import { wireGrow } from "../state/growStore";
@@ -20,7 +21,7 @@ import { wireGlance } from "../state/glanceSafeStore";
 import { wireDeskTape } from "../state/deskTapeStore";
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, useExit } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
   apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
@@ -55,6 +56,8 @@ import { trafficLights, trafficRoom } from "./frames/actions";
 import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
+import { holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
 import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
@@ -64,7 +67,7 @@ import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
-import { sidebarResizing, wireKindFixes } from "../state/store";
+import { sidebarResizing, layout as layoutState, wireKindFixes } from "../state/store";
 import { SkinExit } from "./SkinExit";
 import { MagnetOverlay } from "./MagnetOverlay";
 import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./RuntimeSwitcher";
@@ -122,6 +125,8 @@ effect(() => {
   if (value === null) root.style.removeProperty("--sidebar-transparency");
   else root.style.setProperty("--sidebar-transparency", `${value}%`);
 });
+// The kit places menus, dialogs and sheets outside the shell's tree: it learns from <html> that the window buttons are shown.
+effect(() => { document.documentElement.toggleAttribute("data-traffic-room", trafficRoom()); });
 // The window's glass and traffic lights follow the shell's theme (macOS appearance).
 effect(() => postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value }));
 // Liquid Glass: settings and `data-glass` rects to the native layer; its `supported` answer enables the Look switch.
@@ -266,13 +271,25 @@ function useGlobalKeys() {
 }
 
 export { Overlays };
+/** The dimmed layer behind the sidebar sheet. Its own component so it fades out when the sheet closes (kit exit.ts). */
+function SidebarScrim() {
+  const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  return <div ref={ref} class="sb-scrim" aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />;
+}
+/** The shell's children a covering page leaves alone (see the effect in Frame). */
+const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-session";
+
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireSurface(); wireTabletRooms(); }, []);
+  useEffect(() => installFocusKeeper(), []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
   const lm = layoutMode.value;
+  // A full-window core page (Themes) stands over the shell; drawn into the class so a re-render never drops it.
+  const themesCover = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
   // A frame draws its own chrome and owns the stage inset, so the sidebar's mode does not apply.
   const def = frameDef(packFrame.value);
   const mode = def ? "hidden" : stagedSidebarMode.value;
@@ -317,6 +334,43 @@ export function Frame() {
     if (!desktop || !traffic) return;
     pushFocusedAppMenu(f, f ? appById.value.get(f.appId) : undefined, shellAppActions.value);
   }, [f?.id, f?.appId, apps.value]);
+  // A full-window core page (Themes) stands over the whole shell: what it hides must not stay reachable by Tab or a screen reader.
+  // That is every child of the shell but the stage, the frame layer (its pages are hidden by the layer itself), the toasts, the live
+  // regions and the voice host (a live voice session stays): the sidebar and band, and whatever a theme frame draws around the stage
+  // (rail, strip, ruler, dock, dial, bar), which is found by what it is not so a new frame needs no entry here.
+  const covering = useRef(false);
+  // What the cover made inert, so uncovering gives back only that: a frame's closed drawer keeps the inert it set itself.
+  const coveredByPage = useRef(new Set<Element>());
+  useEffect(() => effect(() => {
+    const over = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
+    const root = shell.current;
+    if (!root) return;
+    const mine = coveredByPage.current;
+    const cover = (el: Element, on: boolean) => {
+      if (on) { if (!el.hasAttribute("inert")) { el.setAttribute("inert", ""); mine.add(el); } }
+      else if (mine.delete(el)) el.removeAttribute("inert");
+    };
+    const apply = () => {
+      for (const el of root.children) if (!el.matches(COVER_KEEPS)) cover(el, over);
+      // Inside the stage everything but the page's own chain of boxes: the other panes, the resume strip and dock, and the strip
+      // or header a frame draws on the covering page's own pane (its split and menu buttons).
+      const stage = [...root.children].find((c) => c.matches(".main")) ?? null;
+      const desk = over ? stage?.querySelector(".th-desk") : null;
+      const keep = new Set<Element>();
+      for (let el: Element | null = desk ?? null; el && el !== stage; el = el.parentElement) keep.add(el);
+      const inside = stage ? [...[...stage.children].filter((c) => c.matches(".resume-strip, .banddock")), ...stage.querySelectorAll(".phead, .pane, .pane > *")] : [];
+      for (const el of inside) cover(el, over && !keep.has(el));
+    };
+    // Making the shell inert takes focus off it, so where it was is kept first: the page gives it back when it closes.
+    if (over && !covering.current) holdFocus();
+    covering.current = over;
+    if (!over) { for (const el of mine) el.removeAttribute("inert"); mine.clear(); return; }
+    apply();
+    // A frame can mount its chrome late (a drawer, a strip that waits for the layout): it is covered the moment it appears.
+    const watch = new MutationObserver(apply);
+    watch.observe(root, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }), []);
   // Keep document.title reactive in a signal effect so tab title / terminal cwd updates never re-render <Frame>.
   useEffect(() => effect(() => {
     const cur = focused.value;
@@ -326,9 +380,9 @@ export function Frame() {
   }), []);
 
   return (
-    <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
+    <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}${themesCover ? " is-covered" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
       style={def ? undefined : { "--sbw": mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px" }}>
-      <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
+      <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
       {def ? <><def.Chrome /><FrameInbox /></> : (
         <>
           {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
@@ -341,7 +395,7 @@ export function Frame() {
       <FrameLayer />
       {!def && sidebarSheet.value && (mode !== "full") && (
         <>
-          {!peek && <div class="sb-scrim" aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />}
+          {!peek && <SidebarScrim />}
           <Sidebar sheet peek={peek} onPeekEnter={() => { peekHovered.current = true; }} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
         </>
       )}

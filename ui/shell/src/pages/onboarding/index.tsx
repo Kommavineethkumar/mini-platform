@@ -8,7 +8,7 @@
 // step. Picked apps are installed on the last step, so a quit before it leaves the profile untouched (first run shows again).
 import "./onboarding.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx } from "@mini/kit";
+import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx, useScrollEdges } from "@mini/kit";
 import type { AccountNode, CatalogEntry } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
@@ -266,6 +266,9 @@ function OnboardingStepper({ start, step, express, wide }: { start: Start; step:
 }
 
 function Frame({ title, sub, children, left, right, lead }: { title: string; sub?: string; children?: any; left?: any; right?: any; lead?: any }) {
+  // A step taller than the card scrolls inside it: the cut edge fades (kit .mini-scroll-fade) instead of ending at the footer's line.
+  const body = useRef<HTMLDivElement>(null);
+  useScrollEdges(body);
   return (
     <>
       <div class="onb-head">
@@ -273,7 +276,7 @@ function Frame({ title, sub, children, left, right, lead }: { title: string; sub
         <h1 class="t-head" style={{ margin: lead ? "14px 0 0" : 0 }}>{title}</h1>
         {sub && <div class="muted onb-desc" style={{ fontSize: "var(--fs-body)", marginTop: "var(--sp-1)", lineHeight: 1.45 }}>{sub}</div>}
       </div>
-      <div class="onb-body">{children}</div>
+      <div ref={body} class="onb-body mini-scroll-fade">{children}</div>
       <div class="onb-foot">
         <span class="muted num" style={{ fontSize: "var(--fs-sm)" }}>{left}</span><span style={{ flex: 1 }} />{right}
       </div>
@@ -846,7 +849,7 @@ function WorkspaceDestination(c: Ctx & {
       <Button kind="primary" disabled={!pickedDestination || act.busy} onClick={() => void open()}>{act.busy ? "Opening…" : "Open workspace"}</Button></>}>
     <p>{c.account.user.email} · {c.account.portalUrl.replace(/^https?:\/\//, "")}</p>
     <label>Team workspace
-      <select value={pickedDestination ? picked : ""} disabled={act.busy} onChange={(e) => setPicked(e.currentTarget.value)}>
+      <select class="inp" value={pickedDestination ? picked : ""} disabled={act.busy} onChange={(e) => setPicked(e.currentTarget.value)}>
         <option value="">Choose a workspace</option>
         {c.destinations.map((d) => <option key={destinationKey(d)} value={destinationKey(d)}>{d.label}</option>)}
       </select>

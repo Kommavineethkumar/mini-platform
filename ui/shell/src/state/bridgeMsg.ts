@@ -37,7 +37,7 @@ export type AppMessage =
   | { type: "setTitle"; title: string; subtitle?: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean }
-  | { type: "toast"; text: string; action?: string }
+  | { type: "toast"; text: string; action?: string; tone?: "error" }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
   | { type: "shell.key"; combo: ShellKey }
@@ -45,7 +45,7 @@ export type AppMessage =
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
-  | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia }
+  | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia; landing?: string }
   /** Living seams: this frame copied something or started (or ended) a drag; nothing about what (`@mini/types/seam`, CONTRACT § 5). */
   | { type: "seam.lifted"; via: SeamLiftedVia; ended: boolean; place?: SeamPlace }
   /** One surface (labs): an item in this app is the same object as an item in another app (`@mini/types/oneSurface`, CONTRACT § 5). */
@@ -92,6 +92,8 @@ export type AppMessage =
   | { type: "collab.mode"; mode: "personal" | "team" }
   // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
+  // The app's own page threw after it loaded (an uncaught error or an unhandled rejection); `blank`: nothing is left on the page.
+  | { type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
   // An app's own navigation bar handed to the top band (docs/design/browser-chrome-in-topbar.md): its state (`null` takes it back), and a
   // keyboard route into the band's address field (⌘L pressed where only the app hears it).
   | { type: "toolbar.state"; state: ToolbarState | null }
@@ -112,6 +114,7 @@ export interface CollabStatusReport { room: string; status: "loading" | "live" |
 /** `collab.local`: the serialised payload the shell relays at most; `announce`: the longest sentence; the most peers a pill lists. */
 export const COLLAB_LOCAL_MAX = 64 * 1024;
 export const ANNOUNCE_MAX = 200;
+export const APP_ERROR_MAX = 160;
 const COLLAB_PEERS_MAX = 64;
 const COLLAB_STATUSES: readonly string[] = ["loading", "live", "offline", "closed"];
 
@@ -302,7 +305,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const text = str(d.text, LIMITS.text);
       const action = optStr(d.action, 60);
       if (!text || action === null) return null;
-      return { type: "toast", text, action };
+      return { type: "toast", text, action, ...(d.tone === "error" ? { tone: "error" as const } : {}) };
     }
     case "contextMenu": {
       if (!Array.isArray(d.items) || d.items.length > LIMITS.items) return null;
@@ -427,6 +430,12 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const text = str(d.text, ANNOUNCE_MAX)?.trim();
       if (!text || (d.priority !== undefined && d.priority !== "polite" && d.priority !== "assertive")) return null;
       return { type: "announce", text, priority: d.priority === "assertive" ? "assertive" : "polite" };
+    }
+    case "app.error": {
+      if ((d.kind !== "error" && d.kind !== "rejection") || typeof d.blank !== "boolean") return null;
+      // Only a short plain sentence reaches the interface: longer text is cut, not refused, since the page's own message is not ours to police.
+      const message = typeof d.message === "string" ? d.message.replace(/\s+/g, " ").trim().slice(0, APP_ERROR_MAX) : "";
+      return { type: "app.error", kind: d.kind, blank: d.blank, message };
     }
     case "toolbar.state": {
       if (d.state === null) return { type: "toolbar.state", state: null };

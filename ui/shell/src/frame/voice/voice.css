@@ -4,6 +4,8 @@
 .vi-host[data-box="dock"] { z-index: 31; }
 /* Laid out in the window but never seen or touched, so a frame can measure itself before it is docked. Not offscreen: a cross-origin frame outside the viewport stops rendering. */
 .vi-host[data-box="probe"] { display: block; opacity: 0; pointer-events: none; z-index: -1; }
+/* A full-window core page (the Themes desk) covers the shell and its chrome is inert (Frame.tsx): the resting island is that chrome too, so it steps out of sight, out of the pointer's and the keyboard's reach and out of screen readers, instead of floating half over the page's own header. A live voice session (any mode but rest) stays. */
+.shell.is-covered .vi-host[data-mode="rest"] { visibility: hidden; pointer-events: none; }
 /* A click outside the opened card closes it. */
 .vi-scrim { position: fixed; inset: 0; z-index: 30; background: transparent; -webkit-app-region: no-drag; }
 /* Voice's session frame: one pixel, shown (it may use the microphone) but never seen. */

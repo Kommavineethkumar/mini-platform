@@ -10,10 +10,11 @@
 // - Vouch: any other value. Their press says "I wrote this" or "I checked this" for this one send only; other copies stay
 //   marked.
 //
-// Neither changes the call, the stain the host is told about, or the host's card: the host still asks, and still offers
-// only Allow once and Don't allow. A wash or a vouch changes what the Agent's card says and which presses it offers. That
-// is all. Pure, no I/O.
-import { normalizeStain, type StainFlag, type StainMatch } from "./stain";
+// Neither changes the call or what the host offers: the host still asks, and still offers only Allow once and Don't allow.
+// A wash or a vouch changes what the Agent's card says and which presses it offers, and the host is told the counts as
+// words for its own card (washedForHost, vouchedForHost); a vouched send the person then allows once leaves a one-day
+// "Vouched by you" record in the Trust ledger, never a yes. Pure, no I/O.
+import { normalizeStain, type StainFlag, type StainMatch, type StainSource } from "./stain";
 import type { Run } from "./types";
 
 /**
@@ -251,6 +252,58 @@ export function vouchValue(rec: WashRecord | undefined, item: Pick<StainMatch, "
   return keep([...rest, { key, value: item.value, origin: item.origin, how: "vouch", said, stepId, at: now, until: now + WASH_KEEP_MS }]);
 }
 
+// ---------------------------------------------------------------- Vouch from the source (moonshots.html#stain)
+//
+// A vouch needs the value's page text open on the card and the exact text picked in it, by ticking its words or by
+// dragging across it: "it needs the source open beside the card and the exact text selected". A slow door on purpose, so
+// a vouch cannot become a reflex. With no page text left (the table forgot it, or the step was saved before sources were
+// kept) there is no vouch: the host still asks, Allow once or not.
+
+/** One word of a value's page text, and whether it is part of the value as the page wrote it. */
+export interface SourceWord {
+  word: string;
+  value: boolean;
+}
+
+const words = (s: string) => s.split(" ").filter(Boolean);
+
+/** The words of a source in order: the value's own words are whole words here, even where the page ran them into others. */
+export function sourceWords(src: StainSource): SourceWord[] {
+  return [
+    ...words(src.before).map((word) => ({ word, value: false })),
+    ...words(src.text).map((word) => ({ word, value: true })),
+    ...words(src.after).map((word) => ({ word, value: false })),
+  ];
+}
+
+const EDGE = /^[\s.:!?*#,;()[\]{}"'`<>]+|[\s.:!?*#,;()[\]{}"'`<>]+$/g;
+
+/** Whether picked text is exactly the value: the same words (an address or a site name case-blind), punctuation at the ends aside. */
+export function pickMatches(picked: string, value: string): boolean {
+  const want = washKey(value);
+  const got = washKey(normalizeStain(picked).replace(EDGE, ""));
+  return !!want && got === want;
+}
+
+/** The text of ticked words, when they sit next to each other; undefined otherwise (a gap, or nothing ticked). */
+export function tickedText(ws: readonly SourceWord[], ticked: readonly number[]): string | undefined {
+  const idx = [...new Set(ticked)].filter((i) => i >= 0 && i < ws.length).sort((a, b) => a - b);
+  if (!idx.length || idx.some((v, i) => { const prev = idx[i - 1]; return prev !== undefined && v !== prev + 1; })) return undefined;
+  return idx.map((i) => ws[i]?.word ?? "").join(" ");
+}
+
+/**
+ * Whether a vouch can be made for this value with this pick: the value has its page text, and the picked text is exactly
+ * the value and stands in that page text. Checked again by the controller before a vouch is kept.
+ */
+export function vouchPicked(item: Pick<StainMatch, "value" | "page">, picked: string): boolean {
+  const src = item.page;
+  if (!src || !washKey(item.value) || !pickMatches(picked, item.value)) return false;
+  const page = normalizeStain(`${src.before} ${src.text} ${src.after}`);
+  const p = normalizeStain(picked).replace(EDGE, "");
+  return page.includes(p) || page.toLowerCase().includes(p.toLowerCase());
+}
+
 /**
  * Undo: the value is marked again. A wash is undone for the whole run, a vouch for its step. Putting a mark back is always
  * safe, so it is allowed at any time; the card offers it for WASH_UNDO_MS after the press.
@@ -260,6 +313,37 @@ export function unwashValue(rec: WashRecord | undefined, key: string, stepId: st
 }
 
 /** The presses still in force at `now`: one whose end has passed no longer cleans anything. Undefined when none is left. */
+/**
+ * For the host's card: how many of a call's marked values the person washed earlier in the run (a vouch is for one step,
+ * and a new call has none yet). Undefined when none is washed. Words on the card only: the host still asks, Allow once or not.
+ */
+export function washedForHost(flag: StainFlag, rec: WashRecord | undefined): { count: number; of: number } | undefined {
+  const items = stainItems(flag);
+  const washed = new Set((rec?.entries ?? []).filter((e) => e.how === "wash").map((e) => e.key));
+  const count = items.filter((m) => {
+    const key = washKey(m.value);
+    return key !== undefined && washed.has(key);
+  }).length;
+  return count > 0 ? { count, of: items.length } : undefined;
+}
+
+/**
+ * For the host's card while the call waits: how many of its marked values the person vouched for on this very step (and
+ * did not wash: a value is counted once). Undefined when none is. The host keeps "Vouched by you" in the ledger for a day
+ * once the person allows the send once; it never covers another call.
+ */
+export function vouchedForHost(flag: StainFlag, rec: WashRecord | undefined, stepId: string): { count: number; of: number } | undefined {
+  const items = stainItems(flag);
+  const entries = rec?.entries ?? [];
+  const washed = new Set(entries.filter((e) => e.how === "wash").map((e) => e.key));
+  const vouched = new Set(entries.filter((e) => e.how === "vouch" && e.stepId === stepId).map((e) => e.key));
+  const count = items.filter((m) => {
+    const key = washKey(m.value);
+    return key !== undefined && vouched.has(key) && !washed.has(key);
+  }).length;
+  return count > 0 ? { count, of: items.length } : undefined;
+}
+
 export function liveWashes(rec: WashRecord | undefined, now: number): WashRecord | undefined {
   const entries = (rec?.entries ?? []).filter((e) => e.until === undefined || e.until > now);
   return entries.length ? { entries } : undefined;

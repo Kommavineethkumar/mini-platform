@@ -8,6 +8,8 @@ import { type BotVersion, readBotHistory, recordBotVersion, restorePatch } from 
 import { BOT_LIMITS, BOT_NAME_MAX, isValidTimeZone, portableBotIdentity } from "../core/bot-limits";
 import { parseModelKey } from "../platform/common";
 import { clearBotState, readBotState } from "../core/bot-state";
+import { cancelBotWake, pendingWakes, readBotWakes, type BotWake } from "../core/bot-wakes";
+import { readSettings } from "../core/settings";
 import {
   admitDeadLetterRetry, claimDeadLetterRetry, countLegacyDeadLetters, discardDeadLetter, getDeadLetter, importLegacyDeadLetters, listDeadLetters, listPendingTriggerIdempotency, parseTriggerPayload, reconcileDeadLetterRetry,
   recoverTriggerIdempotency, releaseDeadLetterRetry, resetBotCircuit, sameDeadLetterEvidence, settleRetryingDeadLetter, triggerEventBlock,
@@ -508,6 +510,21 @@ export class BotActions {
   async clearBotState(convId: string): Promise<void> {
     if (this.h.state.sessions[convId]?.running) throw new Error("Wait for the bot to finish its run before clearing its state.");
     await this.h.store.withBotLock(convId, () => clearBotState(this.h.kv, convId), true);
+  }
+
+  // ---------------------------------------------------------------- Labs: Wake me later (core/bot-wakes.ts)
+
+  /** The wake-ups a bot set itself and that have not fired, and whether the lab is on (off: none are shown or kept). */
+  async getBotWakes(convId: string): Promise<{ on: boolean; list: BotWake[] }> {
+    const on = readSettings(this.h.mini.settings as Record<string, unknown> | undefined).labsWakeLater;
+    return { on, list: on ? pendingWakes(await readBotWakes(this.h.kv, convId)) : [] };
+  }
+
+  /** Cancel one of a bot's wake-ups; Mini's host drops its entry at once. */
+  async cancelBotWake(convId: string, id: string): Promise<boolean> {
+    const removed = await cancelBotWake(this.h.kv, convId, id, Date.now());
+    if (removed) await registerBotSchedules(this.h.mini);
+    return removed;
   }
 
   // ---------------------------------------------------------------- responsibilities (Recipes routines)

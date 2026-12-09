@@ -241,17 +241,20 @@ describe("the Customs chip", () => {
     root.remove();
   });
 
-  it("names the Room, never the note, and the press asks the controller to bring it across", async () => {
+  it("names the Room, never the note, and the press asks the controller to open the customs note before anything crosses", async () => {
     const step: Step = { id: "step_1", kind: "tool", action: "agent.memory.recall.v1", title: "Recall", status: "ok", startedAt: 1, customs: { room: "rm_birch001", roomName: "Client Birch", itemId: "m_b" } };
     const bringAcross = vi.fn(async () => ({ status: "saved" as const }));
-    const c = { state: { runs: { run_1: { id: "run_1", steps: [step] } }, customs: {} }, bringAcross };
+    const openBring = vi.fn(async () => true);
+    const c = { state: { runs: { run_1: { id: "run_1", steps: [step] } }, customs: {} }, bringAcross, openBring };
     await act(() => render(<StepRow step={step} c={c as never} />, root));
     const chip = root.querySelector(".step-customs")!;
     expect(chip.textContent).toContain("Customs");
     expect(chip.textContent).toContain("Kept in Client Birch. The agent did not see it.");
     const btn = [...chip.querySelectorAll("button")].find((b) => b.textContent === "Bring it into this room")!;
     await act(() => btn.click());
-    expect(bringAcross).toHaveBeenCalledWith("run_1", "step_1");
+    // Round nineteen: the press opens the customs note (CustomsBring); only its own press brings the note across.
+    expect(openBring).toHaveBeenCalledWith("run_1", "step_1");
+    expect(bringAcross).not.toHaveBeenCalled();
   });
 
   it("marks a brought note in the Memory sheet with where it came from", async () => {

@@ -1,5 +1,5 @@
 // Board templates: choosing one for the organisation, a workspace or a board, and saving a board's setup as a new one.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Chip, Dialog, ErrorNote, Icon, Select, Skeleton } from "@mini/kit";
 import { explain } from "./core";
@@ -121,7 +121,7 @@ export function ChooseTemplateCard({ api, board, can, onDone }: { api: BoardApi;
     try {
       await api.putConfig(targetOf(board, defaultLevel(board, can, board.sources?.onboarded)), { onboarded: true });
       onDone();
-    } catch (e) { mini.ui.toast(explain(e)); }
+    } catch (e) { mini.ui.toastError(explain(e)); }
   };
   if (choices.length === 0) return null;
   return (
@@ -144,27 +144,39 @@ export function ChooseTemplateCard({ api, board, can, onDone }: { api: BoardApi;
 export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; board: Board; onClose: () => void }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const latest = useRef({ name: "", description: "" });
+  const writing = useRef(false);
   const [saving, setSaving] = useState(false);
+  const changeName = (name: string) => { if (!writing.current) { latest.current.name = name; setName(name); } };
+  const changeDescription = (description: string) => { if (!writing.current) { latest.current.description = description; setDescription(description); } };
+  const close = () => { if (!writing.current) onClose(); };
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
-    if (!name.trim() || saving) return;
+    const name = latest.current.name.trim();
+    const description = latest.current.description.trim();
+    if (!name || writing.current) return;
+    writing.current = true;
     setSaving(true); setError(null);
     try {
-      await api.saveTemplate(name.trim(), description.trim() || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
-      mini.ui.toast(`Saved as "${name.trim()}"`);
+      await api.saveTemplate(name, description || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
+      mini.ui.toast(`Saved as "${name}"`);
       onClose();
-    } catch (e) { setError(explain(e)); setSaving(false); }
+    } catch (e) { setError(explain(e)); writing.current = false; setSaving(false); }
   };
   return (
-    <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={!name.trim() || saving}>{saving ? "Saving…" : "Save template"}</Button></>}>
+    <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={close}
+      footer={<><Button onClick={close} disabled={saving}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={!name.trim() || saving}>{saving ? "Saving…" : "Save template"}</Button></>}>
       <div>
         <label class="lbl" for="tpl-name">Name</label>
-        <input id="tpl-name" class="inp" value={name} maxLength={60} ref={focusOnMount} placeholder="e.g. Design requests" onInput={(e) => setName((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") void save(); }} />
+        <input id="tpl-name" class="inp" value={name} maxLength={60} ref={focusOnMount} placeholder="e.g. Design requests" readOnly={saving} onInput={(e) => changeName(e.currentTarget.value)} onKeyDown={(e) => {
+          if (e.defaultPrevented || e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          if (!e.repeat) void save();
+        }} />
       </div>
       <div>
         <label class="lbl" for="tpl-desc">Description (optional)</label>
-        <input id="tpl-desc" class="inp" value={description} maxLength={200} placeholder="What it is for" onInput={(e) => setDescription((e.target as HTMLInputElement).value)} />
+        <input id="tpl-desc" class="inp" value={description} maxLength={200} placeholder="What it is for" readOnly={saving} onInput={(e) => changeDescription(e.currentTarget.value)} />
       </div>
       <ErrorNote error={error} />
     </Dialog>

@@ -532,8 +532,137 @@ async fn a_stained_call_asks_even_under_a_rule_and_takes_only_once_or_no() {
     let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", stain.clone()).await;
     assert_eq!(r["status"], "pending", "and only once: {r}");
 
+    // What the person washed earlier in the run is words on the card, never another choice.
+    let washed = json!({"from": ["mail.example"], "to": "evil.example", "washed": {"count": 2, "of": 3}});
+    let (_, r) = t.invoke_stained("work.edit.v1", json!({"path": "/w/b.txt", "text": "from the mail"}), "run_1", washed).await;
+    let c = t.card(r["request"].as_str().unwrap()).await;
+    assert_eq!(c["note"], "Has text from mail.example that would be sent to evil.example (you washed 2 of its 3 marked values earlier in this run)", "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    // The same app calling as itself (no task) is not an agent: its count is dropped, the stain stays.
+    let (_, r) = call(
+        "POST",
+        format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()),
+        &t.agent,
+        Some(json!({ "action": "work.edit.v1", "input": {"path": "/w/c.txt", "text": "from the mail"}, "stain": {"from": ["mail.example"], "washed": {"count": 1, "of": 1}} })),
+    )
+    .await;
+    if let Some(id) = r["request"].as_str() {
+        let c = t.card(id).await;
+        assert_eq!(c["note"], "Has text from mail.example that would be sent to another site", "{c}");
+    } else {
+        panic!("an app's stained call asks too: {r}");
+    }
+
     // an unclean stain is refused
-    for bad in [json!({"from": []}), json!({"from": ["Mail.Example"]}), json!({"from": ["a.example"], "extra": 1}), json!("mail.example")] {
+    for bad in [json!({"from": []}), json!({"from": ["Mail.Example"]}), json!({"from": ["a.example"], "extra": 1}), json!({"from": ["a.example"], "washed": {"count": 4, "of": 3}}), json!("mail.example")] {
+        let (st, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", bad.clone()).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "{bad}: {r}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_vouched_send_allowed_once_leaves_a_one_day_record_that_covers_nothing() {
+    let t = T::start().await;
+    let input = json!({"path": "/w/v.txt", "text": "booking ref from the mail"});
+    let vouched = json!({"from": ["mail.example"], "to": "evil.example", "washed": {"count": 1, "of": 3}, "vouched": {"count": 2, "of": 3}});
+
+    // The card says so; the choices stay Allow once and Don't allow.
+    let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", vouched.clone()).await;
+    let id = r["request"].as_str().unwrap().to_string();
+    let c = t.card(&id).await;
+    assert_eq!(
+        c["note"],
+        "Has text from mail.example that would be sent to evil.example (you washed 1 of its 3 marked values earlier in this run; you vouched for 2 of its 3 marked values for this send only)",
+        "{c}"
+    );
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    // Don't allow leaves no record.
+    let (st, _) = t.decide(&id, json!({"decision": "deny"})).await;
+    assert_eq!(st, 200);
+    assert!(t.line(&format!("vouch:{id}")).await.is_none());
+
+    // The person vouches on the Agent's own card while the request waits: the Agent tells the host, and the card's words
+    // change (only its words); Undo takes them back.
+    let washed = json!({"from": ["mail.example"], "to": "evil.example", "washed": {"count": 1, "of": 3}});
+    let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", washed).await;
+    let id = r["request"].as_str().unwrap().to_string();
+    let vouch_op = |body: Value| call("POST", format!("{}/api/v1/cap/actions.invoke/vouched", t.host.url()), &t.agent, Some(body));
+    let (st, out) = vouch_op(json!({"request": id, "vouched": {"count": 2, "of": 3}})).await;
+    assert_eq!(st, 200, "{out}");
+    let c = t.card(&id).await;
+    assert_eq!(c["note"], out["note"], "{c}");
+    assert!(c["note"].as_str().unwrap().ends_with("(you washed 1 of its 3 marked values earlier in this run; you vouched for 2 of its 3 marked values for this send only)"), "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    let (st, _) = vouch_op(json!({"request": id, "vouched": null})).await;
+    assert_eq!(st, 200);
+    assert_eq!(t.card(&id).await["note"], "Has text from mail.example that would be sent to evil.example (you washed 1 of its 3 marked values earlier in this run)");
+    // a count that doesn't fit the request's own values is refused
+    for bad in [json!({"count": 3, "of": 3}), json!({"count": 1, "of": 2}), json!(5)] {
+        let (st, r) = vouch_op(json!({"request": id, "vouched": bad})).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "{bad}: {r}");
+    }
+    // A wash pressed on the waiting card changes the wash count the same way; a count left out stays as it was.
+    let (st, out) = vouch_op(json!({"request": id, "washed": {"count": 2, "of": 3}})).await;
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(t.card(&id).await["note"], "Has text from mail.example that would be sent to evil.example (you washed 2 of its 3 marked values earlier in this run)");
+    let (st, r) = vouch_op(json!({"request": id, "vouched": {"count": 2, "of": 3}})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "a value counts once: {r}");
+    let (st, r) = vouch_op(json!({"request": id})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{r}");
+    let (st, _) = vouch_op(json!({"request": id, "washed": {"count": 1, "of": 3}, "vouched": {"count": 2, "of": 3}})).await;
+    assert_eq!(st, 200);
+
+    // Allow once does: "Vouched by you from mail.example", this send only, for a day.
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200, "{r}");
+    let line_id = format!("vouch:{id}");
+    let l = t.line(&line_id).await.expect("a vouch record in the ledger");
+    assert_eq!((l["source"].as_str(), l["decision"].as_str(), l["scope"]["kind"].as_str()), (Some("vouch"), Some("allow"), Some("once")), "{l}");
+    assert_eq!(l["vouch"], json!({"from": ["mail.example"], "to": "evil.example", "count": 2, "of": 3}), "{l}");
+    assert_eq!((l["where"].as_str(), l["who"]["kind"].as_str(), l["endsWith"].as_str()), (Some("evil.example"), Some("agent"), Some("time")), "{l}");
+    assert!(about(l["expiresAt"].as_i64().unwrap(), now_ms() + DAY), "{l}");
+    assert_eq!(l["createdFrom"]["requestId"], json!(id), "{l}");
+
+    // It covers nothing: the once is used by the very call, and the next stained call asks again.
+    let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", vouched.clone()).await;
+    assert_eq!(r["status"], "ok", "the once covers the very call: {r}");
+    let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", vouched.clone()).await;
+    assert_eq!(r["status"], "pending", "a vouch never covers a later call: {r}");
+
+    // An app calling as itself (no task) is not an agent: its count is dropped, and its once leaves no record.
+    let (_, r) = call(
+        "POST",
+        format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()),
+        &t.agent,
+        Some(json!({ "action": "work.edit.v1", "input": {"path": "/w/w.txt", "text": "x"}, "stain": {"from": ["mail.example"], "vouched": {"count": 1, "of": 1}} })),
+    )
+    .await;
+    let app_id = r["request"].as_str().expect("an app's stained call asks").to_string();
+    assert_eq!(t.card(&app_id).await["note"], "Has text from mail.example that would be sent to another site");
+    // nor can it say what was vouched for on it: that is for the agent that made a request
+    let (st, _) = call("POST", format!("{}/api/v1/cap/actions.invoke/vouched", t.host.url()), &t.agent, Some(json!({"request": app_id, "vouched": {"count": 1, "of": 1}}))).await;
+    assert_eq!(st, 403);
+    let (st, _) = t.decide(&app_id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200);
+    assert!(t.line(&format!("vouch:{app_id}")).await.is_none());
+
+    // Striking it forgets it; it stays listed as struck and cannot come back. It is not renewed or kept.
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/revoke"), None).await;
+    assert_eq!((st, r["line"]["status"].as_str()), (200, Some("revoked")), "{r}");
+    assert_eq!(t.line(&line_id).await.map(|l| l["status"].clone()), Some(json!("revoked")));
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/restore"), None).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("vouch_cannot_restore")), "{r}");
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/renew"), Some(json!({}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_renewable")), "{r}");
+    let (st, _) = t.sh("POST", &format!("/api/v1/trust/{line_id}/revoke"), None).await;
+    assert_eq!(st, 404, "struck once");
+    // a decided request takes no more vouches
+    let (st, r) = call("POST", format!("{}/api/v1/cap/actions.invoke/vouched", t.host.url()), &t.agent, Some(json!({"request": id, "vouched": null}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("decided")), "{r}");
+
+    // A count that is not a count is refused.
+    for bad in [json!({"from": ["a.example"], "vouched": {"count": 2, "of": 1}}), json!({"from": ["a.example"], "washed": {"count": 2, "of": 2}, "vouched": {"count": 1, "of": 2}})] {
         let (st, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", bad.clone()).await;
         assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "{bad}: {r}");
     }

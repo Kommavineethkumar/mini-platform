@@ -120,12 +120,12 @@ export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: b
  * An app frame reported a crossing into its pane `to`. Recorded only with the lab on, at most once a second per pane, and
  * only when another pane lifted it. A drop uses up its drag. True when a seam was recorded.
  */
-export function recordAppCrossing(to: SeamEnd, c: { kind: SeamContent; via: "paste" | "drop" }, at: number = Date.now()): boolean {
+export function recordAppCrossing(to: SeamEnd, c: { kind: SeamContent; via: "paste" | "drop"; landing?: string }, at: number = Date.now()): boolean {
   if (!labSeams.peek() || !to.item) return false;
   const from = crossingSource(lifts, to, c.via, at);
   if (!from) return false;
   if (!gate(to.item, at)) return false;
   if (c.via === "drop") lifts = { ...lifts, drag: null };
   const { place, ...end } = from;
-  return recordSeam(place ? { from: end, to, kind: c.via, content: c.kind, place } : { from: end, to, kind: c.via, content: c.kind }, at);
+  return recordSeam({ from: end, to, kind: c.via, content: c.kind, ...(place ? { place } : {}), ...(c.landing ? { landing: c.landing } : {}) }, at);
 }

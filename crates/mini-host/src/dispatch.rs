@@ -967,6 +967,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
     if matches!(r.decision, Some(Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere)) && r.task.is_some() {
         state.emit(Event::new("trust.changed", json!({ "line": format!("req:{}", r.id) })));
     }
+    // Stain: a stained call the person vouched for and allowed once leaves a one-day record in the ledger (never a yes).
+    trust::vouched(state, &r, now)?;
     if r.kind == RequestKind::AgentConnect {
         if let Some(agent_id) = r.detail.get("agentId").and_then(|v| v.as_str()) {
             state.store.agent_set_status(agent_id, if decision == Decision::Deny { "denied" } else { "active" })?;
@@ -1650,10 +1652,18 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     validate_input(&def, &req.input)?;
     check_undeclared(&def, &req.input, &actor)?;
     // Trust (TRUST-HOST.md Part 2): a stained call carries text from other sites; it is never covered by a rule or a task yes.
-    let stain = match req.stain.as_ref() {
+    let mut stain = match req.stain.as_ref() {
         Some(v) => Some(Stain::parse(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })))?),
         None => None,
     };
+    // What the person washed or vouched for is counted by Mini's Agent on its own card; any other caller's count is dropped,
+    // so the host's card never repeats a count, and the ledger never keeps a vouch, it has no reason to take.
+    if !matches!(actor, Actor::Agent { .. }) {
+        if let Some(st) = stain.as_mut() {
+            st.washed = None;
+            st.vouched = None;
+        }
+    }
 
     // Earned leash: a run that made a stained call is flagged; its uses do not count towards a proposal.
     if let (Some(_), Some(t)) = (&stain, task) {

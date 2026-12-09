@@ -64,6 +64,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
 }
 
 function ReviewPane(p: ReviewPanelProps) {
+  const composing = useRef<EventTarget | null>(null);
   const [drafts, setDrafts] = useState<Record<string, OpenDraft>>({});
   const [replies, setReplies] = useState<Map<string, string>>(() => new Map());
   const active = p.active;
@@ -222,9 +223,9 @@ function ReviewPane(p: ReviewPanelProps) {
 
   const replyStatusKey = (id: string) => replyKey(reviewId, id);
   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
-  const sendReply = (note: Note) => run(async () => {
-    const client = p.client, body = getReply(note.id);
-    if (!client || !body.trim() || !mayEditReply(note.id)) return;
+  const sendReply = (note: Note, body: string) => run(async () => {
+    const client = p.client;
+    if (!client || visibleKey.current !== key || !body.trim() || !mayEditReply(note.id)) return;
     setReplyStatus(undefined);
     const saved = savedReply(note);
     const sentDraft = saved?.body === body ? saved : undefined;
@@ -359,7 +360,18 @@ function ReviewPane(p: ReviewPanelProps) {
   });
 
   return (
-    <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel" onKeyDown={(e) => { if (e.key === "Escape") p.onClose(); }}>
+    <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
+      onCompositionStart={e => { composing.current = e.target; }}
+      onCompositionEnd={() => { composing.current = null; }}
+      onFocusOut={e => { if (composing.current === e.target) composing.current = null; }}
+      onKeyDown={e => {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        if (e.isComposing || e.keyCode === 229 || (composing.current !== null && composing.current === e.target)) {
+          e.stopPropagation();
+          return;
+        }
+        if (!e.repeat) p.onClose();
+      }}>
       <div class="side-head">
         <h2 class="review-title">{p.active ? p.active.view.review.title : "Review"}</h2>
         <button type="button" class="tool plain" aria-label="Close review" onClick={p.onClose}><Icon name="x" size={14} /></button>
@@ -401,7 +413,7 @@ function ReviewPane(p: ReviewPanelProps) {
 }
 
 function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
-  reply: (n: Note) => void; replyMessage: (id: string) => string | undefined;
+  reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined;
   draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void;
   keep?: (draft: OpenDraft) => Promise<void>; hasSaved: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
   const { view, revision } = p.active;
@@ -437,7 +449,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
         {passage && <blockquote class="note-quote">“{passage.quote}”</blockquote>}
         {!draft && !passage && p.selection() && <p class="note-status">The selection is not on page {p.page}'s text, so this comment applies to the whole page.</p>}
         {!p.mayDraft && <p class="note-status">Finish an open draft before starting another.</p>}
-        <textarea id="note-body" rows={3} value={draft?.body ?? ""} maxLength={4000} readOnly={p.busy || away || !p.mayDraft}
+        <textarea id="note-body" class="inp" rows={3} value={draft?.body ?? ""} maxLength={4000} readOnly={p.busy || away || !p.mayDraft}
           onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
         <button type="submit" class="open-primary" disabled={p.busy || away || !draft?.body.trim()}>Add comment</button>
         {p.keep && <LinkButton size="inline" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
@@ -450,7 +462,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
   );
 }
 
-function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boolean; reply: (n: Note) => void; replyMessage: (id: string) => string | undefined }) {
+function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
   if (!p.notes.length) return <EmptyPanel size="compact" icon={null} title="No comments yet." />;
   return (
     <ul class="notes">
@@ -464,8 +476,13 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
             <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
             <p class="note-body"><b>{n.author.name}:</b> {n.body}</p>
             {n.replies.map((r) => <p key={r.id} class="note-reply"><b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
-            <form onSubmit={(e) => { e.preventDefault(); if (!p.busy && p.mayEditReply(n.id) && p.getReply(n.id).trim()) p.reply(n); }}>
-              <input class="inp" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              if (p.busy || !p.mayEditReply(n.id)) return;
+              const field = e.currentTarget.elements.namedItem("reply");
+              if (field instanceof HTMLInputElement && field.value.trim()) p.reply(n, field.value);
+            }}>
+              <input class="inp" name="reply" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
             </form>
             {pending ? <div aria-label="Unconfirmed reply">
               <p class="note-status" role="status">Reply not confirmed. Reader will not send it again.</p>
@@ -556,7 +573,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   return (
     <form class="share" onSubmit={(e) => { e.preventDefault(); if (canShare) void send(); }}>
       <label for="share-project">Project</label>
-      <select id="share-project" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
+      <select id="share-project" class="inp" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
         {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
       </select>
       {projectsFailed ? <div>
@@ -568,7 +585,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
       </div> : projects === null ? <p role="status">Checking projects…</p>
         : projects.length === 0 ? <p role="status">No projects available for sharing.</p> : null}
       <label for="share-target">Share as</label>
-      <select id="share-target" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => { destinationRevision.current++; setTarget(e.currentTarget.value); }}>
+      <select id="share-target" class="inp" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => { destinationRevision.current++; setTarget(e.currentTarget.value); }}>
         <option value="new">A new review</option>
         {reviews.map((r) => <option key={r.id} value={r.id}>Revision {r.latestRevision + 1} of “{r.title}”</option>)}
       </select>

@@ -139,3 +139,29 @@ it("will not open a Quick Open result while the input method owns the search", (
     root.remove();
   }
 });
+
+it("opens the row selected by rapid arrow keys before the chooser repaints", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pick = vi.fn();
+  try {
+    act(() => render(<QuickOpen files={["first.txt", "second.txt", "third.txt"]} open={[]} loading={false}
+      truncated={false} onPick={pick} onClose={() => {}} />, root));
+    const box = must(root.querySelector("input"));
+    const key = (name: string, repeat = false) => box.dispatchEvent(new KeyboardEvent("keydown",
+      { key: name, bubbles: true, cancelable: true, repeat }));
+    act(() => {
+      key("ArrowDown");
+      key("ArrowDown", true);
+      key("ArrowDown", true);
+      key("ArrowUp");
+      key("Enter");
+    });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("second.txt");
+    const selected = document.getElementById(box.getAttribute("aria-activedescendant") ?? "");
+    expect(selected?.textContent).toContain("second.txt");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});

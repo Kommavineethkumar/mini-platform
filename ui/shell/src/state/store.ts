@@ -1,9 +1,10 @@
 import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
+import { connection } from "./connection";
 import { labKind, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
 import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
-import { denialWords, ledgerParams, readDenial } from "../pages/common/denial";
+import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
@@ -34,7 +35,8 @@ import { runtimeBus, selfWindowId, type AbsorbMsg, type RuntimePeer, type SendRe
 import { magneticAttach, setPeerTitles } from "./magnet";
 import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
-import { createMotionSync } from "./motion";
+import { appMotion, createMotionSync } from "./motion";
+import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
 import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { narrowHides } from "./packLayout";
@@ -96,7 +98,7 @@ export const titles = signal<Record<string, { title: string; subtitle?: string }
 export const pendingRequests = signal<ApprovalRequest[]>([]);
 export const dismissedRequests = signal<ReadonlySet<string>>(new Set());
 export const islands = signal<IslandMap>({});
-export const connection = signal<"online" | "reconnecting">("online");
+export { connection };
 export const catalogVersion = signal(0);
 /** Bumped on every `activity.appended` event, so pages can refresh live. */
 export const activityTick = signal(0);
@@ -208,7 +210,7 @@ export const systemTheme = (): "light" | "dark" => (systemDark.peek() ? "dark" :
 export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value === "system" ? (systemDark.value ? "dark" : "light") : themePref.value));
 
 export function setTheme(pref: ThemePref) {
-  themePref.value = pref;
+  crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)
   ls.set("mini.theme", pref);
   void (async () => {
     try {
@@ -503,7 +505,7 @@ export function failToast(e: unknown, o: { lead?: string; retry?: () => unknown;
   if (denial) {
     const w = denialWords(denial, { canRetry: !!o.retry });
     const lead = o.lead ? `${o.lead.trim().replace(/[:.\s]+$/, "")}. ` : "";
-    const act = w.open ? { label: w.open.label, run: () => { openCore("settings", "agent", ledgerParams(w.open?.line)); } }
+    const act = w.open ? { label: w.open.label, run: () => { const t = denialTarget(w.open); openCore("settings", t.section, t); } }
       : w.again && o.retry ? { label: w.again.label, run: () => { void o.retry?.(); } } : undefined;
     return toast(`${lead}${[w.happened, w.safe, w.todo].filter(Boolean).join(" ")}`, {
       icon: "warn",
@@ -636,6 +638,17 @@ export function runTideAction(id: number, now = Date.now()): boolean {
 export const dropTideItem = (id: number) => { tide.value = tide.value.filter((t) => t.id !== id); };
 /** Drop several at once (a group of the same notice marked Done). */
 export const dropTideItems = (ids: readonly number[]) => { const set = new Set(ids); tide.value = tide.value.filter((t) => !set.has(t.id)); };
+/** Put notices marked Done back (the tray's "Bring back"), in the order they were missed; any already there stay once. */
+export const restoreTideItems = (items: readonly TideItem[]) => {
+  const have = new Set(tide.peek().map((t) => t.id));
+  const back = items.filter((t) => {
+    if (have.has(t.id)) return false;
+    have.add(t.id);
+    return true;
+  });
+  if (!back.length) return;
+  tide.value = trimTide([...tide.peek(), ...back].sort((a, b) => a.missedAt - b.missedAt || a.id - b.id));
+};
 /** Keep (or stop keeping) notices: kept ones stay through Clear and are never pushed out. */
 export const keepTideItems = (ids: readonly number[], kept: boolean) => {
   const set = new Set(ids);
@@ -1604,7 +1617,7 @@ export async function signOut(accountId: string) {
 /** Settings › General › Motion: the core setting `general.motion` is read back so a new profile or device follows it (PL-20). */
 const motionSync = createMotionSync({ get: getMotion, set: setMotion, onChange: onMotion });
 // Apps follow the shell's choice (the kit in each app frame listens for this message); the Settings page follows it too.
-motionSync.listen((p) => { motionPref.value = p; broadcast({ type: "motion", motion: p }); });
+motionSync.listen((p) => { motionPref.value = p; broadcast({ type: "motion", motion: appMotion(p), ...(p === "off" ? { off: true } : {}) }); });
 
 // ------------------------------------------------------------------ install reviews from elsewhere
 const reviews = new ReviewTracker();
@@ -1650,7 +1663,7 @@ export function closeIncomingReview(id: string, forget = false) {
 export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: readonly string[]) => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
   framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string) => string | undefined } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
-let debounced: Record<string, ReturnType<typeof setTimeout>> = {};
+const debounced: Record<string, ReturnType<typeof setTimeout>> = {};
 let changedAppSettings: Set<string> | null = new Set();
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {
   clearTimeout(debounced[key]);
@@ -1691,7 +1704,7 @@ export function handleEvent(ev: MiniEvent) {
         later("context", refreshContexts);
       }
       break;
-    case "request.created": case "request.decided": later("requests", refreshRequests, 60); break;
+    case "request.created": case "request.updated": case "request.decided": later("requests", refreshRequests, 60); break;
     case "island": {
       const appId = s(ev.appId);
       if (appId) islands.value = applyIsland(islands.value, { appId, state: ev.state, text: ev.text, progress: ev.progress });

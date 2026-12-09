@@ -53,7 +53,7 @@ function stub() {
     on(ev: string, cb: (v: any) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
-      return () => listeners.get(ev)!.delete(cb);
+      return () => { listeners.get(ev)?.delete(cb); };
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
@@ -106,7 +106,7 @@ describe("worktree threads and the Changes pane", () => {
     let id: string | undefined;
     await act(async () => { id = await c.newWorktreeThread({ title: "Fix login" }); });
     expect(id).toBeTruthy();
-    expect(calls.find(([op]) => op === "worktreeAdd")![1]).toEqual({ branch: "mini/fix-login", base: "main" });
+    expect(calls.find(([op]) => op === "worktreeAdd")?.[1]).toEqual({ branch: "mini/fix-login", base: "main" });
     expect(c.state.conv?.worktree).toMatchObject({ path: WT, branch: "mini/fix-login", base: "main", repo: "/w/repo" });
     expect(c.state.convs.find((x) => x.id === id)?.worktree?.branch).toBe("mini/fix-login");
     await settle();
@@ -118,7 +118,7 @@ describe("worktree threads and the Changes pane", () => {
     // The palette offers the dialog and a terminal in the worktree.
     const cmds = paletteCommands(c, c.state);
     expect(cmds.some((x) => x.id === "chat.worktree")).toBe(true);
-    const term = cmds.find((x) => x.id === "terminal.here")!;
+    const term = cmds.find((x) => x.id === "terminal.here") as (typeof cmds)[number];
     expect(term.label).toBe("Open a terminal in mini/fix-login");
   });
 
@@ -127,10 +127,10 @@ describe("worktree threads and the Changes pane", () => {
     await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });
     await act(async () => { c.toggleInspector(true, "files"); });
     await settle();
-    const pane = byLabel("Changes in the repository")!;
+    const pane = byLabel("Changes in the repository") as HTMLElement;
     expect(pane).toBeTruthy();
-    expect(calls.find(([op]) => op === "status")![1]).toEqual({ repo: WT });
-    expect(calls.find(([op]) => op === "diff")![1]).toEqual({ repo: WT, stat: true, includeUntracked: true });
+    expect(calls.find(([op]) => op === "status")?.[1]).toEqual({ repo: WT });
+    expect(calls.find(([op]) => op === "diff")?.[1]).toEqual({ repo: WT, stat: true, includeUntracked: true });
     const rows = [...pane.querySelectorAll(".ag-change-name .p")].map((e) => e.textContent);
     expect(rows).toEqual(["notes.md", "src/a.ts"]);
     expect(pane.textContent).toContain("2 files");
@@ -140,21 +140,57 @@ describe("worktree threads and the Changes pane", () => {
     // Stage it.
     await click(byLabel("Stage src/a.ts"));
     await settle();
-    expect(calls.find(([op]) => op === "stage")![1]).toEqual({ repo: WT, paths: ["src/a.ts"] });
+    expect(calls.find(([op]) => op === "stage")?.[1]).toEqual({ repo: WT, paths: ["src/a.ts"] });
     // Staged scope, then commit with a message.
     await click([...pane.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Staged")));
     await settle();
     expect([...pane.querySelectorAll(".ag-change-name .p")].map((e) => e.textContent)).toEqual(["src/a.ts"]);
-    const ta = pane.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')!;
+    const ta = pane.querySelector('textarea[aria-label="Commit message"]') as HTMLTextAreaElement;
     await act(() => { ta.value = "Fix the login redirect"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { ta.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Promise.resolve(); });
+    await act(async () => { (ta.closest("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Promise.resolve(); });
     await settle();
-    expect(calls.find(([op]) => op === "commit")![1]).toEqual({ repo: WT, message: "Fix the login redirect" });
+    expect(calls.find(([op]) => op === "commit")?.[1]).toEqual({ repo: WT, message: "Fix the login redirect" });
     expect(pane.textContent).toContain("Committed def1234");
     // Open a terminal in the worktree.
     await click(byLabel("Open a terminal here"));
     await settle();
     expect(invoked).toContainEqual(["terminal.start.v1", { cwd: WT, name: "mini/fix-login" }]);
+  });
+
+  it("commits the latest finished message once, not during text composition", async () => {
+    const { c, calls, mini } = await setup();
+    await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });
+    await act(async () => { c.toggleInspector(true, "files"); });
+    await settle();
+    await click(byLabel("Stage src/a.ts"));
+    await settle();
+    const pane = byLabel("Changes in the repository") as HTMLElement;
+    await click([...pane.querySelectorAll("button")].find(b => b.textContent?.startsWith("Staged")));
+    await settle();
+    const ta = pane.querySelector('[aria-label="Commit message"]') as HTMLTextAreaElement;
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const commit = mini.git.commit;
+    mini.git.commit = async (a) => { const result = await commit(a); await held; return result; };
+    const send = () => (ta.closest("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const shortcut = (options: KeyboardEventInit = {}) =>
+      ta.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", metaKey: true, ...options }));
+    const type = (value: string) => { ta.value = value; ta.dispatchEvent(new Event("input", { bubbles: true })); };
+
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      type("途中");
+      shortcut({ isComposing: true });
+      send();
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      shortcut({ repeat: true });
+    });
+    expect(calls.filter(([op]) => op === "commit")).toEqual([]);
+    await act(() => { type("Redirect updated"); shortcut(); send(); });
+    expect(calls.filter(([op]) => op === "commit")).toEqual([["commit", { repo: WT, message: "Redirect updated" }]]);
+    await act(async () => { finish(); await held; });
+    await settle();
+    expect(pane.textContent).toContain("Committed def1234");
   });
 
   it("removes the worktree and keeps the chat", async () => {
@@ -164,7 +200,7 @@ describe("worktree threads and the Changes pane", () => {
     let ok = false;
     await act(async () => { ok = await c.removeWorktree(id!, { deleteBranch: true, force: true }); });
     expect(ok).toBe(true);
-    expect(calls.find(([op]) => op === "worktreeRemove")![1]).toEqual({ repo: "/w/repo", path: WT, deleteBranch: true, force: true });
+    expect(calls.find(([op]) => op === "worktreeRemove")?.[1]).toEqual({ repo: "/w/repo", path: WT, deleteBranch: true, force: true });
     expect(c.state.conv?.worktree).toBeUndefined();
     expect(c.state.convs.find((x) => x.id === id)).toBeTruthy();
   });
@@ -259,6 +295,8 @@ it("groups equal project names by workspace identity and keeps pinned first", as
   await act(() => { select.value = select.options[1].value; select.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(root.textContent).toContain("A");
   expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent)).toEqual(["A"]);
+  // A title cut short with an ellipsis in a narrow list still reads in full on hover.
+  expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.getAttribute("title"))).toEqual(["A"]);
   expect([...root.querySelectorAll(".list-head")].map((n) => n.textContent)).toEqual(["Same"]);
   await act(() => render(<ConvList c={c} s={{ ...s, chatFilter: "running", search: { query: "match", hits: s.convs.map((x) => ({ id: x.id, title: x.title })) } }} />, root));
   expect(root.querySelectorAll(".hit")).toHaveLength(0);

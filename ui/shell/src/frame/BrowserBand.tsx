@@ -129,7 +129,15 @@ export type BandVariant = "filled" | "bare";
  */
 export type BandPart = "all" | "nav" | "address";
 
-export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: { view: BandView; fit: Fit | null; hidden: boolean; variant?: BandVariant; part?: BandPart }) {
+/** A fit plus `reload`: false when the strip has no room for the reload button (a phone-width pane), so More lists it with Forward. */
+export type BandFit = Fit & { reload?: boolean };
+
+/** Which of the navigation buttons a fit takes out of the strip: they appear as items in More, exactly then. */
+export function navInMenu(fit: BandFit | null): ("forward" | "reload")[] {
+  return [...(fit && !fit.forward ? ["forward" as const] : []), ...(fit && fit.reload === false ? ["reload" as const] : [])];
+}
+
+export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart }) {
   const s = view.state;
   const [open, setOpen] = useState(false);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -154,7 +162,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
           <>
             <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
             {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
-            <ReloadButton view={view} />
+            {fit?.reload !== false && <ReloadButton view={view} />}
           </>
         )}
         {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
@@ -220,10 +228,28 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
   const [text, setText] = useState(blank ? "" : s.url);
   const [edited, setEdited] = useState(false);
   const [rows, setRows] = useState<ToolbarSuggestion[]>([]);
-  const [sel, setSel] = useState(0);
+  const [sel, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setSel = (index: number) => { selection.current = index; renderSelection(index); };
+  const currentText = useRef(text);
+  const suggestedFor = useRef<string>();
+  const closed = useRef(false);
   const moved = useRef(false);
   const seq = useRef(0);
   const [geo] = useState(() => addressGeometry(pill.current));
+  const close = (focusPage: boolean) => {
+    if (closed.current) return;
+    closed.current = true;
+    seq.current++;
+    onClose(focusPage);
+  };
+  const change = (value: string) => {
+    if (closed.current) return;
+    currentText.current = value;
+    if (value !== text) { seq.current++; suggestedFor.current = undefined; moved.current = false; setRows([]); setSel(0); }
+    setText(value);
+    setEdited(true);
+  };
   useLayoutEffect(() => occlude("address"), []);
   useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
   useEffect(() => {
@@ -231,14 +257,14 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     const n = ++seq.current;
     const t = setTimeout(async () => {
       const out = await toolbarCall(view.itemId, "toolbar.suggest", { text });
-      if (n === seq.current) { setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
+      if (!closed.current && n === seq.current) { suggestedFor.current = text; setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
     }, 50);
     return () => clearTimeout(t);
   }, [text, edited]);
   useEffect(() => {
-    const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) onClose(false); };
+    const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(false); };
     // A click inside an app frame or a native Browser surface is not a pointer event in the shell document.
-    const blur = () => onClose(false);
+    const blur = () => close(false);
     document.addEventListener("pointerdown", down, true);
     window.addEventListener("blur", blur);
     return () => {
@@ -248,27 +274,39 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
   }, []);
 
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
-    onClose(false);
+    if (closed.current || (row && suggestedFor.current !== currentText.current)) return;
+    const text = currentText.current;
+    close(false);
     void toolbarCall(view.itemId, "toolbar.commit", { text, row, alt: !!mods.alt, meta: !!mods.meta });
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i - 1 + rows.length) % rows.length : 0)); }
-    else if (e.key === "Tab" && rows.length && !e.shiftKey) {
-      const c = (rows[sel] ?? rows[0])?.complete;
-      if (c) { e.preventDefault(); setText(c); setEdited(true); }
-    } else if (e.key === "Enter") { e.preventDefault(); commit(moved.current ? rows[sel] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey }); }
-    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (rows.length) { setRows([]); setEdited(false); } else onClose(true); }
+    if (closed.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    const active = suggestedFor.current === currentText.current ? rows : [];
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!active.length) return;
+      e.preventDefault(); moved.current = true;
+      setSel((selection.current + (e.key === "ArrowDown" ? 1 : active.length - 1)) % active.length);
+    } else if (e.key === "Tab" && active.length && !e.shiftKey) {
+      const c = (active[selection.current] ?? active[0])?.complete;
+      if (c) { e.preventDefault(); change(c); }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (!e.repeat) commit(moved.current ? active[selection.current] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
+    } else if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (active.length) { seq.current++; suggestedFor.current = undefined; setRows([]); setEdited(false); }
+      else close(true);
+    }
   };
   return (
     <div ref={box} class={`bb-addr nodrag${geo ? "" : " centered"}`} style={geo ? { left: geo.left, width: geo.width } : undefined} data-testid="band-address"
-      onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) onClose(false); }}>
+      onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
       <div class={`bb-field${s.private ? " private" : ""}${s.agent ? " agent" : ""}`}>
         <span class="bb-ic" aria-hidden="true"><Icon name={s.private ? "eyeoff" : "search"} size={14} /></span>
         <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls="bb-list" aria-autocomplete="list"
           aria-activedescendant={rows.length ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
-          onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }} onKeyDown={onKey} />
+          onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey} />
       </div>
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
@@ -346,7 +384,7 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
 }
 
 /** `pane`: the view when it is alone on the stage, so its pane has no header and its own controls (pop out, view options) live in More. */
-export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fit | null; hidden: boolean; pane: ViewItem | null }) {
+export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: BandFit | null; hidden: boolean; pane: ViewItem | null }) {
   const s = view.state;
   const placed = placedFor(view);
   const more = useRef<HTMLButtonElement>(null);
@@ -356,7 +394,9 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fi
   if (!placed) return null;
   const shown = fit?.shown ?? placed.band;
   const overflow = [...(fit?.overflow ?? []), ...placed.menu];
-  const forwardInMenu = fit ? !fit.forward : false;
+  const hiddenNav = navInMenu(fit ?? null);
+  const forwardInMenu = hiddenNav.includes("forward");
+  const reloadInMenu = hiddenNav.includes("reload");
   const close = () => setAt(null);
   return (
     <>
@@ -371,10 +411,11 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fi
       {at && (
         <Popover x={at.x} y={at.y} width={260} label="More" onClose={close}>
           {forwardInMenu && <MenuItem icon="right" disabled={!s.web || !s.canForward} onClick={() => { close(); press(view, "forward"); }}>Forward</MenuItem>}
+          {reloadInMenu && <MenuItem icon={s.loading ? "x" : "refresh"} disabled={!s.web} onClick={() => { close(); press(view, s.loading ? "stop" : "reload"); }}>{s.loading ? "Stop loading" : "Reload"}</MenuItem>}
           {overflow.map((it) => (
             <MenuItem key={it.id} icon={it.icon} check={it.active} sub={it.text} disabled={it.disabled} shortcut={it.shortcut ? formatShortcut(it.shortcut) : undefined} onClick={() => { close(); press(view, it.id, more.current); }}>{it.title}</MenuItem>
           ))}
-          {(forwardInMenu || overflow.length > 0) && s.menu.length > 0 && <MenuSep />}
+          {(hiddenNav.length > 0 || overflow.length > 0) && s.menu.length > 0 && <MenuSep />}
           {s.menu.map((e) => <Entry key={e.id} e={e} view={view} anchor={more.current} close={close} />)}
           <MenuSep />
           <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customize toolbar…</MenuItem>

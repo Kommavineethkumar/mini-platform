@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { App, CURRENT_ID, filesTitle, rewindItems } from "../src/App";
+import { App, CURRENT_ID, filesTitle, middleEllipsis, rewindItems } from "../src/App";
 import { contentHash } from "../src/core";
 
 const apiMocks = vi.hoisted(() => ({
@@ -413,6 +413,27 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.create).toHaveBeenCalledWith("todo.txt");
   });
 
+  it("keeps the newer Files preview after an earlier rename finishes", async () => {
+    apiMocks.rename.mockClear();
+    let finish!: (result: { path: string; from: string }) => void;
+    const pending = new Promise<{ path: string; from: string }>(resolve => { finish = resolve; });
+    apiMocks.rename.mockReturnValueOnce(pending);
+    await mount();
+    await click(host.querySelector('[aria-label="Rename file"]'));
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]') as HTMLInputElement, "renamed.md");
+    try {
+      await click(byText("Rename"));
+      expect(apiMocks.rename).toHaveBeenCalledExactlyOnceWith("README.md", "renamed.md");
+      await act(async () => { sdkMocks.command?.({ name: "view.params", args: { path: "another/current.md" } }); });
+      await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md"));
+      const before = apiMocks.list.mock.calls.length;
+      await act(async () => { finish({ path: "renamed.md", from: "README.md" }); await pending; });
+      expect(apiMocks.list.mock.calls).toHaveLength(before);
+      expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md");
+      expect(apiMocks.read).not.toHaveBeenCalledWith("renamed.md");
+    } finally { finish({ path: "renamed.md", from: "README.md" }); }
+  });
+
   it("renames the selected file and surfaces a conflict from the worker", async () => {
     await mount();
     await click(host.querySelector('[aria-label="Rename file"]'));
@@ -480,6 +501,11 @@ describe("Files chrome in and out of Mini's shell", () => {
     expect(filesTitle("", null)).toEqual(["Workspace", "Files"]);
     expect(filesTitle("docs/specs", null)).toEqual(["specs", "Files · docs/specs"]);
     expect(filesTitle("docs", "docs/plan.md")).toEqual(["plan.md", "Files · docs"]);
+    const long = `${"a-very-long-name-".repeat(8)}final.md`;
+    const [title, subtitle] = filesTitle(`docs/${"deep/".repeat(20)}x`, `docs/${long}`);
+    expect(title.length).toBeLessThanOrEqual(40); expect(title.endsWith("final.md")).toBe(true); expect(title).toContain("…");
+    expect(subtitle.length).toBeLessThanOrEqual(64);
+    expect(middleEllipsis("short.md", 40)).toBe("short.md");
   });
 
   it("standalone keeps the folder toolbar and breadcrumb rows", async () => {
@@ -498,7 +524,7 @@ describe("Files chrome in and out of Mini's shell", () => {
     expect(bar).toBeTruthy();
     expect(host.querySelector(".location")).toBeNull();
     expect(bar.querySelector('nav[aria-label="Breadcrumbs"]')).toBeTruthy();
-    expect(bar.querySelector('[aria-label="Workspace folder"]')).toBeTruthy();
+    expect(bar.querySelector(".root-switch button")).toBeTruthy();
     expect(bar.querySelector('[aria-label="Open checkpoints"]')).toBeTruthy();
     expect(bar.textContent).toContain("1 items");
   });

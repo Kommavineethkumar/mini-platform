@@ -8,11 +8,11 @@
 // (../model.ts); the shelf's open/close rules are ./shelf.ts.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
-import { Icon, formatShortcut } from "@mini/kit";
+import { Icon, formatShortcut, longTip } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { findItem } from "../../../state/layout";
 import { focused, focusView, itemTitle, layout } from "../../../state/store";
-import { hostedBands } from "../../../state/toolbar";
+import { hostedBands, wireToolbar } from "../../../state/toolbar";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit, WindowBand } from "../actions";
@@ -125,6 +125,9 @@ function Island() {
   const working = apps.some((a) => a.working);
   // The well hosts the pane whose field is hosted (the Browser), focused or not: under "focused" that is the last pane with a bar
   // (at most one), so another pane taking focus leaves the Browser's address in place. With none hosted it shows the focused title.
+  // The well mounts its field only once a band is hosted, and bands are hosted only after the toolbar's messages are
+  // wired, so the island wires them itself (FrameField does the same in the other frames).
+  useLayoutEffect(() => { wireToolbar(); }, []);
   const [band] = hostedBands.value.values();
   const hosted = band ? findItem(layout.value, band.itemId) ?? null : null;
   const loading = !!band?.state.loading;
@@ -216,7 +219,7 @@ function Island() {
   );
 
   return (
-    <section ref={isle} class="is-isle" aria-label="Controls" data-mini-region="shell.sidebar" data-mini-region-label="Island"
+    <section ref={isle} class="is-isle" data-glass="" data-glass-id="island-isle" aria-label="Controls" data-mini-region="shell.sidebar" data-mini-region-label="Island"
       data-open={shown ? "" : undefined} data-working={working ? "" : undefined} data-busy={working || loading ? "" : undefined}
       data-app={kind} onFocusOut={focusOut} onPointerLeave={leave}>
       <div ref={shelfEl} id={shelfId} class="is-shelf" inert={!shown}>
@@ -241,7 +244,8 @@ function Island() {
           </div>
         </div>
       </div>
-      <div class="is-bar">
+      {/* The island's bare ground drags the window: off macOS a lone Browser has no pane tag, so it is the one surface always there. */}
+      <div class="is-bar" data-window-drag="">
         <button ref={orb} type="button" class="frame-hit is-orb" aria-expanded={shown} aria-controls={shelfId}
           aria-label={shown ? "Close tabs, chats and apps" : "Open tabs, chats and apps"} title="Everything open"
           onClick={toggle} onPointerEnter={rest} onPointerLeave={stopTimer}>
@@ -284,8 +288,8 @@ export function IslandPaneHead({ item, focusedPane, multi, onPointerDown }: Pane
   const body = (
     <>
       <i class="is-dot" aria-hidden="true" />
-      <span class="is-app">{app}</span>
-      {title && title !== app && <span class="is-tt">{title}</span>}
+      <span class="is-app" title={longTip(app)}>{app}</span>
+      {title && title !== app && <span class="is-tt" title={longTip(title)}>{title}</span>}
     </>
   );
   // With two sides each tag focuses its side (a press, or the keyboard) and drags it; alone it only names the view.

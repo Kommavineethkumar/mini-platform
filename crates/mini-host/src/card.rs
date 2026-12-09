@@ -54,9 +54,27 @@ pub fn own_of(state: &HostState, ctx: &Context) -> Own {
 
 // ---------------------------------------------------------------- copy helpers (spec 5.5)
 
-/// The message a stained card shows under its cells.
-pub fn stain_note(s: &Stain) -> String {
-    format!("Has text from {} that would be sent to {}", s.from.join(", "), s.to.as_deref().unwrap_or("another site"))
+/// The message a stained card shows under its cells. In brackets, words only: that a send goes only to the person's own
+/// address (`to_self`, which the host knows from the signed-in accounts), and what the person washed earlier in the run.
+pub fn stain_note(s: &Stain, to_self: bool) -> String {
+    let mut also = Vec::new();
+    if to_self {
+        also.push("it goes only to your own address".to_string());
+    }
+    match s.washed {
+        Some(w) if w.count == w.of && w.of == 1 => also.push("you washed its marked value earlier in this run".to_string()),
+        Some(w) if w.count == w.of => also.push(format!("you washed all {} of its marked values earlier in this run", w.of)),
+        Some(w) => also.push(format!("you washed {} of its {} marked values earlier in this run", w.count, w.of)),
+        None => {}
+    }
+    match s.vouched {
+        Some(v) if v.count == v.of && v.of == 1 => also.push("you vouched for its marked value for this send only".to_string()),
+        Some(v) if v.count == v.of => also.push(format!("you vouched for all {} of its marked values for this send only", v.of)),
+        Some(v) => also.push(format!("you vouched for {} of its {} marked values for this send only", v.count, v.of)),
+        None => {}
+    }
+    let also = if also.is_empty() { String::new() } else { format!(" ({})", also.join("; ")) };
+    format!("Has text from {} that would be sent to {}{also}", s.from.join(", "), s.to.as_deref().unwrap_or("another site"))
 }
 
 fn is_tok(c: char) -> bool {
@@ -747,7 +765,10 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     if inp.stain.is_some() {
         flags.push(CardFlag::Stained);
     }
-    let note = inp.stain.map(stain_note);
+    // A send whose every recipient is one of the person's own addresses (not merely their organization's domain).
+    let to_self = kind == ActionKind::Send
+        && s.to.as_ref().is_some_and(|to| !to.is_empty() && to.iter().all(|a| own.addresses.contains(&a.trim().to_ascii_lowercase())));
+    let note = inp.stain.map(|st| stain_note(st, to_self));
 
     // Risk (spec 5.3): never below the request's; pay and credential always high; raised to a risk the kind can have.
     let floor = match kind {
@@ -1206,14 +1227,53 @@ mod tests {
     }
 
     #[test]
+    fn a_stained_send_to_your_own_address_says_so_and_still_takes_only_once() {
+        let send = def("mail.send.v1", SideEffect::External, json!({ "to": { "type": "string" }, "body": { "type": "string" } }), json!(null));
+        let mail = app("Mail", vec![send.clone()]);
+        let stain = Stain { from: vec!["harbourferries.example".into()], to: Some("home.example".into()), washed: None, vouched: None };
+        let own = Own { addresses: vec!["ada@home.example".into()], domains: vec!["acme.example".into()] };
+        let c = card_for(&mail, &send, json!({ "to": "Ada@Home.example", "body": "Booking ref HF-2291-ZQ81-PLM" }), Some("run_1"), Some(&stain), &own);
+        assert_eq!(c.note.as_deref(), Some("Has text from harbourferries.example that would be sent to home.example (it goes only to your own address)"));
+        assert!(c.flags.contains(&CardFlag::Stained));
+        assert_eq!(ids(&c), OD);
+        // with a wash too, both in one bracket
+        let washed = Stain { washed: Some(mini_contract::StainWashed { count: 1, of: 2 }), ..stain.clone() };
+        let c = card_for(&mail, &send, json!({ "to": "ada@home.example" }), Some("run_1"), Some(&washed), &own);
+        assert_eq!(c.note.as_deref(), Some("Has text from harbourferries.example that would be sent to home.example (it goes only to your own address; you washed 1 of its 2 marked values earlier in this run)"));
+        // a vouch on this step: its own words, after the wash
+        let vouched = Stain { vouched: Some(mini_contract::StainWashed { count: 1, of: 2 }), ..washed.clone() };
+        let c = card_for(&mail, &send, json!({ "to": "eve@else.example" }), Some("run_1"), Some(&vouched), &own);
+        assert_eq!(c.note.as_deref(), Some("Has text from harbourferries.example that would be sent to home.example (you washed 1 of its 2 marked values earlier in this run; you vouched for 1 of its 2 marked values for this send only)"));
+        assert_eq!(ids(&c), OD);
+        for (count, of, words) in [(1, 1, "you vouched for its marked value"), (3, 3, "you vouched for all 3 of its marked values")] {
+            let v = Stain { vouched: Some(mini_contract::StainWashed { count, of }), ..stain.clone() };
+            let c = card_for(&mail, &send, json!({ "to": "eve@else.example" }), Some("run_1"), Some(&v), &own);
+            assert_eq!(c.note.as_deref(), Some(format!("Has text from harbourferries.example that would be sent to home.example ({words} for this send only)").as_str()));
+        }
+        // the organization's domain is not the person's own address, and one other recipient is enough to say nothing
+        for to in [json!("bob@acme.example"), json!(["ada@home.example", "eve@else.example"])] {
+            let c = card_for(&mail, &send, json!({ "to": to }), Some("run_1"), Some(&stain), &own);
+            assert_eq!(c.note.as_deref(), Some("Has text from harbourferries.example that would be sent to home.example"), "{to}");
+        }
+    }
+
+    #[test]
     fn a_stained_call_has_the_flag_the_note_and_only_once() {
         let edit = def("files.write.v1", SideEffect::Local, json!({ "path": { "type": "string" }, "text": { "type": "string" } }), json!(null));
         let files = app("Files", vec![edit.clone()]);
-        let stain = Stain { from: vec!["mail.example".into()], to: Some("evil.example".into()) };
+        let stain = Stain { from: vec!["mail.example".into()], to: Some("evil.example".into()), washed: None, vouched: None };
         let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), Some(&stain), &Own::default());
         assert!(c.flags.contains(&CardFlag::Stained));
         assert_eq!(c.note.as_deref(), Some("Has text from mail.example that would be sent to evil.example"));
         assert_eq!(ids(&c), OD);
+        // What the person washed earlier in the run is words on the card only: the flag and the choices stay.
+        for (count, of, words) in [(1, 1, "you washed its marked value"), (2, 3, "you washed 2 of its 3 marked values"), (3, 3, "you washed all 3 of its marked values")] {
+            let washed = Stain { washed: Some(mini_contract::StainWashed { count, of }), ..stain.clone() };
+            let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), Some(&washed), &Own::default());
+            assert_eq!(c.note.as_deref(), Some(format!("Has text from mail.example that would be sent to evil.example ({words} earlier in this run)").as_str()));
+            assert!(c.flags.contains(&CardFlag::Stained));
+            assert_eq!(ids(&c), OD);
+        }
         // the same call unstained: the low-risk edit's full set
         let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), None, &Own::default());
         assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once, OfferId::Task, OfferId::Always]);

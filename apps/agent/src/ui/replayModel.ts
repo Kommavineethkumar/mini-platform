@@ -6,7 +6,7 @@
 // undone (a message sent since, a branch it names dropped or shortened) the toast says so instead of vanishing.
 // What the runs did outside Mini (mail sent, pages acted on) is listed and never rewound.
 import { branchFromItem, findCheckpointForItem, switchBranch } from "../core/branch";
-import { reapplyScopeFiles, replayScope, replayTurns, rewindScopeFiles, snapshotLabel, type ReapplyResult, type ReplayScope } from "../core/replay";
+import { keepFiles, reapplyScopeFiles, replayScope, replayTurns, rewindScopeFiles, snapshotLabel, type ReapplyResult, type ReplayScope } from "../core/replay";
 import { readSettings } from "../core/settings";
 import type { AgentPlatform, Conversation, FileSnapshot, ReplayUndoRecord, RewindFilesResult, Run } from "../core/types";
 import type { UiState } from "./uiState";
@@ -28,7 +28,13 @@ export interface ReplayPreview {
   error?: string;
 }
 
-export type RewindOutcome = { ok: true; files: RewindFilesResult } | { ok: false; error: string };
+export type RewindOutcome = { ok: true; files: RewindFilesResult; kept: string[] } | { ok: false; error: string };
+
+/** The person's choices for one rewind. */
+export interface RewindChoice {
+  /** Files (by the label the preview names them) to keep as they are now: not put back, and not written by Undo. */
+  keep?: readonly string[];
+}
 export type UndoOutcome = { ok: true; files: ReapplyResult } | { ok: false; error: string };
 
 export interface ReplayHost {
@@ -127,15 +133,18 @@ export async function previewReplay(h: ReplayHost, itemId: string): Promise<Repl
 
 /**
  * Rewind the open chat to just before the person's message `itemId`: the message and every later turn become a kept
- * branch, and the files their runs changed are put back (a file changed since is left alone). Refused while a run goes.
+ * branch, and the files their runs changed are put back (a file changed since is left alone, and so is any file in
+ * `choice.keep`, which the person chose to keep as it is). Refused while a run goes.
  */
-export async function rewindToMessage(h: ReplayHost, itemId: string): Promise<RewindOutcome> {
+export async function rewindToMessage(h: ReplayHost, itemId: string, choice: RewindChoice = {}): Promise<RewindOutcome> {
   if (!replayOn(h)) return { ok: false, error: "Replay is off." };
   const before = h.state.conv;
   if (!before) return { ok: false, error: "Open the chat first." };
   if (replayLocked(h.state)) return { ok: false, error: REASONS.busy! };
-  const r = replayScope(before, itemId, h.state.runs);
-  if (!r.ok) return { ok: false, error: r.reason };
+  const found = replayScope(before, itemId, h.state.runs);
+  if (!found.ok) return { ok: false, error: found.reason };
+  // Files the person chose to keep are left out of what is put back; the turns are set aside all the same.
+  const r = { ok: true as const, scope: keepFiles(found.scope, choice.keep) };
   const text = (before.items.find((i) => i.id === itemId) as { text?: string } | undefined)?.text ?? "";
   let made: { branchId: string; parentBranchId: string; hadBranches: boolean } | undefined;
   let refused: string | undefined;
@@ -174,7 +183,7 @@ export async function rewindToMessage(h: ReplayHost, itemId: string): Promise<Re
     } catch {
       // A run started meanwhile (a message was sent): this rewind can no longer be undone anyway.
     }
-    return { ok: true, files };
+    return { ok: true, files, kept: r.scope.kept };
   } finally {
     // Shown again once nothing is putting files back (the edit above usually did this already).
     if (rewinding.delete(convId)) h.set({});

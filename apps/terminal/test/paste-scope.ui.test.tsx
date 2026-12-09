@@ -14,7 +14,9 @@ const fixture = vi.hoisted(() => ({
     { id: "two", customName: "Second terminal", status: "running" },
   ],
   toast: vi.fn<(message: string) => void>(),
+  toastError: vi.fn<(message: string) => void>(),
   snapshot: vi.fn<(id: string) => Promise<{ text: string }>>(),
+  rename: vi.fn<(id: string, name: string | null) => Promise<void>>(),
   visible: null as null | ((value: boolean) => void),
 }));
 
@@ -33,12 +35,12 @@ vi.mock("@mini/sdk", () => ({
       notify(true);
       return () => { fixture.visible = null; };
     },
-    pty: { snapshot: fixture.snapshot, spawn: fixture.spawn, list: async () => [...fixture.sessions],
+    pty: { snapshot: fixture.snapshot, rename: fixture.rename, spawn: fixture.spawn, list: async () => [...fixture.sessions],
       kill: (id: string) => fixture.kill.getMockImplementation()
         ? fixture.kill(id)
         : Promise.resolve(removeFixtureSession(id)) },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
-    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast },
+    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: fixture.toastError },
     updateSettings: fixture.settings,
   },
 }));
@@ -73,8 +75,9 @@ afterEach(async () => {
   root.remove();
   fixture.panes.clear();
   fixture.settings.mockClear();
-  fixture.toast.mockClear();
+  fixture.toast.mockClear(); fixture.toastError.mockClear();
   fixture.snapshot.mockReset();
+  fixture.rename.mockReset();
   fixture.spawn.mockReset();
   fixture.kill.mockReset();
   fixture.sessions.splice(0, fixture.sessions.length,
@@ -84,6 +87,45 @@ afterEach(async () => {
 const dialog = () => document.querySelector('[role="dialog"]');
 const pasteButton = () => [...(dialog()?.querySelectorAll("button") ?? [])].find(el => el.textContent === "Paste");
 const tab = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes("Second terminal"));
+
+it("does not end a tab rename during composition, and saves the final name only once", async () => {
+  fixture.rename.mockResolvedValue(undefined);
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(tab()).toBeDefined());
+  const key = (target: HTMLElement, name: string, init: KeyboardEventInit = {}) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init }));
+  const start = async () => {
+    await act(() => { key(tab() as HTMLElement, "F2"); });
+    return root.querySelector<HTMLInputElement>('[aria-label="Tab name"]') as HTMLInputElement;
+  };
+  const box = await start();
+  const type = (el: HTMLInputElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => {
+    box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    type(box, "途中");
+    key(box, "Enter", { isComposing: true });
+    key(box, "Escape");
+    box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    key(box, "Enter", { repeat: true });
+  });
+  expect(fixture.rename).not.toHaveBeenCalled();
+  expect(root.querySelector('[aria-label="Tab name"]')).toBe(box);
+  await act(() => {
+    type(box, "作業メモ");
+    key(box, "Enter");
+    box.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  expect(fixture.rename).toHaveBeenCalledExactlyOnceWith("two", "作業メモ");
+  expect(root.querySelector('[aria-label="Tab name"]')).toBeNull();
+  const cancelled = await start();
+  await act(() => {
+    type(cancelled, "Discard this");
+    key(cancelled, "Escape");
+    cancelled.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  expect(fixture.rename).toHaveBeenCalledTimes(1);
+});
 
 it.each(["tab", "hidden"])("dismisses a paste approval when Terminal changes %s", async (change) => {
   document.body.append(root);
@@ -235,7 +277,7 @@ it("reports unavailable scrollback without exporting a blank file and permits a 
   try {
     await act(async () => { fixture.panes.get("one")!.onShortcut?.("export"); });
     expect(download).not.toHaveBeenCalled();
-    expect(fixture.toast).toHaveBeenCalledExactlyOnceWith("Could not read terminal output. Try exporting again.");
+    expect(fixture.toastError).toHaveBeenCalledExactlyOnceWith("Could not read terminal output. Try exporting again.");
     expect(fixture.snapshot).toHaveBeenCalledExactlyOnceWith("one");
     await act(async () => { fixture.panes.get("one")!.onShortcut?.("export"); });
     expect(fixture.snapshot).toHaveBeenCalledTimes(2);

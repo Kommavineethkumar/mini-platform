@@ -148,15 +148,24 @@ export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCo
 function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
-  const [sel, setSel] = useState(0);
-  const close = () => c.togglePalette(false);
+  const input = useRef<HTMLInputElement>(null);
+  const [sel, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setSel = (at: number) => { selection.current = at; renderSelection(at); };
+  const closed = useRef(false);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    c.togglePalette(false);
+  };
   useFocusScope(ref, { onEscape: close, trap: true, first: "input" });
   const all = useMemo(() => paletteCommands(c, s, { onTasks }), [s]);
   const list = filterCommands(all, q).slice(0, 60);
-  const active = Math.min(sel, Math.max(0, list.length - 1));
+  const indexOf = (at: number) => Math.max(0, Math.min(at, list.length - 1));
+  const active = indexOf(sel);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active, q]);
   const run = (cmd: PaletteCommand | undefined) => {
-    if (!cmd) return;
+    if (!cmd || closed.current || input.current?.value !== q) return;
     close();
     cmd.run();
   };
@@ -164,15 +173,16 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   return (
     <div class="ag-palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Command palette">
-        <input class="ag-palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="ag-palette-list" aria-autocomplete="list" aria-label="Search commands, chats and bots"
+        <input ref={input} class="ag-palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="ag-palette-list" aria-autocomplete="list" aria-label="Search commands, chats and bots"
           aria-activedescendant={list[active] ? `ag-pal-${active}` : undefined} placeholder="Search commands, chats and bots" value={q} autoComplete="off" spellcheck={false}
           onInput={(e) => { setQ(e.currentTarget.value); setSel(0); }}
           onKeyDown={(e) => {
-            if (e.isComposing) return;
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (list.length) setSel((active + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); }
+            if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+            const index = indexOf(selection.current);
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (list.length) setSel((index + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); }
             else if (e.key === "Home") { e.preventDefault(); setSel(0); }
-            else if (e.key === "End") { e.preventDefault(); setSel(list.length - 1); }
-            else if (e.key === "Enter") { e.preventDefault(); run(list[active]); }
+            else if (e.key === "End") { e.preventDefault(); setSel(indexOf(list.length - 1)); }
+            else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) run(list[index]); }
           }} />
         <div id="ag-palette-list" class="ag-palette-list" role="listbox" aria-label="Commands">
           {list.length === 0 && <div class="muted" role="status" style={{ padding: "var(--sp-25) var(--sp-3)", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
@@ -181,10 +191,10 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
             return (
               <>
                 {head && <div class="menu-head" aria-hidden="true">{head}</div>}
-                <button key={cmd.id} id={`ag-pal-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1} class="ag-palette-item" onMouseMove={() => i !== active && setSel(i)} onClick={() => run(cmd)}>
+                <button key={cmd.id} id={`ag-pal-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1} class="ag-palette-item" onMouseMove={() => setSel(i)} onClick={() => run(cmd)}>
                   <BotFaceOf s={s} id={cmd.botId} otherwise={<Icon name={cmd.icon} size={13} />} />
-                  <span class="t" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{cmd.label}</span>
-                  {cmd.sub && <span class="muted" style={{ fontSize: "var(--fs-meta)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmd.sub}</span>}
+                  <span class="t" title={cmd.label} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{cmd.label}</span>
+                  {cmd.sub && <span class="muted" title={cmd.sub} style={{ fontSize: "var(--fs-meta)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmd.sub}</span>}
                   {cmd.keys && <Kbd>{keyLabel(cmd.keys)}</Kbd>}
                 </button>
               </>

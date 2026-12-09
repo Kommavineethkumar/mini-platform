@@ -19,7 +19,9 @@ import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { CustomsNote } from "./CustomsNote";
+import { CustomsBring } from "./CustomsBring";
 import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStepEntry";
+import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
@@ -147,7 +149,7 @@ export function OutputNote({ step, shown, c }: { step: Step; shown: number; c?: 
   return (
     <div class="out-note" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}>
       {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={11} />{label}</span>}
-      {ref && <LinkButton size="inline" haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
+      {ref && <LinkButton haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
       {view === "failed" && <span role="alert" style={{ color: "var(--danger)" }}>The full output could not be opened. Try again.</span>}
       {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={step.title} totalChars={step.outputChars} onClose={() => setView(undefined)} />}
     </div>
@@ -379,7 +381,8 @@ function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
 
 /**
  * Customs (labs): a step the run was stopped on at the border. Says which Room keeps the note (the person's own Room;
- * never the note itself) and offers two ways, both the person's press alone: copy that note into the run's Room, or ask
+ * never the note itself) and offers two ways, both the person's press alone: bring that note into the run's Room, after
+ * reading and editing it in a customs note (CustomsBring, round nineteen), or ask
  * in the other Room instead, through a customs note holding only their own question (CustomsNote). A stop for tool results
  * (a page or file this chat read in another Room) and replies made there says how many, and its press lets them into the
  * run's Room; once they are in, "Send it back to <Room>" walls them here again, with Undo (round thirteen).
@@ -389,6 +392,9 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const st = c?.state.customs?.[step.id];
   const runId = c ? Object.values(c.state.runs).find((r) => r?.steps?.some((x) => x.id === step.id))?.id : undefined;
   const crossing = c?.state.customsCrossing?.stepId === step.id;
+  // Round nineteen: a note's press opens the customs note to read and edit first (CustomsBring); results cross as before.
+  const bringing = c?.state.customsBring?.stepId === step.id;
+  const bring = () => (!runId ? undefined : stop.kind === "results" ? c?.bringAcross(runId, step.id) : c?.openBring(runId, step.id));
   // Round thirteen: what was brought across can be sent back; after a reload the chat on screen says whether it was.
   const results = stop.kind === "results";
   const admitted = !st && !!c && !!runId && results && !!c.customsAdmitted?.(runId, step.id);
@@ -408,10 +414,11 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
               {c && runId && st.back && <Button size="sm" kind="ghost" onClick={() => void c.undoSendBack(runId, step.id)}>Undo</Button>}
               {c && runId && !st.back && <Button size="sm" kind="ghost" onClick={() => void c.bringAcross(runId, step.id)}>{bringLabel(stop)}</Button>}
             </>
-          : c && runId && <Button size="sm" kind="ghost" disabled={st?.state === "bringing"} onClick={() => void c.bringAcross(runId, step.id)}>{bringLabel(stop)}</Button>}
+          : c && runId && !bringing && <Button size="sm" kind="ghost" disabled={st?.state === "bringing"} onClick={() => void bring()}>{bringLabel(stop)}</Button>}
       {c && runId && !crossing && <Button size="sm" kind="ghost" onClick={() => void c.openCrossing(runId, step.id)}>{crossingLabel(stop)}</Button>}
       {st?.state === "failed" && <span role="status" style={{ color: "var(--danger-ink)" }}>{st.text}</span>}
       {c && crossing && <CustomsNote c={c} />}
+      {c && bringing && <CustomsBring c={c} />}
     </div>
   );
 }
@@ -465,7 +472,7 @@ export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact
     <>
       <button type="button" class={`step ${step.status}`} data-family={family} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={step.status} />
-        <span class="t">{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
+        <span class="t" title={`${title}${!compact && step.summary && step.status === "ok" ? ` · ${step.summary}` : ""}`}>{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
         {!compact && step.status === "running" && <span class="muted"><LiveDur from={step.startedAt} live /></span>}
         <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
@@ -482,6 +489,8 @@ export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact
           {step.error && <div style={{ color: "var(--danger-ink)", fontSize: 12.5 }}>{step.error}</div>}
           {family === "edit" ? <EditView step={step} c={c} /> : family === "command" ? <TerminalView step={step} /> : family === "read" ? <ReadView step={step} /> : family === "mcp" ? <McpView step={step} /> : <GenericView step={step} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} />
+          {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
+          <StepCallLine step={step} actions={c?.state.actions} />
           </>}
         </div>
       )}
@@ -519,7 +528,7 @@ export function StepList({ steps, groups, c, compact, trace, marks }: { steps: S
   );
 }
 
-const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", border: 0, background: "transparent", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
+const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", padding: 0, font: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
 
 export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
   // Open from the start: reads fold into their own batches, so what is left on show is what matters (edits, commands,
@@ -645,8 +654,8 @@ function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkF
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
-      <LinkButton size="inline" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
-      {onForkFromRun && <LinkButton size="inline" onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
+      <LinkButton onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
+      {onForkFromRun && <LinkButton onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
     </div>
   );
 }

@@ -37,6 +37,10 @@ export interface InitBundle {
   lifecycle?: "active" | "hidden" | "discarding";
   /** The `motion` message's `motion`. */
   motion?: "system" | "full" | "reduced";
+  /** The `appearance` message's `textScale`, `density` and `transparency`. */
+  textScale?: number | null;
+  density?: "compact" | null;
+  transparency?: "reduced" | null;
   /** The `layoutEdit.apply` message's `overrides`. */
   layoutOverrides?: unknown;
 }
@@ -86,9 +90,35 @@ export function parseContrast(v: unknown): "more" | null | undefined {
   return v === "more" ? "more" : v === null ? null : undefined;
 }
 
+/** The range a text size multiplier may take (Mini offers 0.9, 1, 1.15 and 1.3). */
+export const TEXT_SCALE_MIN = 0.75;
+export const TEXT_SCALE_MAX = 1.6;
+
+/**
+ * The `appearance` message's `textScale` (CONTRACT § 5): Text size as chosen in Mini, a finite number from 0.75 to 1.6
+ * (rounded to 3 places), or `null` for the design size. Anything else is undefined: that field is ignored.
+ */
+export function parseTextScale(v: unknown): number | null | undefined {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < TEXT_SCALE_MIN || v > TEXT_SCALE_MAX) return undefined;
+  return Math.round(v * 1000) / 1000;
+}
+
+/** The `appearance` message's `density`: `"compact"`, or `null` for comfortable. Anything else is undefined (ignored). */
+export function parseDensity(v: unknown): "compact" | null | undefined {
+  return v === "compact" ? "compact" : v === null ? null : undefined;
+}
+
+/** The `appearance` message's `transparency`: `"reduced"`, or `null` to follow the system. Anything else is undefined (ignored). */
+export function parseTransparency(v: unknown): "reduced" | null | undefined {
+  return v === "reduced" ? "reduced" : v === null ? null : undefined;
+}
+
 /** The kit's tokens a theme pack may set in an app: surfaces and text (colours), the six radii (lengths), and a pack's own `x-` colours. */
 const PACK_COLOR = /^(?:ground|raised|raised2|desk|side|wash|field|ink|ink2|muted|faint|x-[a-z][a-z0-9-]{0,30})$/;
 const PACK_RADIUS = /^r-(?:xs|sm|md|lg|xl|2xl)$/;
+/** How light or dark the kit draws the accent as text on the pack's surfaces (OKLab lightness bounds, 0 to 1). */
+const PACK_LIGHTNESS = /^accent-text-(?:max|min)$/;
 export const PACK_TOKENS_MAX = 48;
 
 /**
@@ -119,7 +149,7 @@ export function parsePackFrame(v: unknown): string | null {
 /**
  * The shell's `pack` message (CONTRACT § 5): `tokens` is `null` (no theme pack: the kit's own colours) or a map from a kit
  * token name to its value. A colour is what `parseAccentColor` takes, or `#rrggbbaa`; a radius is a length in px from 0 to
- * 99.99. A name that is not on the list or a value that is not of its kind is left out, so nothing arbitrary reaches a
+ * 99.99; an accent-text bound is a plain number from 0 to 1. A name that is not on the list or a value that is not of its kind is left out, so nothing arbitrary reaches a
  * stylesheet. Anything that is not null or a map is undefined: the message is ignored and the root keeps what it has.
  */
 export function parsePackTokens(v: unknown): Record<string, string> | null | undefined {
@@ -133,6 +163,7 @@ export function parsePackTokens(v: unknown): Record<string, string> | null | und
     const s = raw.trim().toLowerCase();
     const value = PACK_RADIUS.test(k) ? (/^\d{1,2}(?:\.\d{1,2})?px$/.test(s) ? s : null)
       : PACK_COLOR.test(k) ? (/^#[0-9a-f]{8}$/.test(s) ? s : parseAccentColor(s))
+      : PACK_LIGHTNESS.test(k) ? (/^(?:0?\.\d{1,3}|0|1)$/.test(s) ? s : null)
       : null;
     if (value === null) continue;
     out[k] = value;

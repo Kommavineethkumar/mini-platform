@@ -4,8 +4,8 @@
 // this work was reviewed under, the version that applied then, and whether it still applies.
 // The portal enforces every rule (who may suggest, approve or decline, which evidence a reader may open); the
 // panel only hides buttons the reader cannot use.
-import { useEffect, useState } from "preact/hooks";
-import { Button, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
 import type { BoardApi } from "./portal";
@@ -43,23 +43,33 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
   const [rec, setRec] = useState<DecisionRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<DecisionVersionIn | null>(null);
+  const [draft, renderDraft] = useState<DecisionVersionIn | null>(null);
+  const latest = useRef<DecisionVersionIn | null>(null);
+  const acting = useRef(false);
+  const setDraft = (next: DecisionVersionIn | null) => { latest.current = next; renderDraft(next); };
+  const editDraft = (update: (draft: DecisionVersionIn) => DecisionVersionIn) => {
+    if (!acting.current && latest.current) setDraft(update(latest.current));
+  };
 
   const load = () => api.decision(task.id).then((r) => { setRec(r); setError(null); }).catch((e) => setError(explain(e)));
   useEffect(() => { setRec(null); setDraft(null); void load(); }, [task.id]);
 
   const act = async (fn: () => Promise<unknown>, after?: () => void) => {
+    if (acting.current) return;
+    acting.current = true;
     setBusy(true);
-    try { await fn(); after?.(); setError(null); }
-    catch (e) { setError(explain(e)); }
-    finally { setBusy(false); await load(); }
+    try {
+      try { await fn(); after?.(); }
+      catch (e) { await load(); setError(explain(e)); return; }
+      await load();
+    } finally { acting.current = false; setBusy(false); }
   };
 
   if (!rec) return <section class="dr" aria-label="Decision record"><div class="cap">Decision record</div>{error ? <ErrorNote error={error} /> : <span class="muted">Loading…</span>}</section>;
 
   const cur = rec.current;
   const evidenceChoices = tasks.filter((t) => t.id !== task.id);
-  const toggleEvidence = (id: string) => setDraft((d) => d && ({
+  const toggleEvidence = (id: string) => editDraft(d => ({
     ...d,
     evidence: d.evidence.some((e) => e.kind === "task" && e.id === id) ? d.evidence.filter((e) => !(e.kind === "task" && e.id === id)) : [...d.evidence, { kind: "task", id }],
   }));
@@ -69,7 +79,7 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
       <div class="cap">Decision record</div>
       {cur
         ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">Applies now · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate} has passed. Revisit this decision.</span>}</div>
-        : <EmptyPanel size="inline" icon={null} title="No version has been approved yet." />}
+        : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No version has been approved yet." />}
 
       {rec.versions.length > 0 && (
         <details class="dr-history" open={rec.versions.some((v) => v.status === "suggested")}>
@@ -102,30 +112,33 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
         </div>
       )}
 
-      {rec.canSuggest && !draft && <Button size="sm" icon="edit" onClick={() => setDraft(draftFrom(cur, meId))}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
+      {rec.canSuggest && !draft && <Button size="sm" icon="edit" disabled={busy} onClick={() => { if (!acting.current) setDraft(draftFrom(cur, meId)); }}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
       {draft && (
-        <form class="dr-form" onSubmit={(e) => { e.preventDefault(); void act(() => api.suggestDecision(task.id, draft), () => setDraft(null)); }}>
+        <form class="dr-form" onSubmit={(e) => {
+          e.preventDefault();
+          const exact = latest.current;
+          if (rec.canSuggest && exact?.outcome.trim()) void act(() => api.suggestDecision(task.id, exact), () => setDraft(null));
+        }}>
           <label class="lbl" for="dr-outcome">Outcome</label>
-          <input id="dr-outcome" class="inp" required maxLength={2000} value={draft.outcome} onInput={(e) => setDraft({ ...draft, outcome: (e.target as HTMLInputElement).value })} />
+          <input id="dr-outcome" class="inp" readOnly={busy} required maxLength={2000} value={draft.outcome} onInput={(e) => editDraft(d => ({ ...d, outcome: (e.target as HTMLInputElement).value }))} />
           <label class="lbl" for="dr-rationale">Rationale</label>
-          <textarea id="dr-rationale" class="inp" rows={3} maxLength={10000} value={draft.rationale} onInput={(e) => setDraft({ ...draft, rationale: (e.target as HTMLTextAreaElement).value })} />
+          <textarea id="dr-rationale" class="inp notes" readOnly={busy} rows={3} maxLength={10000} value={draft.rationale} onInput={(e) => editDraft(d => ({ ...d, rationale: (e.target as HTMLTextAreaElement).value }))} />
           <label class="lbl" for="dr-owner">Owner</label>
-          <select id="dr-owner" class="inp" value={draft.ownerId} onChange={(e) => setDraft({ ...draft, ownerId: (e.target as HTMLSelectElement).value })}>
+          <select id="dr-owner" class="inp" disabled={busy} value={draft.ownerId} onChange={(e) => editDraft(d => ({ ...d, ownerId: (e.target as HTMLSelectElement).value }))}>
             {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
           </select>
-          <label class="lbl" for="dr-review">Review by (optional)</label>
-          <input id="dr-review" class="inp" type="date" value={draft.reviewDate ?? ""} onInput={(e) => setDraft({ ...draft, reviewDate: (e.target as HTMLInputElement).value || null })} />
+          <DateField width={200} label="Review by (optional)" value={draft.reviewDate ?? ""} onInput={(v) => editDraft(d => ({ ...d, reviewDate: v || null }))} />
           {evidenceChoices.length > 0 && (
-            <fieldset class="dr-pick">
+            <fieldset class="dr-pick" disabled={busy}>
               <legend class="lbl">Evidence from this board</legend>
               {evidenceChoices.map((t) => (
-                <label key={t.id}><input type="checkbox" checked={draft.evidence.some((e) => e.kind === "task" && e.id === t.id)} onChange={() => toggleEvidence(t.id)} /> {t.title}</label>
+                <Checkbox key={t.id} checked={draft.evidence.some((e) => e.kind === "task" && e.id === t.id)} onChange={() => toggleEvidence(t.id)} label={t.title} />
               ))}
             </fieldset>
           )}
           <div class="t-labels">
             <Button size="sm" kind="primary" type="submit" disabled={busy || !draft.outcome.trim()}>Suggest</Button>
-            <Button size="sm" onClick={() => setDraft(null)}>Cancel</Button>
+            <Button size="sm" disabled={busy} onClick={() => { if (!acting.current) setDraft(null); }}>Cancel</Button>
           </div>
         </form>
       )}

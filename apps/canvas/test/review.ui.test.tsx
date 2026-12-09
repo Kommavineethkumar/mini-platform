@@ -115,6 +115,40 @@ describe("comments pinned in Inspect", () => {
     expect(value).toMatchObject({ kind: "thread", frame: F, shape: R, text: "Make this the primary button", author: ME, resolved: null });
   });
 
+  it("sends the latest finished shape comment at most once while it is pending", async () => {
+    const { el, room } = mount();
+    const box = input(el, "Comment on this rectangle");
+    const comment = [...el.querySelectorAll("button")].find(b => b.textContent === "Comment") as HTMLButtonElement;
+    const update = vi.mocked(room.update);
+    let fail!: (reason: Error) => void;
+    const held = new Promise<never>((_, reject) => { fail = reject; });
+    update.mockReturnValueOnce(held);
+    await typeIn(box, "Draft");
+    const enter = (options: KeyboardEventInit = {}) => box.dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Enter", bubbles: true, cancelable: true, ...options }));
+    await act(() => {
+      box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      enter({ isComposing: true });
+      expect(update).not.toHaveBeenCalled();
+      box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      enter({ repeat: true });
+      expect(update).not.toHaveBeenCalled();
+      box.value = "Review the final colour";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      enter();
+      comment.click();
+    });
+    expect(update).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^t:/), expect.objectContaining({
+      text: "Review the final colour", frame: F, shape: R,
+    }));
+    await act(async () => { fail(new Error("The room refused the comment")); await held.catch(() => {}); });
+    expect(el.textContent).toContain("The room refused the comment");
+    expect(box.value).toBe("Review the final colour");
+    await act(async () => { comment.click(); });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(box.value).toBe("");
+  });
+
   it("lists the threads pinned here, and needs a frame to add one", async () => {
     const thread = newThread(F, { id: "usr_jq", name: "Jason" }, "Try a warmer greeting here", 1, T);
     const views: ThreadView[] = [{ id: "t:aaaaaaaaaaaa" as ThreadId, value: thread, replies: [], orphan: false }];

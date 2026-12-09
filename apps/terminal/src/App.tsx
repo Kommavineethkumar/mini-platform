@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { PtySession, mini } from "@mini/sdk";
+import { type PtySession, mini } from "@mini/sdk";
 import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, Kbd, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY } from "./history";
@@ -15,7 +15,7 @@ import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { lineCount, pastePreview } from "./paste";
 import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
 import { PtyLink } from "./ptylink";
-import { SessionView, dotState, endedAlert, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
+import { type SessionView, dotState, endedAlert, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
@@ -102,7 +102,15 @@ export function App() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
-  const [renaming, setRenaming] = useState<{ key: string; value: string } | null>(null);
+  type TabRename = { key: string; value: string };
+  const [renaming, renderRename] = useState<TabRename | null>(null);
+  const renameDraft = useRef<TabRename | null>(null);
+  const renameComposition = useRef<HTMLInputElement | null>(null);
+  const setRenaming = (draft: TabRename | null) => {
+    if (draft?.key !== renameDraft.current?.key) renameComposition.current = null;
+    renameDraft.current = draft;
+    renderRename(draft);
+  };
   const [bells, setBells] = useState<Set<string>>(new Set());
   const [agent, setAgent] = useState<boolean | null>(null);
   const [width, setWidth] = useState(9999);
@@ -133,6 +141,14 @@ export function App() {
   const findSeq = useRef(0);
   const screen = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const tabStripRef = useRef<HTMLDivElement>(null);
+  /** Marks which edges of the tab strip hide more tabs, so the strip can fade there (CSS) and show that it scrolls. */
+  const edgeCue = useCallback(() => {
+    const el = tabStripRef.current;
+    if (!el) return;
+    el.toggleAttribute("data-more-start", el.scrollLeft > 1);
+    el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  }, []);
   const live = useRef(new Map<string, LiveSession>());
   const opening = useRef(new Set<LiveSession>());
   const activeRef = useRef<string | null>(null);
@@ -183,7 +199,7 @@ export function App() {
     onSelection: (t) => updateSelection(t),
     onContextMenu: (x, y) => setMenu({ x, y }),
     onAskAgent: () => askAgent(),
-    onCopied: (ok) => mini.ui.toast(ok ? "Copied" : "Could not copy"),
+    onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
     onExit: (code, id) => {
       void refresh();
       const alert = endedAlert(sessionsRef.current.find((s) => s.id === id), code, Date.now(), lookingRef.current);
@@ -204,7 +220,7 @@ export function App() {
       const target = live.current.get(id);
       return () => Boolean(target) && live.current.get(id) === target && activeRef.current === id && lookingRef.current && pasteScope.current === epoch;
     },
-    onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); },
+    onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); },
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
     onCommand: (line) => { history.add(line); saveHistory(); },
@@ -276,6 +292,24 @@ export function App() {
     updateSelection("");
   }, [attach, updateSelection]);
   useEffect(() => { arrange(); }, [tabs, activeTab, arrange]);
+  // The selected tab is always in view: scroll the strip (only the strip) to it when it changes or the strip resizes.
+  useEffect(() => {
+    const el = tabStripRef.current;
+    if (!el) return;
+    const show = () => {
+      const tab = el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (tab) {
+        const l = tab.offsetLeft - el.offsetLeft, r = l + tab.offsetWidth;
+        if (l < el.scrollLeft) el.scrollLeft = Math.max(0, l - 24);
+        else if (r > el.scrollLeft + el.clientWidth) el.scrollLeft = r - el.clientWidth + 24;
+      }
+      edgeCue();
+    };
+    show();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(show);
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [tabs, activeTab, edgeCue]);
 
   const refresh = useCallback(async (prefetched?: Promise<PtySession[]>) => {
     // Refreshes overlap (events, the poll, actions), and their answers can arrive out of order: one asked before a session
@@ -420,15 +454,15 @@ export function App() {
     const text = s?.term.getSelection() ?? "";
     if (!text.trim()) { mini.ui.toast("Select some terminal output first"); return; }
     const title = sessionsRef.current.find((x) => x.id === id)?.title ?? "terminal";
-    void mini.intents.send(explainIntent(text, title)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch((e) => mini.ui.toast(explain(e)));
+    void mini.intents.send(explainIntent(text, title)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
   }, []);
 
   const openFileLink = (l: FileLink, cwd: string) => {
     const path = resolvePath(l.path, cwd);
     const page = l.line ? { line: l.line, ...(l.col ? { column: l.col } : {}) } : undefined;
     void mini.intents.send({ intent: "open.file", data: { path, ...(page ? { page } : {}) } })
-      .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); })
-      .catch((e) => mini.ui.toast(explain(e)));
+      .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); })
+      .catch((e) => mini.ui.toastError(explain(e)));
   };
 
   // ---- find in output (xterm search addon, lazy-loaded on Cmd+F)
@@ -537,7 +571,7 @@ export function App() {
     if (!text.trim()) {
       try { text = (await mini.pty.snapshot(id)).text; }
       catch {
-        if (current()) mini.ui.toast("Could not read terminal output. Try exporting again.");
+        if (current()) mini.ui.toastError("Could not read terminal output. Try exporting again.");
         return;
       }
     }
@@ -547,24 +581,23 @@ export function App() {
     if (download(name, body)) mini.ui.toast(`Saved ${name}`);
     else {
       const copied = await copyToClipboard(body);
-      if (current()) mini.ui.toast(copied ? "Downloads are blocked here: copied the output instead" : "Could not export the output");
+      if (current()) copied ? mini.ui.toast("Downloads are blocked here: copied the output instead") : mini.ui.toastError("Could not export the output");
     }
   };
-  const commitRename = async () => {
-    const r = renaming;
+  const commitRename = async (key: string, value: string, keyboard: boolean) => {
+    if (renameDraft.current?.key !== key) return;
     setRenaming(null);
-    if (!r) return;
-    const t = tabsRef.current.find((x) => x.key === r.key);
+    const t = tabsRef.current.find((x) => x.key === key);
     if (!t) return;
-    const name = r.value.trim().slice(0, 80);
+    if (keyboard && activeTabRef.current === key) activeLive()?.focus();
+    const name = value.trim().slice(0, 80);
     const ids = panes(t.layout);
     if (ids.length === 1) {
       // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
-      try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toast(explain(e)); }
+      try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toastError(explain(e)); }
       setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
       void refresh();
     } else setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name } : x)));
-    activeLive()?.focus();
   };
   const tabLabel = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || "shell";
 
@@ -836,7 +869,7 @@ export function App() {
   useEffect(() => { try { mini.ui?.setTitle?.(active?.title || "Terminal", "Terminal"); } catch { /* the title is a nicety */ } }, [active?.title]);
   useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.forEach((s) => { if (s.shown) s.safeFit(); })); }, [compact, activeId]);
 
-  const doCopy = async () => { setMenu(null); const t = selectionRef.current || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) mini.ui.toast((await copyToClipboard(t)) ? "Copied" : "Could not copy"); };
+  const doCopy = async () => { setMenu(null); const t = selectionRef.current || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) (await copyToClipboard(t)) ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"); };
   const doPaste = async () => {
     setMenu(null);
     const target = activeLive();
@@ -870,9 +903,19 @@ export function App() {
     </>
   );
 
+  // Tabs with the same name get their place in the row after it ("shell 2"), so 19 restored shells are told apart.
+  const labelSeen = new Map<string, number>();
+  const labelTotal = new Map<string, number>();
+  for (const t of tabs) labelTotal.set(tabLabel(t), (labelTotal.get(tabLabel(t)) ?? 0) + 1);
   const tabBar = (
-    <div class="tabs" role="tablist" aria-label="Terminal tabs" data-mini-region="tab-bar" data-mini-region-label="Tab bar">
+    <div class="tabs" data-mini-region="tab-bar" data-mini-region-label="Tab bar">
+      <div ref={tabStripRef} class="tab-strip" role="tablist" aria-label="Terminal tabs" onScroll={edgeCue}
+        onWheel={(e) => { const el = e.currentTarget as HTMLElement; if (!e.deltaX && e.deltaY && el.scrollWidth > el.clientWidth) { el.scrollLeft += e.deltaY; e.preventDefault(); } }}>
       {tabs.map((t, i) => {
+        const name = tabLabel(t);
+        const nth = (labelSeen.get(name) ?? 0) + 1;
+        labelSeen.set(name, nth);
+        const dup = (labelTotal.get(name) ?? 0) > 1 ? nth : 0;
         const ids = panes(t.layout);
         const views = ids.map((id) => sessions?.find((s) => s.id === id));
         const state = views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
@@ -894,15 +937,29 @@ export function App() {
             <span class="dot" aria-hidden="true" />
             {renaming?.key === t.key ? (
               <input class="tabname" autoFocus value={renaming.value} aria-label="Tab name" onClick={(e) => e.stopPropagation()}
-                onInput={(e) => setRenaming({ key: t.key, value: (e.target as HTMLInputElement).value })}
-                onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") void commitRename(); if (e.key === "Escape") { setRenaming(null); activeLive()?.focus(); } }}
-                onBlur={() => void commitRename()} />
-            ) : <span class="tlabel">{tabLabel(t)}</span>}
+                onInput={(e) => { if (renameDraft.current?.key === t.key) setRenaming({ key: t.key, value: e.currentTarget.value }); }}
+                onCompositionStart={(e) => { renameComposition.current = e.currentTarget; }}
+                onCompositionEnd={() => { renameComposition.current = null; }}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || renameComposition.current === e.currentTarget) return;
+                  if (e.key !== "Enter" && e.key !== "Escape") return;
+                  e.preventDefault();
+                  if (e.repeat || renameDraft.current?.key !== t.key) return;
+                  if (e.key === "Enter") void commitRename(t.key, e.currentTarget.value, true);
+                  else { setRenaming(null); if (activeTabRef.current === t.key) activeLive()?.focus(); }
+                }}
+                onBlur={(e) => {
+                  if (renameComposition.current === e.currentTarget) { renameComposition.current = null; return; }
+                  void commitRename(t.key, e.currentTarget.value, false);
+                }} />
+            ) : <span class="tlabel">{name}{dup > 0 && <span class="tdup"> {dup}</span>}</span>}
             {ids.length > 1 && <span class="tcount">{ids.length}</span>}
             <button type="button" class="tclose" aria-label={`Close ${tabLabel(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
         );
       })}
+      </div>
       <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={busy} />
       <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />
       {busy && <Spinner />}

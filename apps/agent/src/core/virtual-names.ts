@@ -22,6 +22,11 @@ export const BOT_MEMORY_TOOLS = new Set([BOT_STATE_GET, BOT_STATE_SET, BOT_STATE
 /** The loop's own tools that only read: they may run in a parallel wave with other reads. */
 export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
+/** Labs (Wake me later): a bot's own run sets, lists or cancels its next runs (core/bot-wakes.ts). */
+export const WAKE_SET = "bot_wake_set";
+export const WAKE_LIST = "bot_wake_list";
+export const WAKE_CANCEL = "bot_wake_cancel";
+export const WAKE_TOOLS = new Set([WAKE_SET, WAKE_LIST, WAKE_CANCEL]);
 export const SUBMIT_PLAN = "submit_plan";
 export const SUBMIT_REVIEW = "submit_review";
 /** Plan mode: propose a same-project task graph (core/task-graph.ts) for the person to preview and run. */

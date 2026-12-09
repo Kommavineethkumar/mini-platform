@@ -22,14 +22,14 @@ it.each(["cancel", "delete", "save"] as const)("keeps the intended milestone ope
     await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one" onClose={close} onChanged={changed} onOpenTask={() => {}} />, root));
     const title = root.querySelector("#ms-title") as HTMLInputElement;
     await act(() => { title.value = "Draft title"; title.dispatchEvent(new Event("input", { bubbles: true })); });
-    const sheet = root.querySelector(".mini-sheet") as HTMLElement;
+    const sheet = root.querySelector(".mini-sheet") as Element;
     if (first === "save") {
       await act(() => { button(sheet, "Save").click(); button(sheet, "Save").click(); button(sheet, "Delete").click(); });
       expect(save).toHaveBeenCalledExactlyOnceWith("one", expect.objectContaining({ title: "Draft title" }));
       expect(root.querySelector('[aria-label="Delete this milestone?"]')).toBeNull();
     } else {
       await act(() => button(sheet, "Delete").click());
-      const dialog = root.querySelector('[aria-label="Delete this milestone?"]') as HTMLElement;
+      const dialog = root.querySelector('[aria-label="Delete this milestone?"]') as Element;
       await act(() => { if (first === "cancel") button(dialog, "Cancel").click(); button(dialog, "Delete").click(); button(dialog, "Delete").click(); });
       if (first === "delete") expect(remove).toHaveBeenCalledExactlyOnceWith("one");
       else expect(remove).not.toHaveBeenCalled();

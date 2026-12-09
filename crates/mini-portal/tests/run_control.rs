@@ -214,7 +214,7 @@ fn resuming_needs_a_review_and_dispatches_again_under_current_permissions() {
     let o = p_ok(resume(&r, &r.c.w.op, 1, true));
     assert_eq!(o["order"]["paused"], false);
     assert_eq!(o["order"]["revision"], 2);
-    assert_eq!(o["order"]["control"]["resumedBy"]["name"].is_string(), true);
+    assert!(o["order"]["control"]["resumedBy"]["name"].is_string());
     p_ok(work(&r, rahul, &r.b, "queued", "claimed", "host-a"));
     // and every claim after resuming still checks the claimant's own access
     assert!(audit_actions(&r).iter().any(|a| a == "task.dispatch_resumed"));

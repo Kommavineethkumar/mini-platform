@@ -149,7 +149,7 @@ export function FeedbackPanel(p: FeedbackProps) {
       <header class="chat-head">
         <span class="chat-title">{title}</span>
         <span class="group">
-          {focus && <Button size="sm" kind="ghost" onClick={() => p.onShow(null)}>All comments</Button>}
+          {focus && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onShow(null)}>All comments</Button>}
           <IconButton icon="x" label="Close comments" onClick={p.onClose} />
         </span>
       </header>
@@ -189,18 +189,18 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}
       {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note">
         {removal
-          ? <Button size="sm" kind="ghost" onClick={() => { request.current++; setRemovalDrafts(undefined); }}>Hide drafts for removed frames</Button>
-          : <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts()}>View drafts for removed frames</Button>}
+          ? <Button size="sm" kind="ghost" class="flush" onClick={() => { request.current++; setRemovalDrafts(undefined); }}>Hide drafts for removed frames</Button>
+          : <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts()}>View drafts for removed frames</Button>}
         {removal?.failedOffset !== undefined && <>
           <ErrorNote error="Mini could not read your saved drafts." />
-          <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(removal.failedOffset)}>Retry reading removed-frame drafts</Button>
+          <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(removal.failedOffset)}>Retry reading removed-frame drafts</Button>
         </>}
         {removal && !removal.page && removal.failedOffset === undefined && <p role="status">Reading drafts on this device…</p>}
         {copyable && <div>
           {copyable.length === 0 && <p role="status">No saved drafts for removed frames.</p>}
           {copyable.map(({ frame, text, pending }) => <label key={frame} class="chat-input">
             {pending ? "Delivery not confirmed" : "Only on this device"}
-            <textarea rows={2} aria-label="Saved comment for a removed frame" readOnly value={text} />
+            <textarea class="inp" rows={2} aria-label="Saved comment for a removed frame" readOnly value={text} />
           </label>)}
           {removal?.page?.nextOffset !== undefined && <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(removal.page?.nextOffset)}>More removed-frame drafts</Button>}
         </div>}
@@ -254,7 +254,7 @@ function SavedFeedbackComposer(p: {
     {d.problem && <ErrorNote error={d.problem} />}
     {p.copyLabel
       ? <div class="chat-compose">
-          <label class="chat-input">{p.copyLabel}<textarea rows={2} value={d.text} readOnly /></label>
+          <label class="chat-input">{p.copyLabel}<textarea class="inp" rows={2} value={d.text} readOnly /></label>
           {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>Close reply</Button>}
         </div>
       : <Composer {...(p.tags ? { tags: p.tags } : {})} {...(p.inputRef ? { inputRef: p.inputRef } : {})} {...(p.onCancel ? { onCancel: p.onCancel, cancelLabel: "Close reply", autoFocus: true } : {})}
@@ -289,7 +289,7 @@ function SavedFeedbackComposer(p: {
           if (discardVisible && discardText === d.text) void d.discard();
           confirmDiscard(undefined);
         }}>Discard local copy</Button>
-      </> : <Button size="sm" kind="ghost" onClick={() => confirmDiscard(d.text)}>Discard draft…</Button>}
+      </> : <Button size="sm" kind="ghost" class="flush" onClick={() => confirmDiscard(d.text)}>Discard draft…</Button>}
     </div>}
     <p class="chat-note" role="status">{d.sending
       ? waiting ? "Waiting to send when Canvas reconnects. No need to send it again."
@@ -322,7 +322,7 @@ function ThreadItem(p: {
     <li class="fb-thread" data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
       {(p.overview || v.orphan) && (
         <div class="fb-frame">
-          {v.orphan ? <Pill kind="warn" icon="warn">Frame removed</Pill> : <Button size="sm" kind="ghost" onClick={p.onShow}>{p.frameName(v.value.frame)}</Button>}
+          {v.orphan ? <Pill kind="warn" icon="warn">Frame removed</Pill> : <Button size="sm" kind="ghost" class="flush" onClick={p.onShow}>{p.frameName(v.value.frame)}</Button>}
         </div>
       )}
       <div class="chat-msg">
@@ -345,7 +345,7 @@ function ThreadItem(p: {
         : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {name(v.value.resolved.by)}</Pill></p>}
       {!p.readOnly && (
         <div class="fb-actions">
-          {!v.value.resolved && !p.replying && <Button size="sm" kind="ghost" onClick={() => p.onReplying(true)}>Reply</Button>}
+          {!v.value.resolved && !p.replying && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onReplying(true)}>Reply</Button>}
           <Button size="sm" kind="ghost" disabled={!p.resolutionReady} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>
         </div>
       )}
@@ -372,7 +372,10 @@ function Composer(p: {
 }) {
   const [busy, setBusy] = useState(false);
   const [caret, setCaret] = useState(0);
-  const [active, setActive] = useState(0);
+  const [active, renderActive] = useState(0);
+  const selection = useRef(0);
+  const setActive = (index: number) => { selection.current = index; renderActive(index); };
+  const pickedFrom = useRef<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const submitting = useRef(false);
   const own = useRef<HTMLTextAreaElement>(null);
@@ -382,7 +385,8 @@ function Composer(p: {
   const listed = choices && dismissed !== `${choices.at.start}:${p.draft}` ? choices : null;
   const at = (e: Event) => setCaret((e.currentTarget as HTMLTextAreaElement).selectionStart ?? 0);
   const pickTag = (b: BoardBot) => {
-    if (!listed) return;
+    if (!listed || pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
+    pickedFrom.current = p.draft;
     const next = insertTag(p.draft, listed.at, b);
     p.setDraft(next.text);
     setCaret(next.caret);
@@ -391,7 +395,8 @@ function Composer(p: {
   };
   const go = async () => {
     const text = p.draft.trim();
-    if (p.readOnly || submitting.current || textProblem(text)) return;
+    if (p.readOnly || submitting.current || pickedFrom.current === p.draft ||
+        ref.current?.value !== p.draft || textProblem(text)) return;
     submitting.current = true;
     setBusy(true);
     try { await p.onSubmit(text); } finally { submitting.current = false; setBusy(false); }
@@ -400,22 +405,22 @@ function Composer(p: {
     <form class="chat-compose" aria-label={p.label} onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <div class="chat-input">
         {listed && <TagList bots={listed.bots} active={Math.min(active, listed.bots.length - 1)} onPick={pickTag} />}
-        <textarea ref={ref} rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
-          onInput={(e) => { p.setDraft((e.currentTarget as HTMLTextAreaElement).value); at(e); setActive(0); }}
+        <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
+          onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(0); }}
           onKeyUp={at} onClick={at}
           onKeyDown={(e) => {
-            if (e.isComposing || e.keyCode === 229) return;
+            if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
             if (listed) {
               const n = listed.bots.length;
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
-              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); const b = listed.bots[Math.min(active, n - 1)]; if (b && !e.repeat) pickTag(b); return; }
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((Math.min(selection.current, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
+              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); const b = listed.bots[Math.min(selection.current, n - 1)]; if (b && !e.repeat) pickTag(b); return; }
               if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setDismissed(`${listed.at.start}:${p.draft}`); return; }
             }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void go(); }
             else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); p.onCancel(); }
           }} />
       </div>
-      {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>{p.cancelLabel ?? "Cancel"}</Button>}
+      {p.onCancel && <Button size="sm" kind="ghost" class="flush" onClick={p.onCancel}>{p.cancelLabel ?? "Cancel"}</Button>}
       <Button type="submit" kind="primary" size="sm" disabled={p.readOnly || busy || !p.draft.trim()}>{p.submit}</Button>
     </form>
   );
