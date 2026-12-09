@@ -129,7 +129,9 @@ Anything else in the file is an error, and every error is listed.
 
 The stylesheet dialect:
 
-- Parts: `sidebar`, `app`, `item`, `topbar`, `pane`, `pane-head`, `palette`, `palette-item`, written `[data-part="pane"]`.
+- Parts: `sidebar`, `app`, `item`, `topbar`, `pane`, `pane-head`, `palette`, `palette-item`, `note`, `note-badge`, `note-button`,
+  written `[data-part="pane"]`. `note` is First look's card (an app's note the first time a version is opened): its arrow takes the
+  card's background, and the badge tint and the focus ring take its text colour, so setting `background` and `color` on `note` is enough.
 - State: `[data-state~="current"]` on `app`, `item`, `pane` and `palette-item`. Also `:hover`, `:active`, `:focus-visible`.
 - Properties: colour, background, borders, radius, shadow, type, padding, gap and transition.
 - Not allowed: at-rules, `url()`, backslashes, `!important`, any other selector, and any property that hides, moves or

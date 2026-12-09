@@ -190,8 +190,10 @@ describe("Bot Studio's work rules", () => {
       return undefined;
     });
     const c = { setBotWorkRules } as unknown as Controller;
-    act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Triage", bot: true, ...conv } as never} />, root));
-    return { root, setBotWorkRules };
+    const show = (next: Record<string, unknown>) =>
+      act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Triage", bot: true, ...next } as never} />, root));
+    show(conv);
+    return { root, setBotWorkRules, show };
   }
   const select = (root: HTMLElement, id: string) => root.querySelector<HTMLSelectElement>(`#${id}`)!;
   const choose = async (el: HTMLSelectElement, v: string) => act(async () => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -215,6 +217,43 @@ describe("Bot Studio's work rules", () => {
     expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ apps: [{ app: "dev.mini.capital", start: "ask", results: "hold" }] }), { confirm: false });
     await choose(select(root, "rule-b1-app-0-start"), "start");
     expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ apps: [{ app: "dev.mini.capital", start: "start", results: "hold" }] }), { confirm: false });
+  });
+
+  it("accepts one reviewed Agent work rules confirmation before repaint", async () => {
+    const { root, setBotWorkRules } = editor({ botWorkRules: { rows: { federated: { start: "start", results: "hold" } } } });
+    await choose(select(root, "rule-b1-federated-results"), "post");
+    let settle!: () => void;
+    const held = new Promise<undefined>(resolve => { settle = () => resolve(undefined); });
+    setBotWorkRules.mockReturnValueOnce(held);
+    try {
+      const approve = button(root, "Allow anyway")!, cancel = button(root, "Keep it waiting")!;
+      await act(() => { approve.click(); approve.click(); cancel.click(); });
+      expect(setBotWorkRules).toHaveBeenCalledTimes(2);
+      expect(button(root, "Allow anyway")?.disabled).toBe(true);
+      expect(button(root, "Keep it waiting")?.disabled).toBe(true);
+      await act(async () => { settle(); await held; });
+      expect(root.querySelector("[role=alert]")).toBeNull();
+      expect(setBotWorkRules.mock.calls[1]?.[2]).toEqual({ confirm: true });
+    } finally { settle(); }
+  });
+
+  it("does not offer an earlier bot's work rule confirmation on a replacement bot", async () => {
+    const { root, setBotWorkRules, show } = editor({ botWorkRules: { rows: { federated: { start: "start", results: "hold" } } } });
+    let reject!: (error: Error) => void;
+    const held = new Promise<undefined>((_, fail) => { reject = fail; });
+    setBotWorkRules.mockReturnValueOnce(held);
+    try {
+      await choose(select(root, "rule-b1-federated-results"), "post");
+      show({ id: "b2", title: "Second bot" });
+      await act(async () => {
+        reject(Object.assign(new Error("Original bot confirmation"), { code: "confirm_required" }));
+        await held.catch(() => {});
+      });
+      expect(button(root, "Allow anyway")).toBeUndefined();
+      expect(root.textContent).not.toContain("Original bot confirmation");
+      expect(setBotWorkRules).toHaveBeenCalledTimes(1);
+      expect(select(root, "rule-b2-federated-results").value).toBe("hold");
+    } finally { reject(new Error("Test completed")); }
   });
 
   it("asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway", async () => {

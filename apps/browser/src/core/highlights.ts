@@ -6,6 +6,7 @@
 // The store over `storage.kv` is ../highlights.ts; the view is ui/Highlights.tsx.
 
 import type { Block } from "./reader";
+import { hostOf } from "./url";
 
 export const HIGHLIGHT_COLORS = ["yellow", "blue", "pink", "green"] as const;
 export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number];
@@ -13,8 +14,8 @@ export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number];
 /** One block's share of a highlight: offsets into that block's text, and the text they covered (to find it again). */
 export interface HighlightPart { block: number; start: number; end: number; text: string }
 
-/** A highlight: one passage, possibly over several blocks, in one colour. */
-export interface Highlight { id: string; color: HighlightColor; parts: HighlightPart[]; at: number }
+/** A highlight: one passage, possibly over several blocks, in one colour, with the reader's own thought beside it if they wrote one. */
+export interface Highlight { id: string; color: HighlightColor; parts: HighlightPart[]; at: number; note?: string }
 
 /** The highlights of one page, keyed by `pageKey(url)`. */
 export interface PageHighlights { url: string; title: string; items: Highlight[]; updatedAt: number }
@@ -28,6 +29,8 @@ export const LIMITS = {
   perPage: 100,
   /** Longest passage kept for one highlight, in characters. */
   quote: 1200,
+  /** Longest thought kept beside one highlight, in characters. */
+  note: 500,
   /** Most highlighted characters kept across every page, so the stored value stays small. */
   totalChars: 150_000,
 };
@@ -46,7 +49,14 @@ export const isColor = (v: unknown): v is HighlightColor => typeof v === "string
 /** The passage a highlight covers, parts joined by blank lines (one per block). */
 export const quoteOf = (h: Pick<Highlight, "parts">): string => h.parts.map((p) => p.text).join("\n\n");
 
-const charsOf = (p: PageHighlights) => p.items.reduce((n, h) => n + h.parts.reduce((m, part) => m + part.text.length, 0), 0);
+const charsOf = (p: PageHighlights) => p.items.reduce((n, h) => n + (h.note?.length ?? 0) + h.parts.reduce((m, part) => m + part.text.length, 0), 0);
+
+/** A thought as kept: trimmed, at most `LIMITS.note` characters, and absent when empty. */
+export function cleanNote(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const t = v.replace(/\r\n?/g, "\n").trim().slice(0, LIMITS.note).trim();
+  return t || undefined;
+}
 
 /** Highlights in reading order: by first block, then by where they start in it. */
 export function inReadingOrder<T extends Pick<Highlight, "parts">>(items: readonly T[]): T[] {
@@ -65,11 +75,12 @@ function readPart(v: unknown): HighlightPart | null {
 
 function readHighlight(v: unknown): Highlight | null {
   if (!v || typeof v !== "object") return null;
-  const { id, color, parts, at } = v as Record<string, unknown>;
+  const { id, color, parts, at, note } = v as Record<string, unknown>;
   if (typeof id !== "string" || !id || id.length > 64 || !isColor(color) || !Array.isArray(parts) || !parts.length) return null;
   const ps = parts.map(readPart);
   if (ps.some((p) => !p)) return null;
-  return { id, color, parts: ps as HighlightPart[], at: typeof at === "number" && Number.isFinite(at) ? at : 0 };
+  const n = cleanNote(note);
+  return { id, color, parts: ps as HighlightPart[], at: typeof at === "number" && Number.isFinite(at) ? at : 0, ...(n ? { note: n } : {}) };
 }
 
 /** The store as saved, checked: a corrupt or unknown value reads as no highlights, a bad entry is dropped, never a throw. */
@@ -134,15 +145,36 @@ export function partsFrom(blocks: readonly Pick<Block, "text">[], sel: readonly 
 
 /**
  * Add a highlight to the page at `url`. A highlight it overlaps is replaced by the new one (marking a passage again changes it,
- * it does not stack a second mark). Null when the address is not a web page, or the page is full.
+ * it does not stack a second mark), and the thoughts written beside the ones it replaces move to it, so re-marking a passage
+ * never loses what was written about it. Null when the address is not a web page, or the page is full.
  */
 export function addHighlight(store: HighlightStore, page: { url: string; title: string }, h: Highlight, now = Date.now()): HighlightStore | null {
   const key = pageKey(page.url);
   if (!key || !h.parts.length) return null;
   const prev = store[key]?.items ?? [];
-  const kept = prev.filter((o) => !o.parts.some((op) => h.parts.some((hp) => overlaps(op, hp))));
+  const hit = (o: Highlight) => o.parts.some((op) => h.parts.some((hp) => overlaps(op, hp)));
+  const kept = prev.filter((o) => !hit(o));
   if (kept.length >= LIMITS.perPage) return null;
-  return trim({ ...store, [key]: { url: page.url, title: page.title.slice(0, 300), items: inReadingOrder([...kept, h]), updatedAt: now } });
+  const note = cleanNote([h.note, ...inReadingOrder(prev.filter(hit)).map((o) => o.note)].filter(Boolean).join("\n"));
+  const added: Highlight = { ...h, ...(note ? { note } : {}) };
+  if (!note) delete added.note;
+  return trim({ ...store, [key]: { url: page.url, title: page.title.slice(0, 300), items: inReadingOrder([...kept, added]), updatedAt: now } });
+}
+
+/** Write, change or clear (empty text) the thought beside a highlight. The store is returned unchanged when it is not there. */
+export function setNote(store: HighlightStore, url: string, id: string, note: string, now = Date.now()): HighlightStore {
+  const key = pageKey(url);
+  const page = key ? store[key] : undefined;
+  const before = page?.items.find((h) => h.id === id);
+  if (!key || !page || !before) return store;
+  const n = cleanNote(note);
+  if (n === before.note) return store;
+  const items = page.items.map((h) => {
+    if (h.id !== id) return h;
+    const { note: _old, ...rest } = h;
+    return n ? { ...rest, note: n } : rest;
+  });
+  return trim({ ...store, [key]: { ...page, items, updatedAt: now } });
 }
 
 /** Change a highlight's colour. The store is returned unchanged when it is not there. */
@@ -245,12 +277,163 @@ export function marksByBlock(anchored: ReturnType<typeof anchorAll>): Map<number
 
 const quoteLines = (text: string) => text.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n");
 
-/** One highlight as Markdown, ready to paste: the passage as a quote. */
-export const highlightMarkdown = (h: Pick<Highlight, "parts">): string => quoteLines(quoteOf(h));
+/** One highlight as Markdown, ready to paste: the passage as a quote, and the thought beside it under it as plain text. */
+export const highlightMarkdown = (h: Pick<Highlight, "parts" | "note">): string => quoteLines(quoteOf(h)) + (h.note ? `\n\n${h.note}` : "");
 
 /** Every highlight of a page as one note: its passages as quotes in reading order. The source is cited by Notes itself. */
-export function gatheredMarkdown(items: readonly Pick<Highlight, "parts">[]): string {
+export function gatheredMarkdown(items: readonly Pick<Highlight, "parts" | "note">[]): string {
   return inReadingOrder(items).map(highlightMarkdown).join("\n\n");
+}
+
+/**
+ * The tag a note of highlights carries when it goes to Notes. Notes reads #tags, and Stream (in the Agent app) shows each tag
+ * as a list, so every set of highlights sent to Notes also gathers in Stream under "highlights" with no new link between apps.
+ */
+export const NOTES_TAG = "#highlights";
+
+/** What "Send to Notes" writes: the passages (and thoughts) as Markdown, then the tag on its own line. */
+export const forNotes = (markdown: string): string => `${markdown}\n\n${NOTES_TAG}`;
+
+// ---------------------------------------------------------------- across your reading
+
+/** One page in the gathered view: its highlights in reading order, the ones that match a search when there is one. */
+export interface GatheredPage { key: string; url: string; title: string; updatedAt: number; items: Highlight[] }
+
+const searchWords = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
+
+/**
+ * Every page's highlights, the page touched most recently first. With a search, only the highlights whose passage, thought,
+ * page title or site hold every word of it (so `#tag` finds the thoughts that carry that tag), and only the pages left with one.
+ */
+export function gatheredPages(store: HighlightStore, query = ""): GatheredPage[] {
+  const words = searchWords(query);
+  const out: GatheredPage[] = [];
+  for (const [key, page] of Object.entries(store)) {
+    const about = `${page.title} ${hostOf(page.url)}`.toLowerCase();
+    const items = inReadingOrder(page.items).filter((h) => {
+      if (!words.length) return true;
+      const hay = `${quoteOf(h)} ${h.note ?? ""} ${about}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+    if (items.length) out.push({ key, url: page.url, title: page.title, updatedAt: page.updatedAt, items });
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** The heading a page gets when highlights from several pages are put together: its title (or site) and its address. */
+const pageHeading = (p: Pick<GatheredPage, "url" | "title">) => `## ${p.title || hostOf(p.url) || p.url}\n${p.url}`;
+
+/**
+ * Highlights from several pages as one piece of Markdown, each page under a heading with its address so every passage keeps
+ * its source. `max` (characters) stops before the highlight that would pass it; `cut` says how many were left out.
+ */
+export function readingMarkdown(pages: readonly Pick<GatheredPage, "url" | "title" | "items">[], max = Infinity): { text: string; count: number; cut: number } {
+  const out: string[] = [];
+  let len = 0, count = 0, cut = 0;
+  for (const p of pages) {
+    const head = pageHeading(p);
+    let started = false;
+    for (const h of p.items) {
+      const md = highlightMarkdown(h);
+      const add = (started ? 0 : head.length + 2) + md.length + 2;
+      if (len + add > max) { cut++; continue; }
+      if (!started) { out.push(head); started = true; }
+      out.push(md);
+      len += add;
+      count++;
+    }
+  }
+  return { text: out.join("\n\n"), count, cut };
+}
+
+/** How long ago a page was last marked, in the words the rail uses ("just now", "5 min ago", "3 h ago", "2 days ago"). */
+export function ago(at: number, now = Date.now()): string {
+  const min = Math.floor(Math.max(0, now - at) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "yesterday";
+  if (days < 30) return `${days} days ago`;
+  return new Date(at).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+}
+
+// ---------------------------------------------------------------- echoes: your older highlights that this article touches
+
+/** Words too common to say two passages are about the same thing. Words under four letters are never counted. */
+const STOP = new Set(("about above after again against also although always among another anything around away back because been before being "
+  + "below between both cannot could does doing done down during each else even ever every everything first from further gets give given goes "
+  + "going good great have having here however into itself just keep know last less like little made make makes making many maybe might more most "
+  + "much must never next nothing often once only onto other others ought over perhaps quite rather really right said same says seem seems should "
+  + "since some something still such take than that their theirs them then there these they thing things think this those though through thus "
+  + "together under until upon used using very want wants well were what whatever when where whether which while whom whose will with within "
+  + "without would year years your yours yourself").split(" "));
+
+/** The words of a text that can tie it to another: lower-cased, four letters or more, not too common, plurals folded. */
+export function termsOf(text: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const m of text.toLowerCase().matchAll(/[\p{L}\p{N}]+/gu)) {
+    let w = m[0];
+    if (w.length < 4 || /^\p{N}+$/u.test(w) || STOP.has(w)) continue;
+    if (w.length > 5 && w.endsWith("ies")) w = `${w.slice(0, -3)}y`;
+    else if (w.length > 4 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && !w.endsWith("is")) w = w.slice(0, -1);
+    if (STOP.has(w)) continue;
+    out.set(w, (out.get(w) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** The words of an article, for `echoesFor`: its title and every block. */
+export const articleTerms = (a: { title: string; blocks: readonly Pick<Block, "text">[] }): Map<string, number> =>
+  termsOf([a.title, ...a.blocks.map((b) => b.text)].join("\n"));
+
+/** A highlight from another page that this article echoes, and the words they share (the strongest first). */
+export interface Echo { url: string; title: string; highlight: Highlight; shared: string[] }
+
+/**
+ * Highlights kept on other pages that the article in front of you touches: they share at least three uncommon words, or two
+ * when the article comes back to one of them. Rarer words across everything kept count for more, and words the article keeps
+ * using count a little more. At most two from one page, so one long-ago article does not fill the list. Pure and local:
+ * nothing leaves this device to find them.
+ */
+export function echoesFor(store: HighlightStore, articleUrl: string, terms: Map<string, number>, limit = 3): Echo[] {
+  const here = pageKey(articleUrl);
+  if (!terms.size) return [];
+  const docs: { url: string; title: string; key: string; h: Highlight; words: Set<string> }[] = [];
+  const df = new Map<string, number>();
+  for (const [key, page] of Object.entries(store)) {
+    for (const h of page.items) {
+      const words = new Set(termsOf(`${quoteOf(h)}\n${h.note ?? ""}`).keys());
+      for (const w of words) df.set(w, (df.get(w) ?? 0) + 1);
+      if (key !== here) docs.push({ url: page.url, title: page.title, key, h, words });
+    }
+  }
+  const n = docs.length + (here && store[here] ? store[here].items.length : 0);
+  const scored: (Echo & { key: string; score: number })[] = [];
+  for (const d of docs) {
+    const shared: { w: string; weight: number; tf: number }[] = [];
+    for (const w of d.words) {
+      const tf = terms.get(w);
+      if (!tf) continue;
+      shared.push({ w, tf, weight: Math.log(1 + n / (df.get(w) ?? 1)) * (1 + Math.log(tf)) });
+    }
+    if (shared.length < 2 || (shared.length < 3 && !shared.some((s) => s.tf >= 2))) continue;
+    shared.sort((a, b) => b.weight - a.weight || a.w.localeCompare(b.w));
+    const score = shared.reduce((sum, s) => sum + s.weight, 0) / Math.sqrt(d.words.size);
+    scored.push({ url: d.url, title: d.title, key: d.key, highlight: d.h, shared: shared.slice(0, 3).map((s) => s.w), score });
+  }
+  scored.sort((a, b) => b.score - a.score || b.highlight.at - a.highlight.at);
+  const out: Echo[] = [];
+  const perPage = new Map<string, number>();
+  for (const e of scored) {
+    if (out.length >= limit) break;
+    const c = perPage.get(e.key) ?? 0;
+    if (c >= 2) continue;
+    perPage.set(e.key, c + 1);
+    out.push({ url: e.url, title: e.title, highlight: e.highlight, shared: e.shared });
+  }
+  return out;
 }
 
 /** A new highlight id. */

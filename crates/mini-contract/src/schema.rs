@@ -8,14 +8,14 @@
 //! The schema permits unknown fields. The host checks top-level fields at third-party install,
 //! and `mini app check` reports them as warnings.
 
-use crate::{AppKind, CAPABILITIES, LINKS_MAX, PACK_TYPES, RETENTION_CLASSES, RETENTION_MAX, WIDGET_SIZES};
+use crate::{AppKind, CAPABILITIES, INTRO_BADGE_MAX, INTRO_BODY_MAX, INTRO_MAX_NOTES, INTRO_TITLE_MAX, LINKS_MAX, PACK_TYPES, RETENTION_CLASSES, RETENTION_MAX, WIDGET_SIZES};
 use serde_json::{json, Value};
 
 /// Top-level manifest fields this version of Mini knows. `mini app check` warns about any other.
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "category", "entry", "views", "actions", "capabilities",
     "settings", "orgSettings", "roles", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
-    "extends", "contributes", "webExtension", "pack", "background", "topbar",
+    "extends", "contributes", "webExtension", "pack", "background", "topbar", "intro",
 ];
 
 const SEMVER: &str = r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$";
@@ -139,6 +139,21 @@ pub fn manifest_json_schema() -> Value {
             } },
             "surfaces": crate::surfaces::json_schema(),
             "topbar": crate::topbar::topbar_schema(),
+            "intro": {
+                "type": "object", "required": ["notes"],
+                "description": "Labs: First look. A short note shown once to each person the first time they open this version. Plain text only, never markup or links.",
+                "properties": {
+                    "badge": { "type": "string", "minLength": 1, "maxLength": INTRO_BADGE_MAX, "description": "A small label on the note, for example New." },
+                    "notes": { "type": "array", "minItems": 1, "maxItems": INTRO_MAX_NOTES, "items": {
+                        "type": "object", "required": ["title", "body"],
+                        "properties": {
+                            "title": { "type": "string", "minLength": 1, "maxLength": INTRO_TITLE_MAX },
+                            "body": { "type": "string", "minLength": 1, "maxLength": INTRO_BODY_MAX },
+                            "view": string("One of the app's views: the note shows only while that view is open. Absent: any view.")
+                        }
+                    } }
+                }
+            },
             "skills": string("Folder inside the package with the app's SKILL.md skills, for example skills/."),
             "provides": { "type": "array", "maxItems": LINKS_MAX, "items": {
                 "type": "object", "required": ["id", "version"],
@@ -231,7 +246,7 @@ mod tests {
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, category: _, entry: _, views: _, actions: _,
             capabilities: _, settings: _, org_settings: _, roles: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
-            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _,
+            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _, intro: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
         let mut props: Vec<&str> = schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -239,7 +254,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 36, "35 manifest fields plus $schema");
+        assert_eq!(known.len(), 37, "36 manifest fields plus $schema");
     }
 
     #[test]

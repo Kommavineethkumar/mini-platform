@@ -140,9 +140,19 @@ export interface Manifest {
   surfaces?: SurfaceDef[];
   /** Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). */
   topbar?: TopbarBlock;
+  /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
+  intro?: IntroBlock;
   /** Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
   engine?: Record<string, unknown>;
 }
+
+/**
+ * Labs: First look. One to three notes shown as steps the first time a person opens this version. Plain text, never markup or
+ * links: `title` 1 to 60 characters, `body` 1 to 200, `badge` 1 to 12 (for example "New"). `view`: the note shows only while that
+ * view is open; without it, on any view of the app.
+ */
+export interface IntroBlock { badge?: string; notes: IntroNote[] }
+export interface IntroNote { title: string; body: string; view?: string }
 
 /** Data classes an app can declare; the same ones the person sets in Settings, Privacy and data. Audit rows belong to the host. */
 export type RetentionClass = "transcripts" | "history";
