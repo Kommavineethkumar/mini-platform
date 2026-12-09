@@ -2,7 +2,7 @@
 import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { signal } from "@preact/signals";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Chip, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml } from "../core/bookmarkImport";
 import { groupByDay, searchHistory } from "../core/history";
@@ -254,13 +254,21 @@ const sameVisit = (a: HistoryEntry, b: HistoryEntry) => a.id && b.id ? a.id === 
 export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: string, profile?: string): void; onOpenAtChange?(url: string, profile?: string): void; viewer?: HistoryViewer }) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
-  const [confirm, setConfirm] = useState(false);
+  type HistoryClearReview = { workspace: string | undefined };
+  const [confirm, paintConfirm] = useState<HistoryClearReview>();
+  const activeConfirm = useRef<HistoryClearReview>();
+  const setConfirm = (review?: HistoryClearReview) => {
+    activeConfirm.current = review;
+    paintConfirm(review);
+  };
+  useLayoutEffect(() => () => { activeConfirm.current = undefined; }, []);
   const deleting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [deleteProblem, setDeleteProblem] = useState(false);
   const remove = async (pred?: (entry: HistoryEntry) => boolean) => {
     if (deleting.current) return;
     deleting.current = true;
+    activeConfirm.current = undefined;
     setBusy(true);
     setDeleteProblem(false);
     try {
@@ -269,7 +277,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
       if (!pred) await snapshots().forgetAll();
     }
     catch { setDeleteProblem(true); }
-    finally { deleting.current = false; setBusy(false); setConfirm(false); }
+    finally { deleting.current = false; setBusy(false); setConfirm(); }
   };
   // The host keeps who opened each page (and for the agent, which run): read it again whenever the page is opened.
   useEffect(() => { void loadHostHistory(); }, []);
@@ -284,7 +292,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   return (
     <div class="int"><div class="int-in">
       <PageHead icon="history" title="History" sub={`mini://history · ${allHistory.value.length.toLocaleString()} pages`}
-        right={confirm ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" disabled={busy} onClick={() => void remove()}>Delete</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => setConfirm(true)} disabled={busy || !allHistory.value.length}>Clear history</Button>} />
+        right={confirm ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" disabled={busy} onClick={() => { if (activeConfirm.current === confirm && confirm.workspace === mini.context?.workspace) void remove(); }}>Delete</Button><Button size="sm" disabled={busy} onClick={() => { if (activeConfirm.current === confirm) setConfirm(); }}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => { if (!deleting.current && !activeConfirm.current) setConfirm({ workspace: mini.context?.workspace }); }} disabled={busy || !allHistory.value.length}>Clear history</Button>} />
       <LookAgainForget />
       {busy && <p role="status">Deleting history…</p>}
       {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}

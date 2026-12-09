@@ -77,3 +77,40 @@ it("does not restore a saved Canvas chat draft over text entered before repaint"
   expect(save).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
 });
+
+it.each(["new query before Enter", "stale pointer option"] as const)("keeps Canvas chat private during %s", async action => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: { "user:usr_reviewer": "Reviewer", "user:usr_tester": "Tester" }, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
+  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!input) throw new Error("Missing Canvas chat composer");
+  const type = (value: string) => {
+    input.value = value;
+    input.setSelectionRange(value.length, value.length);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const enter = () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); };
+  await act(() => type(action === "new query before Enter" ? "Earlier" : "Hi @Rev"));
+  const old = root.querySelector('[role="option"]');
+  await act(() => {
+    type("Ready for @Tes");
+    if (action === "new query before Enter") enter();
+    else old?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  });
+  expect(send).not.toHaveBeenCalled();
+  if (action === "stale pointer option") {
+    expect(input.value).toBe("Ready for @Tes");
+    expect(root.querySelector('[role="option"]')?.textContent).toBe("Tester");
+    await act(() => enter());
+  }
+  expect(input.value).toBe("Ready for @Tester ");
+  expect(send).not.toHaveBeenCalled();
+  await act(() => enter());
+  expect(send).toHaveBeenCalledExactlyOnceWith(encodeMentions("Ready for @Tester ", [{ address: "user:usr_tester", name: "Tester" }]).trim(), undefined);
+});

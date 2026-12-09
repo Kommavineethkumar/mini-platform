@@ -355,6 +355,36 @@ describe("Checkpoints rewind", () => {
     apiMocks.write.mockClear();
   });
 
+  it("keeps the full Files draft visible while reviewing folder navigation", async () => {
+    apiMocks.list.mockClear();
+    apiMocks.write.mockClear();
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+      { path: "fixtures", name: "fixtures", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await mount();
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea");
+    if (!editor) throw new Error("Missing Files editor");
+    await type(editor, "# Private file draft");
+    const folder = () => [...host.querySelectorAll(".file-row")].find(row => row.textContent?.includes("fixtures"));
+    await click(folder());
+    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(host.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe("# Private file draft");
+    expect(apiMocks.list).not.toHaveBeenCalledWith("fixtures", true);
+    await click(byText("Keep editing"));
+    expect(editor.value).toBe("# Private file draft");
+
+    await click(folder());
+    apiMocks.list.mockClear();
+    apiMocks.list.mockResolvedValueOnce({ path: "fixtures", entries: [] });
+    await click(byText("Discard changes"));
+    expect(apiMocks.list).toHaveBeenCalledExactlyOnceWith("fixtures", true);
+    expect(host.querySelector("textarea")).toBeNull();
+    expect(apiMocks.write).not.toHaveBeenCalled();
+  });
+
   it("renames the open file without losing the unsaved text or the dirty state", async () => {
     await mount();
     await click(byText("Edit"));
