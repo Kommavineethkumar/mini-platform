@@ -66,6 +66,28 @@ describe("brief screen", () => {
     expect(host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Decision");
   });
 
+  it("shares both fields from a same-turn brief edit exactly once", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    await act(() => button(a.host, "Edit Goal").click());
+    const heading = must(a.host.querySelector<HTMLInputElement>(".brief-editor input"));
+    const body = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
+    await act(() => {
+      heading.value = "Beta plan";
+      heading.dispatchEvent(new Event("input", { bubbles: true }));
+      body.value = "Ship to the first pilot.";
+      body.dispatchEvent(new Event("input", { bubbles: true }));
+      const save = button(a.host, "Save");
+      save.click();
+      save.click();
+    });
+    await settle();
+    expect(orderedSections(b.room())[0]).toMatchObject({ heading: "Beta plan", body: "Ship to the first pilot." });
+    expect(orderedSections(b.room())[1]).toMatchObject({ heading: "Risks", body: "None yet." });
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
   it("leaves a section's nested buttons and composing keys to their own handlers", async () => {
     const { ada } = await team();
     const { host } = await mount(ada);
