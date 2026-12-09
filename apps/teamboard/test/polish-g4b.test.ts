@@ -25,3 +25,12 @@ describe("team board polish", () => {
     expect(css).toMatch(/\.tl-pill \{ z-index: 1;/);
   });
 });
+
+describe("mention select size", () => {
+  it("uses the shared small field class so it keeps the kit field height", () => {
+    const src = readFileSync(new URL("../src/TaskSheet.tsx", import.meta.url), "utf8");
+    expect(src).toContain('<select class="inp sm" aria-label="Mention teammate"');
+    const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+    expect(css).toContain(".inp.sm { height: var(--icon-hit)");
+  });
+});
