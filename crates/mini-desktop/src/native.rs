@@ -3544,6 +3544,13 @@ impl Native {
             NativeCmd::CookiesExport { store } => self.cookies_export(store, slot),
             NativeCmd::ClearStore { store } => self.clear_store(store, slot),
             NativeCmd::CookiesImport { store, cookies } => self.cookies_import(store, cookies, slot),
+            NativeCmd::SetBlocked { id, hosts } => match self.child(&id) {
+                Ok(c) => {
+                    let (slot, n) = (slot.clone(), hosts.len());
+                    set_blocked(c, &id, &hosts, Box::new(move |r| reply_with(&slot, r.map(|()| json!({ "ok": true, "blocked": n })))));
+                }
+                Err(e) => answer(&slot, Err(e)),
+            },
             other => {
                 let r = self.exec_sync(other);
                 answer(&slot, r);
@@ -3794,6 +3801,7 @@ impl Native {
             | NativeCmd::PickFiles { .. }
             | NativeCmd::NativeInput { .. }
             | NativeCmd::SetStorePolicy { .. }
+            | NativeCmd::SetBlocked { .. }
             | NativeCmd::CookiesExport { .. }
             | NativeCmd::ClearStore { .. }
             | NativeCmd::CookiesImport { .. } => Err(MiniError::internal("deferred command in the synchronous path")),
@@ -3866,6 +3874,8 @@ impl Native {
         self.shared.drop_page(id);
         let removed = self.children.remove(id);
         let win = removed.as_ref().map(|c| c.window.clone());
+        #[cfg(target_os = "linux")]
+        crate::auto_gtk::forget_blocked(id);
         #[cfg(target_os = "linux")]
         if let Some(w) = win.as_ref().and_then(|w| self.windows.get(w)) {
             w.layer.positions.borrow_mut().remove(id);
@@ -4657,6 +4667,18 @@ fn apply_policy(c: &Child, policy: CookiePolicy, done: Box<dyn FnOnce(bool)>) {
     c.auto.set_policy(policy, done);
     #[cfg(target_os = "macos")]
     c.auto.set_policy(policy, done);
+}
+
+/// `setBlocked` (BRW-20): WebKitGTK compiles the hosts into a content filter on the page. WKWebView and WebView2 do not
+/// block yet (`unsupported`): their rule lists need a build and a check on those systems first.
+fn set_blocked(c: &Child, id: &str, hosts: &[String], done: Box<dyn FnOnce(MiniResult<()>)>) {
+    #[cfg(target_os = "linux")]
+    crate::auto_gtk::set_blocked(&c.view, id, hosts, done);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (c, id, hosts);
+        done(Err(automation::err::unsupported("This engine cannot block sites on a page yet.")));
+    }
 }
 
 /// Native input; the callback runs when the page has taken the events. `unsupported` means the caller

@@ -192,6 +192,62 @@ pub fn cookie_summary(cookies: impl IntoIterator<Item = (String, Option<i64>)>, 
     })
 }
 
+// ---------------------------------------------------------------------------------------------- blocking (BRW-20)
+
+/// Hosts one page may block (`setBlocked`).
+pub const MAX_BLOCKED_HOSTS: usize = 200;
+
+/// `setBlocked`'s `hosts`: host names, lower-cased, each once. Letters, digits, `-` and `.` only (no scheme, port, path
+/// or wildcard), 1–253 characters, no empty label; at most [`MAX_BLOCKED_HOSTS`]. `Err` says what is wrong, for the
+/// caller to answer `invalidArgument` with.
+pub fn parse_block_hosts(v: &Value) -> Result<Vec<String>, String> {
+    let Some(list) = v.as_array() else { return Err("hosts must be a list of host names.".into()) };
+    let mut out: Vec<String> = Vec::new();
+    for h in list {
+        let Some(h) = h.as_str() else { return Err("hosts must be a list of host names.".into()) };
+        let h = h.to_ascii_lowercase();
+        let ok = !h.is_empty()
+            && h.len() <= 253
+            && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+            && h.split('.').all(|l| !l.is_empty() && l.len() <= 63);
+        if !ok {
+            return Err(format!("{h:?} is not a host name."));
+        }
+        if !out.contains(&h) {
+            out.push(h);
+        }
+    }
+    if out.len() > MAX_BLOCKED_HOSTS {
+        return Err(format!("A page can block at most {MAX_BLOCKED_HOSTS} hosts."));
+    }
+    Ok(out)
+}
+
+/// WebKit content-blocker rules (macOS `WKContentRuleList`, WebKitGTK `WebKitUserContentFilter`) that block every
+/// third-party load from `hosts` and the hosts under them. Hosts come from [`parse_block_hosts`], so only letters,
+/// digits, `-` and `.` reach the pattern. WebKit's `url-filter` takes no alternation, hence the bare `[a-z]+` scheme.
+pub fn webkit_block_rules(hosts: &[String]) -> String {
+    let rules: Vec<Value> = hosts
+        .iter()
+        .map(|h| {
+            json!({
+                "trigger": { "url-filter": format!("^[a-z]+://([^/:]+\\.)?{}[:/]", h.replace('.', "\\.")), "load-type": ["third-party"] },
+                "action": { "type": "block" }
+            })
+        })
+        .collect();
+    Value::Array(rules).to_string()
+}
+
+/// Whether a request to `url` is one `blocked` cuts on a page whose top-level host is `top`: its host is a blocked
+/// host or under one, and the page's own host is not (a page is never cut off from itself). Engines that have no
+/// notion of third-party loads (CDP) ask this for every subresource; the main document is never asked.
+pub fn blocks(url: &str, top: Option<&str>, blocked: &[String]) -> bool {
+    let Some(origin) = origin_of(url) else { return false };
+    let Some(host) = host_of_origin(&origin) else { return false };
+    blocked.iter().any(|b| domain_matches(host, b) && !top.is_some_and(|t| domain_matches(t, b) || domain_matches(b, t)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,5 +362,40 @@ mod tests {
         let none = cookie_summary(Vec::new(), &hosts, now);
         assert_eq!(none["count"], 0);
         assert_eq!(none["longestDays"], 0);
+    }
+    #[test]
+    fn hosts_to_block_are_plain_host_names_lower_cased_once_each() {
+        assert_eq!(parse_block_hosts(&json!(["Ads.Example.com", "ads.example.com", "t.co"])).unwrap(), vec!["ads.example.com", "t.co"]);
+        assert_eq!(parse_block_hosts(&json!([])).unwrap(), Vec::<String>::new());
+        for bad in [json!("ads.com"), json!([1]), json!(["*.ads.com"]), json!(["ads.com/x"]), json!(["ads.com:443"]), json!(["a..b"]), json!([".ads.com"]), json!([""]), json!(["a\"b"])] {
+            assert!(parse_block_hosts(&bad).is_err(), "{bad}");
+        }
+        let many: Vec<String> = (0..=MAX_BLOCKED_HOSTS).map(|i| format!("h{i}.com")).collect();
+        assert!(parse_block_hosts(&json!(many)).is_err());
+    }
+
+    #[test]
+    fn webkit_rules_block_third_party_loads_from_a_host_and_hosts_under_it() {
+        let rules: Value = serde_json::from_str(&webkit_block_rules(&["ads.example.com".into()])).unwrap();
+        assert_eq!(rules[0]["action"]["type"], "block");
+        assert_eq!(rules[0]["trigger"]["load-type"], json!(["third-party"]));
+        assert_eq!(rules[0]["trigger"]["url-filter"], "^[a-z]+://([^/:]+\\.)?ads\\.example\\.com[:/]");
+        assert_eq!(webkit_block_rules(&[]), "[]");
+    }
+
+    #[test]
+    fn a_request_is_cut_when_its_host_is_blocked_and_the_page_is_not_that_site() {
+        let b = vec!["ads.example.com".to_string(), "tracker.net".to_string()];
+        assert!(blocks("https://ads.example.com/a.js", Some("news.org"), &b));
+        assert!(blocks("https://px.tracker.net:8443/p?x=1", Some("news.org"), &b));
+        assert!(blocks("wss://tracker.net/s", Some("news.org"), &b));
+        assert!(!blocks("https://example.com/", Some("news.org"), &b));
+        assert!(!blocks("https://nottracker.net/", Some("news.org"), &b));
+        assert!(!blocks("https://cdn.news.org/x?u=https://tracker.net/", Some("news.org"), &b));
+        assert!(!blocks("https://tracker.net/", Some("tracker.net"), &b));
+        assert!(!blocks("https://px.tracker.net/", Some("www.tracker.net"), &b));
+        assert!(!blocks("https://ads.example.com/", Some("example.com"), &b));
+        assert!(!blocks("data:text/plain,x", Some("news.org"), &b));
+        assert!(blocks("https://tracker.net/", None, &b));
     }
 }

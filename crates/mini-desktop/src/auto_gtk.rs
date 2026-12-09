@@ -340,6 +340,95 @@ pub fn apply_policy(view: &wry::WebView, policy: CookiePolicy) {
     });
 }
 
+// ---------------------------------------------------------------------------------------------- blocking
+
+thread_local! {
+    /// Per page, the latest `setBlocked`: a compiled filter that arrives after a newer request is dropped.
+    static BLOCK_GEN: RefCell<std::collections::HashMap<String, u64>> = RefCell::new(std::collections::HashMap::new());
+}
+
+/// `setBlocked` (BRW-20): third-party loads from `hosts` (and hosts under them) fail on this page, by a content filter
+/// on the page's own user content manager, so it holds across navigations until the next `setBlocked`. An empty list
+/// takes the filter away. `done` runs once the filter is in place (or was dropped for a newer request).
+pub fn set_blocked(view: &wry::WebView, page: &str, hosts: &[String], done: Box<dyn FnOnce(MiniResult<()>)>) {
+    use gtk::glib::ffi as glib_ffi;
+    use gtk::glib::translate::from_glib_full;
+    use webkit2gtk::UserContentManagerExt as _;
+    let Some(ucm) = view.webview().user_content_manager() else { return done(Err(err::unsupported("This page has no content manager to block with."))) };
+    let ident: String = format!("mini-blocked-{}", page.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>());
+    let gen = BLOCK_GEN.with(|g| {
+        let mut g = g.borrow_mut();
+        let n = g.get(page).copied().unwrap_or(0) + 1;
+        g.insert(page.to_string(), n);
+        n
+    });
+    ucm.remove_filter_by_id(&ident);
+    if hosts.is_empty() {
+        return done(Ok(()));
+    }
+    let dir = gtk::glib::user_cache_dir().join("mini").join("content-filters");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return done(Err(MiniError::internal("Could not prepare the content filter store.")));
+    }
+    struct Pending {
+        ucm: webkit2gtk::UserContentManager,
+        page: String,
+        ident: String,
+        gen: u64,
+        done: Box<dyn FnOnce(MiniResult<()>)>,
+    }
+    unsafe extern "C" fn saved(store: *mut gtk::glib::gobject_ffi::GObject, res: *mut gtk::gio::ffi::GAsyncResult, data: glib_ffi::gpointer) {
+        // SAFETY: `data` is the box handed to `save` below, given back exactly once.
+        let p = unsafe { Box::from_raw(data as *mut Pending) };
+        let mut error: *mut glib_ffi::GError = std::ptr::null_mut();
+        // SAFETY: `store` and `res` are the live objects of this callback.
+        let filter = unsafe { webkit2gtk::ffi::webkit_user_content_filter_store_save_finish(store as *mut _, res, &mut error) };
+        // SAFETY: the store was created with a full reference that this callback now drops.
+        unsafe { gtk::glib::gobject_ffi::g_object_unref(store) };
+        if filter.is_null() {
+            let why = if error.is_null() {
+                String::new()
+            } else {
+                // SAFETY: a GError WebKit gave us; taken over and freed by the wrapper.
+                let e: gtk::glib::Error = unsafe { from_glib_full(error) };
+                e.message().to_string()
+            };
+            return (p.done)(Err(MiniError::internal(format!("The engine did not take the block list: {why}"))));
+        }
+        let current = BLOCK_GEN.with(|g| g.borrow().get(&p.page).copied() == Some(p.gen));
+        if current {
+            p.ucm.remove_filter_by_id(&p.ident);
+            // SAFETY: a live manager and the filter WebKit just compiled.
+            unsafe { webkit2gtk::ffi::webkit_user_content_manager_add_filter(p.ucm.to_glib_none().0, filter) };
+        }
+        // SAFETY: `save_finish` gave a full reference; the manager keeps its own.
+        unsafe { webkit2gtk::ffi::webkit_user_content_filter_unref(filter) };
+        (p.done)(Ok(()))
+    }
+    let rules = mini_host::engines::sites::webkit_block_rules(hosts);
+    let Ok(path) = std::ffi::CString::new(dir.to_string_lossy().into_owned()) else { return done(Err(MiniError::internal("Bad content filter path."))) };
+    let Ok(cident) = std::ffi::CString::new(ident.clone()) else { return done(Err(MiniError::internal("Bad content filter name."))) };
+    let bytes = gtk::glib::Bytes::from_owned(rules.into_bytes());
+    let pending = Box::new(Pending { ucm, page: page.to_string(), ident, gen, done });
+    // SAFETY: plain C calls with live arguments; the store reference and the box are released in `saved`.
+    unsafe {
+        let store = webkit2gtk::ffi::webkit_user_content_filter_store_new(path.as_ptr());
+        webkit2gtk::ffi::webkit_user_content_filter_store_save(
+            store,
+            cident.as_ptr(),
+            ToGlibPtr::<*const gtk::glib::ffi::GBytes>::to_glib_none(&bytes).0 as *mut _,
+            std::ptr::null_mut(),
+            Some(saved),
+            Box::into_raw(pending) as glib_ffi::gpointer,
+        );
+    }
+}
+
+/// The page closed: forget its block generation.
+pub fn forget_blocked(page: &str) {
+    BLOCK_GEN.with(|g| g.borrow_mut().remove(page));
+}
+
 // ---------------------------------------------------------------------------------------------- inspector
 
 /// Developer mode: allow (or stop allowing) WebKitGTK's own Inspect Element on a view.

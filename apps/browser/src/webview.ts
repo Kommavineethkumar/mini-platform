@@ -167,6 +167,8 @@ export const wv = {
   origins: (id: string) => call<OriginsResult>("origins", { id }),
   /** X-ray: cookie counts per domain for the hosts the page reached, and its storage sizes (no names, no values). */
   stored: (id: string) => call<StoredResult>("stored", { id }),
+  /** X-ray, cut a site (BRW-20): the page loads nothing more from these hosts (and hosts under them) while it is another site; `[]` lifts it. */
+  setBlocked: (id: string, hosts: string[]) => call<{ ok: boolean; blocked: number }>("setBlocked", { id, hosts }),
   /** Ask from where it asked: arm the page to remember the person's last press, find what raised a request, or clear its outline. */
   anchor: <T = AnchorResult>(id: string, a: AnchorArgs) => call<T>("anchor", { id, ...a }),
   marks: <T = MarksResult>(id: string, a: MarksArgs) => call<T>("marks", { id, ...a }),
