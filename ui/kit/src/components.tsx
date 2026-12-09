@@ -632,6 +632,8 @@ const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea
 export function Dialog({ title, sub, children, footer, width = 560, onClose, label, alert }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; alert?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
+  const body = useRef<HTMLDivElement>(null);
+  useScrollCue(body);
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
   useOverlayHold("dialog");
   // The role is written out in each branch, so what each one supports can be checked where it is set.
@@ -644,7 +646,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
           {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
         </div>
       )}
-      <div class="db">{children}</div>
+      <div class="db" ref={body}>{children}</div>
       {footer && <div class="df">{footer}</div>}
     </>
   );
@@ -657,7 +659,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
 }
 
 /** Marks a scrolling body `data-more-top` / `data-more-bottom` while content is hidden past that edge, so the CSS can fade it (a scroll cue). */
-function useScrollCue(ref: RefObject<HTMLElement>) {
+export function useScrollCue(ref: RefObject<HTMLElement>) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;

@@ -9,7 +9,7 @@
 // Loaded on first use (frame/Overlays.tsx `QuickStyleMount`).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useFocusScope, useOverlayReady, type MotionPref, type TextSize, Range } from "@mini/kit";
+import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useFocusScope, useOverlayReady, useScrollCue, type MotionPref, type TextSize, Range } from "@mini/kit";
 import "./quickStyle.css";
 import { LayoutGlyph, SavedGlyph } from "./LayoutPicker";
 import { occlude } from "../state/occlusion";
@@ -196,6 +196,8 @@ function LayoutSection() {
 
 export function QuickStylePanel() {
   const ref = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useScrollCue(bodyRef);
   const [top, setTop] = useState(56);
   const ready = useOverlayReady();
   // Native pages step aside while the panel is open (CONTRACT § 5); held before the first paint.
@@ -258,7 +260,7 @@ export function QuickStylePanel() {
           <span class="qs-grow" />
           <IconButton icon="x" label="Close" onClick={closeQuickStyle} />
         </div>
-        <div class="qs-body">
+        <div class="qs-body" ref={bodyRef}>
           <LooksRow />
 
           <Section title="Theme" id="theme">
