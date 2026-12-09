@@ -61,6 +61,7 @@ function change(roomId: string, f: (l: RoomLanes) => RoomLanes, o: { words?: str
     toast(o.undo, {
       action: "Undo", ttl: LANES_UNDO_MS, icon: o.icon ?? "columns", undo: true,
       onAction: () => {
+        if (!labLanes.peek()) return; // The lab was turned off since: a toast still on screen must not change a room.
         // Only while the lanes are still the ones this change made.
         if (roomById(roomId)?.lanes !== after) { announce("The lanes changed since, so nothing was put back."); return; }
         updateRoom(roomId, (r) => {
@@ -199,6 +200,7 @@ export function openLane(roomId: string, laneId: string, activate: (e: SbEntry) 
   toast(words, {
     action: "Undo", ttl: LANES_UNDO_MS, icon: "columns", undo: true,
     onAction: () => {
+      if (!labLanes.peek()) return;
       if (shownCols() !== after) { announce("The panes changed since, so nothing was put back."); return; }
       if (undoLayout()) announce("Panes put back as they were.");
     },

@@ -89,6 +89,25 @@ describe("editor.open.v1 with a review", () => {
     expect(panels()).toHaveLength(1);
   });
 
+  it("does not replace the reviewed file or text when a handoff reuses its id", async () => {
+    await act(() => render(<App />, root));
+    await invoke({ review: review() });
+    expect(panels()[0]?.getAttribute("aria-label")).toBe("Proposed change to notes.md");
+    const calls = vi.mocked(mini.fs.stat).mock.calls.length;
+    const open = handlers.get("editor.open.v1");
+    if (!open) throw new Error("Missing Editor review handler");
+    await act(async () => {
+      await expect(open({ review: review({ path: "other.md", excerpt: "Replacement text" }) }))
+        .rejects.toThrow("A different review already uses this ID.");
+    });
+    expect(panels()).toHaveLength(1);
+    expect(panels()[0]?.getAttribute("aria-label")).toBe("Proposed change to notes.md");
+    expect(root.textContent).not.toContain("Replacement text");
+    expect(mini.fs.stat).toHaveBeenCalledTimes(calls);
+    expect(mini.fs.write).not.toHaveBeenCalled();
+    expect(await invoke({ review: review() })).toMatchObject({ path: "notes.md", review: "duplicate" });
+  });
+
   it("refuses a review for another project and changes nothing", async () => {
     await act(() => render(<App />, root));
     await expect(handlers.get("editor.open.v1")!({ path: "notes.md", review: review({ project: "proj-b" }) })).rejects.toThrow(/proj-b/);
