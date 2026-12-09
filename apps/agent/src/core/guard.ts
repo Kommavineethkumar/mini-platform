@@ -11,7 +11,7 @@
 //      it out of Mini gets a "stained" flag naming both ends (./stain.ts).
 //
 // The host stays the enforcer: this file only decides which `mode` the run sends and when to ask. Pure, no I/O.
-import { StainTable, stainFlag, type StainFlag } from "./stain";
+import { StainTable, recordHistory, stainFlag, type StainFlag } from "./stain";
 import type { ActionInfo, Mode, RiskClass } from "./types";
 
 /** The stricter of the current mode and a requested mode; callers cannot make a run less restrictive. */
@@ -388,6 +388,14 @@ export class RunGuard {
   /** Labs (Stain): remember the text of a web result and the site it came from. Does nothing with the switch off. */
   recordStain(source: string, content: unknown): number {
     return this.s.stains?.record(source, content) ?? 0;
+  }
+
+  /**
+   * Labs (Stain): read the page text still in the chat's history (earlier turns, or the part of a resumed run already done)
+   * into the task's table, so text the model copies from it is found too. Does nothing with the switch off.
+   */
+  seedStain(history: Parameters<typeof recordHistory>[1]): number {
+    return this.s.stains ? recordHistory(this.s.stains, history) : 0;
   }
 
   /**

@@ -868,7 +868,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   }
   if (input.resume?.guard?.flagged) guard.flag(input.resume.guard.source ?? "", input.resume.guard.reasons);
   // Labs (Stain, off by default): with the switch on, the task keeps the text it read from web pages and where it came from.
-  if (opts.labsStain === true) guard.enableStain();
+  if (opts.labsStain === true) {
+    guard.enableStain();
+    // The model still sees the pages of earlier turns (and of a resumed run's first part): their text is marked too. A
+    // sub-agent shares its lead run's table, which has read them already.
+    if (!parent) guard.seedStain(conv.history);
+  }
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
@@ -1789,6 +1794,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (!knownOutputRefs.has(ref)) return res(`Unknown output ${ref}. Use a ref from a shortened result in this chat.`, true);
       const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
       const r = await readStepOutput(p.store, ref, { offset: num(i.offset), length: num(i.length), grep: typeof i.grep === "string" ? i.grep : undefined }).catch(() => undefined);
+      // Labs (Stain): a page's long output read back in parts is page text too (the first read kept only its first part).
+      if (r?.untrusted && r.text) guard.recordStain(r.untrusted.source, r.text);
       return r ? res(readOutputForModel(r)) : res(`The output ${ref} is no longer kept.`, true);
     }
     if (tu.name === FINISH_QUIET_CHECK) {

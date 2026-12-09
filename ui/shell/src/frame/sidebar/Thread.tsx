@@ -5,8 +5,8 @@
 // back (`data-back`), and with two or more panes open a pane map and a pane mark on each row that is on screen. The pure parts
 // (beads, lenses, app context, pane map) are state/threadModel.ts; rows are the shared EntryRow. Styles: thread.css.
 import "./thread.css";
-import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { Fragment, type ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
 import { sidebarRowsPrivate } from "@mini/types";
 import { api } from "../../api/client";
@@ -15,8 +15,10 @@ import { accentFor, accentPref, contrastPref } from "../../state/appearance";
 import { appLooks, effectiveLook } from "../../state/appLooks";
 import { floated, lastVisit, liftTabs, notNowResurface, resurfaceNotNow, setTabsSort, tabsSort, weightOf } from "../../state/gravity";
 import { resurfaceOf, resurfaceSentence, type Resurface } from "../../state/gravityResurface";
-import { labGravity } from "../../state/labs";
+import { labGravity, labKin } from "../../state/labs";
 import { pageTitle } from "../../state/pages";
+import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, type KinGraph } from "../../state/rooms";
+import { currentRoom, hideKin, kinShown, rooms, toggleKin } from "../../state/roomsStore";
 import { CORE } from "../../state/layout";
 import { appName, entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
@@ -29,6 +31,7 @@ import { pressTopbarAction, running, strip } from "../../state/topbarActions";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
 import { EntryIcon, EntryRow, Moon, PANE_LABEL, type MenuAt } from "./rows";
+import { KinThread, focusRowOf } from "./Rooms";
 import { PileThumbs, pileDrop, tidyLoose } from "./Stacks";
 
 // ---------------------------------------------------------------- what is in front
@@ -331,9 +334,75 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   if (tabs) order.push(...tabs.rows.map((r) => keyOf(r.entry)));
   useFlip(order, root, { selector: ".sb-item[data-flip-key]" });
 
-  const rowOf = (e: SbEntry, sibs: string, extra: { dim?: boolean; meta?: ComponentChildren; metaLabel?: string } = {}) => (
-    <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} snooze back={isBack(v.ctx, e)} pane={v.map.paneOf(e)} sibs={sibs} {...extra} />
-  );
+  // ---- Kin (lab), the same pull-a-thread as the Rooms sidebar (Rooms.tsx `KinThread`): a small mark on rows that have kin,
+  // "Show kin" in the row menu and on K, the thread listed under the row, every row on it lit and the rest dimmed. Looking
+  // changes nothing; moving or stacking waits for the person's press in the thread, with Undo.
+  const graph: KinGraph | null = labKin.value ? kinGraph(list, rooms.value) : null;
+  const shownKey = graph && kinShown.value && list.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
+  const kinThread = shownKey && graph ? graph.thread(shownKey) : [];
+  const kinBy = new Map(kinThread.map((r) => [r.key, r] as const));
+  const here = currentRoom.value;
+  const menuFor = (m: MenuAt) => {
+    const k = keyOf(m.e);
+    if (graph?.of(k).length) onMenu({ ...m, kin: { run: () => { toggleKin(k); }, shown: shownKey === k } });
+    else onMenu(m);
+  };
+  const drawn = new Set<string>();
+  /** The kin words a row carries: its relation while a thread is shown, else the mark when it has kin. */
+  const kinOf = (k: string): { meta?: ComponentChildren; metaLabel?: string; dim?: boolean } => {
+    if (!graph) return {};
+    const rel = kinBy.get(k);
+    if (rel) {
+      const words = (rel.depth ?? 1) > 1 ? (rel.dir === "from" ? "further back" : "further on") : kinLabel(rel.rel, rel.dir);
+      return { meta: <span class="rm-kin-rel">{words}</span>, metaLabel: kinRelLabel(rel) };
+    }
+    const mine = graph.of(k);
+    const mark = mine.length ? kinMarkLabel(mine) : "";
+    return {
+      meta: mark ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={11} /></span> : undefined,
+      metaLabel: mark || undefined,
+      dim: !!shownKey && shownKey !== k,
+    };
+  };
+
+  const rowOf = (e: SbEntry, sibs: string, extra: { dim?: boolean; meta?: ComponentChildren; metaLabel?: string } = {}) => {
+    const k = keyOf(e);
+    const kin = kinOf(k);
+    if (shownKey === k) drawn.add(k);
+    return (
+      <Fragment key={k}>
+        <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze back={isBack(v.ctx, e)} pane={v.map.paneOf(e)} sibs={sibs}
+          dim={extra.dim || kin.dim} meta={kin.meta || extra.meta ? <>{kin.meta}{extra.meta}</> : undefined}
+          metaLabel={[kin.metaLabel, extra.metaLabel].filter(Boolean).join(", ") || undefined} />
+        {shownKey === k && <KinThread entry={e} list={kinThread} here={here} />}
+      </Fragment>
+    );
+  };
+
+  // K on a focused row shows (or hides) its kin; Escape puts everything back. Listened to on the list itself, so the rows
+  // stay the shared EntryRow.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (!labKin.peek() || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const t = ev.target as HTMLElement;
+      if ((ev.key === "k" || ev.key === "K") && t.classList?.contains("sb-r")) {
+        const k = t.closest<HTMLElement>("[data-entry]")?.dataset.entry;
+        if (!k) return;
+        ev.preventDefault();
+        toggleKin(k);
+      } else if (ev.key === "Escape") {
+        const k = kinShown.peek();
+        if (!k) return;
+        ev.preventDefault();
+        hideKin();
+        focusRowOf(k);
+      }
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, []);
 
   /** A sunk tab in Later: how long ago it was last visited. Opening it floats it back (it is focused, then its visit counts). */
   const sunkRow = (e: SbEntry, sibs: string) => {
@@ -522,9 +591,14 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     );
   };
 
+  const body = day ? dayView(day) : stacks ? stacksView(stacks) : tabs ? tabsView(tabs) : null;
+  // When the row whose kin is shown is not drawn (its stack is folded, it is filtered out or it sank), the thread still lists
+  // at the top, so "Show kin for this tab" from the palette always shows something.
+  const away = shownKey && !drawn.has(shownKey) ? list.find((e) => keyOf(e) === shownKey) : undefined;
   return (
-    <div class="th-list" ref={root} data-lens={lens} style={{ "--th-accent": accentVar(v.appId) }}>
-      {day ? dayView(day) : stacks ? stacksView(stacks) : tabs ? tabsView(tabs) : null}
+    <div class="th-list" ref={root} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>
+      {away && <KinThread entry={away} list={kinThread} here={here} />}
+      {body}
     </div>
   );
 }
