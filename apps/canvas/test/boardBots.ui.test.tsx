@@ -1,0 +1,97 @@
+// @vitest-environment happy-dom
+// Tag a bot on the board in the Comments panel: with the Labs switch off there is no bots strip and `@` lists nothing; with
+// it on, the board's bots are listed, `@` offers them in the composer, Enter picks one, and a thread shows what its bot is doing.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { FeedbackPanel, type FeedbackProps, type FeedbackRoom } from "../src/FeedbackPanel";
+import { newReply, newThread, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
+import type { BoardBot, TagStatus } from "../src/boardBots";
+import type { BoardBotsView } from "../src/useBoardBots";
+
+const T = "t:aaaaaaaaaaaa" as ThreadId;
+const FRAME = "f1:1" as const;
+const ME = { id: "usr_me", name: "Me" };
+const must = <V,>(v: V | null | undefined): V => { if (v == null) throw new Error("missing"); return v; };
+const reviewer: BoardBot = { key: "k1", botId: "bot_rev", title: "Reviewer", added: 1 };
+
+function fakeRoom(entries: { id: string; value: Note; seq: number }[]) {
+  return {
+    scope: { kind: "workspace", key: "ws", self: ME },
+    status: "live", readOnly: false,
+    get: (id: string) => entries.find((e) => e.id === id),
+    update: vi.fn(async () => ({ pending: false })),
+    subscribe: () => () => {},
+  } as unknown as FeedbackRoom;
+}
+
+let host: HTMLElement | null = null;
+afterEach(() => { if (host) { render(null, host); host.remove(); host = null; } });
+
+function mount(tagBots?: BoardBotsView, extra: { id: string; value: Reply; seq: number }[] = []) {
+  const head: Thread = newThread(FRAME, ME, "First pass", 1);
+  const entries: { id: string; value: Note; seq: number }[] = [{ id: T, value: head, seq: 1 }, ...extra];
+  const views: ThreadView[] = [{ id: T, value: head, replies: extra.map((e) => ({ id: e.id as ReplyId, value: e.value })), orphan: false }];
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  const room = fakeRoom(entries);
+  act(() => {
+    render(<FeedbackPanel room={room} state={{ entries, arrangement: {}, peers: [], readOnly: false, status: "live" } as unknown as FeedbackProps["state"]} error={null} views={views}
+      focus={FRAME} frameName={() => "Frame 1"} frameExists={() => true} framesReady me={ME} composeRequest={0}
+      onShow={() => {}} onClose={() => {}} {...(tagBots ? { tagBots } : {})} />, el);
+  });
+  return el;
+}
+
+const view = (o: Partial<BoardBotsView> = {}): BoardBotsView => ({
+  on: true, bots: [reviewer], status: new Map(), mine: null, mineError: null, listMine: vi.fn(), add: vi.fn(async () => null), remove: vi.fn(async () => {}), ...o,
+});
+
+async function type(area: HTMLTextAreaElement, value: string) {
+  await act(async () => {
+    area.value = value;
+    area.selectionStart = area.selectionEnd = value.length;
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+describe("Tag a bot on the board, in Comments", () => {
+  it("shows nothing new with the switch off", async () => {
+    const el = mount();
+    expect(el.querySelector("[aria-label='Bots on this board']")).toBeNull();
+    await type(must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']")), "@Rev");
+    expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
+  });
+
+  it("lists the board's bots, offers them after @, and Enter picks instead of sending", async () => {
+    const el = mount(view());
+    expect(el.querySelector("[aria-label='Bots on this board']")?.textContent).toContain("@Reviewer");
+    const area = must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"));
+    await type(area, "Thoughts @Rev");
+    const list = el.querySelector("[aria-label='Bots to tag']");
+    expect(list?.textContent).toContain("@Reviewer");
+    await act(async () => { area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(area.value).toBe("Thoughts @Reviewer ");
+    expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
+  });
+
+  it("asks for my bots when adding one, and removes one", async () => {
+    const v = view();
+    const el = mount(v);
+    const add = must([...el.querySelectorAll("button")].find((b) => b.textContent === "Add a bot"));
+    await act(async () => { add.click(); });
+    expect(v.listMine).toHaveBeenCalled();
+    const remove = must(el.querySelector<HTMLButtonElement>("button[aria-label='Remove Reviewer from this board']"));
+    await act(async () => { remove.click(); });
+    expect(v.remove).toHaveBeenCalledWith("k1");
+  });
+
+  it("says what the tagged bot is doing, and marks its reply as a bot's", () => {
+    const status = new Map<ThreadId, TagStatus>([[T, { kind: "waiting", bot: "Reviewer" }]]);
+    const reply = { id: "r:bbbbbbbbbbbb", value: newReply(T, { id: "bot:usr_me/bot_rev", name: "Reviewer" }, "Bigger heading.", 2), seq: 2 };
+    const el = mount(view({ status }), [reply]);
+    expect(el.querySelector(".fb-tagstatus")?.textContent).toBe("Reviewer is waiting for your OK in the Agent.");
+    expect(el.querySelector(".fb-replies .chat-who")?.textContent).toContain("Bot");
+  });
+});
