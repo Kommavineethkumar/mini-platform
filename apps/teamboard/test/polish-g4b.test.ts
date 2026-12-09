@@ -8,7 +8,7 @@ describe("team board polish", () => {
   it("styles the live-collaboration select and disclosures like the rest of the toolbar", () => {
     const src = read("../src/Collaboration.tsx");
     expect(src).toMatch(/class="inp sm collab-follow"\s+aria-label="Follow teammate"/);
-    expect(src.match(/class="collab-disclosure"/g)?.length ?? 0).toBe(1);
+    expect(src.match(/class="collab-disclosure"/g)?.length ?? 0).toBe(2);
     expect(src).toMatch(/<details class="collab-disclosure" onToggle/);
     expect(css).toMatch(/\.collab-disclosure > summary \{[^}]*cursor: pointer/);
   });
