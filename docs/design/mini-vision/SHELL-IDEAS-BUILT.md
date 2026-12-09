@@ -450,3 +450,34 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   remaining STA flows that are not shell errors (Browser's own page-load errors, DNS pages inside apps); a copy review of the 22
   kinds; and nothing has been looked at in a running Mini yet. Tests: pages/tests/kindFailures.test.ts,
   pages/tests/errorState.kind.ui.test.ts, state/failToast.ui.test.ts.
+
+## Patch cables (`frontier.html#patch-cables`; CRITIQUE row: Yahoo Pipes, Node-RED, Quartz Composer, Shortcuts. No browser has done it.)
+- Switch: Settings › Labs › Patch cables (`labs.cables`), off by default.
+- With two or more app panes on screen, each pane header shows its ports: a filled dot per output, a ring per input.
+  Drag from a dot to a ring to plug a cable in, or press the dot (Enter or Space) to pick a cable up and then press a
+  ring; fitting rings light, Escape puts it down. Only these presses plug a cable: no app message and nothing the Agent
+  does can. One output can feed two inputs; at most six cables; a pane lent view only (Passing paper) takes no cable.
+- A small, honest set of ports, each something the apps already expose. Outputs: "Selected text" in any app pane (the
+  `selection` report every SDK frame sends; a private tab's is never reported, so it never crosses), and Schedule's "Next
+  event" (its read-only widget action, asked at plugging and every minute). Inputs: Notes' "New line" (one line at the end
+  of the note open in that pane, through the same path as typing, so it saves like any edit) and the Agent's "Message
+  draft" (in the message box after what is there, `source: "cable"`, which the Agent never sends even if asked).
+- While plugged in and both panes are on screen, a selection crosses once it has stayed the same for 0.9 s (never the
+  same text twice in a row) and the next event crosses when it changes. Each landing runs a bead along the drawn cable
+  (none under reduced motion; it glows once) and is listed: the count in the middle of the cable opens the list with Undo
+  per crossing, Hold / Let it go on, and Unplug; Settings › Labs shows every cable, live or parked, with the same
+  controls. A hidden pane parks its cables until it shows again. Rate limits: 1.5 s between crossings, 20 in five
+  minutes, then the cable is held until you let it go on. With Living seams on, each landing is on the seam's ledger as
+  kind "cable" (never the words). Everything is in this window's memory only; turning the lab off unplugs and forgets it.
+- The rules, held in code: a cable carries text between apps on this device only. Notes refuses a cable in a team
+  workspace (its notes leave the device), on a view-only note, in Trash and during a conflict; the Agent only ever gets
+  a draft and nothing is run or approved; nothing writes into a web page's form.
+- Bridge: shell → app commands `cable.in {text, from, port}` and `cable.undo {text, port}`, answered `{ok}` or
+  `{ok: false, reason}` (CONTRACT § 5 "Patch cables"). No manifest change and nothing from the Rust host.
+- Missing: typed ports declared in manifests (the hub's "url-list", "table", "number series"), the dashed cable with one
+  agent step to convert a mismatch, a Browser input (deliberately not built: it would write into a page), cables that
+  survive a reload, a cable drawn over native pages (it passes under a page between its ports; its ends, count and list
+  are in the headers' row), ports in theme packs' own pane heads, ink gestures to plug and cut, and a look in a running Mini.
+- Code: ui/shell/src/state/cables.ts (pure), cablesStore.ts, frame/CablePorts.tsx, frame/CableLayer.tsx, frame/cables.css,
+  pages/settings/LabCables.tsx; the selection hook in frame/AppFrame.tsx; apps/notes/src/cables.ts and its handler in
+  App.tsx; apps/agent/src/core/cable.ts, `cableIn` / `cableUndo` in ui/controller.ts, the take-back in ui/Composer.tsx.
