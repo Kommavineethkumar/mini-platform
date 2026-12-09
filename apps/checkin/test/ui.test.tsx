@@ -108,6 +108,29 @@ it.each(["pending", "failed"])("protects saved release sign-offs when the checkl
   expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
 });
 
+it("adds only the current sign-off text when input and Add happen before repaint", async () => {
+  const workspace = { workspace: "local:one" };
+  const signs = key(workspace, "signoffs:release");
+  const existing = { id: "qa", title: "Existing review", reviewedAt: 17, reviewer: "QA" };
+  mocks.store.set(key(workspace, "milestones"), [{ id: "release", title: "Launch" }]);
+  mocks.store.set(signs, [existing]);
+  await act(() => render(<App />, host));
+  const find = (name: string) => [...host.querySelectorAll<HTMLElement>("button, [role=radio]")].find(b => b.textContent?.trim() === name)!;
+  await act(() => find("Release gates").click());
+  await vi.waitFor(() => expect(find("Add sign-off")).toBeDefined());
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  const enter = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => enter("Earlier text"));
+  await vi.waitFor(() => expect((find("Add sign-off") as HTMLButtonElement).disabled).toBe(false));
+  await act(() => { enter("  "); find("Add sign-off").click(); });
+  expect(mocks.beforeSet).not.toHaveBeenCalled();
+  await act(() => enter("First draft"));
+  await act(() => { enter("Latest release review"); find("Add sign-off").click(); find("Add sign-off").click(); });
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+  expect(mocks.store.get(signs)).toEqual([existing, expect.objectContaining({ title: "Latest release review", reviewedAt: null })]);
+  await vi.waitFor(() => expect(field.value).toBe(""));
+});
+
 it("does not paint a completed sign-off save onto a different release checklist", async () => {
   const workspace = { workspace: "local:one" };
   const a = key(workspace, "signoffs:release-a"), b = key(workspace, "signoffs:release-b");

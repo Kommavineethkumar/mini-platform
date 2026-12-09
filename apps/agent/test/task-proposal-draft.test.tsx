@@ -65,6 +65,46 @@ it("asks before drafting, sends no tools and publishes only fields the person ke
   expect(root.textContent).toContain("The task itself was not changed.");
 });
 
+it("drafts with only the latest text model selected before repaint", async () => {
+  const f = fixture();
+  f.catalog.mockResolvedValueOnce({ models: [
+    { id: "fixture-model", provider: "local", kind: "openai_compatible" },
+    { id: "fixture-model", provider: "other-fixture", kind: "anthropic" },
+  ], textOnlyOnce: true });
+  await show(f.mini);
+  await click("Choose a text model");
+  const select = await vi.waitFor(() => need(root.querySelector("select"), "text model"));
+  const choose = (value: string) => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); };
+  await act(() => choose("0"));
+  const run = need(button("Draft edits"), "draft edits");
+  await act(() => { choose(""); run.click(); });
+  expect(f.complete).not.toHaveBeenCalled();
+  await act(() => choose("0"));
+  await act(() => { choose("1"); run.click(); run.click(); });
+  await vi.waitFor(() => expect(f.complete).toHaveBeenCalledTimes(1));
+  expect(f.complete).toHaveBeenCalledWith(expect.objectContaining({ provider: "other-fixture", model: "fixture-model", textOnly: true, tools: [] }));
+  expect(f.request.mock.calls.every(call => call[1] === "GET")).toBe(true);
+});
+
+it("shares only the final task proposal fields explicitly kept before repaint", async () => {
+  const f = fixture();
+  await show(f.mini);
+  await draft();
+  const omit = await vi.waitFor(() => need(button("Omit title"), "omit title"));
+  const share = need(button("Share reviewed proposal"), "share proposal");
+  const field = need(root.querySelector("textarea"), "proposed notes");
+  await act(() => {
+    omit.click();
+    field.value = "Final human-reviewed notes";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    share.click(); share.click();
+  });
+  await vi.waitFor(() => expect(root.textContent).toContain("The task itself was not changed."));
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toEqual([
+    ["fixture", "POST", "/tasks/t1/edit-proposals", { reviewedRevision: rev, notes: "Final human-reviewed notes" }],
+  ]);
+});
+
 it("rejects unexpected model fields, and stops a draft on a changed project", async () => {
   const f = fixture('{"title":"Draft","assignee":"someone"}');
   await show(f.mini);
