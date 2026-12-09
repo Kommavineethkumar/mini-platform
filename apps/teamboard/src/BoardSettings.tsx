@@ -1,7 +1,7 @@
 // The admin's board settings: fields, columns and card fields, with a live preview of a card. Saved at the level the admin picks.
 import { useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, Pill, Select, Sheet } from "@mini/kit";
+import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, NumberField, Pill, Select, Sheet } from "@mini/kit";
 import { FIELD_TYPES, NEW_ID, OPTION_COLORS, cardFieldDefs, cleanSetup, colorHue, explain, fieldTypeIcon, fieldTypeLabel, moveEntry, sampleValue, setupProblems, slugId, templateName, visibleFields } from "./core";
 import type { BoardData, Column, FieldDef, FieldOption, FieldType, SettingsLevel } from "./core";
 import type { BoardApi } from "./portal";
@@ -282,8 +282,8 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
       )}
       {d.type === "number" && (
         <div class="two">
-          <div><label class="lbl" for="fe-min">Smallest (optional)</label><input id="fe-min" class="inp" type="number" step="any" value={d.min ?? ""} onInput={(e) => { const v = (e.target as HTMLInputElement).value; set({ min: v === "" ? undefined : Number(v) }); }} /></div>
-          <div><label class="lbl" for="fe-max">Largest (optional)</label><input id="fe-max" class="inp" type="number" step="any" value={d.max ?? ""} onInput={(e) => { const v = (e.target as HTMLInputElement).value; set({ max: v === "" ? undefined : Number(v) }); }} /></div>
+          <div><NumberField label="Smallest (optional)" step={0.01} value={d.min ?? null} onInput={(v) => set({ min: v ?? undefined })} /></div>
+          <div><NumberField label="Largest (optional)" step={0.01} value={d.max ?? null} onInput={(v) => set({ max: v ?? undefined })} /></div>
           {bad && <div class="hint err">The smallest value is larger than the largest.</div>}
         </div>
       )}
