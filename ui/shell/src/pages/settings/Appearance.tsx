@@ -61,7 +61,7 @@ export function Appearance(props: PageProps) {
           control={<Segmented<TextSize> label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
         <ThemePackSetting />
         <Setting id="accent" title="Accent color" sub="Buttons, selection and focus rings." help={`System follows your Mac's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
-          control={<Select<Accent> ariaLabel="Accent color" width={180} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
+          control={<Select<Accent> popup ariaLabel="Accent color" width={180} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
         <Setting id="density" title="Density" sub="Compact tightens controls for a mouse." help="Compact makes buttons, rows and fields a little smaller under a mouse or trackpad. With touch, targets stay finger-sized."
           control={<Segmented<Density> label="Density" value={densityPref.value} onChange={setDensity} items={DENSITIES.map((d) => ({ value: d.id, label: d.label }))} />} />
         <Setting id="transparency" title="Reduce transparency" sub="Menus, the palette and glass turn solid." help="On also when your system's Reduce transparency is on."
