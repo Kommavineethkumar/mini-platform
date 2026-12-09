@@ -19,13 +19,14 @@ const root = document.createElement("div");
 document.body.append(root);
 afterEach(async () => { await act(() => render(null, root)); vi.resetAllMocks(); });
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
-const paint = (target = "org", updatedAt: number | null = 17, savedRequired = true) => {
+const show = (target = "org", updatedAt: number | null = 17, savedRequired = true, onSaved = async () => {}) => {
   const existing = { id: `template-${target}`, updatedAt: updatedAt ?? undefined, items: [{ packageId: "dev.fixture.notes", required: savedRequired }] } as Template;
-  return act(() => render(h(TemplateEditor, {
+  render(h(TemplateEditor, {
     target, targetName: target === "org" ? "Fixture (everyone)" : "Pilot",
-    existing, catalog: [{ id: "dev.fixture.notes", name: "Notes" }], onSaved: async () => {},
-  }), root));
+    existing, catalog: [{ id: "dev.fixture.notes", name: "Notes" }], onSaved,
+  }), root);
 };
+const paint = (...args: Parameters<typeof show>) => act(() => show(...args));
 
 it("does not start a Save while the exact Catalog template Delete is being reviewed", async () => {
   let answer!: (ok: boolean) => void;
@@ -91,7 +92,7 @@ it.each(["conflict", "not_found"] as const)("keeps an edited template and never 
   await act(async () => { button("Save template").click(); });
   expect(world.toast).toHaveBeenCalledExactlyOnceWith(message, "error");
   expect(root.textContent).toContain("This template has no apps.");
-  expect(button("Save template").disabled).toBe(false);
+  expect(button("Save template").disabled).toBe(code === "conflict");
   expect(world.guardedSave).toHaveBeenCalledTimes(1);
   expect(world.save).not.toHaveBeenCalled();
   expect(world.remove).not.toHaveBeenCalled();
@@ -128,4 +129,36 @@ it("does not submit a Delete held across a newer revision arriving in the same t
     expect(world.guardedRemove).not.toHaveBeenCalled();
     expect(world.remove).not.toHaveBeenCalled();
   } finally { answer(false); }
+});
+
+
+it("refreshes a conflicting Catalog template without retrying the write", async () => {
+  let nextStamp = 17;
+  const reload = vi.fn(async () => { show("org", nextStamp, nextStamp === 17, reload); });
+  world.guardedSave.mockRejectedValueOnce(Object.assign(new Error("This template changed."), { code: "conflict", status: 409 }));
+  await paint("org", 17, true, reload);
+  await act(() => button("Remove").click());
+  await act(async () => { button("Save template").click(); });
+  expect(button("Save template").disabled).toBe(true);
+  expect(button("Delete").disabled).toBe(true);
+  const refresh = button("Refresh current template");
+  await act(async () => { refresh.click(); refresh.click(); });
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(world.guardedSave).toHaveBeenCalledTimes(1);
+  expect(button("Save template").disabled).toBe(true);
+  expect(button("Keep my draft against this revision")).toBeUndefined();
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal has not returned a newer revision"));
+  nextStamp = 18;
+  await act(async () => { button("Refresh current template").click(); });
+  expect(reload).toHaveBeenCalledTimes(2);
+  expect(root.textContent).toContain("This template has no apps.");
+  expect(world.guardedSave).toHaveBeenCalledTimes(1);
+  expect(button("Save template").disabled).toBe(true);
+  await vi.waitFor(() => expect(button("Keep my draft against this revision")?.disabled).toBe(false));
+  await act(() => button("Keep my draft against this revision").click());
+  expect(world.guardedSave).toHaveBeenCalledTimes(1);
+  await act(async () => { button("Save template").click(); });
+  expect(world.guardedSave.mock.calls.map(call => call[2])).toEqual([17, 18]);
+  expect(world.save).not.toHaveBeenCalled();
+  expect(world.remove).not.toHaveBeenCalled();
 });
