@@ -169,7 +169,15 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     else if (ev.key === "End") { ev.preventDefault(); go(shown.length - 1); }
     else if (ev.key === "Enter") { ev.preventDefault(); enterRoom(r.id); }
     else if (ev.key === "F2") { ev.preventDefault(); setEditing(r.id); }
-    else if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); deleteRoomWithUndo(r.id); go(k); }
+    else if (ev.key === "Delete" || ev.key === "Backspace") {
+      ev.preventDefault();
+      // Focus the row that takes its place (or the one above it), never the row being removed: `shown` still holds it.
+      const rest = shown.filter((x) => x.id !== r.id);
+      deleteRoomWithUndo(r.id);
+      const next = rest[Math.min(k, rest.length - 1)];
+      if (next) focusRow(next.id);
+      else requestAnimationFrame(() => document.querySelector<HTMLElement>(".rm-add, .rm-here .rm-save, .rm-here .rm-name")?.focus());
+    }
   };
 
   const roomRow = (r: Room, k: number) => {

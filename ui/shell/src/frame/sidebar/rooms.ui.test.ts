@@ -92,6 +92,29 @@ describe("the Rooms sidebar", () => {
     expect(rooms.value.find((r) => r.id === currentRoomId.value)?.name).toBe("Write");
   });
 
+  it("Delete on a row moves focus to the row that takes its place, then to Save when none is left", async () => {
+    saveAsRoom({ name: "A" }); leaveRoom();
+    layout.value = { mode: 1, items: [v("t", "term")] };
+    saveAsRoom({ name: "B" }); leaveRoom();
+    layout.value = { mode: 1, items: [v("e", "editor")] };
+    saveAsRoom({ name: "C" });
+    draw();
+    const opts = () => [...root.querySelectorAll<HTMLElement>('[role="listbox"][aria-label="Rooms"] [role="option"]')];
+    expect(opts()).toHaveLength(2);
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+    const first = opts()[0]!;
+    const survivor = opts()[1]!.getAttribute("data-room-row");
+    first.focus();
+    act(() => { first.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
+    await act(frame);
+    expect(opts()).toHaveLength(1);
+    expect(document.activeElement?.getAttribute("data-room-row")).toBe(survivor);
+    act(() => { opts()[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
+    await act(frame);
+    expect(opts()).toHaveLength(0);
+    expect(document.activeElement?.classList.contains("rm-add") || document.activeElement?.classList.contains("rm-name")).toBe(true);
+  });
+
   it("puts tabs in no room in the hallway", () => {
     sidebarEntries.value = [entry("term", "build log")];
     draw();
