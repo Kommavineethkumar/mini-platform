@@ -78,6 +78,8 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     const ctx = await frameFor(id, 8000);
     if (!ctx) return null;
     const res = await callFrame(ctx, `sidebar.${cmd}`, args, 5000);
+    // The app's refusal is said here too: with the app not open, this is the only place its words can reach the person.
+    if (res.error && !isNoHandler(res.error) && res.error.code !== "timeout") { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return null; }
     return res.output ?? null;
   } finally {
     setTimeout(() => { hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== id); }, 3000);
