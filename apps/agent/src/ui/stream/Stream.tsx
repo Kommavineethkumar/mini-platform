@@ -6,6 +6,10 @@
 // `.st-replies` slot, `renderEntryTools(entry)`, drawn beside an entry's time, `renderEnd(tools)`, drawn after the last day by
 // the box, `railExtra`, drawn in the rail under Lists, and `onPosted`, told about each entry the composer posts. `tools` can
 // look up any entry and jump to one (it comes into view and is marked for a moment, showing All when the list hides it).
+//
+// A note of highlights sent from the Browser's rail is drawn as its passages in their colours under the page it came from
+// (HighlightEntry.tsx). In a Room (Customs), "This room" shows only what was written in it (`noteRooms`, core/stream/rooms.ts),
+// and `tools.reach` holds only the entries companions' words may point at here: none walled in another Room.
 import { Button, Icon, Skeleton, modKey, modPressed, reducedMotion, useFieldId } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
@@ -13,17 +17,26 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { groupByDay, timeLabel, type Day } from "../../core/stream/days";
 import { sourceLine, postText, type StreamEntry } from "../../core/stream/entries";
 import { STREAM_OFF, streamOn } from "../../core/stream/gate";
+import { highlightNote } from "../../core/stream/highlights";
+import { companionReach, inRoomView, walledFrom, type NoteRooms } from "../../core/stream/rooms";
+import { cleanRoom, type RoomTag } from "../../core/memory/rooms";
+import { HighlightEntry } from "./HighlightEntry";
 import type { LinkCard } from "../../core/stream/links";
 import { inList, tagCounts, type TagCount } from "../../core/stream/tags";
 import { loadEntries, loadWords, postEntry, postWords, type StreamMini } from "./notes";
 import "./stream.css";
 
-export type StreamViewMini = StreamMini & Pick<Mini, "settings" | "on"> & Partial<Pick<Mini, "activeInterval">>;
+export type StreamViewMini = StreamMini & Pick<Mini, "settings" | "on"> & Partial<Pick<Mini, "activeInterval" | "room">>;
 
 /** What the seams can do with the stream: look up an entry, jump to one, and the clock the day headings use. */
 export interface StreamTools {
   now: number;
   entries: ReadonlyMap<string, StreamEntry>;
+  /**
+   * The entries companions' words may point at here: in a Room, the shared ones and this Room's, never one walled in another
+   * Room (Customs). Every entry with no Room.
+   */
+  reach: ReadonlyMap<string, StreamEntry>;
   /** Bring an entry into view and mark it for a moment; when the list shown hides it, All is shown first. */
   jump: (noteId: string) => void;
 }
@@ -38,6 +51,8 @@ export interface StreamViewProps {
   renderEnd?: (tools: StreamTools) => ComponentChildren;
   /** Part 2 seam: more of the rail under Lists (the companions). */
   railExtra?: ComponentChildren;
+  /** Which Room each note was written in, as Stream recorded it (core/stream/rooms.ts). */
+  noteRooms?: NoteRooms;
   /** Told after the composer posted: the new entry, or null when Notes did not return it. */
   onPosted?: (entry: StreamEntry | null) => void;
   /** Test hook: the clock for day headings. */
@@ -67,6 +82,22 @@ export function StreamView(props: StreamViewProps) {
   }
   return <Stream {...props} />;
 }
+
+/** The Room the shell says this window is in (Customs), kept current; none outside a Room, with the lab off or an older SDK. */
+export function useRoom(mini: Pick<StreamViewMini, "on"> & Partial<Pick<Mini, "room">>): RoomTag | undefined {
+  const read = () => {
+    try {
+      return cleanRoom((mini as { room?: unknown }).room);
+    } catch {
+      return undefined;
+    }
+  };
+  const [room, setRoom] = useState(read);
+  useEffect(() => mini.on("room", (r: unknown) => setRoom(cleanRoom(r))), [mini]);
+  return room;
+}
+
+const NO_ROOMS: NoteRooms = new Map();
 
 function useStream(mini: StreamViewMini) {
   const [entries, setEntries] = useState<StreamEntry[]>([]);
@@ -112,17 +143,22 @@ function useStream(mini: StreamViewMini) {
   return { entries, capped, state, refresh, add };
 }
 
-function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, onPosted, now }: StreamViewProps) {
+function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, onPosted, now, noteRooms = NO_ROOMS }: StreamViewProps) {
   const { entries, capped, state, refresh, add } = useStream(mini);
+  const room = useRoom(mini);
+  const here = room?.id;
+  const [thisRoom, setThisRoom] = useState(false);
+  const inView = useMemo(() => inRoomView(entries, noteRooms, here, thisRoom), [entries, noteRooms, here, thisRoom]);
   const [list, setList] = useState<string | null>(null);
-  const counts = useMemo(() => tagCounts(entries), [entries]);
+  const counts = useMemo(() => tagCounts(inView), [inView]);
   // A list whose last entry went (edited in Notes) falls back to All.
   const current = list && counts.some((c) => c.tag === list) ? list : null;
-  const shown = useMemo(() => inList(entries, current), [entries, current]);
+  const shown = useMemo(() => inList(inView, current), [inView, current]);
   // The clock, to the minute: day headings and what is due move on with it, without a new layout on every render.
   const at = Math.floor((now?.() ?? Date.now()) / 60_000) * 60_000;
   const days = useMemo(() => groupByDay(shown, at), [shown, at]);
   const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
+  const reach = useMemo(() => companionReach(byId, noteRooms, here), [byId, noteRooms, here]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -131,10 +167,12 @@ function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, o
     const e = byId.get(id);
     if (!e) return;
     if (current && !e.tags.includes(current)) setList(null);
+    if (thisRoom && here && !inRoomView([e], noteRooms, here, true).length) setThisRoom(false);
     pinned.current = false;
     setFlash((f) => ({ id, n: (f?.n ?? 0) + 1 }));
-  }, [byId, current]);
-  const tools = useMemo<StreamTools>(() => ({ now: at, entries: byId, jump }), [at, byId, jump]);
+  }, [byId, current, thisRoom, here, noteRooms]);
+  const tools = useMemo<StreamTools>(() => ({ now: at, entries: byId, reach, jump }), [at, byId, reach, jump]);
+  const walledIn = useCallback((id: string) => (walledFrom(id, noteRooms, here) ? noteRooms.get(id)?.roomName ?? "" : undefined), [noteRooms, here]);
   const end = state.kind === "ready" ? renderEnd?.(tools) : null;
   // Newest is at the bottom, by the box: keep the view there unless the person scrolled up to read. Replies arriving under the
   // last entry, and entries coming back, grow the page too.
@@ -165,11 +203,12 @@ function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, o
 
   return (
     <div class="st-root" data-mini-region="stream" data-mini-region-label="Stream">
-      <Rail counts={counts} total={entries.length} current={current} onPick={setList} extra={railExtra} />
+      <Rail counts={counts} total={inView.length} current={current} onPick={setList} extra={railExtra}
+        room={room ? { name: room.name, thisRoom, onPick: setThisRoom } : undefined} />
       <div class="st-main">
         <div class="st-scroll" ref={scroller} onScroll={onScroll}>
           <h1 class="visually-hidden">Stream</h1>
-          <Body state={state} days={days} filtered={!!current} capped={capped} tools={tools} flash={flash?.id} renderReplies={renderReplies} renderEntryTools={renderEntryTools} />
+          <Body state={state} days={days} filtered={current ? "list" : thisRoom && here ? "room" : undefined} capped={capped} tools={tools} flash={flash?.id} walledIn={walledIn} renderReplies={renderReplies} renderEntryTools={renderEntryTools} />
           {end}
         </div>
         <Composer mini={mini} disabled={state.kind === "missing"} onPosted={posted} />
@@ -181,18 +220,21 @@ function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, o
 interface BodyProps {
   state: LoadState;
   days: Day<StreamEntry>[];
-  filtered: boolean;
+  /** What hides entries: a list, or "This room". */
+  filtered?: "list" | "room";
   capped: boolean;
   tools: StreamTools;
   flash?: string;
   renderReplies?: StreamViewProps["renderReplies"];
   renderEntryTools?: StreamViewProps["renderEntryTools"];
+  /** In a Room: the other Room an entry was written in, when it was (its name, or "" when not known). */
+  walledIn?: (noteId: string) => string | undefined;
 }
 
 /** The element id of an entry, for jumps. */
 export const entryDomId = (noteId: string): string => `st-e-${noteId}`;
 
-function Body({ state, days, filtered, capped, tools, flash, renderReplies, renderEntryTools }: BodyProps) {
+function Body({ state, days, filtered, capped, tools, flash, renderReplies, renderEntryTools, walledIn }: BodyProps) {
   if (state.kind === "loading") {
     return (
       <div class="st-days" aria-busy="true">
@@ -203,7 +245,7 @@ function Body({ state, days, filtered, capped, tools, flash, renderReplies, rend
   }
   if (state.kind !== "ready") return <p class="st-note" role="status">{loadWords(state.kind)}</p>;
   if (!days.length) {
-    return <p class="st-note">{filtered ? "Nothing in this list yet." : "Nothing here yet. Write your first thought in the box below."}</p>;
+    return <p class="st-note">{filtered === "list" ? "Nothing in this list yet." : filtered === "room" ? "Nothing written in this room yet. What you post here stays with it." : "Nothing here yet. Write your first thought in the box below."}</p>;
   }
   return (
     <div class="st-days">
@@ -212,7 +254,7 @@ function Body({ state, days, filtered, capped, tools, flash, renderReplies, rend
         <section class="st-day" key={d.key} aria-labelledby={`st-day-${d.key}`}>
           <h2 class="st-day-head" id={`st-day-${d.key}`}>{d.label}</h2>
           <ol class="st-entries">
-            {d.entries.map((e) => <Entry key={e.id} e={e} flash={flash === e.id} replies={renderReplies?.(e, tools)} tools={renderEntryTools?.(e)} />)}
+            {d.entries.map((e) => <Entry key={e.id} e={e} flash={flash === e.id} replies={renderReplies?.(e, tools)} tools={renderEntryTools?.(e)} walledIn={walledIn?.(e.id)} />)}
           </ol>
         </section>
       ))}
@@ -222,24 +264,27 @@ function Body({ state, days, filtered, capped, tools, flash, renderReplies, rend
 
 const present = (c: ComponentChildren) => c !== undefined && c !== null && c !== false;
 
-function Entry({ e, replies, tools, flash }: { e: StreamEntry; replies?: ComponentChildren; tools?: ComponentChildren; flash?: boolean }) {
+function Entry({ e, replies, tools, flash, walledIn }: { e: StreamEntry; replies?: ComponentChildren; tools?: ComponentChildren; flash?: boolean; walledIn?: string }) {
   const from = sourceLine(e);
   const hasReplies = present(replies);
+  // A note of highlights from the Browser: its passages in their colours, with the page it came from (and its link) on top.
+  const highlights = useMemo(() => highlightNote(e), [e]);
   return (
     <li class="st-entry" id={entryDomId(e.id)} tabIndex={-1} data-flash={flash ? "true" : undefined}>
       <span class="st-dot" aria-hidden="true" />
       <div class="st-entry-main">
         <div class="st-entry-row">
-          <div class="st-text">{e.body || <span class="muted">Empty note</span>}</div>
+          {highlights ? <HighlightEntry note={highlights} /> : <div class="st-text">{e.body || <span class="muted">Empty note</span>}</div>}
           <time class="st-time" dateTime={new Date(e.createdAt).toISOString()}>{timeLabel(e.createdAt)}</time>
           {present(tools) && <div class="st-entry-tools">{tools}</div>}
         </div>
-        {e.links.length > 0 && (
+        {!highlights && e.links.length > 0 && (
           <ul class="st-cards" aria-label="Links">
             {e.links.map((l) => <li key={l.url}><Card l={l} /></li>)}
           </ul>
         )}
         {from && <div class="st-from">{from}</div>}
+        {walledIn !== undefined && <div class="st-from">{`Written in ${walledIn || "another room"}. Companions here do not point back to it.`}</div>}
         {hasReplies && <div class="st-replies">{replies}</div>}
       </div>
     </li>
@@ -258,7 +303,24 @@ function Card({ l }: { l: LinkCard }) {
   );
 }
 
-function Rail({ counts, total, current, onPick, extra }: { counts: TagCount[]; total: number; current: string | null; onPick: (t: string | null) => void; extra?: ComponentChildren }) {
+interface RoomChoice {
+  name?: string;
+  thisRoom: boolean;
+  onPick: (thisRoom: boolean) => void;
+}
+
+/** In a Room: which entries the stream shows, the ones written in this Room or all of them. */
+function RoomChips({ room }: { room: RoomChoice }) {
+  const where = room.name ? `in ${room.name}` : "in this room";
+  return (
+    <div class="st-rooms" role="group" aria-label="Which rooms">
+      <button type="button" class="chip st-room-chip" aria-pressed={room.thisRoom} title={`Only what you wrote ${where}`} onClick={() => room.onPick(true)}>This room</button>
+      <button type="button" class="chip st-room-chip" aria-pressed={!room.thisRoom} title="Everything in your stream" onClick={() => room.onPick(false)}>All rooms</button>
+    </div>
+  );
+}
+
+function Rail({ counts, total, current, onPick, extra, room }: { counts: TagCount[]; total: number; current: string | null; onPick: (t: string | null) => void; extra?: ComponentChildren; room?: RoomChoice }) {
   const items: { tag: string | null; label: string; count: number }[] = [{ tag: null, label: "All", count: total }, ...counts.map((c) => ({ tag: c.tag, label: `#${c.tag}`, count: c.count }))];
   const ul = useRef<HTMLUListElement>(null);
   // Arrow keys move along the lists; Tab enters at the one shown and leaves the rail.
@@ -275,6 +337,7 @@ function Rail({ counts, total, current, onPick, extra }: { counts: TagCount[]; t
   };
   return (
     <nav class="st-rail" aria-label="Lists">
+      {room && <RoomChips room={room} />}
       <h2 class="cap st-rail-head">Lists</h2>
       <ul class="st-lists" ref={ul} onKeyDown={onKeyDown}>
         {items.map((it) => {

@@ -313,12 +313,26 @@ export function marksByBlock(anchored: ReturnType<typeof anchorAll>): Map<number
 
 const quoteLines = (text: string) => text.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n");
 
+/**
+ * The mark a passage's colour gets at the start of its quote in a note sent to Notes, so Stream (in the Agent app) can draw it
+ * in that colour and a person reading the note in Notes still sees which colour it was. Only notes carry it: copies and the
+ * Agent hand-off do not. Stream keeps a copy of this table (apps/agent/src/core/stream/highlights.ts); apps cannot import
+ * each other, so a test there holds the same marks.
+ */
+export const NOTE_MARKS: Record<HighlightColor, string> = { yellow: "\u{1F7E1}", blue: "\u{1F535}", pink: "\u{1FA77}", green: "\u{1F7E2}" };
+
+/** What the Markdown of highlights carries: `marks` puts each passage's colour mark at the start of its quote (notes only). */
+export interface MarkdownOptions { marks?: boolean }
+
 /** One highlight as Markdown, ready to paste: the passage as a quote, and the thought beside it under it as plain text. */
-export const highlightMarkdown = (h: Pick<Highlight, "parts" | "note">): string => quoteLines(quoteOf(h)) + (h.note ? `\n\n${h.note}` : "");
+export const highlightMarkdown = (h: Pick<Highlight, "parts" | "note"> & { color?: HighlightColor }, o: MarkdownOptions = {}): string => {
+  const mark = o.marks && h.color ? `${NOTE_MARKS[h.color]} ` : "";
+  return quoteLines(mark + quoteOf(h)) + (h.note ? `\n\n${h.note}` : "");
+};
 
 /** Every highlight of a page as one note: its passages as quotes in reading order. The source is cited by Notes itself. */
-export function gatheredMarkdown(items: readonly Pick<Highlight, "parts" | "note">[]): string {
-  return inReadingOrder(items).map(highlightMarkdown).join("\n\n");
+export function gatheredMarkdown(items: readonly (Pick<Highlight, "parts" | "note"> & { color?: HighlightColor })[], o: MarkdownOptions = {}): string {
+  return inReadingOrder(items).map((h) => highlightMarkdown(h, o)).join("\n\n");
 }
 
 /**
@@ -363,14 +377,14 @@ const pageHeading = (p: Pick<GatheredPage, "url" | "title">) => `## ${p.title ||
  * Highlights from several pages as one piece of Markdown, each page under a heading with its address so every passage keeps
  * its source. `max` (characters) stops before the highlight that would pass it; `cut` says how many were left out.
  */
-export function readingMarkdown(pages: readonly Pick<GatheredPage, "url" | "title" | "items">[], max = Infinity): { text: string; count: number; cut: number } {
+export function readingMarkdown(pages: readonly Pick<GatheredPage, "url" | "title" | "items">[], max = Infinity, o: MarkdownOptions = {}): { text: string; count: number; cut: number } {
   const out: string[] = [];
   let len = 0, count = 0, cut = 0;
   for (const p of pages) {
     const head = pageHeading(p);
     let started = false;
     for (const h of p.items) {
-      const md = highlightMarkdown(h);
+      const md = highlightMarkdown(h, o);
       const add = (started ? 0 : head.length + 2) + md.length + 2;
       if (len + add > max) { cut++; continue; }
       if (!started) { out.push(head); started = true; }
