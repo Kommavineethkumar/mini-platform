@@ -76,6 +76,24 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
   });
 
+  it("inserts the keyboard-selected bot without letting an old tag replace it", async () => {
+    const el = mount(view({ bots: [
+      { ...reviewer, title: "Review brief" },
+      { key: "k2", botId: "bot_full", title: "Review full", added: 2 },
+    ] }));
+    const area = must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"));
+    await type(area, "Thoughts @Rev");
+    const rows = el.querySelectorAll<HTMLButtonElement>(".fb-taglist button");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain("Review brief");
+    expect(rows[1]?.textContent).toContain("Review full");
+    const key = (key: string) => area.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await act(() => { key("ArrowDown"); key("Enter"); rows[0]!.click(); });
+    expect(area.value).toBe("Thoughts @Review full ");
+    expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
+    expect(el.textContent).not.toContain("Thoughts @Review full");
+  });
+
   it("asks for my bots when adding one, and removes one", async () => {
     const v = view();
     const el = mount(v);
