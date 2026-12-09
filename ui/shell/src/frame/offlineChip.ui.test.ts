@@ -115,3 +115,22 @@ it("with the lab off: no chip, no host read and no notice", async () => {
   await goOnline();
   expect(toasts.value).toHaveLength(0);
 });
+
+it("with the lab off nothing follows the network; turning it off mid-outage forgets it, and turning it on again while still offline shows it", async () => {
+  vi.spyOn(api, "policy").mockResolvedValue({ org: "o1", fetchedAt: Date.now() - 60_000 } as never);
+  act(() => { render(h(OfflineChip, {}), root); });
+  await goOffline();
+  expect(chip()).not.toBeNull();
+  act(() => { labPremended.value = false; });
+  await flush();
+  expect(chip()).toBeNull();
+  expect(offlineSince.value).toBeNull();
+  // The network comes back and goes again while the lab is off: no state is kept.
+  await goOnline();
+  await goOffline();
+  expect(offlineSince.value).toBeNull();
+  // Still offline when the lab comes back: the chip is there at once.
+  act(() => { labPremended.value = true; });
+  await flush();
+  expect(chip()).not.toBeNull();
+});

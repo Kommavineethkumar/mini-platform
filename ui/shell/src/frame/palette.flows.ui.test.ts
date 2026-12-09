@@ -406,6 +406,16 @@ describe("SRC-16: seed the bar from a selection", () => {
     await mount();
     expect(root.querySelector(".pal-seed")).toBeNull();
   });
+
+  it("the lab going off while the bar is open takes the attachment away", async () => {
+    select();
+    await mount();
+    expect(root.querySelector(".pal-seed")).not.toBeNull();
+    act(() => { labBar.value = false; });
+    await flush();
+    expect(root.querySelector(".pal-seed")).toBeNull();
+    expect(sections()).not.toContain("With the selected text");
+  });
 });
 
 describe("SRC-05: open an app from the launcher strip", () => {

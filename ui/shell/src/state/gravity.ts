@@ -140,12 +140,28 @@ export function wireGravity(): void {
   effect(() => {
     const on = labGravity.value;
     const list = entries.value;
-    if (!on) { track = GRAVITY_IDLE; return; }
+    if (!on) {
+      track = GRAVITY_IDLE;
+      returns = {};
+      for (const t of cueTimers.values()) clearTimeout(t);
+      cueTimers.clear();
+      if (floated.peek().size) floated.value = new Set();
+      return;
+    }
     gravityTick(Date.now(), list);
   });
   // Dwell keeps adding while a tab stays focused; hiding the window ends the visit.
-  visibleInterval(() => gravityTick(), TICK_MS);
-  if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => gravityTick());
+  // The clock and the listener exist only while the lab is on: with it off nothing is left running.
+  effect(() => {
+    if (!labGravity.value) return undefined;
+    const stop = visibleInterval(() => gravityTick(), TICK_MS);
+    const onVisibility = (): void => gravityTick();
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+    };
+  });
   if (typeof window !== "undefined") {
     window.addEventListener("storage", (ev) => {
       if (ev.key === WEIGHTS_KEY) gravityWeights.value = parseWeights(readJson(WEIGHTS_KEY));

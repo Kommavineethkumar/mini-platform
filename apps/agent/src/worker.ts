@@ -410,8 +410,10 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   const store = new AgentStore(platform.store);
   const kind = ctx.actor?.kind;
   const runId = kind === "agent" && typeof ctx.task === "string" && ctx.task ? ctx.task : undefined;
-  const run = runId ? await store.getRun(runId).catch(() => undefined) : undefined;
-  const conv = run ? await store.getConversation(run.conversationId).catch(() => undefined) : undefined;
+  // A failed read of the run's record is an error, not "no run": without the record the call would lose its Room (Customs)
+  // and the chat's memory-off switch, and a note kept in one Room would read from another.
+  const run = runId ? await store.getRun(runId) : undefined;
+  const conv = run ? await store.getConversation(run.conversationId) : undefined;
   const web = run ? [...new Set(run.sources.map((s) => hostOf(s.url)).filter(Boolean))].slice(0, 3) : undefined;
   // Notebook (labs): what other tools the run had read when it saves, kept as provenance beside `web`.
   const tools = run ? toolsRead(run.steps, OWN_TOOLS) : undefined;

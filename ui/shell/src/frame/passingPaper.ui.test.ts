@@ -228,6 +228,7 @@ describe("end times", () => {
 describe("the owner's strip, asks for it back, and windows", () => {
   const birchPlace = { roomId: "rm_bbbb2222", key: "c1", appId: item.appId, viewId: "main" };
   const birch = { userId: "room:rm_bbbb2222", name: "Client Birch" };
+  beforeEach(() => { labPaper.value = true; });
   function lent(mode: "lend" | "give" = "lend") {
     const r = recordPass({ pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes" }, mode, holder: birch, place: birchPlace, from: { name: "Research", roomId: "rm_aaaa1111", key: "c0" } });
     if (!r.ok) throw new Error(r.message);
