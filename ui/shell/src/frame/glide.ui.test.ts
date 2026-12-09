@@ -10,7 +10,8 @@ import { glideCommand } from "./glideCommands";
 import { columnSlots, type ShellLayout, type ViewItem } from "../state/layout";
 import { apps, canUndoLayoutChange, focusedId, islands, layout, undoLayout } from "../state/store";
 import { labGlide, resetLabsForTest } from "../state/labs";
-import { glideRequest, requestGlide, resetGlideForTest } from "../state/glideStore";
+import { glideFromFrame, glideRequest, requestGlide, resetGlideForTest } from "../state/glideStore";
+import * as bridge from "./bridge";
 import { PALETTE_COMMANDS } from "./commands";
 
 const app = (id: string, name = id.toUpperCase()) => ({ id, enabled: true, scope: { kind: "user" }, manifest: { name, capabilities: [], entry: { ui: "ui/index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
@@ -305,5 +306,102 @@ describe("Glide: keys, the lab switch and landing on the right view", () => {
     expect(overlay()).toBeNull();
     act(() => { requestGlide(1, false); });
     expect(overlay()).not.toBeNull();
+  });
+});
+
+// Keyboard focus inside an app's frame keeps the key from the shell's window: the frame's SDK runtime forwards the chord
+// (`shell.glide`), and Frame.tsx hands it to `glideFromFrame`. That is where a person almost always is.
+describe("Glide from inside an app frame", () => {
+  const three = (): ShellLayout => ({ mode: 1, items: [item("a"), item("b"), item("c")] });
+  const fromFrame = (a: Parameters<typeof glideFromFrame>[0]) => act(() => { glideFromFrame(a); });
+
+  it("opens on a forwarded Tab, moves on the next ones, and lands when the frame says Control was let go", () => {
+    labGlide.value = true;
+    mount(three());
+    fromFrame("next");
+    expect(overlay()).not.toBeNull();
+    expect(selected()).toBe("b1");
+    fromFrame("next");
+    expect(selected()).toBe("c1");
+    fromFrame("back");
+    expect(selected()).toBe("b1");
+    fromFrame("release");
+    expect(overlay()).toBeNull();
+    expect(front()).toBe("b1");
+    expect(focusedId.value).toBe("b1");
+  });
+
+  it("lands when the shell's own window hears the keyup after a forwarded Tab", () => {
+    labGlide.value = true;
+    mount(three());
+    fromFrame("next");
+    key("keyup", "Control");
+    expect(overlay()).toBeNull();
+    expect(front()).toBe("b1");
+  });
+
+  it("does nothing with the lab off, whatever a frame sends", () => {
+    mount(three());
+    fromFrame("next");
+    fromFrame("release");
+    expect(overlay()).toBeNull();
+    expect(glideRequest.value).toBeNull();
+    expect(front()).toBe("a1");
+    // And nothing was kept for a later switch-on.
+    act(() => { labGlide.value = true; });
+    expect(overlay()).toBeNull();
+  });
+
+  it("a release with nothing open, or after a landing, changes nothing", () => {
+    labGlide.value = true;
+    mount(three());
+    fromFrame("release");
+    expect(overlay()).toBeNull();
+    expect(front()).toBe("a1");
+    fromFrame("next");
+    fromFrame("release");
+    fromFrame("release");
+    expect(front()).toBe("b1");
+  });
+
+  it("a release does not land a canvas opened from the palette", () => {
+    labGlide.value = true;
+    mount(three());
+    act(() => { requestGlide(1, false); });
+    fromFrame("release");
+    expect(overlay()).not.toBeNull();
+  });
+
+  it("a forwarded Tab opens nothing behind a dialog", () => {
+    labGlide.value = true;
+    mount(three());
+    const dialog = document.createElement("div");
+    dialog.setAttribute("aria-modal", "true");
+    document.body.appendChild(dialog);
+    try {
+      fromFrame("next");
+      expect(overlay()).toBeNull();
+    } finally { dialog.remove(); }
+  });
+
+  it("a lost keyup never leaves it open: the first pointer move without Control lands", () => {
+    labGlide.value = true;
+    mount(three());
+    fromFrame("next");
+    act(() => { window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, ctrlKey: true })); });
+    expect(overlay()).not.toBeNull(); // Control is still down
+    act(() => { window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true })); });
+    expect(overlay()).toBeNull();
+    expect(front()).toBe("b1");
+  });
+
+  it("tells every frame to forward the chord only while the lab is on", () => {
+    const sent = vi.spyOn(bridge, "broadcast").mockImplementation(() => {});
+    mount(three());
+    expect(sent).not.toHaveBeenCalled(); // off: no frame is told anything, so none listens for the chord
+    act(() => { labGlide.value = true; });
+    expect(sent.mock.calls).toEqual([[{ type: "shell.chords", glide: true }]]);
+    act(() => { labGlide.value = false; });
+    expect(sent.mock.calls.at(-1)).toEqual([{ type: "shell.chords", glide: false }]);
   });
 });

@@ -13,6 +13,10 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.hyper", code: "KeyS" })).toEqual({ type: "shell.hyper", code: "KeyS" });
     expect(ok({ mini: 1, type: "shell.hyper", code: "<b>" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.key" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.glide", act: "next" })).toEqual({ type: "shell.glide", act: "next" });
+    expect(ok({ mini: 1, type: "shell.glide", act: "release", key: "Control" })).toEqual({ type: "shell.glide", act: "release" });
+    expect(ok({ mini: 1, type: "shell.glide", act: "open" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.glide" })).toBeNull();
   });
   it("accepts only the frame we created", () => {
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: {} }), win)).toBeNull();

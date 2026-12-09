@@ -38,7 +38,7 @@ import { clearLassoSelection, setLassoSelection, toShellRect } from "../state/la
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
-import { labPremended } from "../state/labSignals";
+import { labGlide, labPremended } from "../state/labSignals";
 import { ErrorState } from "../pages/common/ui";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
@@ -330,6 +330,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             // A frame that loads after the setting or the layout changed still starts from the right values.
             post(reg.ctx, { type: "motion", motion: motionNow, ...(getMotion() === "off" ? { off: true } : {}) });
             post(reg.ctx, { type: "sidebar", visible: sidebarNow });
+            // Glide's chord (lab `labs.glide`) is forwarded by the frame only while the lab is on; nothing is sent with it off.
+            if (labGlide.peek()) post(reg.ctx, { type: "shell.chords", glide: true });
             post(reg.ctx, { type: "audience", audience: audienceNow });
             if (a.id === DASHBOARD_APP) { postToDashboard(); postDashWrite(); void postLibraryToDashboard(); }
           } catch (e) {

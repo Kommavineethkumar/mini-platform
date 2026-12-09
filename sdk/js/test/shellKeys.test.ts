@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SHELL_KEYS, hyperCodeOf, isHyperCode, isShellKey, shellKeyOf } from "@mini/types/shellKeys";
-import { installShellKeys } from "../src/shellKeys";
+import { SHELL_KEYS, hyperCodeOf, isGlideAct, isGlideChord, isHyperCode, isShellKey, shellKeyOf } from "@mini/types/shellKeys";
+import { installGlideKeys, installShellKeys } from "../src/shellKeys";
 
 type Key = Partial<KeyboardEvent> & { key: string };
 const setup = (mac: boolean) => {
@@ -85,5 +85,98 @@ describe("installShellKeys", () => {
   });
   it("does nothing without a window", () => {
     expect(() => installShellKeys({ post() {} }, {} as Document)()).not.toThrow();
+  });
+});
+
+// Glide (the shell's lab `labs.glide`): the frame forwards Control+Tab only while the shell says the lab is on.
+describe("installGlideKeys", () => {
+  const setupGlide = () => {
+    const posts: { type: string; payload: Record<string, unknown> }[] = [];
+    const handlers = new Map<string, { f: (e: KeyboardEvent) => void; capture: boolean }>();
+    const doc = { defaultView: {
+      addEventListener: (t: string, f: (e: KeyboardEvent) => void, capture?: boolean) => { handlers.set(t, { f, capture: capture === true }); },
+      removeEventListener: (t: string) => { handlers.delete(t); },
+    } } as unknown as Document;
+    const stop = installGlideKeys({ post: (type, payload) => { posts.push({ type, payload }); } }, doc);
+    const fire = (type: "keydown" | "keyup", k: Key) => {
+      const seen = { prevented: false, stopped: false };
+      const e = { isTrusted: true, defaultPrevented: false, isComposing: false, repeat: false, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...k,
+        preventDefault() { seen.prevented = true; }, stopPropagation() { seen.stopped = true; } } as unknown as KeyboardEvent;
+      handlers.get(type)?.f(e);
+      return seen;
+    };
+    const blur = () => handlers.get("blur")?.f({} as KeyboardEvent);
+    return { posts, handlers, stop, fire, blur };
+  };
+
+  it("the chord is Control+Tab, never with Command or Alt", () => {
+    expect(isGlideChord({ key: "Tab", ctrlKey: true, metaKey: false, altKey: false })).toBe(true);
+    expect(isGlideChord({ key: "Tab", ctrlKey: true, metaKey: true, altKey: false })).toBe(false);
+    expect(isGlideChord({ key: "Tab", ctrlKey: true, metaKey: false, altKey: true })).toBe(false);
+    expect(isGlideChord({ key: "Tab", ctrlKey: false, metaKey: false, altKey: false })).toBe(false);
+    expect(["next", "back", "release"].every(isGlideAct)).toBe(true);
+    expect(isGlideAct("open")).toBe(false);
+    expect(isGlideAct(undefined)).toBe(false);
+  });
+
+  it("forwards Tab and Shift+Tab with Control held, and keeps them from the app", () => {
+    const { posts, fire, handlers } = setupGlide();
+    // Before the app's own handlers: a terminal or an editor takes Tab and stops it.
+    expect(handlers.get("keydown")?.capture).toBe(true);
+    expect(fire("keydown", { key: "Tab", ctrlKey: true })).toEqual({ prevented: true, stopped: true });
+    expect(fire("keydown", { key: "Tab", ctrlKey: true, shiftKey: true })).toEqual({ prevented: true, stopped: true });
+    expect(posts).toEqual([{ type: "shell.glide", payload: { act: "next" } }, { type: "shell.glide", payload: { act: "back" } }]);
+  });
+
+  it("a held Tab is one move, and stays with the shell", () => {
+    const { posts, fire } = setupGlide();
+    fire("keydown", { key: "Tab", ctrlKey: true });
+    expect(fire("keydown", { key: "Tab", ctrlKey: true, repeat: true })).toEqual({ prevented: true, stopped: true });
+    expect(posts).toHaveLength(1);
+  });
+
+  it("leaves every other key alone: plain Tab, Control with another key, a system switcher's chord, a script's event", () => {
+    const { posts, fire } = setupGlide();
+    const untouched = { prevented: false, stopped: false };
+    expect(fire("keydown", { key: "Tab" })).toEqual(untouched);
+    expect(fire("keydown", { key: "Tab", shiftKey: true })).toEqual(untouched);
+    expect(fire("keydown", { key: "c", ctrlKey: true })).toEqual(untouched);
+    expect(fire("keydown", { key: "Tab", ctrlKey: true, metaKey: true })).toEqual(untouched);
+    expect(fire("keydown", { key: "Tab", ctrlKey: true, altKey: true })).toEqual(untouched);
+    expect(fire("keydown", { key: "Tab", ctrlKey: true, isTrusted: false } as Key)).toEqual(untouched);
+    expect(fire("keydown", { key: "Tab", ctrlKey: true, isComposing: true })).toEqual(untouched);
+    expect(posts).toEqual([]);
+  });
+
+  it("says when Control comes up while the frame still has the keyboard, once", () => {
+    const { posts, fire } = setupGlide();
+    fire("keyup", { key: "Control" }); // no Tab went to the shell: an ordinary Control press is the app's own
+    expect(posts).toEqual([]);
+    fire("keydown", { key: "Tab", ctrlKey: true });
+    fire("keyup", { key: "Tab", ctrlKey: true });
+    fire("keyup", { key: "Control" });
+    fire("keyup", { key: "Control" });
+    expect(posts).toEqual([{ type: "shell.glide", payload: { act: "next" } }, { type: "shell.glide", payload: { act: "release" } }]);
+  });
+
+  it("says nothing more once the keyboard has left the frame: the shell hears that keyup itself", () => {
+    const { posts, fire, blur } = setupGlide();
+    fire("keydown", { key: "Tab", ctrlKey: true });
+    blur();
+    fire("keyup", { key: "Control" });
+    expect(posts).toEqual([{ type: "shell.glide", payload: { act: "next" } }]);
+  });
+
+  it("stopping takes every listener off, so the app has Ctrl+Tab back", () => {
+    const { posts, fire, stop, handlers } = setupGlide();
+    expect([...handlers.keys()].sort()).toEqual(["blur", "keydown", "keyup"]);
+    stop();
+    expect(handlers.size).toBe(0);
+    expect(fire("keydown", { key: "Tab", ctrlKey: true })).toEqual({ prevented: false, stopped: false });
+    expect(posts).toEqual([]);
+  });
+
+  it("does nothing without a window", () => {
+    expect(() => installGlideKeys({ post() {} }, {} as Document)()).not.toThrow();
   });
 });
