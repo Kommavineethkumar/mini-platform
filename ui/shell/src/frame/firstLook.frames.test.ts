@@ -48,7 +48,7 @@ describe("one piece whatever paints it", () => {
   });
 
   it("keeps Mini's own look without a frame: the accent card, its ink, and the button the other way round", () => {
-    expect(rule(".flk")).toMatch(/background:\s*var\(--accent\);\s*color:\s*var\(--on-accent\)/);
+    expect(rule(".flk")).toMatch(/background:\s*var\(--accent-fill\);\s*color:\s*var\(--on-accent\)/);
     expect(rule(".flk-btn")).toMatch(/background:\s*var\(--on-accent\);\s*color:\s*var\(--accent\)/);
   });
 
