@@ -169,6 +169,32 @@ it("requires inline delete confirmation and removes the item after confirmation"
   expect(host.textContent).toContain("Your vault is ready for its first item");
 });
 
+it("retires a canceled delete, requests one confirmed deletion, and keeps a later review open", async () => {
+  mock.items = [
+    { id: "v1", kind: "note", name: "First fixture note" },
+    { id: "v2", kind: "note", name: "Second fixture note" },
+  ];
+  let finish: () => void = () => { throw new Error("No pending deletion"); };
+  mock.remove.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ ok: true, id: "v1" });
+  }));
+  await act(async () => render(<App />, host)); await flush();
+  const select = (index: number) => host.querySelectorAll<HTMLButtonElement>(".item")[index]!.click();
+  await act(() => select(0));
+  await act(() => press("Delete"));
+  await act(() => { const confirm = button("Confirm delete")!; press("Cancel"); confirm.click(); });
+  expect(mock.remove).not.toHaveBeenCalled();
+  await act(() => press("Delete"));
+  await act(() => { const confirm = button("Confirm delete")!; confirm.click(); confirm.click(); });
+  expect(mock.remove.mock.calls).toEqual([["v1"]]);
+  await act(() => select(1));
+  await act(() => press("Delete"));
+  await act(() => finish()); await flush();
+  expect(host.querySelector(".detail h3")?.textContent).toBe("Second fixture note");
+  expect(button("Confirm delete")).toBeDefined();
+  expect(host.querySelectorAll(".item")).toHaveLength(1);
+});
+
 it("shows locked-vault status and disables item creation", async () => {
   mock.locked = true;
   await act(async () => render(<App />, host)); await flush();
