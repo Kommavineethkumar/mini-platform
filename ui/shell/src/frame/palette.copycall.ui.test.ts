@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-// "Copy as call" (Labs: labs.copycall, frontier.html#copy-as-call, BUILD.md row 20): with the lab on, holding ⌥ (Alt)
+// "Copy as call" (Labs: labs.copycall, frontier.html#copy-as-call, BUILD.md row 20): with the lab on, holding ⌥ on a Mac
 // shows each action row's `mini call` line with Copy; ⌥C copies the selected row's line. Values are placeholders from
-// the action's input schema, never what was typed. With the lab off, holding ⌥ changes nothing.
+// the action's input schema, never what was typed. With the lab off, holding ⌥ changes nothing. "Show calls" in the
+// footer, or ⇧⌘. (Ctrl+Shift+. elsewhere), shows them without a held key until the palette closes; on Windows and Linux a
+// lone Alt is not listened for, since it can open the native menu bar.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -11,6 +13,12 @@ import { labBar, labCopyCall } from "../state/labs";
 import { Palette } from "./Palette";
 import { callLine, placeholderInput, shellWord } from "./palette/call";
 import { schemaToFields } from "../state/schema";
+import { platformKind } from "@mini/kit";
+import { SHELL_KEYS } from "@mini/types/shellKeys";
+import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey, isShowCallsKey } from "./palette/callToggle";
+import { COPY_CALL_ROWS, SHORTCUTS, findShortcuts } from "./Overlays";
+import { PALETTE_COMMANDS } from "./commands";
+import { DEFAULT_KEYS, HYPER_DEFAULTS, canonical, type Os } from "../state/shortcutsModel";
 
 const NOTES = "dev.mini.notes";
 const SCHEMA = { type: "object", properties: { title: { type: "string" }, pinned: { type: "boolean" }, size: { type: "integer" } }, required: ["title", "size"] };
@@ -31,6 +39,11 @@ const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { 
 const input = () => root.querySelector<HTMLInputElement>(".pal-head input")!;
 const lines = () => [...root.querySelectorAll(".pal-call")].map((s) => s.textContent);
 const alt = async (down: boolean) => { act(() => { window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key: "Alt", altKey: down, bubbles: true })); }); await flush(); };
+/** Make the page report a platform (the palette reads it each render through the kit's platformKind). */
+const setPlatform = (platform: string) => { Object.defineProperty(navigator, "platform", { configurable: true, get: () => platform }); };
+const chord = async (target: EventTarget, init: KeyboardEventInit) => { act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init })); }); await flush(); };
+const showCallsKey = (mac: boolean): KeyboardEventInit => ({ key: ">", code: "Period", shiftKey: true, metaKey: mac, ctrlKey: !mac });
+const toggleBtn = () => root.querySelector<HTMLButtonElement>(".pal-call-toggle");
 const type = async (text: string) => { act(() => { input().value = text; input().dispatchEvent(new Event("input", { bubbles: true })); }); await flush(); };
 
 beforeEach(() => {
@@ -49,6 +62,7 @@ afterEach(() => {
   labCopyCall.value = false;
   paletteOpen.value = false;
   vi.unstubAllGlobals(); vi.clearAllMocks();
+  delete (navigator as unknown as Record<string, unknown>).platform;
 });
 
 describe("copy as call: switch off", () => {
@@ -66,13 +80,13 @@ describe("copy as call: switch off", () => {
   });
 });
 
-describe("copy as call: switch on", () => {
-  beforeEach(() => { labCopyCall.value = true; });
+describe("copy as call: switch on, holding Option on a Mac", () => {
+  beforeEach(() => { labCopyCall.value = true; setPlatform("MacIntel"); });
 
   it("⌥ shows each action row's line in its description; releasing it hides them", async () => {
     act(() => render(h(Palette, {}), root)); await flush();
     expect(lines()).toEqual([]);
-    expect(root.querySelector(".pal-foot")!.textContent).toContain("show calls");
+    expect(root.querySelector(".pal-foot")!.textContent).toContain("hold for calls");
     await alt(true);
     expect(lines()).toEqual([`mini call notes.create.v2 '{"title":"<title>","size":<size>}'`, "mini call notes.list.v1"]);
     const row = root.querySelector<HTMLElement>(".pal-item.with-call")!;
@@ -127,5 +141,157 @@ describe("callLine", () => {
   it("quotes for the shell only when needed", () => {
     expect(shellWord("notes.create.v1")).toBe("notes.create.v1");
     expect(shellWord(`{"a":"it's"}`)).toBe(`'{"a":"it'\\''s"}'`);
+  });
+});
+
+describe("copy as call: Show calls, no held key", () => {
+  beforeEach(() => { labCopyCall.value = true; });
+
+  it("on Linux a held Alt shows nothing; Show calls does, until pressed again", async () => {
+    setPlatform("Linux x86_64");
+    act(() => render(h(Palette, {}), root)); await flush();
+    const foot = () => root.querySelector(".pal-foot")!.textContent!;
+    expect(foot()).not.toContain("⌥");
+    expect(foot()).not.toContain("hold for calls");
+    expect(foot()).toContain("Ctrl+Shift+.");
+    await alt(true);
+    expect(lines()).toEqual([]);
+    await alt(false);
+    expect(toggleBtn()!.getAttribute("aria-pressed")).toBe("false");
+    expect(toggleBtn()!.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+.");
+    act(() => { toggleBtn()!.click(); }); await flush();
+    expect(toggleBtn()!.getAttribute("aria-pressed")).toBe("true");
+    expect(lines()).toEqual([`mini call notes.create.v2 '{"title":"<title>","size":<size>}'`, "mini call notes.list.v1"]);
+    expect(foot()).toContain("Ctrl+C");
+    expect(foot()).toContain("hide calls");
+    expect(document.activeElement).toBe(input());
+    // Typing keeps them shown (they stay for the session, not for one query).
+    await type("list");
+    expect(lines()).toEqual(["mini call notes.list.v1"]);
+    act(() => { toggleBtn()!.click(); }); await flush();
+    expect(lines()).toEqual([]);
+  });
+
+  it("Ctrl+Shift+. toggles from the search field and from a row's form on Windows", async () => {
+    setPlatform("Win32");
+    expect(platformKind()).toBe("windows");
+    act(() => render(h(Palette, {}), root)); await flush();
+    await chord(input(), showCallsKey(false));
+    expect(lines().length).toBe(2);
+    await chord(root.querySelector<HTMLInputElement>("#pf_title")!, showCallsKey(false));
+    expect(lines()).toEqual([]);
+    // ⇧⌘ on Windows is the Windows key, not the chord.
+    await chord(input(), showCallsKey(true));
+    expect(lines()).toEqual([]);
+  });
+
+  it("Ctrl+C copies the selected row's call while shown and nothing is selected; selected text copies as usual", async () => {
+    setPlatform("Linux x86_64");
+    act(() => render(h(Palette, {}), root)); await flush();
+    // Not shown: Ctrl+C is left alone.
+    await chord(input(), { key: "c", code: "KeyC", ctrlKey: true });
+    expect(writeText).not.toHaveBeenCalled();
+    await chord(input(), showCallsKey(false));
+    await chord(input(), { key: "c", code: "KeyC", ctrlKey: true });
+    expect(writeText).toHaveBeenLastCalledWith(`mini call notes.create.v2 '{"title":"<title>","size":<size>}'`);
+    writeText.mockClear();
+    await type("notes");
+    act(() => { input().setSelectionRange(0, 3); });
+    const e = new KeyboardEvent("keydown", { key: "c", code: "KeyC", ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => { input().dispatchEvent(e); }); await flush();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("on a Mac ⇧⌘. keeps the calls shown after Option is let go", async () => {
+    setPlatform("MacIntel");
+    act(() => render(h(Palette, {}), root)); await flush();
+    await chord(input(), showCallsKey(true));
+    expect(lines().length).toBe(2);
+    await alt(true); await alt(false);
+    expect(lines().length).toBe(2);
+    expect(root.querySelector(".pal-foot")!.textContent).toContain("⌥C");
+  });
+
+  it("stays on for that palette session only", async () => {
+    setPlatform("Linux x86_64");
+    act(() => render(h(Palette, {}), root)); await flush();
+    act(() => { toggleBtn()!.click(); }); await flush();
+    expect(lines().length).toBe(2);
+    act(() => render(null, root)); await flush();
+    act(() => render(h(Palette, {}), root)); await flush();
+    expect(lines()).toEqual([]);
+    expect(toggleBtn()!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("with the switch off there is no toggle and the chord does nothing", async () => {
+    labCopyCall.value = false;
+    setPlatform("Linux x86_64");
+    act(() => render(h(Palette, {}), root)); await flush();
+    expect(toggleBtn()).toBeNull();
+    const e = new KeyboardEvent("keydown", { ...showCallsKey(false), bubbles: true, cancelable: true });
+    act(() => { input().dispatchEvent(e); }); await flush();
+    expect(e.defaultPrevented).toBe(false);
+    expect(lines()).toEqual([]);
+  });
+});
+
+describe("callToggle: platform", () => {
+  const nav = (platform: string, extra: Record<string, unknown> = {}) => ({ platform, userAgent: "", ...extra });
+  it("only Apple keyboards hold Option for calls", () => {
+    expect(holdShowsCalls(platformKind(nav("MacIntel")))).toBe(true);
+    expect(holdShowsCalls(platformKind(nav("iPad")))).toBe(true);
+    expect(holdShowsCalls(platformKind(nav("Win32")))).toBe(false);
+    expect(holdShowsCalls(platformKind(nav("Linux x86_64")))).toBe(false);
+    expect(holdShowsCalls(platformKind(nav("", { userAgentData: { platform: "Windows" } })))).toBe(false);
+    expect(holdShowsCalls("other")).toBe(false);
+  });
+  it("reads the chord from the physical key and the platform's command key", () => {
+    const k = (o: Partial<KeyboardEvent>) => ({ key: ">", code: "Period", ctrlKey: false, altKey: false, shiftKey: true, metaKey: false, ...o });
+    expect(isShowCallsKey(k({ metaKey: true }), "mac")).toBe(true);
+    expect(isShowCallsKey(k({ ctrlKey: true }), "mac")).toBe(false);
+    expect(isShowCallsKey(k({ ctrlKey: true }), "windows")).toBe(true);
+    expect(isShowCallsKey(k({ ctrlKey: true }), "linux")).toBe(true);
+    expect(isShowCallsKey(k({ ctrlKey: true, altKey: true }), "linux")).toBe(false);
+    expect(isShowCallsKey(k({ ctrlKey: true, repeat: true }), "linux")).toBe(false);
+    // The Voice island's end key (⌘. / Ctrl+.) has no Shift and is not this chord.
+    expect(isShowCallsKey(k({ ctrlKey: true, shiftKey: false, key: "." }), "linux")).toBe(false);
+    expect(ariaShowCalls("mac")).toBe("Meta+Shift+.");
+    expect(ariaShowCalls("windows")).toBe("Control+Shift+.");
+  });
+  it("copies with ⌥C anywhere and the copy key only while shown with nothing selected", () => {
+    const c = (o: Partial<KeyboardEvent>) => ({ key: "c", code: "KeyC", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...o });
+    expect(isCopyCallKey(c({ altKey: true, key: "ç" }), "mac", false, false)).toBe(true);
+    expect(isCopyCallKey(c({ metaKey: true }), "mac", true, false)).toBe(true);
+    expect(isCopyCallKey(c({ metaKey: true }), "mac", false, false)).toBe(false);
+    expect(isCopyCallKey(c({ ctrlKey: true }), "linux", true, true)).toBe(false);
+    expect(isCopyCallKey(c({ ctrlKey: true }), "linux", true, false)).toBe(true);
+    expect(copyCallKey("mac")).toBe("Alt+C");
+    expect(copyCallKey("windows")).toBe("Mod+C");
+  });
+});
+
+describe("callToggle: no clash with listed shortcuts", () => {
+  const oses: Os[] = ["mac", "windows", "linux"];
+  it("the chord is held by nothing the shell, the Hyper layer, the palette or the Voice island already uses", () => {
+    for (const os of oses) {
+      const mine = canonical(SHOW_CALLS_KEY, os);
+      expect(mine).toBe("Mod+Shift+.");
+      const taken = [
+        ...Object.values(DEFAULT_KEYS), ...Object.values(HYPER_DEFAULTS), ...SHELL_KEYS,
+        ...PALETTE_COMMANDS.flatMap((c) => (c.shortcut ? [c.shortcut] : [])),
+        ...SHORTCUTS.flatMap(([, rows]) => rows.flatMap(([, k]) => (typeof k === "object" && !Array.isArray(k) ? [k.sc] : []))),
+        // The palette's own keys and the Voice island's end key (frame/voice/IslandHost.tsx).
+        "Mod+Enter", ...Array.from({ length: 9 }, (_, i) => `Mod+${i + 1}`), "Mod+.", "Alt+C",
+      ].map((k) => canonical(k, os));
+      expect(taken).not.toContain(mine);
+    }
+  });
+  it("the ⌘/ sheet lists it under Palette only while the switch is on", () => {
+    const palette = (groups: ReturnType<typeof findShortcuts>) => groups.find(([g]) => g === "Palette")![1].map(([n]) => n);
+    expect(palette(findShortcuts(""))).not.toContain(COPY_CALL_ROWS[0]![0]);
+    expect(palette(findShortcuts("", COPY_CALL_ROWS))).toContain("Show or hide call lines (Copy as call)");
+    expect(findShortcuts("call lines", COPY_CALL_ROWS).map(([g]) => g)).toEqual(["Palette"]);
+    expect(findShortcuts("").length).toBe(SHORTCUTS.length);
   });
 });

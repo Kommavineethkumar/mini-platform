@@ -14,7 +14,8 @@ import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { labTide, labTideLine } from "../state/labSignals";
+import { labCopyCall, labTide, labTideLine } from "../state/labSignals";
+import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { TideLine } from "./TideLine";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
@@ -159,15 +160,21 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
   ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"]]],
 ];
+/** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
+export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
+/** The sheet's rows, with `palette` added to the Palette group. */
+const withPaletteRows = (palette: [string, Keys][]): [string, [string, Keys][]][] =>
+  palette.length ? SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, g === "Palette" ? [...rows, ...palette] : rows]) : SHORTCUTS;
 /** The groups whose rows name `query` (case-insensitive); groups with no match drop out. Exported for tests. */
-export function findShortcuts(query: string): [string, [string, Keys][]][] {
+export function findShortcuts(query: string, palette: [string, Keys][] = []): [string, [string, Keys][]][] {
   const q = query.trim().toLowerCase();
-  if (!q) return SHORTCUTS;
-  return SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, rows.filter(([n]) => n.toLowerCase().includes(q))]).filter(([, rows]) => rows.length > 0);
+  const all = withPaletteRows(palette);
+  if (!q) return all;
+  return all.map(([g, rows]): [string, [string, Keys][]] => [g, rows.filter(([n]) => n.toLowerCase().includes(q))]).filter(([, rows]) => rows.length > 0);
 }
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
-  const groups = findShortcuts(query);
+  const groups = findShortcuts(query, labCopyCall.value ? COPY_CALL_ROWS : []);
   void activeBindings.value; // keys the person moved show where they are now (Settings › Shortcuts)
   /** A default key as it is now: moved, removed, or still the default. */
   const keyNow = (k: string): ComponentChildren => {

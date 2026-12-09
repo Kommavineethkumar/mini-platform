@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, modKey, modPressed, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api } from "../api/client";
@@ -20,6 +20,7 @@ import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, t
 import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } from "./palette/barPanes";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
+import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey, isShowCallsKey } from "./palette/callToggle";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
 import { galleryList } from "../pages/themes/themesModel";
 import { wipeToTarget } from "../state/themeWipe";
@@ -313,6 +314,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [values, setValues] = useState<FormValues>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const root = useRef<HTMLDivElement>(null);
+  // "Copy as call": calls turned on with "Show calls" (or its chord) stay on until this palette session ends.
+  const [callsPinned, setCallsPinned] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const firstField = useRef<HTMLElement | null>(null);
 
@@ -329,6 +332,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       setSel(0);
       setEditingSnippet(false);
       setClue(false);
+      setCallsPinned(false);
       closeFloatingPalette();
       return;
     }
@@ -360,6 +364,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     setSel(0);
     setEditingSnippet(false);
     setClue(false);
+    setCallsPinned(false);
     // Half-remembered (labs.recall) in the floating palette: the switch, the record and "Not it" are read afresh each time
     // it is shown, since this window stays alive while hidden and the main window is the one that records.
     void refreshRecallForFloating();
@@ -629,13 +634,16 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     return ctx ? barPreview(curCommand, ctx) : null;
   }, [curCommand, anchoredTo, place, wW, wH, lay]);
 
-  // "Copy as call" (labs.copycall): while ⌥ (Alt) is held, each action row shows its `mini call` line with Copy. Off: no
-  // listener, nothing shown.
+  // "Copy as call" (labs.copycall): each action row shows its `mini call` line with Copy while ⌥ is held (on a Mac only:
+  // elsewhere a lone Alt can open the native menu bar, so it is not listened for), or after "Show calls" or its chord
+  // (palette/callToggle.ts) until the palette closes. Off: no listener, nothing shown.
   const callOn = labCopyCall.value;
+  const plat = platformKind();
+  const holdOn = callOn && holdShowsCalls(plat);
   const [altHeld, setAltHeld] = useState(false);
   const altRef = useRef(false);
   useEffect(() => {
-    if (!callOn) { setAltHeld(false); return; }
+    if (!holdOn) { altRef.current = false; setAltHeld(false); return; }
     const sync = (e: KeyboardEvent) => {
       const held = e.key === "Alt" ? e.type === "keydown" : e.altKey;
       if (held !== altRef.current) { altRef.current = held; setAltHeld(held); }
@@ -645,8 +653,25 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     window.addEventListener("keyup", sync, true);
     window.addEventListener("blur", drop);
     return () => { window.removeEventListener("keydown", sync, true); window.removeEventListener("keyup", sync, true); window.removeEventListener("blur", drop); drop(); };
-  }, [callOn]);
-  const showCalls = callOn && altHeld && !locked;
+  }, [holdOn]);
+  useEffect(() => { if (!callOn) setCallsPinned(false); }, [callOn]);
+  const toggleCalls = () => {
+    const next = !callsPinned;
+    setCallsPinned(next);
+    setSaid(next ? "Showing each action's call line until the palette closes." : "Call lines hidden.");
+  };
+  // The chord works from anywhere in the palette (the search field or a row's form), read before the fields see it.
+  useEffect(() => {
+    if (!callOn) return;
+    const onDown = (e: KeyboardEvent) => {
+      if (!isShowCallsKey(e, plat) || !root.current?.contains(e.target as Node)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!locked) toggleCalls();
+    };
+    window.addEventListener("keydown", onDown, true);
+    return () => window.removeEventListener("keydown", onDown, true);
+  });
+  const showCalls = callOn && !locked && (callsPinned || (holdOn && altHeld));
   /** The row's `mini call` line, its input as placeholders from the action's schema (never the form's values). */
   const callOf = (it: PaletteItem | undefined): string | null => (it?.kind === "action" ? callLine(it.data as ActionInfo, schemaToFields((it.data as ActionInfo).input)) : null);
   const copyCall = (it: PaletteItem | undefined) => {
@@ -984,8 +1009,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   const onKey = (e: KeyboardEvent) => {
-    // ⌥C copies the selected row's call line (the `code` is read, since ⌥C types "ç" on a Mac keyboard).
-    if (callOn && e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyC") { e.preventDefault(); if (!locked) copyCall(cur); return; }
+    // ⌥C copies the selected row's call line (the `code` is read, since ⌥C types "ç" on a Mac keyboard); with the calls
+    // shown, so does the copy key while nothing is selected in the field.
+    const field = e.currentTarget as HTMLInputElement | null;
+    const fieldSel = !!field && field.selectionStart !== field.selectionEnd;
+    if (callOn && isCopyCallKey(e, plat, showCalls && cur?.kind === "action", fieldSel)) { e.preventDefault(); if (!locked) copyCall(cur); return; }
     // Reel: ⌥↑ / ⌥↓ roll where to look.
     if (reelOn && e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); roll(e.key === "ArrowUp" ? -1 : 1); return; }
     // ⌘1 to ⌘9 (lab on) pick a row; kept from the window's ⌘1 to ⌘3, which set the number of panes.
@@ -1303,7 +1331,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span>{barOn && <span><Kbd>{`${modKey()}1–9`}</Kbd> pick</span>}{tabTo?.next && !q ? <span><Kbd>⇥</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span> : <span><Kbd>⇥</Kbd> edit fields</span>}
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
           {reelOn && <span><Kbd>⌥↑↓</Kbd> where to look</span>}
-          {callOn && !locked && (showCalls ? <span><Kbd>⌥C</Kbd> copy call</span> : <span><Kbd>⌥</Kbd> show calls</span>)}
+          {callOn && !locked && showCalls && <span><Kbd>{formatShortcut(copyCallKey(plat))}</Kbd> copy call</span>}
+          {callOn && !locked && !showCalls && holdOn && <span><Kbd>⌥</Kbd> hold for calls</span>}
+          {callOn && !locked && (
+            <button type="button" class="pal-call-toggle" tabIndex={-1} aria-pressed={callsPinned} aria-keyshortcuts={ariaShowCalls(plat)}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => { toggleCalls(); input.current?.focus(); }}>
+              <Kbd>{formatShortcut(SHOW_CALLS_KEY)}</Kbd> {callsPinned ? "hide calls" : "show calls"}
+            </button>
+          )}
           <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> {barOn && (confirm || q) ? (confirm ? "back" : "clear") : "close"}</span>
         </div>
       </div>
