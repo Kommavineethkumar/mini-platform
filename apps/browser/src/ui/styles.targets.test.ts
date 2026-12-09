@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const css = readFileSync("src/ui/styles.css", "utf8");
 
 describe("toolbar hit targets and narrow bar", () => {
   it("the site-information button is at least 24px", () => {
