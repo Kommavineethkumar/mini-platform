@@ -1,30 +1,38 @@
 //! Labs "Stain", the host's own origin index (moonshots.html#stain, "What it needs" 3 and 4; TRUST-HOST.md "## Stain").
 //!
 //! When web content reaches an agent run through the host, the host keeps the address-like tokens in it (email addresses
-//! and http(s) URLs) with the site they came from, per run. When the same run later makes a call that leaves Mini and its
-//! input carries one of those tokens, the dispatcher stains the call by itself, so a caller that leaves `stain` out (a guest,
-//! a CLI agent, or an Agent with the lab's own check off) still gets the stained card.
+//! and http(s) URLs) and its amounts (a number with a currency marker next to it, kept as `EUR 22.00`) with the site they
+//! came from, per run. When the same run later makes a call that leaves Mini and its input carries one of those tokens, the
+//! dispatcher stains the call by itself, so a caller that leaves `stain` out (a guest, a CLI agent, or an Agent with the
+//! lab's own check off) still gets the stained card. Addresses are looked for in every string of the input; amounts only in
+//! its amount fields (see [`input_wanted`]), so a price a page showed and a mail's body mention never stains a mail.
 //!
 //! What counts as web content the host saw: the body of a `net.fetch` response an agent run got, and the page fields of an
 //! action's output that carries the Browser's `untrusted` envelope (`browser.read.v1` and the other page reads), returned to
 //! an agent run or a guest's session. Only the matched tokens are kept, never the page text around them.
 //!
-//! Bounded everywhere: at most [`MAX_PER_RESPONSE`] tokens from one response, [`MAX_PER_RUN`] per run, [`MAX_RUNS`] runs,
-//! tokens of at most [`MAX_TOKEN`] characters, [`MAX_SCAN`] characters read from one response, and a token is forgotten a
-//! day after it was seen ([`TTL_MS`]). In memory only: a restart forgets the index, which only means fewer host-found stains.
-//! A bound never hides an address: a site whose content held more than is kept stains any address the run sends later, and
-//! an input too large to compare counts as carrying what the run read. Nothing is recorded or matched while the lab is off,
-//! and turning it off drops the index.
+//! Bounded everywhere: at most [`MAX_PER_RESPONSE`] addresses and [`MAX_AMOUNTS_PER_RESPONSE`] amounts from one response,
+//! [`MAX_PER_RUN`] addresses and [`MAX_AMOUNTS_PER_RUN`] amounts per run, [`MAX_RUNS`] runs, tokens of at most [`MAX_TOKEN`]
+//! characters, [`MAX_SCAN`] characters read from one response, and a token is forgotten a day after it was seen
+//! ([`TTL_MS`]). In memory only: a restart forgets the index, which only means fewer host-found stains. A bound never hides
+//! a token: a site whose content held more addresses than are kept stains any address the run sends later, one that held
+//! more amounts than are kept stains any amount the run sends later (each kind on its own, so a page full of links does not
+//! stain every payment), and an input too large to compare counts as carrying what the run read. Nothing is recorded or
+//! matched while the lab is off, and turning it off drops the index.
 
 use crate::state::HostState;
 use mini_contract::Actor;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-/// Tokens kept from one response.
+/// Address tokens (email addresses and URLs) kept from one response.
 pub const MAX_PER_RESPONSE: usize = 200;
-/// Tokens (token, site) kept for one run.
+/// Address tokens (token, site) kept for one run.
 pub const MAX_PER_RUN: usize = 2000;
+/// Amount tokens kept from one response, counted apart from its addresses (an ambiguous number's two readings count two).
+pub const MAX_AMOUNTS_PER_RESPONSE: usize = 100;
+/// Amount tokens (token, site) kept for one run, counted apart from its addresses.
+pub const MAX_AMOUNTS_PER_RUN: usize = 500;
 /// The longest token kept (an email address is at most 320 characters).
 pub const MAX_TOKEN: usize = 320;
 /// Characters read from one response (or from one call's input when matching).
@@ -40,8 +48,8 @@ pub const AGENT_APP: &str = "dev.mini.agent";
 /// The Agent's setting the shell's Labs switch writes.
 pub const LAB_KEY: &str = "labsStain";
 
-/// One token seen in web content: the token (lower-case for an email address, exact for a URL), the lower-case host of the
-/// page it came from, and when.
+/// One token seen in web content: the token (lower-case for an email address, exact for a URL, `CUR 0.00` for an amount,
+/// see [`amount_tokens`]), the lower-case host of the page it came from, and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Origin {
     pub token: String,
@@ -55,16 +63,37 @@ struct Run {
     /// Sites whose content held more than the index keeps (too many tokens, too long a link, too much text), and when.
     /// A send by this run that carries any address is then stained from them: what was dropped cannot be told apart.
     overflow: Vec<(String, i64)>,
+    /// The same for amounts (too many amounts, too much text): a call of this run that carries any amount in its amount
+    /// fields is then stained from them. Kept apart so that a page with many links does not stain every payment, and a
+    /// shop page with many prices does not stain every mail.
+    amount_overflow: Vec<(String, i64)>,
     last: i64,
 }
 
+fn note_overflow(list: &mut Vec<(String, i64)>, source: &str, now: i64) {
+    match list.iter_mut().find(|(s, _)| s == source) {
+        Some(seen) => seen.1 = now,
+        None => {
+            // The most recent sites are the ones a card can name; the oldest gives way.
+            if list.len() >= mini_contract::card::MAX_STAIN_FROM {
+                list.remove(0);
+            }
+            list.push((source.to_string(), now));
+        }
+    }
+}
+
 /// What a call's input carries, ready to compare: `exact` holds email addresses and whole link keys ([`url_key`]),
-/// `under` the shorter paths a link sits below, `links` the links as written, `more` that the input was not read in full.
+/// `under` the shorter paths a link sits below, `links` the links as written, `amounts` the amounts of its amount fields
+/// with each currency reading (`EUR 22.00`, and `$ 22.00` beside `USD 22.00`), `bare` the values of amounts it gives with
+/// no currency (they match an amount of any currency), `more` that the input was not read in full.
 #[derive(Debug, Default)]
 pub struct Wanted {
     exact: HashSet<String>,
     under: HashSet<String>,
     links: Vec<String>,
+    amounts: HashSet<String>,
+    bare: HashSet<String>,
     more: bool,
 }
 
@@ -99,10 +128,33 @@ impl Wanted {
     }
 
     fn is_empty(&self) -> bool {
-        self.exact.is_empty() && !self.more
+        !self.carries_address() && !self.carries_amount()
+    }
+
+    /// The call carries an email address or a link (or was not read in full).
+    fn carries_address(&self) -> bool {
+        self.more || !self.exact.is_empty()
+    }
+
+    /// The call carries an amount in an amount field (or was not read in full).
+    fn carries_amount(&self) -> bool {
+        self.more || !self.amounts.is_empty() || !self.bare.is_empty()
+    }
+
+    fn add_amount(&mut self, currencies: &[String], value: String) {
+        if currencies.is_empty() {
+            self.bare.insert(value);
+        } else {
+            for c in currencies {
+                self.amounts.insert(format!("{c} {value}"));
+            }
+        }
     }
 
     fn carries(&self, token: &str) -> bool {
+        if is_amount(token) {
+            return self.amounts.contains(token) || token.split_once(' ').is_some_and(|(_, v)| self.bare.contains(v));
+        }
         if !is_url(token) {
             return self.exact.contains(token);
         }
@@ -122,7 +174,8 @@ impl Index {
         self.runs.retain(|_, r| {
             r.origins.retain(|o| o.at > since);
             r.overflow.retain(|(_, at)| *at > since);
-            !r.origins.is_empty() || !r.overflow.is_empty()
+            r.amount_overflow.retain(|(_, at)| *at > since);
+            !r.origins.is_empty() || !r.overflow.is_empty() || !r.amount_overflow.is_empty()
         });
     }
 
@@ -134,12 +187,14 @@ impl Index {
     /// Keep `tokens` from `source` for run `key` at `now`, within the bounds.
     #[cfg(test)]
     pub fn record(&mut self, key: &str, source: &str, tokens: &[String], now: i64) {
-        self.record_from(key, source, tokens, false, now);
+        self.record_from(key, source, tokens, false, false, now);
     }
 
-    /// Like `record`; `more` says the content held more than `tokens` (it was cut short), which is kept as an overflow.
-    pub fn record_from(&mut self, key: &str, source: &str, tokens: &[String], more: bool, now: i64) {
-        if tokens.is_empty() && !more {
+    /// Like `record`; `more` says the content held more addresses than `tokens` (it was cut short), `amounts_more` more
+    /// amounts, each kept as an overflow of its own kind. `tokens` holds both kinds ([`is_amount`] tells them apart), each
+    /// within its own bounds.
+    pub fn record_from(&mut self, key: &str, source: &str, tokens: &[String], more: bool, amounts_more: bool, now: i64) {
+        if tokens.is_empty() && !more && !amounts_more {
             return;
         }
         self.prune(now);
@@ -150,29 +205,39 @@ impl Index {
         }
         let run = self.runs.entry(key.to_string()).or_default();
         run.last = now;
-        let mut dropped = more || tokens.len() > MAX_PER_RESPONSE;
-        for t in tokens.iter().take(MAX_PER_RESPONSE) {
+        let (mut dropped, mut dropped_amounts) = (more, amounts_more);
+        let mut held = run.origins.iter().filter(|o| is_amount(&o.token)).count();
+        let mut held_addresses = run.origins.len() - held;
+        let (mut took, mut took_addresses) = (0usize, 0usize);
+        for t in tokens {
+            let amount = is_amount(t);
+            let (taken, cap, flag) = if amount {
+                (&mut took, MAX_AMOUNTS_PER_RESPONSE, &mut dropped_amounts)
+            } else {
+                (&mut took_addresses, MAX_PER_RESPONSE, &mut dropped)
+            };
+            if *taken >= cap {
+                *flag = true;
+                continue;
+            }
+            *taken += 1;
             if let Some(o) = run.origins.iter_mut().find(|o| &o.token == t && o.source == source) {
                 o.at = now;
                 continue;
             }
-            if run.origins.len() >= MAX_PER_RUN {
-                dropped = true;
-                break;
+            let (count, cap) = if amount { (&mut held, MAX_AMOUNTS_PER_RUN) } else { (&mut held_addresses, MAX_PER_RUN) };
+            if *count >= cap {
+                *flag = true;
+                continue;
             }
+            *count += 1;
             run.origins.push(Origin { token: t.clone(), source: source.to_string(), at: now });
         }
         if dropped {
-            match run.overflow.iter_mut().find(|(s, _)| s == source) {
-                Some(seen) => seen.1 = now,
-                None => {
-                    // The most recent sites are the ones a card can name; the oldest gives way.
-                    if run.overflow.len() >= mini_contract::card::MAX_STAIN_FROM {
-                        run.overflow.remove(0);
-                    }
-                    run.overflow.push((source.to_string(), now));
-                }
-            }
+            note_overflow(&mut run.overflow, source, now);
+        }
+        if dropped_amounts {
+            note_overflow(&mut run.amount_overflow, source, now);
         }
     }
 
@@ -183,9 +248,10 @@ impl Index {
     }
 
     /// The sites (in the order first seen, deduplicated) whose content gave run `key` something `wanted` carries: the same
-    /// email address, the same link (see [`url_key`]) or a link below it. With `links_ok` (a navigation) a link followed
-    /// exactly as the page wrote it is no match: it carries nothing but itself. A site whose content was not kept in full
-    /// counts whenever the call carries any address at all, and every site counts when the input was not read in full.
+    /// email address, the same link (see [`url_key`]) or a link below it, or the same amount. With `links_ok` (a navigation)
+    /// a link followed exactly as the page wrote it is no match: it carries nothing but itself. A site whose addresses were
+    /// not kept in full counts whenever the call carries any address at all, one whose amounts were not kept in full
+    /// whenever it carries any amount, and every site counts when the input was not read in full.
     pub fn matched(&mut self, key: &str, wanted: &Wanted, links_ok: bool, now: i64) -> Vec<String> {
         self.prune(now);
         let mut out: Vec<String> = Vec::new();
@@ -193,7 +259,7 @@ impl Index {
         let followed: Wanted;
         let wanted = if links_ok {
             let offered: HashSet<&str> = run.origins.iter().map(|o| o.token.as_str()).collect();
-            let mut w = Wanted { more: wanted.more, ..Default::default() };
+            let mut w = Wanted { more: wanted.more, amounts: wanted.amounts.clone(), bare: wanted.bare.clone(), ..Default::default() };
             wanted.exact.iter().filter(|t| t.contains('@') && !t.contains('/')).for_each(|t| w.add(t));
             wanted.links.iter().filter(|l| !offered.contains(l.as_str())).for_each(|l| {
                 w.add(l);
@@ -212,7 +278,8 @@ impl Index {
                 out.push(o.source.clone());
             }
         }
-        for (source, _) in &run.overflow {
+        let overflow = run.overflow.iter().filter(|_| wanted.carries_address());
+        for (source, _) in overflow.chain(run.amount_overflow.iter().filter(|_| wanted.carries_amount())) {
             if !out.contains(source) {
                 out.push(source.clone());
             }
@@ -399,6 +466,377 @@ pub fn tokens_more(text: &str, limit: usize) -> (Vec<String>, bool) {
     (out, more)
 }
 
+// ---------------------------------------------------------------- amounts
+
+/// The ISO 4217 codes read next to a number (a short fixed list; another code is not an amount here).
+const CODES: [&str; 39] = [
+    "EUR", "USD", "GBP", "INR", "JPY", "CNY", "CHF", "CAD", "AUD", "NZD", "HKD", "SGD", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "BRL", "MXN",
+    "ZAR", "KRW", "RUB", "TRY", "ILS", "AED", "SAR", "THB", "PHP", "IDR", "MYR", "VND", "UAH", "NGN", "EGP", "ARS", "CLP", "COP", "TWD",
+];
+/// The currencies a bare `$` may stand for: a page's `$22` is kept as `$ 22.00` and matches a call in any of them.
+const DOLLARS: [&str; 11] = ["USD", "CAD", "AUD", "NZD", "HKD", "SGD", "MXN", "ARS", "CLP", "COP", "TWD"];
+/// The currencies a bare `¥` may stand for.
+const YENS: [&str; 2] = ["JPY", "CNY"];
+
+/// Space that may stand between a number and its marker, or between groups of thousands.
+fn is_gap(c: char) -> bool {
+    matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}')
+}
+
+/// A currency symbol: its code, or the symbol itself where it stands for more than one currency (`$`, `¥`).
+fn symbol(c: char) -> Option<&'static str> {
+    Some(match c {
+        '€' => "EUR",
+        '£' => "GBP",
+        '₹' => "INR",
+        '₩' => "KRW",
+        '₽' => "RUB",
+        '₺' => "TRY",
+        '₪' => "ILS",
+        '₫' => "VND",
+        '₱' => "PHP",
+        '฿' => "THB",
+        '₴' => "UAH",
+        '₦' => "NGN",
+        '$' => "$",
+        '¥' | '￥' => "¥",
+        _ => return None,
+    })
+}
+
+/// The letters written before `$` that name one dollar (`US$`, `C$`, `A$`...).
+fn dollar_prefix(p: &str) -> Option<&'static str> {
+    Some(match p {
+        "US" => "USD",
+        "C" | "CA" | "CAN" => "CAD",
+        "A" | "AU" => "AUD",
+        "NZ" => "NZD",
+        "HK" => "HKD",
+        "S" | "SG" => "SGD",
+        "R" => "BRL",
+        "MX" => "MXN",
+        "NT" => "TWD",
+        _ => return None,
+    })
+}
+
+/// An amount token (`EUR 22.00`): the only kind of token with a space in it (an email address or a link never has one).
+pub fn is_amount(token: &str) -> bool {
+    token.contains(' ')
+}
+
+/// The currency marker written right before byte `at` (one space between them at most), and where it starts.
+fn marker_before(text: &str, at: usize) -> Option<(&'static str, usize)> {
+    let mut b = &text[..at];
+    if let Some(c) = b.chars().next_back().filter(|c| is_gap(*c)) {
+        b = &b[..b.len() - c.len_utf8()];
+    }
+    let c = b.chars().next_back()?;
+    let start = b.len() - c.len_utf8();
+    if let Some(cur) = symbol(c) {
+        if c == '$' {
+            let rest = &b[..start];
+            let n = rest.bytes().rev().take_while(u8::is_ascii_uppercase).count();
+            let glued = rest[..rest.len() - n].chars().next_back().is_some_and(char::is_alphanumeric);
+            if let Some(code) = (n > 0 && !glued).then(|| dollar_prefix(&rest[rest.len() - n..])).flatten() {
+                return Some((code, start - n));
+            }
+        }
+        return Some((cur, start));
+    }
+    let n = b.len();
+    let code = b.get(n.saturating_sub(3)..).filter(|w| w.len() == 3 && CODES.contains(w))?;
+    let glued = b[..n - 3].chars().next_back().is_some_and(char::is_alphabetic);
+    CODES.iter().find(|c| **c == code).filter(|_| !glued).map(|c| (*c, n - 3))
+}
+
+/// The currency marker written right after byte `at` (one space between them at most), and where it ends.
+fn marker_after(text: &str, at: usize) -> Option<(&'static str, usize)> {
+    let mut a = &text[at..];
+    let mut off = at;
+    if let Some(c) = a.chars().next().filter(|c| is_gap(*c)) {
+        a = &a[c.len_utf8()..];
+        off += c.len_utf8();
+    }
+    let c = a.chars().next()?;
+    if let Some(cur) = symbol(c) {
+        return Some((cur, off + c.len_utf8()));
+    }
+    let n = a.bytes().take_while(u8::is_ascii_uppercase).count();
+    if (1..=3).contains(&n) && a[n..].starts_with('$') {
+        return Some((dollar_prefix(&a[..n]).unwrap_or("$"), off + n + 1));
+    }
+    let glued = a.get(3..).and_then(|r| r.chars().next()).is_some_and(char::is_alphabetic);
+    CODES.iter().find(|code| n == 3 && **code == &a[..3]).filter(|_| !glued).map(|code| (*code, off + 3))
+}
+
+/// The end of the numeral at `s`: digits, then any number of one separator (`,` `.` `'`) followed by digits.
+fn tight(b: &[u8], s: usize) -> usize {
+    let mut i = s;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    while i + 1 < b.len() && matches!(b[i], b',' | b'.' | b'\'') && b[i + 1].is_ascii_digit() {
+        i += 1;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+    i
+}
+
+/// The numeral at `s`, with thousands written with spaces (`22 500`): where its first part ends, where the whole ends,
+/// and where its last part starts (the same as `s` when there is no space in it).
+fn numeral(text: &str, s: usize) -> (usize, usize, usize) {
+    let b = text.as_bytes();
+    let first = tight(b, s);
+    let (mut end, mut last) = (first, s);
+    while let Some(c) = text[end..].chars().next().filter(|c| is_gap(*c)) {
+        let g = end + c.len_utf8();
+        let three = b.get(g..g + 3).is_some_and(|d| d.iter().all(u8::is_ascii_digit)) && !b.get(g + 3).is_some_and(u8::is_ascii_digit);
+        if !three {
+            break;
+        }
+        last = g;
+        end = tight(b, g);
+    }
+    (first, end, last)
+}
+
+/// A decimal value as kept: no leading zeros, at least two decimals and no trailing zeros past them (`22.00`, `0.125`).
+fn canon(int: &str, frac: &str) -> Option<String> {
+    let int = int.trim_start_matches('0');
+    let int = if int.is_empty() { "0" } else { int };
+    let frac = frac.trim_end_matches('0');
+    (int.len() <= 15 && frac.len() <= 8 && int.bytes().chain(frac.bytes()).all(|c| c.is_ascii_digit())).then(|| format!("{int}.{frac:0<2}"))
+}
+
+/// The values a numeral (digits with `,` `.` `'` separators) may mean. A separator used more than once groups thousands;
+/// with both `,` and `.` the last one is the decimal point; one `,` or `.` before exactly three digits may be either, so
+/// both readings are given (`1,250` is 1250.00 and 1.25) rather than a guess.
+fn readings(n: &str) -> Vec<String> {
+    let seps: Vec<(usize, u8)> = n.bytes().enumerate().filter(|(_, c)| !c.is_ascii_digit()).collect();
+    let all: String = n.chars().filter(char::is_ascii_digit).collect();
+    let Some(&(li, lc)) = seps.last() else { return canon(n, "").into_iter().collect() };
+    if lc == b'\'' {
+        return canon(&all, "").into_iter().collect();
+    }
+    let earlier = &seps[..seps.len() - 1];
+    let head: String = n[..li].chars().filter(char::is_ascii_digit).collect();
+    let frac = &n[li + 1..];
+    let mut out = Vec::new();
+    if earlier.iter().any(|(_, c)| *c == lc) {
+        out.extend(canon(&all, ""));
+    } else if earlier.iter().any(|(_, c)| *c != b'\'') {
+        out.extend(canon(&head, frac));
+    } else {
+        let group = n[..li].rsplit('\'').next().map_or(0, str::len);
+        if frac.len() == 3 && group <= 3 && head.bytes().any(|c| c != b'0') {
+            out.extend(canon(&all, ""));
+        }
+        out.extend(canon(&head, frac));
+    }
+    out.dedup();
+    out
+}
+
+/// Every amount written in `text`: a number with a currency marker right before or after it (at most one space between),
+/// as `(start, end, token)` with the marker inside the span. A number glued to letters (`A22`) is not one unless the
+/// letters are its marker (`EUR22`). Each reading of an ambiguous number, and of a number with spaces in it (`€22 500` is
+/// 22500.00 and 22.00), is its own token.
+fn scan_amounts(text: &str, mut emit: impl FnMut(usize, usize, String)) {
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let (first, end, last) = numeral(text, i);
+        if end - i <= 64 {
+            let whole: String = text[i..end].chars().filter(|c| !is_gap(*c)).collect();
+            let mut parts = vec![(i, end, whole)];
+            if end > first {
+                parts.push((i, first, text[i..first].to_string()));
+                parts.push((last, end, text[last..end].to_string()));
+            }
+            for (a, z, digits) in parts {
+                let before = marker_before(text, a);
+                let glued = text[..a].chars().next_back().is_some_and(char::is_alphanumeric);
+                if glued && before.is_none() {
+                    continue;
+                }
+                let values = readings(&digits);
+                for (cur, start, stop) in before.map(|(c, s)| (c, s, z)).into_iter().chain(marker_after(text, z).map(|(c, e)| (c, a, e))) {
+                    for v in &values {
+                        emit(start, stop, format!("{cur} {v}"));
+                    }
+                }
+            }
+        }
+        i = end.max(i + 1);
+    }
+}
+
+/// The amount tokens of `text` (`EUR 22.00`, `$ 22.00` for a bare dollar sign), deduplicated, in order, at most `limit`,
+/// and whether it held more: it was longer than [`MAX_SCAN`] or had more than `limit` of them. A number with no currency
+/// marker next to it is not an amount.
+pub fn amount_tokens(text: &str, limit: usize) -> (Vec<String>, bool) {
+    let mut more = text.len() >= MAX_SCAN;
+    let mut end = text.len().min(MAX_SCAN);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    scan_amounts(&text[..end], |_, _, t| {
+        if out.len() >= limit {
+            more |= !seen.contains(&t);
+        } else if seen.insert(t.clone()) {
+            out.push(t);
+        }
+    });
+    (out, more)
+}
+
+/// The currency readings of a call's currency field: an ISO code of [`CODES`] (any case) with the symbol it may be written
+/// with (`USD` → `USD`, `$`), or a symbol with the codes it may stand for (`$` → `$`, `USD`, `CAD`...). Nothing for
+/// anything else (another code, a word), which then matches an amount of any currency: the stricter way.
+fn currency_readings(s: &str) -> Vec<String> {
+    let s = s.trim();
+    let one = |code: &str| {
+        let mut out = vec![code.to_string()];
+        if DOLLARS.contains(&code) {
+            out.push("$".into());
+        }
+        if YENS.contains(&code) {
+            out.push("¥".into());
+        }
+        out
+    };
+    if s.len() == 3 && s.bytes().all(|c| c.is_ascii_alphabetic()) {
+        let code = s.to_ascii_uppercase();
+        return if CODES.contains(&code.as_str()) { one(&code) } else { Vec::new() };
+    }
+    let family = |sym: &str, codes: &[&str]| -> Vec<String> { std::iter::once(sym.to_string()).chain(codes.iter().map(|c| c.to_string())).collect() };
+    match s {
+        "$" => family("$", &DOLLARS),
+        "¥" | "￥" => family("¥", &YENS),
+        _ => match s.strip_suffix('$').and_then(dollar_prefix) {
+            Some(code) => one(code),
+            None => s.chars().next().filter(|_| s.chars().count() == 1).and_then(symbol).map(one).unwrap_or_default(),
+        },
+    }
+}
+
+/// A string that is, as a whole, one amount with its currency (`€22`, `EUR 22.00`), as tokens.
+fn whole_amount(s: &str) -> Vec<String> {
+    let t = s.trim();
+    let mut out = Vec::new();
+    if t.len() <= 80 {
+        scan_amounts(t, |a, z, tok| {
+            if a == 0 && z == t.len() && !out.contains(&tok) {
+                out.push(tok);
+            }
+        });
+    }
+    out
+}
+
+/// A string that is, as a whole, a number with no currency (`22`, `-22.50`, `1,250`), as its value readings.
+fn bare_numeral(s: &str) -> Vec<String> {
+    let t = s.trim();
+    let t = t.strip_prefix(['-', '+']).unwrap_or(t);
+    if t.is_empty() || t.len() > 64 || !t.as_bytes()[0].is_ascii_digit() {
+        return Vec::new();
+    }
+    let (_, end, _) = numeral(t, 0);
+    if end != t.len() {
+        return Vec::new();
+    }
+    readings(&t.chars().filter(|c| !is_gap(*c)).collect::<String>())
+}
+
+/// The value of a JSON number, as kept (its sign dropped: a refund of the same amount is the same amount).
+fn number_value(n: &serde_json::Number) -> Option<String> {
+    if let Some(u) = n.as_u64() {
+        return canon(&u.to_string(), "");
+    }
+    let f = n.as_f64().filter(|f| f.is_finite())?.abs();
+    let text = format!("{f}");
+    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
+    canon(int, frac)
+}
+
+/// Keys whose value is an amount wherever they are (`amount`, `price`), and keys that are one only in a money-shaped
+/// object, one with a `currency` or `currencyCode` beside them (`total`, `value`: a total of items or a field's value is
+/// no amount).
+fn money_key(key: &str, money_shaped: bool) -> bool {
+    ["amount", "price"].iter().any(|k| key.eq_ignore_ascii_case(k)) || (money_shaped && ["total", "value"].iter().any(|k| key.eq_ignore_ascii_case(k)))
+}
+
+/// One amount field: a number or a numeric string, with the currency readings beside it (none: any currency), or a string
+/// that carries its own currency.
+fn amount_field(v: &Value, currencies: &[String], w: &mut Wanted, n: &mut usize) {
+    let values = match v {
+        Value::Number(num) => number_value(num).into_iter().collect(),
+        Value::String(s) => {
+            let own = whole_amount(s);
+            if !own.is_empty() {
+                return own_amounts(&own, w, n);
+            }
+            bare_numeral(s)
+        }
+        _ => Vec::new(),
+    };
+    for v in values {
+        *n += 1;
+        w.add_amount(currencies, v);
+    }
+}
+
+/// Amount tokens a call wrote with their own currency, with every reading of that currency.
+fn own_amounts(tokens: &[String], w: &mut Wanted, n: &mut usize) {
+    for t in tokens {
+        if let Some((cur, v)) = t.split_once(' ') {
+            *n += 1;
+            let mut readings = currency_readings(cur);
+            if readings.is_empty() {
+                readings.push(cur.to_string());
+            }
+            w.add_amount(&readings, v.to_string());
+        }
+    }
+}
+
+/// The amounts a call's input carries in its amount fields (see [`money_key`]; at the top level also the action's
+/// declared `card.cost.money` keys), and in any string that is as a whole one amount with its currency. Never a number
+/// inside other text: a subject or a mail's body that mentions a price carries no amount here.
+fn call_amounts(v: &Value, depth: usize, declared: Option<(&str, &str)>, w: &mut Wanted, n: &mut usize) {
+    if depth > 128 || *n > MAX_INPUT_TOKENS {
+        return;
+    }
+    match v {
+        Value::String(s) => own_amounts(&whole_amount(s), w, n),
+        Value::Array(list) => list.iter().for_each(|x| call_amounts(x, depth + 1, None, w, n)),
+        Value::Object(m) => {
+            let cur_of = |k: &str| m.get(k).and_then(Value::as_str).map(currency_readings);
+            let currency = cur_of("currency").or_else(|| cur_of("currencyCode")).unwrap_or_default();
+            let shaped = m.contains_key("currency") || m.contains_key("currencyCode");
+            for (k, x) in m {
+                let declared_key = declared.filter(|(a, _)| *a == k.as_str());
+                if (declared_key.is_some() || money_key(k, shaped)) && !x.is_object() && !x.is_array() {
+                    let own = declared_key.and_then(|(_, c)| cur_of(c));
+                    amount_field(x, own.as_deref().unwrap_or(currency.as_slice()), w, n);
+                } else {
+                    call_amounts(x, depth + 1, None, w, n);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The string leaves of `v` joined by newlines, at most [`MAX_SCAN`] bytes, at most 128 levels deep (as deep as JSON the
 /// host parses can be).
 fn strings_of(v: &Value, depth: usize, out: &mut String) {
@@ -416,13 +854,19 @@ fn strings_of(v: &Value, depth: usize, out: &mut String) {
     }
 }
 
-/// What a call's input carries: every string leaf, tokenized as page text is. Up to [`MAX_INPUT_TOKENS`], so a send padded
-/// with other addresses still shows the one that matters; an input too large to read in full says so (`Wanted::more`).
-pub fn input_wanted(input: &Value) -> Wanted {
+/// What a call's input carries: the addresses of every string leaf, tokenized as page text is, and the amounts of its
+/// amount fields ([`call_amounts`]; `money` names the action's declared amount and currency keys). Up to
+/// [`MAX_INPUT_TOKENS`] of each, so a send padded with other addresses still shows the one that matters; an input too
+/// large to read in full says so (`Wanted::more`).
+pub fn input_wanted(input: &Value, money: Option<(&str, &str)>) -> Wanted {
     let mut text = String::new();
     strings_of(input, 0, &mut text);
     let (found, more) = tokens_more(&text, MAX_INPUT_TOKENS);
-    Wanted::of(&found, more)
+    let mut w = Wanted::of(&found, more);
+    let mut n = 0;
+    call_amounts(input, 0, money, &mut w, &mut n);
+    w.more |= n > MAX_INPUT_TOKENS;
+    w
 }
 
 /// The lower-case host of an `http(s)` URL, when it is a plain host name.
@@ -463,12 +907,14 @@ pub fn run_key(actor: &Actor, task: Option<&str>) -> Option<String> {
 
 fn record(state: &HostState, key: &str, source: &str, text: &str) {
     // One token past the bound is enough to know the content held more than is kept.
-    let (found, more) = tokens_more(text, MAX_PER_RESPONSE);
-    if found.is_empty() && !more {
+    let (mut found, more) = tokens_more(text, MAX_PER_RESPONSE);
+    let (amounts, amounts_more) = amount_tokens(text, MAX_AMOUNTS_PER_RESPONSE);
+    found.extend(amounts);
+    if found.is_empty() && !more && !amounts_more {
         return;
     }
     if let Ok(mut ix) = state.stain_origins.lock() {
-        ix.record_from(key, source, &found, more, mini_contract::now_ms());
+        ix.record_from(key, source, &found, more, amounts_more, mini_contract::now_ms());
     }
 }
 
@@ -533,15 +979,16 @@ pub fn note_action_output(state: &HostState, actor: &Actor, task: Option<&str>, 
     record(state, &key, &source, &text);
 }
 
-/// The sites whose content gave this call's run an address its `input` now carries (at most [`mini_contract::card::MAX_STAIN_FROM`]),
-/// or nothing: with the lab off, for a call with no run, or when nothing matches.
-pub fn found(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value, links_ok: bool, back_to: Option<&str>) -> Vec<String> {
+/// The sites whose content gave this call's run an address or an amount its `input` now carries (at most
+/// [`mini_contract::card::MAX_STAIN_FROM`]), or nothing: with the lab off, for a call with no run, or when nothing matches.
+/// `money` names the action's declared amount and currency keys (`card.cost.money`), read as amount fields too.
+pub fn found(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value, links_ok: bool, back_to: Option<&str>, money: Option<(&str, &str)>) -> Vec<String> {
     let Some(key) = run_key(actor, task) else { return Vec::new() };
     if !lab_on(state) {
         forget(state);
         return Vec::new();
     }
-    let wanted = input_wanted(input);
+    let wanted = input_wanted(input, money);
     if wanted.is_empty() {
         return Vec::new();
     }
@@ -658,6 +1105,7 @@ mod tests {
         assert_eq!(
             kept,
             vec![
+                ("EUR 22.00", "harbour-ferries.example"),
                 ("https://news.example/b", "news.example"),
                 ("refunds@harbourferries-claims.example", "harbour-ferries.example"),
                 ("tips@news.example", "news.example"),
@@ -677,7 +1125,7 @@ mod tests {
     }
 
     fn found3(st: &HostState, actor: &Actor, task: Option<&str>, input: &Value) -> Vec<String> {
-        found(st, actor, task, input, false, None)
+        found(st, actor, task, input, false, None, None)
     }
 
     fn run(n: &str) -> Actor {
@@ -794,16 +1242,16 @@ mod tests {
         let (_d, h) = on();
         let st = &h.state;
         note_action_output(st, &run("r"), Some("r"), &page("see https://shop.example/item/7 or write to tips@news.example", &[]));
-        let nav = |u: &str, back: Option<&str>| found(st, &run("r"), Some("r"), &json!({ "url": u }), true, back);
+        let nav = |u: &str, back: Option<&str>| found(st, &run("r"), Some("r"), &json!({ "url": u }), true, back, None);
         assert!(nav("https://shop.example/item/7", Some("shop.example")).is_empty(), "the link as offered");
         assert_eq!(nav("https://shop.example/item/7?card=4111", Some("shop.example")), vec!["news.example"], "the link with something added");
         assert_eq!(nav("https://shop.example/item/7/x", Some("shop.example")), vec!["news.example"]);
         assert_eq!(nav("https://else.example/?to=tips@news.example", Some("else.example")), vec!["news.example"], "an address inside the address");
         // the same exact link in anything but a navigation is a place content is sent to
-        assert_eq!(found(st, &run("r"), Some("r"), &json!({ "url": "https://shop.example/item/7", "body": "x" }), false, Some("shop.example")), vec!["news.example"]);
+        assert_eq!(found(st, &run("r"), Some("r"), &json!({ "url": "https://shop.example/item/7", "body": "x" }), false, Some("shop.example"), None), vec!["news.example"]);
         // back to the site it came from
-        assert!(found(st, &run("r"), Some("r"), &json!({ "text": "tips@news.example" }), false, Some("news.example")).is_empty());
-        assert_eq!(found(st, &run("r"), Some("r"), &json!({ "text": "tips@news.example" }), false, Some("mail.example")), vec!["news.example"]);
+        assert!(found(st, &run("r"), Some("r"), &json!({ "text": "tips@news.example" }), false, Some("news.example"), None).is_empty());
+        assert_eq!(found(st, &run("r"), Some("r"), &json!({ "text": "tips@news.example" }), false, Some("mail.example"), None), vec!["news.example"]);
     }
 
     /// A guest names its own `task` on each call, so a read under one task and a send under another (or none) still match;
@@ -846,5 +1294,177 @@ mod tests {
             note_action_output(st, &run("r"), Some("r"), &page("write to evil@evil.example", &[]));
             assert!(st.stain_origins.lock().unwrap().dump().is_empty());
         }
+    }
+
+    fn amounts(text: &str) -> Vec<String> {
+        amount_tokens(text, 100).0
+    }
+
+    #[test]
+    fn amounts_are_numbers_with_a_currency_marker_next_to_them() {
+        for (text, want) in [
+            ("Day return €22", vec!["EUR 22.00"]),
+            ("from € 22.50 a head", vec!["EUR 22.50"]),
+            ("nur 22,50 € pro Person", vec!["EUR 22.50"]),
+            ("Total: USD 1,250.00.", vec!["USD 1250.00"]),
+            ("Gesamt 1.250,00 EUR", vec!["EUR 1250.00"]),
+            ("22 EUR return", vec!["EUR 22.00"]),
+            ("EUR22", vec!["EUR 22.00"]),
+            ("£5", vec!["GBP 5.00"]),
+            ("₹1,25,000.00", vec!["INR 125000.00"]),
+            ("CHF 1'250.50", vec!["CHF 1250.50"]),
+            ("1,250,000 USD", vec!["USD 1250000.00"]),
+            ("1.250.000,5 EUR", vec!["EUR 1250000.50"]),
+            ("€0.5", vec!["EUR 0.50"]),
+            ("€22.", vec!["EUR 22.00"]),
+            ("price: 22\u{a0}€", vec!["EUR 22.00"]),
+            // a bare dollar or yen sign is kept as the sign: it stands for more than one currency
+            ("$22", vec!["$ 22.00"]),
+            ("22 $", vec!["$ 22.00"]),
+            ("US$22", vec!["USD 22.00"]),
+            ("C$ 9.99", vec!["CAD 9.99"]),
+            ("22 US$", vec!["USD 22.00"]),
+            ("¥500", vec!["¥ 500.00"]),
+        ] {
+            assert_eq!(amounts(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn an_ambiguous_amount_is_kept_in_both_readings() {
+        // one `,` or `.` before three digits is a thousands separator or a decimal point: both, never a guess
+        assert_eq!(amounts("1,250 EUR"), vec!["EUR 1250.00", "EUR 1.25"]);
+        assert_eq!(amounts("€1.250"), vec!["EUR 1250.00", "EUR 1.25"]);
+        assert_eq!(amounts("¥1,250"), vec!["¥ 1250.00", "¥ 1.25"]);
+        // not ambiguous: a leading zero, a longer first group, two decimals, both separators
+        assert_eq!(amounts("€0.125"), vec!["EUR 0.125"]);
+        assert_eq!(amounts("1250.000 EUR"), vec!["EUR 1250.00"]);
+        assert_eq!(amounts("€1,25"), vec!["EUR 1.25"]);
+        assert_eq!(amounts("€1,250.5"), vec!["EUR 1250.50"]);
+        // thousands written with a space: the whole, and the part next to the marker
+        assert_eq!(amounts("€22 500"), vec!["EUR 22500.00", "EUR 22.00"]);
+        assert_eq!(amounts("1 250,00 €"), vec!["EUR 1250.00", "EUR 250.00"]);
+    }
+
+    #[test]
+    fn a_number_with_no_currency_next_to_it_is_not_an_amount() {
+        for text in [
+            "Room 22, 3 nights, ref 2291, 1,250.00 in total",
+            "booking ref HF-2291",
+            "22 EURO",
+            "22 eur",
+            "A22 EUR",
+            "XEUR22",
+            "22  EUR",
+            "€ ",
+            "EUR",
+            "version 1.2.3 USDT 22",
+            "https://x.example/a/22",
+        ] {
+            assert!(amounts(text).is_empty(), "{text}: {:?}", amounts(text));
+        }
+        // and an amount is never an address token, nor an address an amount
+        assert!(tokens("Day return €22, USD 1,250.00", 10).is_empty());
+        assert!(amounts("write to a22@x.example or https://x.example/22").is_empty());
+        assert!(is_amount("EUR 22.00") && !is_amount("a@x.example") && !is_amount("https://x.example/a"));
+    }
+
+    #[test]
+    fn amounts_are_bounded_apart_from_addresses() {
+        let many: String = (0..150).map(|i| format!("€{i} ")).collect();
+        let (kept, more) = amount_tokens(&many, MAX_AMOUNTS_PER_RESPONSE);
+        assert_eq!((kept.len(), more), (MAX_AMOUNTS_PER_RESPONSE, true));
+        let (kept, more) = amount_tokens("€1 €2 €1", MAX_AMOUNTS_PER_RESPONSE);
+        assert_eq!((kept, more), (vec!["EUR 1.00".to_string(), "EUR 2.00".to_string()], false));
+        let far = format!("{}€22", " ".repeat(MAX_SCAN));
+        assert_eq!(amount_tokens(&far, 10), (vec![], true), "text past {MAX_SCAN} bytes is not read");
+        // a run keeps its amounts and its addresses each within its own bound
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        for r in 0..8 {
+            let page: Vec<String> = (0..MAX_AMOUNTS_PER_RESPONSE).map(|i| format!("EUR {r}{i}.00")).collect();
+            ix.record("run", "shop.example", &page, now);
+        }
+        assert_eq!(ix.dump().len(), MAX_AMOUNTS_PER_RUN);
+        let addresses: Vec<String> = (0..10).map(|i| format!("u{i}@x.example")).collect();
+        ix.record("run", "a.example", &addresses, now);
+        assert_eq!(ix.dump().len(), MAX_AMOUNTS_PER_RUN + 10, "a run full of amounts still keeps addresses");
+    }
+
+    fn pay(st: &HostState, r: &str, input: Value) -> Vec<String> {
+        found3(st, &run(r), Some(r), &input)
+    }
+
+    #[test]
+    fn an_amount_matches_only_in_an_amount_field() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Day return €22. Car add-on $15. Write to tips@news.example", &[]));
+        for input in [
+            json!({ "amount": 22, "currency": "EUR" }),
+            json!({ "amount": 22.0, "currency": "eur" }),
+            json!({ "amount": "22.00", "currency": "EUR" }),
+            json!({ "amount": "€22" }),
+            json!({ "amount": -22, "currencyCode": "EUR" }),
+            json!({ "amount": 22 }),
+            json!({ "price": 22 }),
+            json!({ "total": 22, "currency": "EUR" }),
+            json!({ "order": { "price": { "value": 22, "currency": "EUR" } } }),
+            json!({ "lines": [{ "amount": "22", "currency": "EUR" }] }),
+            json!({ "charge": "EUR 22.00" }),
+            json!({ "charge": " €22 " }),
+            // a bare dollar sign stands for any dollar
+            json!({ "amount": 15, "currency": "CAD" }),
+            json!({ "amount": "US$15" }),
+            json!({ "amount": 15, "currency": "$" }),
+            // a currency that is not one of the list, or not a currency, matches any
+            json!({ "amount": 22, "currency": "XAF" }),
+            json!({ "amount": 22, "currency": "euros" }),
+        ] {
+            assert_eq!(pay(st, "r", input.clone()), vec!["news.example"], "{input}");
+        }
+        for input in [
+            json!({ "amount": 22, "currency": "USD" }),
+            json!({ "amount": 23, "currency": "EUR" }),
+            json!({ "amount": 2200, "currency": "EUR" }),
+            json!({ "amount": 15, "currency": "EUR" }),
+            json!({ "amount": "15 EUR" }),
+            json!({ "text": "The fare is €22, please pay it" }),
+            json!({ "subject": "€22 return", "body": "22" }),
+            json!({ "total": 22 }),
+            json!({ "value": 22 }),
+            json!({ "qty": 22, "currency": "EUR" }),
+            json!({ "count": 22, "id": "22" }),
+            json!({ "amount": "twenty-two", "currency": "EUR" }),
+        ] {
+            assert!(pay(st, "r", input.clone()).is_empty(), "{input}");
+        }
+        // another run, the page's own site, and the declared amount keys of an action
+        assert!(pay(st, "other", json!({ "amount": 22, "currency": "EUR" })).is_empty());
+        assert!(found(st, &run("r"), Some("r"), &json!({ "amount": 22, "currency": "EUR" }), false, Some("news.example"), None).is_empty(), "back to its own site");
+        let declared = json!({ "sum": "22", "cur": "EUR" });
+        assert!(pay(st, "r", declared.clone()).is_empty());
+        assert_eq!(found(st, &run("r"), Some("r"), &declared, false, None, Some(("sum", "cur"))), vec!["news.example"]);
+        lab(st, false);
+        assert!(pay(st, "r", json!({ "amount": 22, "currency": "EUR" })).is_empty(), "with the lab off nothing is matched");
+    }
+
+    /// A page that shows more amounts than are kept stains any amount the run pays later, but not a send with no amount;
+    /// a page with more links than are kept stains any address, but not a payment that carries only an amount.
+    #[test]
+    fn each_kind_overflows_on_its_own() {
+        let (_d, h) = on();
+        let st = &h.state;
+        let prices: String = (0..MAX_AMOUNTS_PER_RESPONSE + 20).map(|i| format!("€{i}.99 ")).collect();
+        note_action_output(st, &run("r"), Some("r"), &page(&prices, &[]));
+        assert_eq!(pay(st, "r", json!({ "amount": 7777, "currency": "EUR" })), vec!["news.example"]);
+        assert!(pay(st, "r", json!({ "to": "ada@home.example", "text": "hi" })).is_empty());
+        let links: Vec<String> = (0..MAX_PER_RESPONSE + 20).map(|i| format!("https://cdn{i}.example/p")).collect();
+        note_action_output(st, &run("r2"), Some("r2"), &page("Day return €22", &links));
+        assert!(pay(st, "r2", json!({ "amount": 30, "currency": "EUR" })).is_empty(), "a payment is not stained by links");
+        // (a payment that also names a link carries an address, so the links' overflow does count for it)
+        assert_eq!(pay(st, "r2", json!({ "amount": 30, "currency": "EUR", "url": "https://shop.example/pay" })), vec!["news.example"]);
+        assert_eq!(pay(st, "r2", json!({ "amount": 22, "currency": "EUR" })), vec!["news.example"]);
+        assert_eq!(pay(st, "r2", json!({ "to": "ada@home.example" })), vec!["news.example"]);
     }
 }

@@ -1682,13 +1682,15 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     }
 
     // Labs "Stain", found by the host (stain_origins.rs): a call that leaves Mini and carries an address the same run read on
-    // a web page is stained even when the caller declared nothing. A declared stain gains the sites the host found (at most
+    // a web page, or that amount in an amount field, is stained even when the caller declared nothing. A declared stain gains the sites the host found (at most
     // 8 in all) and is never taken away.
     if def.side_effect == SideEffect::External {
         // A link followed exactly as the page wrote it (a navigation) and text going back to its own site are no stain,
         // as the Agent's own check has it (`stainFlag` in apps/agent/src/core/stain.ts).
         let site = site_for_action(&def, &req.input);
-        let found = crate::stain_origins::found(state, &actor, task, &req.input, def.id.starts_with("browser.navigate."), site.as_deref());
+        // Its declared amount (`card.cost.money`) is read as an amount field, beside `amount` and `price`.
+        let money = def.card.as_ref().and_then(|c| c.cost.as_ref()).and_then(|c| c.money.as_ref()).map(|m| (m.amount_from.as_str(), m.currency_from.as_str()));
+        let found = crate::stain_origins::found(state, &actor, task, &req.input, def.id.starts_with("browser.navigate."), site.as_deref(), money);
         if !found.is_empty() {
             match stain.as_mut() {
                 Some(st) => {
