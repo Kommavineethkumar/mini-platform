@@ -3464,3 +3464,46 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   nothing extra and reads as New tab; making it open a blank tab too would change a fresh profile's first start, so it is
   left. The mock's New tab line ("A search field and the next few things you might do") belongs to ACC-23's start page,
   not built here. Not looked at in a running Mini window.
+
+## Flow SRC-11: Snippets, emoji and symbols (`command.html#flow=SRC-11`; on by default, no Labs entry)
+
+- Already on main: the palette's Snippets and Emoji scopes, three built-in snippets, a "New snippet" form kept on this device
+  (`mini.palette.snippets.v1`), `{date}`, `{time}`, `{datetime}` and `{clipboard}`, twelve symbols, and every pick copied.
+- Built, blanks: any other `{name}` in a snippet (a letter, then up to 31 letters, digits, spaces, `_` or `-`; at most 8 per
+  snippet; JSON braces and `{ x }` stay as written) is asked for before the snippet is used, in a small form in place of the
+  list: one field per blank, a live preview of the text as it will land, Back or Escape to the list, Return to use it.
+- Built, `{clipboard}` from the history only: it fills from the newest entry of the clipboard history the shell already holds
+  (`clipboardHistory`), never a read of the system clipboard. With nothing in the history it becomes one of the blanks.
+- Built, symbols: a static list in the repo of 352 entries (arrows, maths, currency, typography, keyboard and media keys,
+  the Greek alphabet with variant forms, and 30 emoji), each with a name, aliases people type ("->", "ne", "alt", "rupee"),
+  its group and its code point, all searchable ("greek small pi", "U+2192"). The Emoji scope lists them all; the All scope
+  shows at most five strong matches for two or more typed characters, so they never crowd out apps and actions. The row
+  reads "→ Right arrow" over "Arrows · U+2192". The twelve old names are kept.
+- Built, insert at the cursor: the palette notes where the keyboard was when it opened. A snippet or symbol picked then goes
+  in at that caret (replacing a selection there) when it was a text field of Mini: a field on one of the shell's own pages is
+  filled in place (its caret kept, since the palette's field takes the selection), and an app's pane is asked with
+  `command text.insert {text}` (CONTRACT § 5, "Inserting text at the cursor"), which the SDK answers by itself for every app.
+  Otherwise, or when the field would not take it (a password field, a read-only one, an older app), it is copied as before.
+  The toast says which: "Inserted → at the cursor." or "Copied →"; "Inserted “Meeting follow-up” at the cursor." or
+  "Copied “Meeting follow-up”.". The floating palette (its own window) still copies, quietly, as before.
+- On by default: the flow works end to end in the shell and the SDK, needs nothing from the Rust host, sends nothing off the
+  device (text goes into Mini's own field or the clipboard; `{clipboard}` now reads less than before) and gives the agent
+  nothing new: `text.insert` can be declared by no manifest, so the host never routes it, and the SDK refuses one that
+  carries an invocation, a task or an actor. No new Labs entry.
+- Code: ui/shell/src/frame/palette/content.ts (`snippetFields`, `expandSnippet`, `latestClipboard`, `snippetPlaceholders`),
+  frame/palette/symbols.ts (`SYMBOLS`, `symbolMatches`, `codePoint`), frame/palette/insert.ts (`caretSpot`, `putAtCaret`,
+  `deliverText`), frame/palette/SnippetFill.tsx, frame/Palette.tsx (`pickSnippet`, `finishSnippet`, `deliver`, `symbolItem`),
+  frame/palette.css (`.pal-fill`); sdk/types/textInsert.ts (`TEXT_INSERT`, `insertAtCaret`, `isTypingField`, shared),
+  sdk/js/src/textInsert.ts and sdk/js/src/mini.ts (the SDK's own answer); docs/CONTRACT.md.
+- Tests: frame/palette/content.test.ts (blanks, device placeholders, the clipboard history, the symbols list and its search),
+  frame/palette/insert.test.ts (where the caret was, a shell field, a pane's answer, copy and the toasts),
+  frame/palette.snippets.ui.test.ts (the Emoji scope, the All scope's few matches, a symbol inserted into a focused textarea,
+  copied with no field or a password field, a pane asked with no task or actor and copied when it says no, the blanks form
+  with preview, Insert and Copy, Escape and Back, `{clipboard}` asked or filled), frame/palette.ui.test.ts (the clipboard
+  placeholder reads the history, never the system clipboard), sdk/js/test/textInsert.test.ts (the check, caret and selection
+  handling, editable regions, password and read-only fields refused, a run's call refused, an app's own handler wins).
+- Left: typing a snippet or symbol into other apps on the computer (outside Mini) needs the Rust host to post keystrokes or
+  paste into the front app, and is not built; neither is the floating palette inserting into Mini's main window. Snippets
+  cannot be edited or deleted from the palette yet (only added), and there is no `{cursor}` placeholder. Web pages shown by
+  the Browser's native engine are not reached by `text.insert` (the SDK cannot see them), so a pick there is copied.
+  BUILD.md's SRC-11 row still says Partial. Not looked at in a running Mini window.
