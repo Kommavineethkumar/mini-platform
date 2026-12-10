@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotTestCase, BotTestOutput, Conversation } from "../src/core/types";
 import type { Controller, UiState } from "../src/ui/controller";
 import * as actions from "../src/ui/bots/actions";
+import { Confirm } from "../src/ui/bots/Confirm";
 import { MemoryInspector } from "../src/ui/bots/Memory";
 import { TestBench } from "../src/ui/bots/TestBench";
 
@@ -154,4 +155,38 @@ it("claims Run all once and stops the entire batch after the Stop button", async
   await click(byText("Run all cases"));
   await vi.waitFor(() => expect(document.body.textContent).toContain("All 2 test cases passed."));
   expect(mocked.runSandbox.mock.calls.map((call) => call[2].testCaseId)).toEqual(["a", "a", "b"]);
+});
+
+it("starts a confirmed Bot action once and allows an explicit retry after refusal", async () => {
+  let refuse = () => {};
+  const held = new Promise<void>((_resolve, reject) => { refuse = () => reject(new Error("Try again")); });
+  const confirm = vi.fn<() => Promise<void>>().mockReturnValueOnce(held).mockResolvedValue(undefined);
+  const cancel = vi.fn();
+  mount(<Confirm title="Remove test fixture?" confirmLabel="Remove fixture" onConfirm={confirm} onCancel={cancel} />);
+  const button = byText("Remove fixture")!;
+  const cancelButton = byText("Cancel")!;
+  await act(() => {
+    button.click();
+    button.click();
+    cancelButton.click();
+  });
+  await act(async () => { refuse(); await held.catch(() => {}); });
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(cancel).not.toHaveBeenCalled();
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("Try again");
+  await click(byText("Remove fixture"));
+  expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+it("does not start a Bot action after Cancel even before the review rerenders", async () => {
+  const confirm = vi.fn();
+  const cancel = vi.fn();
+  mount(<Confirm title="Remove test fixture?" confirmLabel="Remove fixture" onConfirm={confirm} onCancel={cancel} />);
+  const button = byText("Remove fixture")!;
+  await act(() => {
+    byText("Cancel")!.click();
+    button.click();
+  });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(confirm).not.toHaveBeenCalled();
 });
