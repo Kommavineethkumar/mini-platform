@@ -387,7 +387,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
           steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" }, { path: "src/b.ts", action: "editor.write.v1", op: "skip", reason: "It was changed after the run." }] }
       : { restored: opts?.force ? 2 : 1, errors: [] }));
     await show(c);
-    await click(byLabel("Rewind the files this run changed: Before the edit", root));
+    await click(byLabel("Review what undoing would do: Before the edit", root));
     await settle();
     const panel = document.querySelector<HTMLElement>(".ag-rewind")!;
     expect(restore).toHaveBeenCalledTimes(1);
@@ -404,6 +404,25 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await settle();
     expect(restore).toHaveBeenLastCalledWith("cp_1", { force: true });
     expect(panel.textContent).toContain("Put back 2 files.");
+  });
+
+  it("a turn that changed files shows a receipt with line counts, and Undo asks once before putting files back", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [], conflicts: [{ path: "src/b.ts", action: "editor.write.v1", reason: "modified_since_run" }] } as never);
+    await show(c);
+    const row = root.querySelector<HTMLElement>(".ag-rewind-row")!;
+    expect(row.querySelector(".ag-receipt")!.textContent).toBe("1 file +1 −1");
+    await click(byLabel("Undo this turn's changes to 1 file: Before the edit", row));
+    expect(restore).not.toHaveBeenCalled();
+    expect(row.textContent).toContain("Put this file back to before this turn?");
+    await click(btn("Keep changes", row));
+    expect(restore).not.toHaveBeenCalled();
+    await click(byLabel("Undo this turn's changes to 1 file: Before the edit", row));
+    await click(btn("Yes, undo", row));
+    await settle();
+    expect(restore).toHaveBeenCalledWith("cp_1");
+    expect(row.textContent).toContain("Put back 1 file. 1 changed since and was left alone.");
   });
 
   it("rewindFiles through the controller: a file changed since the run is a conflict unless forced", async () => {

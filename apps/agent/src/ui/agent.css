@@ -1504,3 +1504,10 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-paper h4 { margin: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-meta); text-transform: uppercase; }
 .nc-paper p { margin: 0 0 var(--sp-15); }
 .nc-needs, .nc-lines { margin: 0; padding-left: var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); }
+
+/* The receipt under a turn that changed files: "3 files +12 −4", Undo and Review. */
+.ag-rewind-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.ag-receipt { font-variant-numeric: tabular-nums; color: var(--muted); }
+.ag-receipt .add { color: var(--ok-ink); }
+.ag-receipt .del { color: var(--danger-ink); }
+.ag-receipt-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }

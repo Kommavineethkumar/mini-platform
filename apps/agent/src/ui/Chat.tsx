@@ -4,6 +4,7 @@ import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run, RunCheckpoint } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
+import { runReceipt } from "../core/rewind-files";
 import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
@@ -122,13 +123,51 @@ function RewindPanel({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lock
   );
 }
 
-/** Under a run that changed files: rewind them to how they were before it. */
+/** The one-line outcome of an undo: what was put back and what was left alone because it changed since. */
+const undoNote = (r: RestoreFilesResult): string => {
+  const left = (r.conflicts ?? []).length;
+  const put = r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.";
+  const kept = left ? ` ${left} changed since and ${left === 1 ? "was" : "were"} left alone.` : "";
+  return r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept;
+};
+
+/**
+ * Under a run that changed files: a receipt of what it did ("3 files +12 −4") with Undo, which asks once, naming how
+ * many files it will put back, and Review, which shows the file-by-file plan first. Files edited since are left alone.
+ */
 function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const receipt = useMemo(() => runReceipt(cp.files), [cp.files]);
+  const n = receipt.files;
+  const undo = async () => {
+    setBusy(true);
+    try { setNote(undoNote(await c.restoreCheckpointFiles(cp.id))); } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
+    setBusy(false);
+    setArmed(false);
+  };
   return (
     <div class="ag-rewind-row">
-      <Button size="sm" kind="ghost" icon="history" haspopup="dialog" label={`Rewind the files this run changed: ${cp.label}`}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Rewind files</Button>
+      <span class="ag-receipt">
+        {n} file{n === 1 ? "" : "s"}
+        {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
+      </span>
+      {armed ? (
+        <span class="ag-receipt-confirm">
+          <span>Put {n === 1 ? "this file" : `these ${n} files`} back to before this turn?</span>
+          <Button size="sm" kind="primary" disabled={busy || locked} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={() => setArmed(false)}>Keep changes</Button>
+        </span>
+      ) : (
+        <>
+          <Button size="sm" kind="ghost" icon="history" disabled={locked} label={`Undo this turn's changes to ${n} file${n === 1 ? "" : "s"}: ${cp.label}`} onClick={() => { setNote(""); setArmed(true); }}>Undo</Button>
+          <Button size="sm" kind="ghost" haspopup="dialog" label={`Review what undoing would do: ${cp.label}`}
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Review</Button>
+        </>
+      )}
+      {note && <span class="muted" role="status">{note}</span>}
       {at && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={() => setAt(null)}><RewindPanel c={c} cp={cp} locked={locked} /></Popover>}
     </div>
   );

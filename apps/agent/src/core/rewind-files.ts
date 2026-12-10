@@ -1,6 +1,7 @@
 // Conflict-checked file restore for a checkpoint: put back what a run changed, newest change first, from the full
 // out-of-band copies `snapshots.ts` keeps. Before overwriting anything it reads the file (or note) again and compares
 // it with what the run left behind; a file changed since then is reported as a conflict and left alone unless `force`.
+import { diffLines, splitLines } from "./diff";
 import { PATH_WRITERS } from "./files";
 import { contentHash, contentOf, isUnsafeSnapshot, loadSnapshotText, snapshotBefore } from "./snapshots";
 import type { AgentPlatform, Conversation, FileSnapshot, RewindConflict, RewindFilesResult, RewindPlanStep, RunContext } from "./types";
@@ -46,6 +47,30 @@ function groupFiles(files: readonly FileSnapshot[]): FileGroup[] {
     else groups.set(fileKey(f), { first: f, last: f });
   }
   return [...groups.values()].sort((a, b) => b.last.at - a.last.at);
+}
+
+/** What a run did to its files, for the one-line receipt under a turn. `lines` is absent when any copy was stored shortened. */
+export interface RunReceipt {
+  files: number;
+  lines?: { added: number; removed: number };
+}
+
+/** Counts the files a run changed and, when every full copy is kept inline, the lines added and removed. */
+export function runReceipt(files: readonly FileSnapshot[]): RunReceipt {
+  const groups = groupFiles(files);
+  let added = 0;
+  let removed = 0;
+  let exact = true;
+  for (const { first, last } of groups) {
+    const before = first.existed ? first.beforeContent : "";
+    const after = last.afterContent;
+    if (before === undefined || after === undefined || first.truncated || first.contentRef || last.afterRef) { exact = false; continue; }
+    for (const op of diffLines(splitLines(before), splitLines(after))) {
+      if (op.kind === "insert") added++;
+      else if (op.kind === "delete") removed++;
+    }
+  }
+  return { files: groups.length, ...(exact ? { lines: { added, removed } } : {}) };
 }
 
 /** What the run left behind, as a hash; undefined when the snapshot does not tell. */
