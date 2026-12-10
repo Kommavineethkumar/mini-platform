@@ -1,10 +1,11 @@
-//! A channel's bot token: the secret in the OS keystore, a non-secret reference in settings.
-//! Blocking (keystore, disk): call from `spawn_blocking`.
+//! A channel's credential (a bot token, or several fields packed into one text): the secret in the OS
+//! keystore, a non-secret reference in settings. Blocking (keystore, disk): call from `spawn_blocking`.
+use super::adapter::CredentialField;
 use mini_seal::osstore::{OsKeyStore, ProtectionLevel};
 use mini_store::Store;
 use sha2::{Digest, Sha256};
-use std::{path::Path, sync::Arc};
-use zeroize::Zeroizing;
+use std::{collections::BTreeMap, path::Path, sync::Arc};
+use zeroize::{Zeroize, Zeroizing};
 
 /// Profile-scoped bot tokens, with the same create / publish / retire order as `relay::credentials`.
 pub struct Secrets {
@@ -58,7 +59,7 @@ impl Secrets {
     /// again; the other order would report a token removed that is still in the keystore with nothing
     /// pointing at it.
     pub fn save(&self, store: &Store, channel: &str, token: Option<&str>) -> anyhow::Result<()> {
-        anyhow::ensure!(token.is_none_or(valid_token), "That does not look like a bot token.");
+        anyhow::ensure!(token.is_none_or(valid_secret), "That does not look like a bot token.");
         anyhow::ensure!(
             token.is_none() || self.backend.level() >= ProtectionLevel::Standard,
             "Bot tokens require a secure platform credential store."
@@ -104,8 +105,63 @@ pub fn valid_token(token: &str) -> bool {
     (1..=256).contains(&token.len()) && !token.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
+/// The fields of a packed several-field credential, or `None` when `secret` is not one.
+fn unpack(secret: &str) -> Option<BTreeMap<String, Zeroizing<String>>> {
+    let fields: BTreeMap<String, String> = serde_json::from_str(secret).ok()?;
+    Some(fields.into_iter().map(|(key, value)| (key, Zeroizing::new(value))).collect())
+}
+
+/// What the keystore will hold: one token, or several packed by [`pack`], each held to the token rule.
+fn valid_secret(secret: &str) -> bool {
+    match unpack(secret) {
+        Some(fields) => !fields.is_empty() && fields.values().all(|value| valid_token(value)),
+        None => valid_token(secret),
+    }
+}
+
+/// Whether `secret` is a whole credential for a platform with these `fields`: what [`pack`] makes of them.
+pub fn fits(fields: &[CredentialField], secret: &str) -> bool {
+    match fields {
+        [] => false,
+        [_] => valid_token(secret),
+        _ => unpack(secret).is_some_and(|given| {
+            given.len() == fields.len() && fields.iter().all(|field| given.get(field.key).is_some_and(|value| valid_token(value)))
+        }),
+    }
+}
+
+/// The one text a channel's credential is kept and handed to its adapter as: the value itself for a single
+/// field, otherwise a JSON object of key to value, keys in order, so equal credentials pack to equal text.
+///
+/// Every field is required and nothing else is accepted. The error names a field by its label and never
+/// repeats anything that was sent: a value pasted where a key belongs is as secret as any other.
+pub fn pack(fields: &[CredentialField], values: &BTreeMap<String, Zeroizing<String>>) -> Result<Zeroizing<String>, String> {
+    if fields.is_empty() {
+        return Err("This channel has no credentials to save.".to_owned());
+    }
+    if values.keys().any(|key| !fields.iter().any(|field| field.key == key)) {
+        return Err("That is not one of this channel's credentials.".to_owned());
+    }
+    let mut packed = BTreeMap::new();
+    for field in fields {
+        let value = values.get(field.key).ok_or_else(|| format!("{} is missing.", field.label))?;
+        if !valid_token(value) {
+            return Err(format!("{} does not look right: 1 to 256 characters, no spaces.", field.label));
+        }
+        packed.insert(field.key, value.as_str());
+    }
+    if let [only] = fields {
+        return packed.get(only.key).map(|value| Zeroizing::new((*value).to_owned())).ok_or_else(|| format!("{} is missing.", only.label));
+    }
+    let mut text = serde_json::to_string(&packed).map_err(|_| "Cannot read those credentials.".to_owned())?;
+    let out = Zeroizing::new(text.clone());
+    text.zeroize();
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::adapter::credential;
     use super::*;
     use mini_seal::osstore::MemoryKeyStore;
 
@@ -234,5 +290,61 @@ mod tests {
         other.save(&store, "telegram", Some("987:copy")).unwrap();
         assert_eq!(keys.read(&account).unwrap().as_slice(), TOKEN.as_bytes(), "the original entry survives");
         assert_eq!(other.load(&store, "telegram").unwrap().as_deref().map(String::as_str), Some("987:copy"));
+    }
+
+    const SLACK: [CredentialField; 2] = [
+        CredentialField { key: "appToken", label: "App-level token", help: "" },
+        CredentialField { key: "botToken", label: "Bot token", help: "" },
+    ];
+
+    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, Zeroizing<String>> {
+        pairs.iter().map(|(key, value)| ((*key).to_owned(), Zeroizing::new((*value).to_owned()))).collect()
+    }
+
+    #[test]
+    fn one_field_packs_to_its_value_and_several_to_an_object_the_adapter_reads() {
+        let one = [CredentialField { key: "token", label: "Bot token", help: "" }];
+        assert_eq!(pack(&one, &values(&[("token", TOKEN)])).unwrap().as_str(), TOKEN);
+
+        let packed = pack(&SLACK, &values(&[("botToken", "xoxb-B"), ("appToken", "xapp-A")])).unwrap();
+        assert_eq!(credential(&packed, "appToken").as_deref().map(String::as_str), Some("xapp-A"));
+        assert_eq!(credential(&packed, "botToken").as_deref().map(String::as_str), Some("xoxb-B"));
+        // The same values always pack to the same text, whatever order they came in: that is how the engine tells
+        // a changed credential from the one it has.
+        assert_eq!(packed, pack(&SLACK, &values(&[("appToken", "xapp-A"), ("botToken", "xoxb-B")])).unwrap());
+    }
+
+    #[test]
+    fn packing_wants_every_field_and_nothing_else_and_never_echoes_a_value() {
+        let refused = [
+            values(&[("appToken", "xapp-SECRET")]),
+            values(&[("appToken", "xapp-SECRET"), ("botToken", "xoxb SECRET")]),
+            values(&[("appToken", "xapp-SECRET"), ("botToken", "")]),
+            values(&[("appToken", "xapp-SECRET"), ("botToken", "xoxb-SECRET"), ("xoxb-SECRET", "pasted-in-the-wrong-place")]),
+            values(&[]),
+        ];
+        for given in &refused {
+            let error = pack(&SLACK, given).unwrap_err();
+            assert!(!error.contains("SECRET") && !error.contains("pasted"), "{error}");
+        }
+        assert_eq!(pack(&SLACK, &refused[0]).unwrap_err(), "Bot token is missing.");
+        // A platform with no fields has nothing to save.
+        assert!(pack(&[], &values(&[])).is_err());
+        assert!(pack(&[], &values(&[("token", TOKEN)])).is_err());
+    }
+
+    #[test]
+    fn a_several_field_credential_is_one_keystore_entry() {
+        let (_dir, store, keys, secrets) = fixture();
+        let packed = pack(&SLACK, &values(&[("appToken", "xapp-A"), ("botToken", "xoxb-B")])).unwrap();
+        secrets.save(&store, "telegram", Some(&packed)).unwrap();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(secrets.load(&store, "telegram").unwrap().as_deref().map(String::as_str), Some(packed.as_str()));
+        // Each field is held to the token rule here too, and a refusal echoes none of them.
+        for bad in [r#"{"appToken":"xapp-A","botToken":"xoxb SECRET"}"#.to_owned(), format!(r#"{{"appToken":"{}"}}"#, "x".repeat(257)), "{}".to_owned()] {
+            let error = secrets.save(&store, "telegram", Some(&bad)).unwrap_err().to_string();
+            assert!(!error.contains("SECRET"), "{error}");
+        }
+        assert_eq!(secrets.load(&store, "telegram").unwrap().as_deref().map(String::as_str), Some(packed.as_str()));
     }
 }

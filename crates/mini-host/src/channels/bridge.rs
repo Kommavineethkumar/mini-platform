@@ -8,7 +8,7 @@
 //! Approvals in chat: only a request the bridge's own `agent.ask.v1` call was handed back
 //! (`InvokeResponse::Pending`) is offered, because only that one is tied to the chat's message by the host
 //! itself. See [`HostRunner`] for why requests raised inside a run are not.
-use super::adapter::{Batch, ChannelAdapter, ChannelError, Inbound, MAX_RETRY_AFTER};
+use super::adapter::{Batch, BoxFut, ChannelAdapter, ChannelError, Inbound, MAX_RETRY_AFTER};
 use super::pairing::Redeem;
 use super::state::MAX_ACCOUNTS;
 use super::text::{self, MAX_INBOUND_CHARS};
@@ -51,6 +51,10 @@ const MAX_AGE_MS: i64 = 10 * 60 * 1000;
 const TYPING_EVERY: Duration = Duration::from_secs(4);
 /// A typing call still unanswered after this is dropped. Shorter than `TYPING_EVERY`: at most one per chat is in flight.
 const TYPING_TIMEOUT: Duration = Duration::from_secs(3);
+/// The longest one `poll` may take. An adapter is asked to come back within 30 seconds (Telegram's long poll
+/// is 25, its request timeout 40); one that has not by now is dropped and counts as having no news, so the
+/// tick every poll gives the bridge (`accept`) cannot be held up by a platform that never answers.
+const POLL_LIMIT: Duration = Duration::from_secs(60);
 const BACKOFF_FIRST: Duration = Duration::from_secs(2);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 /// Longest wait before the one retry of a rate-limited send.
@@ -64,8 +68,9 @@ const DECIDER: &str = "user";
 
 /// What a sender is told when their code is accepted. It names their own account id, which is the one thing
 /// about them that they did not choose: the owner checks it against the id Mini shows before pressing Connect.
-fn code_accepted(platform: &str, sender_id: &str) -> String {
-    format!("Almost there. Open Mini and press Connect to finish. Your {platform} ID is {sender_id}: check it matches what Mini shows.")
+/// `account_label` is what the platform calls the id, e.g. "Telegram ID" (`ChannelAdapter::account_label`).
+fn code_accepted(account_label: &str, sender_id: &str) -> String {
+    format!("Almost there. Open Mini and press Connect to finish. Your {account_label} is {sender_id}: check it matches what Mini shows.")
 }
 
 pub type RunFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -521,7 +526,7 @@ async fn inbound(link: &Link, message: Inbound) {
         Step::Paired => {
             link.core.persist(&link.slot).await;
             link.core.note(&link.slot);
-            link.reply(&chat_id, &code_accepted(link.slot.adapter.name(), &sender_id)).await;
+            link.reply(&chat_id, &code_accepted(&link.slot.adapter.account_label(), &sender_id)).await;
         }
         Step::Saved(text) => {
             link.core.persist(&link.slot).await;
@@ -671,6 +676,23 @@ async fn unless_interrupted<T>(stop: &mut watch::Receiver<bool>, reload: &mut wa
     }
 }
 
+/// `poll`, or an empty batch once `limit` has passed: the poll is dropped where it stands, which the adapter
+/// contract allows at any point.
+async fn poll_within(limit: Duration, poll: BoxFut<'_, Batch>) -> Result<Batch, ChannelError> {
+    tokio::time::timeout(limit, poll).await.unwrap_or_else(|_| Ok(Batch::default()))
+}
+
+/// A session with the platform, from the first `identify` on. Dropping it tells the adapter the session is
+/// over, however it ended: switched off, reconfigured, forgotten, refused, the host stopping, or the task
+/// dropped with the runtime.
+struct Session<'a>(&'a dyn ChannelAdapter);
+
+impl Drop for Session<'_> {
+    fn drop(&mut self) {
+        self.0.session_ended();
+    }
+}
+
 /// One channel's poll loop, for the life of the host. Idle while the channel is off, has no token or is
 /// in error; `configure` and `forget` wake it.
 pub(crate) async fn run(link: Link) {
@@ -710,6 +732,7 @@ async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut wat
         }
     };
     core.set_run(slot, RunState::Connecting, None, None);
+    let _session = Session(slot.adapter.as_ref());
     let mut backoff = BACKOFF_FIRST;
     let handle = loop {
         let Some(result) = unless_interrupted(stop, reload, slot.adapter.identify(&token)).await else {
@@ -728,7 +751,8 @@ async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut wat
     backoff = BACKOFF_FIRST;
     loop {
         let cursor = lock(&slot.inner).state.cursor.clone();
-        let Some(result) = unless_interrupted(stop, reload, slot.adapter.poll(&token, cursor.as_deref())).await else {
+        let poll = poll_within(POLL_LIMIT, slot.adapter.poll(&token, cursor.as_deref()));
+        let Some(result) = unless_interrupted(stop, reload, poll).await else {
             return Ended::Interrupted;
         };
         match result {
@@ -756,7 +780,7 @@ async fn setback(
     backoff: &mut Duration,
 ) -> Option<Ended> {
     let Some(wait) = wait_after(&error, backoff) else {
-        link.core.set_run(&link.slot, RunState::Error, Some(rejected(link.slot.adapter.name())), None);
+        link.core.set_run(&link.slot, RunState::Error, Some(rejected(link.slot.adapter.as_ref())), None);
         return Some(Ended::Idle);
     };
     if let ChannelError::Transient(reason) = &error {
@@ -783,7 +807,7 @@ fn wait_after(error: &ChannelError, backoff: &mut Duration) -> Option<Duration> 
 
 #[cfg(test)]
 mod tests {
-    use super::super::adapter::{BoxFut, Identity, Sender};
+    use super::super::adapter::{credential, CredentialField, Identity, Sender};
     use super::super::state::AccountState;
     use super::super::Channels;
     use super::*;
@@ -803,7 +827,23 @@ mod tests {
         sent: Mutex<Vec<(String, String)>>,
         /// When set, a `typing` call never comes back: the platform is down.
         typing_hangs: std::sync::atomic::AtomicBool,
+        /// The credential fields, when not the one bot token every platform has unless it says otherwise.
+        fields: Option<&'static [CredentialField]>,
+        /// Why it cannot run here, if it cannot.
+        unavailable: Option<&'static str>,
+        /// What `identify` was handed, call by call.
+        identified: Mutex<Vec<String>>,
+        /// How many sessions the engine has said are over.
+        ended: AtomicUsize,
     }
+
+    const ONE: &[CredentialField] = &[CredentialField { key: "token", label: "Bot token", help: "" }];
+    const TWO: &[CredentialField] = &[
+        CredentialField { key: "appToken", label: "App-level token", help: "Starts with xapp-." },
+        CredentialField { key: "botToken", label: "Bot token", help: "Starts with xoxb-." },
+    ];
+    /// `TWO` as `secret::pack` makes it.
+    const PACKED: &str = r#"{"appToken":"xapp-SECRET-A","botToken":"xoxb-SECRET-B"}"#;
 
     impl Fake {
         fn sent(&self) -> Vec<String> {
@@ -825,8 +865,23 @@ mod tests {
         fn max_text(&self) -> usize {
             4096
         }
-        fn identify<'a>(&'a self, _token: &'a str) -> BoxFut<'a, Identity> {
-            Box::pin(async { Ok(Identity { handle: "fake_bot".into() }) })
+        fn credentials(&self) -> &'static [CredentialField] {
+            self.fields.unwrap_or(ONE)
+        }
+        fn unavailable(&self) -> Option<String> {
+            self.unavailable.map(str::to_owned)
+        }
+        fn setup_help(&self) -> &'static str {
+            "1. Make a bot.\n2. Paste its token here."
+        }
+        fn session_ended(&self) {
+            self.ended.fetch_add(1, Ordering::SeqCst);
+        }
+        fn identify<'a>(&'a self, token: &'a str) -> BoxFut<'a, Identity> {
+            Box::pin(async move {
+                lock(&self.identified).push(token.to_owned());
+                Ok(Identity { handle: "fake_bot".into() })
+            })
         }
         fn poll<'a>(&'a self, _token: &'a str, _cursor: Option<&'a str>) -> BoxFut<'a, Batch> {
             Box::pin(async move {
@@ -904,12 +959,18 @@ mod tests {
 
     /// A channel that is on, with a token, a fake platform and a fake agent. Nobody is connected.
     async fn rig_with(runner: FakeRunner) -> Rig {
+        let rig = rig_of(Fake::default(), runner);
+        rig.channels.configure("fake", Some(TOKEN.into()), Some(true)).await.unwrap();
+        rig
+    }
+
+    /// The fake platform as `adapter` describes it, with nothing saved and the channel off.
+    fn rig_of(adapter: Fake, runner: FakeRunner) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open_in_memory().unwrap());
         let keys = MemoryKeyStore::new();
-        let adapter = Arc::new(Fake::default());
+        let adapter = Arc::new(adapter);
         let channels = Channels::with_adapters(dir.path(), &store, Arc::new(keys.clone()), vec![adapter.clone()]).unwrap();
-        channels.configure("fake", Some(TOKEN.into()), Some(true)).await.unwrap();
         let runner = Arc::new(runner);
         let (stop, stopped) = watch::channel(false);
         let link = channels.link("fake", runner.clone(), stopped);
@@ -1005,13 +1066,13 @@ mod tests {
         let accounts = rig.channels.snapshot()[0].accounts.clone();
         assert_eq!(accounts.len(), 1);
         assert_eq!((accounts[0].id.as_str(), accounts[0].state), ("owner", AccountState::Pending));
-        assert_eq!(rig.adapter.sent(), vec![code_accepted("Fake", "owner")]);
+        assert_eq!(rig.adapter.sent(), vec![code_accepted("Fake ID", "owner")]);
         assert_eq!(rig.channels.snapshot()[0].pairing_expires_ms, None, "the code is spent");
 
         accept(&rig.link, batch([message("2", "owner", "what is on my calendar?")])).await;
         idle(&rig).await;
         assert!(rig.runner.asked().is_empty(), "a pending sender reached the agent");
-        assert_eq!(rig.adapter.sent(), vec![code_accepted("Fake", "owner"), PRIVATE.to_owned()]);
+        assert_eq!(rig.adapter.sent(), vec![code_accepted("Fake ID", "owner"), PRIVATE.to_owned()]);
 
         rig.channels.connect_account("fake", "owner").unwrap();
         accept(&rig.link, batch([message("3", "owner", "what is on my calendar?")])).await;
@@ -1094,7 +1155,7 @@ mod tests {
         accept(&rig.link, batch([message("1", "owner", &code), message("2", "eve", &code)])).await;
         let accounts = rig.channels.snapshot()[0].accounts.clone();
         assert_eq!(accounts.iter().map(|account| account.id.as_str()).collect::<Vec<_>>(), vec!["owner"]);
-        assert_eq!(rig.adapter.sent(), vec![code_accepted("Fake", "owner"), PRIVATE.to_owned()]);
+        assert_eq!(rig.adapter.sent(), vec![code_accepted("Fake ID", "owner"), PRIVATE.to_owned()]);
     }
 
     #[tokio::test]
@@ -1687,5 +1748,211 @@ mod tests {
         wire.as_object_mut().unwrap().remove("at");
         assert_eq!(wire, json!({ "type": "channels.changed", "id": "telegram" }));
         stop.send(true).unwrap();
+    }
+
+    // ---------------------------------------------------------------- what a platform says about itself
+
+    fn ended(rig: &Rig) -> usize {
+        rig.adapter.ended.load(Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn a_channel_carries_what_its_platform_says_about_itself() {
+        let rig = rig().await;
+        let snapshot = rig.channels.snapshot().remove(0);
+        assert_eq!(snapshot.credentials, ONE);
+        assert_eq!(snapshot.unavailable, None);
+        assert_eq!(snapshot.setup_help, "1. Make a bot.\n2. Paste its token here.");
+        assert_eq!(snapshot.account_label, "Fake ID");
+        assert_eq!(rig.channels.credentials("fake").unwrap(), ONE);
+        assert_eq!(rig.channels.credentials("nope").unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[tokio::test]
+    async fn a_several_field_credential_is_saved_whole_and_handed_to_the_adapter_as_one_text() {
+        let rig = rig_of(Fake { fields: Some(TWO), ..Fake::default() }, FakeRunner::default());
+        assert!(!rig.channels.snapshot()[0].has_token);
+        // Not turned on with nothing saved, and half a credential is no credential.
+        let error = rig.channels.configure("fake", None, Some(true)).await.unwrap_err();
+        assert_eq!(error.message, "Save the credentials first.");
+        for half in [TOKEN.to_owned(), r#"{"appToken":"xapp-SECRET-A"}"#.to_owned(), PACKED.replace("-B", " B"), PACKED.replace('}', r#","more":"x"}"#)] {
+            let error = rig.channels.configure("fake", Some(half), Some(true)).await.unwrap_err();
+            assert_eq!((error.code, error.message.as_str()), (ErrorCode::InvalidInput, "Those do not look like Fake's credentials."));
+        }
+        assert!(rig.keys.is_empty() && rig.adapter.identified.lock().unwrap().is_empty());
+
+        let snapshot = rig.channels.configure("fake", Some(PACKED.into()), Some(true)).await.unwrap();
+        assert!(snapshot.has_token && snapshot.enabled);
+        assert_eq!(rig.keys.len(), 1, "one keystore entry for the channel, however many fields");
+        // The adapter is handed the packed text and reads its fields out of it.
+        let handed = rig.adapter.identified.lock().unwrap().clone();
+        assert_eq!(handed, [PACKED]);
+        assert_eq!(credential(&handed[0], "botToken").as_deref().map(String::as_str), Some("xoxb-SECRET-B"));
+        assert_eq!(rig.link.core.token(&rig.link.slot).await.unwrap().unwrap().as_str(), PACKED);
+    }
+
+    #[tokio::test]
+    async fn changing_any_field_of_a_credential_starts_the_channel_over() {
+        let rig = rig_of(Fake { fields: Some(TWO), ..Fake::default() }, FakeRunner::default());
+        rig.channels.configure("fake", Some(PACKED.into()), Some(true)).await.unwrap();
+        pair(&rig, "owner").await;
+        // The same credential again changes nothing.
+        let same = rig.channels.configure("fake", Some(PACKED.into()), None).await.unwrap();
+        assert_eq!(same.accounts.len(), 1);
+        // One field differs: another bot, so nobody is connected to it.
+        let other = rig.channels.configure("fake", Some(PACKED.replace("xapp-SECRET-A", "xapp-SECRET-C")), None).await.unwrap();
+        assert!(other.accounts.is_empty() && other.has_token);
+        assert_eq!(rig.keys.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_platform_with_no_credential_is_turned_on_with_nothing_saved() {
+        let rig = rig_of(Fake { fields: Some(&[]), ..Fake::default() }, FakeRunner::default());
+        let before = rig.channels.snapshot().remove(0);
+        assert!(before.has_token && !before.enabled && before.credentials.is_empty());
+        // It has nothing to save, so it takes nothing.
+        let error = rig.channels.configure("fake", Some(TOKEN.into()), Some(true)).await.unwrap_err();
+        assert_eq!((error.code, error.message.as_str()), (ErrorCode::InvalidInput, "Fake has no credentials to save."));
+
+        let on = rig.channels.configure("fake", None, Some(true)).await.unwrap();
+        assert_eq!((on.state, on.enabled, on.has_token), (RunState::Connecting, true, true));
+        assert!(rig.keys.is_empty());
+        // Its adapter is handed the empty text.
+        let task = tokio::spawn(run(rig.link.clone()));
+        until("the long poll", || rig.adapter.polled.load(Ordering::SeqCst) == 1).await;
+        assert_eq!(*rig.adapter.identified.lock().unwrap(), [""]);
+        assert_eq!(rig.channels.snapshot()[0].state, RunState::On);
+        pair(&rig, "owner").await;
+
+        // Removing it disconnects everyone and turns it off; it still needs nothing to be turned on again.
+        rig.channels.forget("fake").await.unwrap();
+        let after = rig.channels.snapshot().remove(0);
+        assert!(after.has_token && !after.enabled && after.accounts.is_empty());
+        rig.channels.configure("fake", None, Some(true)).await.unwrap();
+        until("the second session", || rig.adapter.identified.lock().unwrap().len() == 2).await;
+        rig.stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task).await.expect("the poll loop ends at stop").unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_platform_is_listed_stays_off_and_says_why_it_cannot_be_turned_on() {
+        let rig = rig_of(Fake { unavailable: Some("Needs macOS"), ..Fake::default() }, FakeRunner::default());
+        let listed = rig.channels.snapshot().remove(0);
+        assert_eq!((listed.unavailable.as_deref(), listed.enabled, listed.state), (Some("Needs macOS"), false, RunState::Off));
+        for (token, enabled) in [(None, Some(true)), (Some(TOKEN.to_owned()), Some(true)), (Some(TOKEN.to_owned()), None)] {
+            let error = rig.channels.configure("fake", token, enabled).await.unwrap_err();
+            assert_eq!((error.code, error.message.as_str()), (ErrorCode::InvalidInput, "Fake is not available on this computer: Needs macOS"));
+        }
+        assert!(rig.keys.is_empty() && rig.adapter.identified.lock().unwrap().is_empty());
+        assert!(rig.channels.mint_code("fake").is_err());
+        // Turning it off and removing it are still allowed.
+        rig.channels.configure("fake", None, Some(false)).await.unwrap();
+        rig.channels.forget("fake").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_channel_saved_as_on_stays_off_where_its_platform_cannot_run() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        // The same profile, opened where the platform is unavailable.
+        let adapter = Arc::new(Fake { unavailable: Some("Needs macOS"), ..Fake::default() });
+        let moved = Channels::with_adapters(rig.dir.path(), &rig.store, Arc::new(rig.keys.clone()), vec![adapter.clone()]).unwrap();
+        let listed = moved.snapshot().remove(0);
+        assert_eq!((listed.enabled, listed.state, listed.has_token), (false, RunState::Off, true));
+        assert_eq!(listed.accounts.len(), 1, "its accounts are kept for the day it can run");
+        // Its poll loop has nothing to do, and an app's message reaches nobody.
+        let (_stop, stopped) = watch::channel(false);
+        let task = tokio::spawn(run(moved.link("fake", rig.runner.clone(), stopped)));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(adapter.identified.lock().unwrap().is_empty() && !task.is_finished());
+        assert_eq!(moved.send_to_owner(None, "", "hello").await.unwrap(), 0);
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn the_adapter_is_told_when_each_session_ends() {
+        let rig = rig().await;
+        assert_eq!(ended(&rig), 0, "saving a credential is not a session");
+        let task = tokio::spawn(run(rig.link.clone()));
+        until("the long poll", || rig.adapter.polled.load(Ordering::SeqCst) == 1).await;
+        assert_eq!(ended(&rig), 0);
+
+        // Switched off.
+        rig.channels.configure("fake", None, Some(false)).await.unwrap();
+        until("the session to end at off", || ended(&rig) == 1).await;
+        // Off is not a session, so nothing ends while it stays off.
+        rig.channels.configure("fake", None, Some(false)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(ended(&rig), 1);
+
+        // The credential replaced while it runs: the old session ends before the new one identifies.
+        rig.channels.configure("fake", None, Some(true)).await.unwrap();
+        until("the second long poll", || rig.adapter.polled.load(Ordering::SeqCst) == 2).await;
+        rig.channels.configure("fake", Some("987:another_token".into()), None).await.unwrap();
+        until("the session to end at a new token", || ended(&rig) == 2).await;
+        until("the third long poll", || rig.adapter.polled.load(Ordering::SeqCst) == 3).await;
+
+        // Forgotten.
+        rig.channels.forget("fake").await.unwrap();
+        until("the session to end at forget", || ended(&rig) == 3).await;
+
+        // Refused by the platform.
+        lock(&rig.adapter.polls).push_back(Err(ChannelError::Unauthorized));
+        rig.channels.configure("fake", Some(TOKEN.into()), Some(true)).await.unwrap();
+        until("the session to end at a refusal", || ended(&rig) == 4).await;
+        assert_eq!(rig.channels.snapshot()[0].state, RunState::Error);
+
+        // The host stopping.
+        rig.channels.configure("fake", None, Some(true)).await.unwrap();
+        until("the last long poll", || rig.adapter.polled.load(Ordering::SeqCst) == 5).await;
+        rig.stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task).await.expect("the poll loop ends at stop").unwrap();
+        assert_eq!(ended(&rig), 5);
+    }
+
+    #[tokio::test]
+    async fn a_session_dropped_with_its_task_still_tells_the_adapter() {
+        let rig = rig().await;
+        let task = tokio::spawn(run(rig.link.clone()));
+        until("the long poll", || rig.adapter.polled.load(Ordering::SeqCst) == 1).await;
+        task.abort();
+        until("the session to end with its task", || ended(&rig) == 1).await;
+    }
+
+    #[tokio::test]
+    async fn a_poll_that_outlasts_the_limit_is_dropped_and_counts_as_no_news() {
+        struct Dropped(Arc<AtomicUsize>);
+        impl Drop for Dropped {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let drops = Arc::new(AtomicUsize::new(0));
+        let held = Dropped(drops.clone());
+        let stuck: BoxFut<'_, Batch> = Box::pin(async move {
+            let _held = held;
+            std::future::pending().await
+        });
+        assert_eq!(poll_within(Duration::from_millis(20), stuck).await, Ok(Batch::default()));
+        assert_eq!(drops.load(Ordering::SeqCst), 1, "the poll was dropped, not left running");
+        // One that answers in time is passed on as it is, error or not.
+        let news = batch([message("1", "owner", "hi")]);
+        let prompt: BoxFut<'_, Batch> = Box::pin(std::future::ready(Ok(news.clone())));
+        assert_eq!(poll_within(POLL_LIMIT, prompt).await, Ok(news));
+        let failed: BoxFut<'_, Batch> = Box::pin(std::future::ready(Err(ChannelError::Unauthorized)));
+        assert_eq!(poll_within(POLL_LIMIT, failed).await, Err(ChannelError::Unauthorized));
+        // Above the 40 seconds the longest poll Mini ships may take, so no healthy poll is cut short.
+        assert_eq!(POLL_LIMIT, Duration::from_secs(60));
+    }
+
+    #[tokio::test]
+    async fn a_poll_that_comes_back_empty_is_the_tick_that_drops_lapsed_pending_accounts() {
+        let rig = rig().await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("pair", "owner", &code)])).await;
+        rig.channels.advance(Duration::from_millis(PENDING_TTL_MS as u64 + 1));
+        assert_eq!(lock(&rig.link.slot.inner).state.accounts.len(), 1, "still saved until a poll comes back");
+        accept(&rig.link, Batch::default()).await;
+        assert!(lock(&rig.link.slot.inner).state.accounts.is_empty());
     }
 }

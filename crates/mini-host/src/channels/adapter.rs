@@ -1,19 +1,54 @@
 //! The adapter trait every messaging platform implements, and the message types shared with the bridge.
-use std::{future::Future, pin::Pin, time::Duration};
+use serde::Serialize;
+use std::{collections::BTreeMap, future::Future, pin::Pin, time::Duration};
+use zeroize::{Zeroize, Zeroizing};
 
 /// The longest a platform's "retry after" is honoured: a platform (or whoever answers in its place) cannot
 /// park a channel for longer by asking.
 pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
 
+/// One secret the owner pastes into Settings so the platform lets Mini in: a bot token, an app-level token.
+///
+/// Settings shows `label` over a masked input and `help` under it. The value is never shown again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct CredentialField {
+    /// Names the value in `PUT /channels/{id}` and in the text the adapter is handed, e.g. `"botToken"`.
+    pub key: &'static str,
+    /// What the owner calls it, e.g. `"Bot token"`. Errors use it too.
+    pub label: &'static str,
+    /// One plain line on where to find it. May be empty.
+    pub help: &'static str,
+}
+
+/// The platform's one credential when [`ChannelAdapter::credentials`] is not overridden.
+const ONE_TOKEN: &[CredentialField] = &[CredentialField { key: "token", label: "Bot token", help: "" }];
+
+/// One field of a several-field credential, as an adapter is handed it in `token`.
+///
+/// `None` when `token` is not that kind of text or has no such field. A platform with one field does not need
+/// this: its `token` is the value itself.
+pub fn credential(token: &str, key: &str) -> Option<Zeroizing<String>> {
+    let mut fields: BTreeMap<String, String> = serde_json::from_str(token).ok()?;
+    let found = fields.remove(key).map(Zeroizing::new);
+    fields.values_mut().for_each(Zeroize::zeroize);
+    found
+}
+
 /// Who sent an inbound message, as the platform names them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Build it with `..Default::default()`, so a field added later does not break the adapter.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sender {
     pub id: String,
     pub handle: Option<String>,
     pub name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One message from the platform.
+///
+/// Build it with `..Default::default()`, so a field added later does not break the adapter. The defaults are
+/// the safe ones: a message that does not say its chat is private is refused as a group.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Inbound {
     /// Platform id, unique per channel: the de-dup key.
     pub message_id: String,
@@ -56,6 +91,21 @@ pub enum ChannelError {
 
 pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = Result<T, ChannelError>> + Send + 'a>>;
 
+/// One messaging platform. `channels::shipped` lists the ones Mini ships.
+///
+/// # The `token` argument
+///
+/// `identify`, `poll`, `send` and `typing` are handed the channel's credential as one string, shaped by
+/// [`credentials`](Self::credentials): for one field it is that field's value; for several it is a JSON
+/// object of key to value, read with [`credential`]; for none it is the empty string. It is a secret: it
+/// must not reach an error, a log line or a [`ChannelError::Transient`] message.
+///
+/// # Platforms that hold a connection
+///
+/// The bridge only ever calls `poll`. A platform that pushes (a gateway WebSocket, a relay) keeps its
+/// connection inside the adapter, behind a lock, opens it on the first `identify` or `poll`, and has `poll`
+/// hand over what arrived since the last call. See [`poll`](Self::poll) and
+/// [`session_ended`](Self::session_ended).
 pub trait ChannelAdapter: Send + Sync {
     /// Stable id used in settings keys, routes and `triggerSource`, e.g. `"telegram"`.
     fn id(&self) -> &'static str;
@@ -63,8 +113,137 @@ pub trait ChannelAdapter: Send + Sync {
     fn name(&self) -> &'static str;
     /// Longest message the platform accepts, in the unit `text::chunks` counts (UTF-16 code units).
     fn max_text(&self) -> usize;
+
+    /// The secrets the owner must save before the channel can be turned on, in the order Settings asks for
+    /// them. Empty for a platform that needs none. The default is one field, `token`, labelled "Bot token".
+    fn credentials(&self) -> &'static [CredentialField] {
+        ONE_TOKEN
+    }
+
+    /// `None` when the platform can run on this computer. Otherwise a short plain reason the owner reads,
+    /// with no full stop, e.g. `"Needs macOS"`: the channel is listed, stays off and cannot be turned on.
+    ///
+    /// Called on every listing, so it must be cheap and must not block.
+    fn unavailable(&self) -> Option<String> {
+        None
+    }
+
+    /// Plain text for Settings on how to get the credentials (or, with none, what to allow), one step per
+    /// line. No markup. May be empty.
+    fn setup_help(&self) -> &'static str {
+        ""
+    }
+
+    /// What the platform calls [`Sender::id`], e.g. `"Telegram ID"`, `"Phone number"`. The owner compares
+    /// it between the chat and Settings before connecting an account.
+    fn account_label(&self) -> String {
+        format!("{} ID", self.name())
+    }
+
+    /// Who the credential signs in as. `Unauthorized` when the platform refuses it.
+    ///
+    /// Called when a credential is saved for a channel that is on (to refuse a wrong one before it is
+    /// stored), and again at the start of every session.
     fn identify<'a>(&'a self, token: &'a str) -> BoxFut<'a, Identity>;
+
+    /// The messages that arrived since `cursor`, waiting a while when there are none.
+    ///
+    /// What the bridge requires:
+    /// - **Return in bounded time.** With nothing to report, return `Ok(Batch::default())` within 30
+    ///   seconds. Every return, empty or not, is the tick on which the bridge drops pending accounts whose
+    ///   time ran out. The bridge gives up on a call after 60 seconds: it drops the future and goes on as if
+    ///   it had returned an empty batch.
+    /// - **Safe to drop mid-await.** The bridge drops the future, wherever it is waiting, when the channel
+    ///   is switched off, reconfigured or forgotten, when the host stops, and at the 60 second limit. Nothing
+    ///   may be lost by that: take a message out of the adapter's own buffer only in the step that returns
+    ///   it, with no `.await` in between.
+    /// - **One call at a time**, never concurrently with another `poll` of the same channel. `send` and
+    ///   `typing` do run concurrently with it, from other tasks.
+    /// - **`cursor`** is what the last batch returned, saved to disk by the bridge after it has dealt with
+    ///   the batch, or `None` at first. `Batch::cursor: None` keeps the saved one. A platform without
+    ///   cursors returns `None` always.
+    /// - **Repeats are fine.** The bridge remembers the last 512 `message_id`s of a channel and drops a
+    ///   message it has seen. Returning a message twice is harmless; never returning it is not.
+    /// - **Errors.** `Unauthorized` stops the channel until the owner saves the credential again.
+    ///   `RateLimited` waits as long as it says (at most [`MAX_RETRY_AFTER`]). `Transient` is retried after
+    ///   2 seconds, doubling to 60.
     fn poll<'a>(&'a self, token: &'a str, cursor: Option<&'a str>) -> BoxFut<'a, Batch>;
+
+    /// Send `text` (at most [`max_text`](Self::max_text) units) to `chat_id`, an [`Inbound::chat_id`].
     fn send<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, ()>;
+
+    /// Show the chat that an answer is being written. A courtesy: return `Ok(())` if the platform has no
+    /// such thing. Dropped by the bridge after 3 seconds.
     fn typing<'a>(&'a self, token: &'a str, chat_id: &'a str) -> BoxFut<'a, ()>;
+
+    /// The session that `identify` began is over: the channel was switched off, its credential was replaced
+    /// or forgotten, the platform refused the credential, or the host is stopping. Close what the adapter
+    /// holds open; the next `identify` starts from nothing, perhaps with another credential.
+    ///
+    /// Called once per session, after its last `poll` was dropped or returned. It is not async and must not
+    /// block: hand a slow close to a task. `send` may still be called afterwards (a last reply) and should
+    /// fail or reconnect rather than hang. The default does nothing.
+    fn session_ended(&self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An adapter that implements only what the trait requires.
+    struct Bare;
+
+    impl ChannelAdapter for Bare {
+        fn id(&self) -> &'static str {
+            "bare"
+        }
+        fn name(&self) -> &'static str {
+            "Bare"
+        }
+        fn max_text(&self) -> usize {
+            100
+        }
+        fn identify<'a>(&'a self, _token: &'a str) -> BoxFut<'a, Identity> {
+            Box::pin(async { Ok(Identity { handle: "bare_bot".into() }) })
+        }
+        fn poll<'a>(&'a self, _token: &'a str, _cursor: Option<&'a str>) -> BoxFut<'a, Batch> {
+            Box::pin(async { Ok(Batch::default()) })
+        }
+        fn send<'a>(&'a self, _token: &'a str, _chat_id: &'a str, _text: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+        fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[test]
+    fn an_adapter_that_describes_nothing_is_a_one_token_platform_usable_everywhere() {
+        let bare = Bare;
+        assert_eq!(bare.credentials(), [CredentialField { key: "token", label: "Bot token", help: "" }]);
+        assert_eq!(bare.unavailable(), None);
+        assert_eq!(bare.setup_help(), "");
+        assert_eq!(bare.account_label(), "Bare ID");
+        bare.session_ended();
+    }
+
+    #[test]
+    fn a_field_is_read_out_of_a_several_field_credential() {
+        let packed = r#"{"appToken":"xapp-1-A","botToken":"xoxb-\"quoted\"\\"}"#;
+        assert_eq!(credential(packed, "appToken").as_deref().map(String::as_str), Some("xapp-1-A"));
+        assert_eq!(credential(packed, "botToken").as_deref().map(String::as_str), Some(r#"xoxb-"quoted"\"#));
+        assert_eq!(credential(packed, "missing"), None);
+        // Not an object of strings: a single token, nothing at all, or something else entirely.
+        for other in ["123456789:AAH-one_token", "", "[\"a\"]", r#"{"appToken":7}"#, "{"] {
+            assert_eq!(credential(other, "appToken"), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn senders_and_messages_are_built_from_defaults() {
+        let message = Inbound { message_id: "1".into(), chat_id: "c".into(), text: "hi".into(), sender: Sender { id: "7".into(), ..Default::default() }, ..Default::default() };
+        // The default is the safe one: not private, so a message that says nothing about its chat is refused.
+        assert!(!message.private);
+        assert_eq!((message.sender.handle, message.sender.name, message.sent_at_ms), (None, None, None));
+    }
 }

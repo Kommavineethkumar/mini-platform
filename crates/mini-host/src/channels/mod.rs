@@ -1,4 +1,4 @@
-//! Channels: talk to Mini's agent from a messaging app (Telegram first).
+//! Channels: talk to Mini's agent from a messaging app.
 //! Design: docs/superpowers/specs/2026-12-10-channels-design.md
 //!
 //! [`Channels`] is the engine object in `HostState`: the adapters, each channel's saved state and pairing,
@@ -11,17 +11,30 @@ pub mod pairing;
 pub mod routes;
 pub mod secret;
 pub mod state;
-pub mod telegram;
 pub mod text;
 
+// The platforms, one file each. Adding one is two lines in this file: its `mod` line here and its line in
+// [`shipped`] below. Each platform has its own place, with a line between, so people adding platforms at
+// the same time do not edit the same lines: put yours where its name is.
+
+// discord
+
+// imessage
+
+// slack
+
+pub mod telegram;
+
+// whatsapp
+
 use crate::state::S;
-use adapter::{ChannelAdapter, ChannelError};
+use adapter::{ChannelAdapter, ChannelError, CredentialField};
 use mini_contract::{now_ms, ErrorCode, Event, MiniError, MiniResult};
 use mini_seal::osstore::OsKeyStore;
 use mini_store::Store;
 use pairing::{Minted, Pairing};
 pub use routes::router;
-use secret::{valid_token, Secrets};
+use secret::Secrets;
 use serde::Serialize;
 use serde_json::json;
 use state::{Account, AccountState, ChannelState, MAX_ACCOUNTS};
@@ -45,7 +58,7 @@ pub(crate) const PENDING_TTL_MS: i64 = pairing::CODE_TTL.as_millis() as i64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RunState {
-    /// Turned off, or no bot token.
+    /// Turned off, no credential saved, or unavailable on this computer.
     Off,
     /// Turned on; the bot has not answered yet.
     Connecting,
@@ -54,15 +67,24 @@ pub enum RunState {
     Error,
 }
 
-/// What Settings shows for one channel. Never holds the bot token.
+/// What Settings shows for one channel. Never holds a credential's value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub id: String,
     pub name: String,
     pub state: RunState,
     pub error: Option<String>,
+    /// Nothing more has to be saved before the channel can be turned on: every credential field is saved,
+    /// or the platform has none.
     pub has_token: bool,
     pub enabled: bool,
+    /// The fields the owner fills in, in order. Empty for a platform that needs none.
+    pub credentials: &'static [CredentialField],
+    /// Why the platform cannot run on this computer, if it cannot.
+    pub unavailable: Option<String>,
+    pub setup_help: &'static str,
+    /// What the platform calls an account's id.
+    pub account_label: String,
     /// The bot's handle, once the platform has named it.
     pub bot: Option<String>,
     pub accounts: Vec<Account>,
@@ -71,6 +93,22 @@ pub struct Snapshot {
 }
 
 pub(crate) type Token = Arc<Zeroizing<String>>;
+
+/// The platforms Mini ships, in the order Settings lists them. One line each.
+#[rustfmt::skip]
+fn shipped() -> Vec<Arc<dyn ChannelAdapter>> {
+    vec![
+        // discord
+
+        // imessage
+
+        // slack
+
+        Arc::new(telegram::Telegram::new()),
+
+        // whatsapp
+    ]
+}
 
 pub struct Channels {
     core: Arc<Core>,
@@ -108,8 +146,9 @@ pub(crate) struct Inner {
     pub(crate) run: RunState,
     pub(crate) error: Option<String>,
     pub(crate) bot: Option<String>,
+    /// See [`Snapshot::has_token`].
     pub(crate) has_token: bool,
-    /// The token once read from the keystore. In memory only.
+    /// The credential once read from the keystore (the empty text for a platform with none). In memory only.
     token: Option<Token>,
     /// Chats with queued or running work, by chat id.
     pub(crate) chats: HashMap<String, bridge::Chat>,
@@ -125,9 +164,29 @@ fn state_key(id: &str) -> String {
     format!("channels.{id}.state")
 }
 
-/// What Settings shows when the platform refuses the token.
-pub(crate) fn rejected(name: &str) -> String {
-    format!("{name} rejected the bot token. Paste a new one in Settings.")
+/// What to call the platform's credential in a sentence: its one field ("bot token"), or "credentials".
+fn secret_name(adapter: &dyn ChannelAdapter) -> String {
+    match adapter.credentials() {
+        [only] => only.label.to_lowercase(),
+        _ => "credentials".to_owned(),
+    }
+}
+
+/// What Settings shows when the platform refuses the credential.
+pub(crate) fn rejected(adapter: &dyn ChannelAdapter) -> String {
+    let name = adapter.name();
+    match adapter.credentials() {
+        [] => format!("{name} refused Mini. Follow its setup steps in Settings, then turn it on again."),
+        [only] => format!("{name} rejected the {}. Paste a new one in Settings.", only.label.to_lowercase()),
+        _ => format!("{name} rejected the credentials. Save new ones in Settings."),
+    }
+}
+
+/// `(has_token, token)` for a channel with nothing saved: a platform with no credential fields has all it
+/// needs, and its adapter is handed the empty text.
+fn nothing_saved(adapter: &dyn ChannelAdapter) -> (bool, Option<Token>) {
+    let complete = adapter.credentials().is_empty();
+    (complete, complete.then(|| Arc::new(Zeroizing::new(String::new()))))
 }
 
 impl Core {
@@ -174,7 +233,7 @@ impl Core {
         let _ = self.changed.send(slot.adapter.id().to_owned());
     }
 
-    /// The bot token, read from the keystore the first time and kept in memory after.
+    /// The credential, read from the keystore the first time and kept in memory after.
     pub(crate) async fn token(self: &Arc<Self>, slot: &Arc<Slot>) -> MiniResult<Option<Token>> {
         {
             let inner = lock(&slot.inner);
@@ -186,7 +245,7 @@ impl Core {
         let id = slot.adapter.id();
         let loaded = tokio::task::spawn_blocking(move || core.secrets.load(&core.store, id))
             .await
-            .map_err(|_| MiniError::internal("Cannot read the bot token."))?
+            .map_err(|_| MiniError::internal(format!("Cannot read the {}.", secret_name(slot.adapter.as_ref()))))?
             .map_err(|e| MiniError::internal(e.to_string()))?;
         let mut inner = lock(&slot.inner);
         // `forget` or `configure` may have run meanwhile: theirs is the newer word.
@@ -212,9 +271,9 @@ impl Core {
 }
 
 impl Channels {
-    /// The engine with the platforms Mini ships: Telegram.
+    /// The engine with the platforms Mini ships ([`shipped`]).
     pub fn new(profile: &Path, store: &Arc<Store>, keystore: Arc<dyn OsKeyStore>) -> anyhow::Result<Self> {
-        Self::with_adapters(profile, store, keystore, vec![Arc::new(telegram::Telegram::new())])
+        Self::with_adapters(profile, store, keystore, shipped())
     }
 
     /// The engine over the given adapters (tests pass a fake). Reads each channel's saved state.
@@ -229,12 +288,16 @@ impl Channels {
         for adapter in adapters {
             let id = adapter.id();
             let saved = store.setting_get(&state_key(id)).map_err(|e| anyhow::anyhow!(e.message))?;
-            let state: ChannelState = saved.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
-            // The reference `Secrets` keeps in settings (never the token): present means a token is saved.
-            let has_token = store
+            let mut state: ChannelState = saved.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+            // A platform that cannot run here stays off, whatever was saved (a profile moved from another
+            // computer). Its accounts are kept for the day it can.
+            state.enabled &= adapter.unavailable().is_none();
+            // The reference `Secrets` keeps in settings (never the secret): present means one is saved.
+            let saved = store
                 .setting_get(&format!("channels.{id}.credential"))
                 .map_err(|e| anyhow::anyhow!(e.message))?
                 .is_some_and(|value| value.is_string());
+            let (has_token, token) = if saved { (true, None) } else { nothing_saved(adapter.as_ref()) };
             slots.push(Arc::new(Slot {
                 adapter,
                 inner: Mutex::new(Inner {
@@ -244,7 +307,7 @@ impl Channels {
                     error: None,
                     bot: None,
                     has_token,
-                    token: None,
+                    token,
                     chats: HashMap::new(),
                     refused: HashMap::new(),
                 }),
@@ -273,6 +336,10 @@ impl Channels {
             error: inner.error.clone(),
             has_token: inner.has_token,
             enabled: inner.state.enabled,
+            credentials: slot.adapter.credentials(),
+            unavailable: slot.adapter.unavailable(),
+            setup_help: slot.adapter.setup_help(),
+            account_label: slot.adapter.account_label(),
             bot: inner.bot.clone(),
             // A lapsed pending account is gone as far as anyone can see; the next poll drops it for good.
             accounts: inner.state.accounts.iter().filter(|account| !ChannelState::lapsed(account, now, PENDING_TTL_MS)).cloned().collect(),
@@ -284,11 +351,22 @@ impl Channels {
         self.slots.iter().map(|slot| self.snapshot_of(slot)).collect()
     }
 
-    /// Save a new bot token and/or turn the channel on or off, then restart its poll loop.
+    /// The credential fields of channel `id`, for whoever packs what the owner sent (`secret::pack`).
+    pub fn credentials(&self, id: &str) -> MiniResult<&'static [CredentialField]> {
+        Ok(self.slot(id)?.adapter.credentials())
+    }
+
+    /// Save a new credential and/or turn the channel on or off, then restart its poll loop.
+    ///
+    /// `token` is the whole credential as `secret::pack` makes it: the value for a platform with one field,
+    /// the packed object for one with several. A platform with no fields takes none.
     ///
     /// A new token for a channel that will be on is checked with the platform first, so a wrong one is
     /// refused here and never saved. A token saved while the channel is off is checked when it is turned on
     /// (the poll loop reports it as `RunState::Error`).
+    ///
+    /// A platform that cannot run on this computer can only be turned off: it is not turned on and takes no
+    /// credential, and the refusal says why.
     pub async fn configure(&self, id: &str, token: Option<String>, enabled: Option<bool>) -> MiniResult<Snapshot> {
         let slot = self.slot(id)?;
         let token = token.map(Zeroizing::new);
@@ -298,8 +376,15 @@ impl Channels {
             (inner.state.enabled, inner.has_token)
         };
         let on = enabled.unwrap_or(was_enabled);
+        let (name, fields) = (slot.adapter.name(), slot.adapter.credentials());
+        let what = secret_name(slot.adapter.as_ref());
+        if on || token.is_some() {
+            if let Some(reason) = slot.adapter.unavailable() {
+                return Err(MiniError::invalid(format!("{name} is not available on this computer: {reason}")));
+            }
+        }
         if on && token.is_none() && !had_token {
-            return Err(MiniError::invalid("Paste a bot token first."));
+            return Err(MiniError::invalid(if fields.len() == 1 { format!("Paste a {what} first.") } else { format!("Save the {what} first.") }));
         }
         // A token other than the one the channel has is another bot. One that cannot be read counts as other.
         let fresh = match &token {
@@ -308,20 +393,26 @@ impl Channels {
         };
         let mut bot = None;
         if let Some(token) = &token {
-            if !valid_token(token) {
-                return Err(MiniError::invalid("That does not look like a bot token."));
+            if fields.is_empty() {
+                return Err(MiniError::invalid(format!("{name} has no credentials to save.")));
+            }
+            if !secret::fits(fields, token) {
+                return Err(MiniError::invalid(if fields.len() == 1 {
+                    format!("That does not look like a {what}.")
+                } else {
+                    format!("Those do not look like {name}'s {what}.")
+                }));
             }
             if on {
-                let name = slot.adapter.name();
                 bot = Some(slot.adapter.identify(token).await.map(|identity| identity.handle).map_err(|e| match e {
-                    ChannelError::Unauthorized => MiniError::invalid(rejected(name)),
-                    _ => MiniError::new(ErrorCode::UpstreamError, format!("Could not reach {name} to check the bot token. Try again.")),
+                    ChannelError::Unauthorized => MiniError::invalid(rejected(slot.adapter.as_ref())),
+                    _ => MiniError::new(ErrorCode::UpstreamError, format!("Could not reach {name} to check the {what}. Try again.")),
                 })?);
             }
             let (core, secret, channel) = (self.core.clone(), token.clone(), slot.adapter.id());
             tokio::task::spawn_blocking(move || core.secrets.save(&core.store, channel, Some(secret.as_str())))
                 .await
-                .map_err(|_| MiniError::internal("Cannot save the bot token."))?
+                .map_err(|_| MiniError::internal(format!("Cannot save the {what}.")))?
                 .map_err(|e| MiniError::internal(e.to_string()))?;
         }
         {
@@ -331,7 +422,7 @@ impl Channels {
                 inner.has_token = true;
                 inner.bot = bot;
                 if fresh {
-                    // Another bot is another trust relationship. Nobody paired with this one, so nobody is
+                    // Another bot (any field of the credential changed) is another trust relationship. Nobody paired with this one, so nobody is
                     // connected to it; its updates are numbered on their own, so the old cursor and the ids
                     // already seen mean nothing; and a code minted for the old bot is not one for this.
                     inner.state = ChannelState::default();
@@ -364,7 +455,7 @@ impl Channels {
             inner.state = ChannelState::default();
             inner.pairing = Pairing::default();
             (inner.run, inner.error, inner.bot) = (RunState::Off, None, None);
-            (inner.has_token, inner.token) = (false, None);
+            (inner.has_token, inner.token) = nothing_saved(slot.adapter.as_ref());
             inner.refused.clear();
             bridge::drop_chats(&mut inner);
         }
@@ -373,7 +464,7 @@ impl Channels {
         let (core, channel) = (self.core.clone(), slot.adapter.id());
         let token = tokio::task::spawn_blocking(move || core.secrets.save(&core.store, channel, None))
             .await
-            .map_err(|_| MiniError::internal("Cannot remove the bot token."))
+            .map_err(|_| MiniError::internal(format!("Cannot remove the {}.", secret_name(slot.adapter.as_ref()))))
             .and_then(|removed| removed.map_err(|e| MiniError::internal(e.to_string())));
         let (core, saved) = (self.core.clone(), slot.clone());
         let state = tokio::task::spawn_blocking(move || core.erase(&saved))
