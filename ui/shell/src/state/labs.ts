@@ -8,7 +8,7 @@ import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, la
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "termagents" | "libblocked";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "termagents" | "libblocked";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -368,6 +368,17 @@ export const LABS: readonly Lab[] = [
     sentence: "Mini may suggest giving a yes more room after it has run cleanly. Nothing widens unless you accept.",
     where: "Settings › Agent and access, Trust, and Requests",
     switch: { kind: "core", key: "labs.leash" },
+  },
+  // host.desktop (crates/mini-desktop/src/desktop.rs, crates/mini-host/src/desktop_gate.rs): an app that declares the
+  // programs it wants may read one of their windows through accessibility and press a control or set a field's text. The
+  // host reads this switch itself and answers `lab_off` while it is off; a press or a typed value asks every time and
+  // "always" is refused. Off by default: it is the first capability that reaches outside Mini's own windows.
+  {
+    id: "desktop",
+    name: "Hands on the desk",
+    sentence: "Apps you allow can read a window of another program and press its buttons, asking you each time.",
+    where: "App requests",
+    switch: { kind: "core", key: "labs.desktop" },
   },
   // Not from the hub's ranking: a design post of glowing grain lit by a moving light, parting round a logomark.
   {
@@ -845,6 +856,17 @@ export const LABS: readonly Lab[] = [
     sentence: "Queue tasks on a board for three named colleagues (Wren researches, Tally checks figures, Ode drafts), set a budget in tokens and press Run the night. Each only reads what you already let the Agent read and stops at its share of the budget; anything that needs your yes is not done but waits at the top of the morning standup. Nothing is sent, nothing runs until you press, and Stop ends them all at once.",
     where: "Agent palette: \"Open the night crew\"",
     switch: { kind: "app", app: AGENT_APP, key: "labsNightCrew" },
+  },
+  // A repository's own .mini/worktree.json (apps/agent/src/core/worktree-config.ts; host.git worktreeAdd `share` and
+  // `copy`): what a new worktree thread should start with. Off by default because the file arrives with a clone: a linked
+  // folder is shared with the main checkout and a copied file may hold secrets, so nothing in it acts unseen, and the
+  // setup script needs its own yes for that exact text. Lives entirely in the Agent.
+  {
+    id: "worktreeseed",
+    name: "Worktree setup file",
+    sentence: "When you make a worktree thread in a repository that has a .mini/worktree.json file, Mini links the git-ignored folders it names from the main checkout (such as node_modules), copies the git-ignored files it names (such as .env.local) and offers to run its setup script in the new folder. The dialog shows all of it first, and a script runs only after you tick its box for that exact text. A linked folder is shared, so changes inside it reach the main checkout.",
+    where: "Agent: New worktree thread",
+    switch: { kind: "app", app: AGENT_APP, key: "labsWorktreeSeed" },
   },
   // Shell hub: Chrome on demand (shell.html#chrome-on-demand; CRITIQUE row "Chrome on demand", once parked because Snap Layouts
   // needs the maximize button and people who cannot hover lost the chrome). After sustained typing or reading in the focused

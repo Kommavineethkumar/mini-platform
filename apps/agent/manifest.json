@@ -730,7 +730,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "Why it did not fire (duplicate, disabled, filtered, circuit_open, rate_limited, not_found) or error when its run failed."
+            "description": "Why it did not fire (duplicate, disabled, filtered, circuit_open, rate_limited, not_found, precheck_nothing when the schedule's check said there was nothing to do, precheck_failed when the check itself failed or timed out) or error when its run failed."
           },
           "skippedReason": {
             "type": "string"
@@ -3082,7 +3082,7 @@
   ],
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Check isolated child paths for symlinks before file and process actions, and read a repository's worktree setup file." },
-    { "id": "host.process", "commands": ["sh", "bash", "node", "python3"], "roots": ["${workspace}"], "reason": "Run configured hooks through the host command allowlist, bounded output and timeout." },
+    { "id": "host.process", "commands": ["sh", "bash", "node", "python3"], "roots": ["${workspace}"], "reason": "Run configured hooks, a bot schedule's check-first command and a worktree setup script you approved, through the host command allowlist with bounded output and a timeout." },
     {
       "id": "model",
       "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."

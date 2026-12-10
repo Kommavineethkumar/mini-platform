@@ -85,7 +85,9 @@ Look at and change git repositories inside folders you name, without a shell. It
 { "id": "host.git", "roots": ["${workspace}"], "mode": "rw", "reason": "Show what the agent changed and keep each task on its own branch" }
 ```
 
-Every call takes `repo` (a folder in the repository; default: the first root). Reading ops: `status` (branch, upstream, ahead/behind, files with their index and work-tree state), `diff` (unstaged by default, `staged: true`, or against `base`; `includeUntracked`, `paths`, `context`, `stat`), `branches` (`remote: true` adds remote branches), `worktrees`, `log` (`limit`, `ref`, `since` for "what this branch added"). Writing ops need `mode: "rw"`: `stage`, `unstage` (`paths` or `all`), `discard` (`paths`, and `untracked: true` to delete new files), `commit` (`message`, `all`, `paths`), `worktreeAdd` (`branch`, `base`, `newBranch`, `path`; default under `.mini/worktrees/`, which is kept out of the main checkout's status) and `worktreeRemove` (`path`, `force`, `deleteBranch`; never the main checkout). Paths are relative pathspecs checked against the roots and refs are checked against a strict character set, so nothing an app sends is read as a git option; git runs with no prompts, pager, external diff drivers or hooks that read the environment. Mobile hosts refuse it with `unsupported_role`.
+Every call takes `repo` (a folder in the repository; default: the first root). Reading ops: `status` (branch, upstream, ahead/behind, files with their index and work-tree state), `diff` (unstaged by default, `staged: true`, or against `base`; `includeUntracked`, `paths`, `context`, `stat`), `branches` (`remote: true` adds remote branches), `worktrees`, `log` (`limit`, `ref`, `since` for "what this branch added"). Writing ops need `mode: "rw"`: `stage`, `unstage` (`paths` or `all`), `discard` (`paths`, and `untracked: true` to delete new files), `commit` (`message`, `all`, `paths`), `worktreeAdd` (`branch`, `base`, `newBranch`, `path`; default under `.mini/worktrees/`, which is kept out of the main checkout's status; optional `share` and `copy`, below) and `worktreeRemove` (`path`, `force`, `deleteBranch`; never the main checkout). Paths are relative pathspecs checked against the roots and refs are checked against a strict character set, so nothing an app sends is read as a git option; git runs with no prompts, pager, external diff drivers or hooks that read the environment. Mobile hosts refuse it with `unsupported_role`.
+
+`worktreeAdd` can start the new worktree with things git does not track. `share` is a list of folders (at most 32) that are linked from the main checkout, such as `node_modules`: the link points at the one real folder, so a change inside it reaches the main checkout too. `copy` is a list of files (at most 64, 1 MiB each) that are copied, such as `.env.local`. Both take plain relative paths, and only paths git ignores in the main checkout are taken. An entry that cannot be applied never fails the call: the result's `seeded` has one `{ path, kind, done, reason? }` per entry, in the order given, with `reason` one of `missing`, `symlink`, `not_directory`, `not_file`, `too_large`, `not_ignored`, `exists` or `failed`. `worktreeRemove` takes the link away and leaves the shared folder alone.
 
 ## host.pty
 
@@ -333,6 +335,32 @@ If you can say "only Mini", use `host.metrics`: the person sees a smaller promis
 * **No command lines** unless you declared `procs` and pass `cmd: true`. Without it a process is a name and numbers.
 * Readings are shared and sampled lazily: calling more often than every 500 ms (disk every 5 s, procs every 2 s) returns `cached: true`. At most 40 calls per 10 seconds per app.
 * A [surface](surfaces.md) can list fewer fields than the app: `"needs": ["system.read:cpu,mem"]`.
+
+## host.desktop
+
+Read a window of another program on this computer and press a control in it, through the system's accessibility interface. macOS only for now; elsewhere `capabilityAvailability["host.desktop"]` says so and calls answer `unsupported_role`. It is the one capability that reaches outside Mini's own windows, so more stands in front of it than an install review.
+
+```json
+{ "id": "host.desktop", "apps": ["com.apple.Notes"], "reason": "Read your open note and fill in its title" }
+```
+
+`apps` is required: 1 to 20 bundle ids, each written out (no wildcard). Terminals, password managers, system sign-in windows and Mini itself are refused whatever you declare.
+
+| Op | Args | Result |
+| --- | --- | --- |
+| `status` | none | `{ platform, accessibility: "granted" \| "notGranted", locked }` |
+| `requestAccess` | none | Shows the system's accessibility prompt, at most once per run of Mini |
+| `windows` | none | `{ windows: [{ app: { name, bundleId, pid }, index, title, minimized }] }` for the declared programs that are open |
+| `snapshot` | `bundleId`, `window?` | `{ id, app, window, tree, elementCount, focusedElement, truncated }` |
+| `describe` | `snapshot`, `element` | `{ app, window, role, label, actions }` |
+| `press` | `snapshot`, `element` | `{ ok, path }` |
+| `setValue` | `snapshot`, `element`, `value` (at most 2,000 characters) | `{ ok, path, verified }` |
+
+* **A snapshot is text.** `tree` has one line per element, at most 500 elements and 64 KiB; `truncated` says when the window had more. A password field never shows its value. A snapshot lasts two minutes and is used up by one `press` or `setValue`, so take a new one before the next action.
+* **Three gates.** The person turns on "Hands on the desk" in Settings › Labs (until then: `forbidden` with `detail.reason` `lab_off`). An organisation can switch it off with `devices.allowDesktopControl` (`denied_by_rule`, `org_policy`). Then the person is asked before `windows`, `snapshot`, `press` and `setValue`.
+* **Acting is asked every time.** For an agent, a rule or a yes for the task can cover `windows` and `snapshot`. `press` and `setValue` take only "Allow once", and the request names the control as it is at that moment. An agent in read-only mode is refused with `denied_by_rule`.
+* **Refusals to handle:** `forbidden` with `permission_denied` (Mini has no accessibility permission yet: call `requestAccess`), `app_not_declared`, `app_blocked` or `secure_field`; `conflict` with `screen_locked`, `snapshot_stale` or `element_not_enabled`. At most 60 calls per 10 seconds per app.
+* **What it does not do:** pointer or keyboard input at coordinates, scrolling, dragging, screenshots, or starting a program. A press may bring the other program's window forward.
 
 ## Errors you should handle
 
