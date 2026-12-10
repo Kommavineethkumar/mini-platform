@@ -5,7 +5,13 @@ import { fileURLToPath } from "node:url";
 import { MIN_CONTRAST, PALETTE_VARS, contrast, hslToHex, randomPalette } from "../public/palette.js";
 
 // A small deterministic generator so failures reproduce.
-const seeded = (seed) => () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
+const seeded = (start) => {
+  let seed = start;
+  return () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+};
 
 test("contrast matches the WCAG reference values", () => {
   assert.equal(contrast("#000000", "#ffffff").toFixed(2), "21.00");
