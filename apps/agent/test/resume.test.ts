@@ -276,13 +276,56 @@ describe("resuming interrupted runs", () => {
     expect(results(p.requests[0].messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("already ran once and failed (upstream_error)") });
   });
 
-  it("leaves a call whose outcome the host does not know as a denial", async () => {
+  it("runs a retried call under a new key when the host cannot tell how the first attempt ended", async () => {
+    const { p, runId, before, store } = await interrupted("dispatched", "local");
+    const key = need(before.resume?.pendingTool?.idempotencyKey, "key");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    const stored: (string | undefined)[] = [];
+    p.invokeImpl = async () => {
+      // What a second interruption would find: the key this attempt went out with.
+      stored.push((await store.getRun(runId))?.resume?.pendingTool?.idempotencyKey);
+      return p.extras.at(-1)?.idempotencyKey === key
+        ? { status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call was started and Mini cannot tell whether it finished. It was not run again.", detail: { reason: "outcome_unknown", startedAt: 5 } } }
+        : { status: "ok", output: "ran on retry" };
+    };
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    // The stored key first (a call that finished would have been reported, not repeated), then the person's retry.
+    expect(p.extras.slice(-2)).toEqual([{ idempotencyKey: key }, { idempotencyKey: `${key}:retry1` }]);
+    expect(stored).toEqual([key, `${key}:retry1`]);
+    const block = results(p.requests[0].messages.at(-1)?.content ?? [])[0];
+    expect(block.isError).toBeUndefined();
+    expect(block.content).toContain("ran on retry");
+    expect(block.content).not.toContain("Denied");
+  });
+
+  it("does not send a call again that the host says is still running", async () => {
     const { p, runId } = await interrupted("dispatched", "local");
     p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call is still running. It was not started again.", detail: { reason: "in_progress", startedAt: 5 } } });
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(results(p.requests[0].messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("Denied (conflict)") });
+  });
+
+  it("does not take a new key for an unknown outcome the person was never asked about", async () => {
+    const { p, runId } = await interrupted("intent", "local");
     p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call was started and Mini cannot tell whether it finished. It was not run again.", detail: { reason: "outcome_unknown", startedAt: 5 } } });
     await resumeRun(p, runId);
     expect(p.invocations).toHaveLength(1);
     expect(results(p.requests[0].messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("Denied (conflict)") });
+  });
+
+  it("says a retried call first went out from another place instead of that nothing ran", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "That idempotency key was already used for a different call. Nothing was run.", detail: { reason: "idempotency_key_reused" } } });
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    const block = results(p.requests[0].messages.at(-1)?.content ?? [])[0];
+    expect(block.isError).toBe(true);
+    expect(block.content).toContain("first attempt may have run");
+    expect(block.content).not.toContain("Nothing was run");
   });
 
   it("sends no key for a checkpoint written before calls had keys", async () => {

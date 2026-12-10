@@ -108,6 +108,9 @@ pub(crate) fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The agent id of every `mini ... --as-agent NAME` call: the command line is one registered identity, and the name
+/// the caller gave says which program it speaks for.
+pub const CLI_AGENT_ID: &str = "cli";
 const TOKEN_CACHE_TTL: std::time::Duration = std::time::Duration::from_millis(1500);
 const AGENT_TOUCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -426,7 +429,7 @@ impl FromRequestParts<S> for Caller {
             if let Some(name) = parts.headers.get("x-mini-as-agent").and_then(|v| v.to_str().ok()) {
                 let name = name.trim();
                 if !name.is_empty() {
-                    caller.actor = Actor::External { agent_id: "cli".into(), name: name.chars().take(60).collect() };
+                    caller.actor = Actor::External { agent_id: CLI_AGENT_ID.into(), name: name.chars().take(60).collect() };
                 }
             }
         }

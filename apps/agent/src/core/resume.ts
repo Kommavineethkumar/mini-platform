@@ -126,6 +126,16 @@ export class ExecutionCheckpoint {
     await this.assertOwned();
   }
 
+  /** The pending call goes out again under another retry key (or none): saved before it is sent. */
+  async rekey(id: string, idempotencyKey: string | undefined): Promise<void> {
+    const tool = this.run.resume?.pendingTools?.find((entry) => entry.toolUseId === id);
+    if (!tool || tool.result) return;
+    if (idempotencyKey) tool.idempotencyKey = idempotencyKey;
+    else delete tool.idempotencyKey;
+    await this.save();
+    await this.assertOwned();
+  }
+
   async result(result: ContentBlock): Promise<void> {
     if (result.type !== "tool_result") return;
     const tool = this.run.resume?.pendingTools?.find((entry) => entry.toolUseId === result.toolUseId);

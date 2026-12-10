@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Mini } from "@mini/sdk";
-import { invokeKey, replayOutcome } from "../src/core/invoke-key";
+import { invokeKey, receiptReason, replayOutcome, retryKey } from "../src/core/invoke-key";
 import { runTurn } from "../src/core/loop";
 import type { InvokeResponse } from "../src/core/types";
 import { createUiPlatform } from "../src/platform/ui";
@@ -50,13 +50,42 @@ describe("replayOutcome", () => {
   });
 
   it("leaves every other answer as the denial it is", () => {
-    for (const reason of ["in_progress", "outcome_unknown", "idempotency_key_reused"]) expect(replayOutcome(denied({ reason }))).toBeUndefined();
+    for (const reason of ["in_progress", "outcome_unknown"]) expect(replayOutcome(denied({ reason }))).toBeUndefined();
     expect(replayOutcome(denied())).toBeUndefined();
     expect(replayOutcome(denied("already_ran"))).toBeUndefined();
     expect(replayOutcome(denied([{ reason: "already_ran" }]))).toBeUndefined();
     expect(replayOutcome(denied(null, "request_denied"))).toBeUndefined();
     expect(replayOutcome({ status: "ok", output: { reason: "already_ran" }, invocation: "inv_1" })).toBeUndefined();
     expect(replayOutcome({ status: "pending", request: "req_1", expiresAt: 1, invocation: "inv_1" })).toBeUndefined();
+  });
+
+  it("never repeats the host's \"nothing was run\" for a key that was used from another place", () => {
+    const reused = replayOutcome(denied({ reason: "idempotency_key_reused" }));
+    expect(reused?.isError).toBe(true);
+    expect(reused?.content).toContain("was not run again");
+    expect(reused?.content).toContain("may have run");
+  });
+});
+
+describe("retryKey", () => {
+  it("gives a key no earlier attempt of the call was sent with", () => {
+    expect(retryKey("run_1:3:toolu_9")).toBe("run_1:3:toolu_9:retry1");
+    expect(retryKey("run_1:3:toolu_9:retry1")).toBe("run_1:3:toolu_9:retry2");
+    expect(retryKey("run_1:3:toolu_9:retry9")).toBe("run_1:3:toolu_9:retry10");
+  });
+
+  it("gives none rather than one the host would refuse", () => {
+    expect(retryKey("k".repeat(193))).toBe(`${"k".repeat(193)}:retry1`);
+    expect(retryKey("k".repeat(194))).toBeUndefined();
+  });
+});
+
+describe("receiptReason", () => {
+  it("reads the host's reason off a denial only", () => {
+    expect(receiptReason(denied({ reason: "outcome_unknown" }))).toBe("outcome_unknown");
+    expect(receiptReason(denied({ reason: 7 }))).toBeUndefined();
+    expect(receiptReason(denied())).toBeUndefined();
+    expect(receiptReason({ status: "ok", output: { reason: "outcome_unknown" }, invocation: "inv_1" })).toBeUndefined();
   });
 });
 

@@ -11,10 +11,14 @@ use serde_json::{json, Value};
 pub const NS: &str = "core:invoke-receipt";
 /// A receipt answers retries for this long, then the sweep removes it.
 pub const RECEIPT_MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
-/// The sweep keeps at most this many receipts, newest first.
+/// The sweep keeps at most this many receipts per caller, newest first. The cap is each caller's own: a caller that
+/// floods its keys loses its own oldest receipts, never another caller's.
 pub const RECEIPT_MAX_ROWS: usize = 5_000;
 /// Longest key a caller may send, in bytes.
 pub const KEY_MAX_BYTES: usize = 200;
+
+/// Hex characters of the caller tag that starts a row key.
+const TAG_LEN: usize = 16;
 
 const PENDING: &str = "pending";
 const DONE: &str = "done";
@@ -69,20 +73,35 @@ pub fn validate_key(key: &str) -> MiniResult<()> {
 }
 
 /// Who a key belongs to. Two callers never share a key; an agent's runs do, because its keys carry the run id.
+/// Every `mini ... --as-agent NAME` arrives under the one agent id the host gives the command line, so there the name
+/// is part of who is calling: two different agent programs that both pick `--key step-1` keep separate receipts.
 pub fn caller(actor: &Actor) -> String {
     match actor {
         Actor::User => "user".into(),
         Actor::App { app_id } => format!("app:{app_id}"),
         Actor::Agent { app_id, .. } => format!("agent:{app_id}"),
+        Actor::External { agent_id, name } if agent_id == crate::auth::CLI_AGENT_ID => format!("ext:{agent_id}:{name}"),
         Actor::External { agent_id, .. } => format!("ext:{agent_id}"),
         Actor::System => "system".into(),
     }
 }
 
-/// The kv key of a caller's receipt. kv keys are stored in the clear even on a protected profile, so the caller's own
-/// text is never the row key.
+/// The kv key of a caller's receipt: `<caller tag>.<hash of caller and key>`. kv keys are stored in the clear even on
+/// a protected profile, so the caller's own text is never the row key; the tag only says which rows share a caller,
+/// which is what lets the sweep cap each caller on its own without unsealing a row.
 pub fn row(caller: &str, key: &str) -> String {
-    crate::dispatch::input_hash(&json!([caller, key]))
+    format!("{}.{}", caller_tag(caller), crate::dispatch::input_hash(&json!([caller, key])))
+}
+
+fn caller_tag(caller: &str) -> String {
+    let mut tag = crate::dispatch::input_hash(&json!({ "invokeReceiptCaller": caller }));
+    tag.truncate(TAG_LEN);
+    tag
+}
+
+/// Which caller a row key belongs to. A key without a tag is its own group.
+fn tag_of(row: &str) -> &str {
+    row.split_once('.').map_or("", |(tag, _)| tag)
 }
 
 fn parse(v: Value) -> MiniResult<Receipt> {
@@ -166,8 +185,8 @@ pub fn answer(found: &Receipt, new: &Receipt, in_flight: bool) -> MiniError {
     MiniError::new(ErrorCode::Conflict, message).with_detail(detail)
 }
 
-/// Remove receipts older than [`RECEIPT_MAX_AGE_MS`], then the oldest beyond [`RECEIPT_MAX_ROWS`]. Rows are read as
-/// stored (never unsealed): only their age matters here.
+/// Remove receipts older than [`RECEIPT_MAX_AGE_MS`], then each caller's oldest beyond [`RECEIPT_MAX_ROWS`]. Rows are
+/// read as stored (never unsealed): only their age and the caller tag of their key matter here.
 pub fn prune(state: &HostState, now: i64) -> MiniResult<usize> {
     let rows = state.store.kv_export_namespace_prefix(NS)?.into_iter().filter(|r| r.namespace == NS).map(|r| (r.updated_at, r.key)).collect();
     state.store.kv_delete_many(NS, &stale(rows, now))
@@ -175,11 +194,20 @@ pub fn prune(state: &HostState, now: i64) -> MiniResult<usize> {
 
 /// The keys of the `(updated_at, key)` rows a sweep at `now` removes.
 fn stale(mut rows: Vec<(i64, String)>, now: i64) -> Vec<String> {
-    // Newest first, so everything past the cap is the oldest.
+    // Newest first, so within a caller everything past the cap is its oldest.
     rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     let cutoff = now - RECEIPT_MAX_AGE_MS;
-    let keep = rows.iter().take_while(|(at, _)| *at >= cutoff).count().min(RECEIPT_MAX_ROWS);
-    rows.split_off(keep).into_iter().map(|(_, key)| key).collect()
+    let mut kept: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut gone = Vec::new();
+    for (at, key) in rows {
+        let held = kept.entry(tag_of(&key).to_string()).or_default();
+        if at >= cutoff && *held < RECEIPT_MAX_ROWS {
+            *held += 1;
+        } else {
+            gone.push(key);
+        }
+    }
+    gone
 }
 
 /// Marks `(caller, key)` as running in this host process until dropped. Dropping is what clears it, because the HTTP
@@ -240,12 +268,22 @@ mod tests {
             caller(&Actor::External { agent_id: "ag_1".into(), name: "Claude Code".into() }),
         ];
         assert_eq!(all, ["user", "system", "app:dev.mini.agent", "agent:dev.mini.agent", "ext:ag_1"]);
+        // Two programs behind the command line are two callers: the same `--key` is not the same call.
+        let cli = |name: &str| caller(&Actor::External { agent_id: crate::auth::CLI_AGENT_ID.into(), name: name.into() });
+        assert_eq!((cli("claude"), cli("codex")), ("ext:cli:claude".to_string(), "ext:cli:codex".to_string()));
+        assert_ne!(row(&cli("claude"), "step-1"), row(&cli("codex"), "step-1"));
+        assert_eq!(row(&cli("claude"), "step-1"), row(&cli("claude"), "step-1"));
         // The row key gives away neither the caller nor the key, and differs for each pair.
         let r = row("ext:ag_1", "secret-key");
         assert!(!r.contains("ag_1") && !r.contains("secret"));
         assert_ne!(r, row("ext:ag_2", "secret-key"));
         assert_ne!(r, row("ext:ag_1", "secret-key2"));
         assert_ne!(row("a", "b:c"), row("a:b", "c"));
+        // A caller's rows share a tag and no other caller has it.
+        assert_eq!(tag_of(&r), tag_of(&row("ext:ag_1", "another-key")));
+        assert_eq!(tag_of(&r).len(), TAG_LEN);
+        assert_ne!(tag_of(&r), tag_of(&row("ext:ag_2", "secret-key")));
+        assert_eq!(tag_of("untagged"), "");
     }
 
     #[test]
@@ -292,9 +330,26 @@ mod tests {
         assert!(stale(Vec::new(), now).is_empty());
 
         // All recent, two over the cap: the two oldest go.
-        let rows: Vec<(i64, String)> = (0..RECEIPT_MAX_ROWS as i64 + 2).map(|i| (now - i, format!("k{i}"))).collect();
+        let rows: Vec<(i64, String)> = (0..RECEIPT_MAX_ROWS as i64 + 2).map(|i| (now - i, format!("a.k{i}"))).collect();
         let mut gone = stale(rows, now);
         gone.sort();
-        assert_eq!(gone, [format!("k{}", RECEIPT_MAX_ROWS), format!("k{}", RECEIPT_MAX_ROWS + 1)]);
+        assert_eq!(gone, [format!("a.k{}", RECEIPT_MAX_ROWS), format!("a.k{}", RECEIPT_MAX_ROWS + 1)]);
+    }
+
+    #[test]
+    fn a_caller_that_floods_its_keys_never_evicts_another_callers_receipt() {
+        let now = 10 * RECEIPT_MAX_AGE_MS;
+        // One receipt from a quiet caller six days ago, then a flood of newer ones from another caller.
+        let quiet = row("agent:dev.mini.agent", "run_1:3:toolu_9");
+        let mut rows = vec![(now - 6 * 24 * 60 * 60 * 1000, quiet.clone())];
+        rows.extend((0..RECEIPT_MAX_ROWS as i64 + 3).map(|i| (now - i, row("app:test.flood", &format!("k{i}")))));
+        let gone = stale(rows, now);
+        assert!(!gone.contains(&quiet), "the quiet caller's receipt was evicted");
+        // The flood only cost the flooder its own three oldest.
+        let mut expected: Vec<String> = (RECEIPT_MAX_ROWS..RECEIPT_MAX_ROWS + 3).map(|i| row("app:test.flood", &format!("k{i}"))).collect();
+        let mut gone = gone;
+        gone.sort();
+        expected.sort();
+        assert_eq!(gone, expected);
     }
 }
