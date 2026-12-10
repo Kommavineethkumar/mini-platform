@@ -135,16 +135,23 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const counts = scopeCounts(data?.status);
   const st = data?.status;
   const renderedGeneration = generation.current;
+  const acting = useRef(false);
   const act = async (fn: () => Promise<unknown>, done?: string) => {
+    if (acting.current || !mounted.current) return;
+    acting.current = true;
     const request = generation.current;
     setBusy(true);
     try {
-      await fn();
-      if (request !== generation.current) return;
-      if (done) setNote(done);
-    } catch (e) { if (request !== generation.current) return; setNote(gitError(e)); }
-    setBusy(false);
-    await load();
+      try {
+        await fn();
+        if (request === generation.current && done) setNote(done);
+      } catch (e) {
+        if (request === generation.current) setNote(gitError(e));
+      }
+      if (request === generation.current) await load();
+    } finally {
+      acting.current = false;
+    }
   };
   const stageReviewed = (fn: () => Promise<unknown>) => {
     if (!mounted.current || scope !== currentScope.current || renderedGeneration !== generation.current || busy || running) return;
