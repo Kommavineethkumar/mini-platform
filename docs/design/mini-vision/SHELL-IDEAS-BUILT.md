@@ -3724,3 +3724,37 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: the Settings row shows the enum's raw values (ask, queue, steer) because the shell's generated settings field has
   no option labels; the description spells them out as Ask each time, always queue and always steer. The choice offers no
   "always do this" shortcut on the spot. Not looked at in a running Mini window.
+
+## Flow AGT-18: What this run received, sizes and the summary card (`agent.html#flow=AGT-18`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): the context review above the composer (Prompt 35) with each
+  item's kind, why it is included, revision, scope and size in bytes, Remove / Put back (struck through and dimmed),
+  "Review again" for a stale draft, the launch gate, and the Inspector's "What this run received" record. No token sizes
+  and no summary card.
+- Built: (1) Every reviewed item carries `tokens`, measured with the Agent's own `estimateTokens` (core/compact.ts, the
+  estimate the context meter uses) on what the run actually sends: the text after secrets are redacted, an attachment's text
+  cut where `userContent` cuts it (40,000 characters, 60,000 for a skill), and a picture counted as a picture rather than by
+  its base64 length. The review shows it on each row ("about 9.1k tokens") and in the header total over the kept items
+  ("4 of 5 items · about 10.8k tokens"), always with "about" and a tooltip saying it is an estimate. Removing an item adds
+  "Removed items are not sent. Saved memory, notes and files are unchanged." The launch gate copies each item's size onto the
+  run's record, so the Inspector's "What this run received" shows "Sent (6) · about 11k tokens" and a size on each line.
+  (2) The summary card the mock draws before the run starts: "This run will receive 6 items · about 12.4k tokens", a line of
+  what kinds they are and how many were removed ("2 attachments · 1 memory note · 1 removed, not sent"), and "Review
+  below", which scrolls to the review and puts focus on it. A stale draft adds "Changed since review: review again before it
+  runs". It is the last thing in the thread of an open chat; a new chat has no thread yet (the hero hides it), so there it
+  sits just above the review in the composer. It is built only from the open review state and reads, fetches and sends
+  nothing; a review that could not be built (no message yet) shows no card.
+- On by default: it fully works inside the Agent, needs nothing from the Rust host, sends nothing new off the device, and
+  gives the agent nothing new (sizes are worked out locally from what the review already loaded; the card only reads it).
+- Code: apps/agent/src/core/context-review.ts (`ContextItem.tokens`, `attachmentSize`, sizes on `ConsumedContext.sent`),
+  ui/contextSummary.ts (`reviewRows`, `runSummary`, `summaryHeadline`, `summaryDetail`, `kTok`, `tokenText`,
+  `sentTokens`), ui/RunSummaryCard.tsx (`RunSummaryCard`, `goToReview`), ui/ContextReviewPanel.tsx, ui/Chat.tsx,
+  ui/Composer.tsx. Tests: apps/agent/test/context-summary.test.tsx (estimates on real items, redaction, pictures, the cut,
+  sizes on the record, the summary words, the panel, the card and Review below, and the card in a whole Chat with a real
+  controller, in a new chat and in a thread, with nothing sent).
+- Left: sizes are estimates (3.5 characters a token, a fixed size per picture), not the provider's tokenizer, so they can
+  differ from the bill; the mock's own kind words ("File", "Note", "Mail draft") are not used, the review's existing kinds
+  are. A review saved before this change has no sizes until "Review again"; the card then shows the count without a total.
+  The message itself and the system prompt are not counted (the mock counts items only). The mock's last screen, "Running
+  with 6 items…" in the thread once launched, is not added: the run's own live step shows instead. Not looked at in a
+  running Mini window.
