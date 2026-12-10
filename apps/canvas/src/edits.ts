@@ -74,6 +74,13 @@ export function boardEdits(room: CanvasRoom, board: Board) {
       return false;
     }
     if (!writes.length) return false;
+    // A lost reply can leave us with receipts for the children but none for their deleted frame.
+    // The room treats missing parents as the root, which would shift every restored child.
+    if (dir && writes.some((op) => op.op === "set" && op.ifSeq === 0 && op.value.parent.id !== "root" &&
+        t.doc.get(op.value.parent.id)?.kind !== "frame")) {
+      board.failed(new Error("The original frame is missing. Restore it before bringing back its contents."));
+      return false;
+    }
     const parts = stages(writes, before, t.doc);
     pending++;
     if (parts.length > 1) staged = true;
@@ -89,6 +96,11 @@ export function boardEdits(room: CanvasRoom, board: Board) {
             const tree = buildTree(board.doc());
             if (part.some((op) => tree.children.get(op.id)?.length)) throw new Error("The frame contents changed. Review them before deleting it.");
           }
+          if (dir && part.some((op) => {
+            if (op.op !== "set" || op.ifSeq !== 0 || op.value.parent.id === "root") return false;
+            const parent = room.get(op.value.parent.id);
+            return !parent || parent.pending || parent.value.kind !== "frame";
+          })) throw new Error("The original frame changed. Review it before bringing back its contents.");
           await room.batch(part, { onApplied: (i, seq) => {
             const op = part[i]!;
             confirmed.add(op.id);

@@ -558,6 +558,27 @@ describe("Canvas in a team workspace", () => {
     expect(asha.entries().filter((e) => e.value.parent.id === "asha1:1")).toHaveLength(count - 1);
   });
 
+  it("a missing parent after a partial delete never restores children at the root", async () => {
+    const asha = await teammate();
+    await frameWithTwo(asha);
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 300, 250);
+    await pointer("pointerup", 300, 250);
+    net.refuseAfter(1);
+    await key("Delete");
+    expect(asha.entries()).toHaveLength(1);
+    net.refuseAfter(Infinity);
+    const frame = must(asha.get("asha1:1")).value;
+    await asha.remove("asha1:1");
+    await click(button("Undo"));
+    expect(asha.entries()).toHaveLength(0);
+    expect(host.querySelector(".toast-wrap")?.textContent).toContain("The original frame is missing");
+    await asha.update("asha1:1", frame, { ifSeq: 0 });
+    await click(button("Undo"));
+    expect(asha.entries()).toHaveLength(3);
+    expect(asha.get("asha1:2")?.value.parent.id).toBe("asha1:1");
+  });
+
   it("deletes with the keyboard, and undo brings the shape back with its props", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect({ fill: "ok", x: 7 }), ifSeq: 0 }]);
