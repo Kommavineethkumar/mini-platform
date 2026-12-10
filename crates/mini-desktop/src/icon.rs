@@ -19,7 +19,7 @@ pub fn window_icon() -> Option<tao::window::Icon> {
 pub fn tray_rgba() -> (Vec<u8>, u32, bool) {
     /// 36 x 36 = 18 pt at 2x, black on transparent (`assets/brand/tray/mini-trayTemplate@2x.png`).
     const TEMPLATE_RGBA: &[u8] = include_bytes!("../../../assets/brand/mini-tray-template-36.rgba");
-    if cfg!(target_os = "macos") {
+    if mini_host::os::Os::current().is_mac() {
         (TEMPLATE_RGBA.to_vec(), 36, true)
     } else {
         (WINDOW_RGBA.to_vec(), WINDOW_SIDE, false)

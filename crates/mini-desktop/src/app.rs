@@ -412,7 +412,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     // Startup milestones (debug log): window created, host up, shell URL loading, window shown.
     let started = Instant::now();
     let since = |what: &str| tracing::debug!(ms = started.elapsed().as_millis() as u64, "startup: {what}");
-    if !crate::display_available_with(|k| std::env::var(k).ok()) {
+    if !crate::display_available_with(mini_host::os::Os::current(), |k| std::env::var(k).ok()) {
         anyhow::bail!(crate::NO_DISPLAY_MESSAGE);
     }
     // Windows: WebView2 must be installed (checked while the console, if any, can still show the message); then
@@ -536,7 +536,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     #[cfg(windows)]
     let vibrant = backdrop != crate::win::Backdrop::None;
     #[cfg(not(windows))]
-    let vibrant = cfg!(target_os = "macos");
+    let vibrant = mini_host::os::Os::current().is_mac();
 
     let host_url = running.url();
     let env = running.env();
@@ -799,7 +799,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Shortcut(note));
                         }))
                     });
-                    let palette_accel = if cfg!(target_os = "macos") { "Super+Shift+KeyK" } else { "Control+Shift+KeyK" };
+                    let palette_accel = if mini_host::os::Os::current().is_mac() { "Super+Shift+KeyK" } else { "Control+Shift+KeyK" };
                     s.register("palette", palette_accel);
                 }
                 native.resize_main();

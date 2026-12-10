@@ -1162,7 +1162,7 @@ pub fn open_envelope(body: &str, nonce: &str) -> Option<String> {
 /// (Windows opens links with `ShellExecute` instead, which takes no command line.)
 #[cfg(not(windows))]
 pub fn external_command(url: &str) -> (&'static str, Vec<String>) {
-    if cfg!(target_os = "macos") {
+    if mini_host::os::Os::current().is_mac() {
         ("open", vec![url.to_string()])
     } else {
         ("xdg-open", vec![url.to_string()])
