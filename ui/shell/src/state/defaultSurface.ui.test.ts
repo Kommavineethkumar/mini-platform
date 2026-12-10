@@ -4,12 +4,13 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LABS } from "./labs";
+import { DEFAULT_ON_LAB_CAP, LABS } from "./labs";
 import { DEFAULT_LAYOUT } from "./sidebar";
 import { LAYOUTS } from "./sidebarModel";
 
-const CAP = 10;
-const page = readFileSync(resolve(process.cwd(), "../../docs/design/default-surface.md"), "utf8");
+const CAP = DEFAULT_ON_LAB_CAP;
+// Anchored to this file, so it reads the page whatever directory vitest runs from.
+const page = readFileSync(resolve(import.meta.dirname, "../../../../docs/design/default-surface.md"), "utf8");
 const listed = (page.split("## Labs that are on by default")[1] ?? "").split("##")[0]!
   .split("\n").map((l) => /^\d+\.\s+(.+)$/.exec(l)?.[1]).filter((n): n is string => n !== undefined);
 
@@ -23,7 +24,7 @@ describe("default surface", () => {
 
   it("names the one default sidebar layout", () => {
     const layout = LAYOUTS.find((l) => l.id === DEFAULT_LAYOUT);
-    expect(layout).toBeDefined();
-    expect(page).toContain(`**${layout!.label}** (\`DEFAULT_LAYOUT\``);
+    if (!layout) throw new Error("DEFAULT_LAYOUT is not one of the layouts");
+    expect(page).toContain(`**${layout.label}** (\`DEFAULT_LAYOUT\``);
   });
 });
