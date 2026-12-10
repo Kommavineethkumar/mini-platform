@@ -22,7 +22,9 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 
-pub const SCROLLBACK_BYTES: usize = 256 * 1024;
+/// Output kept per session for reattach replay. 1 MiB holds roughly a long
+/// build log, so a shell reopened after the window closed still shows it.
+pub const SCROLLBACK_BYTES: usize = 1024 * 1024;
 pub const MAX_FINISHED: usize = 8;
 pub(crate) const MAX_RUNNING: usize = 32;
 const MAX_WRITE: usize = 1024 * 1024;

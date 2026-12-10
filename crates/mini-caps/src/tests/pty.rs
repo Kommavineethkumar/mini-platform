@@ -208,7 +208,7 @@ async fn scrollback_is_capped_and_finished_sessions_are_pruned() {
     let mgr = PtyManager::new();
     let id = mgr
         .spawn(
-            opts(&["-c", "head -c 700000 /dev/zero | tr '\\0' 'a'; echo END"]),
+            opts(&["-c", "head -c 1400000 /dev/zero | tr '\\0' 'a'; echo END"]),
             env.clone(),
         )
         .unwrap()["id"]
@@ -225,6 +225,7 @@ async fn scrollback_is_capped_and_finished_sessions_are_pruned() {
         snap.len()
     );
     assert!(snap.len() > SCROLLBACK_BYTES - 4096);
+    assert_eq!(SCROLLBACK_BYTES, 1024 * 1024);
 
     let mgr = PtyManager::new();
     let env = FakeEnv::temp();

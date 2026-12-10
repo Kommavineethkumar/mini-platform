@@ -30,7 +30,7 @@ Priority: **P0** blocks daily use. **P1** expected by users of the category. **P
 | Errors | capability and role errors are mapped to plain sentences | `src/App.tsx` (`explain`) |
 
 ### 1.3 Host limits that apply (`crates/mini-caps/src/pty.rs`)
-- Scrollback held by the host: `SCROLLBACK_BYTES` = 256 KiB per session.
+- Scrollback held by the host: `SCROLLBACK_BYTES` = 1 MiB per session.
 - At most `MAX_RUNNING` = 32 running sessions; `MAX_FINISHED` = 8 ended sessions kept.
 - `MAX_WRITE` = 1 MiB per write.
 - CONTRACT section 3 lists `host.pty` ops as spawn, write, resize, kill and list. There is no read or scrollback op, so `terminal.output` can read only what the view's xterm buffer holds.
