@@ -1456,6 +1456,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   const transition = process.env.MINI_P89_OLDER_PORTAL ? loopback(process.env.MINI_P89_OLDER_PORTAL) : undefined;
   let upstream = url;
   const editDuringCheck = process.env.MINI_P375_EDIT_DURING_CHECK === "1";
+  const cancelRetry = process.env.MINI_P499_CANCEL_RETRY === "1";
   let reached = false;
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -1514,8 +1515,9 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     expect(method).toBe("POST");
     expect(path).toBe(`/workspaces/${workspace}/workshop-publication`);
     sent.push(copy(body)); target.push(upstream.origin);
+    if (cancelRetry && sent.length === 1) throw new Error("Fixture withheld the first publication");
     const reply = await call<T & { publication?: unknown }>(facilitator, method, path, body, upstream);
-    if (transition) return reply;
+    if (transition || cancelRetry) return reply;
     if (!committed) {
       committed = reply.publication;
       throw new Error("Fixture lost the first receipt after commit.");
@@ -1547,6 +1549,29 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
     expect(a.host.querySelector<HTMLInputElement>('input[aria-label="Follow-up 1 title"]')?.value).toBe(followTitle);
     await a.click("Publish decision and tasks");
+  }
+  if (cancelRetry) {
+    await vi.waitFor(() => expect(a.text()).toContain("Fixture withheld the first publication"));
+    await a.click("Check publication");
+    await a.click("Review retry");
+    const obsolete = must(a.button("Confirm retry"), "review confirm");
+    await act(() => { must(a.button("Cancel retry"), "review cancel").click(); obsolete.click(); });
+    await tick(40);
+    expect(sent).toHaveLength(1);
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+
+    await a.click("Review retry");
+    await a.click("Confirm retry");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    const { tasks } = await call<{ tasks: { id: string; title: string; assignee: string }[] }>(reviewer, "GET", boardPath);
+    expect(tasks.map(task => task.title).sort()).toEqual(["Keep the checklist", followTitle].sort());
+    const follow = must(tasks.find(task => task.title === followTitle), "follow-up");
+    const decision = must(tasks.find(task => task.title === "Keep the checklist"), "decision");
+    expect(follow.assignee).toBe(`user:${bPerson.id}`);
+    expect(sessionIn(net)?.publication).toMatchObject({ state: "published", decisionTask: { id: decision.id }, tasks: [{ id: follow.id }] });
+    return;
   }
   if (process.env.MINI_P89_EXPECT_OLD === "1") {
     await vi.waitFor(() => expect(a.text()).toContain("Update this Portal"));

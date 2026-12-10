@@ -25,6 +25,14 @@ export function parseHookConfig(raw: unknown): HookConfig {
   }
   return { version: 1, events };
 }
+function parseHooksAt(raw: unknown, source: string): HookConfig {
+  try {
+    return parseHookConfig(raw);
+  } catch (error) {
+    const reason = error instanceof SyntaxError ? "Invalid JSON" : (error instanceof Error ? error.message : "Invalid configuration");
+    throw new Error(`${source}: ${reason}`);
+  }
+}
 export type SourcedHook = { event: HookEvent; spec: HookSpec; source: "user" | "project" };
 export function mergeHookConfigs(user?: HookConfig, project?: HookConfig): SourcedHook[] {
   return ([{ config: user, source: "user" }, { config: project, source: "project" }] as const).flatMap(({ config, source }) => HOOK_EVENTS.flatMap((event) => (config?.events[event] ?? []).map((spec) => ({ event, spec, source }))));
@@ -108,7 +116,7 @@ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof con
   waitForProjectApproval = false,
 ): Promise<AgentHooks | undefined> {
   const userRaw = await p.hookSettings?.();
-  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHookConfig(userRaw);
+  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHooksAt(userRaw, "Personal hooks");
   const personalOnly = (reason: string) => {
     const personal = mergeHookConfigs(user);
     return new ProjectHooksReadOnly(personal.length ? configuredHooks(personal, p, context, existing) : existing, reason);
@@ -193,7 +201,7 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
           const text = contentOf(res.output);
           if (deferred && text === undefined) throw personalOnly("Mini did not receive a valid project hooks file result.");
           if (text?.trim()) {
-            try { project = parseHookConfig(text); }
+            try { project = parseHooksAt(text, "Project hooks (.mini/hooks.json)"); }
             catch (e) {
               if (deferred) throw personalOnly("Mini did not receive a valid project hooks file result.");
               throw e;
