@@ -136,6 +136,33 @@ it("waits for a dismissal already saving when Downloads reopens", async () => {
   expect(storage.get("browser.downloads")).toEqual([]);
 });
 
+it("keeps cleared downloads off disk when an earlier save finishes late", async () => {
+  const finished = live.noteDownload({ downloadId: "earlier", state: "started", suggestedFilename: "earlier.pdf" }, { wvId: "cr" });
+  const active = live.noteDownload({ downloadId: "keep", state: "started", suggestedFilename: "still-working.pdf" }, { wvId: "cr" });
+  const privateRow = live.noteDownload({ downloadId: "private", state: "started", suggestedFilename: "private.pdf" }, { private: true });
+  vi.spyOn(wv, "cancelDownload").mockResolvedValue({ ok: true });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const write = vi.spyOn(mini.kv, "set").mockImplementationOnce(async (key, value) => {
+    await held;
+    storage.set(key, value);
+  });
+  try {
+    await live.cancelDownload(finished.id);
+    expect(write).toHaveBeenCalledWith("browser.downloads", expect.arrayContaining([expect.objectContaining({ id: finished.id })]));
+    live.clearDownloads();
+    expect(live.downloads.value.map(row => row.id)).toEqual([privateRow.id, active.id]);
+    release();
+    await held;
+    await vi.waitFor(() => expect(storage.get("browser.downloads")).toEqual([
+      expect.objectContaining({ id: active.id }),
+    ]));
+    live.downloads.value = [];
+    await live.loadDownloads();
+    expect(live.downloads.value.map(row => row.id)).toEqual([active.id]);
+  } finally { release(); }
+});
+
 it("counts a new download after the closed popover's old history read finishes", async () => {
   let finish!: (rows: Download[]) => void;
   const delayed = new Promise<Download[]>(resolve => { finish = resolve; });
