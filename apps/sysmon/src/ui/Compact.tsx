@@ -13,7 +13,7 @@ export function Compact({ live, openDiagnostics }: { live: Live; openDiagnostics
   const tail = live.hist.slice(-30);
   const peak = (f: (p: (typeof tail)[number]) => number) => tail.reduce((m, p) => Math.max(m, f(p)), 0);
   return (
-    <main class="sm compact" aria-label="Mini's resource use">
+    <main class="sm compact" aria-label="Mini's resource use" data-mini-region="status" data-mini-region-label="System status">
       <div class="c-row">
         <div><div class="c-l">Processor</div><div class="c-v num">{pct(s.totals.cpu)}</div></div>
         <Spark values={tail.map((p) => p.cpu)} max={Math.max(10, peak((p) => p.cpu) * 1.1)} width={96} height={28} />
