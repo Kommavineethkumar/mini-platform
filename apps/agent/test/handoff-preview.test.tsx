@@ -305,3 +305,24 @@ it("does not reuse the model choice when another accepted handoff opens in the s
   expect(complete).not.toHaveBeenCalled();
   expect(request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
 });
+
+it("keeps unsaved instructions when checking an unconfirmed preparation finds no saved step", async () => {
+  const request = vi.fn(async (_account: string, method: string) => {
+    if (method === "GET") return receipt;
+    throw new Error("Preparation was not confirmed");
+  });
+  const complete = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request }, model: { complete } };
+  const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+  await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+  await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
+  const field = need(root.querySelector("textarea"), "next instruction");
+  await act(() => { field.value = "Keep these words for retry."; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { button("Prepare next step")?.click(); });
+  expect(root.textContent).toContain("Portal did not confirm");
+  await act(async () => { button("Check Portal")?.click(); });
+  await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe("Keep these words for retry."));
+  expect(button("Prepare next step")?.disabled).toBe(false);
+  expect(request.mock.calls.map((c) => c[1])).toEqual(["GET", "POST", "GET"]);
+  expect(complete).not.toHaveBeenCalled();
+});
