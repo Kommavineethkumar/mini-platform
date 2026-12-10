@@ -1,0 +1,53 @@
+name: Mini recovery checks
+
+on:
+  pull_request:
+    paths:
+      - "apps/agent/**"
+      - "apps/canvas/**"
+      - "apps/editor/**"
+      - "sdk/js/**"
+      - "ui/shell/**"
+      - "crates/mini-host/**"
+      - "crates/mini-portal/**"
+      - "tools/e2e/**"
+      - ".github/workflows/durability.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: durability-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    name: Editor recovery and two-host collaboration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: ./.github/actions/rust-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the embedded apps
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Build the headless host and Portal
+        run: cargo build -p mini --no-default-features --locked
+      - name: Exercise a fresh browser and two host profiles
+        run: |
+          export CHROME="$(command -v google-chrome)"
+          test -x "$CHROME"
+          pnpm test:durability target/debug/mini
