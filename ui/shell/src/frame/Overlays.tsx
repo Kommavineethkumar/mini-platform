@@ -19,6 +19,7 @@ import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { TideLine } from "./TideLine";
 import { clearSnoozes, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { TideCells, clearShown, guardArmed, noteShown, toastLine } from "./tideCells";
+import { noticeSourceMark, sourceSub } from "./tideSource";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
@@ -141,12 +142,20 @@ export function Toasts() {
   const ref = useRef<HTMLDivElement>(null);
   const tide = labTide.value;
   const audience = glanceAudience.value;
-  const plain: StackToast[] = toasts.value.map((t) => ({
-    id: t.id, text: glanceNotice(t, audience).text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
-    actions: t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : undefined,
-    // Requests are never timed: they stay until answered or dismissed.
-    ...(tide && t.ttl ? { duration: t.ttl } : {}),
-  }));
+  const names = appById.value;
+  const plain: StackToast[] = toasts.value.map((t) => {
+    const seen = glanceNotice(t, audience);
+    // Tide: an app's notice says which app it came from, in words and the app's hue (frame/tideSource.tsx). Mini's own
+    // carry none, and a notice cut down for someone else's eyes already names the app.
+    const sub = tide && !seen.reduced ? sourceSub(t, noticeSourceMark(t, (id) => names.get(id)?.manifest.name)) : undefined;
+    return {
+      id: t.id, text: seen.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
+      ...(sub ? { sub } : {}),
+      actions: t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : undefined,
+      // Requests are never timed: they stay until answered or dismissed.
+      ...(tide && t.ttl ? { duration: t.ttl } : {}),
+    };
+  });
   // Under Tide a request's line says how long it has waited: read again each 30 s while one is pending.
   const [now, setNow] = useState(() => Date.now());
   const asks = tide && labTideSnooze.value; // Requests wait for an answer (labs.tidesnooze)

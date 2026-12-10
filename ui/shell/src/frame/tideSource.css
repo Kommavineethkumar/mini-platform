@@ -1,0 +1,11 @@
+/* Where a notice came from under Tide (frame/tideSource.tsx): "From Notes" with a dot in the app's hue, the same hue
+   Glide gives the app's cards. The words carry it; the dot only helps tell apps apart at a glance. Forced colours draw
+   the dot in the text colour. */
+.tide-src { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-width: 0; }
+.tide-src-dot {
+  flex: none; width: 0.5em; height: 0.5em; border-radius: var(--r-round);
+  background: color-mix(in srgb, hsl(var(--src-hue, 210) 60% 50%) 80%, var(--ink));
+}
+@media (forced-colors: active) { .tide-src-dot { background: CanvasText; } }
+/* In the tray (TideLine.tsx) the dot sits before the row's "… · From Notes" line. */
+.tide-when > .tide-src-dot { display: inline-block; margin-inline-end: var(--sp-1); vertical-align: 0.05em; }

@@ -4,9 +4,9 @@
 // person can do about one value, with their own press on the Agent's request card:
 //
 // - Wash: the value is one the person already trusts (their own address, a contact, a member of their team workspace, an
-//   address they allowed a send to before, or text in their own message). Their press marks it washed for the rest of the run (a day at
-//   most, kept on this device across a reload: ui/stainKept.ts), so every later call that carries the same value shows it as
-//   washed.
+//   address they allowed a send to before, or text they typed in their own message, not pasted or handed in). Their press
+//   marks it washed for the rest of the run (a day at most, kept on this device across a reload: ui/stainKept.ts), so every
+//   later call that carries the same value shows it as washed.
 // - Vouch: any other value. Their press says "I wrote this" or "I checked this" for this one send only; other copies stay
 //   marked.
 //
@@ -42,6 +42,12 @@ export interface KnownRecipients {
   sentBefore?: readonly string[];
   /** Their own words in this task (the message that started it). Never a mail, a page or a model's words. */
   typed?: string;
+  /**
+   * Text that came into their message without being typed (moonshots.html#stain, "a paste from anywhere else is
+   * unplaceable"): what they pasted or dropped into the composer, and what another view handed in to fill it. A value found
+   * there is not their own words, so it is not washed as "in your own message", even where they also typed it.
+   */
+  pasted?: readonly string[];
 }
 
 export interface WashMatch {
@@ -150,21 +156,51 @@ export function washableBy(value: string, known: KnownRecipients): WashMatch | u
     if ((known.sentBefore ?? []).some(same)) return { source: "sent", label: "you allowed a send to it before on this device" };
   }
   const typed = known.typed ? normalizeStain(known.typed) : "";
-  const money = amountOf(normalizeStain(value), true);
-  if (typed && money) {
-    // An amount is in their message when they wrote the same amount, in any spelling; a bare number (an amount field's)
-    // also when they wrote that number as a word of its own. Never as part of a longer number or a reference: a number
-    // they grouped with spaces ("2 450 EUR") is read once, as written, and its pieces are not numbers of their own.
-    const said = amountsIn(typed, true).some((a) => sameAmount(a, money)) || (!money.cur && typedNumbers(typed).includes(money.num));
-    return said ? { source: "typed", label: "in your own message" } : undefined;
-  }
-  if (typed) {
-    const inTyped = isEmail(key)
-      ? [...typed.matchAll(EMAIL_ANY)].some((m) => m[0].toLowerCase() === key)
-      : (HOST_WHOLE.test(key) ? typed.toLowerCase() : typed).includes(key);
-    if (inTyped) return { source: "typed", label: "in your own message" };
-  }
+  if (typed && inWords(value, key, typed) && !handedIn(value, known)) return { source: "typed", label: "in your own message" };
   return undefined;
+}
+
+/**
+ * Whether a value stands in a piece of text, as `washableBy` reads the person's message: an amount in any spelling (a bare
+ * number also as a word of its own, never as part of a longer number or a reference), an address as a whole address
+ * case-blind, a site name case-blind, anything else verbatim.
+ */
+function inWords(value: string, key: string, text: string): boolean {
+  if (!text) return false;
+  const money = amountOf(normalizeStain(value), true);
+  if (money) {
+    // The same amount in any spelling; a bare number (an amount field's) also as a number written on its own. Never as part
+    // of a longer number or a reference: a number grouped with spaces ("2 450 EUR") is read once, as written.
+    return amountsIn(text, true).some((a) => sameAmount(a, money)) || (!money.cur && typedNumbers(text).includes(money.num));
+  }
+  return isEmail(key)
+    ? [...text.matchAll(EMAIL_ANY)].some((m) => m[0].toLowerCase() === key)
+    : (HOST_WHOLE.test(key) ? text.toLowerCase() : text).includes(key);
+}
+
+/** The most pieces of pasted or handed-in text read for one value, newest first. */
+export const MAX_PASTED = 50;
+
+/** Whether a value stands in text that came into the person's message without being typed (`known.pasted`). */
+export function handedIn(value: string, known: KnownRecipients): boolean {
+  const key = washKey(value);
+  if (!key) return false;
+  const pasted = known.pasted ?? [];
+  for (let i = pasted.length - 1, n = 0; i >= 0 && n < MAX_PASTED; i--, n++) {
+    const p = pasted[i];
+    if (typeof p === "string" && inWords(value, key, normalizeStain(p))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a value is in the person's message only because it was pasted or handed in there: their message holds it, and so
+ * does text they did not type. Such a value is not washable as their own words; the card says why.
+ */
+export function pastedNotTyped(value: string, known: KnownRecipients): boolean {
+  const key = washKey(value);
+  const typed = known.typed ? normalizeStain(known.typed) : "";
+  return !!key && !!typed && inWords(value, key, typed) && handedIn(value, known);
 }
 
 /** The most clean addresses the Swap menu offers for one value. */
@@ -271,6 +307,8 @@ export interface StainItemView extends StainMatch {
   line: string;
   /** When the press that cleaned it was made (for Undo). */
   at?: number;
+  /** A stained value that is in the person's message only as pasted or handed-in text (`pastedNotTyped`). */
+  pasted?: boolean;
 }
 
 export interface StainView {
@@ -310,6 +348,8 @@ export function viewStain(flag: StainFlag, rec: WashRecord | undefined, known: K
     if (e?.how === "vouch") return { ...m, key, state: "vouched", said: e.said, at: e.at, line: `You vouched for this send only: ${SAID_DONE[e.said ?? "checked"]}.` };
     const w = key ? washableBy(m.value, known) : undefined;
     if (w) return { ...m, key, state: "washable", source: w.source, line: `From ${m.origin}, and ${w.label}.` };
+    // In their message, but pasted or handed in there: say why there is no Wash, so it doesn't read as a fault.
+    if (key && pastedNotTyped(m.value, known)) return { ...m, key, state: "stained", pasted: true, line: `From ${m.origin}. It is in your message, but it was pasted or handed in there, not typed, so it can't be washed.` };
     return { ...m, ...(key ? { key } : {}), state: "stained", line: `From ${m.origin}.` };
   });
   const clean = items.length > 0 && items.every((i) => i.state === "washed" || i.state === "vouched");

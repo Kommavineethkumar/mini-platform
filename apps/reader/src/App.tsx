@@ -473,11 +473,13 @@ export function App() {
   useEffect(() => { const t = setTimeout(() => setQuery(findText.trim()), 160); return () => clearTimeout(t); }, [findText]);
   const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
   const [cursor, setCursor] = useState(0);
-  useEffect(() => setCursor(0), [query]);
+  const liveCursor = useRef(0);
+  useEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { blockTarget.current = h.blockId; session.goto(h.page); }, []);
   const stepHit = (dir: 1 | -1) => {
     if (!found.hits.length) return;
-    const next = (cursor + dir + found.hits.length) % found.hits.length;
+    const next = (liveCursor.current + dir + found.hits.length) % found.hits.length;
+    liveCursor.current = next;
     setCursor(next); jumpHit(found.hits[next]!);
     say(`Match ${next + 1} of ${found.total}, page ${found.hits[next]!.label}`);
   };

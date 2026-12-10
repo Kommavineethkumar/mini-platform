@@ -9,6 +9,7 @@ import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, pageTitle } from "./url";
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
+import { foundLinkOf } from "./kinFound";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
 
@@ -52,7 +53,10 @@ export interface SidebarEntry {
   url?: string;
   group?: { id: string; title: string; color?: string };
   parentId?: string;
-  /** Kin (CONTRACT § 3.4 `from`): the tab this one was opened from, as `opened`. Never on or to a private tab. */
+  /**
+   * Kin (CONTRACT § 3.4 `from`): the tab this one was opened from, as `opened`, and for an agent tab the chat whose run opened
+   * it, as `found`. Never on or to a private tab.
+   */
   from?: KinLink[];
   pinned?: boolean;
   openedAt?: number;
@@ -195,7 +199,10 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   // Kin: a tab opened from another tab (a pop-up, a link to a new tab, an agent's new tab) says which one. Ids only, and
   // never for a private tab or towards one: the other side of a link must be a row anyone may see.
   const opener = parent ? ix.tabs.get(parent) : undefined;
-  if (opener && !t.private && !opener.private) e.from = [{ rel: "opened", id: opener.id }];
+  // An agent tab also names the chat whose run opened it (`found`, core/kinFound.ts), after its opener.
+  const found = foundLinkOf(t);
+  const from: KinLink[] = [...(opener && !t.private && !opener.private ? [{ rel: "opened" as const, id: opener.id }] : []), ...(found ? [found] : [])];
+  if (from.length) e.from = from;
   if (t.pinned) e.pinned = true;
   if (t.snoozedUntil) e.snoozedUntil = t.snoozedUntil;
   const state: NonNullable<SidebarEntry["state"]> = {};

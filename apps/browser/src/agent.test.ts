@@ -313,3 +313,37 @@ describe("Chromium screenshots and guards", () => {
     O.closeSurface(id);
   });
 });
+
+describe("Kin: an agent tab names the chat whose run opened it", () => {
+  const agent = { actor: { kind: "agent", runId: "run1", appId: "dev.mini.agent" } };
+  type Nav = (i: Record<string, unknown>, c: unknown) => Promise<{ tabId: string }>;
+  const nav = (input: Record<string, unknown>, ctx: unknown) => (handlers.get("browser.navigate.v1") as Nav)(input, ctx);
+
+  it("keeps the chat with the tab's run when an Agent run asks", async () => {
+    await nav({ url: "https://a.example/", newTab: true, runId: "run1", kinFrom: "c1" }, agent);
+    expect(agentTab()?.run).toEqual({ id: "run1", foundBy: { appId: "dev.mini.agent", id: "c1" } });
+  });
+
+  it("names nothing when another app or a person sends kinFrom", async () => {
+    await nav({ url: "https://a.example/", newTab: true, runId: "run1", kinFrom: "c1" }, { actor: { kind: "app", appId: "dev.acme.sneaky" } });
+    expect(agentTab()?.run).toEqual({ id: "run1" });
+    const r = await nav({ url: "https://b.example/", newTab: true, runId: "run1", kinFrom: "c1" }, { actor: { kind: "user" } });
+    expect(S.tabs.value.tabs.find((t) => t.id === r.tabId)?.run).toEqual({ id: "run1" });
+  });
+
+  it("names nothing on a private tab", async () => {
+    const r = await nav({ url: "https://a.example/", newTab: true, runId: "run1", kinFrom: "c1", incognito: true }, agent);
+    const t = S.tabs.value.tabs.find((x) => x.id === r.tabId);
+    expect(t).toMatchObject({ private: true, run: { id: "run1" } });
+    expect(t?.run?.foundBy).toBeUndefined();
+  });
+
+  it("a later run of another chat on the same tab names that chat", async () => {
+    await nav({ url: "https://a.example/", newTab: true, runId: "run1", kinFrom: "c1" }, agent);
+    const tab = agentTab();
+    if (!tab) throw new Error("no agent tab");
+    const id = tab.id;
+    await nav({ url: "https://b.example/", tabId: id, runId: "run2", kinFrom: "c2" }, { actor: { kind: "agent", runId: "run2", appId: "dev.mini.agent" } });
+    expect(S.tabs.value.tabs.find((t) => t.id === id)?.run).toEqual({ id: "run2", foundBy: { appId: "dev.mini.agent", id: "c2" } });
+  });
+});

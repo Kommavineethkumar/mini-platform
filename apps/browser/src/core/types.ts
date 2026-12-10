@@ -31,8 +31,11 @@ export interface Tab {
   parentId?: string | null;
   /** Hidden from every list until this time (ms); the tab then comes back. */
   snoozedUntil?: number | null;
-  /** Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. */
-  run?: { id: string; name?: string };
+  /**
+   * Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. `foundBy` (Kin): the chat
+   * whose run that is, when the Agent may name it (core/kinFound.ts); the tab publishes it as a `found` link.
+   */
+  run?: { id: string; name?: string; foundBy?: { appId: string; id: string } };
   /**
    * The project profile the tab lives in (`project-<key>`, core/identity.ts); absent = the personal profile. Set when the tab
    * opens and never changed: a tab does not move between profiles. Never set on private or agent tabs.

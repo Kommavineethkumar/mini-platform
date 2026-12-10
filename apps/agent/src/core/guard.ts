@@ -415,9 +415,11 @@ export class RunGuard {
 
   /**
    * The input with the keys that keep parallel runs apart: `runId` where the action takes one, and, for the Browser,
-   * this run's own tab (a new one for its first page). Only keys the action's schema declares are added.
+   * this run's own tab (a new one for its first page). Only keys the action's schema declares are added. Kin: `kinFrom` on
+   * `browser.navigate.v1` is always the chat this run may name (`chatKinOfRun`), never what the model wrote, and none for an
+   * Incognito page, so a tab the Agent opens says which chat it came from.
    */
-  scope(action: Pick<ActionInfo, "id" | "input">, input: unknown, runId: string, runName?: string): unknown {
+  scope(action: Pick<ActionInfo, "id" | "input">, input: unknown, runId: string, runName?: string, kinFrom?: string): unknown {
     const props = isRecord(action.input) && isRecord((action.input as Record<string, unknown>).properties) ? ((action.input as Record<string, unknown>).properties as Record<string, unknown>) : {};
     const browser = /^browser\./.test(action.id);
     if (!("runId" in props) && !(browser && ("tabId" in props || "newTab" in props))) return input;
@@ -430,6 +432,10 @@ export class RunGuard {
       const seen = typeof out.promptId === "string" ? this.prompts.get(out.promptId) : undefined;
       if (seen && seen.message) out.dialogText = seen.message;
       else delete out.dialogText;
+    }
+    if (action.id === "browser.navigate.v1" && "kinFrom" in props) {
+      delete out.kinFrom;
+      if (kinFrom && out.incognito !== true) out.kinFrom = kinFrom;
     }
     if (browser) {
       if (this.tabId && "tabId" in props && out.tabId === undefined) out.tabId = this.tabId;
