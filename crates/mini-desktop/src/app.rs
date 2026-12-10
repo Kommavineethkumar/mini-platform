@@ -440,6 +440,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
 
     #[cfg(target_os = "macos")]
     crate::macos::register_launch_defaults();
+    // Linux: Wayland or X11 for this start, chosen before GTK reads GDK_BACKEND (two Wayland starts in a row that
+    // never got a window up fall back to XWayland). The profile path is kept for the "start worked" call below.
+    #[cfg(target_os = "linux")]
+    let linux_profile = profile.clone();
+    #[cfg(target_os = "linux")]
+    let _ = crate::linux_display::prepare(&linux_profile);
     // The event loop first: on Linux it initialises GTK, which the web contexts need.
     let mut event_loop: EventLoop<UserEvent> = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(target_os = "macos")]
@@ -687,6 +693,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         window.set_visible(true);
         since("window shown");
     }
+    // GTK, the window and the shell view all came up, so this start counts as one that worked. A background launch
+    // shows no window but got just as far, and must not count towards the XWayland fall back.
+    #[cfg(target_os = "linux")]
+    crate::linux_display::window_up(&linux_profile);
 
     {
         let shell_token = running.shell_token.clone();
