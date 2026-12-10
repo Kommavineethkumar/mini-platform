@@ -125,6 +125,23 @@ describe("a project link with no profile here", () => {
     await vi.waitFor(() => expect(openIn).toHaveBeenCalledWith("https://site.test/doc", { kind: "personal" }, { openedBy }));
   });
 
+  it("retires both project link choices as soon as Cancel is clicked", async () => {
+    const onClose = vi.fn();
+    const ask = { projectId: "prj_new", reason: "no_profile" as const };
+    const view = () => h(LinkAskDialog, { ask, url: "https://project.test/doc", onClose });
+    const button = (label: RegExp) => [...root.querySelectorAll("button")].find(b => label.test(b.textContent ?? ""))!;
+    await show(view());
+    const cancel = button(/^Cancel$/), personal = button(/^Open in Personal$/), project = button(/^Make a profile/);
+    await act(() => { cancel.click(); personal.click(); project.click(); cancel.click(); });
+    expect(openIn).not.toHaveBeenCalled();
+    expect(ensureProfile).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await show(null);
+    await show(view());
+    await act(async () => button(/^Open in Personal$/).click());
+    expect(openIn).toHaveBeenCalledExactlyOnceWith("https://project.test/doc", { kind: "personal" });
+  });
+
   it("claims one link destination and never opens a replaced link after setup", async () => {
     let ready!: (profile: Awaited<ReturnType<typeof ensureProfile>>) => void;
     const waiting = new Promise<Awaited<ReturnType<typeof ensureProfile>>>(resolve => { ready = resolve; });

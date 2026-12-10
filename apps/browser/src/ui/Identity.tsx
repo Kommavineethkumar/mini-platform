@@ -147,7 +147,11 @@ export function LinkAskDialog({ ask, url, openedBy, onClose }: { ask: { projectI
     setError(null);
     return () => { active.current = undefined; };
   }, [url, ask.projectId, ask.reason]);
-  const close = () => { if (opening.current !== active.current) onClose(); };
+  const close = () => {
+    if (!active.current || opening.current === active.current) return;
+    active.current = undefined;
+    onClose();
+  };
   const choose = async (project: boolean) => {
     const view = active.current;
     if (!view || opening.current === view) return;
