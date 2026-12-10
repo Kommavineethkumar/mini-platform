@@ -152,7 +152,7 @@ export function useDriftMotion(ids: readonly string[], box: RefObject<HTMLElemen
   const was = typeof document === "undefined" ? null : document.activeElement;
   const held = on && was instanceof HTMLElement && box.current?.contains(was) ? was : null;
   useLayoutEffect(() => {
-    if (!held || !held.isConnected) return;
+    if (!held?.isConnected) return;
     const now = document.activeElement;
     if (now === held || (now && now !== document.body && now !== document.documentElement)) return;
     held.focus({ preventScroll: true });

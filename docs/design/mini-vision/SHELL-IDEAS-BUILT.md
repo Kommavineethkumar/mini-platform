@@ -1822,9 +1822,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 
 ## Standing in the Commons, the flat fallback (`frontier.html#standing-room`; the hub's "Bets worth placing": prove it flat first)
 - Switch: Settings › Labs › Standing in the Commons (`labs.commons`, signal `labCommons`), off by default. Shell only: no Rust,
-  no headset, no new storage key, no network. The palette's "Stand in the Commons" opens it (listed only while the lab is on and
-  the shell is not in a focused layout mode); "Back to the panes", Escape (unless a field, menu, dialog or drag owns it) and
-  the lab going off or Mini locking close it. "Commons: stand the cards in an Arc" (a Ring, a Wall) opens it standing that way.
+  no headset, no network. The palette's "Stand in the Commons" opens it (listed only while the lab is on and the shell is not in
+  a focused layout mode), and so does its own key, ⌘⇧H (Ctrl+Shift+H; `commons.toggle`, which also goes back); "Back to the
+  panes", the same key, Escape (unless a field, menu, dialog or drag owns it) and the lab going off or Mini locking close it.
+  "Commons: stand the cards in an Arc" (a Ring, a Wall) opens it standing that way.
 - What it is: the stage shows the panes on screen (the visible columns left to right, then the dock; hidden columns are not on
   screen, so not here) as cards standing around you, and where you face is the focused pane. It is not a second layout: Panes
   draws `frame/Commons.tsx` in place of the columns and only reads `layout`; turning calls `focusView`, the shell's one focus
@@ -1832,8 +1833,9 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   untouched layout (the test checks the layout object is the same one), with the pane you last faced still focused.
 - The pane in front is live: it is the real `Pane` (header, Ambient rim, Focus dims, lent band, locks), so its app frame is
   placed over it by the frame layer like any pane's, and native Browser pages follow its box. The other panes are named cards
-  on the dial (app icon, app, the tab's live title), not pictures: their frames stay mounted and running out of sight, as a
-  hidden column's do, and come back as they were. The legend says so.
+  on the dial (app icon, app, the tab's live title; the picture Zoom out to the desk last took, where it took one), never
+  live: their frames stay mounted and running out of sight, as a hidden column's do, and come back as they were. The legend
+  says so.
 - Arrangements (state/commons.ts): an Arc (40° apart), a Wall (14° apart) or a Ring (the whole turn shared), centred on
   straight ahead; changing it keeps the focused pane in front. You face a card within half the gap to its neighbour (at most
   24°); past that you stand between cards, and the line says the focus stays on the pane that had it (the shell always has
@@ -1852,11 +1854,9 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   a Room) and your own phone's cursor while it is moving (Phone as a remote hand). Shown as chips, "Also here: Main window and
   Your phone · Pixel"; nothing when no one is known. Pair and Doorway carry no presence the shell can read (Doorway lives in
   Canvas), so they add nothing; no network is invented.
-- Missing: the headset view and pane textures (the hub's bet: webviews as textures at 90 fps) are not attempted; cards are not
-  pictures of their pages (Zoom out to the desk's pictures are taken only while its overlay is up); a split pair does not turn
-  together as a diptych; the arrangement and turn are kept in memory for this window only (not per Room); there is no key of its
-  own (palette only); the dial is a flat projection, not a perspective scene; "the agent listens" is only as true as the focused
-  pane already is for each feature. Seen in a running Mini (`tools/e2e/labs-round15-b.e2e.mjs`, headless Chrome): off
+- Missing: the headset view and pane textures (the hub's bet: webviews as textures at 90 fps) are not attempted; the dial is a
+  flat projection, not a perspective scene; "the agent listens" is only as true as the focused pane already is for each feature.
+  The follow-up below closed the diptych, the per-Room keeping, the key and the pictures. Seen in a running Mini (`tools/e2e/labs-round15-b.e2e.mjs`, headless Chrome): off
   has no way in; the cards on an Arc with the focused pane live in front; the arrow keys turning and moving the focus; a Ring's
   card behind you; no swing with motion reduced; Escape (from the Turn slider too) and a reload going back to the panes; off
   taking the view down. Not live: "who else is here" (needs a second window in the same Room, or a paired phone), the drag,
@@ -1865,6 +1865,35 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   frame/commonsCommands.ts; the switch in frame/Panes.tsx; palette in frame/commands.ts; Labs entry in state/labs.ts, signal in
   state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/commons.test.ts, frame/commons.ui.test.ts,
   state/labs.ui.test.ts.
+- Follow-up (the builders' gaps), behind the same switch:
+  - A split pair turns together as one card (a diptych). The pair is the one the shell already remembers (state/pair.ts: two
+    views opened side by side by Pair's drag or an app's "Open beside" menu), and only while it is shown as that split; any
+    other two columns stay two cards (which two of three columns would be "the pair" is not ours to guess). `cardGroups` in
+    commons.ts; the card holds both halves with a seam and stands wider; facing it brings both panes in front, live, side by
+    side, with the focus on the half that last had it (a click in the other half moves the focus without turning you); the
+    line says "Facing Notes and Browser, a split pair that turns together. Notes is the focused pane: …".
+  - Kept per Room on this device: `localStorage["mini.commons.rooms.v1"]` holds, per Room id (or `screen` out of any Room),
+    the arrangement, the turn (to 0.1°) and when; at most 40 places, oldest dropped; read defensively (`parseKept`), followed
+    across windows (the storage event). Turning, a drag let go, a click, a new arrangement and a focus moved from elsewhere keep
+    it; a drag in progress does not write. Coming in never moves the focus by itself (`openingYaw`): the kept turn comes back
+    when it faces the focused pane's card, stands between cards, or the focused pane has no card; otherwise you face the
+    focused pane. Entering another Room while the view is up stands as that Room was left. Reset (a button in the view's bar,
+    and the palette's "Commons: stand the cards as at first here" while something is kept) forgets it for that Room only and
+    stands an Arc facing the focused pane.
+  - Its own key: ⌘⇧H (Ctrl+Shift+H), `commons.toggle`. Checked against the shell's key table (DEFAULT_KEYS, the Hyper layer,
+    SHELL_KEYS), the reserved list (system, text editing, the Browser), the macOS menu's key equivalents and every app's key
+    handlers: nothing uses it (⌘H alone is macOS's Hide; Linux's Ctrl+Shift+U was avoided for IBus). In DEFAULT_KEYS and the
+    Shortcuts catalog (group Layout), so Settings › Shortcuts can move it; matched by physical key in frame/Frame.tsx
+    (`isCommonsKey`), only with the lab on and no palette, launcher or layout editor up. Shown on the palette entry and in the
+    Labs sentence. Like Zoom out's key, it works while the shell has the keyboard; an app frame does not forward it.
+  - Pictures: a card shows the picture Zoom out to the desk already took of that pane (state/zoomDeskStore.ts `deskPictures`,
+    memory only, same Room and place, same app and view, never a private pane, none while locked, Presenting or Glance-safe);
+    nothing new is captured for the Commons, so without one the card is today's named card. The legend says what a picture is
+    while any card shows one.
+  - Tests: state/commons.test.ts (the pair grouping, keeping, `openingYaw`, the pair's line), frame/commons.ui.test.ts (the
+    diptych live in front and turning as one, a pair in one pane is no diptych, per-Room keeping and Reset, another window's
+    keeping followed, the kept turn never moving the focus, the key and toggle, pictures shown and hidden),
+    state/shortcutsModel.test.ts (the key is nobody else's, can be moved, is listed). Not looked at in a running Mini.
 
 ## Pointer tail (`command.html`, "Pointer tail" and "One island (for an unfocused window)"; core Labs `pointertail`, off by default)
 - Switch: core lab `labs.pointertail` (signal `labPointerTail`, Settings › Labs › Pointer tail), off by default. Search finds it
@@ -1979,7 +2008,14 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   pointer or the keyboard focus is on the list. Once both have been away for 20 seconds, or the window was hidden and shown
   again, it follows the pull again until you come back. Keyboard order is the drawn order (the listbox walks the same array);
   Alt+Up/Down in Pull places the rooms above and the moved room as they show (`placeInView`), so they stay put from then on.
-- Not done: no motion when rows move (they jump; a FLIP like the hub's mock is left out); "a reply in a pane" is the app's own
+- Motion (follow-up): rows whose place changes slide there (frame/sidebar/DriftOrder.tsx `useDriftMotion`, the kit's
+  `useFlip` with the layout duration, `--dur-layout`), whether Pull was picked, the list was taken afresh or a room was placed
+  with Alt+Up/Down; none with motion reduced, by Mini's setting or the system's (`useFlip` checks both). The row with the
+  keyboard focus keeps it while it moves (the focused element is noted as the render starts and given back, without scrolling,
+  if moving it in the page dropped it and the focus has not gone elsewhere). Only with the lab shown; rows take part by
+  `data-flip-key`. Tests: frame/sidebar/rooms.drift.ui.test.ts (the slide from the old place, none with either reduced motion,
+  none with the lab off, the focus staying on a room moved twice by Alt+Down, the focus not pulled back from elsewhere).
+- Not done: "a reply in a pane" is the app's own
   unread mark on its rows, so an app that does not publish one pulls nothing; the due item needs Mise en place or The next
   thing on (their Schedule read); an approval from an app shown in two rooms pulls neither; not looked at in a running Mini.
 - Code: ui/shell/src/state/drift.ts (pure), state/driftStore.ts, frame/sidebar/DriftOrder.tsx, frame/sidebar/Rooms.tsx (the list
