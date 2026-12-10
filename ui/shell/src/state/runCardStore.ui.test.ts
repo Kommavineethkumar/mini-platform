@@ -78,7 +78,7 @@ describe("the card model", () => {
   it("says what a steer came to, and an approval approves nothing", () => {
     expect(steerOutcome({ status: "pending", request: "q1", expiresAt: 1, invocation: "i" })).toMatchObject({ state: "approval" });
     expect(steerOutcome({ status: "pending", request: "q1", expiresAt: 1, invocation: "i" }).say).toContain("nothing was approved here");
-    expect(steerOutcome({ status: "denied", error: { code: "denied", message: "Not in read mode." }, invocation: "i" } as InvokeResponse)).toEqual({ state: "denied", say: "Not in read mode." });
+    expect(steerOutcome({ status: "denied", error: { code: "permission_denied", message: "Not in read mode." }, invocation: "i" } as unknown as InvokeResponse)).toEqual({ state: "denied", say: "Not in read mode." });
     expect(steerOutcome(ok({ steered: false }))).toMatchObject({ state: "ended" });
     expect(steerOutcome(ok({ steered: true }))).toMatchObject({ state: "steered" });
   });

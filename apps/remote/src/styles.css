@@ -397,8 +397,8 @@ textarea { resize: vertical; min-height: 64px; }
 /* The run on the phone (Labs: labs.runcard): a pinned card for each running Agent run on the Mac, with its plan, progress, Steer
    chips and a two-press Stop. The bar is the agent's own colour; Stop's second press is the only danger-filled control. */
 .rc { display: flex; flex-direction: column; gap: var(--sp-2); }
-.rc-card { gap: var(--sp-15); box-shadow: inset 3px 0 0 var(--agent), var(--card-shadow); }
-.rc-card.st-waiting { box-shadow: inset 3px 0 0 var(--warn-ink), var(--card-shadow); }
+.rc-card { gap: var(--sp-15); box-shadow: inset 3px 0 0 var(--agent), var(--card-shadow); /* style-ok: the agent-coloured edge, as .req marks risk */ }
+.rc-card.st-waiting { box-shadow: inset 3px 0 0 var(--warn-ink), var(--card-shadow); /* style-ok: the waiting edge, as .req marks risk */ }
 .rc-head { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
 .rc-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-pct { color: var(--ink); font-weight: var(--fw-semibold); }
@@ -412,7 +412,7 @@ textarea { resize: vertical; min-height: 64px; }
 .rc-step.done .rc-mark { color: var(--ok-ink); }
 .rc-step[aria-current="step"] { color: var(--ink); font-weight: var(--fw-semibold); }
 .rc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.rc-panel { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--tb-pill); }
+.rc-panel { margin: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--tb-pill); }
 .rc-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .tb-btn.rc-stop { background: var(--danger); color: var(--on-accent); }
 .rc-last { margin: 0; min-height: 1.4em; font-size: var(--fs-sm); color: var(--muted); }

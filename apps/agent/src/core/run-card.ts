@@ -62,7 +62,7 @@ const stateOf = (s: string): CardStepState => (s === "done" ? "done" : s === "in
 /** A window of at most CARD_STEPS around the current step, so a long plan still shows where it is. */
 function windowed(steps: CardStep[], current: number): { steps: CardStep[]; current: number } {
   if (steps.length <= CARD_STEPS) return { steps, current };
-  const at = current < 0 ? 0 : current;
+  const at = Math.max(0, current);
   const start = Math.max(0, Math.min(at - 2, steps.length - CARD_STEPS));
   return { steps: steps.slice(start, start + CARD_STEPS), current: current < 0 ? -1 : current - start };
 }

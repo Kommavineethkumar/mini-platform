@@ -92,13 +92,14 @@ function Card({ card, online, haptic, last, newId, send }: {
         </div>
       )}
       {panel === "steer" && (
-        <div class="rc-panel" role="group" aria-label="Steer this run">
+        <fieldset class="rc-panel">
+          <legend class="sl-note">Steer this run</legend>
           <div class="rc-chips">
             {STEER_CHIPS.map((c) => <button type="button" class="tb-btn rc-chip" disabled={!online} onClick={() => go("steer", c.id)}>{c.label}</button>)}
           </div>
           <p class="sl-note">{OWN_WORDS}</p>
           <button type="button" class="tb-btn" onClick={() => setPanel("none")}>Close</button>
-        </div>
+        </fieldset>
       )}
       {panel === "stop" && (
         <div class="rc-panel" role="alertdialog" aria-label={stopQuestion(card)}>
