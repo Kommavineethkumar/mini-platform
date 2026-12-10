@@ -158,6 +158,18 @@ export function applyAgent(list: SessionView[], id: string, agent: AgentInfo | n
   return list.map((v, i) => (i === at ? withAgent(v, agent) : v));
 }
 
+/**
+ * What to say when a prompt jump has nowhere to go because the session has no marked prompts. With shell integration off
+ * the answer is the setting; with it on, the session predates it (or runs a shell it has no hooks for).
+ */
+export const promptJumpHint = (integration: boolean): string =>
+  integration
+    ? "No prompts are marked in this session yet. Sessions opened before shell integration was on pick it up when you reopen them."
+    : "Prompt jumps need shell integration. Turn it on in Terminal's settings, then open a new session.";
+
+/** Whether two sessions show the same agent, in the same state (so a poll that changes nothing repaints nothing). */
+export const sameAgent = (a: SessionView, b: SessionView): boolean => a.shellTitle === b.shellTitle && JSON.stringify(a.agent ?? null) === JSON.stringify(b.agent ?? null);
+
 /** What the watcher (`watchAgents`) needs to know about each session: `front` are the sessions of the tab in front. */
 export function watched(list: readonly SessionView[], front: ReadonlySet<string>, looking: boolean): WatchedSession[] {
   return list.map((v) => ({ id: v.id, name: v.shellTitle ?? v.title, agent: v.agent ?? null, front: front.has(v.id), viewed: looking && front.has(v.id) }));

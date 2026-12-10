@@ -1,0 +1,226 @@
+// @vitest-environment happy-dom
+// Coding agents in the Terminal view (App.tsx wiring): the tab shows the agent and its state in words, the host's
+// `pty.agent` event is applied at once, an agent that needs the person in a tab they are not looking at raises an alert and
+// marks its sidebar row, and turning recognition off removes all of it. The host is faked: its side is another branch.
+import { afterEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+
+type Handler = (payload: { id: string; agent: unknown }) => void;
+const fixture = vi.hoisted(() => ({
+  sessions: [] as Record<string, unknown>[],
+  settings: {} as Record<string, unknown>,
+  kv: {} as Record<string, unknown>,
+  on: new Map<string, (payload: never) => void>(),
+  panes: new Set<string>(),
+  list: vi.fn(),
+  spawn: vi.fn(),
+  update: vi.fn(async (_id: string, _meta: unknown) => ({})),
+  trigger: vi.fn(async () => "sent"),
+  sidebar: vi.fn(async (_entries: unknown[]) => {}),
+  toast: vi.fn(),
+}));
+
+vi.mock("@mini/sdk", () => ({
+  mini: {
+    theme: "light", get settings() { return fixture.settings; }, view: { slot: "pane" }, visible: true,
+    wsUrl: () => "ws://127.0.0.1:1",
+    on: (event: string, cb: (payload: never) => void) => { fixture.on.set(event, cb); return () => { fixture.on.delete(event); }; },
+    handle: () => () => {},
+    onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
+    pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: fixture.list, kill: vi.fn(), update: fixture.update },
+    kv: { get: async (key: string) => fixture.kv[key], set: async () => {}, delete: async () => {} },
+    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: vi.fn() },
+    activities: { trigger: fixture.trigger },
+    sidebar: { set: fixture.sidebar, on: () => () => {} },
+    updateSettings: vi.fn(async () => {}),
+  },
+}));
+vi.mock("../src/live", async (actual) => {
+  const m = await actual<typeof import("../src/live")>();
+  class Pane {
+    id = "";
+    accepting = true;
+    ended = false;
+    integrated = false;
+    constructor(_: HTMLElement, _o: unknown) {}
+    bind(id: string) { this.id = id; fixture.panes.add(id); }
+    term = { getSelection: () => "", cols: 80, rows: 24 };
+    fullText() { return ""; }
+    insert() {}
+    type() {}
+    focus() {}
+    preloadFind() {}
+    find() { return Promise.resolve(false); }
+    clearFind() {}
+    place() {}
+    show() {}
+    hide() {}
+    safeFit() {}
+    scheduleFit() {}
+    apply() {}
+    jumpPrompt() {}
+    dispose() { fixture.panes.delete(this.id); }
+  }
+  return { ...m, LiveSession: Pane };
+});
+vi.mock("../src/ptylink", () => ({ PtyLink: class {} }));
+
+const { App } = await import("../src/App");
+const { promptJumpHint } = await import("../src/sessions");
+const root = document.createElement("div");
+afterEach(async () => {
+  await act(async () => { render(null, root); });
+  root.remove();
+  fixture.panes.clear();
+  fixture.on.clear();
+  fixture.settings = {};
+  fixture.kv = {};
+  for (const f of [fixture.list, fixture.spawn, fixture.update, fixture.trigger, fixture.sidebar, fixture.toast]) f.mockClear();
+});
+
+const agent = (extra: Record<string, unknown> = {}) => ({ id: "claude", label: "Claude Code", status: "working", reason: null, title: null, tool: null, detail: null, error: null, rich: true, since: 5_000, startedAt: 1_000, ...extra });
+const shell = (id: string, extra: Record<string, unknown> = {}) => ({ id, status: "running", shell: "/bin/zsh", cwd: `/w/${id}`, ...extra });
+
+async function start(sessions: Record<string, unknown>[]) {
+  fixture.sessions = sessions;
+  fixture.list.mockImplementation(async () => [...fixture.sessions]);
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelectorAll('[role="tab"]').length).toBe(sessions.length));
+  await act(async () => {});
+}
+const tabs = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
+const tabOf = (text: string) => { const t = tabs().find((el) => el.textContent?.includes(text)); if (!t) throw new Error(`No tab reads ${text}: ${tabs().map((el) => el.textContent).join(" | ")}`); return t; };
+const labelled = (label: string) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((el) => (el.getAttribute("aria-label") ?? el.title) === label || el.textContent?.trim() === label);
+const newTab = () => { const b = [...root.querySelectorAll("button")].find((el) => /^New tab \(/.test(el.getAttribute("aria-label") ?? el.title)); if (!b) throw new Error(`No New tab button: ${[...root.querySelectorAll("button")].map((el) => el.getAttribute("aria-label") ?? el.title).join(" | ")}`); return b; };
+const say = async (id: string, value: unknown) => { await act(async () => { (fixture.on.get("pty.agent") as Handler | undefined)?.({ id, agent: value }); }); };
+interface Row { id: string; title: string; state: Record<string, unknown>; badge?: unknown }
+const lastSidebar = (): Row[] => (fixture.sidebar.mock.calls.at(-1)?.[0] ?? []).map((e) => e as Row);
+
+it("a tab shows the agent's mark and name, its latest prompt as the title, and the state in words", async () => {
+  await start([shell("one", { agent: agent({ title: "Fix the build", tool: "Bash" }) }), shell("two")]);
+  const tab = tabOf("Fix the build");
+  expect(tab.querySelector(".tagent")?.textContent).toBe("CC");
+  expect(tab.querySelector(".tagent")?.getAttribute("aria-label")).toBe("Claude Code");
+  expect(tab.querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is working: Bash");
+  expect(tab.querySelector(".tstat")?.className).toContain("working");
+  expect(tab.querySelector(".dot")).toBeNull();
+  // The other tab is an ordinary shell: no mark, the usual dot.
+  const plain = tabs().find((el) => el !== tab)!;
+  expect(plain.querySelector(".tagent, .tstat")).toBeNull();
+  expect(plain.querySelector(".dot")).not.toBeNull();
+  expect(fixture.trigger).not.toHaveBeenCalled();
+});
+
+it("a name the person gave the tab still wins over the agent's title", async () => {
+  await start([shell("one", { customName: "api", agent: agent({ title: "Fix the build" }) })]);
+  expect(tabOf("api").querySelector(".tagent")?.textContent).toBe("CC");
+  expect(root.textContent).not.toContain("Fix the build");
+});
+
+it("the host's event is applied at once: waiting in a tab that is not in front alerts and marks the sidebar row", async () => {
+  await start([shell("one"), shell("two")]);
+  const front = tabs().find((el) => el.getAttribute("aria-selected") === "true")!;
+  const back = tabs().find((el) => el !== front)!;
+  const backId = back.textContent!.includes("one") ? "one" : "two";
+  const calls = fixture.list.mock.calls.length;
+  await say(backId, agent({ status: "waiting", reason: "permission", tool: "Bash", detail: "rm -rf build", since: 9_000 }));
+  expect(fixture.list.mock.calls.length).toBe(calls);
+  const stat = back.querySelector(".tstat")!;
+  expect(stat.className).toContain("waiting");
+  expect(stat.getAttribute("aria-label")).toBe("Claude Code is waiting for permission: Bash");
+  expect(back.getAttribute("title")).toContain("Claude Code is waiting for permission: Bash · rm -rf build");
+  expect(fixture.trigger).toHaveBeenCalledTimes(1);
+  expect(fixture.trigger.mock.calls[0]!.slice(0, 2)).toEqual(["agent.waiting", { agent: "Claude Code", session: `zsh · ${backId}`, what: "Permission needed: Bash" }]);
+  expect(lastSidebar().find((e) => e.id === backId)!.state).toMatchObject({ agent: true, unread: true });
+  expect(lastSidebar().find((e) => e.id === backId)!.badge).toBeUndefined();
+  // The same state again (the poll catching up) is not a second alert.
+  await say(backId, agent({ status: "waiting", reason: "permission", tool: "Bash", detail: "rm -rf build", since: 9_000 }));
+  expect(fixture.trigger).toHaveBeenCalledTimes(1);
+  // Looking at the tab clears "unread"; the agent leaving removes the marks.
+  await act(async () => { back.click(); });
+  await say(backId, agent({ status: "done", since: 12_000 }));
+  expect(lastSidebar().find((e) => e.id === backId)!.state.unread).toBeUndefined();
+  await say(backId, null);
+  expect(back.querySelector(".tagent, .tstat")).toBeNull();
+  expect(lastSidebar().find((e) => e.id === backId)!.state.agent).toBeUndefined();
+});
+
+it("in the tab in front, an agent that needs the person is shown and nothing is sent", async () => {
+  await start([shell("one")]);
+  await say("one", agent({ status: "waiting", reason: "question", detail: "Which branch?" }));
+  expect(tabs()[0]!.querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is waiting for your answer");
+  expect(fixture.trigger).not.toHaveBeenCalled();
+});
+
+it("with notifications turned off the tab still shows the state and nothing is sent", async () => {
+  fixture.settings = { agentNotifyWaiting: false, agentNotifyDone: false };
+  await start([shell("one"), shell("two")]);
+  const back = tabs().find((el) => el.getAttribute("aria-selected") !== "true")!;
+  const backId = back.textContent!.includes("one") ? "one" : "two";
+  await say(backId, agent({ status: "waiting", reason: "input" }));
+  await say(backId, agent({ status: "failed", error: "Out of credit", since: 9_000 }));
+  expect(back.querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code failed: Out of credit");
+  expect(fixture.trigger).not.toHaveBeenCalled();
+});
+
+it("with recognition off the host's agent is ignored: no marks, no sidebar flags, no alerts", async () => {
+  fixture.settings = { agentDetect: false };
+  await start([shell("one", { agent: agent({ title: "Fix the build" }) }), shell("two", { agent: agent({ status: "waiting" }) })]);
+  await say("two", agent({ status: "waiting", since: 9_000 }));
+  expect(root.querySelector(".tagent, .tstat")).toBeNull();
+  expect(root.textContent).not.toContain("Fix the build");
+  expect(lastSidebar().every((e) => e.state.agent === undefined && e.state.unread === undefined && e.state.loading === undefined)).toBe(true);
+  expect(fixture.trigger).not.toHaveBeenCalled();
+});
+
+it("what the host sends is never trusted: a value that is not an agent is ignored, one with nothing usable in it is a plain agent that never alerts", async () => {
+  await start([shell("one"), shell("two", { agent: "claude" }), shell("three", { agent: 7 })]);
+  await say("one", "working");
+  await say("missing", agent({ status: "waiting" }));
+  expect(root.querySelector(".tagent, .tstat")).toBeNull();
+  const back = tabs().find((el) => el.getAttribute("aria-selected") !== "true")!;
+  const backId = ["one", "two", "three"].find((id) => back.textContent!.includes(id))!;
+  await say(backId, { status: "exploded", since: "soon" });
+  expect(back.querySelector(".tagent")?.getAttribute("aria-label")).toBe("Agent");
+  expect(back.querySelector(".tstat")).toBeNull();
+  expect(fixture.trigger).not.toHaveBeenCalled();
+});
+
+it("a new session is started with shell integration as set and the person's own agent commands", async () => {
+  fixture.kv = { "agent-commands/v1": [{ pattern: "^bot\\b", agent: "codex" }, { pattern: "(broken", agent: null }] };
+  fixture.spawn.mockImplementation(async () => ({ id: "new" }));
+  await start([shell("one")]);
+  await act(async () => { newTab().click(); });
+  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalled());
+  expect(fixture.spawn.mock.calls[0]![0]).toMatchObject({ shellIntegration: true, agentPatterns: [{ pattern: "^bot\\b", agent: "codex" }] });
+});
+
+it("with shell integration off a new session says so, and sends no agent commands when there are none", async () => {
+  fixture.settings = { shellIntegration: false };
+  fixture.spawn.mockImplementation(async () => ({ id: "new" }));
+  await start([shell("one")]);
+  await act(async () => { newTab().click(); });
+  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalled());
+  expect(fixture.spawn.mock.calls[0]![0]).toMatchObject({ shellIntegration: false });
+  expect(fixture.spawn.mock.calls[0]![0]).not.toHaveProperty("agentPatterns");
+});
+
+it("agent commands saved from the menu are kept and sent to the sessions that are open", async () => {
+  await start([shell("one"), shell("gone", { status: "exited", exitCode: 0 })]);
+  await act(async () => { labelled("New tab from a profile")!.click(); });
+  await act(async () => { labelled("Agent commands…")!.click(); });
+  await vi.waitFor(() => expect(document.querySelector('input[placeholder="^my-agent( |$)"]')).not.toBeNull());
+  const input = document.querySelector<HTMLInputElement>('input[placeholder="^my-agent( |$)"]')!;
+  await act(async () => { input.value = "^bot$"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { labelled("Add")!.click(); });
+  await act(async () => { labelled("Save")!.click(); });
+  expect(fixture.update.mock.calls).toEqual([["one", { agentPatterns: [{ pattern: "^bot$", agent: null }] }]]);
+});
+
+it("a prompt jump with nothing to jump to points at the setting when shell integration is off", () => {
+  expect(promptJumpHint(false)).toBe("Prompt jumps need shell integration. Turn it on in Terminal's settings, then open a new session.");
+  expect(promptJumpHint(true)).toMatch(/^No prompts are marked in this session yet\./);
+  expect(promptJumpHint(true) + promptJumpHint(false)).not.toMatch(/OSC|133|PTY/);
+});

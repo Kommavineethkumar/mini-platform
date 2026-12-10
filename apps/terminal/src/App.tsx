@@ -18,7 +18,8 @@ import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, sn
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { textLines } from "./barPreview";
-import { type SessionView, dotState, endedAlert, explainIntent, linkData, orderSessions, sidebarEntries, subline } from "./sessions";
+import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched } from "./sessions";
+import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentPattern } from "./agents";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
@@ -45,19 +46,21 @@ const FindBar = lazyComponent(() => import("./FindBar").then((m) => m.FindBar));
 const HistoryPicker = lazyComponent(() => import("./HistoryPicker").then((m) => m.HistoryPicker));
 const SnippetPicker = lazyComponent(() => import("./SnippetPicker").then((m) => m.SnippetPicker));
 const ProfileDialog = lazyComponent(() => import("./ProfileDialog").then((m) => m.ProfileDialog));
+const AgentCommandsDialog = lazyComponent(() => import("./AgentCommandsDialog").then((m) => m.AgentCommandsDialog));
 
 const AGENT_APP = "dev.mini.agent";
 const OS = osOf(typeof navigator === "undefined" ? "" : navigator.platform, typeof navigator === "undefined" ? "" : navigator.userAgent);
 const MOD = OS === "mac" ? "⌘" : "Ctrl+Shift+";
 const LAYOUT_KEY = "layout/v1";
 const PROFILES_KEY = "profiles/v1";
+const AGENT_COMMANDS_KEY = "agent-commands/v1";
 const SNIPPETS_KEY = "snippets/v1";
 const GAP = 2;
 
 const sameSessions = (a: SessionView[], b: SessionView[]) =>
   a.length === b.length && a.every((x, i) => {
     const y = b[i]!;
-    return x.id === y.id && x.ended === y.ended && x.exitCode === y.exitCode && x.title === y.title && x.pid === y.pid && x.cwd === y.cwd && x.lastExit === y.lastExit && x.running === y.running;
+    return x.id === y.id && x.ended === y.ended && x.exitCode === y.exitCode && x.title === y.title && x.pid === y.pid && x.cwd === y.cwd && x.lastExit === y.lastExit && x.running === y.running && sameAgent(x, y);
   });
 
 function explain(e: unknown): string {
@@ -210,6 +213,32 @@ export function App() {
 
   const metaRefresh = useRef(debounce(() => { void refresh(); }, 250, 1000)).current;
 
+  // Coding agents: what each session's agent was last seen doing, which alerts went out, and which finished turns the
+  // person has not looked at yet. The rules live in `watchAgents`; this only feeds it and sends what it asks for.
+  const agentWatch = useRef(NO_WATCH);
+  const [unseen, setUnseen] = useState<ReadonlySet<string>>(new Set());
+  const watchNow = useCallback(() => {
+    const st = settingsRef.current;
+    const tab = tabsRef.current.find((t) => t.key === activeTabRef.current);
+    const r = watchAgents(agentWatch.current, watched(sessionsRef.current, new Set(tab ? panes(tab.layout) : []), lookingRef.current), { waiting: st.agentNotifyWaiting, done: st.agentNotifyDone });
+    agentWatch.current = r.watch;
+    // The host decides whether each one shows (Do Not Disturb, mute and limits apply), as for a session that ended.
+    for (const a of r.alerts) void mini.activities.trigger(a.name, a.data, a.fallback).catch(() => {});
+    const ids = unseenIds(r.watch);
+    setUnseen((cur) => (cur.size === ids.length && ids.every((id) => cur.has(id)) ? cur : new Set(ids)));
+  }, []);
+  const [patterns, setPatterns] = useState<AgentPattern[]>([]);
+  const patternsRef = useRef(patterns);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const savePatterns = (next: AgentPattern[]) => {
+    const list = readPatterns(next);
+    patternsRef.current = list;
+    setPatterns(list);
+    void kvSet(AGENT_COMMANDS_KEY, list);
+    // Sessions that are already open learn the new list too; an older host that cannot take it is left alone.
+    for (const s of sessionsRef.current) if (!s.ended) void mini.pty.update(s.id, { agentPatterns: list }).catch(() => {});
+  };
+
   const hooks = useCallback((): LiveHooks => ({
     onSelection: (t) => updateSelection(t),
     onContextMenu: (x, y) => setMenu({ x, y }),
@@ -344,7 +373,7 @@ export function App() {
         if (!s) closedIds.current.delete(id);
         else if (s.status !== "running") void mini.pty.kill(id).catch(() => {});
       }
-      const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)));
+      const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)), { agents: settingsRef.current.agentDetect });
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = ordered;
       const ids = ordered.map((s) => s.id);
@@ -381,7 +410,7 @@ export function App() {
         s.show();
         s.safeFit();
       }
-      const created = await mini.pty.spawn(spawnArgs(prof, { cwd: opts.cwd, cols: s.term.cols, rows: s.term.rows, name: opts.name }));
+      const created = await mini.pty.spawn(spawnArgs(prof, { cwd: opts.cwd, cols: s.term.cols, rows: s.term.rows, name: opts.name, shellIntegration: settingsRef.current.shellIntegration, agentPatterns: patternsRef.current }));
       const id = String(created.id);
       if (!opening.current.has(s)) return id;
       s.bind(id, link(id), recover(id));
@@ -665,7 +694,7 @@ export function App() {
       case "prevTab": stepTab(-1); break;
       case "prevPrompt": case "nextPrompt": {
         const s = activeLive();
-        if (s && !s.integrated) mini.ui.toast("Prompt jumps need shell integration (OSC 133) in your shell's prompt");
+        if (s && !s.integrated) mini.ui.toast(promptJumpHint(settingsRef.current.shellIntegration));
         else s?.jumpPrompt(sc === "nextPrompt" ? 1 : -1);
         break;
       }
@@ -784,6 +813,7 @@ export function App() {
       initialList.catch(() => {});
       // Defer non-critical snippets and history reads so they never block initial PTY attach.
       void kvGet<unknown>(SNIPPETS_KEY).then((snip) => { if (!dead) setSnippets(readSnippets(snip)); });
+      void kvGet<unknown>(AGENT_COMMANDS_KEY).then((raw) => { if (dead) return; patternsRef.current = readPatterns(raw); setPatterns(patternsRef.current); });
       if (settingsRef.current.persistHistory) {
         void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
       }
@@ -821,6 +851,16 @@ export function App() {
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => s.apply(next)));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
+      // Recognition turned on or off: read the sessions again so agents appear or go at once.
+      if (prev.agentDetect !== next.agentDetect) void refresh();
+    });
+    // The host says at once when an agent changes state; the poll only catches up on what an older host never sends.
+    const offAgent = mini.on("pty.agent", (e) => {
+      if (!settingsRef.current.agentDetect) return;
+      const next = applyAgent(sessionsRef.current, String(e.id), parseAgent(e.agent));
+      if (next === sessionsRef.current) return;
+      sessionsRef.current = next;
+      setSessions(next);
     });
     const offParams = mini.on("params", (params) => {
       requestedSession = sessionParam(params);
@@ -830,15 +870,16 @@ export function App() {
     // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
     let poll: ReturnType<typeof setInterval> | undefined;
     const startPoll = () => {
-      poll ??= setInterval(() => { if (lookingRef.current) void update(); }, 30_000);
+      // Out of sight, only sessions with an agent are worth asking about: one may need the person.
+      poll ??= setInterval(() => { if (lookingRef.current) void update(); else if (sessionsRef.current.some((s) => s.agent)) void refresh(); }, 30_000);
     };
     const offVis = mini.onActive((v) => {
       if (lookingRef.current !== v) { pasteScope.current++; cancelPaste(); }
       lookingRef.current = v;
+      watchNow();
       if (v) { startPoll(); void update(); arrange(); }
       else {
-        clearInterval(poll);
-        poll = undefined;
+        if (!sessionsRef.current.some((s) => s.agent)) { clearInterval(poll); poll = undefined; }
         live.current.forEach((s) => s.hide());
         opening.current.forEach((s) => s.hide());
       }
@@ -873,7 +914,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut();
+      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
@@ -883,14 +924,17 @@ export function App() {
 
   // Mini's sidebar lists the running sessions (shell.sidebar); clicking one shows it here, × ends it.
   const published = useRef("");
+  // Every change to the sessions, or to which tab is in front, is a chance for an agent to need the person or to be seen.
+  useEffect(() => { if (sessions !== null) watchNow(); }, [sessions, tabs, activeTab, watchNow]);
+
   useEffect(() => {
     if (sessions === null || !mini.sidebar) return;
-    const entries = sidebarEntries(sessions, activeId);
+    const entries = sidebarEntries(sessions, activeId, unseen);
     const json = JSON.stringify(entries);
     if (json === published.current) return;
     published.current = json;
     mini.sidebar.set(entries).catch(() => { published.current = ""; });
-  }, [sessions, activeId]);
+  }, [sessions, activeId, unseen]);
   useEffect(() => {
     if (!mini.sidebar) return;
     const offs = [
@@ -978,8 +1022,9 @@ export function App() {
         const views = ids.map((id) => sessions?.find((s) => s.id === id));
         const state = views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
         const bell = ids.some((id) => bells.has(id));
+        const ta = tabAgent(views.map((v, k) => ({ agent: v?.agent, unseen: unseen.has(ids[k]!) })));
         return (
-          <div key={t.key} role="tab" tabIndex={0} aria-selected={t.key === activeTab} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}`}
+          <div key={t.key} role="tab" tabIndex={0} aria-selected={t.key === activeTab} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
             draggable onDragStart={() => { dragTab.current = i; }} onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveTab(tabsRef.current, dragTab.current, i)); dragTab.current = null; }}
             onClick={() => setTabs(tabsRef.current, t.key)}
@@ -991,8 +1036,17 @@ export function App() {
               if (e.key === "F2") setRenaming({ key: t.key, value: tabLabel(t) });
               if (e.altKey && e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); setTabs(moveTab(tabsRef.current, i, i + (e.key === "ArrowLeft" ? -1 : 1))); }
             }}
-            title={`${tabLabel(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}`}>
-            <span class="dot" aria-hidden="true" />
+            title={`${tabLabel(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}${ta ? ` · ${ta.tip}` : ""}`}>
+            {ta
+              ? <>
+                  <span class="tagent" role="img" aria-label={ta.agent.label} title={ta.agent.label}>{ta.agent.mark}</span>
+                  {ta.status !== "idle" && (
+                    <span class={`tstat ${ta.status}`} role="img" aria-label={ta.text} title={ta.tip}>
+                      {ta.status === "done" ? <Icon name="check" size={11} /> : ta.status === "failed" ? <Icon name="warn" size={11} /> : ta.status === "cancelled" ? <Icon name="stop" size={11} /> : null}
+                    </span>
+                  )}
+                </>
+              : <span class="dot" aria-hidden="true" />}
             {renaming?.key === t.key ? (
               <input class="tabname" autoFocus value={renaming.value} aria-label="Tab name" onClick={(e) => e.stopPropagation()}
                 onInput={(e) => { if (renameDraft.current?.key === t.key) setRenaming({ key: t.key, value: e.currentTarget.value }); }}
@@ -1108,6 +1162,7 @@ export function App() {
       )}
 
       {profilesOpen && <ProfileDialog profiles={profiles} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
+      {agentsOpen && <AgentCommandsDialog patterns={patterns} onSave={savePatterns} onClose={() => setAgentsOpen(false)} />}
 
       {newMenu && (
         <Popover x={newMenu.x} y={newMenu.y} width={260} onClose={() => setNewMenu(null)} label="New tab from a profile">
@@ -1116,6 +1171,7 @@ export function App() {
           {profiles.map((p) => p.id !== DEFAULT_PROFILE.id && <MenuItem key={`s-${p.id}`} icon="columns" onClick={() => { setNewMenu(null); void newSession({ profile: p.id, split: "row" }); }}>Split right: {p.name}</MenuItem>)}
           <MenuSep />
           <MenuItem icon="gear" onClick={() => { setNewMenu(null); setProfilesOpen(true); }}>Manage profiles…</MenuItem>
+          <MenuItem icon="zap" onClick={() => { setNewMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
         </Popover>
       )}
 
