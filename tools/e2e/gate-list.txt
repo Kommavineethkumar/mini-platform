@@ -78,9 +78,6 @@ portal-refresh-cost.e2e.mjs
 # navigation, the known issue in docs/release/open-items.md), plus a hidden tab, offline, and another-scope case.
 # 14 of 14 and exit 0 on two real-binary runs (docs/release/wave-2-log.md). Each case uses its own Chrome (SH-28).
 portal-live.e2e.mjs
-# Use the two-host scenarios that agree on an app. Explicit --only prevents unrelated UI and
-# engine prerequisites from skipping the whole suite. Inconclusive is still an error (exit 2).
-collab.e2e.mjs --app dev.mini.canvas --only delete-vs-late-write,sdk-live-peer-write,canvas-big-move,portal-restart,offline-reconnect,rollout-rehearsal,messages-offline-once
 portfolio.e2e.mjs
 private-catalog.e2e.mjs
 pop-dock.e2e.mjs
@@ -103,8 +100,10 @@ terminal.e2e.mjs
 #                       frame is read through its own CDP session); 6 of 7 probes pass, then the system Chrome exits ~30 s
 #                       after launch, logging "Handling shutdown for signal 15". Cause unknown (the sender was not traced);
 #                       a bare Playwright Chrome with no Mini host ended the same way on the dev Mac.
-# The entire unfiltered collaboration suite requires mutually exclusive --app modes.
-# Browser walkthrough still needs a separate Chromium installation and its own run.
+# collab.e2e.mjs        Selected two-host cases now run with pnpm test:durability. Move into this list after
+#                       a real-binary pass. The unfiltered suite includes mutually exclusive --app modes.
+#                       Browser walkthrough needs Chromium and previously timed out on the presenter-away banner.
+# editor-recovery.e2e.mjs  Part of the same candidate gate. Requires a real binary and two fresh browser contexts.
 # canvas-perf.mjs       a benchmark that writes a summary, not a pass/fail test.
 # relay-efficiency.e2e.mjs  opens a real Cloudflare quick tunnel; needs a public network service.
 # lib.mjs               helper used by the scripts, not a script.
