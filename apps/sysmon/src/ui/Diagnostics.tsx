@@ -233,7 +233,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
             <thead><tr><th scope="col">Part of Mini</th><th scope="col">Process</th><th scope="col" class="r">Processor</th><th scope="col" class="r">Memory</th></tr></thead>
             <tbody>
               {snap.groups.flatMap((g) => [
-                <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
+                <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}{marked.has(g.id) && <span class="muted"> · add-on in {focus?.hostName}</span>}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
                 ...g.procs.map((p, i) => <tr key={`${g.id}/${p.pid}/${i}`}><td /><td>{p.name}<span class="muted"> · {p.role}</span></td><td class="r num">{pct(p.cpu)}</td><td class="r num">{bytes(p.rssBytes)}</td></tr>),
               ])}
             </tbody>

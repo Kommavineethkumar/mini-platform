@@ -12,7 +12,7 @@ const register = (itemId: string, appId: string, win = fakeWin()) => {
   regs.push(r);
   return r;
 };
-afterEach(() => { regs.splice(0).forEach((r) => r.unregister()); });
+afterEach(() => { for (const r of regs.splice(0)) r.unregister(); });
 
 it("follows each frame as it registers and goes", () => {
   const a = register("p1", "dev.x.blame");

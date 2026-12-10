@@ -16,7 +16,7 @@ import { useAction } from "../common/hooks";
 type OpenApp = (appId: string, viewId?: string, params?: unknown) => void;
 
 const nameOf = (id: string) => appById.value.get(id)?.manifest.name ?? id;
-const framesText = (n: number) => (n === 1 ? "1 frame open" : `${n} frames open`);
+const framesText = (n: number) => (n === 0 ? "No frames open" : n === 1 ? "1 frame open" : `${n} frames open`);
 
 /** The add-on frames open in `hostId` while the lab is on (null while it is off), keeping the add-ons' hosts read. */
 export function useAddOnLoad(hostId: string): HostLoad | null {
@@ -84,7 +84,7 @@ export function HostAddOns(props: { hostId: string; hostName: string; openApp: O
         <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
           {mine.map((a, i) => (
             <div data-addon={a.id}>
-              <SettingRow first={i === 0} title={a.manifest.name} sub={!a.enabled ? "Turned off. Its data stays." : open.get(a.id) ? framesText(open.get(a.id)!) : "No frames open"}
+              <SettingRow first={i === 0} title={a.manifest.name} sub={!a.enabled ? "Turned off. Its data stays." : framesText(open.get(a.id) ?? 0)}
                 control={<Toggle label={`Enable ${a.manifest.name}`} on={a.enabled} disabled={a.required || toggle.busy} onChange={async (on) => {
                   const ok = await toggle.run(() => api.enable(a.id, on));
                   if (ok === undefined) return;

@@ -32,7 +32,7 @@ describe("the hand-off", () => {
     expect(focusGroups([group("host", null), group("webview:dev.x.blame", "dev.x.blame"), group("webview:dev.mini.editor", EDITOR)], focus)).toEqual(["webview:dev.x.blame"]);
     expect(focusNote(focus, 1)).toEqual({ title: "Add-ons running in Editor: Blame, Outline and Todo list.", body: "Their rows are marked in Processes below. Turn one off in Editor’s settings, under Add-ons." });
     expect(focusNote(focus, 0).body).toContain("Mini reports no separate numbers for them");
-    expect(focusNote({ ...focus, apps: [focus.apps[0]!] }, 0).title).toBe("Add-ons running in Editor: Blame.");
+    expect(focusNote({ ...focus, apps: focus.apps.slice(0, 1) }, 0).title).toBe("Add-ons running in Editor: Blame.");
   });
 });
 
@@ -55,7 +55,9 @@ describe("Diagnostics opened on an app's add-ons", () => {
     await mount(focus);
     expect(note()?.textContent).toContain("Add-ons running in Editor: Blame, Outline and Todo list.");
     expect([...host.querySelectorAll("tr[data-addon-mark]")].map((r) => r.getAttribute("data-group"))).toEqual(["webview:dev.x.blame"]);
-    await act(() => { host.querySelector<HTMLButtonElement>('[aria-label="Close add-on note"]')!.click(); });
+    // Marked in words too, not by colour alone.
+    expect(host.querySelector("tr[data-addon-mark] th")?.textContent).toContain("add-on in Editor");
+    await act(() => { host.querySelector<HTMLButtonElement>('[aria-label="Close add-on note"]')?.click(); });
     expect(note()).toBeNull();
     expect(host.querySelector("tr[data-addon-mark]")).toBeNull();
   });

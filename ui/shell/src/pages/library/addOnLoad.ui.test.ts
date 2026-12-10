@@ -45,6 +45,7 @@ const threeOpen = () => setLiveFrames([["p1", "dev.x.blame"], ["p2", "dev.x.outl
 const mountNote = async () => { act(() => render(h(AddOnWarningNote, { hostId: EDITOR, hostName: "Editor", openApp, toast, onTurnedOff: vi.fn() }), root)); await flush(); };
 const warning = () => root.querySelector<HTMLElement>('[data-testid="addon-warning"]');
 const button = (label: string, within: ParentNode = root) => [...within.querySelectorAll("button")].find((b) => b.textContent === label);
+function must<T>(v: T | null | undefined, what: string): T { if (v == null) throw new Error(`no ${what}`); return v; }
 
 describe("the warning in the Library", () => {
   it("shows nothing below three add-on frames, and appears when the third mounts", async () => {
@@ -70,7 +71,7 @@ describe("the warning in the Library", () => {
   it("opens System Monitor's Diagnostics on those add-ons, ids and names only", async () => {
     threeOpen();
     await mountNote();
-    act(() => { button("Open System Monitor")!.click(); });
+    act(() => { must(button("Open System Monitor"), "System Monitor link").click(); });
     expect(openApp).toHaveBeenCalledWith(SYSMON_APP, "diagnostics", {
       addOns: { host: EDITOR, hostName: "Editor", apps: [{ id: "dev.x.blame", name: "Blame" }, { id: "dev.x.outline", name: "Outline" }, { id: "dev.x.todo", name: "Todo list" }] },
     });
@@ -88,10 +89,10 @@ describe("the warning in the Library", () => {
     apps.value = apps.value.map((a) => (a.id === "dev.x.todo" ? { ...a, required: true } : a));
     threeOpen();
     await mountNote();
-    const item = (id: string) => root.querySelector<HTMLElement>(`[data-addon="${id}"]`)!;
+    const item = (id: string) => must(root.querySelector<HTMLElement>(`[data-addon="${id}"]`), id);
     expect(item("dev.x.blame").textContent).toContain("1 frame open");
-    expect(button("Turn off", item("dev.x.todo"))!.disabled).toBe(true);
-    await act(async () => { button("Turn off", item("dev.x.outline"))!.click(); });
+    expect(must(button("Turn off", item("dev.x.todo")), "Turn off").disabled).toBe(true);
+    await act(async () => { must(button("Turn off", item("dev.x.outline")), "Turn off").click(); });
     expect(api.enable).toHaveBeenCalledWith("dev.x.outline", false);
     expect(toast).toHaveBeenCalledWith("Outline turned off");
   });
@@ -100,7 +101,7 @@ describe("the warning in the Library", () => {
     vi.mocked(api.enable).mockRejectedValueOnce(new Error("The host said no."));
     threeOpen();
     await mountNote();
-    await act(async () => { button("Turn off", root.querySelector('[data-addon="dev.x.blame"]')!)!.click(); });
+    await act(async () => { must(button("Turn off", must(root.querySelector('[data-addon="dev.x.blame"]'), "Blame")), "Turn off").click(); });
     await flush();
     expect(root.textContent).toContain("The host said no.");
     expect(toast).not.toHaveBeenCalled();
@@ -113,7 +114,7 @@ describe("the host app's settings, Add-ons", () => {
   it("lists the host's add-ons with their open frames and a switch each, and the warning from three", async () => {
     setLiveFrames([["p1", "dev.x.blame"], ["p2", "dev.x.blame"]]);
     await mount();
-    const section = root.querySelector('[data-testid="host-addons"]')!;
+    const section = must(root.querySelector('[data-testid="host-addons"]'), "Add-ons section");
     expect([...section.querySelectorAll("[data-addon]")].map((e) => e.getAttribute("data-addon"))).toEqual(["dev.x.blame", "dev.x.outline", "dev.x.todo"]);
     expect(section.textContent).toContain("2 frames open");
     expect(section.textContent).toContain("No frames open");
@@ -126,7 +127,7 @@ describe("the host app's settings, Add-ons", () => {
 
   it("a switch turns an add-on off with the usual call", async () => {
     await mount();
-    const sw = root.querySelector<HTMLElement>('[data-addon="dev.x.outline"] [role="switch"]')!;
+    const sw = must(root.querySelector<HTMLElement>('[data-addon="dev.x.outline"] [role="switch"]'), "switch");
     await act(async () => { sw.click(); });
     expect(api.enable).toHaveBeenCalledWith("dev.x.outline", false);
     expect(toast).toHaveBeenCalledWith("Outline turned off");
