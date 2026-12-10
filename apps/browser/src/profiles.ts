@@ -2,6 +2,7 @@
 // Portal project, choose the profile new tabs use, open a link where it belongs, and clear one project profile alone.
 import { clearPlan, labelOf, newProfile, planLink, profileField, readProfiles, storeOf, switchDefault, PERSONAL, type Identity, type LinkPlan, type LinkRequest, type ProjectProfile } from "./core/identity";
 import { KV } from "./core/types";
+import type { OpenedBy } from "./core/kinOpened";
 import { mini } from "./mini";
 import { closePage, ensurePage } from "./pages";
 import { clearHistory, dispatch, hostHistory, tabs, uid } from "./state";
@@ -70,11 +71,11 @@ export async function chooseNewTabIdentity(to: Identity): Promise<{ others: numb
   return { others: r.others.length, label: labelOf(r.default, profiles.value).label };
 }
 
-/** Open a tab in an identity. */
-export async function openIn(url: string, id: Identity, opts: { after?: string; activate?: boolean; parentId?: string | null } = {}) {
+/** Open a tab in an identity. `openedBy` (Kin): the row in another app whose link this is; the reducer drops it on a private tab. */
+export async function openIn(url: string, id: Identity, opts: { after?: string; activate?: boolean; parentId?: string | null; openedBy?: OpenedBy } = {}) {
   const tabId = uid("t");
   const profile = profileField(id);
-  await dispatch({ type: "open", id: tabId, url, private: id.kind === "private", agent: false, after: opts.after, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId, ...(profile ? { profile } : {}) });
+  await dispatch({ type: "open", id: tabId, url, private: id.kind === "private", agent: false, after: opts.after, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId, ...(profile ? { profile } : {}), ...(opts.openedBy ? { openedBy: opts.openedBy } : {}) });
   return tabId;
 }
 

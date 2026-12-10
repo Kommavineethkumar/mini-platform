@@ -2,6 +2,7 @@
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, rehome, restorePlace, settleHomes, takeBackPlace, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 import { isFoundBy } from "./kinFound";
+import { isOpenedBy } from "./kinOpened";
 
 export const emptyTabs = (): TabsState => ({ tabs: [], groups: [], activeId: null, rev: 0 });
 
@@ -23,7 +24,7 @@ const isHome = (v: unknown): v is NonNullable<Tab["home"]> =>
 /** Optional tab fields, each kept only when it has its declared type: a wrong one could break the tab strip or the page. */
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
   group: strOrNull, control: isControl, paused: bool, sleeping: bool, zoom: num, muted: bool, muteAsk: num, openedAt: num,
-  parentId: strOrNull, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull, home: isHome, given: isGivenPlace,
+  parentId: strOrNull, openedBy: isOpenedBy, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull, home: isHome, given: isGivenPlace,
 };
 
 function restoreTab(raw: unknown): Tab | null {
@@ -76,7 +77,7 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState
 }
 
 export type TabAction =
-  | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string }
+  | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"] }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run">> }
@@ -151,6 +152,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         private: !!a.private, agent: !!a.agent, control: a.agent ? "agent" : undefined, lastActive: a.now,
         openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}), ...(a.agent && a.run ? { run: a.run } : {}),
         ...(a.profile && !a.private && !a.agent ? { profile: a.profile } : {}),
+        ...(a.openedBy && !a.private && !a.agent && isOpenedBy(a.openedBy) ? { openedBy: { appId: a.openedBy.appId, id: a.openedBy.id } } : {}),
       };
       let tabs = [...s.tabs];
       const at = a.after ? tabs.findIndex((t) => t.id === a.after) : -1;

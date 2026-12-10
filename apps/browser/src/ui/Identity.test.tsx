@@ -116,6 +116,15 @@ describe("a project link with no profile here", () => {
     expect(ensureProfile).toHaveBeenCalledWith({ id: "prj_new", name: "New work" });
   });
 
+  it("keeps the row in another app the link was followed from (Kin) on the tab it opens", async () => {
+    const close = vi.fn();
+    const openedBy = { appId: "dev.mini.terminal", id: "s1" };
+    await show(h(LinkAskDialog, { ask: { projectId: "prj_new", reason: "no_profile" }, url: "https://site.test/doc", openedBy, onClose: close }));
+    const personal = [...root.querySelectorAll("button")].find((b) => /^Open in Personal$/.test(b.textContent ?? "")) as HTMLButtonElement;
+    await act(async () => { personal.click(); });
+    await vi.waitFor(() => expect(openIn).toHaveBeenCalledWith("https://site.test/doc", { kind: "personal" }, { openedBy }));
+  });
+
   it("claims one link destination and never opens a replaced link after setup", async () => {
     let ready!: (profile: Awaited<ReturnType<typeof ensureProfile>>) => void;
     const waiting = new Promise<Awaited<ReturnType<typeof ensureProfile>>>(resolve => { ready = resolve; });
