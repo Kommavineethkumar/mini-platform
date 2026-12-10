@@ -34,7 +34,7 @@ import {
 import { fuzzyCluesFromQuery, paneLabel, viewsOf } from "../state/recallMatch";
 import { noteNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
 import { shapeLabel } from "../state/savedLayouts";
-import { sketchFromQuery } from "../state/recallSketch";
+import { sketchFromQuery, sketchPlaces } from "../state/recallSketch";
 import { RecallSketch } from "./RecallSketch";
 import "./recallClue.css";
 
@@ -130,7 +130,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
   const marks = useMemo(() => notItMarks(now), [now]);
   const [clues, setClues] = useState<RecallClues>(() => fuzzyCluesFromQuery(seed, record, now, recallAppName));
   // The sketch, in place of the chips: opens by itself when the search named what stood beside the thing.
-  const [sketching, setSketching] = useState(() => !!sketchFromQuery(seed, choices.apps, now));
+  const [sketching, setSketching] = useState(() => !!sketchFromQuery(seed, choices.apps, now, [], sketchPlaces(record, recallAppName, Number.POSITIVE_INFINITY)));
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState(0);
   const [note, setNote] = useState("");

@@ -91,7 +91,8 @@ describe("Things I had, how sure", () => {
     // The sketch opens with the side still sure: nothing is listed, and the one clue to loosen is offered.
     expect(root.textContent).toContain("Nothing fits what you are sure of.");
     expect(root.textContent).toContain("Nothing left. Loosen “Notes, on the left”?");
-    expect(root.textContent).not.toContain("q3-report.pdf");
+    // No result offers it (the kept file still shows as a chip to place, under "Or a kept thing").
+    expect(root.querySelector(".rsk .rcl-list")?.textContent).not.toContain("q3-report.pdf");
     expect(layout.value).toBe(before);
     const loosen = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Make it a maybe");
     await act(async () => { must(loosen, "loosen button").click(); });

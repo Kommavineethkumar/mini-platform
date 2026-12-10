@@ -60,7 +60,7 @@ const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => 
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
 import { askWhereOn } from "../askWhere";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
-import { FailedNote, PageNote, StartingNote } from "./PageNotes";
+import { BlockedNote, FailedNote, PageNote, StartingNote } from "./PageNotes";
 import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
@@ -841,10 +841,7 @@ export function Main() {
             </PageNote>
           )}
           {blockedInfo && web && !covered && tab && (
-            <PageNote icon="shield" title={blockedInfo.title}
-              action={blockedInfo.upgrade ? { label: "Open the https address", run: () => void navigate(tab.id, blockedInfo.upgrade!) } : undefined}>
-              {blockedInfo.text} {tab.agent ? "The agent was told." : "If you need this site, ask your administrator."}
-            </PageNote>
+            <BlockedNote blocked={blockedInfo} agent={!!tab.agent} onOpen={(u) => void navigate(tab.id, u)} />
           )}
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
           {info?.failed && !blockedInfo && web && !covered && tab && (

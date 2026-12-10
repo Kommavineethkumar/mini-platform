@@ -178,6 +178,8 @@ export const KV = {
   xrayCuts: "browser.xrayCuts",
   /** Labs, X-ray: page sites whose cuts are paused, the list kept for when they resume (xrayCuts.ts). Never from private tabs. */
   xrayPaused: "browser.xrayPaused",
+  /** Labs, X-ray: sites cut on every site, not just one (xrayCuts.ts). Never from private tabs. */
+  xrayEverywhere: "browser.xrayEverywhere",
   /** Remembered permission answers by origin. */
   sitePerms: "browser.sitePerms.v2",
   /** Labs, Ask from where it asked: where on the page each remembered answer asked from (a control's name or a frame's site), by the same keys. */
