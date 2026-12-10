@@ -128,7 +128,13 @@ export function App() {
   };
   const [neverAsk, setNeverAsk] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
-  const [snipOpen, setSnipOpen] = useState<{ draft?: string } | null>(null);
+  type SnippetReview = { pane: string; target: LiveSession | undefined; epoch: number; draft?: string };
+  const [snipOpen, paintSnippet] = useState<SnippetReview | null>(null);
+  const snippetReview = useRef<SnippetReview | null>(null);
+  const setSnipOpen = useCallback((next: SnippetReview | null) => {
+    snippetReview.current = next;
+    paintSnippet(next);
+  }, []);
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([DEFAULT_PROFILE]);
   const [snippets, setSnippets] = useState<Snippet[]>([]);
@@ -266,6 +272,7 @@ export function App() {
     const where = t ? rects(t.layout) : new Map();
     const focus = t?.focus ?? null;
     if (activeRef.current !== focus) {
+      setSnipOpen(null);
       pasteScope.current++;
       cancelPaste();
       findSeq.current++;
@@ -290,7 +297,7 @@ export function App() {
     }
     if (focus) setBells((b) => { if (!b.has(focus)) return b; const n = new Set(b); n.delete(focus); return n; });
     updateSelection("");
-  }, [attach, updateSelection]);
+  }, [attach, updateSelection, setSnipOpen]);
   useEffect(() => { arrange(); }, [tabs, activeTab, arrange]);
   // The selected tab is always in view: scroll the strip (only the strip) to it when it changes or the strip resizes.
   useEffect(() => {
@@ -521,15 +528,19 @@ export function App() {
   };
   const closeHistory = () => { setHistOpen(false); activeLive()?.focus(); };
   const pickHistory = (command: string) => { setHistOpen(false); activeLive()?.insert(command); };
+  const focusedPaneNow = () => tabsRef.current.find(tab => tab.key === activeTabRef.current)?.focus;
   const openSnippets = (draft?: string) => {
-    if (!activeRef.current) return;
+    const pane = activeRef.current, target = activeLive();
+    if (!pane || pane !== focusedPaneNow()) return;
     setHistOpen(false);
-    setSnipOpen(draft ? { draft } : {});
+    setSnipOpen({ pane, target, epoch: pasteScope.current, draft });
   };
-  const pickSnippet = (text: string, run: boolean) => {
+  const pickSnippet = (review: SnippetReview, text: string, run: boolean) => {
+    if (!review.target || snippetReview.current !== review || review.pane !== focusedPaneNow() || review.pane !== activeRef.current
+      || review.target !== activeLive() || review.epoch !== pasteScope.current || !lookingRef.current
+      || endedRef.current.has(review.pane)) return;
     setSnipOpen(null);
-    const s = activeLive();
-    if (!s) return;
+    const s = review.target;
     // A multi-line or running snippet goes in as typed input; a single line to edit first goes in like a paste.
     if (!run && !text.includes("\n")) s.insert(text); else { s.type(snippetInput(text, run)); s.focus(); }
   };
@@ -988,7 +999,7 @@ export function App() {
             ))}
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={pickHistory} onClose={closeHistory} />}
-            {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={pickSnippet} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
+            {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
               // Placed like a live pane (live.ts `place`); the card sits on the terminal surface where the shell was.

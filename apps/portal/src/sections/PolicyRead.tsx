@@ -107,7 +107,7 @@ export function PolicyReadsAs({ area, publishedJson, published, values, orgName 
     <section aria-label="What members will read" class="card" style={{ padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <b style={TEXT}>What members will read</b>
-        <span class="muted" role="status" aria-live="polite" style={{ fontSize: "var(--fs-sm)", flex: 1, minWidth: 0 }}>{summary}</span>
+        <span class="muted" role="status" aria-live="polite" style={{ fontSize: "var(--fs-sm)", flex: "1 1 14em", minWidth: 0 }}>{summary}</span>
         <Button size="sm" kind="ghost" pressed={onlyChanges} onClick={() => setOnlyChanges((x) => !x)}>{onlyChanges ? "Show every line" : "Only what changed"}</Button>
       </div>
       {t.looser > 0 && <div role="note" style={{ fontSize: "var(--fs-sm)", color: "var(--warn-ink)" }}>Looser lines let members, or their agents, do more than they can now.</div>}

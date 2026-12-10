@@ -66,6 +66,8 @@ export function parseIslandModeEvent(m: Record<string, unknown>): IslandModeEven
 //   shell → app   { mini:1, type:"island.state", v:1, now, items:[PresentedActivity …], reduceMotion }
 //   app → shell   { mini:1, type:"island.dock", w, h }          size the app wants in the band's centre (0 = nothing to show)
 //   app → shell   { mini:1, type:"island.act", op:"action"|"open"|"dismiss", key, action? }
+//   app → shell   { mini:1, type:"island.hold", phase:"start"|"held"|"end" }   a press and hold on the pill (gesture only), sent
+//                 only while the shell's last `island.state` said `hold: true` (the shell's lab "One island as a controller")
 import type { Activity, ActivityKind } from "./activities";
 
 export interface PresentedActivity extends Activity {
@@ -81,15 +83,28 @@ export interface PresentedActivity extends Activity {
   /** Made from an old `notify/island` call: the old state word (`needs`, `working` …) and the request a "needs you" entry opens. */
   legacy?: { state: string; requestId?: string };
 }
-export interface IslandStateEvent { v: 1; now: number; items: PresentedActivity[]; reduceMotion: boolean }
+/**
+ * `hold`: a press and hold on the pill opens the shell's island control centre (the shell's lab `labs.islandcc`); while it is
+ * false a press on the pill is only a click, as it always was.
+ */
+export interface IslandStateEvent { v: 1; now: number; items: PresentedActivity[]; reduceMotion: boolean; hold: boolean }
 export const DOCK_LIMITS = { maxW: 560, maxH: 440, pillH: 36 } as const;
+
+/**
+ * Press and hold on the island (the shell's own island and the Island app's pill, one rule): held this long, moved no further
+ * than `slop` CSS px, it is a hold; let go sooner it is a click; moved further it is neither.
+ */
+export const ISLAND_HOLD = { ms: 500, slop: 8 } as const;
+/** `start`: the pill is pressed (the island keeps its place meanwhile); `held`: held for `ISLAND_HOLD.ms`; `end`: let go or cancelled. */
+export type IslandHoldPhase = "start" | "held" | "end";
+export const isIslandHoldPhase = (v: unknown): v is IslandHoldPhase => v === "start" || v === "held" || v === "end";
 
 const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 /** Validate a shell → app `island.state` message. */
 export function parseIslandState(m: Record<string, unknown>): IslandStateEvent | null {
   if (m.v !== 1 || !Array.isArray(m.items) || m.items.length > 64) return null;
   const items = m.items.filter((a): a is PresentedActivity => isRecord(a) && typeof a.key === "string" && typeof a.appId === "string" && typeof a.title === "string");
-  return { v: 1, now: num(m.now, Date.now()), items, reduceMotion: m.reduceMotion === true };
+  return { v: 1, now: num(m.now, Date.now()), items, reduceMotion: m.reduceMotion === true, hold: m.hold === true };
 }
 
 export interface MiniIsland {
@@ -99,6 +114,12 @@ export interface MiniIsland {
   dock(w: number, h: number): void;
   /** Presenter: the person pressed an action, opened an entry, or dismissed it. The shell routes it to the owning app. */
   act(op: "action" | "open" | "dismiss", key: string, action?: string): void;
+  /**
+   * Presenter: the pill is being pressed and held (`ISLAND_HOLD`). A gesture only: no position, key or entry. Send it only while
+   * the last `island.state` said `hold: true`; the shell then keeps the island where it is while pressed and, once held, opens
+   * its control centre. Anything else is ignored.
+   */
+  hold(phase: IslandHoldPhase): void;
   /** The mode last reported by the shell (`rest` until it says otherwise). */
   readonly mode: IslandMode;
   /** The last message the shell sent, with the rectangles; null before the first. */
@@ -178,6 +199,11 @@ export function makeIsland(env?: BridgeEnv, timeoutMs = 3000): MiniIsland {
       const env = get();
       if (env.isTop || !env.parent || typeof key !== "string") return;
       env.parent.postMessage({ mini: PROTOCOL, type: "island.act", op, key: key.slice(0, 160), ...(action ? { action: String(action).slice(0, 64) } : {}) }, "*");
+    },
+    hold(phase) {
+      const env = get();
+      if (env.isTop || !env.parent || !isIslandHoldPhase(phase)) return;
+      env.parent.postMessage({ mini: PROTOCOL, type: "island.hold", phase }, "*");
     },
   };
 }

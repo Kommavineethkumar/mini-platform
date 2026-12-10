@@ -19,7 +19,9 @@ const emitToasts = () => toastSubs.forEach((f) => f());
 /** `undo` puts a way back on the toast (instead of Dismiss) and keeps it up for 12 seconds so it can be reached. */
 export function toast(text: string, kind: "ok" | "error" = "ok", undo?: ToastUndo) {
   const id = ++toastSeq;
-  toasts = [...toasts.slice(-3), { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn", undo }];
+  const next: ToastItem = { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn", undo };
+  // Saying the same thing again replaces the one showing instead of stacking a copy under it.
+  toasts = [...toasts.filter((t) => t.undo || t.text !== next.text || t.icon !== next.icon).slice(-3), next];
   emitToasts();
   setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, undo ? 12000 : kind === "ok" ? 4000 : 7000);
 }

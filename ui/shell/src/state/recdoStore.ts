@@ -198,8 +198,13 @@ export function removeDraftStep(id: string): void {
   if (d) recdoDraft.value = removeStep(d, id);
 }
 
+/**
+ * Where an action the person ran came from: the command bar (`bar`) or a top-bar action button (`topbar`). `asked`: the press
+ * waited for the person's own yes in a confirm step first, so it is not one to repeat without that step.
+ */
+export interface ActionHow { from: "bar" | "topbar"; asked?: boolean }
 /** Something else that reads the actions the person runs from the command bar, as this store sees them (Tab for the desk). */
-export type ActionTap = (a: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", at: number) => void;
+export type ActionTap = (a: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", at: number, how: ActionHow) => void;
 const actionTaps = new Set<ActionTap>();
 /**
  * Hear every action the person runs from the command bar, with its input and result, through the same hook this store records
@@ -223,10 +228,10 @@ export async function noteRecdoAction(a: ActionSeen, input: Record<string, unkno
     // The standalone command bar hands over only the id: look the action up for its app and its input's schema.
     try {
       const info = (await deps.actions()).find((x) => x.id === a.id);
-      if (info) seen = { appId: info.appId, appName: info.appName, id: info.id, title: info.title, sideEffect: info.sideEffect, schema: info.input };
+      if (info) seen = seenFrom(info);
     } catch { /* the lookup failed: the key names still keep secrets out */ }
   }
-  for (const tap of actionTaps) { try { tap(seen, input, status, at); } catch (e) { console.warn("[mini] action tap failed", e); } }
+  tellTaps(seen, input, status, at, { from: "bar" });
   let rec = recdoRecording.peek();
   if (!rec) return;
   if (status !== "ok" && status !== "pending") {
@@ -236,6 +241,31 @@ export async function noteRecdoAction(a: ActionSeen, input: Record<string, unkno
     rec = "event" in r ? addEvent(rec, r.event) : noteLeft(rec, r.left);
   }
   recdoRecording.value = rec;
+}
+
+const seenFrom = (info: ActionInfo): ActionSeen => ({ appId: info.appId, appName: info.appName, id: info.id, title: info.title, sideEffect: info.sideEffect, schema: info.input });
+
+function tellTaps(seen: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", at: number, how: ActionHow): void {
+  for (const tap of actionTaps) { try { tap(seen, input, status, at, how); } catch (e) { console.warn("[mini] action tap failed", e); } }
+}
+
+/**
+ * An action the person ran from a top-bar action button (state/topbarActions.ts), with its result. Only the taps hear it (Tab for
+ * the desk, while its lab is on); a recipe recording keeps to the command bar as before. `asked`: the press went through the
+ * strip's own confirm step first.
+ */
+export async function noteTopbarAction(a: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", asked: boolean): Promise<void> {
+  if (!actionTaps.size) return;
+  const at = deps.now();
+  let seen = a;
+  if (seen.schema === undefined || !seen.appId) {
+    // An app the shell knows too little about: look the action up, as for the command bar.
+    try {
+      const info = (await deps.actions()).find((x) => x.id === a.id && x.appId === a.appId);
+      if (info) seen = seenFrom(info);
+    } catch { /* the key names still keep secrets out */ }
+  }
+  tellTaps(seen, input, status, at, { from: "topbar", ...(asked ? { asked: true } : {}) });
 }
 
 /** The person's Save: an ordinary recipe through Recipes' own save action. Returns whether it was saved (or waits for a yes). */

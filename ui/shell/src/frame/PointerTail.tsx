@@ -1,13 +1,14 @@
 // Pointer tail (Labs: labs.pointertail; command.html#pointer-tail), the view. The store is state/pointerTailStore.ts, the
 // model state/pointerTail.ts. Folded, it is a small pill beside the pointer (under the caret's line while typing, parked at a
-// pane's edge after 3 s of stillness): a braid of what runs, the top one named. It is hidden from screen readers, which keep
+// pane's edge after 3 s of stillness): a braid of what runs, the top one named, with the pane (app) it belongs to. It is hidden from screen readers, which keep
 // the island's live region (frame/Island.tsx), and takes no pointer but its own. Press and hold it (or press Shift+Esc) and it
 // unfurls into the kit's menu: each running thing with its Stop and Steer, an approval's Review (the shell's own approval card), and the
 // actions an entry declared. Steer is a one-line box that goes to that run; nothing is approved from here.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, Popover, reducedMotion, useFocusScope, useOverlayHold } from "@mini/kit";
 import { labPointerTail } from "../state/labSignals";
-import { KIND_TINT, braid, tailSummary, type TailItem } from "../state/pointerTail";
+import { nameOf } from "../state/islandPresented";
+import { KIND_TINT, braid, tailSummary, whereOf, type TailItem } from "../state/pointerTail";
 import {
   actItem, beginSteer, canSteer, closeTail, holdEnd, holdMove, holdStart, openItem, setTailSize, steerItem, stopItem,
   tailHolding, tailList, tailOpen, tailParked, tailPos, tailShown, tailSteer,
@@ -21,6 +22,8 @@ function Folded({ items, top }: { items: TailItem[]; top: TailItem }) {
   const pos = tailPos.value, parked = tailParked.value, holding = tailHolding.value;
   const { tints, more } = braid(items);
   const waiting = items.some((i) => i.kind === "approval");
+  // The pane the top one belongs to (its app), so Open's landing is no surprise; shown parked too, where it names the pane.
+  const where = whereOf(top, nameOf);
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && el.offsetWidth > 0) setTailSize({ w: el.offsetWidth, h: el.offsetHeight });
@@ -55,11 +58,12 @@ function Folded({ items, top }: { items: TailItem[]; top: TailItem }) {
   return (
     <div class="ptail" data-testid="pointer-tail" aria-hidden="true" data-parked={parked || undefined} data-holding={holding || undefined} data-jump={reducedMotion() || undefined}
       style={{ transform: `translate(${Math.round(pos.x)}px, ${Math.round(pos.y)}px)` }}>
-      <div ref={ref} class="ptail-pill" title={`${tailSummary(items)}. Hold for Stop and Steer (Shift+Esc)`}>
+      <div ref={ref} class="ptail-pill" title={`${tailSummary(items)}${where ? `, in ${where}` : ""}. Hold for Stop and Steer (Shift+Esc)`}>
         <span class="ptail-braid">{tints.map((c, i) => <i key={i} style={{ "--c": c } as Record<string, string>} />)}</span>
         {waiting && <span class="ptail-mark" title="An approval is waiting" />}
         <b>{top.label}</b>
         <span class="ptail-line">{top.line}</span>
+        {where && <span class="ptail-where" data-testid="pointer-tail-where">in {where}</span>}
         {more > 0 && <span class="ptail-more">+{more}</span>}
       </div>
     </div>
@@ -135,7 +139,7 @@ function Menu({ items }: { items: TailItem[] }) {
       {!items.length && <div class="sec ptail-quiet">Nothing is running or waiting.</div>}
       {items.map((it) => (
         <fieldset key={it.key} class="ptail-row" aria-label={`${it.label}: ${it.line}`} data-kind={it.kind} data-key={it.key}>
-          <div class="ptail-row-head" style={tint(it)}><i aria-hidden="true" /><b>{it.label}</b><span>{it.line}</span></div>
+          <div class="ptail-row-head" style={tint(it)}><i aria-hidden="true" /><b>{it.label}</b><span>{it.line}</span>{whereOf(it, nameOf) && <em class="ptail-where">in {whereOf(it, nameOf)}</em>}</div>
           {it.kind === "approval" && <MenuItem onClick={() => openItem(it)}>Review</MenuItem>}
           {it.run && <MenuItem danger onClick={() => void stopItem(it)}>Stop</MenuItem>}
           {canSteer(it) && <MenuItem onClick={() => beginSteer(it)}>Steer…</MenuItem>}

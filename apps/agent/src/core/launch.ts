@@ -6,6 +6,8 @@
 //   Cable:         { prefill, source: "cable" }  (a patch cable the person plugged in; never sent, whatever else it says)
 //   Customs:       { prefill, source: "customs" }  (the shell, after the person's press on its `room.ask` card; never sent,
 //                  and a view already open starts a new chat for it so nothing from the chat on screen goes with it)
+//   Circle it:     { prefill, source: "ink" }  (the shell, after the person's press of "Ask the Agent about this" on a block
+//                  they looped with a pen; the block quoted as their draft question, never sent, whatever else it says)
 //
 // One convention: `prefill` (alias `prompt`, `text`) fills the composer and is NOT sent; `attachments` (and `page`, which is
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
@@ -121,6 +123,9 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   return { prompt: str(d.prompt), attachments: d.attachments, source: "intent" };
 }
 
+/** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
+export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink"]);
+
 /** Read the launch hand-off from view params (or a `view.params` command). Never throws. */
 export function parseLaunch(params: unknown): Launch {
   const p = fromIntent(isRecord(params) ? params : {});
@@ -138,8 +143,8 @@ export function parseLaunch(params: unknown): Launch {
   const mode = LAUNCH_MODES.includes(p.mode as Mode) ? (p.mode as Mode) : undefined;
   const recipe = typeof p.recipe === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(p.recipe) ? p.recipe : undefined;
   // Customs (labs): a question the person took to another Room arrives as a draft only, whatever else the params say; so
-  // does what a patch cable carried (labs, core/cable.ts).
-  const send = source !== "customs" && source !== "cable" && (p.send === true || (source === "palette" && !!prefill.trim()));
+  // does what a patch cable carried (labs, core/cable.ts) and a block the person circled with a pen (Circle it, labs).
+  const send = !DRAFT_ONLY.has(source ?? "") && (p.send === true || (source === "palette" && !!prefill.trim()));
   return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send, source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}) };
 }
 
