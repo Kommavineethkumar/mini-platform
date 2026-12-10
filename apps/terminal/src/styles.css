@@ -232,7 +232,6 @@ body { overflow: hidden; }
 .term .tabs .tab .tclose:hover { background: var(--hover); color: var(--ink); }
 .term .tabs .tab .tabname { font: 12px var(--mono); width: 170px; height: var(--hit-sm); padding: 0 var(--sp-1); border: 1px solid var(--focus-ring); border-radius: var(--r-xs); background: var(--term-bg); color: var(--ink); }
 .term .tabs .tab.bc { box-shadow: inset 0 -2px 0 var(--warn, #e5a00d); }
-.term :is(.tab, .srow).attn .dot { background: var(--warn, #e5a00d); }
 .term :is(.tab, .srow).failed .dot { background: var(--bad, #e5484d); }
 .term :is(.tab, .srow).busy .dot { background: var(--accent, #3b82f6); animation: term-pulse 1.2s ease-in-out infinite; }
 .term .tab.bell .dot { background: var(--warn, #e5a00d); }

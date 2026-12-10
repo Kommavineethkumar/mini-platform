@@ -56,8 +56,6 @@ export interface LiveHooks {
   onTitle?(title: string, id: string): void;
   onCommandDone?(exitCode: number | null, id: string): void;
   onBell?(id: string): void;
-  /** A program reported its own status (OSC 7501). The host keeps what it said; this only says "read it again". */
-  onProgramStatus?(id: string): void;
   /** A `path:line` link was activated (Cmd/Ctrl-click); `cwd` is the folder the shell was in. */
   onFileLink?(link: FileLink, cwd: string, id: string): void;
   /** Labs, Drop files to paste paths: something was dropped on this pane. Only names and URLs were read, never a file's contents. */
@@ -379,9 +377,7 @@ export class LiveSession {
         })));
       },
     });
-    // Draws nothing and answers nothing (the host answers a probe). A replayed scrollback fires it too: one debounced refresh.
-    const osc7501 = t.parser.registerOscHandler(7501, () => { h.onProgramStatus?.(this.id); return true; });
-    this.offs.push(() => osc133.dispose(), () => osc7.dispose(), () => osc7501.dispose(), () => title.dispose(), () => bell.dispose(), () => links.dispose());
+    this.offs.push(() => osc133.dispose(), () => osc7.dispose(), () => title.dispose(), () => bell.dispose(), () => links.dispose());
   }
 
   /** A red mark in the overview ruler and the left margin at the prompt of the command that just failed. */

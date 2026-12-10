@@ -27,7 +27,7 @@ export default defineWorker<TerminalActions>({
     // Only write to a shell that is known and still running; the host's write takes `{ id, data }`.
     const r = await ctx.cap<any>("host.pty", "list", {});
     const list: any[] = Array.isArray(r) ? r : r?.sessions ?? [];
-    const view = list.map((s) => toView(s)).find((v) => v.id === p.value.sessionId);
+    const view = list.map(toView).find((v) => v.id === p.value.sessionId);
     if (!view) throw new Error(`Session ${p.value.sessionId} does not exist`);
     if (view.ended) throw new Error(`Session ${p.value.sessionId} has ended`);
     // Log the id and size only: the data can be a password.

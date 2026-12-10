@@ -1,6 +1,5 @@
 // Pure helpers for session lists (no DOM, no SDK): titles, status words, ordering, output slicing.
 import type { PtySession, SidebarEntry } from "@mini/sdk";
-import { type AgentView, agentLine, resolveAgent, sessionEnded } from "./agentStatus";
 
 export interface SessionView {
   id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null; startedAt?: number;
@@ -8,8 +7,6 @@ export interface SessionView {
   lastExit?: number | null; running?: boolean; customName?: string;
   /** The program the session runs, as the host reports it (`/bin/zsh`); used to quote dropped paths for that shell. */
   shell?: string;
-  /** What an agent run in the session is doing (Labs: Agent status); absent when the Lab is off or nothing says one runs. */
-  agent?: AgentView;
 }
 
 export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || "/";
@@ -30,10 +27,8 @@ export function titleFor(s: PtySession): string {
   return s.cwd ? `${shell} · ${basename(String(s.cwd))}` : shell;
 }
 
-/** `agentAt` is the time to judge an agent's status at; without it the view never carries `agent` (Labs: Agent status off). */
-export function toView(s: PtySession, agentAt?: number): SessionView {
-  const ended = sessionEnded(s);
-  const agent = typeof agentAt === "number" ? resolveAgent(s, agentAt) : null;
+export function toView(s: PtySession): SessionView {
+  const ended = s.status === "exited" || s.status === "ended" || (s.exitCode !== undefined && s.exitCode !== null && s.status !== "running");
   const at = Number(s.startedAt ?? s.createdAt ?? 0);
   return {
     id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}),
@@ -41,7 +36,6 @@ export function toView(s: PtySession, agentAt?: number): SessionView {
     ...(s.commandRunning === true ? { running: true } : {}),
     ...(typeof s.customName === "string" && s.customName ? { customName: s.customName } : {}),
     ...(typeof s.shell === "string" && s.shell ? { shell: s.shell } : {}),
-    ...(agent ? { agent } : {}),
   };
 }
 
@@ -66,7 +60,7 @@ export function endedAlert(v: SessionView | undefined, code: number | null, now:
 
 /** The running shells as a widget list (AK8): title, folder and when each started. Ended sessions are not "running", so they are left out. */
 export function sessionsWidget(list: PtySession[], now = Date.now()) {
-  const running = list.map((s) => toView(s)).filter((v) => !v.ended);
+  const running = list.map(toView).filter((v) => !v.ended);
   if (!running.length) return { kind: "empty" as const, title: "Running sessions", updatedAt: now, empty: { text: "No shells are running." } };
   return {
     kind: "list" as const, title: "Running sessions", subtitle: `${running.length} running`, updatedAt: now,
@@ -76,26 +70,19 @@ export function sessionsWidget(list: PtySession[], now = Date.now()) {
 }
 
 /** Running sessions first, then ended ones; stable by creation order. */
-export function orderSessions(list: PtySession[], agentAt?: number): SessionView[] {
-  return list.map((s, i) => ({ v: toView(s, agentAt), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
+export function orderSessions(list: PtySession[]): SessionView[] {
+  return list.map((s, i) => ({ v: toView(s), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
 }
 
 export function subline(v: SessionView, active: boolean): string {
   if (v.ended) return `Ended${v.exitCode !== null ? ` · exit ${v.exitCode}` : ""}`;
-  const state = v.agent ? agentLine(v.agent) : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? `Last command failed (${v.lastExit})` : active ? "In view" : "Background";
+  const state = v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? `Last command failed (${v.lastExit})` : active ? "In view" : "Background";
   return `${state}${v.pid ? ` · pid ${v.pid}` : ""}`;
 }
 
-/**
- * The dot's state: ended, an agent waiting for you, failed, busy, or idle. An agent's report that the terminal has since
- * printed past is history and does not colour the dot, and a guess from the title never asks for attention.
- */
-export function dotState(v: SessionView | undefined): "ended" | "attn" | "failed" | "busy" | "idle" {
+/** The dot's state: ended, failed last command, running a command, or idle. */
+export function dotState(v: SessionView | undefined): "ended" | "failed" | "busy" | "idle" {
   if (!v || v.ended) return "ended";
-  const a = v.agent && !v.agent.stale ? v.agent : undefined;
-  if (a?.state === "needs-you" && a.evidence === "reported") return "attn";
-  if (a?.state === "error") return "failed";
-  if (a?.state === "working" && !a.quiet) return "busy";
   if (v.running) return "busy";
   if (typeof v.lastExit === "number" && v.lastExit !== 0) return "failed";
   return "idle";
@@ -126,18 +113,6 @@ export function explainIntent(selection: string, title: string) {
   };
 }
 
-/**
- * What a session's agent means for its sidebar row. The shell reads `agent` as "an agent is busy here" for as long as it
- * is set, so it is set only while that is true now: the agent works (and still prints), or it waits for the person and
- * nothing was printed since (`agent` with `unread` and no `loading`, which the shell ranks as "needs you"). An agent that
- * is idle, finished, failed, quiet or out of date publishes none of the three, and its row is an ordinary session again.
- */
-export function agentRowState(a: AgentView): { agent: true; loading: boolean; unread: boolean } | null {
-  const working = a.state === "working" && !a.quiet;
-  const waiting = a.state === "needs-you" && !a.stale;
-  return working || waiting ? { agent: true, loading: working, unread: waiting } : null;
-}
-
 /** Running sessions as entries for Mini's sidebar (`shell.sidebar`, kind `session`). */
 export function sidebarEntries(list: SessionView[], activeId: string | null): SidebarEntry[] {
   return list.filter((v) => !v.ended).map((v) => ({
@@ -146,12 +121,7 @@ export function sidebarEntries(list: SessionView[], activeId: string | null): Si
     title: v.title,
     ...(v.cwd ? { subtitle: v.cwd } : {}),
     ...(v.startedAt ? { openedAt: v.startedAt } : {}),
-    // The agent's name and state only: its line and its own note stay in Terminal.
-    ...(v.agent ? { badge: v.agent.name ?? "Agent" } : {}),
-    state: {
-      active: v.id === activeId,
-      ...((v.agent && agentRowState(v.agent)) || {}),
-    },
+    state: { active: v.id === activeId },
   }));
 }
 

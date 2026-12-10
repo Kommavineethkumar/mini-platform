@@ -8,7 +8,7 @@ import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, la
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "termagents" | "libblocked";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1076,19 +1076,6 @@ export const LABS: readonly Lab[] = [
     sentence: "Drop files on a terminal and their paths are pasted at the prompt, each quoted for that shell (spaces, quotes and accents included) and separated by spaces, so you can edit the command or run it; nothing runs until you press Enter. Only the paths go in: the files are never read or sent anywhere. Dropped text goes in like a paste, with the usual question before several lines; an item with no file path on this computer pastes nothing and says so.",
     where: "Terminal, drop a file on the prompt",
     switch: { kind: "app", app: TERMINAL_APP, key: "labsTermDrop" },
-  },
-  // Agent status in Terminal: what an agent CLI run by hand in a session is doing, from the program's own report (OSC 7501,
-  // read by the host) or, without one, a guess from the window title that is worded as a guess and never raises an alert.
-  // Lives in Terminal, so it is Terminal's own setting. Off by default: turning it on makes the host answer the program's
-  // probe, which changes what a third-party CLI prints and has not been watched in Mini with a real one; which CLIs speak the
-  // protocol, and the title glyphs behind the guess, are not something this repo can test. With it on, anything printed in a
-  // terminal can set a reported status (apps/terminal src/agentStatus.ts, crates/mini-caps src/pty.rs).
-  {
-    id: "termagents",
-    name: "Agent status in Terminal",
-    sentence: "When you run an agent such as Claude or Codex in a terminal, its session row says what it is doing: working, waiting for your approval, or finished, and Mini tells you when it needs you while you are elsewhere. That comes from the program's own report, so it is a label and not proof. Without a report Mini guesses from the window title and says it is a guess. Reports are read in terminals opened after you turn this on.",
-    where: "Terminal, run an agent in a session",
-    switch: { kind: "app", app: TERMINAL_APP, key: "labsAgentStatus" },
   },
   // Portal flow LIB-23: App blocked by an admin or yanked (portal.html, FLOWS.md LIB-23). Core, not the Portal's own setting,
   // because the card it changes is the shell's Library (pages/library). Words only: who blocked or yanked it and when, and a

@@ -8,24 +8,6 @@ export interface PtySpawnOptions {
   args?: string[];
   /** A name the person gave this terminal (shown instead of the shell's title). */
   name?: string;
-  /** Answer a program's status probe (OSC 7501) so agent CLIs report what they are doing. */
-  programStatus?: boolean;
-}
-/** What a program says about itself in its terminal output (OSC 7501). Self-reported: treat it as a label, never as proof. */
-export interface PtyProgramStatus {
-  state: "idle" | "working" | "blocked" | "done" | "error" | string;
-  /** What a blocked program waits for. */
-  kind?: "permission" | "question" | "auth" | string | null;
-  /** The program's short id (`claude`, `codex`), as it sent it. */
-  app?: string | null;
-  /** 0 to 100, while working or blocked. */
-  progress?: number | null;
-  /** The program's own one-line note. */
-  msg?: string | null;
-  /** When `state` or `kind` last changed (ms since the epoch). */
-  at?: number;
-  /** When the program last sent this report, a repeat of the same state included (ms since the epoch); `at` on an older host. */
-  seen?: number;
 }
 export interface PtySession {
   id: string; pid?: number; cwd?: string; shell?: string; title?: string; cols?: number; rows?: number;
@@ -37,8 +19,6 @@ export interface PtySession {
   /** Shell integration (OSC 133): the last command's exit code and whether one is running now. */
   lastExitCode?: number | null; commandRunning?: boolean;
   bells?: number; lastOutputAt?: number | null;
-  /** What the program running in the session last said about itself (OSC 7501), if anything. */
-  program?: PtyProgramStatus | null;
   [k: string]: unknown;
 }
 

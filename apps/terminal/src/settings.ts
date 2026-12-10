@@ -32,8 +32,6 @@ export interface TermSettings {
   labsCopilot: boolean;
   /** Labs: Drop files to paste paths. A file dropped on a terminal pastes its path at the prompt, quoted for the shell (never its contents, never Enter). */
   labsTermDrop: boolean;
-  /** Labs: Agent status. Shows what an agent run in a terminal is doing, from its own report (OSC 7501) or, failing that, a guess from the window title that is worded as one. */
-  labsAgentStatus: boolean;
 }
 
 export const FONT_MIN = 9;
@@ -60,7 +58,6 @@ export const DEFAULTS: TermSettings = {
   commandMarks: true,
   labsCopilot: false,
   labsTermDrop: false,
-  labsAgentStatus: false,
 };
 
 export function osOf(platform = "", userAgent = ""): OsKind {
@@ -149,7 +146,6 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     commandMarks: typeof r.commandMarks === "boolean" ? r.commandMarks : DEFAULTS.commandMarks,
     labsCopilot: typeof r.labsCopilot === "boolean" ? r.labsCopilot : DEFAULTS.labsCopilot,
     labsTermDrop: typeof r.labsTermDrop === "boolean" ? r.labsTermDrop : DEFAULTS.labsTermDrop,
-    labsAgentStatus: typeof r.labsAgentStatus === "boolean" ? r.labsAgentStatus : DEFAULTS.labsAgentStatus,
   };
 }
 
