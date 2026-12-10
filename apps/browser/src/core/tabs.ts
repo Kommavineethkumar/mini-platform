@@ -1,6 +1,7 @@
 // Tab state reducer. Pure; the UI persists the result to storage.kv (state.ts pushTabs) and reads it back through restoreTabs.
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, rehome, restorePlace, settleHomes, takeBackPlace, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
+import { isFoundBy } from "./kinFound";
 
 export const emptyTabs = (): TabsState => ({ tabs: [], groups: [], activeId: null, rev: 0 });
 
@@ -13,7 +14,7 @@ const str = (v: unknown): v is string => typeof v === "string";
 const strOrNull = (v: unknown): v is string | null => v === null || str(v);
 const numOrNull = (v: unknown): v is number | null => v === null || num(v);
 const bool = (v: unknown): v is boolean => typeof v === "boolean";
-const isRun = (v: unknown): v is { id: string; name?: string } => isObj(v) && str(v.id) && (v.name === undefined || str(v.name));
+const isRun = (v: unknown): v is NonNullable<Tab["run"]> => isObj(v) && str(v.id) && (v.name === undefined || str(v.name)) && (v.foundBy === undefined || isFoundBy(v.foundBy));
 const isControl = (v: unknown): v is "agent" | "person" => v === "agent" || v === "person";
 const isHome = (v: unknown): v is NonNullable<Tab["home"]> =>
   isObj(v) && str(v.url) && !!v.url && str(v.title) && (v.spot === undefined || isSpot(v.spot)) && (v.moved === undefined || v.moved === true)
@@ -75,7 +76,7 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState
 }
 
 export type TabAction =
-  | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: { id: string; name?: string }; profile?: string }
+  | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run">> }

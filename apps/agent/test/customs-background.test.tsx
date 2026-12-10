@@ -188,10 +188,14 @@ describe("the Agent's window records the lab", () => {
     m.room({ id: BIRCH.id, name: BIRCH.name });
     await settle();
     expect(m.record()).toMatchObject({ on: true });
-    // Something that is neither a Room nor the hallway is the lab off.
-    m.room({ id: "not a room!" });
+    // The shell sends a payload only while the lab is on, so one that names no Room is read as the hallway
+    // (roomFromShell): the record stays on and a background run keeps to the hallway.
+    m.room(null);
     await settle();
     expect(m.record()).toMatchObject({ on: false });
+    m.room({ id: "not a room!" });
+    await settle();
+    expect(m.record()).toMatchObject({ on: true });
   });
 
   it("says why on a background run's stop, and offers only asking in the Room that keeps it", async () => {
