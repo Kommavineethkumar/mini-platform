@@ -2,7 +2,8 @@
 // ellipse, text), in paint order, placed by its world transform (so a turned shape, or a shape in a turned frame, is
 // turned the same way), in the theme's colours, with text wrapped by the same rule the canvas wraps it (textLayout.ts).
 // Only shapes are written: no cursors, selections, handles or comment pins. Frames do not clip on the canvas, so they
-// do not clip here; a text shape's text is clipped to its box, as on the canvas.
+// do not clip here (the scope of one frame is cropped by its bounds, exportScope.ts); a text shape's text is clipped
+// to its box, as on the canvas.
 //
 // Pure: a document and a scope in, a string out, with the colours and the font's measurements handed in. Shape text
 // comes from teammates and is not trusted: everything written goes through `xmlText` or `xmlAttr`.

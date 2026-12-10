@@ -50,7 +50,8 @@ export interface ExportScene {
 
 /**
  * The picture's contents and bounds, or null when the scope holds nothing to draw. Frames do not clip on the canvas, so
- * a shape that reaches outside its frame is in the picture whole and the bounds grow to hold it.
+ * a shape that reaches outside its frame is in the picture whole and the bounds grow to hold it, except for the scope
+ * of one frame (`frameOnly` below), whose picture is the frame and its name with the padding around them.
  */
 export function exportScene(doc: Doc, scope: ExportScope, text: TextMeasure, pad = EXPORT_PAD): ExportScene | null {
   const whole = new Layout(doc);
@@ -76,9 +77,17 @@ export function exportScene(doc: Doc, scope: ExportScope, text: TextMeasure, pad
     sub.set(id, s.parent.id === "root" ? { ...s, parent: { id: "root", pos } } : { ...s, parent: { id: "root", pos }, ...placementOf(m, s.w, s.h) });
   }
   const layout = new Layout(sub);
+  // One frame exported is a slide, and presenting (PresentMode, wired in navigation.tsx) fits the stage to the frame's
+  // world bounds over the live canvas, which does not clip: what hangs out of the frame shows in the margin around it
+  // and is cut where the stage ends. The picture matches that, and not a clip at the frame's edge: it is the frame
+  // with its name and the padding, and what reaches past that is cut at the picture's edge. One bounds rule gives
+  // both formats the crop (the SVG's viewBox and size, the PNG's canvas), so nothing else has to clip. A turned frame
+  // is cropped to its world bounding box (`drawnBounds` already turns the corners), as presenting's `worldBounds` has it.
+  const frameOnly = scope.kind === "frame" ? scope.id : null;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const id of sub.keys()) {
     if (layout.hidden.has(id)) continue; // a folded mind map branch is not in the picture
+    if (frameOnly !== null && id !== frameOnly) continue;
     const b = drawnBounds(layout, id, text);
     if (!b || ![b.x, b.y, b.w, b.h].every(Number.isFinite)) continue;
     x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);

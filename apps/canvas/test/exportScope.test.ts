@@ -65,9 +65,22 @@ describe("the part of the board a picture shows", () => {
     const doc: Doc = new Map([[id(1), shape({ w: 100, h: 50, rot: Math.PI / 2 })]]);
     expect(exportScene(doc, { kind: "board" }, text, 0)?.bounds).toEqual({ x: 25, y: -25, w: 50, h: 100 });
   });
-  it("a shape reaching out of its frame is in the picture whole: frames do not clip", () => {
+  it("a shape reaching out of its frame is in the picture whole when more than the frame is exported: frames do not clip", () => {
     const doc: Doc = new Map([...board()].map(([k, s]) => [k, k === id(3) ? { ...s, x: -100 } : s]));
-    expect(exportScene(doc, { kind: "frame", id: id(2) }, text, 0)?.bounds.x).toBe(100);
+    expect(exportScene(doc, { kind: "selection", ids: [id(2)] }, text, 0)?.bounds.x).toBe(100);
+  });
+  it("one frame's picture is the frame, its name and the padding: what reaches past is cut at the picture's edge, as presenting cuts at the stage's", () => {
+    const doc: Doc = new Map([...board()].map(([k, s]) => [k, k === id(3) ? { ...s, x: -100 } : s]));
+    const scene = exportScene(doc, { kind: "frame", id: id(2) }, text, EXPORT_PAD);
+    expect(scene?.bounds).toEqual({ x: 200 - EXPORT_PAD, y: 84 - EXPORT_PAD, w: 400 + 2 * EXPORT_PAD, h: 316 + 2 * EXPORT_PAD });
+    expect([...(scene?.layout.doc.keys() ?? [])]).toContain(id(3));
+  });
+  it("a turned frame's picture is its world bounding box with the name", () => {
+    const doc: Doc = new Map([[id(1), shape({ kind: "frame", x: 0, y: 0, w: 100, h: 50, rot: Math.PI / 2, fill: "none" })]]);
+    const scene = exportScene(doc, { kind: "frame", id: id(1) }, text, 0);
+    const whole = exportScene(doc, { kind: "board" }, text, 0);
+    expect(scene?.bounds).toEqual(whole?.bounds);
+    expect(scene?.bounds.h).toBeGreaterThanOrEqual(100);
   });
   it("the whole board holds every shape", () => {
     expect(exportScene(board(), { kind: "board" }, text, 0)?.bounds).toEqual({ x: 0, y: 0, w: 1000, h: 750 });

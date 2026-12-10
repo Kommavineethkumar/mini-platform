@@ -204,6 +204,17 @@ describe("downloading", () => {
     expect(say).toHaveBeenCalledWith("PNG downloaded.", true);
   });
 
+  it("a single frame's PNG is cropped to the frame, its name and the padding, as its SVG is (one bounds rule)", async () => {
+    const w = world();
+    // The text hangs far out of the frame, to its left.
+    const doc: Doc = new Map([...board()].map(([k, s]) => [k, k === id(3) ? { ...s, x: -500 } : s]));
+    await exportPng(doc, { kind: "frame", id: id(2) }, { palette, background: true });
+    const c = w.painted();
+    // 400 by 300 with the name's 16 above and 16 around: 432 by 348 units, at two pixels to the unit.
+    expect([c.el.width, c.el.height]).toEqual([864, 696]);
+    expect(c.calls.filter((x) => x.op === "setTransform").map((x) => x.args)).toContainEqual([2, 0, 0, 2, -368, -136]);
+  });
+
   it("a see-through PNG paints no ground", async () => {
     world();
     const png = exportPng(board(), { kind: "board" }, { palette: { ...palette, ground: "#123456" }, background: false });

@@ -147,6 +147,18 @@ describe("placement", () => {
     expect(out).not.toContain("clipPath");
     expect(out).toContain('viewBox="0 -16 140 156"');
   });
+  it("one frame's picture is cropped to the frame and its name: the viewBox and size leave out what hangs past the padding", () => {
+    const doc: Doc = new Map([
+      [id(1), shape({ kind: "frame", x: 0, y: 0, w: 100, h: 100 })],
+      [id(2), shape({ x: 90, y: 90, w: 50, h: 50, parent: { id: id(1), pos: "a" } })],
+    ]);
+    const frame = svg(doc, {}, { kind: "frame", id: id(1) });
+    expect(frame).toContain('width="100" height="116" viewBox="0 -16 100 116"');
+    expect(frame).toContain('<rect x="90" y="90" width="50" height="50"'); // written whole, cut by the picture's edge
+    expect(svg(doc, { pad: 10 }, { kind: "frame", id: id(1) })).toContain('viewBox="-10 -26 120 136"');
+    // Any other scope is what it was: the bounds grow to hold the shape.
+    expect(svg(doc, {}, { kind: "selection", ids: [id(1)] })).toContain('viewBox="0 -16 140 156"');
+  });
 });
 
 describe("paint order", () => {
