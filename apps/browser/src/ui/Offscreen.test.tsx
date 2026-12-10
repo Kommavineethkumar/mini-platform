@@ -6,6 +6,7 @@ import { signal } from "@preact/signals";
 const pages = signal<any>({ a: { adapter: "offscreen", wvId: "wv1" } });
 const tabs = signal<any>({ activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
 const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(), openTab = vi.fn();
+const splitTab = vi.fn();
 const scope = { workspace: "fixture/engineering" };
 const surface = { viewport: { width: 800, height: 600 } };
 const bindInput = vi.fn(() => ({ unbind: vi.fn(), focus: vi.fn() }));
@@ -16,7 +17,7 @@ vi.mock("../engines/offscreen", () => ({ attachCanvas: vi.fn(), bindInput, focus
 vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ children, onClose }: { children: preact.ComponentChildren; onClose(): void }) => h("div", { onKeyDown: (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); } }, children) }));
 vi.mock("../mini", () => ({ mini: { context: scope, intents: { send } } }));
 vi.mock("../live", () => ({ quietToast }));
-vi.mock("../tabActions", () => ({ copyText, openTab, splitTab: vi.fn() }));
+vi.mock("../tabActions", () => ({ copyText, openTab, splitTab }));
 vi.mock("../siteLayoutLive", () => ({ revertSite: vi.fn(), siteEditCount: () => 0 }));
 const { PageActions } = await import("./PageActions");
 const { PageContextMenu } = await import("./PageContextMenu");
@@ -24,7 +25,7 @@ const { OffscreenPages } = await import("./Offscreen");
 let root: HTMLDivElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
-  hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear(); copyText.mockClear(); openTab.mockClear();
+  hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear(); copyText.mockClear(); openTab.mockClear(); splitTab.mockClear();
   pages.value = { a: { adapter: "offscreen", wvId: "wv1", loadCompletion: 1 } };
   tabs.value = { activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] };
   scope.workspace = "fixture/engineering";
@@ -211,4 +212,25 @@ it.each(["Open Link in New Tab", "Ask Agent about Selection"])("retires %s as so
   await act(async () => item("Copy Link Address").click());
   expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
   expect(close).toHaveBeenCalledTimes(2);
+});
+
+it.each(["workspace changes", "source stays current"])("splits a new link tab only if its source is still current (%s)", async (change) => {
+  const menu = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  let opened = (_id: string) => {};
+  openTab.mockReturnValueOnce(new Promise<string>(resolve => { opened = resolve; }));
+  await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: vi.fn() }), root));
+  const split = [...root.querySelectorAll("button")].find(node => node.textContent?.trim() === "Open Link in Split Pane");
+  if (!split) throw new Error("Missing split pane action");
+  await act(async () => split.click());
+  expect(openTab).toHaveBeenCalledExactlyOnceWith("https://link.example/", {
+    after: "a", parentId: "a", private: false, activate: false,
+  });
+  if (change === "workspace changes") scope.workspace = "fixture/new-workspace";
+  await act(async () => opened("opened-background-tab"));
+  if (change === "workspace changes") expect(splitTab).not.toHaveBeenCalled();
+  else expect(splitTab).toHaveBeenCalledExactlyOnceWith("opened-background-tab");
 });
