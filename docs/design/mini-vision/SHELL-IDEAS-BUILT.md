@@ -3217,5 +3217,5 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   card and Cancel, Fork makes the copy and sends nothing, Compare from a fork and from a branched chat, Back, Escape, palette),
   and the fork steps of test/ui-v2-workspace.test.tsx now go through the menu and the card.
 - Left: no Delete (above). The compare view shows answers as their reply text, not steps or tool calls, and does not line
-  up turns across the two sides. Bot chats and the Run view have no ⋯ menu of their own beyond the thread. The hub mock's
+  up turns across the two sides. A run opened on its own (the Run view) has no ⋯ menu, only the thread does. The hub mock's
   one-line summaries per side are not written (that would need the model). Not looked at in a running Mini window.

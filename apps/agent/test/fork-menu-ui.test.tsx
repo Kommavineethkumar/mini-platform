@@ -13,6 +13,7 @@ function stub() {
   const data = new Map<string, unknown>();
   const listeners = new Map<string, Set<(v: unknown) => void>>();
   const toasts: string[] = [];
+  const failures: string[] = [];
   const sent: unknown[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {},
@@ -36,10 +37,10 @@ function stub() {
     capStream: async function* (...a: unknown[]) { sent.push(a); yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => [] },
     activity: { list: async () => [] },
-    ui: { setTitle() {}, island() {}, toast(t: string) { toasts.push(t); }, openView() {} },
+    ui: { setTitle() {}, island() {}, toast(t: string) { toasts.push(t); }, toastError(t: string) { failures.push(t); }, openView() {} },
     invoke: async (...a: unknown[]) => { sent.push(a); return { status: "ok", output: {} }; },
   };
-  return { mini, toasts, sent };
+  return { mini, toasts, failures, sent };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -142,6 +143,24 @@ describe("The ⋯ menu on a message and an answer", () => {
     await settle();
     expect(write).toHaveBeenLastCalledWith("3 vendors over budget.");
     expect(toasts).toContain("Answer copied");
+  });
+
+  it("a copy that could not reach the clipboard says so as a failure, not with the success check", async () => {
+    const { c, toasts, failures } = await setup();
+    await seed(c, chat());
+    await show(c);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { throw new Error("denied"); } }, configurable: true });
+    const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
+    Object.defineProperty(document, "execCommand", { value: () => false, configurable: true });
+    try {
+      await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
+      await click(btn("Copy"));
+      await settle();
+    } finally {
+      if (exec) Object.defineProperty(document, "execCommand", exec); else Reflect.deleteProperty(document, "execCommand");
+    }
+    expect(failures).toEqual(["Could not copy: the clipboard is not available here."]);
+    expect(toasts).toEqual([]);
   });
 
   it("Fork from here waits while a run is going, and says why", async () => {

@@ -6,6 +6,7 @@ import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { forkPreview, type ForkPreview } from "../core/branch";
 import type { Controller } from "./controller";
+import { toast, toastError } from "./common";
 import { copyText } from "./copy";
 
 const MODE_WORD: Record<string, string> = { plan: "Plan mode", review: "Review mode" };
@@ -104,7 +105,8 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked }: MessageMenuP
   const copy = async () => {
     const ok = await copyText(text);
     close();
-    c.mini.ui.toast(ok ? (what === "answer" ? "Answer copied" : "Message copied") : "Could not copy");
+    if (ok) toast(c, what === "answer" ? "Answer copied" : "Message copied");
+    else toastError(c, "Could not copy: the clipboard is not available here.");
   };
   const label = `More actions for this ${what}`;
   return (
