@@ -40,6 +40,8 @@ import { useMermaid } from "./mermaid";
 import { useDiagram } from "./diagram";
 import { diagramOn } from "./diagramAsk";
 import { useMindMap } from "./mindmap";
+import { boardOnDevice } from "./linkBoard";
+import { linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
 import type { PresentState } from "./slides";
 import { useBoardHistory } from "./useBoardHistory";
@@ -59,6 +61,7 @@ const portalApi = (): Portal | undefined => { try { return (mini as { portal?: P
 type Sidebar = { set(entries: unknown[]): Promise<unknown>; on(command: string, fn: (args: { id: string; action?: string }) => unknown): () => void };
 const sidebarApi = (): Sidebar | undefined => { try { return (mini as { sidebar?: Sidebar }).sidebar; } catch { return undefined; } };
 const workspaceNow = (): string => { try { return mini.context?.workspace ?? ""; } catch { return ""; } };
+const contextNow = (): unknown => { try { return mini.context; } catch { return null; /* not hosted yet */ } };
 const tell = (text: string) => { try { mini.ui.toast(text); } catch { /* a host without toasts */ } };
 /** The open board as a place: its scope's key, its name, and whose board it is. */
 const boardOf = (r: CanvasRoom): BoardRef => ({ key: r.scope.key, title: r.scope.label.project ?? r.scope.label.workspace, kind: r.scope.kind });
@@ -122,8 +125,11 @@ const layerName = (s: Shape) => (s.kind === "text" && s.text?.trim() ? `Text: ${
 
 export function App() {
   /** A copy board this pane was opened on (Passing paper's Copy, duplicate.ts): a room on this device, or null for the shared board. */
-  const [copyBoard] = useState(() => { try { return copyBoardOf(mini.view.params); } catch { return null; /* not hosted yet */ } });
+  // A link names its board itself and navigation.tsx goes there, the same way whether the Canvas was open or not.
+  const [copyBoard, setCopyBoard] = useState(() => { try { return linkOfParams(mini.view.params) ? null : copyBoardOf(mini.view.params); } catch { return null; /* not hosted yet */ } });
   const [room, setRoom] = useState<CanvasRoom | null>(null);
+  // The board the open room is: while another board is opening (a link to it), the room on screen is still the old one.
+  const [roomBoard, setRoomBoard] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const rs = useCollabRoom<Shape, Coords, CanvasRoom>(room);
   const [tool, setToolState] = useState<Tool>("select");
@@ -702,7 +708,7 @@ export function App() {
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onUp); };
   }, []);
 
-  // A new scope key is another room: open it again (the old one closes itself).
+  // A new scope key is another room, and so is another board (a link to one, navigation.tsx): open it again (the old one closes itself).
   useEffect(() => {
     const c = collabApi();
     let opened: { key: string; person?: string; role: string } | undefined;
@@ -725,7 +731,7 @@ export function App() {
         mode.current = { kind: "idle" }; gesture.current = false;
         selRef.current = []; setSelectionState([]); setEditing(null);
         setError(null);
-        setRoom(r);
+        setRoom(r); setRoomBoard(copyBoard);
         try { mini.ui.setTitle("Canvas", copyBoard ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
         invalidate();
       } catch (e) { if (gen === openGen.current) setError(explain(e)); }
@@ -735,7 +741,7 @@ export function App() {
       if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person || s.role !== opened.role) void open();
     });
     return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null; if (frameReq.current) unraf(frameReq.current); };
-  }, []);
+  }, [copyBoard]);
 
   useEffect(() => {
     if (!room) return;
@@ -999,8 +1005,11 @@ export function App() {
   });
   // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.
   const nav = useNavigation({
-    ready: !!room && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
+    ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
     viewport: () => vpRef.current, setViewport, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
+    // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
+    place: placeOf(contextNow()), openBoard: (board) => boardOnDevice(collabApi(), board).then((ok) => { if (ok) setCopyBoard(board); return ok; }),
+    settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
     removeSelection, duplicateSelection, reorderSelection, zoomBy, fit,
     peers: room?.presence() ?? [], present: (state) => { liveParts.current.present = state; sendLive(); },

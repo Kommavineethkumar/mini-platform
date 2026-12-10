@@ -2,7 +2,9 @@
 // product-strategy-native-ui-and-integrations.md: "on the desktop `POST /api/v1/views/open`"). A link is text that came
 // from outside Mini (a chat message, a mail, a teammate's clipboard), so this file reads it as hostile input:
 //
-//   - it can only open a view. It never runs an action, picks a slot, a window or a workspace;
+//   - it can only open a view. It never runs an action or picks a slot or a window. It may name the workspace it was
+//     copied in (LINK_PLACE): the view then opens there when the reader is in that workspace, and nowhere when not,
+//     with one refusal that is the same whether or not the workspace exists. Naming a workspace grants nothing;
 //   - the app must be installed, switched on and have a UI here, and the view must be one its manifest declares;
 //   - it carries only the view params listed for that app in LINK_PARAMS below, each matching its own pattern. An app
 //     that lists none still opens from a link that carries none. View params reach an app as its own input, and most
@@ -13,7 +15,10 @@
 // parseOpenLink is pure (no DOM, no store); openLink hands a good link to the store's openView, which is the same path
 // the launcher and `mini.ui.openView` take (CONTRACT § 5): a view already open is focused and gets `view.params`.
 
-/** The longest text read as a link. Canvas's longest (24 shapes and a board) is under 800 characters. */
+import type { Context, ContextsTree } from "@mini/types";
+import { resolveContext } from "./contextSwitch";
+
+/** The longest text read as a link. Canvas's longest (24 shapes, a board, a workspace and a project) is under 1000 characters. */
 export const LINK_MAX_LENGTH = 2048;
 /** No more params than this beside `app` and `view`. */
 export const LINK_MAX_PARAMS = 8;
@@ -33,16 +38,35 @@ const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u20
 
 const CANVAS_SHAPE = "[a-z0-9]{1,16}:\\d{1,9}";
 /**
- * The view params a link may carry, per app, and the shape each must have. Canvas (apps/canvas/src/links.ts): `go` is
- * up to LINK_MAX_TARGETS shape ids, `board` a copy board on this device. The right home for this list is the app's own
- * manifest; the contract has no field for it yet, so it lives here and an app is added on purpose.
+ * The view params a link may carry, per app, and the shape each must have. Canvas (`LINK_RULES`,
+ * apps/canvas/src/links.ts): `go` is up to LINK_MAX_TARGETS shape ids, `board` a copy board on this device, `ws` and
+ * `prj` the workspace and project the link was copied in. The right home for this list is the app's own manifest; the
+ * contract has no field for it yet, so it lives here and an app is added on purpose. openLink.canvas.test.ts fails
+ * when this copy and the Canvas's list differ in a name or a pattern.
  */
 export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
   "dev.mini.canvas": {
     go: new RegExp(`^${CANVAS_SHAPE}(?:,${CANVAS_SHAPE}){0,23}$`),
     board: /^[A-Za-z0-9._-]{1,64}$/,
+    ws: /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/,
+    prj: /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/,
   },
 };
+
+/**
+ * Which of an app's link params say where the link was copied: the workspace, and the project inside it. They are
+ * ordinary listed params (bounded, matched, refused when repeated) that the shell also reads itself, to open the view
+ * in that workspace. An app with no entry here opens in the workspace the reader is in.
+ */
+export const LINK_PLACE: Readonly<Record<string, { workspace: string; project: string }>> = {
+  "dev.mini.canvas": { workspace: "ws", project: "prj" },
+};
+
+/** Where a link says it was copied. */
+export interface LinkPlace { workspace: string; project?: string }
+
+/** The one thing said about a link for somewhere the reader is not: the same whether or not that place exists. */
+export const LINK_NOT_YOURS = "That link is for a workspace you are not in.";
 
 /** What the parser needs to know about an installed app (a ShellApp fits). */
 export interface LinkApp {
@@ -53,10 +77,10 @@ export interface LinkApp {
 
 export type LinkRefusal =
   | "too_long" | "not_a_link" | "malformed" | "repeated" | "no_app" | "bad_app" | "bad_view" | "too_many"
-  | "unknown_app" | "app_off" | "no_ui" | "unknown_view" | "param_refused" | "bad_value";
+  | "unknown_app" | "app_off" | "no_ui" | "unknown_view" | "param_refused" | "bad_value" | "no_workspace";
 
 export type OpenLink =
-  | { ok: true; appId: string; appName: string; viewId: string; params: Record<string, string> }
+  | { ok: true; appId: string; appName: string; viewId: string; params: Record<string, string>; place?: LinkPlace }
   | { ok: false; code: LinkRefusal; reason: string };
 
 const no = (code: LinkRefusal, reason: string): OpenLink => ({ ok: false, code, reason });
@@ -114,7 +138,27 @@ export function parseOpenLink(text: unknown, installed: ReadonlyMap<string, Link
     if (!shape.test(v)) return no("bad_value", `That link's "${k}" is not something ${appName} can open.`);
     params[k] = v;
   }
-  return { ok: true, appId, appName, viewId, params };
+  const names = Object.hasOwn(LINK_PLACE, appId) ? LINK_PLACE[appId] : undefined;
+  const workspace = names ? params[names.workspace] : undefined;
+  const project = names ? params[names.project] : undefined;
+  if (project !== undefined && workspace === undefined) return no("no_workspace", "That link names a project without its workspace. Copy it again.");
+  const place = workspace === undefined ? undefined : { workspace, ...(project === undefined ? {} : { project }) };
+  return { ok: true, appId, appName, viewId, params, ...(place ? { place } : {}) };
+}
+
+const tail = (id: string) => id.slice(id.lastIndexOf("/") + 1);
+
+/**
+ * The reader's own context that a link's place names, or null when it is not one of theirs: the workspace is not in
+ * their tree, or the project is not one they see in it. A link is never moved to the workspace's own board when its
+ * project is missing. With no tree to look in, only the place the reader is already in is theirs.
+ */
+export function linkContext(tree: ContextsTree | null | undefined, active: Context | null | undefined, place: LinkPlace): Context | null {
+  const found = resolveContext(tree, { workspace: place.workspace, ...(place.project ? { project: place.project } : {}) });
+  // Only the full id a link is written with: the Canvas compares the same text with its own place.
+  if (found) return found.workspace !== place.workspace || (place.project ?? "") !== (found.project ? tail(found.project) : "") ? null : found;
+  if (tree || !active || active.workspace !== place.workspace) return null;
+  return (place.project ?? "") === (active.project ? tail(active.project) : "") ? active : null;
 }
 
 /** A name from the link, short enough and plain enough to say back. */

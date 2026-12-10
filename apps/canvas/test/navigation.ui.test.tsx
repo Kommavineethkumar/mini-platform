@@ -83,7 +83,7 @@ beforeEach(async () => {
 afterEach(() => { render(null, el); handlers.clear(); });
 
 import { RECENTS_KEY } from "../src/navigation";
-import { LINK_GONE, encodeLink, linkParams } from "../src/links";
+import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_MAX_TARGETS, LINK_NO_BOARD, encodeLink, linkParams, linkTooMany } from "../src/links";
 import { PresentMode } from "../src/PresentMode";
 import type { ShapeId } from "../src/model";
 
@@ -111,6 +111,27 @@ const type = async (text: string) => {
   const input = need(field(), "the menu's field");
   await act(async () => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await tick(10);
+};
+const HERE = { workspace: "local:ws_1", project: null };
+const COPY = "canvas.copy.abc", C1 = "c1:1" as ShapeId;
+/** A copy board kept on this device, with one shape of its own. */
+const seedCopy = async () => {
+  const r = await (createCollabRoom<Shape, never>(host, COPY, { validate: validShape, scope: "personal" }) as unknown as Promise<CanvasRoom>);
+  await r.batch([{ op: "set", id: C1, value: shape({ parent: { id: "root", pos: "a" }, x: 500, y: 500 }), ifSeq: 0 }]);
+  r.close();
+};
+/** The shell hands a link's params to the Canvas that is already open. */
+const arrive = async (params: unknown) => {
+  await act(async () => { for (const fn of listeners.get("command") ?? []) fn({ name: "view.params", args: params }); });
+  await tick(60);
+};
+/** Waits for the board to say this (another board's room takes a moment to open), then lets the test assert it. */
+const settled = async (label: string) => {
+  for (let i = 0; i < 40 && !canvasLabel()?.includes(label); i++) await tick(25);
+};
+const notice = () => el.querySelector(".toast-wrap")?.textContent ?? null;
+const pointer = async (type: string, x: number, y: number) => {
+  await act(async () => { need(el.querySelector("canvas"), "the board").dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, button: 0, pointerId: 1 })); });
 };
 const zoom = () => need(el.querySelector(".bar .num"), "zoom readout").textContent;
 const root = () => need(el.querySelector(".canvas-app"), "the Canvas");
@@ -289,8 +310,9 @@ describe("links", () => {
     expect(rows()[0]).toBe("Copy link to this frame");
     await key("Enter", {}, need(field(), "field"));
     await tick();
-    expect(writeText).toHaveBeenCalledWith(encodeLink([F2]));
-    expect(writeText).toHaveBeenCalledWith("mini://open?app=dev.mini.canvas&view=main&go=s1:2");
+    // The link names the workspace it was copied in, so it opens there and nowhere else.
+    expect(writeText).toHaveBeenCalledWith(encodeLink([F2], null, HERE));
+    expect(writeText).toHaveBeenCalledWith("mini://open?app=dev.mini.canvas&view=main&go=s1:2&ws=local:ws_1");
   });
 
   it("opens the board as usual with a notice when the target was deleted", async () => {
@@ -307,8 +329,228 @@ describe("links", () => {
     await seed();
     await mount();
     expect(canvasLabel()).not.toContain("selected");
-    await act(async () => { for (const fn of listeners.get("command") ?? []) fn({ name: "view.params", args: linkParams([R, F1]) }); });
-    await tick();
+    await arrive(linkParams([R, F1]));
     expect(canvasLabel()).toContain("2 selected");
+    expect(notice()).toBeNull();
+  });
+});
+
+describe("a link to another board", () => {
+  it("goes to the copy and its shapes when it arrives while the Canvas is open on the shared board", async () => {
+    await seed(); await seedCopy();
+    await mount();
+    await arrive(linkParams([C1], COPY, HERE));
+    await settled("1 selected");
+    expect(canvasLabel()).toContain("1 selected");
+    expect(notice()).toBeNull();
+    // It is the copy that is on screen: its one shape, not the shared board's three.
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("1 selected");
+    expect(await ids()).toEqual([F1, F2, R]);
+  });
+
+  it("comes back to the shared board for a link that names no copy", async () => {
+    await seed(); await seedCopy();
+    await mount();
+    await arrive(linkParams([C1], COPY, HERE));
+    await settled("1 selected");
+    await arrive(linkParams([R, F1], null, HERE));
+    await settled("2 selected");
+    expect(canvasLabel()).toContain("2 selected");
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("3 selected");
+  });
+
+  it("opens on the copy just the same when the Canvas was closed", async () => {
+    await seed(); await seedCopy();
+    mocks.params = need(linkParams([C1], COPY, HERE), "link params");
+    await mount();
+    await tick(60);
+    expect(canvasLabel()).toContain("1 selected");
+    expect(notice()).toBeNull();
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("1 selected");
+  });
+
+  it.each([
+    ["a copy that is not on this device", "canvas.copy.gone"],
+    ["a room that is not a copy's", "canvas"],
+  ])("leaves the board on screen as it is and says so: %s", async (_what, board) => {
+    await seed(); await seedCopy();
+    await mount();
+    await arrive(linkParams([F1], null, HERE));
+    expect(canvasLabel()).toContain("1 selected");
+    await arrive({ go: C1, board, ws: HERE.workspace });
+    expect(notice()).toContain(LINK_NO_BOARD);
+    expect(canvasLabel()).toContain("1 selected");
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("3 selected");
+    // Following the link made no room of that name.
+    expect([...kv.store.keys()].some((k) => k.includes("canvas.copy.gone"))).toBe(false);
+  });
+
+  it("says the same, on the shared board, when the Canvas is opened by a link to a copy that is not here", async () => {
+    await seed();
+    mocks.params = { go: C1, board: "canvas.copy.gone", ws: HERE.workspace };
+    await mount();
+    await tick(60);
+    expect(notice()).toContain(LINK_NO_BOARD);
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("3 selected");
+  });
+});
+
+describe("a link that arrives in the middle of something", () => {
+  it("keeps the text being typed, then goes", async () => {
+    await seed(); await seedCopy();
+    await mount();
+    await act(async () => { need(button("Text"), "the Text tool").click(); });
+    await pointer("pointerdown", 300, 300); await pointer("pointerup", 300, 300);
+    await tick();
+    const text = need(el.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "the text field");
+    await act(async () => { text.value = "Kept"; text.dispatchEvent(new Event("input", { bubbles: true })); });
+    await arrive(linkParams([C1], COPY, HERE));
+    await settled("1 selected");
+    expect(el.querySelector("textarea.text-edit")).toBeNull();
+    expect(canvasLabel()).toContain("1 selected");
+    const r = await open();
+    const kept = r.entries().filter((e) => e.value.kind === "text").map((e) => (e.value as { text?: string }).text);
+    r.close();
+    expect(kept).toEqual(["Kept"]);
+  });
+
+  it("leaves a presentation for the link", async () => {
+    await seed();
+    await mount();
+    await key("j", { ctrlKey: true });
+    await type("present");
+    await key("Enter", {}, need(field(), "field"));
+    await tick();
+    expect(el.querySelector(".canvas-present")).not.toBeNull();
+    await arrive(linkParams([R], null, HERE));
+    expect(el.querySelector(".canvas-present")).toBeNull();
+    expect(canvasLabel()).toContain("1 selected");
+  });
+
+  it("leaves board history for the link", async () => {
+    await seed();
+    await mount();
+    await tick(80);
+    await act(async () => { need(button("Board history"), "the history button").click(); });
+    await tick();
+    expect(el.querySelector(".canvas-history")).not.toBeNull();
+    await arrive(linkParams([R], null, HERE));
+    expect(el.querySelector(".canvas-history")).toBeNull();
+    expect(canvasLabel()).toContain("1 selected");
+  });
+
+  it("closes the command menu for the link", async () => {
+    await seed();
+    await mount();
+    await key("j", { ctrlKey: true });
+    expect(field()).not.toBeNull();
+    await arrive(linkParams([R], null, HERE));
+    expect(field()).toBeNull();
+    expect(canvasLabel()).toContain("1 selected");
+  });
+
+  it("waits for an open dialog, says so, and follows the link when the dialog closes", async () => {
+    await seed();
+    await mount();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog"); dialog.setAttribute("aria-modal", "true");
+    await act(async () => { document.body.append(dialog); });
+    await arrive(linkParams([R], null, HERE));
+    expect(notice()).toContain(LINK_HELD);
+    expect(canvasLabel()).not.toContain("selected");
+    await act(async () => { dialog.remove(); });
+    await tick(60);
+    expect(canvasLabel()).toContain("1 selected");
+  });
+});
+
+describe("a link and the workspace it names", () => {
+  it("is not followed in a Canvas open in another workspace, and nothing on screen changes", async () => {
+    await seed();
+    await mount();
+    await arrive(linkParams([F1], null, HERE));
+    await arrive(linkParams([R, F2], null, { workspace: "acct_1/ws_b", project: null }));
+    expect(notice()).toContain(LINK_ELSEWHERE);
+    expect(canvasLabel()).toContain("1 selected");
+  });
+
+  it("is not followed for this workspace's project when the Canvas is on the workspace's own board", async () => {
+    await seed();
+    await mount();
+    await arrive(linkParams([R], null, { workspace: HERE.workspace, project: "prj_1" }));
+    expect(notice()).toContain(LINK_ELSEWHERE);
+    expect(canvasLabel()).not.toContain("selected");
+  });
+
+  it("is followed as it always was when it names no workspace", async () => {
+    await seed();
+    await mount();
+    await arrive({ go: `${R},${F1}` });
+    expect(canvasLabel()).toContain("2 selected");
+  });
+
+  it("is ignored when a param is not what a link carries, rather than followed part of the way", async () => {
+    await seed();
+    await mount();
+    await arrive({ go: `${R},not an id` });
+    await arrive({ go: R, ws: "/nope" });
+    expect(canvasLabel()).not.toContain("selected");
+  });
+});
+
+describe("copying a link to more shapes than a link holds", () => {
+  const many = LINK_MAX_TARGETS + 2;
+  const copyLinkToSelection = async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    await key("a", { ctrlKey: true });
+    await key("j", { ctrlKey: true });
+    await type("copy link selection");
+    expect(rows()[0]).toBe("Copy link to selection");
+    await key("Enter", {}, need(field(), "field"));
+    await tick();
+    return writeText;
+  };
+  const fill = async (parent: ShapeId | "root") => {
+    const r = await open();
+    await r.batch(Array.from({ length: many }, (_, i) => ({ op: "set" as const, id: `s2:${i + 1}` as ShapeId, value: shape({ parent: { id: parent, pos: `m${"abcdefghijklmnopqrstuvwxyz"[i]}` }, x: 10 + i, y: 10, w: 5, h: 5 }), ifSeq: 0 })));
+    r.close();
+  };
+
+  it("copies nothing and says how many a link holds when they are not all in one frame", async () => {
+    await seed(); await fill("root");
+    await mount();
+    const writeText = await copyLinkToSelection();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(notice()).toContain(linkTooMany(many + 3));
+  });
+
+  it("copies a link to the frame they all sit in, and says that it did", async () => {
+    const r = await open();
+    await r.batch([{ op: "set", id: F1, value: shape({ kind: "frame", parent: { id: "root", pos: "a" }, w: 400, h: 300 }), ifSeq: 0 }]);
+    r.close();
+    await fill(F1);
+    await mount();
+    const writeText = await copyLinkToSelection();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(encodeLink([F1], null, HERE));
+    expect(notice()).toContain("Link to the frame");
+    expect(notice()).toContain(`all ${many + 1} selected shapes`);
+  });
+
+  it("copies the shapes themselves at exactly the most a link holds", async () => {
+    const r = await open();
+    await r.batch(Array.from({ length: LINK_MAX_TARGETS }, (_, i) => ({ op: "set" as const, id: `s2:${i + 1}` as ShapeId, value: shape({ parent: { id: "root", pos: `m${"abcdefghijklmnopqrstuvwxyz"[i]}` }, x: 10 + i }), ifSeq: 0 })));
+    r.close();
+    await mount();
+    const writeText = await copyLinkToSelection();
+    const sent = String(writeText.mock.calls[0]?.[0]);
+    expect(new URLSearchParams(sent.slice(sent.indexOf("?"))).get("go")?.split(",")).toHaveLength(LINK_MAX_TARGETS);
+    expect(notice()).toBeNull();
   });
 });

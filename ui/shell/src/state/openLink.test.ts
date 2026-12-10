@@ -1,6 +1,7 @@
 // Deep links (openLink.ts): what a `mini://open` link may open, and everything it may not.
 import { describe, expect, it } from "vitest";
-import { LINK_MAX_LENGTH, LINK_MAX_PARAMS, LINK_MAX_VALUE, LINK_PARAMS, looksLikeMiniLink, parseOpenLink, type LinkApp, type LinkRefusal } from "./openLink";
+import type { ContextsTree } from "@mini/types";
+import { LINK_MAX_LENGTH, LINK_MAX_PARAMS, LINK_MAX_VALUE, LINK_PARAMS, LINK_PLACE, linkContext, looksLikeMiniLink, parseOpenLink, type LinkApp, type LinkRefusal } from "./openLink";
 
 const CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes", OFF = "dev.mini.reader", BARE = "dev.mini.worker";
 const app = (id: string, name: string, o: Partial<LinkApp> = {}): [string, LinkApp] => [id, {
@@ -187,6 +188,76 @@ describe("which text is a Mini link at all", () => {
 describe("the list of params a link may carry", () => {
   it("names Canvas only, with a pattern for each param", () => {
     expect(Object.keys(LINK_PARAMS)).toEqual([CANVAS]);
-    expect(Object.keys(LINK_PARAMS[CANVAS] ?? {}).sort()).toEqual(["board", "go"]);
+    expect(Object.keys(LINK_PARAMS[CANVAS] ?? {}).sort()).toEqual(["board", "go", "prj", "ws"]);
+    expect(LINK_PLACE).toEqual({ [CANVAS]: { workspace: "ws", project: "prj" } });
+  });
+});
+
+describe("the workspace a link names", () => {
+  it("is read as the link's place, and stays among the params the app is handed", () => {
+    expect(parse(link("app=dev.mini.canvas&go=s1:2&ws=acct_1/ws_b&prj=prj_1"))).toMatchObject({
+      ok: true, params: { go: "s1:2", ws: "acct_1/ws_b", prj: "prj_1" }, place: { workspace: "acct_1/ws_b", project: "prj_1" },
+    });
+    expect(parse(link("app=dev.mini.canvas&go=s1:2&ws=local:ws_home"))).toMatchObject({ ok: true, place: { workspace: "local:ws_home" } });
+    expect(parse(link("app=dev.mini.canvas&go=s1:2&ws=acct_1%2Fws_b"))).toMatchObject({ ok: true, place: { workspace: "acct_1/ws_b" } });
+  });
+
+  it("is absent from a link that names none, which opens as it always did", () => {
+    const got = parse(link("app=dev.mini.canvas&go=s1:2"));
+    expect(got).toMatchObject({ ok: true, params: { go: "s1:2" } });
+    expect(got.ok && "place" in got).toBe(false);
+  });
+
+  it("is refused when it is not the shape of a workspace id, said twice, or a project comes without it", () => {
+    for (const ws of ["", "/ws", "ws%20b", "a..%2F..%2Fb?", "w".repeat(97), "ws%00", "acct_1%5Cws"]) expect([ws, refused(link(`app=dev.mini.canvas&ws=${ws}`))]).toEqual([ws, "bad_value"]);
+    for (const prj of ["", "local:x", "-p", "p".repeat(65)]) expect([prj, refused(link(`app=dev.mini.canvas&ws=acct_1/ws_b&prj=${prj}`))]).toEqual([prj, "bad_value"]);
+    expect(refused(link("app=dev.mini.canvas&ws=acct_1/ws_b&ws=acct_1/ws_c"))).toBe("repeated");
+    expect(refused(link("app=dev.mini.canvas&prj=prj_1"))).toBe("no_workspace");
+  });
+
+  it("is not taken from an app that lists no place", () => {
+    expect(refused(link("app=dev.mini.notes&ws=acct_1/ws_b"))).toBe("param_refused");
+  });
+});
+
+describe("whether the reader is in the workspace a link names", () => {
+  const tree: ContextsTree = {
+    local: [{ id: "local:ws_home", name: "Personal" }],
+    accounts: [{
+      id: "acct_1", portalUrl: "https://portal.example", user: { id: "u_1", email: "a@example.com", name: "A" },
+      orgs: [{ id: "org_b", name: "B", role: "member", workspaces: [{ id: "acct_1/ws_b", name: "Team B", role: "member", projects: [{ id: "prj_1", name: "Launch", role: "member" }] }] }],
+    }],
+    active: { workspace: "local:ws_home" },
+  };
+  const home = { workspace: "local:ws_home" };
+
+  it("finds their own workspace, local or a team's, and a project in it", () => {
+    expect(linkContext(tree, home, { workspace: "local:ws_home" })).toEqual(home);
+    expect(linkContext(tree, home, { workspace: "acct_1/ws_b" })).toEqual({ account: "acct_1", org: "org_b", workspace: "acct_1/ws_b" });
+    expect(linkContext(tree, home, { workspace: "acct_1/ws_b", project: "prj_1" })).toEqual({ account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" });
+  });
+
+  it("finds nothing for a workspace that is not theirs, or one that does not exist: the two look the same", () => {
+    expect(linkContext(tree, home, { workspace: "acct_1/ws_other" })).toBeNull();
+    expect(linkContext(tree, home, { workspace: "acct_9/ws_b" })).toBeNull();
+    expect(linkContext(tree, home, { workspace: "local:ws_gone" })).toBeNull();
+  });
+
+  it("does not fall back to the workspace's own board for a project they do not see", () => {
+    expect(linkContext(tree, home, { workspace: "acct_1/ws_b", project: "prj_secret" })).toBeNull();
+  });
+
+  it("takes only the full id a link is written with, not a short one that happens to match", () => {
+    expect(linkContext(tree, home, { workspace: "ws_b" })).toBeNull();
+  });
+
+  it("with no list of workspaces, knows only the place the reader is in", () => {
+    expect(linkContext(null, home, { workspace: "local:ws_home" })).toEqual(home);
+    expect(linkContext(null, home, { workspace: "local:ws_home", project: "prj_1" })).toBeNull();
+    expect(linkContext(null, home, { workspace: "acct_1/ws_b" })).toBeNull();
+    expect(linkContext(null, null, { workspace: "local:ws_home" })).toBeNull();
+    const inProject = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" };
+    expect(linkContext(null, inProject, { workspace: "acct_1/ws_b", project: "prj_1" })).toEqual(inProject);
+    expect(linkContext(null, inProject, { workspace: "acct_1/ws_b" })).toBeNull();
   });
 });

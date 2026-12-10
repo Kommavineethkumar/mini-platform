@@ -73,6 +73,8 @@ export interface BoardHistory {
   /** The history view is up: the host keeps the board's own editing out of the way. */
   open: boolean;
   show: () => void;
+  /** Leave the history view (nothing in it is unsaved: it only looks). */
+  close: () => void;
   /** The toolbar's button. */
   toolbar: ComponentChildren;
   /** The view, when open. */
@@ -269,5 +271,5 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
       onRestore={restore} onCopy={copy} onExit={() => setOpen(false)} />
   );
-  return { open, show, toolbar, overlay };
+  return { open, show, close: () => setOpen(false), toolbar, overlay };
 }
