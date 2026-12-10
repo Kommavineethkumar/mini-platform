@@ -289,7 +289,7 @@ Owner names: an app (`browser app`, `agent app`, `terminal app`, `recipes app`, 
 
 | Feature | Original | mini-platform | Where | Gap | Effort | Prio | Owner |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1 Palette (in window and global) | shipped | partial | `ui/shell/src/frame/Palette.tsx`: actions, apps, views, settings sections, schema-driven forms, "ask the agent" | In-window only: no floating window and no system-wide hotkey (`crates/mini-desktop` registers none) | M | P1 | core: shell-frame + core: mini-desktop |
+| P1 Palette (in window and global) | shipped | partial | `ui/shell/src/frame/Palette.tsx`: actions, apps, views, settings sections, schema-driven forms, "ask the agent"; a pasted `mini://open?app=…&view=…` link is parsed (`state/openLink.ts`, `frame/palette/linkRow.ts`) and opens that view in the active workspace, under a "From a link" row | In-window only: no floating window and no system-wide hotkey (`crates/mini-desktop` registers none) | M | P1 | core: shell-frame + core: mini-desktop |
 | P2 Mac commands, page control | shipped | missing | Palette runs Mini actions only | No app launch / window management / system actions | M | P2 | core: mini-desktop |
 | P3 Calculator | shipped | missing | – | – | S | P1 | core: shell-frame |
 | P4 Clipboard history | shipped (opt-in) | missing | – | – | M | P2 | new app (needs a `clipboard` capability) |
