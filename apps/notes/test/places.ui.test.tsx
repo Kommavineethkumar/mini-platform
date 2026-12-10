@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { spotAt, spotKey } from "../src/place";
+import { addMorePlace, placesKey, spotAt, spotKey } from "../src/place";
 
 const QUEUE_TEXT = "Queue notes\nIntro.\n\n## Ring buffers\nA ring buffer drops the oldest entry when full.\n\n## Durable queues\nFsync every batch of 64 entries.\nMore words here.";
 const QUEUE = { id: "n_1", text: QUEUE_TEXT, title: "Queue notes", pinned: true, createdAt: 1, updatedAt: 3_000 };
@@ -60,6 +60,12 @@ const mount = async () => { await act(async () => { render(<App />, host); }); a
 // Called the way the bridge calls it: outside act, so renders happen between the view's own steps.
 const command = async (c: string, args: any) => { const p = sdk.sidebar.get(c)!(args); for (let i = 0; i < 20; i++) await tick(1); const out = await p; await tick(); return out; };
 const ta = () => host.querySelector("textarea") as HTMLTextAreaElement;
+type Row = { actions: { id: string; label: string }[] };
+/** The row the view published last. */
+const lastRow = (): Row => { const c = sdk.upsert.mock.calls.at(-1); if (!c) throw new Error("nothing published"); return c[0][0] as Row; };
+/** The view's handler for a sidebar command, called directly (for the ones expected to throw). */
+const handler = (c: string) => { const fn = sdk.sidebar.get(c); if (!fn) throw new Error(`no ${c} handler`); return fn; };
+type KeptPlaces = { more: { id: string }[] };
 
 describe("Notes answers the sidebar for its pinned-note rows", () => {
   it("activate opens that note", async () => {
@@ -110,7 +116,7 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     expect(await command("action", { id: "n_1", action: "spot" })).toEqual({ done: true });
     expect(sdk.kv.get(spotKey("n_1"))).toMatchObject({ heading: { slug: "ring-buffers" }, sel: 0 });
     expect(sdk.toast).toHaveBeenCalledWith("Mini will bring you back here in Queue notes");
-    expect(sdk.upsert.mock.calls.at(-1)![0][0].actions.map((a: any) => a.id)).toEqual(["place", "unpin", "spot"]);
+    expect(lastRow().actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
     // Forgetting it takes it out of storage and the row's menu.
     expect(await command("action", { id: "n_1", action: "forgetSpot" })).toEqual({ done: true });
     expect(sdk.kv.has(spotKey("n_1"))).toBe(false);
@@ -134,5 +140,57 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     expect([...host.querySelectorAll(".md [data-line]")].map((h) => [h.tagName, h.getAttribute("data-line")])).toEqual([["H2", "3"], ["H2", "6"]]);
     sdk.kv.set(spotKey("n_1"), spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Fsync every")));
     expect(await command("action", { id: "n_1", action: "place" })).toEqual({ done: true, found: "exact" });
+  });
+});
+
+describe("more places in one note (Two pins on one page are two different places)", () => {
+  it("Keep another place keeps where the person is now, beside the first spot, and only in the open note", async () => {
+    await mount();
+    await command("activate", { id: "n_2" });
+    await expect(handler("action")({ id: "n_1", action: "addPlace" })).rejects.toThrow("Open this note first, then keep another place in it.");
+    await command("activate", { id: "n_1" });
+    // No first spot yet: remember one first.
+    await expect(handler("action")({ id: "n_1", action: "addPlace" })).rejects.toThrow("Remember a spot in this note first, then keep another place.");
+    sdk.kv.set(spotKey("n_1"), spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Intro")));
+    const pos = QUEUE_TEXT.indexOf("Fsync every");
+    ta().setSelectionRange(pos, pos);
+    const out = await command("action", { id: "n_1", action: "addPlace" }) as { done: boolean; placeId: string };
+    expect(out.done).toBe(true);
+    expect(sdk.kv.get(placesKey("n_1"))).toMatchObject({ v: 1, more: [{ id: out.placeId, spot: { heading: { slug: "durable-queues" } } }] });
+    expect(sdk.toast).toHaveBeenCalledWith("Mini will bring you back here too, as Queue notes, under Durable queues");
+    const row = lastRow();
+    expect(row.actions.find((a) => a.id === `place:${out.placeId}`)).toEqual({ id: `place:${out.placeId}`, label: "Back to Queue notes, under Durable queues" });
+    // The same spot again keeps nothing new.
+    expect(await command("action", { id: "n_1", action: "addPlace" })).toEqual({ done: false });
+    expect(sdk.toast).toHaveBeenLastCalledWith("This note already keeps a place here.");
+  });
+
+  it("Back to another place opens the note at that place, with its selection", async () => {
+    await mount();
+    await command("activate", { id: "n_2" });
+    const pos = QUEUE_TEXT.indexOf("drops the oldest");
+    sdk.kv.set(spotKey("n_1"), spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Intro")));
+    sdk.kv.set(placesKey("n_1"), addMorePlace(null, "p1", spotAt(QUEUE_TEXT, pos, pos + 5)));
+    expect(await command("action", { id: "n_1", action: "place:p1" })).toEqual({ done: true, found: "exact" });
+    expect(ta().value).toBe(QUEUE_TEXT);
+    expect([ta().selectionStart, ta().selectionEnd]).toEqual([pos, pos + 5]);
+    // One no longer kept says so and opens the note.
+    expect(await command("action", { id: "n_1", action: "place:zz" })).toEqual({ done: true, found: "none" });
+    expect(sdk.toast).toHaveBeenLastCalledWith("This place is no longer kept in this note.");
+  });
+
+  it("forgetting a place takes it out of the row, and restorePlace (the Places section's Undo) brings it back", async () => {
+    await mount();
+    sdk.kv.set(spotKey("n_1"), spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Intro")));
+    sdk.kv.set(placesKey("n_1"), addMorePlace(null, "p1", spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Fsync"))));
+    expect(await command("action", { id: "n_1", action: "forgetPlace:p1" })).toEqual({ done: true });
+    expect((sdk.kv.get(placesKey("n_1")) as KeptPlaces).more).toEqual([]);
+    expect(lastRow().actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
+    expect(await command("action", { id: "n_1", action: "restorePlace:p1" })).toEqual({ done: true });
+    expect((sdk.kv.get(placesKey("n_1")) as KeptPlaces).more.map((p) => p.id)).toEqual(["p1"]);
+    expect(lastRow().actions.map((a) => a.id)).toContain("place:p1");
+    // Only once: there is nothing left to bring back.
+    await expect(handler("action")({ id: "n_1", action: "restorePlace:p1" })).rejects.toThrow("That place can't be brought back now.");
+    await expect(handler("action")({ id: "n_1", action: "forgetPlace:nope" })).rejects.toThrow("This place is no longer kept in this note.");
   });
 });

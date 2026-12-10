@@ -365,7 +365,7 @@ export function sourceLinks(note: Pick<Note, "source">): { rel: "cites"; id: str
  * not published here is left out: the sidebar could never name it. A captured note cites the entry it was saved from first
  * (`sourceLinks`), so the Browser tab it came from shows "Cited in" it.
  */
-export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState = () => null): NoteEntry[] {
+export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState = () => null, moreOf: (n: Note) => readonly MorePlaceRow[] = () => []): NoteEntry[] {
   const shown = notes
     .filter((n) => n.pinned && !isTrashed(n))
     .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -375,7 +375,7 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
     const preview = previewOf(n.text, 80);
     const sub = place === "moved" ? (preview ? `Your spot here moved · ${preview}` : "Your spot here moved") : preview;
     const from = [...sourceLinks(n), ...citesOf(n, shown)].slice(0, MAX_CITES);
-    return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place), ...(from.length ? { from } : {}) };
+    return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place, moreOf(n)), ...(from.length ? { from } : {}) };
   });
 }
 
@@ -385,17 +385,26 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
  */
 export type PlaceState = "kept" | "moved" | null;
 
+/** Another place kept in a pinned note (place.ts `morePlaceStates`): its id, its name and whether the note lost it. */
+export interface MorePlaceRow { id: string; name: string; moved: boolean }
+/** At most this many more places in one note (place.ts `MAX_MORE_PLACES`). */
+const MORE_PLACES_MAX = 3;
+
 /**
  * A pinned note's menu, with the same action ids as a pinned Browser tab so Mini's Places section reads both alike:
  * `place` goes back to the kept spot, `spot` keeps where the person is in the open note, `forgetSpot` drops a spot the note
- * lost, `unpin` ends the place. Each acts only on the person's press.
+ * lost, `unpin` ends the place. More places in one note (place.ts): `addPlace` keeps another where the person is, once the
+ * first spot is kept; each one kept is `place:<id>` ("Back to Queue notes, under Durable queues"), or `movedPlace:<id>` when
+ * the note lost it. Each acts only on the person's press.
  */
-export function placeActions(place: PlaceState): { id: string; label: string }[] {
+export function placeActions(place: PlaceState, more: readonly MorePlaceRow[] = []): { id: string; label: string }[] {
   return [
     ...(place === "kept" ? [{ id: "place", label: "Back to where you were" }] : []),
     { id: "unpin", label: "Unpin" },
     { id: "spot", label: "Remember this spot" },
+    ...(place === "kept" && more.length < MORE_PLACES_MAX ? [{ id: "addPlace", label: "Keep another place in this note" }] : []),
     ...(place === "moved" ? [{ id: "forgetSpot", label: "Forget the moved spot" }] : []),
+    ...more.map((p) => (p.moved ? { id: `movedPlace:${p.id}`, label: `Forget the moved place ${p.name}` } : { id: `place:${p.id}`, label: `Back to ${p.name}` })),
   ];
 }
 
