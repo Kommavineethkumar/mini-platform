@@ -1,3 +1,4 @@
+import type { PtySession } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
 import { orderSessions, sidebarEntries } from "../src/sessions";
 
@@ -17,7 +18,7 @@ describe("sidebar entries", () => {
     expect(e[0]).toEqual({ id: "p1", kind: "session", title: "zsh · mini", subtitle: "/home/v/mini", openedAt: 10, state: { active: false } });
   });
   it("names the agent a session runs and says whether it works or waits for you (Labs: Agent status)", () => {
-    const session = (id: string, program: Record<string, unknown> | null, extra: Record<string, unknown> = {}) => ({ id, cwd: "/home/v/mini", shell: "/bin/zsh", status: "running", startedAt: 10, program, ...extra }) as any;
+    const session = (id: string, program: Record<string, unknown> | null, extra: Record<string, unknown> = {}) => ({ id, cwd: "/home/v/mini", shell: "/bin/zsh", status: "running", startedAt: 10, program, ...extra }) as PtySession;
     const list = [
       session("p1", { state: "working", app: "claude", at: 900 }),
       session("p2", { state: "blocked", kind: "permission", app: "codex", at: 900 }),

@@ -17,21 +17,23 @@ describe("the manifest's activities", () => {
   });
   it("an agent waiting for you starts the needs-you alert, one that finished the quiet one, and nothing else starts either", () => {
     const [failed, ended, needs, finished] = ta.activitiesOf(manifest);
+    if (!failed || !ended || !needs || !finished) throw new Error("Terminal declares four activities");
+    const trigger = (a: typeof needs) => {
+      const t = a.triggers[0];
+      if (!t) throw new Error(`${a.id} has no trigger`);
+      return t;
+    };
     const ev = (what: string) => ({ source: "app" as const, name: "agent.attention", data: { title: "zsh · work", agent: "Claude", what, line: "Needs your approval" } });
-    expect(ta.matches(needs!.triggers[0]!, ev("needs-you"))).toBe(true);
-    expect(ta.matches(finished!.triggers[0]!, ev("needs-you"))).toBe(false);
-    expect(ta.matches(needs!.triggers[0]!, ev("done"))).toBe(false);
-    expect(ta.matches(finished!.triggers[0]!, ev("done"))).toBe(true);
-    for (const a of [needs!, finished!]) expect(ta.matches(a.triggers[0]!, ev("error"))).toBe(false);
-    for (const a of [failed!, ended!]) for (const what of ["needs-you", "done"]) expect(ta.matches(a.triggers[0]!, ev(what))).toBe(false);
-    const card = ta.render(needs!, needs!.triggers[0]!, ev("needs-you").data, 10_000, "high") as Record<string, any>;
-    expect(card.title).toBe("Claude needs you");
-    expect(card.subtitle).toBe("Needs your approval");
-    expect(card.compact.text).toBe("Claude needs you");
-    expect(card.proactive).toMatchObject({ privacy: "private" });
-    const done = ta.render(finished!, finished!.triggers[0]!, ev("done").data, 10_000, "low") as Record<string, any>;
-    expect(done.title).toBe("Claude finished");
-    expect(done.subtitle).toBe("zsh · work");
+    expect(ta.matches(trigger(needs), ev("needs-you"))).toBe(true);
+    expect(ta.matches(trigger(finished), ev("needs-you"))).toBe(false);
+    expect(ta.matches(trigger(needs), ev("done"))).toBe(false);
+    expect(ta.matches(trigger(finished), ev("done"))).toBe(true);
+    for (const a of [needs, finished]) expect(ta.matches(trigger(a), ev("error"))).toBe(false);
+    for (const a of [failed, ended]) for (const what of ["needs-you", "done"]) expect(ta.matches(trigger(a), ev(what))).toBe(false);
+    expect(ta.render(needs, trigger(needs), ev("needs-you").data, 10_000, "high")).toMatchObject({
+      title: "Claude needs you", subtitle: "Needs your approval", compact: { text: "Claude needs you" }, proactive: { privacy: "private" },
+    });
+    expect(ta.render(finished, trigger(finished), ev("done").data, 10_000, "low")).toMatchObject({ title: "Claude finished", subtitle: "zsh · work", proactive: { privacy: "private" } });
   });
   it("a failed end starts the failed alert, a clean one the quiet one", () => {
     const [failed, ended] = ta.activitiesOf(manifest);

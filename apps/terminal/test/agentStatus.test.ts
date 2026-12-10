@@ -8,6 +8,11 @@ import { type SessionView, dotState, sidebarEntries, subline, toView } from "../
 const NOW = 1_000_000;
 const session = (extra: Record<string, unknown> = {}): PtySession => ({ id: "p1", status: "running", cwd: "/home/v/work", shell: "/bin/zsh", startedAt: 10, ...extra }) as PtySession;
 const reported = (program: Record<string, unknown>, extra: Record<string, unknown> = {}) => session({ program: { at: NOW - 1000, ...program }, ...extra });
+function must<T>(v: T | null | undefined): T {
+  if (v == null) throw new Error("expected a value");
+  return v;
+}
+const resolved = (s: PtySession) => must(resolveAgent(s, NOW));
 const view = (extra: Partial<AgentView> = {}): AgentView => ({ name: "Claude", state: "working", evidence: "reported", quiet: false, stale: false, ...extra });
 const row = (agent?: AgentView, extra: Partial<SessionView> = {}): SessionView => ({ id: "p1", title: "zsh · work", cwd: "/home/v/work", pid: 7, ended: false, exitCode: null, startedAt: 10, ...(agent ? { agent } : {}), ...extra });
 
@@ -28,16 +33,16 @@ describe("resolveAgent", () => {
   });
   it("keeps what a blocked program waits for only when it is a kind Mini knows", () => {
     for (const kind of ["permission", "question", "auth"]) expect(resolveAgent(reported({ state: "blocked", kind }), NOW)?.kind).toBe(kind);
-    const unknown = resolveAgent(reported({ state: "blocked", kind: "network" }), NOW)!;
+    const unknown = resolved(reported({ state: "blocked", kind: "network" }));
     expect(unknown.state).toBe("needs-you");
     expect("kind" in unknown).toBe(false);
     // A kind means something only while blocked.
-    expect("kind" in resolveAgent(reported({ state: "working", kind: "permission" }), NOW)!).toBe(false);
+    expect("kind" in resolved(reported({ state: "working", kind: "permission" }))).toBe(false);
   });
   it("carries the note and the progress, and drops a progress that is not 0 to 100", () => {
     expect(resolveAgent(reported({ state: "working", msg: "Running tests", progress: 40 }), NOW)).toMatchObject({ msg: "Running tests", progress: 40 });
-    for (const progress of [-1, 101, "40", null, Number.NaN]) expect("progress" in resolveAgent(reported({ state: "working", progress }), NOW)!).toBe(false);
-    for (const msg of ["", 7, null]) expect("msg" in resolveAgent(reported({ state: "working", msg }), NOW)!).toBe(false);
+    for (const progress of [-1, 101, "40", null, Number.NaN]) expect("progress" in resolved(reported({ state: "working", progress }))).toBe(false);
+    for (const msg of ["", 7, null]) expect("msg" in resolved(reported({ state: "working", msg }))).toBe(false);
   });
   it("falls to the title for a state it does not know, and never throws on a malformed report", () => {
     expect(resolveAgent(reported({ state: "thinking", app: "claude" }), NOW)).toBeNull();
@@ -47,13 +52,13 @@ describe("resolveAgent", () => {
     for (const program of [null, "x", 7, [], {}, { state: 3 }]) expect(resolveAgent(session({ program }), NOW)).toBeNull();
   });
   it("is quiet only for `working`, and only past QUIET_MS without output", () => {
-    const at = (state: string, lastOutputAt?: number) => resolveAgent(reported({ state }, lastOutputAt === undefined ? {} : { lastOutputAt }), NOW)!;
+    const at = (state: string, lastOutputAt?: number) => resolved(reported({ state }, lastOutputAt === undefined ? {} : { lastOutputAt }));
     expect(at("working", NOW - QUIET_MS).quiet).toBe(false);
     expect(at("working", NOW - QUIET_MS - 1)).toMatchObject({ quiet: true, quietMin: 1 });
     expect(at("working", NOW - 200_000)).toMatchObject({ quiet: true, quietMin: 3 });
     expect(at("working").quiet).toBe(false);
     expect("quietMin" in at("working", NOW - 5)).toBe(false);
-    expect(resolveAgent(reported({ state: "working" }, { lastOutputAt: null }), NOW)!.quiet).toBe(false);
+    expect(resolved(reported({ state: "working" }, { lastOutputAt: null })).quiet).toBe(false);
     for (const s of ["blocked", "done", "error", "idle"]) expect(at(s, NOW - QUIET_MS - 1).quiet).toBe(false);
   });
 });
@@ -101,15 +106,15 @@ describe("agentName", () => {
 });
 
 describe("staleness", () => {
-  const blocked = (lastOutputAt: number) => resolveAgent(reported({ state: "blocked", kind: "permission", app: "claude", at: 50_000 }, { lastOutputAt }), NOW)!;
+  const blocked = (lastOutputAt: number) => resolved(reported({ state: "blocked", kind: "permission", app: "claude", at: 50_000 }, { lastOutputAt }));
   it("a report the terminal has printed past for more than the grace is history", () => {
     expect(blocked(50_000 + STALE_GRACE_MS).stale).toBe(false);
     expect(blocked(50_000 + STALE_GRACE_MS + 1).stale).toBe(true);
-    for (const state of ["done", "error"]) expect(resolveAgent(reported({ state, at: 50_000 }, { lastOutputAt: 60_000 }), NOW)!.stale).toBe(true);
+    for (const state of ["done", "error"]) expect(resolved(reported({ state, at: 50_000 }, { lastOutputAt: 60_000 })).stale).toBe(true);
     // A working or idle program is not waiting on anyone, and without either time there is nothing to compare.
-    for (const state of ["working", "idle"]) expect(resolveAgent(reported({ state, at: 50_000 }, { lastOutputAt: 60_000 }), NOW)!.stale).toBe(false);
-    expect(resolveAgent(reported({ state: "done", at: 50_000 }), NOW)!.stale).toBe(false);
-    expect(resolveAgent(session({ program: { state: "done" }, lastOutputAt: 60_000 }), NOW)!.stale).toBe(false);
+    for (const state of ["working", "idle"]) expect(resolved(reported({ state, at: 50_000 }, { lastOutputAt: 60_000 })).stale).toBe(false);
+    expect(resolved(reported({ state: "done", at: 50_000 })).stale).toBe(false);
+    expect(resolved(session({ program: { state: "done" }, lastOutputAt: 60_000 })).stale).toBe(false);
   });
   it("a stale view asks for nothing and is worded as what was last said", () => {
     const fresh = blocked(50_000 + STALE_GRACE_MS);
@@ -118,8 +123,8 @@ describe("staleness", () => {
     expect(dotState(row(stale))).toBe("idle");
     expect(dotState(row(stale, { running: true }))).toBe("busy");
     expect(dotState(row(view({ state: "error", stale: true })))).toBe("idle");
-    expect(sidebarEntries([row(fresh)], null)[0]!.state?.unread).toBe(true);
-    expect(sidebarEntries([row(stale)], null)[0]!.state?.unread).toBe(false);
+    expect(sidebarEntries([row(fresh)], null)[0]?.state?.unread).toBe(true);
+    expect(sidebarEntries([row(stale)], null)[0]?.state?.unread).toBe(false);
     expect(agentAlert(view(), fresh, "zsh · work", false)).not.toBeNull();
     expect(agentAlert(view(), stale, "zsh · work", false)).toBeNull();
     expect(agentAlert(view(), view({ state: "done", stale: true }), "zsh · work", false)).toBeNull();
@@ -197,7 +202,7 @@ describe("agentAlert", () => {
     expect(agentAlert(undefined, view({ state: "error" }), "t", false)).toBeNull();
   });
   it("cuts the title to 60 like the shell-ended alert", () => {
-    const a = agentAlert(view(), needs, "x".repeat(80), false)!;
+    const a = must(agentAlert(view(), needs, "x".repeat(80), false));
     expect(a.data.title).toBe("x".repeat(60));
     expect(a.fallback.title).toBe(`Claude needs you: ${"x".repeat(60)}`);
   });
@@ -208,7 +213,7 @@ describe("agentAlert", () => {
       expect(a).not.toBeNull();
       expect(JSON.stringify(a)).not.toContain(msg);
     }
-    const agent = resolveAgent(reported({ state: "working", app: "claude", msg }), NOW)!;
+    const agent = resolved(reported({ state: "working", app: "claude", msg }));
     expect(agent.msg).toBe(msg);
     expect(JSON.stringify(sidebarEntries([row(agent)], "p1"))).not.toContain(msg);
     expect(subline(row(agent), true)).toContain(msg);
