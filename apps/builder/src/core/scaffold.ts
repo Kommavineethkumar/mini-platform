@@ -70,20 +70,28 @@ export function widgetTitlesFor(bp: string, name: string): Record<string, string
 const sentence = (s: string) => { const t = s.trim().replace(/\s+/g, " ").replace(/[.!?]+$/, ""); return t ? (titleCase(t) + ".").slice(0, 300) : ""; };
 const hostsIn = (text: string) => parseHosts((text.match(/\b(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?=[\s/,.;:)]|$)/gi) ?? []).map((h) => h.replace(/^https?:\/\//i, "")).join(" "));
 
-/** Builder's own plan for a sentence. The same sentence always gives the same plan. */
-export function planFromPrompt(prompt: string): Plan {
+/** How many of each blueprint's words the sentence uses, in the order of SIGNALS. */
+export const blueprintScores = (prompt: string): { id: string; n: number; why: string }[] =>
+  SIGNALS.map((s) => ({ id: s.id, why: s.why, n: (prompt.match(s.words) ?? []).length }));
+
+/**
+ * Builder's own plan for a sentence. The same sentence always gives the same plan. `on` plans the same sentence on that blueprint
+ * instead of the one its words pick (Rapid shows several takes on one sentence); an id that is not a blueprint is left out.
+ */
+export function planFromPrompt(prompt: string, on?: string): Plan {
   const text = prompt.trim();
-  const scored = SIGNALS.map((s) => ({ ...s, n: (text.match(s.words) ?? []).length }));
+  const scored = blueprintScores(text);
   const best = scored.reduce((a, b) => (b.n > a.n ? b : a), scored[0]!);
   const pick = best.n > 0 ? best : scored.find((s) => s.id === "live")!;
-  const b = blueprint(pick.id);
+  const other = on !== undefined && on !== pick.id && BLUEPRINTS.some((x) => x.id === on) ? on : null;
+  const b = blueprint(other ?? pick.id);
   const name = nameFromPrompt(text);
   const surfaces = b.offers.filter((s) => b.surfaces.includes(s) || wants(text, s));
   return {
     blueprint: b.id, name, description: sentence(text) || b.draft.description, ns: nsFromName(name, b.ns), surfaces,
     widgetTitles: surfaces.includes("widget") ? widgetTitlesFor(b.id, name) : {},
     hosts: b.draft.capabilities.some((c) => c.id === "net.fetch") ? hostsIn(text) : [],
-    why: best.n > 0 ? pick.why : "nothing more specific matched, so it starts as a tracker with widgets",
+    why: other ? "another way to build the same sentence" : best.n > 0 ? pick.why : "nothing more specific matched, so it starts as a tracker with widgets",
     source: "template",
   };
 }

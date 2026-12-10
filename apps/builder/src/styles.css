@@ -340,3 +340,12 @@ select.inp { padding-right: var(--sp-2); }
 .budget progress::-moz-progress-bar {
   background: var(--accent);
 }
+
+/* Rapid (Labs): the takes on one sentence, side by side, each in the preview. */
+.rp { display: grid; gap: var(--sp-25); min-width: 0; }
+.rp-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-25); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.rp-take { display: grid; gap: var(--sp-15); align-content: start; min-width: 0; padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--raised); }
+.rp-take[data-near="true"] { border-color: var(--accent); }
+.rp-h { display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; }
+.rp-stage { min-width: 0; border-radius: var(--r-in); overflow: hidden; }
+.rp-stage .frame { height: 260px; }
