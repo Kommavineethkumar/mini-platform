@@ -3,6 +3,7 @@
 // pointer, without looking at every shape.
 import { boxesOf, connectorPath, distanceTo, type BoxAt, type ConnectorPath } from "./connector";
 import { buildTree, isConnector, type BoxShape, type Doc, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
+import { mindForest } from "./mindTree";
 import type { Handle } from "./tools";
 import { IDENTITY, apply, boxBounds, invert, isTranslation, localMatrix, multiply, sameMat, type Mat, type Pt } from "./transform";
 
@@ -84,6 +85,15 @@ export class Layout implements World {
   private world = new Map<ShapeId, Mat>();
   private box = new Map<ShapeId, Rect>();
   private lines = new Map<ShapeId, ConnectorPath>();
+
+  /** What a folded mind map branch keeps out of sight (mindTree.ts): in the doc, but not drawn and not hit. */
+  get hidden(): ReadonlySet<ShapeId> { return mindForest(this.doc).hidden; }
+  /** The shapes whose bounds may touch `r` and that are on show: every hit test and the painter ask here. */
+  seen(r: Rect): ShapeId[] {
+    const { hidden } = this, out: ShapeId[] = [];
+    for (const id of this.index.query(r)) if (!hidden.has(id)) out.push(id);
+    return out;
+  }
 
   constructor(public doc: Doc = new Map(), public tree: Tree = buildTree(doc)) {
     for (const id of tree.children.get("root") ?? []) this.place(id, IDENTITY, true);
@@ -211,7 +221,7 @@ export function contains(s: BoxShape, m: Mat, px: number, py: number, slop = 0):
 /** The topmost shape under a point, by paint rank. */
 export function hitTest(layout: Layout, px: number, py: number, slop = 0): ShapeId | null {
   let best: ShapeId | null = null, top = -1;
-  for (const id of layout.index.query({ x: px - slop, y: py - slop, w: slop * 2, h: slop * 2 })) {
+  for (const id of layout.seen({ x: px - slop, y: py - slop, w: slop * 2, h: slop * 2 })) {
     const s = layout.doc.get(id), r = layout.tree.rank.get(id) ?? -1;
     if (!s || r <= top) continue;
     if (isConnector(s)) {
@@ -229,7 +239,7 @@ export function hitTest(layout: Layout, px: number, py: number, slop = 0): Shape
 /** The topmost box shape under a point that a connector's end can sit on: not a connector, and not a frame (a press inside a frame means its ground, not the frame). */
 export function boxAtPoint(layout: Layout, px: number, py: number, skip: ShapeId | null = null): ShapeId | null {
   let best: ShapeId | null = null, top = -1;
-  for (const id of layout.index.query({ x: px, y: py, w: 0, h: 0 })) {
+  for (const id of layout.seen({ x: px, y: py, w: 0, h: 0 })) {
     const s = layout.doc.get(id), m = layout.transform(id), r = layout.tree.rank.get(id) ?? -1;
     if (s && m && id !== skip && !isConnector(s) && s.kind !== "frame" && r > top && contains(s, m, px, py)) { best = id; top = r; }
   }
@@ -256,7 +266,7 @@ export function handleAt(r: Rect, px: number, py: number, slop: number): Handle 
 /** Shapes wholly inside a marquee. */
 export function within(layout: Layout, r: Rect): ShapeId[] {
   const out: ShapeId[] = [];
-  for (const id of layout.index.query(r)) {
+  for (const id of layout.seen(r)) {
     const b = layout.bounds(id);
     if (b && b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h) out.push(id);
   }

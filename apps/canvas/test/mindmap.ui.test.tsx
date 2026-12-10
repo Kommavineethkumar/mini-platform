@@ -1,0 +1,284 @@
+// @vitest-environment happy-dom
+// Mind maps on screen (mindmap.tsx wired into App.tsx): a map built from the keyboard, the text field handing Enter and Tab
+// to the map, an outline pasted onto the board, a node dragged onto another, and ordinary shapes keeping their keys.
+// The room is the SDK's real personal one over a fake kv.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { personalCollabScope, type CollabScope } from "@mini/types";
+
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+vi.mock("@mini/sdk", async (actual) => {
+  const real = await actual<typeof import("@mini/sdk")>();
+  const handle = () => () => {};
+  return {
+    ...real,
+    mini: {
+      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
+      view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      ui: { setTitle: () => {}, toast: vi.fn() },
+      activeInterval: () => () => {},
+    },
+  };
+});
+import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { App } from "../src/App";
+import type { CanvasRoom } from "../src/collab";
+import { isBox, isConnector, validShape, type BoxShape, type Shape, type ShapeId } from "../src/model";
+import { isMindNode, mindForest } from "../src/mindTree";
+
+const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
+function fakeKv() {
+  const store = new Map<string, unknown>();
+  return {
+    async get(key: string) { const v = store.get(key); return v === undefined ? undefined : copy(v); },
+    async set(key: string, value: unknown) { store.set(key, copy(value)); },
+    async delete(key: string) { store.delete(key); },
+    async compareExchange(key: string, expected: unknown, replacement: unknown) {
+      if (JSON.stringify(store.get(key)) !== JSON.stringify(expected)) return false;
+      if (replacement === undefined) store.delete(key); else store.set(key, copy(replacement));
+      return true;
+    },
+    async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+}
+const rect = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
+
+for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
+  Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
+}
+HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, {
+  get: (_t, k) => (k === "measureText" ? (t: string) => ({ width: 7 * String(t).length }) : () => {}),
+  set: () => true,
+})) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+const scope: CollabScope = personalCollabScope("local:ws_1", { workspace: "My space" });
+let host: CollabHost;
+const el = document.createElement("div");
+document.body.append(el);
+const tick = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const canvas = () => { const c = el.querySelector("canvas"); if (!c) throw new Error("no canvas"); return c; };
+/** The view starts at world (-40, -40), zoom 1, and the canvas sits at the page origin: client = world + 40. */
+const pointer = async (type: string, wx: number, wy: number, o: PointerEventInit = {}) => {
+  await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: wx + 40, clientY: wy + 40, bubbles: true, button: 0, pointerId: 1, ...o })); });
+};
+const press = async (wx: number, wy: number) => { await pointer("pointerdown", wx, wy); await pointer("pointerup", wx, wy); await tick(); };
+const drag = async (from: [number, number], to: [number, number]) => {
+  await pointer("pointerdown", ...from);
+  await pointer("pointermove", (from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
+  await pointer("pointermove", ...to);
+  await pointer("pointerup", ...to);
+  await tick();
+};
+/** A key pressed with the board focused. */
+const key = async (k: string, o: KeyboardEventInit = {}) => { await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); }); await tick(); };
+const field = () => el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text"]');
+const typing = () => { const f = field(); if (!f) throw new Error("no text field is open"); return f; };
+/** Types into the open text field, then presses `k` in it. */
+const type = async (text: string, k?: string) => {
+  const f = typing();
+  await act(async () => { f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); });
+  if (k) await act(async () => { f.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  await tick();
+};
+const click = async (label: string) => {
+  const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label);
+  if (!b) throw new Error(`no button "${label}"`);
+  await act(async () => { b.click(); });
+  await tick();
+};
+const paste = async (text: string) => {
+  const e = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(e, "clipboardData", { value: { getData: (t: string) => (t === "text/plain" ? text : "") } });
+  await act(async () => { document.body.dispatchEvent(e); });
+  await tick(40);
+};
+/** What the room holds now, read through a second handle on the same store. */
+const stored = async () => {
+  const room = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" })) as unknown as CanvasRoom;
+  const doc = new Map(room.entries().map((e) => [e.id as ShapeId, e.value]));
+  room.close();
+  return doc;
+};
+/** The maps on the board as text: each node's label, its children in brackets, in order. */
+const maps = async () => {
+  const doc = await stored(), f = mindForest(doc);
+  const show = (id: ShapeId): string => {
+    const n = f.nodes.get(id), s = doc.get(id);
+    const kids = n?.children.map(show) ?? [];
+    return `${isBox(s) ? s.text ?? "" : "?"}${kids.length ? `(${kids.join(",")})` : ""}`;
+  };
+  return f.roots.map(show).sort();
+};
+const boxOf = async (label: string) => {
+  const s = [...(await stored()).values()].find((v) => isBox(v) && v.text === label);
+  if (!isBox(s)) throw new Error(`no node "${label}"`);
+  return s;
+};
+const mid = (b: BoxShape): [number, number] => [b.x + b.w / 2, b.y + b.h / 2];
+const lines = async () => [...(await stored()).values()].filter(isConnector).length;
+
+beforeEach(async () => {
+  const kv = fakeKv();
+  host = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
+  const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, opts)) as MiniCollab["room"], setMode: vi.fn() };
+  mocks.collab = collab;
+  // One plain shape, far from the middle of the view, to show that the keys leave ordinary shapes alone.
+  const room = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" })) as unknown as CanvasRoom;
+  await room.batch([{ op: "set", id: "me1:1", value: rect({ x: 600, y: 440, text: "plain" }) }]);
+  room.close();
+  await act(async () => { render(<App />, el); });
+  await tick(40);
+});
+afterEach(() => { render(null, el); });
+
+/** Plan with children A and B, B selected and nothing being typed. */
+const plan = async () => {
+  await click("New mind map");
+  await type("Plan", "Tab");
+  await type("A", "Enter");
+  await key("Enter");
+  await type("B", "Enter");
+};
+
+describe("building a mind map from the keyboard", () => {
+  it("starts a root mid-view with its text open, and Tab while typing commits and adds a child", async () => {
+    await click("New mind map");
+    expect(field()).not.toBeNull();
+    await type("Plan", "Tab");
+    expect(field()?.value).toBe("");
+    await type("A", "Enter");
+    expect(field()).toBeNull();
+    expect(await maps()).toEqual(["Plan(A)"]);
+    const root = await boxOf("Plan");
+    expect(isMindNode(root)).toBe(true);
+    // The view is 800 by 600 from (-40, -40): its middle is (360, 260).
+    expect(Math.abs(root.y + root.h / 2 - 260)).toBeLessThanOrEqual(1);
+    expect(Math.abs(root.x + root.w / 2 - 360)).toBeLessThanOrEqual(1);
+    expect(await lines()).toBe(1);
+  });
+
+  it("adds siblings below with Enter and above with Shift+Enter, and children with Tab", async () => {
+    await plan();
+    expect(await maps()).toEqual(["Plan(A,B)"]);
+    await key("Enter", { shiftKey: true });
+    await type("Between", "Enter");
+    expect(await maps()).toEqual(["Plan(A,Between,B)"]);
+    await key("Tab");
+    await type("Deep", "Enter");
+    expect(await maps()).toEqual(["Plan(A,Between(Deep),B)"]);
+    expect(await lines()).toBe(4);
+  });
+
+  it("walks the tree with the arrows, and F2 or a character opens the text", async () => {
+    await plan();
+    await key("ArrowUp");
+    await key("F2");
+    expect(typing().value).toBe("A");
+    await type("A", "Enter");
+    await key("ArrowLeft");
+    await key("F2");
+    expect(typing().value).toBe("Plan");
+    await type("Plan", "Enter");
+    await key("ArrowRight");
+    await key("x");
+    expect(typing().value).toBe("x");
+    await type("xy", "Enter");
+    expect((await maps())[0]).toMatch(/^Plan\((xy,[AB]|[AB],xy)\)$/);
+  });
+
+  it("reorders with Alt+Up and Alt+Down", async () => {
+    await plan();
+    await key("ArrowUp", { altKey: true });
+    expect(await maps()).toEqual(["Plan(B,A)"]);
+    await key("ArrowDown", { altKey: true });
+    expect(await maps()).toEqual(["Plan(A,B)"]);
+  });
+
+  it("deletes a node with its branch in one undo step", async () => {
+    await plan();
+    await key("Tab");
+    await type("B1", "Enter");
+    await key("ArrowLeft");
+    await key("Delete");
+    expect(await maps()).toEqual(["Plan(A)"]);
+    expect(await lines()).toBe(1);
+    await key("z", { ctrlKey: true });
+    expect(await maps()).toEqual(["Plan(A,B(B1))"]);
+    expect(await lines()).toBe(3);
+  });
+
+  it("folds a branch with Ctrl+. and brings it back, keeping what is under it", async () => {
+    await plan();
+    await key("Tab");
+    await type("B1", "Enter");
+    await key("ArrowLeft");
+    await key(".", { ctrlKey: true });
+    expect((await boxOf("B")).mind?.folded).toBe(true);
+    expect(await maps()).toEqual(["Plan(A,B(B1))"]);
+    await key(".", { ctrlKey: true });
+    expect((await boxOf("B")).mind?.folded).toBeUndefined();
+  });
+
+  it("lays the map out again when text makes a node wider, in the step that changed the text", async () => {
+    await plan();
+    const before = await boxOf("A");
+    await key("ArrowLeft");
+    await key("F2");
+    await type("A plan with a much longer name", "Enter");
+    const root = await boxOf("A plan with a much longer name"), after = await boxOf("A");
+    expect(root.w).toBeGreaterThan(before.w);
+    expect(after.x).toBeGreaterThanOrEqual(root.x + root.w);
+    await key("z", { ctrlKey: true });
+    expect((await boxOf("A")).x).toBe(before.x);
+    expect((await boxOf("Plan")).text).toBe("Plan");
+  });
+});
+
+describe("shapes that are not mind map nodes", () => {
+  it("keep today's keys: Tab and Enter add nothing, and a character opens no text", async () => {
+    await press(650, 490);
+    const before = (await stored()).size;
+    await key("Tab");
+    await key("Enter");
+    await key("x");
+    await key("F2");
+    expect(field()).toBeNull();
+    expect((await stored()).size).toBe(before);
+    expect(await maps()).toEqual([]);
+    await key("Delete");
+    expect((await stored()).size).toBe(before - 1);
+  });
+});
+
+describe("outlines and dragging", () => {
+  it("pastes an indented outline as a mind map", async () => {
+    await paste("- Plan\n  - Build\n    - Parser\n  - Ship");
+    expect(await maps()).toEqual(["Plan(Build(Parser),Ship)"]);
+    expect(await lines()).toBe(3);
+  });
+
+  it("leaves a single pasted line alone", async () => {
+    await paste("just some words");
+    expect(await maps()).toEqual([]);
+  });
+
+  it("hangs a node dragged onto another under it, with its branch", async () => {
+    await plan();
+    await key("Tab");
+    await type("B1", "Enter");
+    const a = await boxOf("A"), b = await boxOf("B");
+    await drag(mid(b), mid(a));
+    expect(await maps()).toEqual(["Plan(A(B(B1)))"]);
+    expect(await lines()).toBe(3);
+  });
+
+  it("makes a branch dragged onto empty space a map of its own", async () => {
+    await plan();
+    const b = await boxOf("B");
+    await drag(mid(b), [60, 60]);
+    expect(await maps()).toEqual(["B", "Plan(A)"]);
+    expect(await lines()).toBe(1);
+  });
+});
