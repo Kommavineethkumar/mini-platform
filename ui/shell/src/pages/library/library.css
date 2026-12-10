@@ -231,3 +231,10 @@
 :root[data-motion="reduced"] .st-door { animation: none; }
 :root[data-motion="reduced"] .st-shop { transition: none; }
 @media (forced-colors: active) { .st-aw, .st-road { forced-color-adjust: none; } .st-shop[data-state="boarded"] .st-icon { filter: none; } .st-plaque { border-color: CanvasText; } }
+
+/* LIB-23 (labs.libblocked): the plain line in place of Get on a blocked or yanked card, and the same words in the detail sheet. */
+.lib-block { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); overflow-wrap: anywhere; }
+.lib-block b { font-weight: var(--fw-semibold); color: var(--ink); }
+.lib-block q { font-style: italic; }
+.lib-block-sheet { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); }
+.lib-block-sheet[data-kind="yanked"] { background: var(--warn-wash); }
