@@ -5,6 +5,7 @@ import { Icon, IconSwapButton } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { memo } from "preact/compat";
 import { copyText } from "./copy";
+import { CodeCallOpen } from "./copyCall";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 const WORD = /[A-Za-z0-9]/;
@@ -183,6 +184,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
           <pre class="md-pre" data-lang={lang || undefined}><code>{code}</code></pre>
           <div class="md-pre-tools">
             {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
+            <CodeCallOpen code={code} />
             <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
           </div>
         </div>,

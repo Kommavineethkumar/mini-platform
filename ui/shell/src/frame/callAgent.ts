@@ -8,11 +8,14 @@
 //   on a Mac) its pinned action tiles and its widgets' action buttons tell their line instead of running. With the keyboard in
 //   its frame the shell hears neither the show-calls chord nor Escape, so the Dashboard says what the person pressed there:
 //   `calls.show {show}`, read from the Dashboard only and only with the lab on. It turns the window's toggle, nothing else.
-// It only shows and copies a line; nothing runs, and nothing the Agent may do changes.
+// - The Agent's "Open in the bar" sends a line it shows (`calls.open {line}`), and the shell puts it in ⌘K's bar as if pasted,
+//   only while the Agent's frame has the keyboard (callOpen.ts). The palette's confirm step is still the only thing that runs it.
+// It only shows, copies and opens a line; nothing runs, and nothing the Agent may do changes.
 import { effect } from "@preact/signals";
 import { labCopyCall } from "../state/labSignals";
 import { broadcast, handleCentrally, onFrameReady, post } from "./bridge";
 import { callsToggled } from "./callView";
+import { openCallLine, wireCallOpen } from "./callOpen";
 
 /** The Agent app (the same id as `AGENT_APP` in state/labs.ts, kept here so this module stays small). */
 const AGENT = "dev.mini.agent";
@@ -59,4 +62,7 @@ export function wireCallAgent(): void {
     if (ctx.appId !== DASHBOARD || !labCopyCall.peek()) return;
     if (callsToggled.peek() !== msg.show) callsToggled.value = msg.show;
   });
+  // A line the Agent shows, opened in the bar on the person's press there. Refused quietly: nothing runs either way.
+  wireCallOpen();
+  handleCentrally("calls.open", (ctx, msg) => { openCallLine(ctx, msg.line); });
 }

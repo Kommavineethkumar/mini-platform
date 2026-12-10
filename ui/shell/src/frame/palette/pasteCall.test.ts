@@ -74,6 +74,24 @@ describe("parseCallLine", () => {
   });
 });
 
+describe("parseCallLine: options the CLI reads anywhere", () => {
+  it("takes --profile's value as the option's, not as the input, and lists it as not used", () => {
+    expect(parseCallLine(`mini call notes.create.v2 '{"title":"a"}' --profile work`)).toEqual({ actionId: "notes.create.v2", input: { title: "a" }, ignored: ["--profile work"] });
+    expect(parseCallLine("mini call notes.list.v1 --profile=work --no-wait")).toEqual({ actionId: "notes.list.v1", input: {}, ignored: ["--profile work", "--no-wait"] });
+  });
+
+  it("reads options written before the action", () => {
+    expect(parseCallLine(`mini call --as-agent Scout --profile work notes.create.v2 '{"title":"a"}'`)).toEqual({ actionId: "notes.create.v2", input: { title: "a" }, asAgent: "Scout", ignored: ["--profile work"] });
+    expect(parseCallLine("mini call --no-wait")?.error).toBe("This line does not name an action.");
+    expect(parseCallLine("mini call --as-agent")?.error).toBe("This line does not name an action.");
+  });
+
+  it("says a line that reads its input from the terminal cannot be performed here", () => {
+    expect(parseCallLine("mini call notes.create.v2 - < note.json")?.error).toContain("Mini performs only a single mini call line");
+    expect(parseCallLine("mini call notes.create.v2 -")?.error).toBe("This line reads its input from the terminal, which Mini cannot see. Put the JSON in the line instead.");
+  });
+});
+
 describe("pastedValues", () => {
   it("fills the form from the line, by type, and lists keys the action does not take", () => {
     const { values, unfilled, left } = pastedValues(fields, { title: "Plan", size: 4, pinned: true, tone: "cool", extra: 1 });
