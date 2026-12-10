@@ -92,6 +92,9 @@ impl ChannelAdapter for Telegram {
     fn max_text(&self) -> usize {
         4096
     }
+    fn setup_help(&self) -> &'static str {
+        "Create a bot with @BotFather in Telegram and paste its token here."
+    }
 
     fn identify<'a>(&'a self, token: &'a str) -> BoxFut<'a, Identity> {
         Box::pin(async move {
@@ -223,6 +226,7 @@ struct User {
 
 #[cfg(test)]
 mod tests {
+    use super::super::adapter::CredentialField;
     use super::*;
     use axum::{extract::{Path, State}, http::StatusCode, routing::post, Json, Router};
     use std::{collections::HashMap, sync::{Arc, Mutex}};
@@ -299,6 +303,11 @@ mod tests {
         assert_eq!(telegram.id(), "telegram");
         assert_eq!(telegram.name(), "Telegram");
         assert_eq!(telegram.max_text(), 4096);
+        // What Settings shows: one bot token, where to get it, and what the pairing row calls an account's id.
+        assert_eq!(telegram.credentials(), [CredentialField { key: "token", label: "Bot token", help: "" }]);
+        assert_eq!(telegram.setup_help(), "Create a bot with @BotFather in Telegram and paste its token here.");
+        assert_eq!(telegram.account_label(), "Telegram ID");
+        assert_eq!(telegram.unavailable(), None);
         assert_eq!(telegram.base, "https://api.telegram.org");
         assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(40));
     }

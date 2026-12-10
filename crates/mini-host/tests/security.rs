@@ -888,11 +888,22 @@ async fn an_app_needs_channels_read_to_list_channels() {
         assert_eq!(st, 403, "{who}: {r}");
     }
     // Optional fields are left out, never null.
-    let fresh = json!([{ "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false, "accounts": [] }]);
-    for token in [&reader, &t.shell, &t.host.cli_token] {
+    let fresh = json!([{
+        "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false,
+        "credentials": [{ "key": "token", "label": "Bot token", "help": "" }],
+        "available": true,
+        "setupHelp": "Create a bot with @BotFather in Telegram and paste its token here.",
+        "accountLabel": "Telegram ID",
+        "accounts": [],
+    }]);
+    for token in [&t.shell, &t.host.cli_token] {
         let (st, r) = t.get(CHANNELS, token).await;
         assert_eq!((st, &r["channels"]), (200, &fresh), "{r}");
     }
+    // An app is told whether the platform can run here, and nothing else about its setup.
+    let (st, r) = t.get(CHANNELS, &reader).await;
+    let seen = json!([{ "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false, "available": true, "accounts": [] }]);
+    assert_eq!((st, &r["channels"]), (200, &seen), "{r}");
     t.host.stop().await.unwrap();
 }
 
@@ -1004,7 +1015,15 @@ async fn a_saved_channel_token_is_never_returned_and_forgetting_keeps_the_channe
     bodies.push(r);
     let (st, r) = t.get(CHANNELS, &t.shell).await;
     assert_eq!(st, 200, "{r}");
-    assert_eq!(r["channels"], json!([{ "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false, "accounts": [] }]), "{r}");
+    let fresh = json!([{
+        "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false,
+        "credentials": [{ "key": "token", "label": "Bot token", "help": "" }],
+        "available": true,
+        "setupHelp": "Create a bot with @BotFather in Telegram and paste its token here.",
+        "accountLabel": "Telegram ID",
+        "accounts": [],
+    }]);
+    assert_eq!(r["channels"], fresh, "{r}");
     bodies.push(r);
     for body in bodies {
         assert!(!body.to_string().contains("AAH-secret"), "the token came back: {body}");

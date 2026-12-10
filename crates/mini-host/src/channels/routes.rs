@@ -8,9 +8,10 @@
 //! - an app, or an agent run of that app, holding `channels.send`: send, at most [`SENDS_PER_MINUTE`] a minute, and
 //!   every message that makes in the chat starts with the line naming the app ([`attribution`]).
 //!
-//! The bot token goes in through `PUT` and never comes back: not in a body, an error or a log line.
+//! A credential (a bot token, or a platform's several fields) goes in through `PUT` and never comes back: not
+//! in a body, an error or a log line.
 
-use super::{state::AccountState, text, RunState, Snapshot};
+use super::{adapter::CredentialField, secret, state::AccountState, text, RunState, Snapshot};
 use crate::{
     api::JsonBody,
     apps,
@@ -31,10 +32,11 @@ use mini_store::TokenKind;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use zeroize::Zeroizing;
 
 pub const READ_CAPABILITY: &str = "channels.read";
 pub const SEND_CAPABILITY: &str = "channels.send";
@@ -120,6 +122,15 @@ struct ChannelView<'a> {
     has_token: bool,
     enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    credentials: Option<&'a [CredentialField]>,
+    available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unavailable_reason: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup_help: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_label: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     bot: Option<BotView<'a>>,
     accounts: Vec<AccountView<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,6 +168,8 @@ fn rfc3339(ms: i64) -> String {
 
 /// One channel as the wire carries it. The owner sees all of it. An app sees neither the pairing, nor who is
 /// connected, nor which bot the channel is: its accounts are the connected ones, each as `{ state, since }`.
+/// Of what a platform says about itself an app sees `available` and nothing more: not the credential
+/// fields, the reason, the setup help or the account label. Nobody sees a credential's value.
 fn channel(snapshot: &Snapshot, owner: bool) -> ApiResult<Value> {
     let accounts = snapshot
         .accounts
@@ -177,6 +190,11 @@ fn channel(snapshot: &Snapshot, owner: bool) -> ApiResult<Value> {
         error: snapshot.error.as_deref(),
         has_token: snapshot.has_token,
         enabled: snapshot.enabled,
+        credentials: owner.then_some(snapshot.credentials),
+        available: snapshot.unavailable.is_none(),
+        unavailable_reason: snapshot.unavailable.as_deref().filter(|_| owner),
+        setup_help: owner.then_some(snapshot.setup_help),
+        account_label: owner.then_some(snapshot.account_label.as_str()),
         bot: snapshot.bot.as_deref().filter(|_| owner).map(|handle| BotView { handle }),
         accounts,
         pairing: snapshot.pairing_expires_ms.filter(|_| owner).map(|ms| PairingView { expires_at: rfc3339(ms) }),
@@ -206,30 +224,62 @@ async fn list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     Ok(Json(json!({ "channels": channels })))
 }
 
-/// `PUT /channels/{id}` `{ token?, enabled? }` → the `Channel`. Shell only.
+/// `PUT /channels/{id}` `{ token?, credentials?, enabled? }` → the `Channel`. Shell only.
+///
+/// `credentials` is `{ key: value }` with every field of the channel; `token` is the short form for a
+/// channel with one field.
 async fn update(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(body): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    const NOTHING: &str = "Send a token or credentials, enabled, or both.";
     owner(&c)?;
     let Value::Object(mut body) = body else {
-        return Err(invalid("Send a token, enabled, or both."));
+        return Err(invalid(NOTHING));
     };
-    // The token leaves the body here and goes only to the engine: nothing below this line can log or echo it.
+    // The secrets leave the body here and go only to the engine: nothing below this line can log or echo them.
     let token = match body.remove("token") {
         None | Some(Value::Null) => None,
-        Some(Value::String(token)) => Some(token),
+        Some(Value::String(token)) => Some(Zeroizing::new(token)),
         Some(_) => return Err(invalid("The bot token must be a string.")),
+    };
+    let credentials = match body.remove("credentials") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(fields)) => {
+            let mut values = BTreeMap::new();
+            for (key, value) in fields {
+                let Value::String(value) = value else {
+                    return Err(invalid("Every credential must be a string."));
+                };
+                values.insert(key, Zeroizing::new(value));
+            }
+            Some(values)
+        }
+        Some(_) => return Err(invalid("credentials must be an object of strings.")),
     };
     let enabled = match body.remove("enabled") {
         None | Some(Value::Null) => None,
         Some(Value::Bool(enabled)) => Some(enabled),
         Some(_) => return Err(invalid("enabled must be true or false.")),
     };
-    if token.is_none() && enabled.is_none() {
-        return Err(invalid("Send a token, enabled, or both."));
+    if token.is_none() && credentials.is_none() && enabled.is_none() {
+        return Err(invalid(NOTHING));
     }
-    if token.as_deref().is_some_and(|token| !super::secret::valid_token(token)) {
+    if token.as_deref().is_some_and(|token| !secret::valid_token(token)) {
         return Err(invalid("That does not look like a bot token."));
     }
-    let snapshot = s.channels.configure(&id, token, enabled).await?;
+    let given = match (token, credentials) {
+        (Some(_), Some(_)) => return Err(invalid("Send token or credentials, not both.")),
+        (Some(token), None) => match s.channels.credentials(&id)? {
+            [only] => Some(BTreeMap::from([(only.key.to_owned(), token)])),
+            [] => return Err(invalid("This channel has no credentials to save.")),
+            _ => return Err(invalid("This channel takes several credentials. Send them as credentials.")),
+        },
+        (None, credentials) => credentials,
+    };
+    let packed = match given {
+        Some(values) => Some(secret::pack(s.channels.credentials(&id)?, &values).map_err(invalid)?),
+        None => None,
+    };
+    // The engine takes the text as its own and wipes it when it is done.
+    let snapshot = s.channels.configure(&id, packed.map(|packed| String::clone(&packed)), enabled).await?;
     Ok(Json(channel(&snapshot, true)?))
 }
 
@@ -325,7 +375,7 @@ impl SendLimits {
 
 #[cfg(test)]
 mod tests {
-    use super::super::adapter::{Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender};
+    use super::super::adapter::{credential, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender};
     use super::super::bridge;
     use super::*;
     use axum::body::Body;
@@ -338,24 +388,76 @@ mod tests {
     /// A token the fake platform refuses.
     const REVOKED: &str = "987654321:AAH-revoked_bot_token_value";
 
+    /// What kind of platform a [`Fake`] is.
+    #[derive(Default, Clone, Copy, PartialEq, Eq)]
+    enum Like {
+        /// `fake`: one bot token, as a platform is unless it says otherwise.
+        #[default]
+        OneToken,
+        /// `duo`: an app-level token and a bot token.
+        TwoTokens,
+        /// `nowhere`: no credential at all, and it cannot run on this computer.
+        Nowhere,
+    }
+
+    const TWO: &[CredentialField] = &[
+        CredentialField { key: "appToken", label: "App-level token", help: "Starts with xapp-." },
+        CredentialField { key: "botToken", label: "Bot token", help: "Starts with xoxb-." },
+    ];
+
     #[derive(Default)]
     struct Fake {
+        like: Like,
         sent: Mutex<Vec<(String, String)>>,
+        /// What `identify` was handed, call by call.
+        identified: Mutex<Vec<String>>,
     }
 
     impl ChannelAdapter for Fake {
         fn id(&self) -> &'static str {
-            "fake"
+            match self.like {
+                Like::OneToken => "fake",
+                Like::TwoTokens => "duo",
+                Like::Nowhere => "nowhere",
+            }
         }
         fn name(&self) -> &'static str {
-            "Fake"
+            match self.like {
+                Like::OneToken => "Fake",
+                Like::TwoTokens => "Duo",
+                Like::Nowhere => "Nowhere",
+            }
         }
         fn max_text(&self) -> usize {
             4096
         }
+        fn credentials(&self) -> &'static [CredentialField] {
+            match self.like {
+                Like::OneToken => &[CredentialField { key: "token", label: "Bot token", help: "" }],
+                Like::TwoTokens => TWO,
+                Like::Nowhere => &[],
+            }
+        }
+        fn unavailable(&self) -> Option<String> {
+            (self.like == Like::Nowhere).then(|| "Needs macOS".to_owned())
+        }
+        fn setup_help(&self) -> &'static str {
+            match self.like {
+                Like::TwoTokens => "1. Create an app.\n2. Copy both tokens.",
+                _ => "",
+            }
+        }
+        fn account_label(&self) -> String {
+            match self.like {
+                Like::TwoTokens => "Member ID".to_owned(),
+                _ => format!("{} ID", self.name()),
+            }
+        }
         fn identify<'a>(&'a self, token: &'a str) -> BoxFut<'a, Identity> {
             Box::pin(async move {
-                if token == REVOKED {
+                super::super::lock(&self.identified).push(token.to_owned());
+                let bot = if self.like == Like::TwoTokens { credential(token, "botToken") } else { None };
+                if token == REVOKED || bot.is_some_and(|bot| bot.as_str() == REVOKED) {
                     return Err(ChannelError::Unauthorized);
                 }
                 Ok(Identity { handle: "mini_bot".into() })
@@ -381,19 +483,29 @@ mod tests {
         state: S,
         router: Router,
         adapter: Arc<Fake>,
+        /// The platforms after `fake`, in the order asked for.
+        more: Vec<Arc<Fake>>,
         shell: String,
         /// Every response body so far, as text.
         bodies: Mutex<Vec<String>>,
     }
 
     fn rig() -> Rig {
+        rig_with(&[])
+    }
+
+    /// The `fake` platform first, then one of each of `more`.
+    fn rig_with(more: &[Like]) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let adapter = Arc::new(Fake::default());
+        let more: Vec<Arc<Fake>> = more.iter().map(|like| Arc::new(Fake { like: *like, ..Fake::default() })).collect();
+        let mut adapters: Vec<Arc<dyn ChannelAdapter>> = vec![adapter.clone()];
+        adapters.extend(more.iter().map(|fake| fake.clone() as Arc<dyn ChannelAdapter>));
         let mut builder = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None);
-        builder.channel_adapters = Some(vec![adapter.clone()]);
+        builder.channel_adapters = Some(adapters);
         let state = builder.build().unwrap().state;
         let (router, shell) = (router(state.clone()), state.shell_token.clone());
-        Rig { _dir: dir, state, router, adapter, shell, bodies: Mutex::default() }
+        Rig { _dir: dir, state, router, adapter, more, shell, bodies: Mutex::default() }
     }
 
     impl Rig {
@@ -418,6 +530,14 @@ mod tests {
             assert_eq!(status, 200, "{body}");
             assert_eq!(body["channels"].as_array().unwrap().len(), 1, "{body}");
             body["channels"][0].clone()
+        }
+
+        /// Channel `id` of several, as `GET /channels` gives it to `token`.
+        async fn one(&self, id: &str, token: &str) -> Value {
+            let (status, body) = self.call("GET", "", token, None).await;
+            assert_eq!(status, 200, "{body}");
+            let found = body["channels"].as_array().unwrap().iter().find(|channel| channel["id"] == id).cloned();
+            found.unwrap_or_else(|| panic!("{id} is not listed: {body}"))
         }
 
         /// A stored install of `id` named `name`, allowed `caps` at its install review. Returns its token.
@@ -553,10 +673,10 @@ mod tests {
 
         // A code is live: the owner is told until when, an app is told nothing.
         let owner = rig.listed(&rig.shell).await;
-        assert_eq!(owner, json!({ "id": "fake", "name": "Fake", "state": "connecting", "hasToken": true, "enabled": true, "bot": { "handle": "mini_bot" }, "accounts": [], "pairing": { "expiresAt": minted["expiresAt"] } }));
+        assert_eq!(owner, json!({ "id": "fake", "name": "Fake", "state": "connecting", "hasToken": true, "enabled": true, "credentials": [{ "key": "token", "label": "Bot token", "help": "" }], "available": true, "setupHelp": "", "accountLabel": "Fake ID", "bot": { "handle": "mini_bot" }, "accounts": [], "pairing": { "expiresAt": minted["expiresAt"] } }));
         let seen = rig.listed(&app).await;
         // Nor which bot it is: an app learns that a channel is on, not where to find it.
-        assert_eq!(seen, json!({ "id": "fake", "name": "Fake", "state": "connecting", "hasToken": true, "enabled": true, "accounts": [] }));
+        assert_eq!(seen, json!({ "id": "fake", "name": "Fake", "state": "connecting", "hasToken": true, "enabled": true, "available": true, "accounts": [] }));
 
         // Someone typed the code: pending for the owner to judge, and none of an app's business.
         rig.types("acct-owner", &code).await;
@@ -666,7 +786,7 @@ mod tests {
         let rig = rig();
         rig.on().await;
         rig.connected("42").await;
-        let fresh = json!({ "id": "fake", "name": "Fake", "state": "off", "hasToken": false, "enabled": false, "accounts": [] });
+        let fresh = json!({ "id": "fake", "name": "Fake", "state": "off", "hasToken": false, "enabled": false, "credentials": [{ "key": "token", "label": "Bot token", "help": "" }], "available": true, "setupHelp": "", "accountLabel": "Fake ID", "accounts": [] });
         let (status, body) = rig.call("DELETE", "/fake", &rig.shell, None).await;
         assert_eq!((status, &body), (200, &fresh));
         assert_eq!(rig.listed(&rig.shell).await, fresh);
@@ -717,6 +837,122 @@ mod tests {
         assert!(bodies.len() >= 30, "{}", bodies.len());
         for body in bodies.iter() {
             assert!(!body.contains("AAH-") && !body.contains("bot_token_value"), "a token came back: {body}");
+        }
+    }
+
+    // ---------------------------------------------------------------- platforms that are not "one bot token"
+
+    #[tokio::test]
+    async fn a_channel_lists_its_credential_fields_and_help_for_the_owner_and_only_availability_for_an_app() {
+        let rig = rig_with(&[Like::TwoTokens, Like::Nowhere]);
+        let app = rig.app("dev.test.reader", "Reader", &[READ_CAPABILITY]);
+        assert_eq!(
+            rig.one("duo", &rig.shell).await,
+            json!({
+                "id": "duo", "name": "Duo", "state": "off", "hasToken": false, "enabled": false,
+                "credentials": [
+                    { "key": "appToken", "label": "App-level token", "help": "Starts with xapp-." },
+                    { "key": "botToken", "label": "Bot token", "help": "Starts with xoxb-." },
+                ],
+                "available": true, "setupHelp": "1. Create an app.\n2. Copy both tokens.", "accountLabel": "Member ID", "accounts": [],
+            })
+        );
+        // No credential to save: nothing is missing, so `hasToken` is true. It cannot run here, and says why.
+        assert_eq!(
+            rig.one("nowhere", &rig.shell).await,
+            json!({
+                "id": "nowhere", "name": "Nowhere", "state": "off", "hasToken": true, "enabled": false, "credentials": [],
+                "available": false, "unavailableReason": "Needs macOS", "setupHelp": "", "accountLabel": "Nowhere ID", "accounts": [],
+            })
+        );
+        // An app learns whether a channel can run, and nothing else that is new.
+        assert_eq!(rig.one("duo", &app).await, json!({ "id": "duo", "name": "Duo", "state": "off", "hasToken": false, "enabled": false, "available": true, "accounts": [] }));
+        assert_eq!(
+            rig.one("nowhere", &app).await,
+            json!({ "id": "nowhere", "name": "Nowhere", "state": "off", "hasToken": true, "enabled": false, "available": false, "accounts": [] })
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_channel_refuses_to_be_turned_on_and_says_why() {
+        let rig = rig_with(&[Like::Nowhere]);
+        let (status, body) = rig.call("PUT", "/nowhere", &rig.shell, Some(json!({ "enabled": true }))).await;
+        assert_eq!((status, body["error"]["code"].as_str()), (400, Some("invalid_input")), "{body}");
+        assert_eq!(body["error"]["message"], "Nowhere is not available on this computer: Needs macOS");
+        assert_eq!(rig.one("nowhere", &rig.shell).await["enabled"], false);
+        let (status, body) = rig.call("POST", "/nowhere/pair", &rig.shell, Some(json!({}))).await;
+        assert_eq!(status, 400, "{body}");
+    }
+
+    #[tokio::test]
+    async fn several_credentials_go_in_together_and_a_single_token_still_does() {
+        let rig = rig_with(&[Like::TwoTokens]);
+        let both = json!({ "appToken": "xapp-SECRET-A", "botToken": "xoxb-SECRET-B" });
+        let (status, body) = rig.call("PUT", "/duo", &rig.shell, Some(json!({ "credentials": both, "enabled": true }))).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!((&body["hasToken"], &body["state"], &body["bot"]["handle"]), (&json!(true), &json!("connecting"), &json!("mini_bot")));
+        // The adapter is handed both as one text and gets each back by its key.
+        let held = rig.more[0].identified.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(credential(&held, "appToken").as_deref().map(String::as_str), Some("xapp-SECRET-A"));
+        assert_eq!(credential(&held, "botToken").as_deref().map(String::as_str), Some("xoxb-SECRET-B"));
+
+        // A one-field platform takes its token either way.
+        for body in [json!({ "token": TOKEN }), json!({ "credentials": { "token": TOKEN } })] {
+            let (status, answer) = rig.call("PUT", "/fake", &rig.shell, Some(body)).await;
+            assert_eq!((status, &answer["hasToken"]), (200, &json!(true)), "{answer}");
+        }
+    }
+
+    #[tokio::test]
+    async fn no_channels_response_holds_any_field_of_a_credential() {
+        let rig = rig_with(&[Like::TwoTokens, Like::Nowhere]);
+        let both = json!({ "appToken": "xapp-SECRET-A", "botToken": "xoxb-SECRET-B" });
+        // Refused before anything is saved, each for its own reason, none of them repeating what was sent.
+        let refused = [
+            ("/duo", json!({ "token": "xoxb-SECRET-B" }), "This channel takes several credentials. Send them as credentials."),
+            ("/duo", json!({ "credentials": { "appToken": "xapp-SECRET-A" } }), "Bot token is missing."),
+            ("/duo", json!({ "credentials": { "appToken": "xapp-SECRET-A", "botToken": "xoxb SECRET B" } }), "Bot token does not look right: 1 to 256 characters, no spaces."),
+            ("/duo", json!({ "credentials": { "appToken": "xapp-SECRET-A", "botToken": "" } }), "Bot token does not look right: 1 to 256 characters, no spaces."),
+            ("/duo", json!({ "credentials": { "appToken": "xapp-SECRET-A", "botToken": "xoxb-SECRET-B", "xoxb-SECRET-C": "x" } }), "That is not one of this channel's credentials."),
+            ("/duo", json!({ "credentials": { "appToken": "xapp-SECRET-A", "botToken": ["xoxb-SECRET-B"] } }), "Every credential must be a string."),
+            ("/duo", json!({ "credentials": "xoxb-SECRET-B" }), "credentials must be an object of strings."),
+            ("/duo", json!({ "credentials": both, "token": "xoxb-SECRET-B" }), "Send token or credentials, not both."),
+            ("/duo", json!({ "credentials": {} }), "App-level token is missing."),
+            ("/duo", json!({ "credentials": { "appToken": "xapp-SECRET-A", "botToken": REVOKED }, "enabled": true }), "Duo rejected the credentials. Save new ones in Settings."),
+            ("/fake", json!({ "credentials": { "token": TOKEN, "botToken": "xoxb-SECRET-B" } }), "That is not one of this channel's credentials."),
+            ("/nowhere", json!({ "credentials": { "token": "xoxb-SECRET-B" } }), "This channel has no credentials to save."),
+            ("/nowhere", json!({ "token": "xoxb-SECRET-B" }), "This channel has no credentials to save."),
+        ];
+        for (path, body, why) in refused {
+            let (status, answer) = rig.call("PUT", path, &rig.shell, Some(body)).await;
+            assert_eq!((status, answer["error"]["message"].as_str()), (400, Some(why)), "{answer}");
+        }
+        for id in ["duo", "fake"] {
+            assert_eq!(rig.one(id, &rig.shell).await["hasToken"], false, "a refused credential was saved for {id}");
+        }
+        let (status, _) = rig.call("PUT", "/nope", &rig.shell, Some(json!({ "credentials": both }))).await;
+        assert_eq!(status, 404);
+
+        // Saved, then every route once, as the owner and as an app.
+        let app = rig.app("dev.test.both", "Both", &[READ_CAPABILITY, SEND_CAPABILITY]);
+        let (status, body) = rig.call("PUT", "/duo", &rig.shell, Some(json!({ "credentials": both, "enabled": true }))).await;
+        assert_eq!(status, 200, "{body}");
+        for token in [&rig.shell, &app] {
+            rig.call("GET", "", token, None).await;
+            rig.call("POST", "/send", token, Some(json!({ "text": "hello", "channel": "duo" }))).await;
+            rig.call("POST", "/duo/pair", token, Some(json!({}))).await;
+            rig.call("POST", "/duo/accounts/43/connect", token, Some(json!({}))).await;
+            rig.call("DELETE", "/duo/accounts/43", token, None).await;
+            rig.call("PUT", "/duo", token, Some(json!({ "enabled": false }))).await;
+            rig.call("PUT", "/duo", token, Some(json!({ "credentials": both }))).await;
+        }
+        rig.call("DELETE", "/duo", &rig.shell, None).await;
+        rig.call("GET", "", &rig.shell, None).await;
+
+        let bodies = rig.bodies.lock().unwrap();
+        assert!(bodies.len() >= 30, "{}", bodies.len());
+        for body in bodies.iter() {
+            assert!(!body.contains("SECRET") && !body.contains("AAH-") && !body.contains("revoked"), "a credential came back: {body}");
         }
     }
 }
