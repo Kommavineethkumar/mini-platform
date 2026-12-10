@@ -58,12 +58,17 @@ export function tapeAddress(url: unknown): string | undefined {
 /** "github.com/mini/pull/12": an address as a frame shows it. */
 export const addressLabel = (a: string): string => a.replace(/^https?:\/\//, "").replace(/^www\./, "");
 
-/** Params as the tape keeps them: Half-remembered's rules, and any web address in them cut like an address. */
+/**
+ * Params as the tape keeps them: Half-remembered's rules, and any string in them cut like an address. A value with a scheme
+ * is cut by `tapeAddress` (and dropped when it is not a web page); one without ("www.x.com/a?token=1", "/p?x=1") loses
+ * everything from its first "?" or "#", so a query or fragment never reaches the tape by way of a param.
+ */
 function tapeParams(p: RecallParams | undefined): RecallParams | undefined {
   if (!p) return undefined;
   const out: RecallParams = {};
   for (const [k, v] of Object.entries(p)) {
     if (typeof v === "string" && /^[a-z][a-z0-9+.-]*:/i.test(v)) { const a = tapeAddress(v); if (a) out[k] = a; continue; }
+    if (typeof v === "string") { const cut = v.replace(/[?#].*$/s, ""); if (cut) out[k] = cut; continue; }
     out[k] = v;
   }
   return Object.keys(out).length ? out : undefined;

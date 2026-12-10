@@ -1,0 +1,79 @@
+// @vitest-environment happy-dom
+// A step that asks first (recorded from a top-bar press the person confirmed, in the shell's Recipes by doing): Run asks about it
+// here, every time, before anything runs. Only a yes in this view hands Recipes the step's index; "Run without it" runs the rest.
+// The editor keeps the mark, and the person can change it.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { mini } from "@mini/sdk";
+import type { Recipe, RunOutput } from "../src/core";
+import { api } from "../src/ui/api";
+import { Detail } from "../src/ui/Detail";
+import { StepsPreview } from "../src/ui/parts";
+
+const RECIPE: Recipe = {
+  id: "tidy", title: "Tidy and note", description: "", icon: "wand", category: "notes", inputs: [], prompt: "",
+  steps: [{ action: "notes.tidy.v1", label: "Tidy the list", input: { list: "Groceries" }, ask: true }, { action: "notes.create.v1", label: "Create a note", input: {} }],
+  apps: [], actions: ["notes.tidy.v1", "notes.create.v1"], mode: "ask",
+};
+const OUT: RunOutput = { id: "run1", recipeId: "tidy", at: 0, durationMs: 0, via: "manual", status: "ok", summary: "2/2 steps done", steps: [] };
+
+let root: HTMLElement;
+let oldUi: PropertyDescriptor | undefined;
+beforeEach(() => {
+  oldUi = Object.getOwnPropertyDescriptor(mini, "ui");
+  Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {}, toast() {} } });
+  root = document.createElement("div");
+  document.body.append(root);
+});
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  if (oldUi) Object.defineProperty(mini, "ui", oldUi);
+  vi.restoreAllMocks();
+});
+const byText = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
+
+it("Run asks about the step first; only a yes here confirms it, and Run without it skips it", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  await act(() => render(<Detail recipe={RECIPE} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  expect(document.body.textContent).toContain("asks you first");
+  await act(async () => { byText("Run")?.click(); });
+  expect(run).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("This step asks you first");
+  expect(document.body.textContent).toContain("Step 1: Tidy the list");
+  await act(async () => { byText("Run it too")?.click(); });
+  expect(run).toHaveBeenLastCalledWith("tidy", {}, false, [0]);
+  expect(document.body.textContent).not.toContain("This step asks you first");
+  // It asks again on the next run.
+  await act(async () => { byText("Run")?.click(); });
+  expect(run).toHaveBeenCalledTimes(1);
+  await act(async () => { byText("Run without it")?.click(); });
+  expect(run).toHaveBeenLastCalledWith("tidy", {}, false);
+  await act(async () => { byText("Run")?.click(); });
+  await act(async () => { byText("Cancel")?.click(); });
+  expect(run).toHaveBeenCalledTimes(2);
+});
+
+it("a recipe with no such step runs on the first press, as before", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  const plain = { ...RECIPE, steps: RECIPE.steps.map(({ ask: _a, ...s }) => s) };
+  await act(() => render(<Detail recipe={plain} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  await act(async () => { byText("Run")?.click(); });
+  expect(run).toHaveBeenLastCalledWith("tidy", {}, false);
+});
+
+it("the steps list marks the one that asks first", async () => {
+  await act(() => render(<StepsPreview recipe={RECIPE} />, root));
+  const items = [...root.querySelectorAll("li")].map((li) => li.textContent);
+  expect(items[0]).toContain("asks you first");
+  expect(items[1]).not.toContain("asks you first");
+});
+
+it("a saved recipe keeps the mark only as true, and lists which steps ask first", async () => {
+  const { askSteps, validateRecipe } = await import("../src/core");
+  const [first, second] = RECIPE.steps;
+  const r = validateRecipe({ ...RECIPE, steps: [{ ...first, ask: true }, { ...second, ask: "yes" as never }] });
+  expect(r.steps.map((s) => s.ask)).toEqual([true, undefined]);
+  expect(askSteps(r)).toEqual([0]);
+});

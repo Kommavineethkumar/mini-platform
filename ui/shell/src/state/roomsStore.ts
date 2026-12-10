@@ -7,7 +7,7 @@
 // `sessionStorage["mini.rooms.cur"]`, so two windows can sit in different rooms.
 import { batch, computed, effect, signal } from "@preact/signals";
 import { announce } from "./announce";
-import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode } from "./layout";
+import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode, type ShellLayout } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
   kinEntries, kinGraph, kinAnnouncement, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
@@ -17,7 +17,8 @@ import { bundleEnv, suggestName } from "./savedLayouts";
 import { labKin } from "./labs";
 import { appName, entries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
-import { activeWorkspaceId, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, toast } from "./store";
+import { activeWorkspaceId, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, tabletMode, toast } from "./store";
+import { paneCountWords } from "./tabletRooms";
 
 export const ROOMS_KEY = "mini.rooms.v1";
 export const CURRENT_KEY = "mini.rooms.cur";
@@ -203,8 +204,9 @@ export function enterRoom(id: string): boolean {
     // Let the transition settle before autosave may write again.
     setTimeout(() => { applying = false; }, SAVE_DELAY + 50);
   }
-  const n = columns(out.layout).length;
-  announce(`Entered ${room.name}, ${n} ${n === 1 ? "pane" : "panes"}`);
+  const cols = columns(out.layout);
+  // Rooms on a tablet (labs.tabletrooms): a three-pane room folds to two side by side and a slide-over, and says so.
+  announce(`Entered ${room.name}, ${paneCountWords(cols.length, tabletMode.peek(), cols[2] ? appName(cols[2].appId) : undefined)}`);
   if (out.skipped.length) {
     const names = out.skipped.map(appName);
     toast(`${names.join(", ")} ${names.length === 1 ? "isn't" : "aren't"} installed here. Opened the rest.`, { icon: "warn" });
@@ -372,13 +374,36 @@ export function showOnScreen(room: Room): boolean {
   return true;
 }
 
+/**
+ * Fork the moment (labs.fork, state/forkMomentStore.ts): add `room` and put `next` (the layout made for it) on screen as it,
+ * in one undo step. The room being left is saved as it is first, and its views are parked, not closed, so it stays exactly
+ * as it was. False (nothing changed) when the list is full, the id is taken or a switch is still applying.
+ */
+export function openNewRoom(room: Room, next: { layout: ShellLayout; focus: string | null }): boolean {
+  armRooms();
+  if (applying) return false;
+  const s = roomsState.peek();
+  if (s.rooms.length >= MAX_ROOMS || s.rooms.some((r) => r.id === room.id)) return false;
+  saveCurrentRoom();
+  applying = true;
+  try {
+    replaceLayout(next.layout, [], next.focus);
+    batch(() => { commit(addRoom(roomsState.peek(), room)); setCurrent(room.id); suggestion.value = null; });
+  } finally { setTimeout(() => { applying = false; }, SAVE_DELAY + 50); }
+  const n = columns(next.layout).length;
+  announce(`Entered ${room.name}, ${n} ${n === 1 ? "pane" : "panes"}`);
+  return true;
+}
+
 /** For the palette's "Next room" and "Previous room". */
 export function stepRoom(dir: 1 | -1): boolean {
   const list = rooms.peek();
   if (!list.length) return false;
   const at = list.findIndex((r) => r.id === currentRoomId.peek());
-  const next = list[(at + dir + list.length) % list.length]!;
-  return enterRoom(next.id);
+  // In no room yet: forwards starts at the first room and backwards at the last (not the one before it).
+  const to = at < 0 ? (dir === 1 ? 0 : list.length - 1) : (at + dir + list.length) % list.length;
+  const next = list[to];
+  return next ? enterRoom(next.id) : false;
 }
 
 // ---------------------------------------------------------------- Kin: show a tab's thread (spec 3.8)

@@ -71,6 +71,17 @@
 .rm-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .rm-words .nm { display: flex; align-items: center; gap: var(--sp-1); color: var(--sb-label); font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rm-words .meta { color: var(--sb-label3); font-size: var(--fs-meta); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Rooms that drift (labs.drift): the order choice above the list, and a moved row's "why here" line. */
+.rm-row[data-why] { height: auto; min-height: 56px; }
+.rm-words .rm-why { color: var(--sb-label2); font-size: var(--fs-meta); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-order { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; margin: 0 var(--sp-2); padding: 0 var(--sp-1); border: 0; }
+.rm-order-t { flex: 1; color: var(--sb-label3); font-size: var(--fs-meta); }
+.rm-order-b { min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
+.rm-order-b:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.rm-order-b[aria-pressed="true"] { background: var(--sb-fill2); color: var(--sb-label); font-weight: 550; }
+.rm-order-b:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+/* Forced colours drop fills and shadows: the pressed choice and the focus ring need a system-colour mark of their own. */
+@media (forced-colors: active) { .rm-order-b[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; } .rm-order-b:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; } }
 
 /* ---- what the room holds, and the hallway --------------------------------------------------------------------------------- */
 .rm-tabs { display: flex; flex-direction: column; }

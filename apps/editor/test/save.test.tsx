@@ -265,3 +265,27 @@ it("builds nothing for a file whose editor was still loading when the Editor clo
   expect(chunk.buffers).toBe(0);
   expect(root.querySelector(".cm-editor")).toBeNull();
 });
+
+it("retires old actions on Cancel and saves a dirty tab only once on a fresh review", async () => {
+  const button = (name: string) => {
+    const found = [...document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent === name);
+    if (!(found instanceof HTMLButtonElement)) throw new Error(`Missing ${name} action`);
+    return found;
+  };
+  await click('.trow[title="a.txt"]');
+  const view = await editorView();
+  await act(() => view.dispatch({ changes: { from: 1, insert: " unsaved" } }));
+  await click('[aria-label="Close a.txt"]');
+  const canceledSave = button("Save"), canceledDiscard = button("Don't save");
+  const cancel = button("Cancel");
+  await act(() => { cancel.click(); canceledDiscard.click(); canceledSave.click(); });
+  expect(root.querySelector('[aria-label="Close a.txt"]')).not.toBeNull();
+  expect(view.state.doc.toString()).toBe("a unsaved");
+  expect(mocks.write).not.toHaveBeenCalled();
+
+  await click('[aria-label="Close a.txt"]');
+  const save = button("Save");
+  await act(() => { save.click(); save.click(); });
+  await vi.waitFor(() => expect(root.querySelector('.tabs [role="tab"]')).toBeNull());
+  expect(mocks.write).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/a\.txt$/), "a unsaved", undefined);
+});

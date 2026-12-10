@@ -54,7 +54,7 @@ export async function appCommand(appId: string, name: string, args: unknown = {}
       if (!(await waitReady(next.ctx, 4000))) continue;
       const res = await callFrame(next.ctx, name, args, opts.timeoutMs ?? 2500);
       if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
-      if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return { done: true, out: null }; }
+      if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return { done: true, out: null }; }
       return { done: true, out: res.output ?? null };
     }
   };

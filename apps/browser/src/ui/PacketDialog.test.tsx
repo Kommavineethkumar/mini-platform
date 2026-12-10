@@ -137,6 +137,28 @@ beforeEach(async () => {
 });
 afterEach(() => { render(null, root); root.remove(); });
 
+it.each([false, true])("does not prepare or send after Cancel (versioned: %s)", async (withHistory) => {
+  versioned = withHistory;
+  const onClose = vi.fn();
+  await act(() => { render(null, root); });
+  await act(() => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose }), root); });
+  const page = need(root.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]'), "page choice");
+  await act(() => page.click());
+  const label = withHistory ? "Send new packet" : "Send";
+  const send = await vi.waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find(button => button.textContent?.trim() === label);
+    expect(found?.disabled).toBe(false);
+    return need(found, label);
+  });
+  const cancel = need([...document.querySelectorAll("button")].find(button => button.textContent?.trim() === "Cancel"), "Cancel");
+  const before = request.mock.calls.length;
+  await act(() => { cancel.click(); send.click(); cancel.click(); });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls).toHaveLength(before);
+  expect(posts()).toEqual([]);
+  expect(stored.size).toBe(0);
+});
+
 it("asks for a new review when a long-open standalone draft can now be sent with history", async () => {
   expect(preview()?.textContent).toContain("standalone copy");
   versioned = true;
@@ -174,6 +196,59 @@ it("shows the exact excerpt and URL before POST, and posts the previewed content
   expect(body).toMatchObject({ visibility: "org", projectId: "p-1" });
   const packet: ResearchPacket = JSON.parse(body?.content ?? "");
   expect(packet.entries).toMatchObject([{ url: "https://fixture.invalid/a", title: "Fixture A", excerpt: "Current article text" }]);
+});
+
+it("does not share the old packet preview after the author turns off excerpts before repaint", async () => {
+  const option = need([...root.querySelectorAll("label")].find(label => label.textContent?.includes("Save a short excerpt"))?.querySelector<HTMLInputElement>('input[type="checkbox"]'), "excerpt toggle");
+  const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const action = await vi.waitFor(() => {
+    const send = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Send");
+    expect(send?.disabled).toBe(false);
+    return need(send, "Send");
+  });
+  const before = request.mock.calls.length;
+  await act(() => {
+    option.click();
+    note.value = "Links and latest notes only";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    action.click();
+  });
+  expect(request.mock.calls).toHaveLength(before);
+  expect(posts()).toHaveLength(0);
+  expect(stored.size).toBe(0);
+  expect(preview()?.textContent).toContain("Link only");
+  expect(preview()?.textContent).not.toContain("Current article text");
+  expect(preview()?.textContent).toContain("Links and latest notes only");
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  expect(packet.entries[0]).not.toHaveProperty("excerpt");
+  expect(packet.entries[0]?.note).toBe("Links and latest notes only");
+});
+
+it("does not save an old private packet draft when the note changes before repaint", async () => {
+  const label = "Save draft on this device";
+  const save = await vi.waitFor(() => {
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent === label);
+    expect(button?.disabled).toBe(false);
+    return need(button, label);
+  });
+  const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const before = request.mock.calls.length;
+  await act(async () => {
+    note.value = "The current private note";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    save.click();
+  });
+  expect(request.mock.calls).toHaveLength(before);
+  expect(compareExchange).not.toHaveBeenCalled();
+  expect(stored.size).toBe(0);
+  expect(document.body.textContent).toContain("The draft just changed");
+  await click(label);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Nothing was sent."));
+  expect(compareExchange).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify([...stored.values()])).toContain("The current private note");
+  expect(posts()).toHaveLength(0);
 });
 
 it("does not post a stale preview; the user must review and send the refreshed link-only packet", async () => {

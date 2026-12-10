@@ -69,6 +69,34 @@ function transport(options: { dropped?: boolean; committed?: boolean; legacy?: b
   });
 }
 
+it.each([false, true])("posts the current draft and honors same-turn snapshot choice %s", async share => {
+  transport();
+  const original = state.request.getMockImplementation();
+  if (!original) throw new Error("Missing receipt transport");
+  state.request.mockImplementation((...args) => args[1] === "POST" && args[2].endsWith("/snapshots") ? Promise.resolve({ id: "snapshot-fixture" }) : original(...args));
+  await mount();
+  await draft("Earlier fixture text");
+  const checkbox = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  const health = root.querySelector<HTMLSelectElement>("select");
+  const post = button("Post check-in");
+  if (!checkbox || !health || !post) throw new Error("Missing check-in controls");
+  if (!share) await act(() => checkbox.click());
+  await act(() => {
+    field().value = "Current fixture text";
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+    health.value = "at_risk";
+    health.dispatchEvent(new Event("change", { bubbles: true }));
+    checkbox.click();
+    post.click(); post.click();
+  });
+  await vi.waitFor(() => expect(root.textContent).toContain("Check-in posted."));
+  const calls = writes();
+  expect(calls).toHaveLength(share ? 2 : 1);
+  expect(calls[0]?.[3]).toEqual(expect.objectContaining({ health: "at_risk", body: expect.stringContaining("Current fixture text") }));
+  expect(JSON.stringify(calls)).not.toContain("Earlier fixture text");
+  if (share) expect(calls[1]?.[3]).toEqual(expect.objectContaining({ content: expect.stringContaining("Current fixture text"), projectId: "project1" }));
+});
+
 it("checks a committed post after reopen and preserves newer typing without another write", async () => {
   transport({ dropped: true, committed: true });
   await mount();

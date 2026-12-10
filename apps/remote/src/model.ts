@@ -10,6 +10,9 @@ import {
   type RemoteSnapshot,
   type RemoteTopbarAction,
 } from "./protocol";
+import { takeDigest } from "./sayland";
+import { takeHandDigest } from "./remotehand";
+import { takeRunCardDigest } from "./runcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
 export const TERMINAL_APP_ID = "dev.mini.terminal";
@@ -86,6 +89,10 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
         relaySession: typeof viewerRaw.relaySession === "string" && viewerRaw.relaySession ? viewerRaw.relaySession : null,
       }
     : base.viewer;
+  const said = takeDigest(list<RemoteSnapshot["shell"]["statusItems"][number]>(shell.statusItems));
+  const hand = takeHandDigest(said.rest);
+  const cards = takeRunCardDigest(hand.rest);
+  const status = { rest: cards.rest, digest: hand.digest, sayland: said.digest, runcard: cards.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -105,7 +112,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     context: { ...base.context, ...(isObj(s.context) ? s.context : {}) },
     shell: {
       ...base.shell, ...shell,
-      openViews: list(shell.openViews), activities: list(shell.activities), statusItems: list(shell.statusItems),
+      openViews: list(shell.openViews), activities: list(shell.activities), statusItems: status.rest,
       dnd: isObj(shell.dnd) ? { enabled: !!shell.dnd.enabled, until: shell.dnd.until ?? null } : base.shell.dnd,
       agentMode: shell.agentMode === "read" || shell.agentMode === "full" || shell.agentMode === "ask" ? shell.agentMode : "ask",
       presenting: !!shell.presenting,
@@ -118,6 +125,9 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
       widgets: list(a.widgets), settingsSchema: list(a.settingsSchema), settingsValues: isObj(a.settingsValues) ? a.settingsValues : {},
     })),
     requests: list(s.requests), sessions: list(s.sessions), agentRuns: list(s.agentRuns), routines: list(s.routines), recentActivity: list(s.recentActivity),
+    sayland: status.sayland,
+    remotehand: status.digest,
+    runcard: status.runcard,
   };
 }
 

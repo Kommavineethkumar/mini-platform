@@ -109,6 +109,12 @@ export function glanceRow<E extends Pick<SbEntry, "kind" | "title" | "subtitle" 
   return out;
 }
 
+/** The window title for this audience. It shows outside the window (Mission Control, the Window menu, a shared window), so the one on
+ *  screen gets no exemption: sharing or away, it is the short line the sidebar gives a row. Beside keeps titles, as the sidebar does. */
+export function glanceWindowTitle(title: string, short: string, a: Audience): string {
+  return a === "sharing" || a === "away" ? short : title;
+}
+
 // ---------------------------------------------------------------- the away card
 
 export interface AwayCounts { requests: number; notices: number }

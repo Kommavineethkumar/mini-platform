@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
 import { Badge, Banner, Button, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
-import { api } from "../../api/client";
+import { api, decideShown } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { expiresIn, formatCountdown, fullTime } from "../common/format";
@@ -138,7 +138,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   const decide = async (d: ReturnType<typeof decisionsFor>[number]) => {
     let no: DecideRefusal | undefined;
     const res = await act.run(async () => {
-      try { return await api.decide(r.id, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)); }
+      try { return await decideShown(r, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)); }
       catch (e) { no = decideRefusal(e); if (!no) throw e; return undefined; }
     });
     if (no) { const said = no; setRefused((x) => [...x, said]); return; }

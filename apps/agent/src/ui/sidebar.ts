@@ -1,7 +1,7 @@
 // Publishes the Agent's chats and live runs to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and answers what the
 // person does there: `sidebar.activate` opens a chat (or a run's chat), `sidebar.action` manages chats or stops a run.
 import type { Mini, SidebarEntry } from "@mini/sdk";
-import { roomOfContext } from "../core/memory/rooms";
+import { runMayShare } from "../core/run-card";
 import { placeActions, placeStateOf, spotOf, type PlaceState } from "../core/place";
 import type { ConversationSummary, Run } from "../core/types";
 import { forgetSpot, goBack, keepSpot, pinChat, placesFor } from "./chatPlace";
@@ -59,8 +59,6 @@ const MAX_FOUND_TITLE = 120;
 /** The part of a run the found rows read. */
 export type FoundRun = Pick<Run, "id" | "conversationId" | "sources" | "files" | "context" | "steps" | "startedAt" | "endedAt" | "tabId">;
 
-const recOf = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
-const marksPrivate = (v: unknown) => { const r = recOf(v); return !!r && (r.private === true || r.incognito === true); };
 const clipTitle = (t: string) => { const s = t.replace(/\s+/g, " ").trim(); return s.length > MAX_FOUND_TITLE ? `${s.slice(0, MAX_FOUND_TITLE - 1)}…` : s; };
 /** A web address as a found row keeps it: http(s) only, origin and path (no query or fragment, which can hold tokens). */
 function pageOf(url: string): { url: string; host: string } | undefined {
@@ -71,15 +69,8 @@ function pageOf(url: string): { url: string; host: string } | undefined {
   } catch { return undefined; }
 }
 
-/**
- * A run whose findings may cross into the sidebar: not one walled in a Room (Customs tags the run with its Room; its
- * findings stay in that Room), and not one that touched a private tab or ran Incognito (any step that says so).
- */
-export function runMayShare(run: FoundRun): boolean {
-  if (roomOfContext(run.context)) return false;
-  if (marksPrivate(run.context)) return false;
-  return !(run.steps ?? []).some((s) => s.kind === "tool" && (marksPrivate(s.input) || marksPrivate(s.output)));
-}
+/** A run whose findings may cross into the sidebar (core/run-card.ts, shared with the run card on the phone). */
+export { runMayShare };
 
 /**
  * What one chat's newest run found, as sidebar rows (kind `item`) nested under the chat: the files it made or changed first,

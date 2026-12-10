@@ -78,6 +78,44 @@
 .dh-laptop[data-rim="needs"] .dh-screen { box-shadow: 0 0 0 var(--bw-strong) var(--focus-line); }
 .dh-laptop[data-rim="listening"] .dh-screen { box-shadow: 0 0 0 var(--bw-strong) var(--ok); }
 
+/* The plant: the Agent. A pot and three leaves, all CSS shapes; the leaves take its mood (resting, at work, waiting on you)
+   and say it in words beside them too, so the mood never rests on colour alone. */
+.dh-plant, .dh-mug { align-items: center; text-align: center; background: transparent; border-color: transparent; box-shadow: none; padding: var(--sp-1) var(--sp-2); }
+.dh-plant { --dh-leaf: color-mix(in oklab, var(--ok) 60%, var(--ink2)); }
+.dh-plant[data-mood="working"] { --dh-leaf: color-mix(in oklab, var(--agent) 70%, var(--ok)); }
+.dh-plant[data-mood="waiting"] { --dh-leaf: color-mix(in oklab, var(--warn) 70%, var(--ok)); }
+.dh-plant-art { position: relative; display: block; width: var(--sp-10); height: var(--sp-12); }
+.dh-pot { position: absolute; left: 20%; right: 20%; bottom: 0; height: 40%; border-radius: var(--r-2xs) var(--r-2xs) var(--r-sm) var(--r-sm);
+  background: color-mix(in oklab, var(--danger) 45%, var(--warn)); clip-path: polygon(0 0, 100% 0, 88% 100%, 12% 100%); }
+.dh-leaf { position: absolute; bottom: 36%; left: 50%; width: 30%; height: 58%; margin-left: -15%; border-radius: var(--r-round) 0; background: var(--dh-leaf);
+  transform-origin: 50% 100%; transform: rotate(var(--dh-lean, 0deg)); }
+.dh-leaf:nth-child(1) { --dh-lean: -38deg; }
+.dh-leaf:nth-child(2) { --dh-lean: 4deg; height: 66%; }
+.dh-leaf:nth-child(3) { --dh-lean: 42deg; }
+.dh-plant[data-mood="working"] .dh-leaf { animation: dh-sway var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
+.dh-plant[data-mood="waiting"] .dh-leaf:nth-child(2) { --dh-lean: 0deg; outline: var(--bw-strong) solid var(--focus-line); outline-offset: 1px; }
+@keyframes dh-sway { from { transform: rotate(calc(var(--dh-lean, 0deg) - 4deg)); } to { transform: rotate(calc(var(--dh-lean, 0deg) + 4deg)); } }
+
+/* The mug: a break is due. A cup with a handle and two wisps of steam rising. */
+.dh-mug-art { position: relative; display: block; width: var(--sp-10); height: var(--sp-12); }
+.dh-cup { position: absolute; left: 12%; bottom: 0; width: 56%; height: 48%; border-radius: var(--r-2xs) var(--r-2xs) var(--r-sm) var(--r-sm); background: var(--raised2); border: var(--bw) solid var(--hair3); }
+.dh-cup::after { content: ""; position: absolute; top: 18%; right: -38%; width: 34%; height: 50%; border: var(--bw-strong) solid var(--hair3); border-left: none; border-radius: 0 var(--r-pill) var(--r-pill) 0; }
+.dh-steam { position: absolute; bottom: 52%; width: 14%; height: 40%; border-left: var(--bw-strong) solid color-mix(in oklab, var(--muted) 60%, transparent); border-radius: var(--r-pill);
+  opacity: var(--op-soft); animation: dh-steam var(--dur-loop-slow) var(--ease-in-out) infinite; }
+.dh-steam:nth-child(1) { left: 24%; }
+.dh-steam:nth-child(2) { left: 46%; animation-delay: calc(var(--dur-loop-slow) / -2); }
+@keyframes dh-steam { from { transform: translateY(0) skewX(-8deg); opacity: 0; } 40% { opacity: var(--op-soft); } to { transform: translateY(calc(var(--sp-2) * -1)) skewX(8deg); opacity: 0; } }
+
+/* The sticky notes: today's other items, squares of paper leaning a little each way. */
+.dh-stickies { display: flex; flex-wrap: wrap; gap: var(--sp-2); list-style: none; margin: 0; padding: 0; }
+.dh-stickies li { display: contents; }
+.dh-sticky { width: calc(var(--sp-12) * 2); min-height: calc(var(--sp-12) * 2); max-width: none; border-radius: var(--r-2xs); border-color: transparent;
+  background: color-mix(in oklab, var(--warn) 30%, var(--raised)); transform: rotate(-2deg); }
+.dh-sticky:nth-child(2) { background: color-mix(in oklab, var(--ok) 26%, var(--raised)); transform: rotate(1.5deg); }
+.dh-sticky:nth-child(3) { background: color-mix(in oklab, var(--info) 26%, var(--raised)); transform: rotate(-1deg); }
+.dh-sticky:hover { transform: rotate(0deg) translateY(-2px); }
+.dh-sticky[data-private] .dh-title { color: var(--ink2); font-weight: var(--fw-medium); }
+
 /* Reduced motion: the light does not drift. It stands at one place for the phase, and nothing moves on hover. */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .dh-sun, :root:not([data-motion="full"]) .dh-moon { transform: translate(calc(var(--dh-sx) * 1px), calc(var(--dh-sy) * 1px)); transition: none; }
@@ -87,6 +125,8 @@
   :root:not([data-motion="full"]) :is(.dh-glow, .dh-dusk, .dh-thing) { transition: none; }
   :root:not([data-motion="full"]) .dh-thing:hover { transform: none; }
   :root:not([data-motion="full"]) .dh-note-main:hover { transform: rotate(-1.5deg); }
+  :root:not([data-motion="full"]) :is(.dh-leaf, .dh-steam) { animation: none; }
+  :root:not([data-motion="full"]) .dh-sticky:hover { transform: rotate(-2deg); }
 }
 :root[data-motion="reduced"] :is(.dh-sun, .dh-moon) { transform: translate(calc(var(--dh-sx) * 1px), calc(var(--dh-sy) * 1px)); transition: none; opacity: 0; }
 :root[data-motion="reduced"] .dh[data-still-body="sun"] .dh-sun, :root[data-motion="reduced"] .dh[data-still-body="moon"] .dh-moon { opacity: 1; }
@@ -94,6 +134,8 @@
 :root[data-motion="reduced"] :is(.dh-glow, .dh-dusk, .dh-thing) { transition: none; }
 :root[data-motion="reduced"] .dh-thing:hover { transform: none; }
 :root[data-motion="reduced"] .dh-note-main:hover { transform: rotate(-1.5deg); }
+:root[data-motion="reduced"] :is(.dh-leaf, .dh-steam) { animation: none; }
+:root[data-motion="reduced"] .dh-sticky:hover { transform: rotate(-2deg); }
 
 /* Increased contrast: a flat room (no beam, glow or dusk), solid edges, full ink. */
 @media (prefers-contrast: more) {
@@ -101,6 +143,7 @@
   .dh-window, .dh-lamp { opacity: 0.5; }
   .dh-thing, .dh-note-main { border: var(--bw-strong) solid var(--ink); background: var(--raised); box-shadow: none; }
   .dh-laptop { border: none; }
+  .dh-sticky { background: var(--raised); }
   .dh-kicker, .dh-sub, .dh-caption, .dh-wall { color: var(--ink); }
   .dh-wall > :not(.season-card, .mise-card, .season-line) { background: var(--raised); }
 }
@@ -108,6 +151,7 @@
 :root[data-contrast="more"] :is(.dh-window, .dh-lamp) { opacity: 0.5; }
 :root[data-contrast="more"] :is(.dh-thing, .dh-note-main) { border: var(--bw-strong) solid var(--ink); background: var(--raised); box-shadow: none; }
 :root[data-contrast="more"] .dh-laptop { border: none; }
+:root[data-contrast="more"] .dh-sticky { background: var(--raised); }
 :root[data-contrast="more"] :is(.dh-kicker, .dh-sub, .dh-caption, .dh-wall) { color: var(--ink); }
 :root[data-contrast="more"] .dh-wall > :not(.season-card, .mise-card, .season-line) { background: var(--raised); }
 
@@ -116,4 +160,5 @@
   .dh-backdrop { display: none; }
   .dh-desk { border-top-color: CanvasText; }
   .dh-thing, .dh-screen { border: 1px solid ButtonText; forced-color-adjust: auto; }
+  .dh-plant-art, .dh-mug-art { display: none; }
 }

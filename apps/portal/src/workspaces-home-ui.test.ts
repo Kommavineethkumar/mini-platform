@@ -3,10 +3,11 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspacesHome, roleLabel, splitWorkspaces, workspaceSub } from "./sections/WorkspacesHome";
+import { Workspaces, TEAM_DESCRIPTION_MAX } from "./sections/Workspaces";
 import { SessionProvider, useBoot } from "./session";
 import { ToastHost } from "./kitx";
 
-const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, offer: false }));
+const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, offer: false, patchTeam: vi.fn() }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -20,7 +21,7 @@ vi.mock("./host", async (orig) => {
       activeInterval: () => () => {},
       ui: { island: () => {} },
       portal: {
-        async request(_: string, method: string, path: string) {
+        async request(_: string, method: string, path: string, body?: unknown) {
           state.requests.push(`${method} ${path}`);
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: state.role, workspaces: [] }] };
           const u = new URL(path, "https://test.invalid").pathname;
@@ -35,6 +36,7 @@ vi.mock("./host", async (orig) => {
             state.asked = true;
             return { request: { id: "war_1", status: "pending" }, approvers: ["Priya Nair"] };
           }
+          if (method === "PATCH" && u === "/workspaces/product") { state.patchTeam(body); return {}; }
           if (u.endsWith("/members")) {
             if (state.failCounts) throw { status: 503, message: "down" };
             return { members: Array.from({ length: u.includes("product") ? 22 : 1 }, (_, i) => ({ userId: `u${i}`, name: `U${i}`, role: "member" })) };
@@ -53,16 +55,16 @@ vi.mock("./host", async (orig) => {
 const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const click = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button,a")].find((b) => b.textContent === label)?.click(); });
-function Harness() {
+function Harness({ edit }: { edit?: boolean }) {
   const { boot } = useBoot("acct", "acme", { section: "workspaces", params: {} }, () => {});
   if (boot.state !== "ready") return null;
   const s = boot.session;
-  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), h(WorkspacesHome, {}), h(ToastHost, {}));
+  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string) => ({ id, slug: id, name, ...(role ? { role } : {}) });
 beforeEach(() => { state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.offer = false; state.requests.length = 0; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
-const mount = () => act(() => render(h(Harness, {}), root));
+const mount = () => act(() => render(h(Harness, { edit: false }), root));
 
 it("splits the member's workspaces into Mine and Available with people and project counts", async () => {
   state.workspaces = [ws("product", "Product", "member"), ws("platform", "Platform")];
@@ -233,4 +235,40 @@ it.each(["success", "refusal"])("keeps a late workspace access %s off the worksp
   click("All your workspaces");
   await findText(outcome === "success" ? "Requested" : "Needs access");
   expect(writes()).toHaveLength(1);
+});
+
+it.each(["latest", "too long", "cancel"] as const)("honors the %s workspace team editor action before repaint", async action => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockClear();
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await click("Edit team");
+  const editor = root.querySelector('[role="dialog"]');
+  if (!editor) throw new Error("Missing team editor");
+  const text = editor.querySelector("textarea");
+  if (!text) throw new Error("Missing team description");
+  await vi.waitFor(() => expect(editor.querySelector("select")).not.toBeNull());
+  const option = editor.querySelector("select");
+  const button = (label: string) => {
+    const found = [...editor.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  const type = (value: string) => {
+    text.value = value;
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type("Earlier team description"));
+  await act(async () => {
+    type(action === "too long" ? "x".repeat(TEAM_DESCRIPTION_MAX + 1) : "Current team description");
+    if (option) { option.value = "u1"; option.dispatchEvent(new Event("change", { bubbles: true })); }
+    if (action === "cancel") button("Cancel").click();
+    const save = button("Save team");
+    save.click(); save.click();
+  });
+  if (action === "latest") expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({
+    description: "Current team description", leadUserId: "u1",
+  });
+  else expect(state.patchTeam).not.toHaveBeenCalled();
 });

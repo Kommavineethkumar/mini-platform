@@ -1,3 +1,4 @@
+import { runCard } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import { indexedSearchKeys, type WorkerCtx } from "@mini/sdk/worker";
@@ -43,6 +44,7 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
+import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { MemoryEngine, files as memoryFiles, forget, recall, remember, roomFields, roomOfContext, toolsRead, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { OWN_TOOLS } from "./core/tools";
 import { resolveRole, roleFromBot } from "./core/roles";
@@ -410,8 +412,10 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   const store = new AgentStore(platform.store);
   const kind = ctx.actor?.kind;
   const runId = kind === "agent" && typeof ctx.task === "string" && ctx.task ? ctx.task : undefined;
-  const run = runId ? await store.getRun(runId).catch(() => undefined) : undefined;
-  const conv = run ? await store.getConversation(run.conversationId).catch(() => undefined) : undefined;
+  // A failed read of the run's record is an error, not "no run": without the record the call would lose its Room (Customs)
+  // and the chat's memory-off switch, and a note kept in one Room would read from another.
+  const run = runId ? await store.getRun(runId) : undefined;
+  const conv = run ? await store.getConversation(run.conversationId) : undefined;
   const web = run ? [...new Set(run.sources.map((s) => hostOf(s.url)).filter(Boolean))].slice(0, 3) : undefined;
   // Notebook (labs): what other tools the run had read when it saves, kept as provenance beside `web`.
   const tools = run ? toolsRead(run.steps, OWN_TOOLS) : undefined;
@@ -424,7 +428,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
     ...(tools?.length ? { tools } : {}),
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
-  const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context)) };
+  const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context) ?? await backgroundRoom(platform.store)) };
   // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
   const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
   const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
@@ -598,7 +602,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       control,
       cause: o.cause,
       memoryConfig: cfg.memoryConfig,
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
+      // Customs (labs), round twenty-six: no Agent window started this run, so with the lab on it runs in the hallway.
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       mode: effectiveMode(cfg.mode, input.mode, bot),
       provider,
       model: modelId,
@@ -880,7 +885,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project },
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, ...(await backgroundRoomFields(platform.store)) },
       origin: "worker",
       ...(parentRun ? { parent: { runId: parentRun, stepId: "", guard: new RunGuard(mode) } } : {}),
       ...(roleSpec ? { roleSpec } : {}),
@@ -1520,7 +1525,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
     signal: ac.signal,
     options: {
       memoryConfig: cfg.memoryConfig,
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       // every work run is held to Ask, whatever the bot or the settings say (the loop holds its chat to it too)
       mode: stricterMode(effectiveMode(cfg.mode, undefined, bot), "ask"),
       provider,
@@ -2241,7 +2246,7 @@ export default {
       costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
       autoCompact: cfg.autoCompact,
       memoryConfig: cfg.memoryConfig,
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       origin: "worker",
       ...(fallbackModel ? { fallbackModel } : {}),
     };
@@ -2531,7 +2536,7 @@ export default {
   },
 
   /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */
-  async "agent.run.get.v1"(input: { task?: string }, ctx: WorkerCtx) {
+  async "agent.run.get.v1"(input: { task?: string; card?: boolean }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     const id = typeof input?.task === "string" ? input.task : "";
     const run = id ? await store.getRun(id) : undefined;
@@ -2545,6 +2550,8 @@ export default {
       ...(run.status !== "running" && run.status !== "waiting" && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       ...(run.error ? { error: run.error } : {}),
       steps: run.steps.filter((x) => x.kind === "tool").length,
+      // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
+      ...(input?.card === true ? { card: runCard(run) } : {}),
     };
   },
 

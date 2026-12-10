@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, plural } from "../util";
@@ -202,22 +202,53 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
   const [mode, setMode] = useState<"file" | "path">("file");
   const [file, setFile] = useState<File | null>(null);
   const [path, setPath] = useState("");
-  const [kind, setKind] = useState<"user" | "project" | "workspace" | "org">("user");
-  const [target, setTarget] = useState("");
-  const [availability, setAvailability] = useState<"available" | "required">("available");
-  const [busy, wrap] = useBusy();
+  const latestPath = useRef(path);
+  const editPath = (value: string) => {
+    if (phase.current !== "open") return;
+    latestPath.current = value;
+    setPath(value);
+  };
+  type Audience = { kind: "user" | "project" | "workspace" | "org"; target: string; availability: "available" | "required" };
+  const [audience, setAudience] = useState<Audience>({ kind: "user", target: "", availability: "available" });
+  const latestAudience = useRef(audience);
+  const { kind, target, availability } = audience;
+  const changeAudience = (patch: Partial<Audience>) => {
+    if (phase.current !== "open") return;
+    latestAudience.current = { ...latestAudience.current, ...patch };
+    setAudience(latestAudience.current);
+  };
+  const [busy, setBusy] = useState(false);
+  const phase = useRef<"open" | "publishing" | "closed">("open");
+  useLayoutEffect(() => () => { phase.current = "closed"; }, []);
+  const dismiss = () => {
+    if (phase.current !== "open") return;
+    phase.current = "closed";
+    onClose();
+  };
   const [err, setErr] = useState("");
   const wsList = useResource(() => api.workspaces(org), [org]);
-  const projects = s.org.workspaces.flatMap((w) => w.projects.map((p) => ({ id: bare(p.id), name: `${w.name} › ${p.name}` })));
-  const targets = kind === "workspace" ? (wsList.data ?? []).map((w) => ({ id: bare(w.id), name: w.name })) : kind === "project" ? projects : [];
-  useEffect(() => { setTarget(targets[0]?.id ?? ""); }, [kind, wsList.data]);
+  const projects = s.org.workspaces.flatMap((w) => w.projects.map((p) => ({
+    id: bare(p.id), name: `${w.name} › ${p.name}`, path: `${w.slug || bare(w.id)}/${p.slug || bare(p.id)}`,
+  })));
+  const targets = kind === "workspace" ? (wsList.data ?? []).map((w) => ({
+    id: bare(w.id), name: w.name, path: w.slug || bare(w.id),
+  })) : kind === "project" ? projects : [];
+  const seen = new Set<string>(), duplicates = new Set<string>();
+  for (const { name } of targets) {
+    if (seen.has(name)) duplicates.add(name);
+    seen.add(name);
+  }
   const canRequire = kind === "org" || kind === "workspace";
 
-  const submit = () => wrap(async () => {
+  const submit = async () => {
+    if (phase.current !== "open" || latestAudience.current !== audience) return;
     setErr("");
-    if ((kind === "workspace" || kind === "project") && !target) { setErr(`Choose a ${kind}.`); return; }
+    if ((kind === "workspace" || kind === "project") && !targets.some(item => item.id === target)) { setErr(`Choose a ${kind}.`); return; }
     const scopeId = kind === "org" ? org : kind === "user" ? undefined : target;
     const avail = canRequire ? availability : undefined;
+    phase.current = "publishing";
+    setBusy(true);
+    const publishing = () => phase.current === "publishing";
     try {
       let r: any;
       if (mode === "file") {
@@ -225,20 +256,27 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
         if (!/\.minipkg$/i.test(file.name)) { setErr("The file must end in .minipkg. Build one with “mini app pack”."); return; }
         r = await uploadPackage(s.account, file, { scopeKind: kind, scopeId, availability: avail });
       } else {
-        const p = path.trim();
+        const p = latestPath.current.trim();
         if (!/^(\/|[a-zA-Z]:[\\/])/.test(p)) { setErr("Enter the full path of the file, starting with / (or a drive letter on Windows)."); return; }
         if (!/\.minipkg$/i.test(p)) { setErr("The file must end in .minipkg."); return; }
         r = await publishPackage({ path: p, account: s.account, scope: { kind, id: scopeId }, availability: avail });
       }
+      if (!publishing()) return;
       const st = String(r?.listing?.status ?? r?.status ?? "");
       toast(kind === "user" ? "Published for you only" : st === "approved" ? "Published and approved" : "Sent for review. An approver will decide.");
       await onDone();
+      if (!publishing()) return;
+      phase.current = "closed";
       onClose();
-    } catch (e) { setErr((e as Error).message); }
-  });
+    } catch (e) {
+      if (publishing()) setErr((e as Error).message);
+    } finally {
+      if (publishing()) { phase.current = "open"; setBusy(false); }
+    }
+  };
 
   return (
-    <Dialog title="Publish an app" sub="Upload a packaged app to the portal." width={540} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={submit}>{busy ? "Publishing…" : "Publish"}</Button></>}>
+    <Dialog title="Publish an app" sub="Upload a packaged app to the portal." width={540} onClose={dismiss} footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy} onClick={submit}>{busy ? "Publishing…" : "Publish"}</Button></>}>
       <Segmented label="How to pick the file" value={mode} onChange={setMode} items={[{ value: "file", label: "Choose a file" }, { value: "path", label: "Use a file path" }]} />
       {mode === "file" ? (
         <div>
@@ -246,13 +284,13 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
           <div class="hint">A .minipkg built with “mini app pack”.</div>
         </div>
       ) : (
-        <Field label="File path on this computer" mono value={path} placeholder="/path/to/app.minipkg" onInput={setPath} onEnter={submit} hint="Mini reads the file on this computer and uploads it to the portal." />
+        <Field label="File path on this computer" mono value={path} disabled={busy} placeholder="/path/to/app.minipkg" onInput={editPath} onEnter={submit} hint="Mini reads the file on this computer and uploads it to the portal." />
       )}
       <div style={{ display: "grid", gridTemplateColumns: kind === "workspace" || kind === "project" ? "1fr 1fr" : "1fr", gap: "var(--sp-35)" }}>
-        <Select label="Who gets it" value={kind} onChange={(v) => setKind(v as any)} options={[{ value: "user", label: "Only me (private)" }, { value: "project", label: "A project" }, { value: "workspace", label: "A workspace" }, { value: "org", label: `Everyone in ${s.org.name}` }]} />
-        {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} onChange={setTarget} options={targets.length ? targets.map((t) => ({ value: t.id, label: t.name })) : [{ value: "", label: "None available" }]} />}
+        <Select label="Who gets it" value={kind} disabled={busy} onChange={(kind) => changeAudience({ kind, target: "", availability: "available" })} options={[{ value: "user", label: "Only me (private)" }, { value: "project", label: "A project" }, { value: "workspace", label: "A workspace" }, { value: "org", label: `Everyone in ${s.org.name}` }]} />
+        {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} disabled={busy} onChange={(target) => changeAudience({ target })} options={[{ value: "", label: targets.length ? "Choose…" : "None available" }, ...targets.map((t) => ({ value: t.id, label: duplicates.has(t.name) ? `${t.name} · ${t.path}` : t.name }))]} />}
       </div>
-      {canRequire && <Select label="Make it" value={availability} onChange={(v) => setAvailability(v as any)} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
+      {canRequire && <Select label="Make it" value={availability} disabled={busy} onChange={(availability) => changeAudience({ availability })} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
       <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you are allowed to approve that scope yourself."}</Note>
       {err && <div role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>

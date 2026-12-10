@@ -1,17 +1,19 @@
 // Stain (labs, moonshots.html#stain): the stained values of a call, on the Agent's request card, with what the person can do
 // about each one by their own press. A value they already trust (their own words, a send they allowed before in this chat)
 // can be washed for the rest of the run; any other value can be vouched for, for this one send only ("I wrote this" or
-// "I checked this"), after a short wait. Undo marks it again.
+// "I checked this"), once they have found its exact text in the page text it came from and ticked it, and after a short
+// wait. Undo marks it again.
 //
 // Nothing here allows, skips or changes the call: the host still asks in the shell's review, with only Allow once and Don't
 // allow (core/stain-wash.ts). This section only changes what the card says and which presses it offers.
 import { Button } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
-import { VOUCH_ARM_MS, WASH_UNDO_MS, stainOn, viewStain, type StainItemView, type VouchSaid } from "../core/stain-wash";
+import { Fragment } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain, vouchPicked, type StainItemView, type VouchSaid } from "../core/stain-wash";
 import type { Step } from "../core/types";
 import type { Controller } from "./controller";
 
-type StainCtl = Pick<Controller, "stainKnown" | "stainRecord" | "washStain" | "vouchStain" | "unwashStain">;
+type StainCtl = Pick<Controller, "stainKnown" | "stainRecord" | "washStain" | "vouchStain" | "unwashStain" | "stainSwapChoices" | "stainSwapsOf" | "swapStain">;
 
 const hasStainCtl = (c: unknown): c is StainCtl => typeof (c as Partial<StainCtl>)?.washStain === "function" && typeof (c as Partial<StainCtl>)?.stainRecord === "function";
 
@@ -27,28 +29,120 @@ function useUntil(at: number | undefined): void {
   }, [at]);
 }
 
-function VouchPanel({ item, onVouch, onCancel }: { item: StainItemView; onVouch: (said: VouchSaid) => void; onCancel: () => void }) {
+/** The keys that move between the words of a source (one tab stop for the whole text). */
+const MOVE: Record<string, (i: number, n: number) => number> = {
+  ArrowRight: (i, n) => Math.min(n - 1, i + 1),
+  ArrowDown: (i, n) => Math.min(n - 1, i + 1),
+  ArrowLeft: (i) => Math.max(0, i - 1),
+  ArrowUp: (i) => Math.max(0, i - 1),
+  Home: () => 0,
+  End: (_i, n) => n - 1,
+};
+
+/**
+ * Vouch from the source: the value's page text, as the agent read it, with each word a toggle. The person ticks the exact
+ * words of the value (or drags across them); only then, and after a short wait, can they say "I wrote this" or "I checked
+ * this". No page text left means no vouch.
+ */
+function VouchPanel({ item, onVouch, onCancel }: { item: StainItemView; onVouch: (said: VouchSaid, picked: string) => void; onCancel: () => void }) {
   const [armed, setArmed] = useState(false);
+  const [ticked, setTicked] = useState<number[]>([]);
+  const [dragged, setDragged] = useState<string | undefined>(undefined);
+  const [focus, setFocus] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const words = useMemo(() => (item.page ? sourceWords(item.page) : []), [item.page]);
   useEffect(() => {
     const t = setTimeout(() => setArmed(true), VOUCH_ARM_MS);
     return () => clearTimeout(t);
   }, []);
+  if (!item.page || !words.length) {
+    return (
+      // biome-ignore lint/a11y/useSemanticElements: a panel of the card, not a form; a fieldset brings a form's box and disabled semantics
+      <div class="stain-vouch" role="group" aria-label={`Vouch for ${item.value}`}>
+        <span>Mini no longer has the page text this came from, so it can't be vouched for here.</span>
+        <span class="muted">You can still allow this send once in the review, or deny it.</span>
+        <div class="stain-acts"><Button size="sm" kind="ghost" onClick={onCancel}>Close</Button></div>
+      </div>
+    );
+  }
+  const picked = dragged ?? tickedText(words, ticked) ?? "";
+  const exact = vouchPicked(item, picked);
+  const toggle = (i: number) => {
+    setDragged(undefined);
+    setTicked(ticked.includes(i) ? ticked.filter((x) => x !== i) : [...ticked, i]);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const move = MOVE[e.key];
+    if (!move) return;
+    e.preventDefault();
+    const next = move(focus, words.length);
+    setFocus(next);
+    box.current?.querySelectorAll<HTMLButtonElement>("button.stain-word")[next]?.focus();
+  };
+  // A drag across the text picks it as dragged: exactly the value ticks the value's words, anything else is shown as not it.
+  const onDrag = () => {
+    const sel = typeof window !== "undefined" ? window.getSelection?.() : null;
+    const text = sel?.toString() ?? "";
+    if (!text.trim() || !sel?.anchorNode || !box.current?.contains(sel.anchorNode)) return;
+    if (vouchPicked(item, text)) {
+      setDragged(undefined);
+      setTicked(words.flatMap((w, i) => (w.value ? [i] : [])));
+    } else setDragged(text);
+  };
+  const said = !picked
+    ? "Tick its words in the page text, or drag across them."
+    : exact
+      ? `That is the exact text from ${item.origin}.`
+      : "That is not the exact text on the card yet.";
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a panel of the card, not a form; a fieldset brings a form's box and disabled semantics
     <div class="stain-vouch" role="group" aria-label={`Vouch for ${item.value}`}>
-      <span>This exact text came from {item.origin}:</span>
-      <code class="stain-val">{item.value}</code>
+      <span>Find <code class="stain-val">{item.value}</code> in the text from {item.origin}:</span>
+      {/* biome-ignore lint/a11y/useSemanticElements: the page text as a roving-tabindex group of word buttons, not a form; a fieldset brings a form's box and disabled semantics */}
+      <div class="stain-src" ref={box} role="group" aria-label={`Page text from ${item.origin}`} onKeyDown={onKey} onMouseUp={onDrag}>
+        {words.map((w, i) => (
+          <Fragment key={i}>
+            {i > 0 && " "}
+            <button type="button" class="stain-word" aria-pressed={ticked.includes(i)} tabIndex={i === focus ? 0 : -1}
+              onFocus={() => setFocus(i)} onClick={() => toggle(i)}>{w.word}</button>
+          </Fragment>
+        ))}
+      </div>
+      <span class={`stain-pick${exact ? " exact" : ""}`} role="status">{said}</span>
       <span class="muted">Vouching covers this one send only. Other copies stay marked, and Mini still asks you to allow it.</span>
       <div class="stain-acts">
-        <Button size="sm" disabled={!armed} onClick={() => onVouch("wrote")}>I wrote this</Button>
-        <Button size="sm" disabled={!armed} onClick={() => onVouch("checked")}>I checked this</Button>
+        <Button size="sm" disabled={!armed || !exact} onClick={() => onVouch("wrote", picked)}>I wrote this</Button>
+        <Button size="sm" disabled={!armed || !exact} onClick={() => onVouch("checked", picked)}>I checked this</Button>
         <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </div>
   );
 }
 
-function ItemRow({ item, c, runId, stepId }: { item: StainItemView; c: StainCtl; runId: string; stepId: string }) {
+/**
+ * Swap for…: the person's clean addresses nearest the marked one (at most three), each a press that asks the host to put it
+ * in the marked address's place in the waiting call. The host still asks, Allow once or Don't allow.
+ */
+function SwapMenu({ item, choices, onPick, onCancel }: { item: StainItemView; choices: string[]; onPick: (to: string) => void; onCancel: () => void }) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a panel of the card, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="stain-swap" role="group" aria-label={`Swap ${item.value} for one of your addresses`}>
+      <span>Send to one of yours instead of <code class="stain-val">{item.value}</code>:</span>
+      <div class="stain-acts">
+        {choices.map((to) => <Button key={to} size="sm" label={`Swap for ${to}`} onClick={() => onPick(to)}>{to}</Button>)}
+        <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+      <span class="muted">The call then goes to the address you pick. Mini still asks you to allow it.</span>
+    </div>
+  );
+}
+
+function ItemRow({ item, c, runId, stepId, request }: { item: StainItemView; c: StainCtl; runId: string; stepId: string; request?: string }) {
   const [vouching, setVouching] = useState(false);
+  const [swapping, setSwapping] = useState(false);
+  const key = item.key;
+  const swappedTo = request && key ? c.stainSwapsOf(request).find((s) => s.from === key)?.to : undefined;
+  const choices = item.state === "stained" && key && !swappedTo ? c.stainSwapChoices(runId, stepId, key) : [];
   const undoUntil = item.at ? item.at + WASH_UNDO_MS : undefined;
   useUntil(undoUntil);
   const clean = item.state === "washed" || item.state === "vouched";
@@ -58,18 +152,23 @@ function ItemRow({ item, c, runId, stepId }: { item: StainItemView; c: StainCtl;
       <span class={`stain-mark${clean ? " clean" : ""}`} aria-hidden="true" />
       <span class="stain-body">
         <code class="stain-val" title={item.value}>{item.value}</code>
-        <span class="stain-line">{item.line}</span>
+        <span class="stain-line">{swappedTo ? `Swapped for ${swappedTo} on this send. Mini still asks you to allow it.` : item.line}</span>
       </span>
       {item.key && (
         <span class="stain-acts">
           {item.state === "washable" && <Button size="sm" label={`Wash ${item.value}`} onClick={() => c.washStain(runId, stepId, item.key!)}>Wash</Button>}
-          {item.state === "stained" && <Button size="sm" kind="ghost" expanded={vouching} onClick={() => setVouching(!vouching)}>Vouch…</Button>}
+          {item.state === "stained" && !swappedTo && <Button size="sm" kind="ghost" expanded={vouching} onClick={() => { setSwapping(false); setVouching(!vouching); }}>Vouch…</Button>}
+          {choices.length > 0 && <Button size="sm" kind="ghost" expanded={swapping} onClick={() => { setVouching(false); setSwapping(!swapping); }}>Swap for…</Button>}
           {canUndo && <Button size="sm" kind="ghost" label={`Undo: mark ${item.value} again`} onClick={() => c.unwashStain(runId, stepId, item.key!)}>Undo</Button>}
         </span>
       )}
+      {swapping && key && choices.length > 0 && (
+        <SwapMenu item={item} choices={choices} onCancel={() => setSwapping(false)}
+          onPick={(to) => { setSwapping(false); void c.swapStain(runId, stepId, key, to); }} />
+      )}
       {vouching && item.state === "stained" && item.key && (
         <VouchPanel item={item} onCancel={() => setVouching(false)}
-          onVouch={(said) => { setVouching(false); c.vouchStain(runId, stepId, item.key!, said); }} />
+          onVouch={(said, picked) => { setVouching(false); if (item.key) c.vouchStain(runId, stepId, item.key, said, picked); }} />
       )}
     </li>
   );
@@ -86,7 +185,7 @@ export function StainValues({ step, c, runId: given }: { step: Step; c: Controll
   if (!view.items.length) return null;
   return (
     <div class="stain-values" role="group" aria-label="Text from other sites">
-      <ul class="stain-list">{view.items.map((i) => <ItemRow key={`${i.field}\n${i.value}`} item={i} c={c} runId={runId} stepId={step.id} />)}</ul>
+      <ul class="stain-list">{view.items.map((i) => <ItemRow key={`${i.field}\n${i.value}`} item={i} c={c} runId={runId} stepId={step.id} request={step.status === "waiting" ? step.request : undefined} />)}</ul>
       <div class={`stain-note${view.clean ? " clean" : ""}`} role="status">{view.line}</div>
     </div>
   );

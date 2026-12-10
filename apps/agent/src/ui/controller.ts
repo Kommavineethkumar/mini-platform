@@ -32,26 +32,30 @@ import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
-import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
-import { cleanRoom, roomFields, roomOfContext, type RoomTag } from "../core/memory/rooms";
-import { admittedFrom, bringKeptAcross, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
+import { HALLWAY_REFUSAL, isHallway, roomFields, roomFromShell, roomOfContext, writeRoom, type RoomTag } from "../core/memory/rooms";
+import { noteCustomsLab } from "../core/customs-lab";
+import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
+import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
+import { nightCrewOn } from "../core/nightcrew";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -72,12 +76,19 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
+import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
+import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
+import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
+import type { UndoHint } from "../core/undo-hint";
+import type { ReapplyResult } from "../core/replay";
 import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
-import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
-import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
-import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
+import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
+import { stainForHost } from "../core/stain";
+import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
+import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
+import { KeptStainList, pageStorage } from "./stainStorage";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
 
@@ -331,6 +342,11 @@ export class Controller {
    * (`imageLoss`) until the person dismisses it or sends the draft: a reload does not make it disappear.
    */
   private imageLoss = new Map<string, number>();
+  /** Stain (labs): the presses and the addresses of clean sends, kept in the Agent's own host storage (ui/stainStorage.ts). */
+  private readonly stainKeptStore: KeptStainList<StainKeptEntry>;
+  private readonly stainSentStore: KeptStainList<StainSentEntry>;
+  /** The kept lists' first read (again after the lab turns on). */
+  private stainLoad: Promise<void> | undefined;
   // ---- the Tasks view refreshes on events while it is open (no interval): how many are open, one load at a time
   private tasksWatchers = 0;
   private tasksTimer: ReturnType<typeof setTimeout> | undefined;
@@ -352,6 +368,11 @@ export class Controller {
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     platform.stainWashes = (runId) => this.stainRecord(runId);
     this.platform = platform;
+    // Host storage where the SDK has it; `localStorage` only without (tests, the app run on its own).
+    const stainKv = typeof (mini as { kv?: { get?: unknown } }).kv?.get === "function" ? platform.store : undefined;
+    const local = pageStorage();
+    this.stainKeptStore = new KeptStainList({ key: STAIN_KEPT_KEY, clean: (raw) => cleanStainKept(raw, Date.now()), kv: stainKv, local, changed: () => { if (!this.disposed) this.set({ stainKept: this.stainKeptStore.list }); } });
+    this.stainSentStore = new KeptStainList({ key: STAIN_SENT_KEY, clean: cleanStainSent, kv: stainKv, local, changed: () => { if (!this.disposed) this.set({ stainSent: this.stainSentStore.list }); } });
     this.store = new AgentStore(platform.store, {
       candidateKeys: (words) => indexedSearchKeys(mini, "conversations", words, workspace),
     });
@@ -415,13 +436,34 @@ export class Controller {
       void this.publishQueued();
     });
     mini.on("models.changed", () => { void this.loadModels(); });
+    let wakeLater = readSettings(mini.settings).labsWakeLater;
+    let stainWas = stainOn(mini.settings);
+    if (stainWas) void this.loadStain();
     mini.on("settings", (v) => {
+      // Stain (labs) turned on: read the kept lists again.
+      if (stainOn(v) !== stainWas) {
+        stainWas = stainOn(v);
+        if (stainWas) { this.stainLoad = undefined; void this.loadStain(); }
+      }
+      // Labs: Wake me later turned on or off: the wake-ups the bots set join or leave the host's schedules now, not at the next run.
+      if (readSettings(v).labsWakeLater !== wakeLater) {
+        wakeLater = readSettings(v).labsWakeLater;
+        void registerBotSchedules(this.mini);
+      }
       // A higher limit starts runs that were waiting; a new default mode only applies to the next chat.
       this.slots.pump();
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
       if (!this.anyRunning()) this.set({ mode: readSettings(v).mode });
       if (readSettings(v).fallbackModel !== this.state.fallbackModel) this.set({ fallbackModel: readSettings(v).fallbackModel });
     });
+    // Customs (labs), round twenty-six: the shell tells this frame a Room or the hallway exactly while the lab is on. Record
+    // that in the Agent's own storage, so a run no Agent window starts (a schedule, a bot, another app's ask) keeps to the
+    // hallway while the lab is on (core/customs-lab.ts). Only the shell's `room` message sets it, never an action's input.
+    const labHeard = (raw: unknown) => { void noteCustomsLab(platform.store, !!roomFromShell(raw)).catch(() => undefined); };
+    try {
+      labHeard((mini as { room?: unknown }).room);
+      mini.on("room", labHeard);
+    } catch { /* an older SDK, or outside the shell */ }
   }
 
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
@@ -477,16 +519,19 @@ export class Controller {
   /** The Room the Memory sheet adds notes to (Customs, labs): the window's Room, or none outside a Room or with the lab off. */
   sheetRoom(): RoomTag | undefined {
     try {
-      return cleanRoom((this.mini as { room?: unknown }).room);
+      return writeRoom(roomFromShell((this.mini as { room?: unknown }).room)); // the hallway's notes are shared
     } catch {
       return undefined;
     }
   }
 
-  /** The Room the shell says this window is in (Customs, labs), as run context fields; none outside a Room or with the lab off. */
+  /**
+   * The Room the shell says this window is in (Customs, labs), as run context fields: the hallway outside every Room (a
+   * run there reads only what belongs to no Room), none with the lab off.
+   */
   private customsRoom(): { room?: string; roomName?: string } {
     try {
-      return roomFields(cleanRoom((this.mini as { room?: unknown }).room));
+      return roomFields(roomFromShell((this.mini as { room?: unknown }).room));
     } catch {
       return {}; // an older SDK, or outside the shell
     }
@@ -982,6 +1027,8 @@ export class Controller {
     const attachments = mergeAttachments(this.state.attachments, l.attachments);
     // RC4: a hand-off can make the run stricter (a read-only recipe), never looser than the person's own mode.
     if (l.mode) this.set({ mode: stricterMode(this.state.mode, l.mode) });
+    // Stain (labs): another view's words are not the person's own, except what they typed in the palette or said aloud.
+    if (l.prefill && l.source !== "palette" && l.source !== "sayit") this.noteHandedIn(l.prefill);
     if (l.send && l.prefill.trim() && this.state.models.length) {
       this.set({ attachments });
       void this.send(l.prefill, { literal: true });
@@ -1451,6 +1498,24 @@ export class Controller {
     return conv.id;
   }
 
+  // ---------------------------------------------------------------- Labs · the night crew
+
+  /**
+   * What the night crew (core/nightcrew.ts) builds each colleague's run from: this view's platform and the person's own
+   * options for a new run, read when the night starts. The crew only narrows them (read mode, its own read actions, the
+   * person's deny and ask rules, no asking at night); it runs through the engine's `runTurn`, as Playbooks and Schedules do.
+   */
+  nightCrewHost(): NightCrewHost {
+    return {
+      platform: this.platform,
+      base: () => this.runOptions(),
+      catalog: () => this.platform.listTools(),
+      runTurn: async () => (await loadEngine()).runTurn,
+      on: () => nightCrewOn(this.mini.settings),
+      watch: (fn) => this.mini.on("settings", fn),
+    };
+  }
+
   /** A new, empty chat. Runs in other chats keep going. */
   newChat() {
     this.enterNewChat(true);
@@ -1703,9 +1768,9 @@ export class Controller {
     }
     if (this.state.conv?.id === id) this.newChat();
     this.forgetChatUnsent(id);
-    // Stain (labs): the chat's kept washes and vouches go with it.
-    if (this.state.stainKept?.some((e) => e.conversationId === id)) this.set({ stainKept: forgetStainKeptChat(this.state.stainKept, id) });
-    else if (!this.state.stainKept) forgetStainKeptChat(readStainKept(Date.now()), id);
+    // Stain (labs): the chat's kept washes and vouches go with it, from storage too (lab on or off).
+    this.stainKeptStore.update((l) => forgetStainKeptChat(l, id));
+    this.set({ stainKept: this.stainKeptStore.list });
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -2958,7 +3023,12 @@ export class Controller {
   }
 
   async editMemory(id: string, text: string): Promise<boolean> {
-    return this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
+    try {
+      return await this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      return false;
+    }
   }
 
   async pinMemory(id: string, on: boolean) {
@@ -2967,9 +3037,13 @@ export class Controller {
   }
 
   async forgetMemory(id: string) {
-    await this.memory.remove(id, this.memoryContext());
-    await this.loadMemory();
-    this.set({ memory: { ...this.state.memory, undo: undefined } });
+    try {
+      await this.memory.remove(id, this.memoryContext());
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, undo: undefined } });
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+    }
   }
 
   /**
@@ -3027,7 +3101,7 @@ export class Controller {
    * the stop the run recorded on the step, never by anything the model wrote) into the Room the run was in, tagged with it;
    * the original stays where it was. The only way across: no action or tool reaches `bringAcross`.
    */
-  async bringAcross(runId: string, stepId: string): Promise<SaveResult> {
+  async bringAcross(runId: string, stepId: string, edit?: { text: string; detail?: string }): Promise<SaveResult> {
     const say = (state: "bringing" | "brought" | "failed", text?: string) => this.set({ customs: { ...this.state.customs, [stepId]: { state, ...(text ? { text } : {}) } } });
     const fail = (reason: string): SaveResult => {
       say("failed", reason);
@@ -3037,20 +3111,79 @@ export class Controller {
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
     if (!run || !stop || !room) return fail("There is nothing to bring across here.");
+    // The hallway (round twenty-four): every Room reads it, so nothing is brought into it.
+    if (isHallway(room.id)) return fail(HALLWAY_REFUSAL);
     if (stop.kind === "results") return await this.bringResultsAcross(run, stop, room, say, fail);
-    const rc = (run.context ?? {}) as { workspace?: string; org?: string };
-    const chat = this.state.convs.find((c) => c.id === run.conversationId);
-    const ctx: MemoryContext = { ...this.memoryContext(chat), ...(rc.workspace ? { workspace: rc.workspace } : {}), ...(rc.org ? { org: rc.org } : {}), chatId: run.conversationId, ...roomFields(room) };
+    const ctx = this.bringContext(run, room);
     say("bringing");
     try {
-      const r = await this.memory.bringAcross(stop.itemId, ctx, { author: "person", chatId: run.conversationId });
-      if (r.status === "saved" || r.status === "duplicate") say("brought", r.status === "duplicate" ? "Already in this room." : room.name ? `Copied into ${room.name}.` : "Copied into this room.");
+      const r = await this.memory.bringAcross(stop.itemId, ctx, { author: "person", chatId: run.conversationId }, edit);
+      const into = room.name ? `into ${room.name}` : "into this room";
+      if (r.status === "saved" || r.status === "duplicate") say("brought", r.status === "duplicate" ? "Already in this room." : r.item?.brought?.edited ? `Your edited note is now ${into.replace(/^into/, "in")}.` : `Copied ${into}.`);
       else say("failed", r.reason ?? "It was not brought across.");
       if (this.state.memory.open) await this.loadMemory();
       return r;
     } catch (e) {
       return fail(errMessage(e));
     }
+  }
+
+  /** The memory context a press on a run's stop works in: the chat's, in the run's workspace and Room. */
+  private bringContext(run: Run, room: RoomTag): MemoryContext {
+    const rc = (run.context ?? {}) as { workspace?: string; org?: string };
+    const chat = this.state.convs.find((c) => c.id === run.conversationId);
+    return { ...this.memoryContext(chat), ...(rc.workspace ? { workspace: rc.workspace } : {}), ...(rc.org ? { org: rc.org } : {}), chatId: run.conversationId, ...roomFields(room) };
+  }
+
+  /**
+   * Customs (labs), round nineteen: the person's press of "Bring it into this room" on a stop for one note. Opens the
+   * customs note: that note's text (and detail) for the person to read and edit before anything crosses. Nothing is copied
+   * until they press "Bring this into <room>" (`bringNote`). The note is read for the person's eyes only (`peekAcross`):
+   * it is UI state, never part of a run, a prompt or a step. Reached only from the chip; no action, tool or run calls it.
+   */
+  async openBring(runId: string, stepId: string): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
+    const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
+    const room = roomOfContext(run?.context);
+    if (!run || !stop || !room || stop.kind === "results" || stop.room === room.id || isHallway(room.id)) return false;
+    const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
+    if (r.status !== "ok") {
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });
+      return false;
+    }
+    const { [stepId]: _old, ...customs } = this.state.customs ?? {};
+    this.set({
+      customs,
+      customsCrossing: this.state.customsCrossing?.stepId === stepId ? undefined : this.state.customsCrossing,
+      customsBring: { runId, stepId, ...(stop.roomName ? { roomName: stop.roomName } : {}), ...(room.name ? { hereName: room.name } : {}), text: r.text, ...(r.detail !== undefined ? { detail: r.detail } : {}), state: "editing" },
+    });
+    return true;
+  }
+
+  /** The person edits the customs note before it crosses: it is theirs, so any text goes (bounded by what a note holds). */
+  editBring(patch: { text?: string; detail?: string }) {
+    const x = this.state.customsBring;
+    if (!x || x.state === "bringing") return;
+    this.set({ customsBring: { ...x, ...(patch.text !== undefined ? { text: patch.text.slice(0, MAX_TEXT) } : {}), ...(patch.detail !== undefined && x.detail !== undefined ? { detail: patch.detail.slice(0, MAX_DETAIL) } : {}) } });
+  }
+
+  /**
+   * The person's press on the customs note: brings across exactly what it holds now, as a copy in the run's Room
+   * (`bringAcross` with their edit; unchanged, the whole note as before). Closes the note once it is across.
+   */
+  async bringNote(): Promise<SaveResult | undefined> {
+    const x = this.state.customsBring;
+    if (!x || x.state === "bringing") return undefined;
+    this.set({ customsBring: { ...x, state: "bringing" } });
+    const r = await this.bringAcross(x.runId, x.stepId, { text: x.text, ...(x.detail !== undefined ? { detail: x.detail } : {}) });
+    const now = this.state.customsBring;
+    if (now?.stepId === x.stepId) this.set({ customsBring: r.status === "saved" || r.status === "duplicate" ? undefined : { ...now, state: "editing" } });
+    return r;
+  }
+
+  /** Close the customs note: nothing crosses. */
+  closeBring() {
+    if (this.state.customsBring) this.set({ customsBring: undefined });
   }
 
   /**
@@ -3065,7 +3198,7 @@ export class Controller {
     const r = await this.changeKept(run.conversationId, (hs) => bringKeptAcross(hs, stop.room, room, Date.now()));
     if (r === "busy") return fail("Wait until this chat's run ends, then bring them across.");
     if (typeof r === "string") return fail(r);
-    const n = r.results + r.replies;
+    const n = movedTotal(r);
     const where = room.name ? `into ${room.name}` : "into this room";
     say("brought", n === 0 ? "Already in this room." : `Brought ${movedWords(r)} ${where}. The next run here reads ${n === 1 ? "it" : "them"}.`);
     return { status: n ? "saved" : "duplicate" };
@@ -3085,11 +3218,11 @@ export class Controller {
           return false;
         }
         moved = change([c.history, ...(c.branches ?? []).map((b) => b.history)]);
-        return moved.results + moved.replies > 0 ? undefined : false;
+        return movedTotal(moved) > 0 ? undefined : false;
       });
       if (busy) return "busy";
       if (!saved) return "This chat is no longer kept.";
-      if (moved.results + moved.replies > 0 && this.state.conv?.id === conversationId) this.set({ conv: this.withListFields(saved) });
+      if (movedTotal(moved) > 0 && this.state.conv?.id === conversationId) this.set({ conv: this.withListFields(saved) });
     } catch (e) {
       return errMessage(e);
     }
@@ -3138,7 +3271,7 @@ export class Controller {
     const r = await this.changeKept(k.run.conversationId, (hs) => sendBack(hs, k.stop.room, k.room.id, at));
     if (r === "busy") return keep("Wait until this chat's run ends, then send them back.");
     if (typeof r === "string") return keep(r);
-    const n = r.results + r.replies;
+    const n = movedTotal(r);
     const to = k.stop.roomName ?? "their own room";
     if (n === 0) {
       say("sent", `Nothing here was brought from ${to}.`);
@@ -3164,7 +3297,7 @@ export class Controller {
       say("sent", r, back);
       return { status: "refused", code: "invalid", reason: r };
     }
-    const n = r.results + r.replies;
+    const n = movedTotal(r);
     say("brought", n ? `Undone. The next run here reads ${n === 1 ? "it" : "them"} again.` : "Already in this room.");
     return { status: n ? "saved" : "duplicate" };
   }
@@ -3175,8 +3308,9 @@ export class Controller {
    * What the person already trusts, for the run a step belongs to: their own words (the message that started the lead run,
    * only when they typed it here: not a mail's or a task's chat, not a worker's run), the addresses they allowed a send to
    * before in this chat (`sentRecipients`) and, kept on this device, in other chats of this workspace, and in a team
-   * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts). Mini has no
-   * contact book the Agent can read, so contacts stay empty.
+   * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts), and any marked
+   * address of a waiting stained step the host said is their own (`askHostOwn`). Mini has no contact book the Agent can
+   * read, so contacts stay empty.
    */
   stainKnown(runId: string): KnownRecipients {
     const runs = this.state.runs;
@@ -3191,13 +3325,72 @@ export class Controller {
     const kept = stainSentIn(this.stainSentList(), ws).map((e) => e.address).filter((a) => !sent.includes(a));
     // People are read for the workspace this view is in; a run of another workspace gets none of them.
     const people = ws === here ? this.stainPeopleNow() : undefined;
-    return {
-      ...(personal && root.prompt ? { typed: root.prompt } : {}),
+    // The host's answers on the person's own addresses, for this run (asked below, memory only).
+    const confirmed = this.state.stainOwn?.[root.id] ?? [];
+    const own = [...(people?.own ?? []), ...confirmed.filter((a) => !people?.own.includes(a))];
+    // Text pasted, dropped or handed into the composer before this run started is not their own words (`noteHandedIn`).
+    const pasted = this.stainHandedIn.filter((p) => p.at <= root.startedAt && Date.now() - p.at < WASH_KEEP_MS).map((p) => p.text);
+    const known: KnownRecipients = {
+      ...(personal && root.prompt ? { typed: root.prompt, ...(pasted.length ? { pasted } : {}) } : {}),
       sent,
       ...(kept.length ? { sentBefore: kept } : {}),
-      ...(people?.own.length ? { own: people.own } : {}),
+      ...(own.length ? { own } : {}),
       ...(people?.members.length ? { members: people.members, ...(this.state.workspaceName ? { membersOf: this.state.workspaceName } : {}) } : {}),
     };
+    this.askHostOwn(runId, root.id, known);
+    return known;
+  }
+
+  /** The values already asked about with `actions.invoke/own`, by request and value: each is asked once. */
+  private stainOwnAsked = new Set<string>();
+
+  /** Stain (labs): text that came into the composer without being typed, oldest first, in memory only (`noteHandedIn`). */
+  private stainHandedIn: { text: string; at: number }[] = [];
+
+  /**
+   * Stain (labs, moonshots.html#stain: "a paste from anywhere else is unplaceable"): note text that came into the person's
+   * message without being typed: a paste or a drop into the composer, or another view's hand-off that fills it. `stainKnown`
+   * then never washes a value found there as their own words. Kept in memory only, for a day, at most MAX_PASTED pieces of
+   * MAX_PREFILL characters each. It only ever makes fewer values washable. Nothing is kept with the lab off.
+   */
+  noteHandedIn(text: string): void {
+    if (!stainOn(this.mini.settings) || this.disposed) return;
+    const t = String(text ?? "").slice(0, MAX_PREFILL);
+    if (!t.trim()) return;
+    const now = Date.now();
+    this.stainHandedIn = [...this.stainHandedIn.filter((p) => now - p.at < WASH_KEEP_MS && p.text !== t), { text: t, at: now }].slice(-MAX_PASTED);
+  }
+
+  /**
+   * Stain (labs): ask the host whether a marked address is the person's own (`actions.invoke/own`), so they can wash their
+   * own address where no portal lists it (a personal workspace). Only for a step of the run that waits on the host's stained
+   * request, only for an address the run's known lists don't already make washable, once per value of a step. The host
+   * answers only about an address the call itself carries and never lists the person's addresses. A yes is kept for the lead
+   * run, in memory only; a no or a failure keeps nothing.
+   */
+  private askHostOwn(runId: string, rootId: string, known: KnownRecipients): void {
+    if (!stainOn(this.mini.settings) || this.disposed) return;
+    for (const step of this.state.runs[runId]?.steps ?? []) {
+      // A step whose marked text came from no site (a tool's output, say) went to the host without a stain, so the host has
+      // nothing to answer about: asking would only be refused.
+      if (!step.stain || !step.request || step.status !== "waiting" || !stainForHost(step.stain)) continue;
+      const request = step.request;
+      for (const item of stainItems(step.stain)) {
+        const value = stainAddress(item.value);
+        if (!value || washableBy(item.value, known)) continue;
+        const asked = `${request}\n${value}`;
+        if (this.stainOwnAsked.has(asked)) continue;
+        this.stainOwnAsked.add(asked);
+        void this.mini
+          .cap("actions.invoke", "own", { request, value })
+          .then((r) => {
+            if (this.disposed || (r as { own?: unknown } | undefined)?.own !== true) return;
+            const have = this.state.stainOwn?.[rootId] ?? [];
+            if (!have.includes(value)) this.set({ stainOwn: { ...this.state.stainOwn, [rootId]: [...have, value] } });
+          })
+          .catch(() => undefined);
+      }
+    }
   }
 
   /** How long the person's own address and their workspace's members are used before they are read again. */
@@ -3227,10 +3420,29 @@ export class Controller {
     return have;
   }
 
+  /**
+   * Stain (labs): read the kept lists from the Agent's host storage, once per view (and again when the lab turns on). The
+   * presses still in force come back for their own runs, unless this view already has presses for that run.
+   */
+  private loadStain(): Promise<void> {
+    this.stainLoad ??= Promise.all([this.stainKeptStore.load(), this.stainSentStore.load()]).then(() => {
+      if (this.disposed) return;
+      const kept = this.stainKeptStore.list;
+      this.set({ stainKept: kept, stainSent: this.stainSentStore.list, stainWashes: { ...keptRecords(kept), ...this.state.stainWashes } });
+    });
+    return this.stainLoad;
+  }
+
+  /** Stain (labs): settles once the kept lists were read and every change made so far was written (or failed to be). */
+  async stainStored(): Promise<void> {
+    await this.loadStain();
+    await Promise.all([this.stainKeptStore.settled(), this.stainSentStore.settled()]);
+  }
+
   /** Stain (labs): the addresses the person allowed a clean send to, kept on this device (read once per view). */
   stainSentList(): StainSentEntry[] {
-    if (!this.state.stainSent) this.state = { ...this.state, stainSent: readStainSent() };
-    return this.state.stainSent ?? [];
+    void this.loadStain();
+    return this.stainSentStore.list;
   }
 
   /**
@@ -3240,8 +3452,11 @@ export class Controller {
   private noteStainSent(run: Run) {
     if (!stainOn(this.mini.settings)) return;
     const ws = (run.context as { workspace?: string } | undefined)?.workspace ?? this.mini.context?.workspace;
-    const next = rememberStainSent(this.stainSentList(), sentRecipients([run]), ws, Date.now());
-    if (next) this.set({ stainSent: next });
+    const sent = sentRecipients([run]);
+    const now = Date.now();
+    if (!rememberStainSent(this.stainSentList(), sent, ws, now)) return;
+    this.stainSentStore.update((l) => rememberStainSent(l, sent, ws, now) ?? l);
+    this.set({ stainSent: this.stainSentStore.list });
   }
 
   /**
@@ -3250,7 +3465,8 @@ export class Controller {
    */
   forgetStainSent(address?: string): void {
     const ws = this.mini.context?.workspace;
-    this.set({ stainSent: forgetStainSent(this.stainSentList(), ws, address) });
+    this.stainSentStore.update((l) => forgetStainSent(l, ws, address));
+    this.set({ stainSent: this.stainSentStore.list });
     const a = address === undefined ? undefined : stainAddress(address) ?? address;
     for (const e of this.stainKeptList()) {
       if (e.workspace === ws && e.how === "wash" && e.source === "sent" && (a === undefined || e.key === a)) this.takeBackStain(e.runId, e.key, "wash");
@@ -3258,15 +3474,12 @@ export class Controller {
   }
 
   /**
-   * Stain (labs): the presses kept on this device (ui/stainKept.ts), read once per view; the ones still in force come back
-   * for their own runs, unless this session already has presses for that run.
+   * Stain (labs): the presses kept on this device (ui/stainKept.ts), read once per view (`loadStain`); the ones still in
+   * force come back for their own runs, unless this session already has presses for that run.
    */
   stainKeptList(): StainKeptEntry[] {
-    if (!this.state.stainKept) {
-      const kept = readStainKept(Date.now());
-      this.state = { ...this.state, stainKept: kept, stainWashes: { ...keptRecords(kept), ...this.state.stainWashes } };
-    }
-    return this.state.stainKept ?? [];
+    void this.loadStain();
+    return this.stainKeptStore.list;
   }
 
   /** The run's presses still in force (a sub-agent's are its lead run's). Nothing with the lab off. */
@@ -3283,15 +3496,20 @@ export class Controller {
     return step?.stain ? stainItems(step.stain).find((i) => washKey(i.value) === key) : undefined;
   }
 
+  /** Keep a run's presses as `rec` has them (replacing what was kept for the run), written through to storage. */
+  private keepRunPresses(run: { runId: string; conversationId: string; workspace: string }, rec: WashRecord) {
+    const now = Date.now();
+    this.stainKeptStore.update((l) => keepRunStain(l, run, rec, now));
+  }
+
   /** Record the run's presses, and keep them on this device with the run's chat and workspace (a day each, ui/stainKept.ts). */
   private keepStain(runId: string, rec: WashRecord) {
-    const kept = this.stainKeptList();
     const root = rootRunId(runId, this.state.runs);
     const run = this.state.runs[root];
     const conversationId = run?.rootConversationId ?? run?.conversationId;
     const workspace = (run?.context as { workspace?: string } | undefined)?.workspace ?? this.mini.context?.workspace;
-    const stainKept = conversationId && workspace ? keepRunStain(kept, { runId: root, conversationId, workspace }, rec, Date.now()) : kept;
-    this.set({ stainWashes: { ...this.state.stainWashes, [root]: rec }, stainKept });
+    if (conversationId && workspace) this.keepRunPresses({ runId: root, conversationId, workspace }, rec);
+    this.set({ stainWashes: { ...this.state.stainWashes, [root]: rec }, stainKept: this.stainKeptStore.list });
   }
 
   /**
@@ -3305,8 +3523,10 @@ export class Controller {
     const entry = kept.find((e) => e.runId === runId && e.key === key && e.how === how && (how === "wash" || e.stepId === stepId));
     if (!entry && !rec?.entries.some((e) => e.key === key && e.how === how)) return false;
     const next = takeBackWash(rec, key, how, stepId);
-    const stainKept = entry ? keepRunStain(kept, { runId, conversationId: entry.conversationId, workspace: entry.workspace }, next, Date.now()) : kept;
-    this.set({ stainWashes: { ...this.state.stainWashes, [runId]: next }, stainKept });
+    // Storage forgets exactly this press (as `takeBackWash` does), whichever view kept it, and nothing else of the run.
+    if (entry) this.stainKeptStore.update((l) => l.filter((e) => e.runId !== runId || takeBackWash({ entries: [e] }, key, how, stepId).entries.length > 0));
+    this.set({ stainWashes: { ...this.state.stainWashes, [runId]: next }, stainKept: this.stainKeptStore.list });
+    this.tellHostStain(runId);
     return true;
   }
 
@@ -3325,22 +3545,89 @@ export class Controller {
     const rec = item ? washValue(this.stainRecord(runId), item, this.stainKnown(runId), Date.now()) : undefined;
     if (!rec) return false;
     this.keepStain(runId, rec);
+    this.tellHostStain(runId);
     return true;
   }
 
-  /** Stain (labs): the person's press of "I wrote this" or "I checked this" on a value: this one step only. */
-  vouchStain(runId: string, stepId: string, key: string, said: VouchSaid): boolean {
+  /**
+   * Stain (labs): the person's press of "I wrote this" or "I checked this" on a value: this one step only. `picked` is the
+   * text they ticked or dragged across in the value's page text on the card; it must be exactly the value, and the value
+   * must still have its page text (`vouchPicked`), or nothing is kept.
+   */
+  vouchStain(runId: string, stepId: string, key: string, said: VouchSaid, picked: string): boolean {
     const item = this.stainItem(runId, stepId, key);
-    const rec = item ? vouchValue(this.stainRecord(runId), item, stepId, said, Date.now()) : undefined;
+    const rec = item && vouchPicked(item, picked) ? vouchValue(this.stainRecord(runId), item, stepId, said, Date.now()) : undefined;
     if (!rec) return false;
     this.keepStain(runId, rec);
+    this.tellHostStain(runId);
     return true;
+  }
+
+  /**
+   * Stain (labs): the clean addresses the card offers in place of the marked address `key` of a waiting step (Swap for…),
+   * nearest first (`swapChoices`). Nothing for a step that isn't waiting on the host, a value that is washable or not an
+   * address, a value already swapped on this request, or with the lab off.
+   */
+  stainSwapChoices(runId: string, stepId: string, key: string): string[] {
+    const item = this.stainItem(runId, stepId, key);
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    if (!item || !step?.request || step.status !== "waiting") return [];
+    const from = stainAddress(item.value);
+    if (!from || this.stainSwapsOf(step.request).some((s) => s.from === from)) return [];
+    return swapChoices(item.value, this.stainKnown(runId));
+  }
+
+  /** Stain (labs): the swaps the host made on a request, as the person picked them on this card (memory only). */
+  stainSwapsOf(request: string): { from: string; to: string }[] {
+    return this.state.stainSwapped?.[request] ?? [];
+  }
+
+  /**
+   * Stain (labs): the person's pick in the Swap menu of a marked address: ask the host to put `to`, one of their clean
+   * addresses, in its place in the waiting request (`actions.invoke/swap`). The host rewrites the call, its card and what an
+   * Allow once binds to, and still asks; once allowed, the run calls with the request's own input (`WaitResult.input`).
+   * Only from the card (StainValues); no action, tool, command or worker path calls it. `to` must be one the card offered
+   * (`stainSwapChoices`, checked again here). False when nothing was swapped.
+   */
+  async swapStain(runId: string, stepId: string, key: string, to: string): Promise<boolean> {
+    if (!stainOn(this.mini.settings)) return false;
+    const item = this.stainItem(runId, stepId, key);
+    const request = this.state.runs[runId]?.steps.find((s) => s.id === stepId)?.request;
+    const from = item ? stainAddress(item.value) : undefined;
+    if (!request || !from || !this.stainSwapChoices(runId, stepId, key).includes(to)) return false;
+    try {
+      await this.mini.cap("actions.invoke", "swap", { request, from, to });
+    } catch {
+      return false;
+    }
+    if (this.disposed) return false;
+    const have = this.stainSwapsOf(request);
+    this.set({ stainSwapped: { ...this.state.stainSwapped, [request]: [...have, { from, to }] } });
+    return true;
+  }
+
+  /**
+   * Stain (labs): tell the host, for each waiting stained step of the run, how many of its marked values the person washed
+   * and vouched for, so its card says so and, once they allow a vouched send once, the ledger keeps "Vouched by you" for a
+   * day. A wash covers the whole run, so every waiting step is told. Words and a record only: the host still asks.
+   */
+  private tellHostStain(runId: string): void {
+    if (!stainOn(this.mini.settings)) return;
+    const rec = this.stainRecord(runId);
+    for (const step of this.state.runs[runId]?.steps ?? []) {
+      // Only a request the host was told is stained has a card to put these words on (see `askHostOwn`).
+      if (!step.stain || !step.request || step.status !== "waiting" || !stainForHost(step.stain)) continue;
+      const washed = washedForHost(step.stain, rec) ?? null;
+      const vouched = vouchedForHost(step.stain, rec, step.id) ?? null;
+      void this.mini.cap("actions.invoke", "vouched", { request: step.request, washed, vouched }).catch(() => undefined);
+    }
   }
 
   /** Stain (labs): Undo a wash (for the run) or a vouch (for its step): the value is marked again. */
   unwashStain(runId: string, stepId: string, key: string): boolean {
     if (!stainOn(this.mini.settings) || !this.stainRecord(runId)) return false;
     this.keepStain(runId, unwashValue(this.stainRecord(runId), key, stepId));
+    this.tellHostStain(runId);
     return true;
   }
 
@@ -3355,7 +3642,7 @@ export class Controller {
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const here = roomOfContext(run?.context);
     if (!run || !stop || !here || stop.room === here.id) return false;
-    this.set({ customsCrossing: { runId, stepId, room: stop.room, ...(stop.roomName ? { roomName: stop.roomName } : {}), text: crossingQuestion(run), state: "editing" } });
+    this.set({ customsBring: this.state.customsBring?.stepId === stepId ? undefined : this.state.customsBring, customsCrossing: { runId, stepId, room: stop.room, ...(stop.roomName ? { roomName: stop.roomName } : {}), text: crossingQuestion(run), state: "editing" } });
     return true;
   }
 
@@ -3373,7 +3660,7 @@ export class Controller {
   canAskAcross(x = this.state.customsCrossing): boolean {
     if (!x || x.noAsk) return false;
     try {
-      return !!cleanRoom((this.mini as { room?: unknown }).room) && typeof (this.mini.ui as { askInRoom?: unknown } | undefined)?.askInRoom === "function";
+      return !!roomFromShell((this.mini as { room?: unknown }).room) && typeof (this.mini.ui as { askInRoom?: unknown } | undefined)?.askInRoom === "function";
     } catch {
       return false; // an older SDK, or outside the shell
     }
@@ -4247,6 +4534,100 @@ export class Controller {
     const p = this.platform;
     const store = p.store;
     return readOnDisk({ invoke: p.invoke.bind(p), ...(typeof p.listTools === "function" ? { listTools: p.listTools.bind(p) } : {}), store: { get: store.get.bind(store) } }, conv, label, cache ? { cache } : {});
+  }
+
+  /**
+   * Replay's "Take back this step", checked first: which of the step's files would go back to how they were just before
+   * it, which a later step changed again (left alone), and what the checked restore would do. Reads only.
+   */
+  async replayStepCheck(conv: Conversation, stepId: string): Promise<{ ok: true; scope: StepTakeBack; plan: RewindFilesResult } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    const r = stepTakeBackScope(conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    return { ok: true, scope: r.scope, plan: await checkTakeBack(this.platform, conv, r.scope) };
+  }
+
+  /**
+   * Take back one step's file changes, on the person's press: only the files no later step changed again, each checked
+   * on disk first and left alone if it changed since. The chat and every other step stay as they are.
+   */
+  async replayTakeBackStep(conv: Conversation, stepId: string): Promise<{ ok: true; scope: StepTakeBack; result: RewindFilesResult } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const r = stepTakeBackScope(this.state.conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    if (!r.scope.files.length) return { ok: false, reason: "Nothing this step changed can go back on its own." };
+    return { ok: true, scope: r.scope, result: await takeBackStep(this.platform, this.state.conv, r.scope) };
+  }
+
+  /** Undo a take-back: the files it put back (`changed`) are written again as the step left them, if still untouched. */
+  async replayUndoStep(conv: Conversation, scope: StepTakeBack, changed: readonly string[]): Promise<ReapplyResult> {
+    if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
+    return undoTakeBack(this.platform, conv, scope, changed);
+  }
+
+  /**
+   * Replay's "Rewind files to here" at a step, checked first: every file a later step of the chat changed, as it was
+   * right after that step, and what stays (outside Mini, no kept copy, files changed since). Reads only.
+   */
+  async replayToStepCheck(conv: Conversation, stepId: string): Promise<{ ok: true; scope: RewindToStep; plan: RewindFilesResult } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    const r = rewindToStepScope(conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    return { ok: true, scope: r.scope, plan: await checkRewindToStep(this.platform, conv, r.scope) };
+  }
+
+  /**
+   * Put the chat's files back as they were right after a step, on the person's press: each file checked on disk first
+   * and left alone if it changed since. The chat and its turns stay as they are.
+   */
+  async replayToStep(conv: Conversation, stepId: string): Promise<{ ok: true; scope: RewindToStep; result: RewindFilesResult } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const r = rewindToStepScope(this.state.conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    if (!r.scope.files.length) return { ok: false, reason: "No file a later step changed can go back." };
+    return { ok: true, scope: r.scope, result: await rewindToStep(this.platform, this.state.conv, r.scope) };
+  }
+
+  /** Undo a rewind to a step: the files it put back (`changed`) are written again as the chat left them, if still untouched. */
+  async replayUndoToStep(conv: Conversation, scope: RewindToStep, changed: readonly string[]): Promise<ReapplyResult> {
+    if (!this.replayEnabled()) return { changed: [], skipped: [], errors: ["Replay is off."] };
+    if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
+    return undoRewindToStep(this.platform, conv, scope, changed);
+  }
+
+  /**
+   * Replay's take-back for a step with no kept file copy, checked first: the app's own way back that its answer named,
+   * looked up in the catalog (same app, nothing that sends data out). Reads only.
+   */
+  async replayInverseCheck(conv: Conversation, stepId: string): Promise<StepInverseScope> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    return stepInverseScope(this.platform, conv, this.state.runs, stepId);
+  }
+
+  /**
+   * Take one step back through its app, on the person's press: the scope is checked again against the open chat, then
+   * the app's own action runs once. The chat and every other step stay as they are.
+   */
+  async replayInverseRun(conv: Conversation, stepId: string): Promise<{ ok: true; scope: StepInverse; outcome: InverseOutcome } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const r = await stepInverseScope(this.platform, this.state.conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    return { ok: true, scope: r.scope, outcome: await runInverse(this.platform, this.state.conv, r.scope, r.scope.hint, "take-back") };
+  }
+
+  /** Undo a take-back through the app: its own way back from the take-back (`again`), run once on the person's press. */
+  async replayInverseUndo(conv: Conversation, scope: StepInverse, again: UndoHint): Promise<InverseOutcome> {
+    if (!this.replayEnabled()) return { status: "refused", reason: "Replay is off." };
+    if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { status: "refused", reason: "Wait for the run to finish first." };
+    const ok = await wayBack(this.platform, scope.hint.action, again, scope.appName);
+    if (!ok.ok) return { status: "refused", reason: ok.reason };
+    return runInverse(this.platform, conv, scope, again, "undo");
   }
 
   /**

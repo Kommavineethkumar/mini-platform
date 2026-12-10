@@ -1,7 +1,7 @@
 // The Changes pane: what changed in the chat's repository (its worktree, else the workspace folder), from git, in one
 // place with the diff of each file: unstaged, staged or against the branch's base; stage, unstage, discard and commit.
 import { Button, Checkbox, Icon, IconButton, Pill } from "@mini/kit";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { GitDiff, GitStatus } from "@mini/types";
 import { shortPath } from "../core/worktree";
 import { commentsContext, prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope } from "./changes";
@@ -67,15 +67,38 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const [prUrl, setPrUrl] = useState("");
   const commentScopes = useRef(new Map<string, ChangeScope>());
   const patches = useRef(new Map<string, Promise<GitDiff>>());
-  const [scope, setScope] = useState<ChangeScope>("unstaged");
+  const [scope, paintScope] = useState<ChangeScope>("unstaged");
+  const currentScope = useRef<ChangeScope>("unstaged");
   const [data, setData] = useState<{ status: GitStatus; diff: GitDiff } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState("");
+  const latestMessage = useRef("");
+  const composing = useRef(false);
+  const committing = useRef(false);
+  const updateMessage = (value: string) => { latestMessage.current = value; setMessage(value); };
   const [commitAll, setCommitAll] = useState(false);
-  const [discard, setDiscard] = useState<ChangeFile | null>(null);
-  const [removing, setRemoving] = useState<{ deleteBranch: boolean } | null>(null);
+  type DiscardReview = { file: ChangeFile; repo: string; generation: number };
+  const [discard, paintDiscard] = useState<DiscardReview | null>(null);
+  const activeDiscard = useRef<DiscardReview | null>(null);
+  const setDiscard = (review: DiscardReview | null) => {
+    activeDiscard.current = review;
+    paintDiscard(review);
+  };
+  const setScope = (next: ChangeScope) => {
+    if (currentScope.current === next) return;
+    currentScope.current = next;
+    setDiscard(null);
+    paintScope(next);
+  };
+  type WorktreeReview = { token: symbol; chat: string; path: string; branch: string; deleteBranch: boolean };
+  const [removing, paintRemoving] = useState<WorktreeReview | null>(null);
+  const activeRemoval = useRef<WorktreeReview | null>(null);
+  const setRemoving = (review: WorktreeReview | null) => {
+    activeRemoval.current = review;
+    paintRemoving(review);
+  };
   const [note, setNote] = useState("");
   const running = !!(conv && s.sessions[conv.id]?.running);
   const lastStatus = conv?.lastRunId ? s.runs[conv.lastRunId]?.status : undefined;
@@ -83,7 +106,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const target = { ...c.gitRepo(conv), base: wt?.baseCommit ?? wt?.base };
   const generation = useRef(0);
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; generation.current++; }, []);
+  useLayoutEffect(() => () => { mounted.current = false; activeDiscard.current = null; activeRemoval.current = null; generation.current++; }, []);
   const load = async () => {
     const request = ++generation.current;
     patches.current.clear();
@@ -103,12 +126,13 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   };
   // Again when the scope or the chat changes, and when a run in it ends (it may have changed files).
   useEffect(() => { setData(null); setDiscard(null); setRemoving(null); void load(); return () => { generation.current++; }; }, [scope, conv?.id, wt?.path, running, lastStatus]);
-  useEffect(() => { setScope("unstaged"); setOpen(new Set()); setMessage(""); setNote(""); }, [conv?.id]);
+  useEffect(() => { setScope("unstaged"); setOpen(new Set()); updateMessage(""); setNote(""); }, [conv?.id]);
 
   const files = useMemo(() => (data ? changeFiles(scope, data.status, data.diff) : []), [data, scope]);
   const totals = changeTotals(files);
   const counts = scopeCounts(data?.status);
   const st = data?.status;
+  const renderedGeneration = generation.current;
   const act = async (fn: () => Promise<unknown>, done?: string) => {
     const request = generation.current;
     setBusy(true);
@@ -120,13 +144,34 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     setBusy(false);
     await load();
   };
-  const commit = () => act(async () => {
-    const r = await c.gitCommit(message || suggestCommitMessage(files, ""), { all: commitAll }, { repo: st!.repo });
-    if (!mounted.current) return;
-    setCommitted(true);
-    setMessage("");
-    setNote(`Committed ${r.short}: ${r.subject}`);
-  });
+  const discardReviewed = (review: DiscardReview) => {
+    if (!mounted.current || activeDiscard.current !== review) return;
+    setDiscard(null);
+    if (running || busy || currentScope.current !== "unstaged" || review.generation !== generation.current) return;
+    const { file, repo } = review;
+    void act(() => c.gitDiscard([file.path], file.state === "untracked", { repo }), `Discarded ${file.path}.`);
+  };
+  const confirmRemoval = (token: symbol) => {
+    const reviewed = activeRemoval.current;
+    if (!mounted.current || !reviewed || reviewed.token !== token || running ||
+        conv?.id !== reviewed.chat || wt?.path !== reviewed.path || wt.branch !== reviewed.branch) return;
+    setRemoving(null);
+    void c.removeWorktree(reviewed.chat, { deleteBranch: reviewed.deleteBranch, force: true });
+  };
+  const commit = async () => {
+    if (!st || !canCommit || busy || running || committing.current || composing.current) return;
+    const draft = latestMessage.current;
+    committing.current = true;
+    try {
+      await act(async () => {
+        const r = await c.gitCommit(draft || suggestCommitMessage(files, ""), { all: commitAll }, { repo: st.repo });
+        if (!mounted.current) return;
+        setCommitted(true);
+        if (latestMessage.current === draft) updateMessage("");
+        setNote(`Committed ${r.short}: ${r.subject}`);
+      });
+    } finally { committing.current = false; }
+  };
   const toggle = (p: string) => setOpen((o) => { const n = new Set(o); if (n.has(p)) n.delete(p); else n.add(p); return n; });
   const canCommit = (scope === "staged" && files.length > 0) || (commitAll && (counts.unstaged > 0 || counts.staged > 0));
 
@@ -172,24 +217,35 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
                 onStageHunk={(header, hash) => void act(() => c.gitStageHunk({repo: st!.repo, path: f.path, hunkHeader: header, patchHash: hash}, scope === "staged"))} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}
                 onToggle={() => toggle(f.path)}
                 onStage={(on) => void act(() => c.gitStage([f.path], on, { repo: st!.repo }))}
-                onDiscard={() => setDiscard(f)}
+                onDiscard={() => {
+                  if (st && currentScope.current === "unstaged" && scope === currentScope.current && renderedGeneration === generation.current) {
+                    setDiscard({ file: f, repo: st.repo, generation: renderedGeneration });
+                  }
+                }}
                 onOpen={() => openInEditor(c, `${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`, undefined, undefined, chatKinFrom(s.conv, s.runs))} />
             ))}
           </ul>
           {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}
           {discard && (
-            <div class="ag-changes-confirm" role="alertdialog" aria-label={`Discard changes to ${discard.path}`}>
-              <span>{discard.state === "untracked" ? `Delete the new file ${discard.path}?` : `Throw away the changes to ${discard.path}?`} This cannot be undone.</span>
+            <div class="ag-changes-confirm" role="alertdialog" aria-label={`Discard changes to ${discard.file.path}`}>
+              <span>{discard.file.state === "untracked" ? `Delete the new file ${discard.file.path}?` : `Throw away the changes to ${discard.file.path}?`} This cannot be undone.</span>
               <span style={{ flex: 1 }} />
-              <Button size="sm" onClick={() => setDiscard(null)}>Cancel</Button>
-              <Button size="sm" kind="danger" onClick={() => { const f = discard; setDiscard(null); void act(() => c.gitDiscard([f.path], f.state === "untracked", { repo: st!.repo }), `Discarded ${f.path}.`); }}>Discard</Button>
+              <Button size="sm" onClick={() => { if (activeDiscard.current === discard) setDiscard(null); }}>Cancel</Button>
+              <Button size="sm" kind="danger" disabled={busy || running} onClick={() => discardReviewed(discard)}>Discard</Button>
             </div>
           )}
           {scope !== "base" && (counts.staged > 0 || counts.unstaged > 0) && (
-            <form class="ag-commit" onSubmit={(e) => { e.preventDefault(); if (canCommit) void commit(); }}>
+            <form class="ag-commit" onSubmit={(e) => { e.preventDefault(); void commit(); }}>
               <textarea class="inp" rows={2} aria-label="Commit message" placeholder={suggestCommitMessage(scope === "staged" ? files : [], conv?.titleSet ? conv.title : "") || "Commit message"}
-                value={message} onInput={(e) => setMessage(e.currentTarget.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (canCommit) void commit(); } }} />
+                value={message} onInput={(e) => updateMessage(e.currentTarget.value)}
+                onCompositionStart={() => { composing.current = true; }}
+                onCompositionEnd={() => { composing.current = false; }}
+                onKeyDown={(e) => {
+                  if (e.defaultPrevented || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) ||
+                      composing.current || e.isComposing || e.keyCode === 229) return;
+                  e.preventDefault();
+                  if (!e.repeat) void commit();
+                }} />
               <div class="ag-commit-acts">
                 <Checkbox checked={commitAll} onChange={setCommitAll} label="Include unstaged changes" />
                 <span style={{ flex: 1 }} />
@@ -220,13 +276,20 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
         <div class="ag-worktree-box">
           <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{wt.path}</span></div>
           {!removing ? (
-            <Button size="sm" kind="ghost" disabled={running} onClick={() => setRemoving({ deleteBranch: false })}>Remove worktree…</Button>
+            <Button size="sm" kind="ghost" disabled={running} onClick={() => {
+              if (mounted.current && conv && !running && !activeRemoval.current) {
+                setRemoving({ token: Symbol(), chat: conv.id, path: wt.path, branch: wt.branch, deleteBranch: false });
+              }
+            }}>Remove worktree…</Button>
           ) : (
             <div class="ag-changes-confirm" role="alertdialog" aria-label="Remove the worktree">
               <span>Remove the folder {shortPath(wt.path)}? The chat stays. Uncommitted changes there are lost.</span>
-              <Checkbox checked={removing.deleteBranch} onChange={(on) => setRemoving({ deleteBranch: on })} label={`Also delete the branch ${wt.branch}`} />
-              <Button size="sm" onClick={() => setRemoving(null)}>Cancel</Button>
-              <Button size="sm" kind="danger" onClick={() => { const o = removing; setRemoving(null); void c.removeWorktree(conv!.id, { deleteBranch: o.deleteBranch, force: true }); }}>Remove</Button>
+              <Checkbox checked={removing.deleteBranch} onChange={(on) => {
+                const review = activeRemoval.current;
+                if (review?.token === removing.token) setRemoving({ ...review, deleteBranch: on });
+              }} label={`Also delete the branch ${removing.branch}`} />
+              <Button size="sm" onClick={() => { if (activeRemoval.current?.token === removing.token) setRemoving(null); }}>Cancel</Button>
+              <Button size="sm" kind="danger" disabled={running} onClick={() => confirmRemoval(removing.token)}>Remove</Button>
             </div>
           )}
         </div>

@@ -106,6 +106,31 @@ describe("mini.seam.watch", () => {
     next();
     expect(sent).toEqual([{ kind: "text" }]);
   });
+  it("sends the app's landing token for Undo, asked before and after the app takes it, and only a token (Undo one item)", () => {
+    stop();
+    const order: string[] = [];
+    let token: unknown = "n1";
+    stop = makeSeam((p) => sent.push(p), () => t, () => document).watch(undefined, {
+      landing: () => { order.push("before"); return () => { order.push("after"); return token as string; }; },
+    });
+    fire(el("ta"), "paste", { types: ["text/plain"], data: { "text/plain": "x" } }, () => order.push("app"));
+    next();
+    expect(order).toEqual(["before", "app", "after"]);
+    token = "two words";
+    fire(el("ta"), "paste", { types: ["text/plain"], data: { "text/plain": "x" } });
+    next();
+    token = null;
+    fire(el("ta"), "drop", { types: ["text/plain"], data: { "text/plain": "x" } });
+    next();
+    expect(sent).toEqual([{ kind: "text", landing: "n1" }, { kind: "text" }, { kind: "text", via: "drop" }]);
+  });
+  it("still reports the crossing when the app's landing throws", () => {
+    stop();
+    stop = makeSeam((p) => sent.push(p), () => t, () => document).watch(undefined, { landing: () => () => { throw new Error("no"); } });
+    fire(el("ta"), "paste", { types: ["text/plain"], data: { "text/plain": "x" } });
+    next();
+    expect(sent).toEqual([{ kind: "text" }]);
+  });
 });
 
 describe("drops the SDK reports by itself (drags between panes)", () => {

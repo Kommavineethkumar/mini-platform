@@ -28,6 +28,7 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("agent.fullModeForGuests", "host"),
     ("agent.highRisk", "host"),
     ("agent.domains", "host"),
+    ("agent.stain", "host"),
     ("browser.allowExtensions", "none"),
     ("browser.httpsOnly", "app"),
     ("browser.downloads", "app"),
@@ -346,6 +347,30 @@ pub fn high_risk(eff: &Effective, actor: &Actor, id: &str, input: &Value) -> Opt
     None
 }
 
+/// `agent.stain`: what happens to a stained call (text from a web page going out) by an actor that is not the person.
+/// `"member"` (the default, and any unknown value) leaves it to the person; `"admin"` routes it to the org's approvers like
+/// an `agent.highRisk` admin rule; `"blocked"` refuses it. Also `{decision, routeTo?, slaMinutes?}`. Outside an org: member.
+pub fn stain_rule(eff: &Effective) -> RiskDecision {
+    if eff.org.is_none() {
+        return RiskDecision::Member;
+    }
+    let Some(v) = eff.area("agent").and_then(|a| a.get("stain")) else { return RiskDecision::Member };
+    let (decision, obj) = match v {
+        Value::String(s) => (s.as_str(), None),
+        Value::Object(m) => (m.get("decision").and_then(Value::as_str).unwrap_or(""), Some(m)),
+        _ => return RiskDecision::Member,
+    };
+    match decision.trim().to_ascii_lowercase().as_str() {
+        "blocked" => RiskDecision::Blocked,
+        "admin" => {
+            let route_to = obj.and_then(|m| m.get("routeTo")).and_then(Value::as_str).filter(|r| *r == "admins").unwrap_or("approvers");
+            let sla_minutes = obj.and_then(|m| m.get("slaMinutes")).and_then(Value::as_i64).filter(|n| *n > 0).unwrap_or(30);
+            RiskDecision::Admin { route_to: route_to.into(), sla_minutes }
+        }
+        _ => RiskDecision::Member,
+    }
+}
+
 // ---------------------------------------------------------------- versions and the response
 
 fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
@@ -594,6 +619,33 @@ mod tests {
         assert!(high_risk(&e, &Actor::User, "mail.send.v1", &json!({})).is_none(), "people are not subject to the agent rules");
         let g = eff("guest", e.area("agent").map(|a| Value::Object(a.clone())).unwrap());
         assert_eq!(high_risk(&g, &ag, "files.delete.v1", &json!({})).unwrap().decision, RiskDecision::Blocked);
+    }
+
+    #[test]
+    fn stain_rule_reads_member_admin_or_blocked() {
+        let admin = RiskDecision::Admin { route_to: "approvers".into(), sla_minutes: 30 };
+        assert_eq!(stain_rule(&Effective::default()), RiskDecision::Member, "outside an org the person decides");
+        assert_eq!(stain_rule(&eff("member", json!({}))), RiskDecision::Member, "an unpublished key is today's behaviour");
+        assert_eq!(stain_rule(&eff("member", json!({"stain": "member"}))), RiskDecision::Member);
+        assert_eq!(stain_rule(&eff("member", json!({"stain": "admin"}))), admin);
+        assert_eq!(stain_rule(&eff("member", json!({"stain": "blocked"}))), RiskDecision::Blocked);
+        assert_eq!(stain_rule(&eff("member", json!({"stain": "sometimes"}))), RiskDecision::Member, "an unknown word is member");
+        assert_eq!(stain_rule(&eff("member", json!({"stain": 3}))), RiskDecision::Member);
+        assert_eq!(stain_rule(&eff("member", json!({"stain": {"decision": "blocked"}}))), RiskDecision::Blocked);
+        assert_eq!(stain_rule(&eff("member", json!({"stain": {"decision": "admin"}}))), admin);
+        assert_eq!(
+            stain_rule(&eff("member", json!({"stain": {"decision": "admin", "routeTo": "admins", "slaMinutes": 15}}))),
+            RiskDecision::Admin { route_to: "admins".into(), sla_minutes: 15 }
+        );
+        assert_eq!(
+            stain_rule(&eff("member", json!({"stain": {"decision": "admin", "routeTo": "elsewhere", "slaMinutes": -4}}))),
+            admin,
+            "an unknown route goes to the approvers"
+        );
+        assert_eq!(stain_rule(&eff("member", json!({"stain": {"routeTo": "admins"}}))), RiskDecision::Member);
+        let no_org = Effective { org: None, ..eff("member", json!({"stain": "blocked"})) };
+        assert_eq!(stain_rule(&no_org), RiskDecision::Member);
+        assert!(ENFORCEMENT.contains(&("agent.stain", "host")));
     }
 
     #[test]

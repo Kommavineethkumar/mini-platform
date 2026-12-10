@@ -3,7 +3,8 @@
 // in the sidebar ("Away from …") with "Back to …" one press away, and the person can make the page they are on the new
 // place. Pinned tabs already have no gravity (the shell never weighs or sinks them), so being away never sinks one either.
 // Pure: no DOM, no host calls (page scripts are returned as text for the Browser to run). The spot at a place (where you had
-// scrolled to, and what you had selected) is at the end of this file. Not built yet: two places on one page.
+// scrolled to, and what you had selected) is after that, and more places on the same page (two pins on one page are two
+// places) at the end.
 import type { Tab, TabsState } from "./types";
 import { hostOf } from "./url";
 
@@ -45,13 +46,32 @@ export function placeName(t: Tab): string {
   return cut(h.title.trim() || hostOf(h.url) || h.url, 60);
 }
 
+/**
+ * The place a title would be if it is an address rather than a name: an engine names a page that is still loading by its
+ * address ("example.com/fares"), and may say so before it says the tab has moved there. Undefined for a title in words.
+ */
+function addressTitle(title: string): string | undefined {
+  const raw = title.trim();
+  if (!raw || /\s/.test(raw)) return undefined;
+  const schemed = /^https?:\/\//i.test(raw);
+  if (!schemed && !/^[a-z0-9.-]+(:\d+)?(\/|$)/.test(raw)) return undefined;
+  try {
+    const u = new URL(schemed ? raw : `http://${raw}`);
+    if (!u.port && !u.hostname.includes(".") && u.hostname !== "localhost") return undefined;
+    return placeKey(u.href);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The place for a tab that is on the page it should keep. */
 const here = (t: Tab): NonNullable<Tab["home"]> => ({ url: t.url, title: cut(t.title, MAX_TITLE) });
 
 /**
  * Keep one tab's place true to its pin: a pinned tab without one takes the page it is on (just pinned, reopened pinned,
  * dragged among the pinned, or saved before places existed); an unpinned, private or agent tab keeps none; and while the
- * tab is at its place, the place takes the page's title once it has one (pinned while the page was still loading).
+ * tab is at its place, the place takes the page's title once it has one (pinned while the page was still loading), though
+ * never the address of another page.
  */
 export function settleHome(t: Tab): Tab {
   if (!placeable(t)) {
@@ -62,8 +82,11 @@ export function settleHome(t: Tab): Tab {
   }
   if (!t.home) return { ...t, home: here(t) };
   const title = cut(t.title, MAX_TITLE);
-  if (title && title !== t.home.title && samePlace(t.url, t.home.url)) return { ...t, home: { ...t.home, title } };
-  return t;
+  if (!title || title === t.home.title || !samePlace(t.url, t.home.url)) return t;
+  // Another page's address as the title is the next page loading, not this place's name.
+  const address = addressTitle(t.title);
+  if (address !== undefined && address !== placeKey(t.home.url)) return t;
+  return { ...t, home: { ...t.home, title } };
 }
 
 /** `settleHome` over every tab; the same state object back when nothing changed. */
@@ -100,6 +123,8 @@ export interface Spot {
   /** The start of the text block that sat at the top of the view, and how far its top was below the view's top. */
   near?: string;
   nearTop?: number;
+  /** How tall the page was (CSS pixels), to say roughly where on it a place is ("halfway down"). Older spots have none. */
+  h?: number;
   /** When it was kept (ms). */
   at: number;
 }
@@ -115,7 +140,8 @@ export function captureSpotScript(): string {
   return `(function(){
 var MS=${SPOT_LIMITS.sel},MP=${SPOT_LIMITS.pre},MN=${SPOT_LIMITS.near},B=${lit(BLOCKS)};
 function fold(s){return String(s||'').replace(/\\s+/g,' ').trim();}
-var out={x:Math.round(window.scrollX||0),y:Math.round(window.scrollY||0)};
+var se=document.scrollingElement||document.documentElement;
+var out={x:Math.round(window.scrollX||0),y:Math.round(window.scrollY||0),h:Math.round(se?se.scrollHeight:0)};
 try{var s=window.getSelection&&window.getSelection();
   if(s&&s.rangeCount&&!s.isCollapsed){var t=fold(s.toString());
     if(t){out.sel=t.slice(0,MS);
@@ -181,6 +207,8 @@ export function readSpot(raw: unknown, now: number): Spot | null {
   const near = text(r.near, SPOT_LIMITS.near);
   const nearTop = clampN(r.nearTop, -SPOT_LIMITS.offset, SPOT_LIMITS.offset);
   if (near && nearTop !== null) { spot.near = near; spot.nearTop = nearTop; }
+  const h = clampN(r.h, 0, SPOT_LIMITS.offset);
+  if (h) spot.h = h;
   return spot;
 }
 
@@ -192,6 +220,7 @@ export function isSpot(v: unknown): v is Spot {
   const s = (k: string, max: number) => r[k] === undefined || (typeof r[k] === "string" && !!r[k] && (r[k] as string).length <= max);
   if (!n("x", 0) || !n("y", 0) || !n("at", 0) || !s("sel", SPOT_LIMITS.sel) || !s("pre", SPOT_LIMITS.pre) || !s("near", SPOT_LIMITS.near)) return false;
   if (r.near !== undefined && !n("nearTop", -SPOT_LIMITS.offset)) return false;
+  if (r.h !== undefined && !n("h", 0)) return false;
   return true;
 }
 
@@ -228,4 +257,192 @@ export function markMoved(t: Tab, moved: boolean): Tab {
   if (!hasSpot(t) || (t.home!.moved === true) === moved) return t;
   const { moved: _m, ...home } = t.home!;
   return { ...t, home: moved ? { ...home, moved: true } : home };
+}
+
+// ---------------------------------------------------------------- more places on one page
+//
+// "Two pins on one page are two different places." A pinned tab at its place that already keeps a spot can keep another
+// ("Keep another place on this page"), up to `MAX_MORE_PLACES`, each with its own spot and its own "moved" state, kept on the
+// place (`home.more`) on this device like the first. Each is named by the page and roughly where on it the place is ("Bulk
+// API, halfway down"), never by the page's words: the names travel in the sidebar's entries, which the host keeps on disk.
+// Going back to one opens the place's page if the tab is away, then brings the page to that spot; forgetting one keeps it as
+// `home.gone` for `PLACE_UNDO_MS`, so Undo can bring it back. A new page for the pin ("Pin this page instead") or unpinning
+// drops them with the place.
+
+/** Another place on the same page as the pin's own. `id` is the Browser's own, unique within the tab. */
+export interface MorePlace { id: string; spot: Spot; moved?: boolean }
+
+/** At most this many more places on one pinned page (so four in all with the first). */
+export const MAX_MORE_PLACES = 3;
+/** How long a forgotten place can be brought back with Undo. */
+export const PLACE_UNDO_MS = 60_000;
+const MAX_PLACE_ID = 40;
+
+const placeIdOk = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{1,40}$/i.test(v) && v.length <= MAX_PLACE_ID;
+
+/** Is a kept value another place as `addPlace` keeps them (for reading the tab list back from storage). */
+export function isMorePlace(v: unknown): v is MorePlace {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  return placeIdOk(r.id) && isSpot(r.spot) && (r.moved === undefined || r.moved === true);
+}
+
+/** Is a kept list of more places well formed: each one valid, ids unique, at most `MAX_MORE_PLACES`. */
+export function isMorePlaces(v: unknown): v is MorePlace[] {
+  if (!Array.isArray(v) || v.length > MAX_MORE_PLACES || !v.every(isMorePlace)) return false;
+  return new Set(v.map((p) => p.id)).size === v.length;
+}
+
+/** Is a kept "just forgotten" place well formed. */
+export const isGonePlace = (v: unknown): v is { place: MorePlace; at: number } =>
+  !!v && typeof v === "object" && !Array.isArray(v) && isMorePlace((v as Record<string, unknown>).place)
+  && typeof (v as Record<string, unknown>).at === "number" && Number.isFinite((v as Record<string, unknown>).at) && ((v as Record<string, unknown>).at as number) >= 0;
+
+/** The more places a pinned tab keeps (none for a tab that can have no place). */
+export const morePlaces = (t: Tab): readonly MorePlace[] => (placeable(t) && t.home?.more) || [];
+
+/** Can the person keep another place on this page now: at the place, the first spot kept, and room for one more. */
+export const canAddPlace = (t: Tab): boolean => atPlace(t) && hasSpot(t) && morePlaces(t).length < MAX_MORE_PLACES;
+
+/** Roughly where on the page a spot is, in words, from its offset and the page's height. */
+export function whereOnPage(spot: Spot): string {
+  if (!spot.h || spot.h <= 0) return spot.y <= 0 ? "at the top" : "further down";
+  const f = spot.y / spot.h;
+  if (f < 0.1) return "near the top";
+  if (f < 0.35) return "a third of the way down";
+  if (f < 0.6) return "halfway down";
+  if (f < 0.8) return "further down";
+  return "near the end";
+}
+
+/**
+ * The name of each more place, in order: the place's name and where on the page it is ("Bulk API, halfway down"). Two that
+ * would read the same get a number ("Bulk API, halfway down 2"), so every one can be told apart in a menu.
+ */
+export function morePlaceNames(t: Tab): Map<string, string> {
+  const out = new Map<string, string>();
+  const used = new Map<string, number>();
+  const page = placeName(t);
+  for (const p of morePlaces(t)) {
+    const base = cut(`${page}, ${whereOnPage(p.spot)}`, 80);
+    const n = (used.get(base) ?? 0) + 1;
+    used.set(base, n);
+    out.set(p.id, n === 1 ? base : `${base} ${n}`);
+  }
+  return out;
+}
+
+const withHome = (t: Tab, home: NonNullable<Tab["home"]>): Tab => ({ ...t, home });
+const setMore = (home: NonNullable<Tab["home"]>, more: MorePlace[]): NonNullable<Tab["home"]> => {
+  const { more: _m, ...rest } = home;
+  return more.length ? { ...rest, more } : rest;
+};
+
+/** Keep another place on the page with `spot`, only while `canAddPlace` holds and `id` is new to the tab. */
+export function addPlace(t: Tab, id: string, spot: Spot): Tab {
+  const home = t.home;
+  if (!home || !canAddPlace(t) || !placeIdOk(id) || morePlaces(t).some((p) => p.id === id) || home.gone?.place.id === id) return t;
+  return withHome(t, setMore(home, [...morePlaces(t), { id, spot }]));
+}
+
+/** Forget one more place; it is kept as `home.gone` until `PLACE_UNDO_MS` after `now`, so Undo can bring it back. */
+export function forgetPlace(t: Tab, id: string, now: number): Tab {
+  const more = morePlaces(t);
+  const p = more.find((x) => x.id === id);
+  if (!p || !t.home) return t;
+  return withHome(t, { ...setMore(t.home, more.filter((x) => x.id !== id)), gone: { place: p, at: now } });
+}
+
+/** Can Undo bring the place `id` back now: it is the one just forgotten, recently, and there is room for it. */
+export function canRestorePlace(t: Tab, id: string, now: number): boolean {
+  const g = placeable(t) ? t.home?.gone : undefined;
+  return !!g && g.place.id === id && now - g.at >= 0 && now - g.at <= PLACE_UNDO_MS && morePlaces(t).length < MAX_MORE_PLACES;
+}
+
+/** Undo `forgetPlace`: the place comes back where it was in the list (at the end when that is past it). */
+export function restorePlace(t: Tab, id: string, now: number): Tab {
+  if (!canRestorePlace(t, id, now) || !t.home?.gone) return t;
+  const { gone, ...home } = t.home;
+  return withHome(t, setMore(home, [...morePlaces(t), gone.place]));
+}
+
+/** Say whether a more place's spot was found when it was opened. */
+export function markPlaceMoved(t: Tab, id: string, moved: boolean): Tab {
+  const more = morePlaces(t);
+  const i = more.findIndex((x) => x.id === id);
+  const found = more[i];
+  if (!found || !t.home || (found.moved === true) === moved) return t;
+  const { moved: _m, ...p } = found;
+  const next = [...more];
+  next[i] = moved ? { ...p, moved: true } : p;
+  return withHome(t, setMore(t.home, next));
+}
+
+// ---------------------------------------------------------------- a place given up, kept a minute for Undo
+//
+// Unpinning a tab ends its place, and "Pin this page instead" swaps the place for the page the tab is on; either way the
+// place, its spot and its other places on the page were gone for good. Now the one given up is kept on the tab as `given`
+// for `PLACE_UNDO_MS`, on this device only, so Mini's Undo can bring it back on the person's press ("undoPlace", sent only by
+// Mini, never in the menu). Nothing of it is published. A private or agent tab keeps none.
+
+/** The action Mini sends to bring back a place just given up. */
+export const UNDO_PLACE = "undoPlace";
+
+/** A place given up: by unpinning (`unpinned`) or by "Pin this page instead" (`swapped`, with the page it was swapped for). */
+export interface GivenPlace {
+  home: { url: string; title: string; spot?: Spot; moved?: boolean; more?: MorePlace[] };
+  at: number;
+  by: "unpinned" | "swapped";
+  /** For `swapped`: the page that became the place, so Undo holds only while it still is. */
+  made?: string;
+}
+
+/** Is a kept given-up place well formed (for reading the tab list back from storage). */
+export function isGivenPlace(v: unknown): v is GivenPlace {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  const h = r.home as Record<string, unknown> | undefined;
+  if (!h || typeof h !== "object" || Array.isArray(h) || typeof h.url !== "string" || !h.url || typeof h.title !== "string") return false;
+  if (h.spot !== undefined && !isSpot(h.spot)) return false;
+  if (h.moved !== undefined && h.moved !== true) return false;
+  if (h.more !== undefined && !isMorePlaces(h.more)) return false;
+  if (h.gone !== undefined) return false;
+  if (typeof r.at !== "number" || !Number.isFinite(r.at) || r.at < 0) return false;
+  if (r.by !== "unpinned" && r.by !== "swapped") return false;
+  return r.by === "swapped" ? typeof r.made === "string" && !!r.made : r.made === undefined;
+}
+
+const withoutGiven = (t: Tab): Tab => {
+  if (!t.given) return t;
+  const { given: _g, ...rest } = t;
+  return rest;
+};
+
+/** Keep the tab's place as given up at `now` (unpinning or swapping it). The place's own "just forgotten" place is not kept. */
+export function givePlace(t: Tab, by: GivenPlace["by"], now: number): Tab {
+  if (!placeable(t) || !t.home) return withoutGiven(t);
+  const { gone: _g, ...home } = t.home;
+  return { ...t, given: { home, at: now, by, ...(by === "swapped" ? { made: placeKey(t.url) } : {}) } };
+}
+
+/** Can Undo bring the given-up place back now: kept less than `PLACE_UNDO_MS` ago, and the tab is as the change left it. */
+export function canTakeBackPlace(t: Tab, now: number): boolean {
+  const g = t.given;
+  if (!g || t.private || t.agent || now - g.at < 0 || now - g.at > PLACE_UNDO_MS) return false;
+  if (g.by === "unpinned") return !t.pinned && !t.group;
+  return t.pinned && !!t.home && !!g.made && placeKey(t.home.url) === g.made;
+}
+
+/** Undo `givePlace`: pin the tab again (an unpinned one) and make the given-up place its place, spot and other places with it. */
+export function takeBackPlace(t: Tab, now: number): Tab {
+  if (!canTakeBackPlace(t, now) || !t.given) return t;
+  const { given, ...rest } = t;
+  return { ...rest, pinned: true, group: null, home: given.home };
+}
+
+/** Forget a given-up place once Undo can no longer bring it back (or the tab can never keep one). */
+export function dropStaleGiven(t: Tab, now: number): Tab {
+  const g = t.given;
+  if (!g) return t;
+  return t.private || t.agent || now - g.at > PLACE_UNDO_MS || now - g.at < 0 ? withoutGiven(t) : t;
 }

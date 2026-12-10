@@ -1,4 +1,5 @@
-// Stain (labs, moonshots.html#stain): the person's washes and vouches, kept on this device so a reload does not lose them.
+// Stain (labs, moonshots.html#stain): the person's washes and vouches, kept on this device so a reload does not lose them, in
+// the Agent's own host storage (ui/stainStorage.ts: never synced to another device or member).
 //
 // Each press is kept with the run it was made in (a sub-agent's under its lead run), the chat and the workspace, and ends a
 // day after the press (`WASH_KEEP_MS`). Kept presses come back only for that same run: a wash covers the exact value it was
@@ -10,7 +11,7 @@
 // Agent's card says, and the host still asks with only Allow once and Don't allow.
 import { WASH_KEEP_MS, washKey, type VouchSaid, type WashEntry, type WashRecord, type WashSource } from "../core/stain-wash";
 
-/** The Agent's own local storage key for kept presses. */
+/** The key of the kept presses in the Agent's own host storage (and in `localStorage` where there is none). */
 export const STAIN_KEPT_KEY = "mini.agent.stainKept.v1";
 /** The most presses kept, across chats and workspaces; the oldest goes first. */
 export const MAX_STAIN_KEPT = 200;
@@ -29,16 +30,6 @@ export interface StainKeptEntry extends WashEntry {
   workspace: string;
   until: number;
 }
-
-type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-
-const local = (): StorageLike | undefined => {
-  try {
-    return typeof localStorage === "undefined" ? undefined : localStorage;
-  } catch {
-    return undefined;
-  }
-};
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const id = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
@@ -72,24 +63,6 @@ export function cleanStainKept(raw: unknown, now: number): StainKeptEntry[] {
   return [...by.values()].sort((a, b) => a.at - b.at).slice(-MAX_STAIN_KEPT);
 }
 
-export function readStainKept(now: number, store: StorageLike | undefined = local()): StainKeptEntry[] {
-  try {
-    const raw = store?.getItem(STAIN_KEPT_KEY);
-    return raw ? cleanStainKept(JSON.parse(raw), now) : [];
-  } catch {
-    return [];
-  }
-}
-
-function write(list: readonly StainKeptEntry[], store: StorageLike | undefined): void {
-  try {
-    if (!list.length) store?.removeItem(STAIN_KEPT_KEY);
-    else store?.setItem(STAIN_KEPT_KEY, JSON.stringify(list));
-  } catch {
-    // full or blocked storage: the presses live on in memory for this session
-  }
-}
-
 /** The kept presses as the run records the controller uses: `{ [runId]: WashRecord }`. */
 export function keptRecords(list: readonly StainKeptEntry[]): Record<string, WashRecord> {
   const out: Record<string, WashRecord> = {};
@@ -99,22 +72,16 @@ export function keptRecords(list: readonly StainKeptEntry[]): Record<string, Was
 
 /**
  * The run's presses after a press, an Undo or a take-back: its kept entries are replaced by `rec`'s (so an Undo forgets the
- * press here too). Only entries with an end are kept; the list is written and returned.
+ * press here too). Only entries with an end are kept, and the list is cleaned again. Pure: the caller stores it.
  */
-export function keepRunStain(list: readonly StainKeptEntry[], run: { runId: string; conversationId: string; workspace: string }, rec: WashRecord | undefined, now: number, store: StorageLike | undefined = local()): StainKeptEntry[] {
+export function keepRunStain(list: readonly StainKeptEntry[], run: { runId: string; conversationId: string; workspace: string }, rec: WashRecord | undefined, now: number): StainKeptEntry[] {
   const rest = list.filter((e) => e.runId !== run.runId);
   const mine = (rec?.entries ?? []).filter((e) => num(e.until)).map((e) => ({ ...e, ...run, until: e.until! }));
-  const next = cleanStainKept([...rest, ...mine], now);
-  write(next, store);
-  return next;
+  return cleanStainKept([...rest, ...mine], now);
 }
 
-/** Forget every kept press of a chat (the chat was deleted). Returns the list, written only when something went. */
-export function forgetStainKeptChat(list: readonly StainKeptEntry[], conversationId: string, store: StorageLike | undefined = local()): StainKeptEntry[] {
-  const next = list.filter((e) => e.conversationId !== conversationId);
-  if (next.length !== list.length) write(next, store);
-  return next;
-}
+/** Forget every kept press of a chat (the chat was deleted). */
+export const forgetStainKeptChat = (list: readonly StainKeptEntry[], conversationId: string): StainKeptEntry[] => list.filter((e) => e.conversationId !== conversationId);
 
 /** A workspace's kept presses still in force at `now`, newest first. */
 export const stainKeptIn = (list: readonly StainKeptEntry[], workspace: string | undefined, now: number): StainKeptEntry[] =>

@@ -46,6 +46,23 @@ describe("a pinned tab keeps its place", () => {
     expect(tab(s, "a").home!.title).toBe("Bulk API");
   });
 
+  it("a next page's address, shown as the title before the tab's address follows, does not rename the place", () => {
+    let s = apply(open(emptyTabs(), "a"), { type: "pin", id: "a", pinned: true });
+    // The engine names a page that is still loading by its address, and says so before it says the tab moved.
+    for (const standIn of ["a.example/fares", "https://a.example/fares", "127.0.0.1:53296/fares", "b.example"]) {
+      s = r(s, { type: "update", id: "a", patch: { title: standIn } });
+      expect(tab(s, "a").home?.title).toBe("Guide a");
+    }
+    s = r(s, go("a", "https://a.example/fares", "Ferry fares"));
+    expect(tabActions(tab(s, "a"), s).map((x) => x.label)).toContain("Back to Guide a");
+    // The place's own address, and a real title, still name it.
+    let own = apply(open(emptyTabs(), "a", { title: "" }), { type: "pin", id: "a", pinned: true });
+    own = r(own, { type: "update", id: "a", patch: { title: "a.example/guide" } });
+    expect(tab(own, "a").home?.title).toBe("a.example/guide");
+    own = r(own, { type: "update", id: "a", patch: { title: "Fares v2.0" } });
+    expect(tab(own, "a").home?.title).toBe("Fares v2.0");
+  });
+
   it("unpinning or grouping drops the place; pinning again takes the page it is on then", () => {
     let s = apply(open(emptyTabs(), "a"), { type: "pin", id: "a", pinned: true }, go("a", "https://b.example/x", "X"));
     s = r(s, { type: "pin", id: "a", pinned: false });
@@ -144,7 +161,7 @@ describe("the sidebar says when a pinned tab is away", () => {
 
   it("Pin this page instead is a tab action; an unpinned tab refuses it", () => {
     const s = away();
-    expect(planAction(s, tab(s, "a"), "rehome", env)).toEqual({ actions: [{ type: "rehome", id: "a" }], effects: [{ kind: "spot", id: "a", quiet: true }] });
+    expect(planAction(s, tab(s, "a"), "rehome", env)).toEqual({ actions: [{ type: "rehome", id: "a", now: env.now }], effects: [{ kind: "spot", id: "a", quiet: true }], result: { undo: "undoPlace" } });
     const loose = open(emptyTabs(), "b");
     expect(() => planAction(loose, tab(loose, "b"), "rehome", env)).toThrow(/pinned/);
   });

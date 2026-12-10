@@ -1,8 +1,15 @@
-// App detail sheet: description, publisher, slots, permissions in plain sentences, versions.
+// App detail sheet: description, publisher, slots, permissions in plain sentences, versions. With the lab "What it can
+// touch" on, the permissions are the same map the install review shows (portal.html#touch: "approvers read the same map
+// on a listing"), lit for what this version asks for, with an update's new and wider access marked. It only shows: a
+// listing grants nothing, and switching things off stays in the install or update review.
 import type { ContextsTree } from "@mini/types";
 import { Button, KV, Pill, Sheet, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
+import { CapabilityMap } from "../common/CapabilityMap";
+import { listingLines, listingSentences, type ListingUpdate } from "../common/touchMap";
+import { labTouch } from "../../state/labs";
+import { apps as appsSignal } from "../../state";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips } from "../common/ui";
 import { Screenshots } from "./Screenshots";
@@ -35,11 +42,25 @@ export function AppDetail(props: {
   // to an older listed version, which is not what is installed.
   const ownVersion = e.installed && e.installedVersion ? e.installedVersion : e.version;
   const blockedHere = (versions.data ?? []).find((v) => v.version === ownVersion && v.blockedAt !== undefined);
-  const updateNotes = e.updateAvailable && Boolean(e.whatsNew || (e.permissionsAdded?.length ?? 0) > 0);
   const caps = e.capabilities ?? [];
   const rel = worksWith(e, props.all ?? []);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
   const inside = manifest ? insideApp(manifest) : [];
+  // The host's catalogue gives what a listing asks for inside its manifest (an entry of its own `capabilities` is a
+  // Portal's); without reading it there, the map would never be drawn for any app in a running Mini.
+  const declared = (manifest as { capabilities?: unknown } | undefined)?.capabilities;
+  const asked: typeof caps | undefined = e.capabilities ?? (Array.isArray(declared) ? (declared as typeof caps).filter((c) => c && typeof c.id === "string") : undefined);
+  const lab = labTouch.value && Boolean(asked);
+  // The installed copy's own asks, from the shell's app list, so an update can say what it no longer asks for.
+  const installedApp = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
+  const update: ListingUpdate | undefined = lab && e.installed && e.updateAvailable
+    ? { added: e.permissionsAdded, installed: installedApp?.manifest?.capabilities?.map((c) => c.id) }
+    : undefined;
+  const mapLines = lab ? listingLines(asked ?? [], update) : [];
+  const diff = lab ? listingSentences(mapLines, { version: e.version, installedVersion: e.installedVersion ?? installedApp?.version, update }) : [];
+  // With the map on, the line above it says what an update adds, so "What is new" does not say it again.
+  const asksMore = (e.permissionsAdded?.length ?? 0) > 0 && diff.length === 0;
+  const updateNotes = e.updateAvailable && Boolean(e.whatsNew || asksMore);
   return (
     <Sheet title={e.name} sub={entryByline(e, props.tree)} width={440} onClose={props.onClose}
       footer={<>
@@ -63,7 +84,7 @@ export function AppDetail(props: {
         <div data-testid="whats-new">
           <Cap>What is new in {e.version}</Cap>
           {e.whatsNew && <div style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
-          {(e.permissionsAdded?.length ?? 0) > 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {e.permissionsAdded!.map((p) => `${p.label || p.id}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
+          {asksMore && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {(e.permissionsAdded ?? []).map((p) => `${p.label || p.id}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
         </div>
       )}
       <KV keyWidth={110} rows={[
@@ -94,14 +115,28 @@ export function AppDetail(props: {
         </div>
       )}
       {e.slots && e.slots.length > 0 && <div><Cap>Where it can appear</Cap><Chips items={e.slots} /></div>}
-      <div>
-        <Cap>What it can do</Cap>
-        {caps.length === 0
-          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{e.capabilities ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
-          : <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-              {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
-            </ul>}
-      </div>
+      {lab ? (
+        <div data-testid="listing-touch" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+          {diff.length > 0 && <p class="muted" data-testid="listing-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
+          <CapabilityMap lines={mapLines} appName={e.name} compact title={update ? `What ${e.version} can touch` : "What it can touch"} />
+          {!blockedHere && (
+            <div class="muted" data-testid="listing-touch-note" style={{ fontSize: textPx(12.5) }}>
+              {e.installed
+                ? `This is what version ${e.version} asks for. Settings shows what it can reach on this computer now, with Revoke.`
+                : "Nothing is allowed until you install it. The install review lets you switch off anything not marked Automatic."}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div>
+          <Cap>What it can do</Cap>
+          {caps.length === 0
+            ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{e.capabilities ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
+            : <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+                {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
+              </ul>}
+        </div>
+      )}
       <div>
         <Cap>Versions</Cap>
         {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading...</div>

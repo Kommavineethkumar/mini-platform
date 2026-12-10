@@ -64,3 +64,32 @@ it.each(["cancel", "keep removal"] as const)("does not save a stale Terminal pro
     root.remove();
   }
 });
+
+it("does not let stale row controls reopen a deleted profile or change which profile is being edited", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const onSave = vi.fn();
+  const one = { id: "first", name: "Delete fixture", shell: "", args: [], cwd: "", env: {}, scheme: "" as const };
+  const two = { ...one, id: "second", name: "Edit fixture" };
+  const three = { ...one, id: "third", name: "Other fixture" };
+  const control = (scope: ParentNode, name: string) => [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === name) as HTMLButtonElement;
+  const row = (name: string) => [...root.querySelectorAll(".prow")].find(r => r.querySelector("b")?.textContent === name) as HTMLElement;
+  try {
+    await act(() => render(<ProfileDialog profiles={[one, two, three]} onSave={onSave} onClose={() => {}} />, root));
+    const deleted = row(one.name);
+    await act(() => { control(deleted, "Delete").click(); control(deleted, "Edit").click(); });
+    expect(row(one.name)).toBeUndefined();
+    expect(root.querySelector('input[placeholder="Node REPL"]')).toBeNull();
+
+    const edit = control(row(two.name), "Edit");
+    const otherEdit = control(row(three.name), "Edit");
+    const otherDelete = control(row(three.name), "Delete");
+    await act(() => { edit.click(); otherEdit.click(); otherDelete.click(); });
+    expect(root.querySelector<HTMLInputElement>('input[placeholder="Node REPL"]')?.value).toBe(two.name);
+    await act(() => control(root, "Keep").click());
+    await act(() => control(root, "Save").click());
+    expect(onSave).toHaveBeenCalledExactlyOnceWith([two, three]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

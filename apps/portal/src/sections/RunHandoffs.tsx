@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "preact/hooks";
+import { useState, useRef, useLayoutEffect } from "preact/hooks";
 import { Button, Pill, Section, Segmented, Select, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, useNow, useResource } from "../kitx";
@@ -60,13 +60,16 @@ function Review({ account, offer, now, refreshing, refresh, onEvidence, onReceip
   onEvidence: (snapshot: string) => void; onReceipt: (offer: RunHandoff) => void;
 }) {
   const s = useSession();
-  const [choice, setChoice] = useState("");
-  const [step, setStep] = useState("");
+  const [choice, paintChoice] = useState("");
+  const [step, paintStep] = useState("");
+  const draft = useRef({ choice: "", step: "" });
+  const setChoice = (value: string) => { if (!deciding.current) { draft.current.choice = value; paintChoice(value); } };
+  const setStep = (value: string) => { if (!deciding.current) { draft.current.step = value; paintStep(value); } };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const deciding = useRef(false);
   const live = useRef(true);
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const status = offer.status === "offered" && offer.expiresAt <= now ? "expired" : offer.status;
   const recipient = bare(offer.to.id) === bare(s.me.user.id);
   const sender = bare(offer.from.id) === bare(s.me.user.id);
@@ -75,11 +78,11 @@ function Review({ account, offer, now, refreshing, refresh, onEvidence, onReceip
   const recipientWorkspace = s.org.workspaces?.find((ws) => ws.projects.some((p) => bare(p.id) === offer.projectId));
 
   async function decide(action: RunHandoffAction) {
-    if (deciding.current || disabled || status !== "offered" || s.account !== account || bare(s.org.id) !== offer.orgId) return;
+    if (!live.current || deciding.current || disabled || status !== "offered" || s.account !== account || bare(s.org.id) !== offer.orgId) return;
     if (action === "withdraw" ? !sender : !recipient || (action === "accept" && missingEvidence)) return;
     deciding.current = true; setBusy(true); setError(null);
     try {
-      const receipt = await api.decideRunHandoff(account, offer, action, choice.trim() || undefined, step || undefined);
+      const receipt = await api.decideRunHandoff(account, offer, action, draft.current.choice.trim() || undefined, draft.current.step || undefined);
       if (live.current) { onReceipt(receipt); await refresh(); }
     } catch (e) {
       if (live.current) {

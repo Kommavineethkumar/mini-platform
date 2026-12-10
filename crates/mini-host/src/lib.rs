@@ -79,6 +79,8 @@ pub mod state;
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
 pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
 pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)
+pub mod stain_origins; // Trust: Labs "Stain", the host's own index of addresses agent runs read on web pages
+pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speeds kept on this device
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
@@ -351,6 +353,7 @@ impl HostBuilder {
             app_sessions: Mutex::new(Default::default()),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
+            stain_origins: Mutex::new(Default::default()),
             acp_sessions: Default::default(),
             shell_token,
             cli_token,
@@ -731,6 +734,22 @@ impl RunningHost {
     #[doc(hidden)]
     pub fn widgets_skew(&self, ms: i64) {
         self.state.widgets.skew(ms)
+    }
+    /// For tests: Labs "Stain" on or off, as the shell's switch stores it (`labsStain` in the first-party Agent's settings),
+    /// without installing the bundled Agent.
+    #[doc(hidden)]
+    pub fn set_stain_lab(&self, on: bool) -> mini_contract::MiniResult<()> {
+        let ns = "core:app-settings";
+        let mut stored = self.state.store.kv_get(ns, stain_origins::AGENT_APP)?.unwrap_or_else(|| serde_json::json!({}));
+        stored[stain_origins::LAB_KEY] = serde_json::json!(on);
+        self.state.store.kv_set(ns, stain_origins::AGENT_APP, &stored)?;
+        stain_origins::settings_changed(&self.state, stain_origins::AGENT_APP);
+        Ok(())
+    }
+    /// For tests: everything Labs Stain's origin index keeps, as `(run key, token, site)` (stain_origins.rs).
+    #[doc(hidden)]
+    pub fn stain_origins_dump(&self) -> Vec<(String, String, String)> {
+        self.state.stain_origins.lock().map(|ix| ix.dump().into_iter().map(|(k, o)| (k, o.token, o.source)).collect()).unwrap_or_default()
     }
     pub fn env(&self) -> Arc<dyn HostEnv> {
         env::host_env(&self.state)

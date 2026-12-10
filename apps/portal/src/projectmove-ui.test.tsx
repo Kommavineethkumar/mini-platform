@@ -18,7 +18,7 @@ const bundle = (name: string, identities: unknown[] = []) => JSON.stringify({
 /** The element a step needs, or a failure naming what is missing. */
 const must = <T,>(found: T | null | undefined, what: string): T => { if (found == null) throw new Error(`${what} is missing`); return found; };
 const button = (name: string) => must([...document.querySelectorAll("button")].find(el => el.textContent?.trim() === name), `the ${name} button`);
-const bundleInput = () => must(document.querySelector<HTMLInputElement>("#pm-bundle"), "the bundle file input");
+const bundleInput = () => must(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="file"]'), "the bundle file input");
 const mount = (onClose = () => {}) => act(() => { render(<ImportProjectDialog org="target-org" workspaces={workspaces} onClose={onClose} />, root); });
 const chooseFile = (read: () => Promise<string>) => {
   const input = bundleInput();

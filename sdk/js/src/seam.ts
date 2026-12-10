@@ -1,5 +1,5 @@
 import type { SeamCrossed, SeamCrossedKind, SeamCrossedVia, SeamPlace } from "@mini/types/seam";
-import { parseSeamCrossed, parseSeamPlace } from "@mini/types/seam";
+import { parseSeamChanged, parseSeamCrossed, parseSeamLanding, parseSeamPlace } from "@mini/types/seam";
 
 /**
  * Living seams (CONTRACT § 5, "Seam crossings"): tell the shell that something arrived in this app from outside it, so
@@ -10,7 +10,9 @@ export interface SeamUi {
    * Call from your paste or drop handler when content arrives from outside the app: `mini.seam.crossed({ kind: "link" })`,
    * `mini.seam.crossed({ kind: "file", via: "drop" })`. Only the kind goes to the shell, never the content. At most one
    * call a second is sent (later ones in that second are dropped); the shell ignores it unless the Living seams lab is on.
-   * Returns whether the message was sent.
+   * `landing`, only when the app can take it back out, is the app's own token for where it put it (ids only, `SEAM_LANDING`):
+   * the seam's ledger then offers Undo, and the person's press sends this frame `seam.undo { landing }`. Returns whether the
+   * message was sent.
    */
   crossed(c: SeamCrossed): boolean;
   /**
@@ -25,9 +27,11 @@ export interface SeamUi {
    * while its data can still be read: return true to leave it out (the Browser does while its tab in front is private,
    * the Agent for anything outside its message box). While a watch is on, it alone decides what this frame reports: the
    * drops the SDK reports by itself in every frame stop until it is stopped, so `watch(undefined, { skip: () => true })`
-   * is how an app reports nothing. Returns a function that stops it.
+   * is how an app reports nothing. `landing`, for an app that can take back out what arrived (answering `seam.undo`), is
+   * asked at each one it reports, before the app takes it (so the app can note how things were), and returns a function,
+   * asked once the app has taken it, that gives the token for where it landed (or nothing). Returns a function that stops it.
    */
-  watch(root?: Document | HTMLElement, opts?: { skip?: (e: Event) => boolean }): () => void;
+  watch(root?: Document | HTMLElement, opts?: SeamWatchOpts): () => void;
   /**
    * Say where in this app a copy or drag comes from, so the seam's ledger can bring the person back to it:
    * `mini.seam.place(() => ({ noteId }))`. `where` is asked at each copy or drag start and returns the view params that
@@ -36,6 +40,26 @@ export interface SeamUi {
    * replaces the earlier one; returns a function that stops it.
    */
   place(where: () => SeamPlace | null | undefined): () => void;
+  /**
+   * A living source: name what a copy or drag lifts, so the seam can tell the person when it changes here.
+   * `mini.seam.source((how) => token)` is asked at each copy, cut or drag start (`how`), and returns the app's own token for
+   * that passage (ids only, the shape of a landing token), or nothing. Once the passage changes in the app, call
+   * `mini.seam.changed(token)`. On the person's "Take the change" the shell sends this frame `seam.source { source }`, and
+   * the app answers `{ ok: true, text }` with the passage as it is now. A later call replaces the earlier one; returns a
+   * function that stops it.
+   */
+  source(name: (how: SeamLiftHow) => string | null | undefined): () => void;
+  /** Say that the passage behind `source` changed here (`seam.changed`), nothing about how. Returns whether it was sent. */
+  changed(source: string): boolean;
+}
+
+/** What started a lift, for `mini.seam.source`: a copy (or a Clipboard API write), a cut, or a drag. */
+export type SeamLiftHow = "copy" | "cut" | "drag";
+
+/** Options for `mini.seam.watch`. */
+export interface SeamWatchOpts {
+  skip?: (e: Event) => boolean;
+  landing?: (e: Event) => (() => string | null | undefined) | null | undefined;
 }
 
 /** What the SDK itself uses, not part of `mini.seam`. */
@@ -47,6 +71,8 @@ export interface SeamAuto {
   watchDrops(doc: Document | null | undefined): () => void;
   /** Where a copy or drag starts now, from the app's `place`, checked (`parseSeamPlace`); undefined when none. */
   placeNow(): SeamPlace | undefined;
+  /** The app's source token for a lift starting now, from its `source`, checked (`parseSeamLanding`); undefined when none. */
+  sourceNow(how: SeamLiftHow): string | undefined;
 }
 
 /** The fewest milliseconds between two messages a frame sends. The shell keeps the same limit. */
@@ -86,30 +112,46 @@ export function takesText(target: EventTarget | null | undefined): boolean {
   return !!el.closest('[contenteditable]:not([contenteditable="false"])');
 }
 
-export function makeSeam(post: (payload: Record<string, unknown>) => void, now: () => number = Date.now, doc: () => Document | null | undefined = () => (globalThis as { document?: Document }).document): SeamUi & SeamAuto {
+export function makeSeam(
+  post: (payload: Record<string, unknown>) => void,
+  now: () => number = Date.now,
+  doc: () => Document | null | undefined = () => (globalThis as { document?: Document }).document,
+  postChanged: (payload: Record<string, unknown>) => void = () => {},
+): SeamUi & SeamAuto {
   let last = -Infinity;
   /** How many watches are on: while any is, the drops the SDK reports by itself are left to them. */
   let watching = 0;
   /** The app's `place`, if any. */
   let where: (() => SeamPlace | null | undefined) | null = null;
+  /** The app's `source`, if any. */
+  let naming: ((how: SeamLiftHow) => string | null | undefined) | null = null;
   const crossed = (c: SeamCrossed): boolean => {
     const m = parseSeamCrossed(c);
     if (!m) return false;
     const t = now();
     if (t - last < SEAM_CROSSED_INTERVAL_MS) return false;
     last = t;
-    post(m.via === "paste" ? { kind: m.kind } : { kind: m.kind, via: m.via });
+    const out: Record<string, unknown> = m.via === "paste" ? { kind: m.kind } : { kind: m.kind, via: m.via };
+    if (m.landing) out.landing = m.landing;
+    post(out);
     return true;
   };
   const viaOf = (e: Event): SeamCrossedVia => (e.type === "drop" ? "drop" : "paste");
   const transferOf = (e: ClipboardEvent | DragEvent) => ("clipboardData" in e ? e.clipboardData : (e as DragEvent).dataTransfer);
   const winOf = (node: Document | HTMLElement | null | undefined) => (node && ("defaultView" in node ? node.defaultView : node.ownerDocument?.defaultView)) || null;
   /** One paste or drop: read its kind now, while the data can be read; report it once it is known whether the app took it. */
-  const take = (win: Window, e: Event) => {
+  const take = (win: Window, e: Event, landing?: SeamWatchOpts["landing"]) => {
     const kind = kindOfTransfer(transferOf(e as ClipboardEvent | DragEvent));
     if (!kind) return;
     const lands = (kind === "text" || kind === "link") && takesText(e.target);
-    win.setTimeout(() => { if (e.defaultPrevented || lands) crossed({ kind, via: viaOf(e) }); }, 0);
+    let after: (() => string | null | undefined) | null | undefined = null;
+    try { after = landing?.(e); } catch { after = null; }
+    win.setTimeout(() => {
+      if (!e.defaultPrevented && !lands) return;
+      let token: string | null = null;
+      try { token = typeof after === "function" ? parseSeamLanding(after()) : null; } catch { token = null; }
+      crossed(token ? { kind, via: viaOf(e), landing: token } : { kind, via: viaOf(e) });
+    }, 0);
   };
   return {
     crossed,
@@ -121,7 +163,7 @@ export function makeSeam(post: (payload: Record<string, unknown>) => void, now: 
       const node = root ?? doc();
       const win = winOf(node);
       if (!node || !win) return () => {};
-      const on = (e: Event) => { if (!opts.skip?.(e)) take(win, e); };
+      const on = (e: Event) => { if (!opts.skip?.(e)) take(win, e, opts.landing); };
       node.addEventListener("paste", on, true);
       node.addEventListener("drop", on, true);
       watching++;
@@ -140,6 +182,21 @@ export function makeSeam(post: (payload: Record<string, unknown>) => void, now: 
     placeNow() {
       if (!where) return undefined;
       try { return parseSeamPlace(where()) ?? undefined; } catch { return undefined; }
+    },
+    source(fn) {
+      naming = typeof fn === "function" ? fn : null;
+      const mine = naming;
+      return () => { if (naming === mine) naming = null; };
+    },
+    sourceNow(how) {
+      if (!naming) return undefined;
+      try { return parseSeamLanding(naming(how)) ?? undefined; } catch { return undefined; }
+    },
+    changed(source) {
+      const m = parseSeamChanged({ source });
+      if (!m) return false;
+      postChanged({ source: m.source });
+      return true;
     },
     watchDrops(d) {
       const win = winOf(d);
@@ -195,21 +252,29 @@ export function watchClipboardWrites(win: Window, onWrite: () => void): () => vo
  * drag's end (once). Nothing about what is sent; a copy or drag start carries the app's place (`placeNow`, ids only) when
  * it gave one. The SDK installs this in every app frame; returns a function that stops it.
  */
-export function installSeamLift(t: SeamLiftTransport, doc: Document | null | undefined, placeNow: () => SeamPlace | undefined = () => undefined): () => void {
+export function installSeamLift(
+  t: SeamLiftTransport,
+  doc: Document | null | undefined,
+  placeNow: () => SeamPlace | undefined = () => undefined,
+  sourceNow: (how: SeamLiftHow) => string | undefined = () => undefined,
+): () => void {
   const win = doc?.defaultView;
   if (!doc || !win) return () => {};
-  /** The lift's message, with the app's place (read when the lift happens) when it gave one. */
-  const lifted = (via: "copy" | "drag", place: SeamPlace | undefined) => t.post("seam.lifted", place ? { via, place } : { via });
-  const copy = () => lifted("copy", placeNow());
+  /** The lift's message, with the app's place and source token (read when the lift happens) when it gave them. */
+  const lifted = (via: "copy" | "drag", place: SeamPlace | undefined, source: string | undefined) =>
+    t.post("seam.lifted", { via, ...(place ? { place } : {}), ...(source ? { source } : {}) });
+  const copy = () => lifted("copy", placeNow(), sourceNow("copy"));
   const onCopy = (e: Event) => {
     const had = hasSelection(doc);
     const place = placeNow();
-    win.setTimeout(() => { if (had || e.defaultPrevented) lifted("copy", place); }, 0);
+    const source = had ? sourceNow(e.type === "cut" ? "cut" : "copy") : undefined;
+    win.setTimeout(() => { if (had || e.defaultPrevented) lifted("copy", place, source); }, 0);
   };
   let dragging = false;
   const onDragStart = (e: Event) => {
     const place = placeNow();
-    win.setTimeout(() => { if (e.defaultPrevented) return; dragging = true; lifted("drag", place); }, 0);
+    const source = sourceNow("drag");
+    win.setTimeout(() => { if (e.defaultPrevented) return; dragging = true; lifted("drag", place, source); }, 0);
   };
   const onDragEnd = () => { if (!dragging) return; dragging = false; t.post("seam.lifted", { via: "drag", ended: true }); };
   win.addEventListener("copy", onCopy, true);

@@ -15,13 +15,15 @@
 // "Things I had" (state/recallBeside.ts): a query that says what stood beside the thing ("the PDF left of Notes on
 // Tuesday") also gets up to 3 rows for single views from the same record, "Open again: Reader, report.pdf"; picking one
 // runs `recallThing:<id>/<n>`, which opens that view beside the pane you are in, with Undo.
+// The sketch (frame/RecallSketch.tsx): Tab on a "Things I had" row opens the clue form on "Sketch where it was", seeded
+// from the typed words; a thing picked there comes back as `recall:thing:<id>/<n>` and opens the same way.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
-import { clueLine, recallApps } from "../state/layoutRecall";
+import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
 import { besideRecall } from "../state/recallBeside";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
 import { shapeLabel } from "../state/savedLayouts";
-import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled } from "../state/layoutRecallStore";
+import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, withRecallPresence } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
 import { paletteOpen } from "../state/store";
 
@@ -32,8 +34,10 @@ export const RECALL_THING_PREFIX = "recallThing:";
 export const RECALL_THING_ROWS = 3;
 /** The "Layouts I had…" row's command: the palette opens the clue form for it (frame/RecallClue.tsx). */
 export const RECALL_CLUE = "recallClue";
-/** Is this palette row one of Half-remembered's (a result or the "Layouts I had…" row)? */
-export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id === `command:${RECALL_CLUE}`);
+/** A thing picked in the sketch: `recall:thing:<id>/<n>` (the clue form hands its picks to `recall:`). */
+export const RECALL_SKETCH_THING = "thing:";
+/** Is this palette row one of Half-remembered's (a layout, a thing, or the "Layouts I had…" row)? Tab opens the clue form. */
+export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`) || it.id === `command:${RECALL_CLUE}`);
 /** At most this many rows, one per distinct layout. */
 export const RECALL_ROWS = 5;
 
@@ -69,7 +73,19 @@ export function recallPaletteItems(query: string, now = Date.now()): PaletteItem
 export function recallClueItems(query: string, now = Date.now()): PaletteItem[] {
   if (!labRecall.value || !query.trim()) return [];
   const record = recallRecord(now);
-  if (!record.entries.length) return [];
+  if (!record.entries.length) {
+    // Nothing recorded yet: someone asking for "layouts I had" gets the reason, not an empty list.
+    if (!/layout|half.?remember|remember/i.test(query)) return [];
+    return [{
+      id: `command:${RECALL_CLUE}`,
+      kind: "view",
+      title: "Layouts I had…",
+      sub: `Nothing recorded yet: Mini notes a layout once it has stood for ${RECALL_DWELL_MS / 1000} seconds`,
+      keywords: ["layouts i had", "layout", "half remembered", "remember", "find a layout"],
+      icon: "search",
+      data: { command: RECALL_CLUE },
+    }];
+  }
   const found = fuzzyRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName }).length > 0;
   const matched = found ? clueWords(query) : [];
   return [{
@@ -86,10 +102,14 @@ export function recallClueItems(query: string, now = Date.now()): PaletteItem[] 
 /** Run `recall:<id>`. False for a name that is not one (or with the lab off). */
 export function runRecallCommand(name: string): boolean {
   if (!name.startsWith(RECALL_PREFIX) || !labRecall.peek()) return false;
+  const rest = name.slice(RECALL_PREFIX.length);
+  if (rest.startsWith(RECALL_SKETCH_THING)) return runRecallThingCommand(`${RECALL_THING_PREFIX}${rest.slice(RECALL_SKETCH_THING.length)}`);
   const [id, pickText] = name.slice(RECALL_PREFIX.length).split("@");
   const picks = pickText !== undefined ? pickText.split(",").filter((x) => /^\d$/.test(x)).map(Number) : undefined;
   paletteOpen.value = false;
-  openOnStage(() => { restoreRecalled(id!, Date.now(), picks); });
+  // Each kept note, file and folder is looked up first (state/recallCheck.ts): one that is gone is left out and named.
+  const rid = id as string;
+  withRecallPresence(rid, picks, (presence) => openOnStage(() => { restoreRecalled(rid, Date.now(), picks, presence); }));
   return true;
 }
 
@@ -117,6 +137,8 @@ export function runRecallThingCommand(name: string): boolean {
   const id = m?.[1];
   if (!m || !id) return false;
   paletteOpen.value = false;
-  openOnStage(() => { openRecalledThing(id, Number(m[2])); });
+  const n = Number(m[2]);
+  // A note in Trash, a deleted note or a moved file says so instead of opening an empty pane (state/recallCheck.ts).
+  withRecallPresence(id, [n], (presence) => openOnStage(() => { openRecalledThing(id, n, Date.now(), presence); }));
   return true;
 }

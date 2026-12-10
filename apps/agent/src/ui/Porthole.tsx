@@ -172,6 +172,9 @@ function Wake({ run, frames, pinned, onPin }: { run: Run; frames: { src: string;
   );
 }
 
+/** How long "Stopping…" holds Stop disabled before it can be pressed again. */
+export const STOP_RETRY_MS = 8000;
+
 /** The card, or `fallback` when there is no run to show. `c.stop()` is the only thing it does to the run. */
 export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fallback?: ComponentChildren }) {
   const [now, setNow] = useState(() => Date.now());
@@ -187,6 +190,12 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
     const t = setInterval(() => setNow(Date.now()), live ? 1000 : 30_000);
     return () => clearInterval(t);
   }, [run?.id, live]);
+  // A Stop that did not end the run (it is still going after a while) can be pressed again.
+  useEffect(() => {
+    if (!stopping) return;
+    const t = setTimeout(() => setStopping(undefined), STOP_RETRY_MS);
+    return () => clearTimeout(t);
+  }, [stopping]);
   const open = !!run && !(folded[run.id] ?? !live);
   const liveFrames = usePeek(c, s, run ?? EMPTY_RUN, open && !!run);
   const [pin, setPin] = useState<{ runId: string; stepId: string } | undefined>(undefined);

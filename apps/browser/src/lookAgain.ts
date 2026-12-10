@@ -83,6 +83,7 @@ export async function neverKeepSite(tabId: string, url: string): Promise<string 
   dropKept((k) => siteOf(k.url) === host);
   const pr = placeReturn.peek();
   if (pr && siteOf(pr.url) === host) placeReturn.value = null;
+  tell((l) => l.forgot?.((u) => siteOf(u) === host));
   neverNotice.value = { tabId, host };
   await snapshots().forgetSite(host);
   return host;
@@ -105,6 +106,7 @@ function withNotes(s: SnapshotStore): SnapshotStore {
       dropKept((k) => k.url === u && (k.profile ?? "") === (profile ?? ""));
       const pr = placeReturn.peek();
       if (pr && pr.url === u && (pr.profile ?? "") === (profile ?? "")) placeReturn.value = null;
+      tell((l) => l.forgot?.((url2, p2) => url2 === u && (p2 ?? "") === (profile ?? "")));
     },
     async forgetAll() {
       await s.forgetAll();
@@ -113,6 +115,7 @@ function withNotes(s: SnapshotStore): SnapshotStore {
       dropMarks(undefined, true);
       dropKept(() => true);
       placeReturn.value = null;
+      tell((l) => l.forgot?.(() => true));
     },
   };
 }
@@ -197,6 +200,19 @@ export type PageEval = (script: string) => Promise<unknown>;
 const evaluators = new Map<string, PageEval>();
 /** How to run a script in a tab's page, while its page is the one Look again read. */
 export const evaluatorFor = (tabId: string): PageEval | undefined => evaluators.get(tabId);
+
+/**
+ * Others that hold what Look again found about a tab (src/lookAgainLinks.ts, the changed pages a page links to) hear when a tab
+ * loads or goes, when its page has been read (kept or not), and when kept text is forgotten (`match` says which pages; with the
+ * switch going off, every page). Kept here so this module needs nothing from them.
+ */
+export interface LookAgainListener {
+  loaded?(tabId: string): void;
+  read?(tabId: string, url: string, evaluate: PageEval): void;
+  forgot?(match: (url: string, profile?: string) => boolean): void;
+}
+export const lookAgainListeners = new Set<LookAgainListener>();
+const tell = (fn: (l: LookAgainListener) => void) => { for (const l of lookAgainListeners) { try { fn(l); } catch { /* a listener's slip is its own */ } } };
 
 /** The changed passages marked in one tab's page (the Browser shows one page at a time, so one set of marks at most). */
 export interface PageMarks {
@@ -337,11 +353,12 @@ function settleRead(tabId: string, r: ReadResult, load = Infinity) {
  * Wait for the reading of the tab's next load (one that begins after this call): whether its page was kept. Answers
  * `{url: null, kept: false}` when the tab goes, and `kept: false` when the page may not be kept or nothing comes in `timeoutMs`.
  */
-export function nextRead(tabId: string, timeoutMs = 30_000): Promise<ReadResult> {
+export function nextRead(tabId: string, timeoutMs = 30_000, firstLoad = false): Promise<ReadResult> {
   return new Promise((resolve) => {
     let over = false;
     const finish = (r: ReadResult) => { if (over) return; over = true; clearTimeout(t); resolve(r); };
-    const entry = { after: loadCounts.get(tabId) ?? 0, done: finish };
+    // `firstLoad`: a tab just opened takes the reading of its first load, even one that began before this call.
+    const entry = { after: firstLoad ? 0 : loadCounts.get(tabId) ?? 0, done: finish };
     const t = setTimeout(() => {
       const list = waiters.get(tabId)?.filter((w) => w !== entry) ?? [];
       if (list.length) waiters.set(tabId, list); else waiters.delete(tabId);
@@ -356,16 +373,19 @@ export const READ_DELAY_MS = 2500;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 type Evaluate = (script: string) => Promise<{ url?: string; html?: string; shadow?: boolean } | null | undefined>;
+/** What the engine heard from the page's own response about keeping it (`docCache`); null where it cannot say. */
+export type CacheRules = () => Promise<{ noStore: boolean | null; private: boolean | null } | null>;
 
 /**
  * A page finished loading in a tab (pages.ts afterLoad): read its text a moment later, if the switch is on, the tab is not private
  * or the agent's, and it still shows the same address then. Errors are dropped: a page that will not give up its text is not kept.
  */
-export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY_MS): void {
+export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY_MS, cacheRules?: CacheRules): void {
   clearTimeout(timers.get(tabId));
   timers.delete(tabId);
   dropNote(tabId);
   evaluators.set(tabId, evaluate as PageEval);
+  tell((l) => l.loaded?.(tabId));
   if (neverNotice.peek()?.tabId === tabId) neverNotice.value = null;
   const load = (loadCounts.get(tabId) ?? 0) + 1;
   loadCounts.set(tabId, load);
@@ -386,7 +406,10 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
   }).catch(() => {});
   timers.set(tabId, setTimeout(() => {
     timers.delete(tabId);
-    void readAndKeep(tabId, url, evaluate).catch(() => false).then((k) => settleRead(tabId, { url, kept: k }, load));
+    void readAndKeep(tabId, url, evaluate, cacheRules).catch(() => false).then((k) => {
+      settleRead(tabId, { url, kept: k }, load);
+      if (loadCounts.get(tabId) === load) tell((l) => l.read?.(tabId, url, evaluate as PageEval));
+    });
   }, delay));
 }
 
@@ -397,6 +420,7 @@ export function forgetTabRead(tabId: string): void {
   dropNote(tabId);
   evaluators.delete(tabId);
   setKept(tabId, null);
+  tell((l) => l.loaded?.(tabId));
   if (lookingAgain.peek()?.tabId === tabId) lookingAgain.value = null;
   if (placeReturn.peek()?.tabId === tabId) placeReturn.value = null;
   settleRead(tabId, { url: null, kept: false });
@@ -404,9 +428,13 @@ export function forgetTabRead(tabId: string): void {
 
 const current = (tabId: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === tabId);
 
-export async function readAndKeep(tabId: string, url: string, evaluate: Evaluate): Promise<boolean> {
+export async function readAndKeep(tabId: string, url: string, evaluate: Evaluate, cacheRules?: CacheRules): Promise<boolean> {
   const before = current(tabId);
   if (!before || !mayKeep(before, lookAgainOn.peek(), await loadNeverList()) || normalisePageUrl(before.url) !== url) return false;
+  // The site's own word on its response: no-store asks that no copy be kept, private says it was made for one person (signed
+  // in). Engines that cannot say answer null, and the address and page guesses below still apply.
+  const rules = cacheRules ? await cacheRules().catch(() => null) : null;
+  if (rules?.noStore === true || rules?.private === true) return false;
   const r = await evaluate(LOOK_FETCH_SCRIPT);
   const tab = current(tabId);
   // The page moved on, the tab went, the switch went off or the site went on the never-store list while the page was read: keep nothing.
@@ -451,7 +479,7 @@ export function startLookAgain(): () => void {
     const on = lookAgainOn.value;
     const was = last;
     last = on;
-    if (on) { void loadNeverList(); return; }
+    if (on) { void loadNeverList(); void snapshots().expireStored().catch(() => {}); return; }
     for (const id of [...timers.keys()]) forgetTabRead(id);
     dropMarks(undefined, true);
     changeNotes.value = {};
@@ -460,6 +488,7 @@ export function startLookAgain(): () => void {
     keptPages.value = {};
     lookingAgain.value = null;
     placeReturn.value = null;
+    tell((l) => l.forgot?.(() => true));
     if (was === null || was) void snapshots().forgetAll().catch(() => {});
   });
   return () => { stopMarks(); stop(); };

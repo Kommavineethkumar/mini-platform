@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
+import { BandLeft } from "./BrowserBand";
+import { bindShellHooks } from "../state/menusCore";
 import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
@@ -212,6 +214,51 @@ it("the pill opens an address field; typing asks the app for suggestions; Return
   expect(q('[data-testid="band-address"]')).toBeNull(); // closed
 });
 
+it("a row the app gave a note wears it, and the footer says what Return does there", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const type = async (value: string) => { act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
+  suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true, enter: true, note: { text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added. Enter opens the page at the change." } }, { kind: "search", title: "ledger", url: "https://s.test/?q=ledger", label: "Search the web" }];
+  await type("led");
+  const notes = [...root.querySelectorAll<HTMLElement>(".bb-sug .bb-note")];
+  expect(notes.map((n) => n.textContent)).toEqual(["2 changes since Tue"]);
+  expect(must(notes[0]).closest('[role="option"]')?.textContent).toContain("Tide ledger");
+  expect(must(q(".bb-foot")).textContent).toContain("open at the change");
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(must(q(".bb-foot")).textContent).not.toContain("open at the change");
+  // A noted row that a plain Return would not open (the typed words win): the footer says "go" until the highlight is moved onto it.
+  suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true, note: { text: "2 changes since Tue", title: "Changed since Tue." } }, { kind: "search", title: "ledger", url: "https://s.test/?q=ledger", label: "Search the web", enter: true }];
+  await type("ledge");
+  expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(1);
+  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(must(q(".bb-foot")).textContent).toContain("open at the change");
+  // Without a note (the lab off, or nothing unseen) the rows are as they were.
+  suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true }];
+  await type("ledg");
+  expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(0);
+  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+});
+
+it("commits the latest top-band address once instead of opening a stale suggestion", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+  const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  suggestRows = [{ kind: "history", title: "Old", url: "https://old.test/", label: "History", top: true }];
+  act(() => type("old"));
+  await tick();
+  const stale = must(q<HTMLElement>('[role="option"]'));
+  act(() => { type("https://new.test/path"); stale.click(); enter(); enter(); });
+  expect(calls("toolbar.commit").map(c => c.args)).toEqual([{ text: "https://new.test/path", row: null, alt: false, meta: false }]);
+  expect(q('[data-testid="band-address"]')).toBeNull();
+});
+
 it("moving the highlight commits that row; Escape closes, and gives the page the keyboard back", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
@@ -220,8 +267,10 @@ it("moving the highlight commits that row; Escape closes, and gives the page the
   suggestRows = [{ kind: "history", title: "A", url: "https://a.test/", label: "History", top: true }, { kind: "tab", title: "B", url: "https://b.test/", label: "Open tab", tabId: "t7" }];
   act(() => { input.value = "x"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await tick();
-  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
-  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, altKey: true })); });
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, altKey: true }));
+  });
   expect(must(calls("toolbar.commit").at(-1)).args).toMatchObject({ row: { kind: "tab", tabId: "t7" }, alt: true });
 
   act(() => must(q<HTMLButtonElement>(".bb-text")).click());
@@ -370,4 +419,127 @@ it("the pill makes room for the change chip", () => {
   const after = parseFloat(must(q<HTMLElement>('[data-testid="band-pill"]')).style.width);
   expect(Number.isFinite(before) && Number.isFinite(after)).toBe(true);
   expect(after).toBeLessThan(before);
+});
+
+// Engine as a lens (the Browser's Labs switch): the ring is on the Browser's own address field, which steps aside for the band.
+const LENS = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium. This tab uses the engine you chose in Settings." } as const;
+
+it("rings the address pill for the engine the app names, with a mark that says it in words and opens the app's lens", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ lens: LENS }));
+  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
+  expect(pill.classList.contains("lens")).toBe(true);
+  expect(pill.classList.contains("lens-chromium")).toBe(true);
+  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
+  expect(b.closest('[data-testid="band-pill"]')).toBe(pill);
+  expect(b.closest(".bb-text")).toBeNull(); // beside the address button, never inside it
+  expect(b.getAttribute("aria-label")).toBe(LENS.label);
+  expect(b.title).toBe(LENS.label);
+  act(() => { b.click(); });
+  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
+  // Another engine: the colour class follows, and a remembered site is said.
+  publish("b1", state({ lens: { ...LENS, kind: "webkit", name: "WebKit", site: true } }));
+  const turned = must(q<HTMLElement>('[data-testid="band-pill"]'));
+  expect([turned.classList.contains("lens-webkit"), turned.classList.contains("lens-chromium")]).toEqual([true, false]);
+});
+
+it("no ring and no mark when the app says nothing (the switch is off) or the page is a built-in one", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ lens: LENS }));
+  expect(q('[data-testid="band-lens"]')).not.toBeNull();
+  publish("b1");
+  expect(q('[data-testid="band-lens"]')).toBeNull();
+  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
+  publish("b1", state({ lens: LENS, web: false, url: "mini://history" }));
+  expect(q('[data-testid="band-lens"]')).toBeNull();
+  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
+});
+
+// An app can say an item is an empty place (the Browser's extension-shaped hole, Labs): the band draws that one dashed, and only that one.
+it("draws a hollow item with the hollow class, keeps its name and press, and leaves every other item as it was", () => {
+  show({ mode: 1, items: [web] });
+  const hole = { id: "exthole", title: "An extension would fill this place. Show what in Mini does the same job", icon: "puzzle", default: "band", text: "Extension" };
+  publish("b1", state({ items: [{ id: "bookmark", title: "Bookmark this page", icon: "star", default: "band" }, { ...hole, hollow: true }] }));
+  const piece = must(q<HTMLButtonElement>('[data-item="exthole"]'));
+  expect(piece.classList.contains("hollow")).toBe(true);
+  expect(piece.getAttribute("aria-label")).toBe(hole.title);
+  expect(must(q<HTMLButtonElement>('[data-item="bookmark"]')).classList.contains("hollow")).toBe(false);
+  act(() => piece.click());
+  expect(calls("toolbar.item").length).toBe(1);
+  publish("b1", state({ items: [hole] }));
+  expect(must(q<HTMLButtonElement>('[data-item="exthole"]')).classList.contains("hollow")).toBe(false);
+});
+
+it("retires the old address draft when a themed band follows another Browser pane", () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const draw = (itemId: string, url: string) => render(h(BandLeft, {
+    view: { itemId, appId: "dev.mini.browser", state: state({ url, text: url }), tier: "full", solo: false, tabChip: false },
+    fit: null, hidden: false, part: "address",
+  }), el);
+  try {
+    act(() => draw("b1", "https://fixture-a.example/"));
+    act(() => must(el.querySelector<HTMLButtonElement>(".bb-text")).click());
+    const old = must(el.querySelector<HTMLInputElement>('[aria-label="Address and search"]'));
+    act(() => {
+      old.value = "https://unfinished.example/";
+      old.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => draw("b2", "https://fixture-b.example/"));
+    expect(el.querySelector('[aria-label="Address and search"]')).toBeNull();
+    act(() => void old.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(calls("toolbar.commit")).toEqual([]);
+    act(() => must(el.querySelector<HTMLButtonElement>(".bb-text")).click());
+    const fresh = must(el.querySelector<HTMLInputElement>('[aria-label="Address and search"]'));
+    expect(fresh.value).toBe("https://fixture-b.example/");
+    act(() => void fresh.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(calls("toolbar.commit")).toEqual([expect.objectContaining({ item: "b2", args: expect.objectContaining({ text: "https://fixture-b.example/" }) })]);
+  } finally {
+    act(() => render(null, el));
+    el.remove();
+  }
+});
+
+it.each(["nativeClick", "windowBlur"] as const)("closes the hosted address panel on the desktop %s signal without moving page focus", async (signal) => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  expect(document.activeElement).toBe(input);
+  suggestRows = [{ kind: "history", title: "Fixture", url: "https://fixture.test/", label: "History" }];
+  act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  expect(q('[role="listbox"]')).not.toBeNull();
+  const hooks = bindShellHooks({}, () => {});
+  act(() => { must(hooks[signal])(); });
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  expect(document.activeElement).not.toBe(input);
+  expect(calls("toolbar.commit")).toHaveLength(0);
+  expect(calls("toolbar.item")).toHaveLength(0);
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  expect(must(q<HTMLInputElement>('[data-testid="band-address"] input')).value).toBe(state().url);
+});
+
+it("discards a hosted address draft when another tab with the same URL becomes active", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ tabId: "tab-one" }));
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const oldField = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  act(() => { oldField.value = "old draft"; oldField.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  publish("b1", state({ tabId: "tab-two" }));
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  act(() => { oldField.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(calls("toolbar.commit")).toHaveLength(0);
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  expect(input.value).toBe(state().url);
+  act(() => {
+    input.value = "new draft";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(calls("toolbar.commit")).toEqual([{ item: "b1", name: "toolbar.commit", args: {
+    text: "new draft", row: null, alt: false, meta: false, tabId: "tab-two",
+  } }]);
 });

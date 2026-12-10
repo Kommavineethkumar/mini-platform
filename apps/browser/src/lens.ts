@@ -32,6 +32,10 @@ export interface LensView {
   only: boolean;
 }
 
+/** The ring's whole sentence, for its name and tooltip (the Browser's own ring and the shell's band say the same). */
+export const lensLabel = (view: Pick<LensView, "name" | "remembered" | "why">): string =>
+  `Engine lens: ${view.name}${view.remembered ? `, remembered for ${view.remembered}` : ""}. ${view.why}`;
+
 export const driving = (tab: Pick<Tab, "agent" | "control">) => !!tab.agent && tab.control !== "person";
 
 export function lensView(tab: LensTab): LensView {
@@ -47,10 +51,11 @@ export function lensView(tab: LensTab): LensView {
   };
 }
 
-/** Reopen this tab in another ready engine. A site that remembers its engine is turned with it, so the next visit opens there too. */
+/** Reopen this tab in another ready engine. A site that remembers the engine this tab shows is turned with it, so the next visit opens there too.
+ *  A rule this tab is not following (the tab stayed in another engine) is left alone: the panel only promised "other tabs stay as they are". */
 export async function turnLens(tab: LensTab, engineId: string): Promise<void> {
   if (driving(tab)) return;
-  const ruleHost = tab.private ? undefined : ruleHostFor(siteRules.value, tab.url);
+  const ruleHost = lensView(tab).remembered;
   if (ruleHost && lensSite({ url: tab.url, private: tab.private, driving: false, engines: engines.value }).can) {
     const source = capturePageActionSource(tab.id);
     if (!source || source.url !== tab.url) { quietToast(pageActionChanged); return; }

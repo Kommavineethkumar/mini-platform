@@ -1,8 +1,9 @@
 // Pre-mended, STA-07: reading a refusal (a rule, a declined request, an expired one) and saying it in three parts.
+// STA-08: an organisation's policy key, the agent's Read mode and your own Privacy and data choice keep their own words.
 import { describe, expect, it } from "vitest";
 import type { Rule } from "@mini/types";
 import { HostError } from "../../api/client";
-import { denialWords, ledgerParams, readDenial, ruleFor, setOnWords } from "../common/denial";
+import { denialTarget, denialWords, keepsToRead, ledgerParams, policyArea, readDenial, ruleFor, setOnWords } from "../common/denial";
 
 const host = (code: string, message = "", detail?: unknown) => new HostError(403, { code, message, ...(detail !== undefined ? { detail } : {}) } as never);
 const NOW = Date.UTC(2026, 11, 9, 12);
@@ -30,11 +31,25 @@ describe("readDenial", () => {
     expect(readDenial(host("request_expired", "The request expired before anyone answered."))).toEqual({ kind: "expired" });
   });
 
-  it("leaves alone what is not a rule in the ledger: an organisation's policy key, the agent's mode, other words and other errors", () => {
-    expect(readDenial(host("denied_by_rule", "Your organization's policy blocks x.v1.", { policy: "agent.highRisk", rule: "hr" }))).toBeUndefined();
-    expect(readDenial(host("denied_by_rule", "Your organization doesn't allow openai models here.", { policy: "models.allowedProviders" }))).toBeUndefined();
-    expect(readDenial(host("denied_by_rule", "Agents are in read-only mode, so notes.delete.v1 was not run."))).toBeUndefined();
+  it("STA-08: an organisation's policy key, your own Privacy and data choice and the agent's mode are not ledger rules", () => {
+    // agent.highRisk carries the policy's own rule id: it is still the policy, never a ledger line.
+    expect(readDenial(host("denied_by_rule", "Your organization's policy blocks x.v1.", { policy: "agent.highRisk", rule: "hr" })))
+      .toEqual({ kind: "policy", policy: "agent.highRisk", said: "Your organization's policy blocks x.v1.", action: "x.v1" });
+    expect(readDenial(host("denied_by_rule", "Your organization doesn't allow openai models here.", { policy: "models.allowedProviders" })))
+      .toEqual({ kind: "policy", policy: "models.allowedProviders", said: "Your organization doesn't allow openai models here." });
+    expect(readDenial({ code: "denied_by_rule", message: "Your organisation has turned app updates off." })).toEqual({ kind: "policy", said: "Your organisation has turned app updates off." });
+    expect(readDenial(host("denied_by_rule", "Agents are in read-only mode, so notes.delete.v1 was not run."))).toEqual({ kind: "mode", action: "notes.delete.v1" });
+    expect(readDenial("Agents are in read-only mode, so notes.delete.v1 was not run.")).toEqual({ kind: "mode", action: "notes.delete.v1" });
+    expect(readDenial(host("denied_by_rule", "Mini does not hand your private content to the CLI (Settings, Privacy and data).", { policy: "privacy.release.cli", via: "cli" })))
+      .toMatchObject({ kind: "setting", policy: "privacy.release.cli", via: "cli" });
+    expect(readDenial(host("denied_by_rule", "Mini does not hand your private content to this channel (Settings, Privacy and data).", { via: "mcp" })))
+      .toMatchObject({ kind: "setting", policy: "privacy.release.mcp", via: "mcp" });
+  });
+
+  it("leaves alone other words and other errors", () => {
     expect(readDenial(host("denied_by_rule", "Never let the agent send mail."))).toBeUndefined();
+    expect(readDenial(host("denied_by_rule", "This runtime cannot enforce the configured token limit."))).toBeUndefined();
+    expect(readDenial(host("forbidden", "Your organization doesn't allow that.", { policy: "x.y" }))).toBeUndefined();
     expect(readDenial(host("forbidden", "A rule blocks x."))).toBeUndefined();
     expect(readDenial(new TypeError("Failed to fetch"))).toBeUndefined();
     expect(readDenial("Something went wrong. Try again.")).toBeUndefined();
@@ -113,5 +128,88 @@ describe("helpers", () => {
   it("ledgerParams opens Agent and access at the ledger, at the line when there is one", () => {
     expect(ledgerParams("rule:r1")).toEqual({ section: "agent", row: "trust", line: "rule:r1" });
     expect(ledgerParams()).toEqual({ section: "agent", row: "trust" });
+  });
+});
+
+describe("STA-08: blocked by an organisation's policy or the agent's mode", () => {
+  const acme = (id: string) => (id === "o1" ? "Acme" : undefined);
+  const SITES = "Your organization's policy only lets the agent work on certain sites, and shop.example is not one of them.";
+  const org = (agent: Record<string, unknown>, role = "member") => ({ org: "o1", role, policy: { agent } });
+
+  it("keeps the organisation's own words, names whose policy and the area, and offers no way around", () => {
+    const w = denialWords({ kind: "policy", policy: "agent.domains", said: SITES }, { orgId: "o1", orgNameOf: acme });
+    expect(w.happened).toBe(`${SITES} This is Acme’s policy for Agent, sites the agent may work on.`);
+    expect(w.safe).toBe("Nothing was done, so nothing changed.");
+    expect(w.todo).toBe("If you think it’s wrong, ask Acme.");
+    expect(w.open).toBeUndefined();
+    expect(w.again).toBeUndefined();
+    expect(w.details).toBe("Policy: agent.domains");
+  });
+
+  it("names the text-from-web-pages rule when the host refuses a stained send", () => {
+    const said = "Your organization's policy doesn't let the agent send text from a web page.";
+    const w = denialWords({ kind: "policy", policy: "agent.stain", said }, { orgId: "o1", orgNameOf: acme });
+    expect(w.happened).toBe(`${said} This is Acme’s policy for Agent, text from web pages.`);
+    expect(w.todo).toBe("If you think it’s wrong, ask Acme.");
+    expect(w.details).toBe("Policy: agent.stain");
+  });
+
+  it("puts an action id from the host into Details, never into the sentence", () => {
+    const w = denialWords({ kind: "policy", policy: "agent.highRisk", said: "Your organization's policy blocks notes.delete.v1.", action: "notes.delete.v1" }, { orgId: "o1", orgNameOf: acme });
+    expect(w.happened).toBe("Acme’s policy for Agent, high-risk actions does not allow this.");
+    expect(w.happened).not.toContain("notes.delete");
+    expect(w.details).toBe("Policy: agent.highRisk · Blocked action: notes.delete.v1");
+  });
+
+  it("says your organisation when its name is not known, and works with no key", () => {
+    const w = denialWords({ kind: "policy", said: "Your organisation has turned app updates off." });
+    expect(w.happened).toBe("Your organisation has turned app updates off.");
+    expect(w.todo).toBe("If you think it’s wrong, ask your organisation.");
+    expect(denialWords({ kind: "policy" }).happened).toBe("Your organisation’s policy does not allow this.");
+  });
+
+  it("names the area for every key the host refuses with", () => {
+    expect(policyArea("models.allowOwnKeys")).toBe("Models, your own keys");
+    expect(policyArea("services.allowThirdParty")).toBe("Services, services from outside Mini");
+    expect(policyArea("background.allow")).toBe("Background");
+    expect(policyArea("dashboard.startPage")).toBe("Dashboard, start page");
+    expect(policyArea("browser.downloads")).toBe("Browser");
+    expect(policyArea("nothing.known")).toBeUndefined();
+  });
+
+  it("Read mode you chose opens your own mode setting, and only shows it", () => {
+    const w = denialWords({ kind: "mode", action: "notes.delete.v1" }, { mode: "read", orgPolicy: { org: null, role: null, policy: {} } });
+    expect(w.happened).toBe("The agent is in Read mode, which you chose in Agent and access, so the agent looked but did not do this.");
+    expect(w.open).toEqual({ label: "Open the agent’s mode", to: { section: "agent", row: "agent-mode" } });
+    expect(denialTarget(w.open)).toEqual({ section: "agent", row: "agent-mode" });
+    expect(w.again).toBeUndefined();
+  });
+
+  it("a task that ran in Read says so with no button; an organisation that keeps the agent to Read is named", () => {
+    const task = denialWords({ kind: "mode" }, { mode: "ask", orgPolicy: { org: null, role: null, policy: {} } });
+    expect(task.happened).toBe("This task ran in Read mode, so the agent looked but did not do this.");
+    expect(task.open).toBeUndefined();
+    const kept = denialWords({ kind: "mode" }, { mode: "full", orgPolicy: org({ allowFull: false, allowAsk: false }), orgNameOf: acme });
+    expect(kept.happened).toBe("Acme lets the agent only read here, so the agent looked but did not do this. This is Acme’s policy for Agent, modes.");
+    expect(kept.todo).toBe("If you think it’s wrong, ask Acme.");
+    expect(kept.open).toBeUndefined();
+    // Until the policy is read, it claims neither.
+    expect(denialWords({ kind: "mode" }, { mode: "ask" }).happened).toBe("The agent was in Read mode, so the agent looked but did not do this.");
+  });
+
+  it("keepsToRead follows the host's limit_mode", () => {
+    expect(keepsToRead(org({ allowFull: false }), "full")).toBe(false);
+    expect(keepsToRead(org({ allowFull: false, allowAsk: false }), "full")).toBe(true);
+    expect(keepsToRead(org({ allowAsk: false }), "ask")).toBe(true);
+    expect(keepsToRead(org({ allowAsk: false }), "full")).toBe(false);
+    expect(keepsToRead(org({ allowAsk: false, fullModeForGuests: false }, "guest"), "full")).toBe(true);
+    expect(keepsToRead({ org: null, role: null, policy: { agent: { allowAsk: false } } }, "ask")).toBe(false);
+  });
+
+  it("your own Privacy and data choice opens that row", () => {
+    const w = denialWords({ kind: "setting", policy: "privacy.release.cli", via: "cli" });
+    expect(w.happened).toBe("You chose never to hand your private content to the command line, so Mini did not.");
+    expect(w.safe).toBe("Nothing was handed over.");
+    expect(denialTarget(w.open)).toEqual({ section: "privacy", row: "release-cli" });
   });
 });

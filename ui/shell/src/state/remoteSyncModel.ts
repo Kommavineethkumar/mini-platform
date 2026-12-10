@@ -1,6 +1,9 @@
 import type { AudienceContext } from "@mini/types";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { REMOTE_APP_ID, type RemoteLiveActivity, type ShellRemoteCommand, type ShellRemoteStatePayload } from "../../../../apps/remote/src/protocol";
+import { digestItem, type SayDigest } from "../../../../apps/remote/src/sayland";
+import { handItem, type HandDigest } from "../../../../apps/remote/src/remotehand";
+import { runCardItem, type RunCardDigest } from "../../../../apps/remote/src/runcard";
 import { CORE, type ViewItem } from "./layout";
 import type { ShownStatus } from "./statusModel";
 
@@ -16,6 +19,12 @@ export interface RemoteSyncInput {
   widgetsWhenLocked: AudienceContext["widgetsWhenLocked"];
   presenting: boolean;
   followHostApps?: boolean;
+  /** Say it, land it (labs.sayland): the Rooms digest for the paired phone, carried as one more status item (also while locked). */
+  sayland?: SayDigest | null;
+  /** Phone as a remote hand (labs.remotehand): the last remote click's outcome for the paired phone, one more status item (also while locked, to say it is paused). */
+  remotehand?: HandDigest | null;
+  /** The run on the phone (labs.runcard): a card for each live Agent run for the paired phone, one more status item. */
+  runcard?: RunCardDigest | null;
 }
 
 const realApp = (id: string) => id !== CORE && id !== REMOTE_APP_ID;
@@ -54,11 +63,12 @@ export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string
     focusedItemId: input.focusedItemId,
     openViews,
     activities: input.locked && input.widgetsWhenLocked === "hide" ? [] : input.activities.map(remoteActivity),
-    statusItems: input.locked ? [] : input.statusItems.map((s) => ({
+    statusItems: [...(input.locked ? [] : input.statusItems.map((s) => ({
       appId: s.appId, appName: input.nameOf(s.appId), icon: s.icon, text: s.text,
       tooltip: s.tooltip, progress: s.progress, tint: s.tint,
       menu: s.menu?.map(({ id, label }) => ({ id, label })),
-    })),
+    }))), ...(input.sayland ? [digestItem(input.sayland)] : []), ...(input.remotehand ? [handItem(input.remotehand)] : []),
+      ...(input.runcard ? [runCardItem(input.runcard)] : [])],
     presenting: input.presenting,
     ...(typeof input.followHostApps === "boolean" ? { followHostApps: input.followHostApps } : {}),
   };
@@ -72,7 +82,8 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
-const optionalString = (value: unknown): value is string | undefined => value === undefined || typeof value === "string";
+/** The host writes an absent optional field as null (`"slot": null`), so null reads as absent. */
+const optionalString = (value: unknown): value is string | undefined | null => value === undefined || value === null || typeof value === "string";
 
 export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null {
   if (!record(ev) || ev.type !== "remote.command") return null;
@@ -83,14 +94,17 @@ export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null 
       if (ev.targetRelaySession !== undefined && !nonempty(ev.targetRelaySession)) return null;
       const common = {
         appId: ev.appId,
-        viewId: ev.viewId,
-        slot: ev.slot,
+        viewId: ev.viewId ?? undefined,
+        slot: ev.slot ?? undefined,
         params: ev.params,
         ...(ev.targetRelaySession !== undefined ? { targetRelaySession: ev.targetRelaySession } : {}),
       };
       if (ev.op === "open_view") return { op: ev.op, ...common };
       if (ev.openIfClosed !== undefined && typeof ev.openIfClosed !== "boolean") return null;
-      return { op: ev.op, ...common, openIfClosed: ev.openIfClosed };
+      // Who the host says sent it: a paired phone ("paired"), or the host itself ending a phone's session ("host").
+      // Any other word is dropped, so it reads as unsigned.
+      const via = ev.via === "paired" ? ("paired" as const) : ev.via === "host" ? ("host" as const) : undefined;
+      return { op: ev.op, ...common, openIfClosed: ev.openIfClosed, ...(via ? { via } : {}) };
     }
     case "set_relay_follow": {
       if (!nonempty(ev.relaySession) || typeof ev.enabled !== "boolean") return null;
@@ -108,7 +122,7 @@ export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null 
     case "activity_dismiss":
       return nonempty(ev.key) ? { op: ev.op, key: ev.key } : null;
     case "status_act":
-      return nonempty(ev.appId) && optionalString(ev.menuId) ? { op: ev.op, appId: ev.appId, menuId: ev.menuId } : null;
+      return nonempty(ev.appId) && optionalString(ev.menuId) ? { op: ev.op, appId: ev.appId, menuId: ev.menuId ?? undefined } : null;
     case "set_presenting":
       return typeof ev.presenting === "boolean" ? { op: ev.op, presenting: ev.presenting } : null;
     default:

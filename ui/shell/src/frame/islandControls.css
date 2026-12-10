@@ -1,0 +1,18 @@
+/* One island as a controller (labs.islandcc): the control centre takes the island's own place in the band, at the island's
+   height, so it never reaches down over a pane header. */
+.isl-cc { display: flex; align-items: center; gap: var(--sp-05); min-height: var(--isl-h, 30px); padding: 0 var(--sp-05) 0 var(--sp-1); max-width: max(120px, var(--tb-room-w, 100vw)); overflow-x: auto; scrollbar-width: none; animation: isl-cc-in var(--dur-base) var(--ease-pop); -webkit-app-region: no-drag; }
+.isl-cc::-webkit-scrollbar { display: none; }
+.isl-cc-t { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; min-height: calc(var(--isl-h, 30px) - 6px); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.isl-cc-t:hover:not(:disabled), .isl-cc-t:focus-visible { background: var(--hover); color: var(--ink); }
+.isl-cc-t[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.isl-cc-t[data-cc="mic"][aria-pressed="true"] { color: var(--danger-ink); }
+.isl-cc-t:disabled { opacity: var(--op-disabled); cursor: default; }
+.isl-cc-t:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The hint: shown while the island has keyboard focus or is being pressed, so a press and hold is never a secret. */
+.island-wrap .isl-cc-hint { display: none; flex: none; padding: 0 var(--sp-25) 0 0; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; pointer-events: none; }
+.island-wrap[data-cc-press] .isl-cc-hint, .island-wrap:has(.island:focus-visible) .isl-cc-hint { display: inline; }
+.island-wrap[data-cc-press="pressing"] .island { background: var(--press); }
+@keyframes isl-cc-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+:root[data-motion="reduced"] .isl-cc { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .isl-cc { animation: none; } }
+@media (forced-colors: active) { .isl-cc-t[aria-pressed="true"] { outline: 1px solid CanvasText; } }

@@ -4,9 +4,10 @@
 // time-scoped grant and no revoke op, so each later request inside the task is allowed once by the Browser, and the task's answers
 // are forgotten when it ends (tab closed, tab moved to another site, or the agent run that drove the tab let go of it).
 // With the Labs switch (`labsAskWhere`) off nothing here is recorded or applied.
-import { computed, signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import { answerForTask, answerOnce, dropTaskAnswer, endOnce, endTasks, taskAllows, type OnceAnswers, type TaskAnswers, type TaskDecision, type TaskTab } from "./core/prompts";
 import type { AskFrom } from "./core/askAnchor";
+import type { AnsweredAsBefore, Decision } from "./core/askBefore";
 import { settings } from "./state";
 
 /** The Browser app's own Labs switch (manifest setting `labsAskWhere`, off by default). */
@@ -60,6 +61,34 @@ export function endFinishedTasks(tabs: readonly TaskTab[]): void {
 
 /** The answers still going on this tab, for site information. */
 export const taskAnswersOf = (tabId: string) => taskAnswers.value.filter((x) => x.tabId === tabId);
+
+/**
+ * Round twenty-three: the latest request on each tab that a lasting answer settled without asking (pages.ts `autoAnswer`), so the
+ * mark in the address can say "Allowed as before" for a moment. Shown only: it is noted after the answer went, never consulted
+ * for one. In this view's memory only; the page's own origin only, the one site information lists; never a private or agent tab.
+ */
+export const answeredAsBefore = signal<Record<string, AnsweredAsBefore>>({});
+
+/** A lasting answer just settled a request on this tab. Only with the switch on. */
+export function noteAnsweredAsBefore(tab: { id: string; url: string; private?: boolean; agent?: boolean }, origin: string, permissions: readonly string[], decision: Decision, now = Date.now()): void {
+  if (!askWhereOn.value || tab.private || tab.agent) return;
+  let page = "";
+  try { page = new URL(tab.url).origin; } catch { return; }
+  if (page !== origin) return;
+  answeredAsBefore.value = { ...answeredAsBefore.value, [tab.id]: { tabId: tab.id, origin, permissions: [...permissions], decision, at: now } };
+}
+
+// The switch going off while the Browser is open: what was remembered stops applying, and does not come back if it is turned on again.
+let wasOn = askWhereOn.peek();
+effect(() => {
+  const on = askWhereOn.value;
+  if (wasOn && !on) {
+    if (taskAnswers.peek().length) taskAnswers.value = [];
+    if (onceAnswers.peek().length) onceAnswers.value = [];
+    if (Object.keys(answeredAsBefore.peek()).length) answeredAsBefore.value = {};
+  }
+  wasOn = on;
+});
 
 /** Take one back (site information's "Stop allowing" or, after a lasting block is set, its "Don't allow" this time). */
 export function forgetTaskAnswer(tabId: string, origin: string, permission: string): void {

@@ -11,6 +11,7 @@ import { mappingErrors, parseSnapshot, planSummary, type IdpChange, type IdpMapp
 import { WS_ROLES } from "../perms";
 import { bare } from "../util";
 
+type MappingRow = { id: number; mapping: IdpMapping };
 const BLANK: IdpMapping = { group: "", workspaceId: "", role: "member" };
 type ApplyCheck = { eventId: string; reviewBinding: string };
 const managedId = (event: string) => /^idp_review_[a-f0-9]{32}$/.test(event);
@@ -42,7 +43,9 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
   }), [org, account]);
   const saved = res.data?.mappings ?? null;
   const workspaces = res.data?.workspaces ?? [];
-  const [rows, setRows] = useState<IdpMapping[]>([]);
+  const [rows, setRows] = useState<MappingRow[]>([]);
+  const nextRowId = useRef(0);
+  const newRow = (mapping: IdpMapping): MappingRow => ({ id: nextRowId.current++, mapping });
   const [text, setText] = useState('{\n  "eng": ["subject-id"]\n}');
   const [previewed, setPlan] = useState<{ text: string; result: IdpPlan } | null>(null);
   const plan = previewed?.text === text ? previewed.result : null;
@@ -142,14 +145,22 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
   const current = (expected: number) => revision.current === expected && sameScope();
   const resetReview = () => { revision.current++; setPlan(null); setNotice(""); };
   useEffect(() => () => { revision.current++; }, []);
-  useEffect(() => { setRows(saved ?? []); resetReview(); }, [res.data]);
+  useEffect(() => { setRows((saved ?? []).map(newRow)); resetReview(); }, [res.data]);
   const wsIds = workspaces.map((w) => w.id);
-  const error = mappingErrors(rows, wsIds);
-  const set = (i: number, patch: Partial<IdpMapping>) => { resetReview(); setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
+  const mappings = rows.map(row => row.mapping);
+  const error = mappingErrors(mappings, wsIds);
+  const set = (id: number, patch: Partial<IdpMapping>) => {
+    resetReview();
+    setRows(current => current.map(row => row.id === id ? { ...row, mapping: { ...row.mapping, ...patch } } : row));
+  };
+  const remove = (id: number) => {
+    resetReview();
+    setRows(current => current.filter(row => row.id !== id));
+  };
 
   const save = () => {
     resetReview();
-    return wrap(() => run({ done: "Group mappings saved" }, () => api.putIdpMappings(org, rows.map((r) => ({ ...r, group: r.group.trim() })), account), () => res.reload()));
+    return wrap(() => run({ done: "Group mappings saved" }, () => api.putIdpMappings(org, mappings.map((r) => ({ ...r, group: r.group.trim() })), account), () => res.reload()));
   };
   const snapshot = () => { const p = parseSnapshot(text); if ("error" in p) { toast(p.error, "error"); return null; } return p.groups; };
   const preview = () => {
@@ -262,18 +273,18 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
             <div class="hint">People in a mapped group get that role in the workspace the next time the provider sends its groups. Someone not yet signed in is granted at first sign-in.</div>
             {rows.length === 0 && <EmptyState icon="users" title="No groups mapped" sub="Add a row to start." />}
-            {rows.map((r, i) => (
-              <div key={i} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
-                <input class="inp mono" aria-label="Provider group" placeholder="eng" disabled={!editable} value={r.group} onInput={(e) => set(i, { group: (e.target as HTMLInputElement).value })} />
-                <Select label="Workspace" value={r.workspaceId} disabled={!editable} onChange={(v) => set(i, { workspaceId: v })} options={[{ value: "", label: "Choose…" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]} />
-                <Select label="Role" value={r.role} disabled={!editable} onChange={(v) => set(i, { role: v })} options={WS_ROLES.map((x) => ({ value: x, label: x }))} />
-                {editable && <Button size="sm" kind="ghost" onClick={() => { resetReview(); setRows(rows.filter((_, j) => j !== i)); }}>Remove</Button>}
+            {rows.map(({ id, mapping: r }) => (
+              <div key={id} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
+                <input class="inp mono" aria-label="Provider group" placeholder="eng" disabled={!editable} value={r.group} onInput={(e) => set(id, { group: (e.target as HTMLInputElement).value })} />
+                <Select label="Workspace" value={r.workspaceId} disabled={!editable} onChange={(v) => set(id, { workspaceId: v })} options={[{ value: "", label: "Choose…" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]} />
+                <Select label="Role" value={r.role} disabled={!editable} onChange={(v) => set(id, { role: v })} options={WS_ROLES.map((x) => ({ value: x, label: x }))} />
+                {editable && <Button size="sm" kind="ghost" onClick={() => remove(id)}>Remove</Button>}
               </div>
             ))}
             {editable && (
               <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-                <Button size="sm" onClick={() => { resetReview(); setRows([...rows, { ...BLANK }]); }}>Add mapping</Button>
-                <Button size="sm" kind="primary" disabled={busy || !!error || JSON.stringify(rows) === JSON.stringify(saved)} onClick={save}>Save mappings</Button>
+                <Button size="sm" onClick={() => { resetReview(); const row = newRow({ ...BLANK }); setRows(current => [...current, row]); }}>Add mapping</Button>
+                <Button size="sm" kind="primary" disabled={busy || !!error || JSON.stringify(mappings) === JSON.stringify(saved)} onClick={save}>Save mappings</Button>
               </div>
             )}
             {error && rows.length > 0 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}

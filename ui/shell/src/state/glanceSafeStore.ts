@@ -42,10 +42,18 @@ export const glanceState = computed<GlanceState>(() => {
 /** The audience alone: a string, so readers redraw only when it changes. */
 export const glanceAudience = computed<Audience>(() => glanceState.value.audience);
 
-/** Pick an audience. Sharing turns Presenting on; any other pick turns it off, because you said who is looking. */
+/** Presenting was turned on by picking Sharing here (not by the person in Settings or the band), so only then does Glance turn it off again. */
+let startedPresenting = false;
+
+/** Pick an audience. Sharing turns Presenting on. Back to just you turns it off. Beside and Away end it only when picking Sharing here
+ *  turned it on: a Presenting you switched on yourself stays on (the window is still sharing, which is quieter than beside). */
 export function setGlanceAudience(a: Audience): void {
-  if (a === "sharing") { glanceManual.value = "you"; if (!presenting.peek()) setPresenting(true); }
-  else { glanceManual.value = a; if (presenting.peek()) setPresenting(false); }
+  if (a === "sharing") { glanceManual.value = "you"; if (!presenting.peek()) { setPresenting(true); startedPresenting = true; } }
+  else {
+    glanceManual.value = a;
+    if (presenting.peek() && (a === "you" || startedPresenting)) setPresenting(false);
+    startedPresenting = false;
+  }
   if (a !== "you" && glancePrefs.peek().lastRaised !== a) savePrefs({ ...glancePrefs.peek(), lastRaised: a });
   // Coming back: the idle mark goes with it, so "just you" means just you until the next quiet spell.
   if (a === "you") { idleAway.value = false; lastInput = Date.now(); }
@@ -71,9 +79,10 @@ export function receiveScreenShared(raw: unknown): boolean {
 
 // ---------------------------------------------------------------- input and the idle tick
 
-/** Like the auto-lock (state/lock.ts): pointer, keys, wheel, touch and messages from app frames count; typing inside a native page
- *  does not reach the shell, so a long spell of it can read as away until the next press in Mini's own window. */
-const ACTIVITY = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "message", "focus"] as const;
+/** Pointer, keys, wheel, touch and the window gaining or losing focus (a click into an app frame blurs it) count. A message from an app
+ *  frame does not: a chatty app would keep Mini from ever reading as away, and failing toward "away" only hides more. Typing inside an
+ *  app frame does not reach the shell, so a long spell of it can read as away until the next press in Mini's own window. */
+const ACTIVITY = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "focus", "blur"] as const;
 export const GLANCE_TICK_MS = 5_000;
 let lastInput = Date.now();
 
@@ -96,9 +105,14 @@ let stop: (() => void) | null = null;
 export function wireGlance(target: Pick<Window, "addEventListener" | "removeEventListener"> = window): () => void {
   if (wired && stop) return stop;
   wired = true;
+  // The lab may have been off for a long while, when nothing followed input: count from now, not from the last press before that.
+  lastInput = Date.now();
+  idleAway.value = false;
   const onInput = () => noteGlanceInput();
   for (const e of ACTIVITY) target.addEventListener(e, onInput, { passive: true } as AddEventListenerOptions);
   const timer = setInterval(() => { if (labGlance.peek()) glanceTick(); }, GLANCE_TICK_MS);
+  // Presenting turned off by anyone (the band, Settings) is no longer Glance's to turn off.
+  const offOwn = effect(() => { if (!presenting.value) startedPresenting = false; });
   const offShield = effect(() => { shieldFromGlance.value = shields(glanceAudience.value); });
   const offRoot = effect(() => {
     const a = glanceAudience.value, root = globalThis.document?.documentElement;
@@ -108,16 +122,28 @@ export function wireGlance(target: Pick<Window, "addEventListener" | "removeEven
   stop = () => {
     for (const e of ACTIVITY) target.removeEventListener(e, onInput);
     clearInterval(timer);
-    offShield(); offRoot();
+    offShield(); offRoot(); offOwn();
+    // Let go of everything Glance set, so nothing stays redacted or half-set: the audience is just you, the root mark goes, a choice
+    // is dropped, and Presenting goes off only if picking Sharing turned it on (the person's own Presenting stays).
+    globalThis.document?.documentElement.removeAttribute("data-glance");
     shieldFromGlance.value = false;
+    glanceManual.value = "you"; idleAway.value = false;
+    if (startedPresenting && presenting.peek()) setPresenting(false);
+    startedPresenting = false;
     wired = false; stop = null;
   };
   return stop;
 }
 
+/** Follow the lab: listen, tick and shield only while it is on. Turning it off lets go of all of it (see `wireGlance`). Returns its stop. */
+export function followGlanceLab(target?: Pick<Window, "addEventListener" | "removeEventListener">): () => void {
+  return effect(() => (labGlance.value ? wireGlance(target) : undefined));
+}
+
 /** Test hook. */
 export function resetGlanceForTest(): void {
   stop?.();
+  startedPresenting = false;
   glanceManual.value = "you"; screenShared.value = false; idleAway.value = false;
   glancePrefs.value = { ...GLANCE_PREFS_DEFAULT };
   lastInput = Date.now();

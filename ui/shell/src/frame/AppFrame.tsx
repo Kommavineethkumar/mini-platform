@@ -2,7 +2,7 @@
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
-import { AppIcon, Button, Icon, Spinner, StatePanel, getMotion } from "@mini/kit";
+import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
@@ -14,11 +14,13 @@ import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
+import { sourceChanged } from "../state/seamTake";
 import { cableSelection } from "../state/cablesStore";
 import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
 import { clearDashOpens, postDashWrite } from "../state/dashWriteStore";
+import { postBatonTo } from "../state/baton";
 import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
 import { roomFor, roomWire } from "./customsRoom";
@@ -38,8 +40,11 @@ import { clearLassoSelection, setLassoSelection, toShellRect } from "../state/la
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
-import { labPremended } from "../state/labSignals";
+import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
+import { tailWatched } from "../state/pointerTailStore";
+import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
+import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
@@ -111,8 +116,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const [attempt, setAttempt] = useState(0);
   // The app's page threw after it loaded (`app.error`, sent by the SDK runtime). While it still shows something it gets a quiet
   // notice over the page, which stays; a page left blank gets the error state. Dismissing the notice silences the page until it is reloaded.
-  const [fault, setFault] = useState<{ blank: boolean; message: string } | null>(null);
+  const [fault, setFault] = useState<{ blank: boolean; message: string; again?: boolean } | null>(null);
   const faultQuiet = useRef(false);
+  // Pre-mended (STA-11 after start): when this frame's page was last left blank by an error, so a stop after a reload says "again".
+  const lastStop = useRef<LastStop | undefined>(undefined);
   // Apps that never say hello (no SDK) still lose the boot placeholder a moment after their page loaded.
   const [loaded, setLoaded] = useState(false);
   const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views[0];
@@ -330,6 +337,18 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             // A frame that loads after the setting or the layout changed still starts from the right values.
             post(reg.ctx, { type: "motion", motion: motionNow, ...(getMotion() === "off" ? { off: true } : {}) });
             post(reg.ctx, { type: "sidebar", visible: sidebarNow });
+            // Glide's chord (lab `labs.glide`) is forwarded by the frame only while the lab is on; nothing is sent with it off.
+            // With Copy as call's ring up (frame/PastedHand.tsx) it is also asked to say an Escape or a press on its page.
+            if (labGlide.peek() || pastedHandUp()) post(reg.ctx, { type: "shell.chords", glide: labGlide.peek(), ...(pastedHandUp() ? { dismiss: true } : {}) });
+            // Chrome on demand (lab `labs.chromeond`): the frame tells the shell it is being typed or read in only while the lab is on.
+            if (labChromeOnDemand.peek()) post(reg.ctx, { type: "shell.chrome", watch: true });
+            // Circle it (lab `labs.circleit`): the frame forwards pen strokes, points only, only while the lab is on.
+            if (labCircleIt.peek()) post(reg.ctx, { type: "ink.watch", on: true });
+            // Pointer tail (lab `labs.pointertail`): the frame says where the pointer and the caret are, positions only, only while the lab is
+            // on and the tail can show (not in tablet mode, not on touch), so Shift+Esc stays the app's wherever the tail is not drawn.
+            if (tailWatched.peek()) post(reg.ctx, { type: "tail.watch", on: true });
+            // Baton (lab `labs.baton`): a Notes frame hears the switch only while the lab is on (state/baton.ts).
+            postBatonTo(reg.ctx);
             post(reg.ctx, { type: "audience", audience: audienceNow });
             if (a.id === DASHBOARD_APP) { postToDashboard(); postDashWrite(); void postLibraryToDashboard(); }
           } catch (e) {
@@ -418,6 +437,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "seam.lifted": // Living seams (labs): this pane copied or started a drag; a hidden frame's copy only makes the last copy unknown
           recordAppLift({ app: a.id, item: it.id }, msg, { hidden: hid });
           break;
+        case "seam.changed": // Living seams (labs): what this pane lifted changed here since; marks the crossings, moves nothing
+          sourceChanged(it.id, msg.source, a.manifest.name);
+          break;
         case "glass.panels":
           glass.report(msg.panels);
           break;
@@ -452,7 +474,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers });
           break;
         case "app.error":
-          if (!faultQuiet.current) setFault((cur) => (cur?.blank ? cur : { blank: msg.blank, message: msg.message }));
+          // Dismissing the small "ran into a problem" note quiets later small notes only: a page left blank always says so.
+          if (msg.blank || !faultQuiet.current) {
+            const now = Date.now();
+            const again = !!msg.blank && stoppedAgain(lastStop.current, attempt, now);
+            if (msg.blank && !(lastStop.current && lastStop.current.attempt === attempt)) lastStop.current = { at: now, attempt };
+            setFault((cur) => (cur?.blank ? cur : { blank: msg.blank, message: msg.message, again }));
+          }
           break;
         case "announce": // a hidden view does not speak; a visible one at most once per 500 ms
           if (!hid) announceFromFrame(it.id, msg.text, msg.priority);
@@ -562,12 +590,30 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       {phase === "ready" && fault && !fault.blank && !faultQuiet.current && (
         <div class="mini-toast frame-fault" role="status">
           <span class="ti"><Icon name="warn" size={15} /></span>
-          <span class="tt" title={fault.message || undefined}>{app.manifest.name} ran into a problem<span class="ts">Reload if something looks wrong.</span></span>
+          {labPremended.value
+            ? <span class="tt" title={fault.message || undefined}>{faultNote(app.manifest.name).head}<span class="ts">{faultNote(app.manifest.name).line}</span></span>
+            : <span class="tt" title={fault.message || undefined}>{app.manifest.name} ran into a problem<span class="ts">Reload if something looks wrong.</span></span>}
           <span class="ta"><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Reload</Button></span>
           <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => { faultQuiet.current = true; setFault(null); }}><Icon name="x" size={13} /></button>
         </div>
       )}
-      {phase === "ready" && fault?.blank && (
+      {phase === "ready" && fault?.blank && labPremended.value && (() => {
+        // Pre-mended (STA-11 after start): the three-part card. The one fix is Reload, which only reloads this frame; the
+        // app's own message is its text, not Mini's, so it waits behind Details.
+        const w = stoppedCard(app.manifest.name, { again: fault.again, message: fault.message, version: app.version });
+        return (
+          <div class="frame-note frame-note-card" data-testid="frame-stopped">
+            <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
+              <div style={{ width: "100%", maxWidth: 520 }}>
+                <ErrorCard title={w.title} happened={w.happened} safe={w.safe} todo={w.todo} details={w.details}
+                  action={{ label: "Reload", icon: "refresh", onClick: () => setAttempt((n) => n + 1) }}
+                  attrs={{ "data-stopped": fault.again ? "again" : "once" }} />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {phase === "ready" && fault?.blank && !labPremended.value && (
         <div class="frame-note">
           <StatePanel kind="error" title={`${app.manifest.name} stopped working`} message={fault.message || "Its page ran into a problem and has nothing left to show."} action={{ label: "Reload", onClick: () => setAttempt((n) => n + 1) }} />
         </div>

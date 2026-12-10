@@ -1,9 +1,12 @@
 // Views are data. A view builds a `ViewSpec` from a live value; the UI renders specs and never needs to know whether a view came
 // from the app or from a script a person wrote. Items inside specs keep their live `value` so activating one inspects it.
 
-export interface Row { label: string; detail?: string; value: unknown }
+/** How a change made by talking (core/molds.ts) marks a row, item, bar or node; the `note` word always goes with the colour. */
+export type Tone = "danger" | "warn" | "ok";
+
+export interface Row { label: string; detail?: string; value: unknown; tone?: Tone; note?: string }
 /** `detail` is the muted second column (a value preview) so renderers never parse `label`. */
-export interface TreeNode { label: string; detail?: string; value: unknown; children?: () => TreeNode[] }
+export interface TreeNode { label: string; detail?: string; value: unknown; children?: () => TreeNode[]; tone?: Tone; note?: string }
 export interface GraphNode { id: string; label: string; value: unknown }
 export interface GraphEdge { from: string; to: string; kind?: string }
 
@@ -11,10 +14,19 @@ export type ViewSpec =
   | { kind: "text"; text: string }
   | { kind: "code"; source: string; language?: string; line?: number }
   | { kind: "list"; rows: Row[] }
-  | { kind: "table"; columns: string[]; rows: { cells: string[]; value: unknown }[] }
-  | { kind: "tree"; roots: TreeNode[] }
+  /**
+   * `tone` and `note`: a row marked by a change made by talking (core/molds.ts); the note is the word shown with the colour.
+   * `groupBy` and a row's `group`: rows grouped by a change made by talking, drawn under a header per group; `groups` holds
+   * each group's size in the whole view, so a header counts right even when fewer rows are shown.
+   */
+  | {
+    kind: "table"; columns: string[]; rows: { cells: string[]; value: unknown; tone?: Tone; note?: string; group?: string }[];
+    groupBy?: string; groups?: { key: string; size: number }[];
+  }
+  /** `open`: how many levels are open when the tree is first shown (a change made by talking); none when missing. */
+  | { kind: "tree"; roots: TreeNode[]; open?: number }
   | { kind: "graph"; nodes: GraphNode[]; edges: GraphEdge[] }
-  | { kind: "bars"; items: { label: string; n: number; value: unknown }[]; unit?: string }
+  | { kind: "bars"; items: { label: string; n: number; value: unknown; tone?: Tone; note?: string }[]; unit?: string }
   | { kind: "treemap"; items: { label: string; size: number; value: unknown; path?: string }[] };
 
 export interface ViewDef {

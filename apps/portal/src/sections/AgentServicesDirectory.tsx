@@ -6,6 +6,10 @@ import { privateReceiptStore, serviceRequestDigest, type PendingServiceReceipt }
 import { AgentServiceManagement } from "./AgentServiceManagement";
 
 type Draft = { objective: string; acceptance: string; key: string };
+type DiscardReview = { receipt: PendingServiceReceipt };
+const emptyDraft = { objective: "", acceptance: "" };
+const validDraft = (objective: string, acceptance: string) =>
+  !!objective && !!acceptance && Array.from(objective).length <= 2000 && Array.from(acceptance).length <= 2000;
 
 const sameListing = (a: AgentServiceListing, b: AgentServiceListing) =>
   a.id === b.id && a.revision === b.revision && a.team.id === b.team.id && !b.retired;
@@ -20,11 +24,21 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
   const [manage, setManage] = useState(false);
   const [managementBusy, setManagementBusy] = useState(false);
   const [view, setView] = useState<AgentServiceListing>();
-  const [draft, setDraft] = useState({ objective: "", acceptance: "" });
+  const [draft, showDraft] = useState(emptyDraft);
+  const latestDraft = useRef(draft);
+  const setDraft = (value: typeof draft) => { latestDraft.current = value; showDraft(value); };
+  const editDraft = (field: keyof typeof draft, value: string) => {
+    if (live.current && !lock.current) setDraft({ ...latestDraft.current, [field]: value });
+  };
   const [pending, setPending] = useState<PendingServiceReceipt>();
   const [checked, setChecked] = useState(false);
   const [canRetry, setCanRetry] = useState(false);
-  const [discard, setDiscard] = useState(false);
+  const [discard, showDiscard] = useState<DiscardReview>();
+  const activeDiscard = useRef<DiscardReview>();
+  const setDiscard = (review?: DiscardReview) => {
+    activeDiscard.current = review;
+    showDiscard(review);
+  };
   const [note, setNote] = useState("");
   const [order, setOrder] = useState<ServiceOrder>();
   const [error, setError] = useState("");
@@ -46,7 +60,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
   };
   const reload = () => run(async () => {
     setChecked(false); setCanRetry(false);
-    setView(undefined); setOffered([]); setDraft({ objective: "", acceptance: "" });
+    setView(undefined); setOffered([]); setDraft(emptyDraft);
     const saved = await store.read();
     if (!current()) return;
     setPending(saved); setChecked(true);
@@ -59,14 +73,13 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
   }, []);
   const preview = (entry: AgentServiceListing) => run(async () => {
     if (pending || !checked) return;
-    setView(undefined); setDraft({ objective: "", acceptance: "" });
+    setView(undefined); setDraft(emptyDraft);
     const opened = await agentServices.open(account, workspace, entry.id, entry.revision);
     if (!current()) return;
     if (!sameListing(entry, opened.listing)) throw new Error("This listing changed. Refresh the directory before requesting it.");
     setView(opened.listing);
   });
-  const objective = draft.objective.trim(), acceptance = draft.acceptance.trim();
-  const valid = !!objective && !!acceptance && Array.from(objective).length <= 2000 && Array.from(acceptance).length <= 2000;
+  const valid = validDraft(draft.objective.trim(), draft.acceptance.trim());
   const finish = async (receipt: PendingServiceReceipt, saved: ServiceOrder) => {
     if (!saved?.id || saved.service?.id !== receipt.id || saved.service.revision !== receipt.revision || saved.to?.id !== receipt.team) {
       throw new Error("The Portal did not confirm the requested service.");
@@ -78,7 +91,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
   };
   const checkReceipt = () => run(async () => {
     if (!pending) return;
-    setNote(""); setCanRetry(false); setDiscard(false);
+    setNote(""); setCanRetry(false); setDiscard();
     const result = await agentServices.receipt(account, workspace, pending.id, pending.revision, pending.key);
     if (!current()) return;
     if (result.state === "recorded") await finish(pending, result.order);
@@ -93,20 +106,23 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
     if (!current()) return;
     if (result.listing.id !== pending.id || result.listing.revision !== pending.revision ||
         result.listing.team.id !== pending.team || result.listing.retired) throw new Error("This service revision is no longer available.");
-    setView(result.listing); setDiscard(false);
+    setView(result.listing); setDiscard();
   });
-  const clearReceipt = () => run(async () => {
-    if (!pending || !discard) return;
-    await store.exchange(pending, undefined);
+  const clearReceipt = (review: DiscardReview) => run(async () => {
+    if (activeDiscard.current !== review || review.receipt !== pending) return;
+    setDiscard();
+    await store.exchange(review.receipt, undefined);
     if (!current()) return;
     const latest = await store.read();
     if (!current()) return;
-    setPending(latest); setDiscard(false); setCanRetry(false); setView(undefined); setDraft({ objective: "", acceptance: "" });
+    setPending(latest); setDiscard(); setCanRetry(false); setView(undefined); setDraft(emptyDraft);
     setNote(latest ? "A newer saved receipt is still present." : "Local receipt cleared. This does not cancel any work order.");
     if (!latest) await load();
   });
   const submit = () => run(async () => {
-    if (!view || !valid || !checked || (pending && !canRetry)) return;
+    const { objective: rawObjective, acceptance: rawAcceptance } = latestDraft.current;
+    const objective = rawObjective.trim(), acceptance = rawAcceptance.trim();
+    if (!view || !validDraft(objective, acceptance) || !checked || (pending && !canRetry)) return;
     const retry = !!pending;
     const key = pending?.key ?? crypto.randomUUID();
     const digest = await serviceRequestDigest(objective, acceptance, key);
@@ -119,8 +135,8 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
       if (!current()) return;
       if (!latest || latest.key !== receipt.key || latest.digest !== receipt.digest ||
           latest.id !== receipt.id || latest.revision !== receipt.revision || latest.team !== receipt.team) {
-        setPending(latest); setChecked(!!latest); setCanRetry(false); setDiscard(false);
-        setView(undefined); setDraft({ objective: "", acceptance: "" }); setOffered([]); setDirectory(undefined);
+        setPending(latest); setChecked(!!latest); setCanRetry(false); setDiscard();
+        setView(undefined); setDraft(emptyDraft); setOffered([]); setDirectory(undefined);
         setNote("");
         throw new Error(latest
           ? "The saved request changed in another pane. Check the current receipt before retrying."
@@ -161,7 +177,11 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
     }
   });
 
-  const close = () => { if (!lock.current && !managementBusy) onClose(); };
+  const close = () => {
+    if (!live.current || lock.current || managementBusy) return;
+    live.current = false;
+    onClose();
+  };
   return <Dialog title="Agent service directory" sub={`Services offered to ${workspaceName}. The receiving team decides whether to accept each request.`}
     width={760} onClose={close} footer={<>
       <Button disabled={busy || managementBusy} onClick={close}>Close</Button>
@@ -180,10 +200,10 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
         <p>Check Portal without sending another request.</p>
         <Button disabled={busy} onClick={() => void checkReceipt()}>Check request status</Button>
         {canRetry && !view && <Button disabled={busy} onClick={() => void openRetry()}>Review retry</Button>}
-        {!discard ? <Button disabled={busy} kind="ghost" onClick={() => setDiscard(true)}>Discard local receipt</Button>
+        {!discard ? <Button disabled={busy} kind="ghost" onClick={() => { if (current() && !lock.current) setDiscard({ receipt: pending }); }}>Discard local receipt</Button>
           : <><p>Discarding this receipt won’t cancel an order already sent or prevent a delayed send from arriving.</p>
-            <Button disabled={busy} onClick={() => void clearReceipt()}>Discard receipt</Button>
-            <Button disabled={busy} onClick={() => setDiscard(false)}>Keep receipt</Button></>}
+            <Button disabled={busy} onClick={() => void clearReceipt(discard)}>Discard receipt</Button>
+            <Button disabled={busy} onClick={() => setDiscard()}>Keep receipt</Button></>}
       </section>}
       {manage && directory?.canManage ? <AgentServiceManagement account={account} person={person} workspace={workspace} rows={directory.managed ?? []}
         teams={directory.requesterTeams ?? []} reload={load} onBusy={setManagementBusy} /> : order ? <div role="status">
@@ -202,9 +222,9 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
           <ListingDetails listing={view} />
           <p>Sending creates a work order from {workspaceName} to {view.team.name}. It does not start an Agent.</p>
           <TextArea label="Objective and required inputs" rows={4} value={draft.objective} disabled={busy || !!pending && !canRetry}
-            onInput={value => setDraft(d => ({ ...d, objective: value }))} />
+            onInput={value => editDraft("objective", value)} />
           <TextArea label="Acceptance criteria" rows={3} value={draft.acceptance} disabled={busy || !!pending && !canRetry}
-            onInput={value => setDraft(d => ({ ...d, acceptance: value }))} />
+            onInput={value => editDraft("acceptance", value)} />
           {pending && <p>Enter the original objective and acceptance criteria exactly. Mini did not save their text.</p>}
         </section>}
       </>}

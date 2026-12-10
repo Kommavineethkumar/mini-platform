@@ -4,7 +4,9 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { PairingStatus, RemoteCommand, RemoteSnapshot } from "../src/protocol";
 import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
-import { PINS_KEY, PREFS_KEY } from "../src/model";
+import { PINS_KEY, PREFS_KEY, deviceName } from "../src/model";
+import { digestItem, type SayDigest } from "../src/sayland";
+import { handItem, phoneLabel } from "../src/remotehand";
 import { REMOTE as REMOTE_APP, snapshot as fixtureSnapshot } from "./fixtures";
 
 const snapshot = (...args: Parameters<typeof fixtureSnapshot>) => ({ ...fixtureSnapshot(...args), contextBoundActions: true });
@@ -707,6 +709,82 @@ describe("phone remote over a relay pairing link", () => {
       expect(cardButtons()).toEqual(["Don't allow"]);
       expect(host.textContent).toContain("without a stated amount");
     });
+  });
+
+  it("shows Capture only once the Mac publishes its Rooms (labs.sayland), and a capture goes over the link as a core focus", async () => {
+    localStorage.clear();
+    const env = linkEnv("");
+    env.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
+    await act(async () => { await mount(host, { linkEnv: env.env as never }); });
+    await flush();
+    const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
+    expect(tabNames()).not.toContain("Capture");
+    const es = FakeES.all.at(-1);
+    if (!es) throw new Error("no event stream");
+    await act(async () => { es.open(); });
+    const rooms: SayDigest = { v: 1, rooms: [{ id: "rm_plan0001", name: "Weekly plan", words: [] }], current: null, results: [] };
+    await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [digestItem(rooms) as never] })); });
+    await flush();
+    expect(tabNames()).toContain("Capture");
+    await click(btn("Topbar"));
+    expect(host.querySelector(".m-body")?.textContent).not.toContain("Say it, land it");
+    await click(btn("Capture"));
+    const ta = host.querySelector<HTMLTextAreaElement>(".sl textarea");
+    if (!ta) throw new Error("no capture field");
+    await act(async () => { ta.value = "Weekly plan: book the venue"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(btn("Send to the Mac"));
+    const cmd = env.requests.find((r) => r.url.endsWith("/command") && r.body.op === "focus_app");
+    expect(cmd?.body).toMatchObject({ op: "focus_app", appId: "core", viewId: "sayland", openIfClosed: false, target: "host", params: { sayland: 1, kind: "capture", line: "Book the venue", room: "rm_plan0001", to: "notes" } });
+    expect(host.querySelector(".sl-item")?.textContent).toContain("Sent to the Mac.");
+    // The lab turned off on the Mac: the tab goes even with a capture still on its way, and the capture is kept
+    // on the phone, so it is there again (and resent) once the Mac publishes its Rooms again.
+    await act(async () => { es.emit("snapshot", snapshot()); });
+    await flush();
+    expect(tabNames()).not.toContain("Capture");
+    expect(host.querySelector(".sl")).toBeNull();
+    await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [digestItem(rooms) as never] })); });
+    await flush();
+    expect(tabNames()).toContain("Capture");
+    await click(btn("Capture"));
+    expect(host.querySelector(".sl-item")?.textContent).toContain("Book the venue");
+  });
+
+  it("shows Hand only while the Mac publishes it (labs.remotehand): the pad's moves and clicks go over the link as a core focus", async () => {
+    localStorage.clear();
+    const env = linkEnv("");
+    env.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
+    await act(async () => { await mount(host, { linkEnv: env.env as never }); });
+    await flush();
+    const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
+    expect(tabNames()).not.toContain("Hand");
+    const es = FakeES.all.at(-1);
+    if (!es) throw new Error("no event stream");
+    await act(async () => { es.open(); });
+    await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [handItem({ v: 1, last: null }) as never] })); });
+    await flush();
+    expect(tabNames()).toContain("Hand");
+    await click(btn("Topbar"));
+    expect(host.querySelector(".m-body")?.textContent).not.toContain("Remote hand");
+    await click(btn("Hand"));
+    const pad = host.querySelector<HTMLElement>(".rh-pad");
+    if (!pad) throw new Error("no pad");
+    expect(pad.getAttribute("aria-label")).toContain("Arrow keys move your phone cursor");
+    const hands = () => env.requests.filter((r) => r.url.endsWith("/command") && r.body.viewId === "remotehand").map((r) => r.body);
+    // Opening the pad shows the cursor on the Mac, labelled with this phone.
+    expect(hands()[0]).toMatchObject({ op: "focus_app", appId: "core", viewId: "remotehand", openIfClosed: false, target: "host", params: { hand: 1, kind: "move", x: 0.5, y: 0.5, phone: phoneLabel(deviceName(navigator.userAgent, navigator.platform)) } });
+    await act(async () => { pad.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await flush();
+    const clickCmd = hands().find((b) => b.params.kind === "click");
+    expect(clickCmd?.params).toMatchObject({ hand: 1, kind: "click", x: 0.5, y: 0.5 });
+    // The Mac refused it: the phone says so in the Mac's words.
+    const last = { pad: clickCmd.params.pad, seq: clickCmd.params.seq, state: "refused", say: "“Allow once” needs your hand on the Mac." };
+    await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [handItem({ v: 1, last } as never) as never] })); });
+    await flush();
+    expect(host.querySelector(".rh-last")?.textContent).toBe("“Allow once” needs your hand on the Mac.");
+    // Unpair: the cursor is taken away first, then this phone forgets its pairing.
+    await click(btn("Unpair this phone"));
+    expect(hands().at(-1)?.params.kind).toBe("leave");
+    expect(env.store.has("mini.remote.client.rs_8f2b")).toBe(false);
   });
 
   it("reuses a saved token, and shows the Pair Remote card when there is none or it was revoked", async () => {

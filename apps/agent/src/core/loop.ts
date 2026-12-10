@@ -22,8 +22,8 @@ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelo
 import { stainForHost } from "./stain";
 import { washedForHost } from "./stain-wash";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
-import { movedWords, resultsStop, tagReply, tagResults, walledHistory } from "./customs-results";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
+import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -48,6 +48,7 @@ import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, stepLimitNot
 import { MAX_SUBTASK_DEPTH } from "./work";
 import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
 import { extractToolImages, imageAttachment, userContent } from "./vision";
+import { chatKinOfRun } from "./kinFound";
 import {
   ACTIVATE_TOOLS,
   ASK_TOOL,
@@ -885,7 +886,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   }
   if (input.resume?.guard?.flagged) guard.flag(input.resume.guard.source ?? "", input.resume.guard.reasons);
   // Labs (Stain, off by default): with the switch on, the task keeps the text it read from web pages and where it came from.
-  if (opts.labsStain === true) guard.enableStain();
+  if (opts.labsStain === true) {
+    guard.enableStain();
+    // The model still sees the pages of earlier turns (and of a resumed run's first part): their text is marked too. A
+    // sub-agent shares its lead run's table, which has read them already.
+    if (!parent) guard.seedStain(conv.history);
+  }
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
@@ -985,7 +991,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   if (!input.resume) {
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
-    appendUser(conv.history, userContent(input.text, attachments));
+    // Customs (labs): the person's message (and what they attached) is kept with the Room the run is in, like its results.
+    appendUser(conv.history, tagMessage(userContent(input.text, attachments), roomOfContext(run.context)));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);
@@ -1272,7 +1279,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   if (memoryActive && memCtx.room && !review && input.text.trim()) {
     const stop = await memory.across(memCtx, { query: input.text }).catch(() => undefined);
     if (stop) {
-      recalled = { ...recalled, text: [recalled.text, `Customs: ${customsNote(stop)}`].filter(Boolean).join("\n\n") };
+      recalled = { ...recalled, text: [recalled.text, `Customs: ${customsNote(stop, isHallway(memCtx.room))}`].filter(Boolean).join("\n\n") };
       customsBorder(stop, stop.roomName ? `a note in ${stop.roomName}` : "a note in another room");
     }
   }
@@ -1283,7 +1290,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const walled = (history: readonly ModelMessage[]) => walledHistory(history, runRoom?.id).messages;
   if (runRoom && !isSub) {
     for (const w of walledHistory(conv.history, runRoom.id).rooms) {
-      customsBorder(resultsStop(conv.id, w), `${w.count === 1 && !w.replies ? "a tool result" : movedWords({ results: w.count, replies: w.replies ?? 0 })} from ${w.roomName ?? "another room"}`);
+      customsBorder(resultsStop(conv.id, w), `${w.count === 1 && !w.replies && !w.messages ? "a tool result" : movedWords({ results: w.count, replies: w.replies ?? 0, messages: w.messages ?? 0 })} from ${w.roomName ?? "another room"}`);
     }
   }
   // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
@@ -1334,7 +1341,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const wakeTools = opts.labsWakeLater === true && !!conv.bot && !isSub;
   const wakeConversationId = conv.id;
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv!.goal }), ...(wakeTools ? wakeToolSpecs() : [])].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   const goalId = !isSub ? input.resume?.resume?.goalState?.id ?? conv.goal?.id : undefined;
   let goalAccountedAt = sessionStartedAt;
@@ -1810,6 +1817,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (!knownOutputRefs.has(ref)) return res(`Unknown output ${ref}. Use a ref from a shortened result in this chat.`, true);
       const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
       const r = await readStepOutput(p.store, ref, { offset: num(i.offset), length: num(i.length), grep: typeof i.grep === "string" ? i.grep : undefined }).catch(() => undefined);
+      // Labs (Stain): a page's long output read back in parts is page text too (the first read kept only its first part).
+      if (r?.untrusted && r.text) guard.recordStain(r.untrusted.source, r.text);
       return r ? res(readOutputForModel(r)) : res(`The output ${ref} is no longer kept.`, true);
     }
     if (tu.name === FINISH_QUIET_CHECK) {
@@ -2261,6 +2270,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     budgetPool.expect(prepared.length);
     const runOne = async (spec: (typeof prepared)[number], index: number): Promise<void> => {
       const child = children[index];
+      if (signal?.aborted) {
+        // Stopped while this one still waited for a free slot: it never starts (and its time is nothing).
+        const at = now();
+        Object.assign(child, { status: "stopped", startedAt: at, endedAt: at, summary: "Stopped before it started." });
+        reports[index] = { id: spec.id, status: "stopped", report: "Not started: the run was stopped." };
+        return;
+      }
       const grant = budgetPool.reserve(spec.requested);
       if (grant === -1) {
         child.status = "error"; child.endedAt = now(); child.summary = "Sub-agent budget exhausted.";
@@ -2546,7 +2562,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
 
     // Keys that keep parallel runs apart (the run's own browser tab, its run id), then the call with the run's mode: the host
     // applies the mode as a downgrade only (CR A4), so a page that dropped this run to Ask holds for every later call.
-    let scoped = guard.scope(action, input ?? {}, runId, run.title);
+    let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
     // A routine or a digest the agent makes is in the person's time zone, not UTC: the device's offset goes with every call
     // whose schema takes one and that the model left blank.
     if (opts.tzOffsetMinutes !== undefined && takesTz(action) && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
@@ -2565,6 +2581,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // The last wait's approval without a result (`WaitResult.execution`): `not_run` when the host says the action has not
     // run (it runs only on this run's next invoke), `unknown` when it may have run. Never treated as not run otherwise.
     let approval: "not_run" | "unknown" | undefined;
+    // Stain (labs): whether the call ran with the input the person swapped an address in on the card.
+    let swappedByPerson = false;
     try {
       await execution?.dispatched(tu.id);
       res = simulated ? simulateDryRunTool(action.id, input, risk)
@@ -2592,6 +2610,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           if (w.result) res = w.result;
           // The host only recorded the approval: it permits this one invoke (the first execution), never a replay.
           else if (approval === "not_run") {
+            // Stain (labs): the person swapped a page's address for one of theirs on the card while it waited; the approval
+            // covers the request's rewritten input, so that is what runs (the input first sent would only ask again).
+            if (w.input) {
+              scoped = w.input;
+              step.input = storable(w.input, 4000);
+              swappedByPerson = true;
+            }
             await execution?.dispatched(tu.id);
             res = await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
           }
@@ -2637,7 +2662,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           step.customs = stop;
         }
         await saveRun();
-        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${customsNote(stop)}` };
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${customsNote(stop, isHallway(memCtx.room))}` };
       }
       step.status = "error";
       step.error = errMessage(e);
@@ -2714,10 +2739,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         if (read) noteSkill(run, read, "read");
       }
       let content = resultForModel(extracted.output);
+      if (swappedByPerson) content += `\n[Mini: before allowing it, the person swapped an address in this call for one of their own, so it ran with this input instead: ${JSON.stringify(scoped).slice(0, 2000)}]`;
       // Customs (labs): a read that reached for a note kept in another Room says so, and the step carries the stop.
       const stop = simulated ? undefined : await customsCheck(action.id, action.appId, input);
       if (stop) {
-        content += `\nCustoms: ${customsNote(stop)}`;
+        content += `\nCustoms: ${customsNote(stop, isHallway(memCtx.room))}`;
         if (!customsShown.has(stopKey(stop))) {
           customsShown.add(stopKey(stop));
           step.customs = stop;
@@ -2902,7 +2928,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       textSeg = undefined;
       thinkSeg = undefined;
-      appendUser(conv!.history, userContent(st.text, st.attachments));
+      appendUser(conv!.history, tagMessage(userContent(st.text, st.attachments), runRoom));
     }
     await saveRun();
     await saveConv();
@@ -2913,7 +2939,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const deliverChildNotices = async () => {
     const notices = await childJobs.notices(conv.history);
     if (!notices.length) return;
-    for (const notice of notices) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, notice); }
+    // Customs (labs): a helper's report is what it found in this Room, so it is kept here too.
+    for (const notice of notices) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, tagMessage(notice, runRoom)); }
     await saveConv();
     await execution?.boundary();
     await childJobs.acknowledge(conv.history);
@@ -2948,7 +2975,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       } else {
       await applySteers();
       const bgNotices = await pollBg(p, run).catch(() => []);
-      if (bgNotices.length) { conv.history.push({ role: "user", content: bgNotices.join("\n") }); await saveRun(); }
+      if (bgNotices.length) { conv.history.push({ role: "user", content: tagMessage(bgNotices.join("\n"), runRoom) }); await saveRun(); }
 
       await deliverChildNotices();
       const goalLimit = await accountGoal("check");

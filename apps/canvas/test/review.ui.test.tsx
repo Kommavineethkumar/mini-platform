@@ -70,6 +70,29 @@ describe("Inspect", () => {
     expect(writes).toEqual([[{ op: "update", id: R, patch: { w: 240 } }]]);
   });
 
+  it("does not apply a cancelled or composing geometry edit", async () => {
+    const { el, writes } = mount();
+    const w = input(el, "Width in pixels");
+    const press = (key: string, extra: KeyboardEventInit = {}) =>
+      w.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
+    w.focus();
+    await typeIn(w, "240");
+    await act(() => { press("Escape"); w.blur(); });
+    expect(w.value).toBe("100");
+    expect(writes).toEqual([]);
+    await typeIn(w, "260");
+    await act(() => {
+      press("Escape", { isComposing: true });
+      press("Enter", { isComposing: true });
+      press("Enter", { repeat: true });
+    });
+    expect(w.value).toBe("260");
+    expect(writes).toEqual([]);
+    await key(w, "Enter");
+    await blur(w);
+    expect(writes).toEqual([[{ op: "update", id: R, patch: { w: 260 } }]]);
+  });
+
   it("says why a value cannot be written and writes nothing", async () => {
     const { el, writes } = mount();
     const h = input(el, "Height in pixels") as HTMLInputElement;
@@ -115,6 +138,70 @@ describe("comments pinned in Inspect", () => {
     expect(value).toMatchObject({ kind: "thread", frame: F, shape: R, text: "Make this the primary button", author: ME, resolved: null });
   });
 
+  it("sends the latest finished shape comment at most once while it is pending", async () => {
+    const { el, room } = mount();
+    const box = input(el, "Comment on this rectangle");
+    const comment = [...el.querySelectorAll("button")].find(b => b.textContent === "Comment") as HTMLButtonElement;
+    const update = vi.mocked(room.update);
+    let fail!: (reason: Error) => void;
+    const held = new Promise<never>((_, reject) => { fail = reject; });
+    update.mockReturnValueOnce(held);
+    await typeIn(box, "Draft");
+    const enter = (options: KeyboardEventInit = {}) => box.dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Enter", bubbles: true, cancelable: true, ...options }));
+    await act(() => {
+      box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      enter({ isComposing: true });
+      expect(update).not.toHaveBeenCalled();
+      box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      enter({ repeat: true });
+      expect(update).not.toHaveBeenCalled();
+      box.value = "Review the final colour";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      enter();
+      comment.click();
+    });
+    expect(update).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^t:/), expect.objectContaining({
+      text: "Review the final colour", frame: F, shape: R,
+    }));
+    await act(async () => { fail(new Error("The room refused the comment")); await held.catch(() => {}); });
+    expect(el.textContent).toContain("The room refused the comment");
+    expect(box.value).toBe("Review the final colour");
+    await act(async () => { comment.click(); });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(box.value).toBe("");
+  });
+
+  it("keeps Inspect drafts and pending replies tied to the selected shape", async () => {
+    const { el, props, room } = mount();
+    const update = vi.mocked(room.update);
+    let refuse!: (why: Error) => void;
+    const reply = new Promise<never>((_, reject) => { refuse = reject; });
+    update.mockReturnValueOnce(reply);
+    const pick = (shape: ShapeId) => act(() => render(<ReviewPanel {...props} selection={[shape]} />, el));
+    await typeIn(input(el, "Comment on this rectangle"), "Rectangle only");
+    await key(input(el, "Comment on this rectangle"), "Enter");
+    await pick(T);
+    const second = input(el, "Comment on this text");
+    expect(second.value).toBe("");
+    await typeIn(second, "Text only");
+    await pick(R);
+    const first = input(el, "Comment on this rectangle");
+    expect(first.value).toBe("Rectangle only");
+    expect(first.disabled).toBe(true);
+    await key(first, "Enter");
+    expect(update).toHaveBeenCalledTimes(1);
+    await pick(T);
+    await act(async () => { refuse(new Error("Rectangle request was refused")); await reply.catch(() => {}); });
+    expect(el.textContent).not.toContain("Rectangle request was refused");
+    expect(input(el, "Comment on this text").value).toBe("Text only");
+    await key(input(el, "Comment on this text"), "Enter");
+    expect(update).toHaveBeenLastCalledWith(expect.stringMatching(/^t:/), expect.objectContaining({ shape: T, text: "Text only" }));
+    await pick(R);
+    expect(input(el, "Comment on this rectangle").value).toBe("Rectangle only");
+    expect(el.textContent).toContain("Rectangle request was refused");
+  });
+
   it("lists the threads pinned here, and needs a frame to add one", async () => {
     const thread = newThread(F, { id: "usr_jq", name: "Jason" }, "Try a warmer greeting here", 1, T);
     const views: ThreadView[] = [{ id: "t:aaaaaaaaaaaa" as ThreadId, value: thread, replies: [], orphan: false }];
@@ -129,4 +216,24 @@ describe("comments pinned in Inspect", () => {
     expect(loose.el.textContent).toContain("Put this shape in a frame to comment on it.");
     expect(loose.el.querySelector('[aria-label^="Comment on this"]')).toBeNull();
   });
+});
+
+it.each([
+  { selected: T, label: "Text", partial: "途中", final: "完成した文字", patch: { text: "完成した文字" } },
+  { selected: R, label: "Width in pixels", partial: "20", final: "240", patch: { w: 240 } },
+])("keeps unfinished input private when Inspect's $label loses focus", async ({ selected, label, partial, final, patch }) => {
+  const { el, writes } = mount({ selection: [selected] });
+  const field = input(el, label);
+  await act(() => {
+    field.focus();
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  });
+  await typeIn(field, partial);
+  await act(() => { field.blur(); });
+  expect(writes).toEqual([]);
+  expect(field.value).toBe(partial);
+  await act(() => { field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+  await typeIn(field, final);
+  await blur(field);
+  expect(writes).toEqual([[{ op: "update", id: selected, patch }]]);
 });

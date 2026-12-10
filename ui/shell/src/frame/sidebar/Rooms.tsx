@@ -14,8 +14,11 @@ import { showsLanes, toggleLanes } from "../../state/lanesStore";
 import { hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
-  roomEntries, roomFromStack, rooms, saveAsRoom, suggestion, toggleKin, unplaceRoom,
+  placeRooms, roomEntries, roomFromStack, rooms, saveAsRoom, suggestion, toggleKin, unplaceRoom,
 } from "../../state/roomsStore";
+import { placeInView } from "../../state/drift";
+import { driftSort } from "../../state/driftStore";
+import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
 import { appName, folded, toggleFold } from "../../state/sidebar";
 import { keyOf, pilesOf, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
@@ -24,8 +27,11 @@ import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
 import { canOpenBeside, openKinBeside } from "./kinBeside";
+import { makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { Lanes } from "./Lanes";
+import { ForkBranch, forkLine } from "../ForkBranch";
+import { paperDropFor, paperHot } from "../paperDrop";
 
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
 const HALL_KEY = "rooms:hall";
@@ -159,10 +165,14 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     </section>
   ) : null;
 
-  // ---- other rooms
+  // ---- other rooms. Rooms that drift (labs.drift): in Pull order the list is drawn (and walked) in DriftOrder's order.
+  const drift = useDriftOrder(others);
+  const ordered = drift.list;
   const [showAll, setShowAll] = useState(false);
-  const shown = showAll ? others : others.slice(0, LIST_ROWS);
+  const shown = showAll ? ordered : ordered.slice(0, LIST_ROWS);
   const more = others.length - shown.length;
+  // Rooms that drift: rows that change place slide there, and the focused row keeps the focus (DriftOrder.tsx).
+  const flip = useDriftMotion(shown.map((r) => r.id), drift.box);
   const [active, setActive] = useState<string | null>(null);
   const curRow = active && shown.some((r) => r.id === active) ? active : shown[0]?.id ?? null;
   const focusRow = (id: string) => { setActive(id); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-room-row="${id}"]`)?.focus()); };
@@ -171,6 +181,14 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const go = (to: number) => { const t = shown[Math.max(0, Math.min(shown.length - 1, to))]; if (t) focusRow(t.id); };
     if (ev.altKey && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
       ev.preventDefault();
+      if (driftSort.peek() === "pull") {
+        // In Pull order a step is in the order drawn: every room above it and the room itself are placed as they show, so
+        // they stay put from now on, and the list is taken afresh at once (the person moved it, not the pull).
+        const ids = placeInView(ordered.map((x) => x.id), r.id, ev.key === "ArrowUp" ? -1 : 1, cur?.pinned ? [cur.id] : []);
+        if (ids) { placeRooms(ids); drift.resettle(); }
+        focusRow(r.id);
+        return;
+      }
       // Positions count the room you are in, which is drawn on top but keeps its place in the order.
       const at = list.findIndex((x) => x.id === r.id);
       placeRoom(r.id, at + (ev.key === "ArrowUp" ? -1 : 1));
@@ -193,9 +211,10 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   };
 
   const roomRow = (r: Room, k: number) => {
-    const meta = `${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
+    const fork = forkLine(r);
+    const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
     return (
-      <RoomRow key={r.id} r={r} meta={meta} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
+      <RoomRow key={r.id} r={r} meta={meta} why={drift.why[r.id]} flip={flip} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
         onRename={() => setEditing(r.id)} />
     );
   };
@@ -218,6 +237,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       )}
 
       {top}
+      {/* Fork the moment (labs.fork): in a fork you have not kept, the desk you left beside it. */}
+      <ForkBranch />
       {!list.length && (
         <div class="rm-empty">
           <p>Rooms remember how you arrange your panes.</p>
@@ -239,8 +260,9 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         ) : null;
       })()}
 
+      {others.length > 1 && <DriftToggle />}
       {shown.length > 0 && (
-        <div class="rm-list" role="listbox" aria-label="Rooms">
+        <div class="rm-list" role="listbox" aria-label="Rooms" ref={drift.ref}>
           {shown.map(roomRow)}
           {more > 0 && (
             <button type="button" class="rm-all" aria-expanded="false" onClick={() => setShowAll(true)}>All rooms ({others.length + (cur ? 1 : 0)})</button>
@@ -282,12 +304,16 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   );
 }
 
-function RoomRow({ r, meta, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
+function RoomRow({ r, meta, why, flip, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; why?: string | undefined; flip?: boolean; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
   const [over, setOver] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const run = (f: () => void) => () => { setMenu(null); f(); };
+  // Passing paper (labs.paper): while a pane is lifted, this row takes it; letting go opens "Pass this pane…" with this room picked.
+  const pass = paperDropFor(r.id);
+  const passHot = !!pass && paperHot.value === r.id;
   return (
-    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}`} tabIndex={tab} data-room-row={r.id} data-over={over ? "" : undefined}
+    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${why ? ` Moved up: ${why}.` : ""}`} tabIndex={tab} data-room-row={r.id} data-flip-key={flip ? r.id : undefined} data-over={over || passHot ? "" : undefined} data-why={why ? "" : undefined}
+      data-drop={pass} data-pp-drop={pass ? (passHot ? "hot" : "") : undefined}
       style={{ "--rm-color": roomColor(r) }}
       onClick={() => { if (!editing && !menu) enterRoom(r.id); }}
       onKeyDown={(ev) => {
@@ -301,7 +327,8 @@ function RoomRow({ r, meta, tab, editing, onDone, onKey, onRename }: { r: Room; 
       <Miniature room={r} size="small" />
       <span class="rm-words">
         {editing ? <RenameField room={r} done={onDone} /> : <span class="nm" data-cut-tip="">{r.name}{r.pinned && <Icon name="pin" size={10} />}</span>}
-        <span class="meta">{meta}</span>
+        <span class="meta">{passHot ? `Let go to pass it to ${r.name}` : meta}</span>
+        {why && <span class="rm-why">{why}</span>}
       </span>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label={`${r.name} menu`}>
@@ -339,9 +366,10 @@ function RenameField({ room, done }: { room: Room; done: () => void }) {
   );
 }
 
-/** Focus the row of an entry (after the thread under it closes). */
-function focusRowOf(k: string) {
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rm-body [data-entry="${CSS.escape(k)}"] .sb-r`)?.focus());
+/** Focus the row of an entry (after the thread under it closes), in the Rooms list or the Thread + Lens list. */
+export function focusRowOf(k: string) {
+  const at = `[data-entry="${CSS.escape(k)}"] .sb-r`;
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rm-body ${at}, .th-list ${at}`)?.focus());
 }
 
 /** What a relative is called: its title, "A private tab" for a private row, "A closed tab" when nothing is known. */
@@ -357,9 +385,10 @@ const KIN_INDENT_MAX = 4;
  * from it, each with how it is related ("opened it", "opened Durable queues", "opened from it"). When the thread is longer
  * than one step the row itself is shown in its place, and each step is indented a little. Arrow keys move between them,
  * Enter opens one that is still open, Escape (or Done) puts everything back. An open Browser relative also has "Open
- * beside" (kinBeside.ts): the person's press puts it and the row in two panes, with Undo.
+ * beside" (kinBeside.ts): the person's press puts it and the row in two panes, with Undo. When two or more Browser tabs on
+ * the thread can go together, "Stack N tabs" (kinStack.ts) puts them in one new stack on the person's press, with Undo.
  */
-function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
+export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
   const k = keyOf(entry);
   useEffect(() => { ref.current?.querySelector<HTMLElement>(".rm-kin-item")?.focus(); }, [k]);
@@ -382,6 +411,8 @@ function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[];
     return () => el.removeEventListener("keydown", onKey);
   }, [k]);
   const close = () => { hideKin(); focusRowOf(k); };
+  // "Make a stack" (spec 3.8): the thread's Browser tabs in one new stack, on the person's press, with Undo.
+  const stack = stackPlanFor(entry, list);
   const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
   const back = list.filter((r) => r.dir === "from");
   const on = list.filter((r) => r.dir === "to");
@@ -418,6 +449,12 @@ function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[];
       <div class="rm-kin-head">
         <Icon name="branch" size={12} />
         <span class="t">{opener ? `Opened from ${kinName(opener)}` : `${list.length} related`}</span>
+        {stack && (
+          <button type="button" class="rm-ghost rm-kin-stack" title={`Put ${stack.tabs.length} Browser tabs from this thread in one stack`}
+            aria-label={`Make a stack of ${stack.tabs.length} tabs from this thread`} onClick={() => { void makeKinStack(entry, list); }}>
+            <Icon name="layers" size={12} />{stackLabel(stack)}
+          </button>
+        )}
         <button type="button" class="rm-ghost" onClick={close} aria-label="Done, show all tabs">Done</button>
       </div>
       <ul class="rm-kin-list" aria-label={`${list.length} related`} data-long={long ? "" : undefined}>

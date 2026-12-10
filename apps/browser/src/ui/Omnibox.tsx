@@ -9,8 +9,11 @@ import { bookmarks, history, settings, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
+import { CutMark } from "./CutMark";
 import { LensRing } from "./EngineLens";
 import type { LensView } from "../lens";
+import { barChipText, barChipTitle, opensAtChange, rowMayCarry, type BarChange } from "../core/lookAgainBar";
+import { barChangeFor, lookUpBarChanges, resetBarChanges, tabChangeFor } from "../lookAgainBar";
 
 export interface OmniApi { focus(): void }
 
@@ -30,17 +33,26 @@ function useThrottled<T>(value: T, ms: number): T {
   return s.v;
 }
 
-export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
+interface OmniboxProps {
   tab: Tab | null; /** Name of the engine when it is not Built-in. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
   /** Labs, Engine as a lens: the ring for this tab's engine (only while the switch is on and the tab shows a web page). */ lens?: LensView; onLens?(el: HTMLElement): void;
-  onGo(url: string): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string): void; onSite(el: HTMLElement): void;
-}) {
+  /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
+  onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
+}
+
+export function Omnibox(props: OmniboxProps) {
+  return <TabOmnibox key={props.tab?.id ?? null} {...props} />;
+}
+
+function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState("");
   const [edited, setEdited] = useState(false);
-  const [sel, setSel] = useState(0);
+  const [sel, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const moved = useRef(false);
   const committed = useRef(false);
   const url = tab?.url ?? "";
@@ -74,15 +86,19 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
   // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.
   useOcclusion(open, "omnibox");
   useEffect(() => { setSel(0); moved.current = false; }, [rows.length, text]);
+  // Labs, Look again: each page row shown gets one local read of what Mini kept for it (never a request to the site).
+  useEffect(() => { if (focused) resetBarChanges(); }, [focused]);
+  useEffect(() => { lookUpBarChanges(rows.filter((r) => r.kind !== "tab" && r.kind !== "search" && rowMayCarry(r.kind)).map((r) => r.url), tab); }, [rows, tab?.id, tab?.profile, tab?.private, tab?.agent]);
+  const changeOf = (r: Suggestion | undefined): BarChange | undefined => !r || !rowMayCarry(r.kind) ? undefined : r.kind === "tab" ? tabChangeFor(r.tabId, tab) : barChangeFor(r.url, tab);
   // Focus swaps the short display text for the full address. A select() made inside the focus handler runs against the old, shorter
   // value and collapses to the caret once the new one renders, so typing would append to the URL. Select again after that render.
   const selectAfterFocus = useRef(false);
   const blurTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
     const dismiss = () => {
-      const el = input.current;
-      if (!el || document.activeElement !== el) return;
-      el.blur();
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !box.current?.contains(active)) return;
+      active.blur();
       clearTimeout(blurTimer.current);
       selectAfterFocus.current = false;
       setFocused(false);
@@ -92,7 +108,9 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
       if (box.current && !box.current.contains(event.target as Node)) dismiss();
     };
     document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("blur", dismiss);
     return () => {
+      window.removeEventListener("blur", dismiss);
       document.removeEventListener("pointerdown", outside, true);
       clearTimeout(blurTimer.current);
     };
@@ -110,24 +128,31 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
     el.blur();
     const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
     if (!c) return;
+    const at = opensAtChange(changeOf(r), mods);
     if (c.kind === "ask") onAsk(raw);
-    else if (c.kind === "switch") onSwitch(c.tabId);
-    else if (c.beside) onBeside(c.url); else onGo(c.url);
+    else if (c.kind === "switch") { if (at) onSwitch(c.tabId, true); else onSwitch(c.tabId); }
+    else if (c.beside) onBeside(c.url); else if (at) onGo(c.url, true); else onGo(c.url);
   };
 
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i - 1 + rows.length) % rows.length : 0)); }
+    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current + 1) % rows.length : 0); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current - 1 + rows.length) % rows.length : 0); }
     else if (e.key === "Tab" && open && !e.shiftKey) {
-      const now = rowsNow();
-      const c = completion(text, now[sel] ?? now[0]);
-      if (c) { e.preventDefault(); setText(c); setEdited(true); }
+      const el = input.current;
+      const value = el?.value ?? text;
+      const now = value === text ? rowsNow() : listFor(value);
+      const c = completion(value, (value === query ? now[selection.current] : undefined) ?? now[0]);
+      if (c && el) {
+        e.preventDefault();
+        el.value = c; // Enter can read this completion before Preact paints again.
+        setText(c); setEdited(true);
+      }
     } else if (e.key === "Enter") {
       e.preventDefault();
       const value = input.current?.value ?? text;
       const liveRows = value === text ? rowsNow() : listFor(value);
-      const pick = enterPick(value, liveRows, sel, moved.current && query === value, settings.value.searchEngine);
+      const pick = enterPick(value, liveRows, selection.current, moved.current && query === value, settings.value.searchEngine);
       commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       if (open) { setEdited(false); } else { input.current?.blur(); }
@@ -158,19 +183,22 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
           onKeyDown={onKey} />
         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
         {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
-        {tab && !focused && <TaskMarks tabId={tab.id} onOpen={onSite} />}
+        {tab && !focused && <TaskMarks tabId={tab.id} tab={tab} onOpen={onSite} />}
+        {/* Labs, X-ray: how many sites are cut on this page's site, as a mark that opens site information. */}
+        {tab && !focused && <CutMark tab={tab} onOpen={onSite} />}
         {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />
           : engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {open && (
         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
-          {rows.map((r, i) => (
+          {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
             <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (input.current?.value === query) commit(query, r, { alt: e.altKey }); }}
               lead={r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
-              meta={r.label} />
-          ))}
-          <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> go</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
+              meta={r.label}
+              trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
+          ); })}
+          <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> {changeOf(enterPick(text, rows, sel, moved.current && query === text, settings.value.searchEngine)) ? "open at the change" : "go"}</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
         </div>
       )}
     </div>

@@ -108,6 +108,28 @@ describe("with the switch on", () => {
     expect(kv.m.size).toBe(0);
   });
 
+  it("keeps no copy of a page whose own response said no-store or private, and still keeps one where the engine cannot say", async () => {
+    const asked = (rules: { noStore: boolean | null; private: boolean | null } | null) => vi.fn(async () => rules);
+    for (const rules of [{ noStore: true, private: false }, { noStore: false, private: true }]) {
+      const evaluate = page();
+      L.noteLoaded("t1", evaluate, 10, asked(rules));
+      await flush();
+      expect(evaluate).not.toHaveBeenCalled();
+    }
+    expect(kv.m.size).toBe(0);
+    const failing = vi.fn(async () => { throw new Error("unknown op"); });
+    L.noteLoaded("t1", page(), 10, failing);
+    await flush();
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(await L.snapshots().read("https://news.example/story")).toBeTruthy();
+    for (const rules of [null, { noStore: null, private: null }, { noStore: false, private: false }]) {
+      const evaluate = page();
+      L.noteLoaded("t1", evaluate, 10, asked(rules));
+      await flush();
+      expect(evaluate).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("drops a pending read when the tab's page closes or a new load starts", async () => {
     const first = page();
     L.noteLoaded("t1", first, 10);
@@ -155,6 +177,29 @@ describe("forgetting on switch-off", () => {
     ready.value = true;
     await flush();
     expect(kv.m.size).toBe(0);
+    stop();
+  });
+
+  it("removes text older than 30 days from the device at start-up with the switch on, and keeps the rest", async () => {
+    const DAY = 86_400_000;
+    const old = "https://old.example/story";
+    const fresh = "https://news.example/story";
+    const mixed = "https://mixed.example/story";
+    await kv.set(LOOK_KV.page(snapshotKey(old)), { url: old, latest: { text: "old text", at: 1, seen: Date.now() - 31 * DAY } });
+    await kv.set(LOOK_KV.page(snapshotKey(fresh)), { url: fresh, latest: { text: "fresh text", at: 2, seen: Date.now() - DAY } });
+    await kv.set(LOOK_KV.page(snapshotKey(mixed)), { url: mixed, latest: { text: "new", at: 4, seen: Date.now() - DAY }, prev: { text: "older", at: 3, seen: Date.now() - 40 * DAY } });
+    await kv.set(LOOK_KV.index, { v: 1, rows: [
+      { k: snapshotKey(old), seen: Date.now() - 31 * DAY, size: 8 },
+      { k: snapshotKey(fresh), seen: Date.now() - DAY, size: 10 },
+    ] });
+    lab(true);
+    ready.value = true;
+    const stop = L.startLookAgain();
+    await flush();
+    expect(kv.m.has(LOOK_KV.page(snapshotKey(old)))).toBe(false);
+    expect(kv.m.has(LOOK_KV.page(snapshotKey(fresh)))).toBe(true);
+    expect(JSON.stringify(kv.m.get(LOOK_KV.page(snapshotKey(mixed))))).not.toContain("older");
+    expect(JSON.stringify(kv.m.get(LOOK_KV.index))).not.toContain(snapshotKey(old));
     stop();
   });
 

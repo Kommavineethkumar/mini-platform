@@ -251,6 +251,9 @@
           },
           "period": {
             "type": "string"
+          },
+          "reviewedScopeHash": {
+            "type": "string"
           }
         },
         "required": [

@@ -163,8 +163,8 @@ export function App() {
       )}
       {panel.kind === "edit" && (
         <Editor key={panel.id ?? "new"} recipe={panel.id ? find(panel.id) : undefined} actions={d.actions} routines={d.routines ?? []} onClose={close}
-          onDeleted={() => { void d.refresh(); setPanel({ kind: "none" }); }}
-          onSaved={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }} />
+          onDeleted={() => { void d.refresh(); setPanel(current => current === panel ? { kind: "none" } : current); }}
+          onSaved={(r) => { void d.refresh(); setPanel(current => current === panel ? { kind: "detail", id: r.id } : current); }} />
       )}
       {panel.kind === "heartbeat" && (
         <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule} initialMode={panel.mode}

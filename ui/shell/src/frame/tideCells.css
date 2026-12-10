@@ -1,0 +1,10 @@
+/* A request's four cells in its toast under Tide (frame/tideCells.tsx): the card's Line form, "What → Where", then
+   "Cost · Undo glyph and word", under the toast's text (the kit's `.td` slot). A line too long for the toast wraps and is
+   never cut short: Approve sits beside these cells, so every word of them has to be on screen. */
+.tide-cells { display: block; min-width: 0; }
+.tide-cells-l1, .tide-cells-l2 { display: block; white-space: normal; overflow-wrap: anywhere; }
+.tide-cells-l1 { color: var(--ink); }
+.tide-cells-glyph { font-weight: var(--fw-semibold); }
+.tide-cells-glyph[data-undo="undoable"] { color: var(--ok-ink); }
+.tide-cells-glyph[data-undo="partly"] { color: var(--warn-ink); }
+.tide-cells-glyph[data-undo="no"] { color: var(--danger-ink); }

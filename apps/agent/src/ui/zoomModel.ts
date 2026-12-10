@@ -7,12 +7,19 @@ import { CONDENSE_LIMITS } from "@mini/types";
 
 export const zoomOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.labsZoom === true;
 
-/** A reply's markdown as the plain words a model shortens, and the code in it that must survive (short blocks and spans). */
-export function replyForZoom(markdown: string): { text: string; keep: string[] } {
+/**
+ * A reply's markdown as the plain words a model shortens, and the code in it that must survive (short blocks and spans).
+ * `codeSafe` is false when some code is too long (or too much) to be kept word for word: such a reply is never shortened,
+ * because "code stays word for word" cannot be promised for it.
+ */
+export function replyForZoom(markdown: string): { text: string; keep: string[]; codeSafe: boolean } {
   const keep: string[] = [];
+  let codeSafe = true;
   const add = (s: string) => {
     const t = s.trim();
-    if (t && t.length <= CONDENSE_LIMITS.keepChars && !keep.includes(t) && keep.length < CONDENSE_LIMITS.keep) keep.push(t);
+    if (!t || keep.includes(t)) return;
+    if (t.length <= CONDENSE_LIMITS.keepChars && keep.length < CONDENSE_LIMITS.keep) keep.push(t);
+    else codeSafe = false;
   };
   const text = markdown
     // Fenced code: kept as its text (the fence and its language go), and short blocks are kept passages.
@@ -31,5 +38,5 @@ export function replyForZoom(markdown: string): { text: string; keep: string[] }
     .replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?!\w)/g, "$1$2")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return { text, keep };
+  return { text, keep, codeSafe };
 }

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { ComponentChildren, ComponentType } from "preact";
 import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
-import { api, explain } from "../api/client";
+import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
@@ -14,9 +14,13 @@ import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { labCopyCall, labTide, labTideLine } from "../state/labSignals";
+import { labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
+import { CUE_SHORTCUT } from "./cueSheetCommands";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { TideLine } from "./TideLine";
+import { clearSnoozes, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
+import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
+import { noticeSourceMark, sourceSub } from "./tideSource";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
@@ -69,7 +73,12 @@ export function QuickStyleMount() {
 const FRESH_MS = 10 * 60 * 1000;
 const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
 
-function requestToasts(): StackToast[] {
+/** `tide`: the Tide lab is on (command.html#tide). A request's toast then can't be put away (no close button, swipe or
+ *  Esc): it is answered, or snoozed (Snooze, state/requestSnooze.ts), and its line says how long it has waited. A snoozed
+ *  request is raised again when its snooze ends, and no request's toast lapses with age.
+ *  `cells`: Tide itself is on. A request's toast then shows its card's four cells in the Line form (frame/tideCells.tsx),
+ *  and allows once in place only when it shows them, with the card's click-through guard on Approve. */
+export function requestToasts(tide = false, now = Date.now(), cells = false): StackToast[] {
   const open = reviewRequestId.value;
   const gone = dismissedRequests.value;
   // Quiet hour (labs.quiet) holds requests that can wait: still pending and unanswered, raised again when the hour ends.
@@ -77,30 +86,53 @@ function requestToasts(): StackToast[] {
   const held = unionHeld(quietHeldRequests.value, focusHeldRequests.value);
   // The Requests page already lists them: no toasts on top of it.
   if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
-  const now = Date.now();
-  return pendingRequests.value
-    .filter((r) => r.id !== open && !gone.has(r.id) && !held.has(r.id) && now - asMs(r.createdAt) < FRESH_MS)
-    .slice(-3)
-    .map((r) => {
+  const snoozes = tide ? snoozedRequests.value : null;
+  const pending = pendingRequests.value;
+  const shown = pending
+    .filter((r) => {
+      if (r.id === open || held.has(r.id) || (!snoozes && gone.has(r.id))) return false;
+      // Requests wait for an answer: age never takes the toast away, only an answer or a snooze does (so a request
+      // that was never snoozed is still raised after the freshness window, and after a reload that forgot its snooze).
+      if (snoozes) return snoozeState(r.id, now, snoozes) !== "snoozed";
+      return now - asMs(r.createdAt) < FRESH_MS;
+    })
+    .slice(-3);
+  // Under Tide each toast's Approve is guarded from the moment it shows, and again when another request takes its place.
+  const cardOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : cardFor(r));
+  const rows = shown.map((r) => [r, cardOf(r)] as const);
+  if (cells) noteShown(rows.map(([r, card], i) => [r.id, card, rows.length - 1 - i] as const), now);
+  return rows
+    .map(([r, card]) => {
       const decide = async (d: Decision) => {
-        try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true }); }
+        try { await decideShown(r, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true }); }
         catch (e) { const no = decideRefusal(e); if (no) toast(no.text, { icon: "warn" }); else failToast(e); }
       };
       const review = () => { reviewRequestId.value = r.id; };
       // High-risk requests and installs are only answered from the full review; a question is answered, never approved.
-      // A toast cannot show the four cells, so it allows in place only when every cell is known and the risk is below high
-      // (TRUST-SPEC.md 5.11, "Line" form).
+      // A toast allows in place only when every cell is known and the risk is below high (TRUST-SPEC.md 5.11, "Line" form);
+      // under Tide, only when it also shows those cells.
       const question = r.kind === "question";
-      const card = question ? undefined : cardFor(r);
       // Glance-safe (Labs): while anyone else may be looking the notice says only who asks and what kind, and is never answered in place.
       const seen = glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, glanceAudience.value);
-      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update";
+      // Tide: the four cells in the toast (never while someone else may be looking); a yes in place only beside them.
+      const line = cells && !seen.reduced ? toastLine(card) : undefined;
+      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line);
+      // The guard shows: Approve is disabled until it may act (TRUST-SPEC 5.10), so a press is never taken and dropped.
+      // `approve` still checks the clock itself, for a press that lands before the stack has drawn the button disabled.
+      const guarded = cells && !guardArmed(r.id, now);
+      const approve = () => (cells && !guardArmed(r.id) ? undefined : decide("allow_once"));
+      const sub = seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
+      const answer: StackToast["actions"] = quick
+        ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: approve, disabled: guarded }]
+        : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }];
+      // Snooze only takes the toast away for a while: the request stays pending, in the island and on the Requests page.
+      const snooze = { label: "Snooze", kind: "ghost" as const, run: () => snoozeRequest(r.id, pendingRequests.peek().map((x) => x.id)) };
       return {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
-        text: seen.text, sub: seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`,
-        actions: quick
-          ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: () => decide("allow_once") }]
-          : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }],
+        text: seen.text, sub: tide ? `${sub} · ${waitText(now - asMs(r.createdAt))}` : sub,
+        actions: tide ? [snooze, ...answer] : answer,
+        ...(line ? { detail: <TideCells line={line} /> } : {}),
+        ...(tide ? { dismissible: false } : {}),
       } satisfies StackToast;
     });
 }
@@ -114,14 +146,46 @@ export function Toasts() {
   const ref = useRef<HTMLDivElement>(null);
   const tide = labTide.value;
   const audience = glanceAudience.value;
-  const plain: StackToast[] = toasts.value.map((t) => ({
-    id: t.id, text: glanceNotice(t, audience).text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
-    actions: t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : undefined,
-    // Requests are never timed: they stay until answered or dismissed.
-    ...(tide && t.ttl ? { duration: t.ttl } : {}),
-  }));
+  const names = appById.value;
+  const plain: StackToast[] = toasts.value.map((t) => {
+    const seen = glanceNotice(t, audience);
+    // Tide: an app's notice says which app it came from, in words and the app's hue (frame/tideSource.tsx). Mini's own
+    // carry none, and a notice cut down for someone else's eyes already names the app.
+    const sub = tide && !seen.reduced ? sourceSub(t, noticeSourceMark(t, (id) => names.get(id)?.manifest.name)) : undefined;
+    return {
+      id: t.id, text: seen.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
+      ...(sub ? { sub } : {}),
+      actions: t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : undefined,
+      // Requests are never timed: they stay until answered or dismissed.
+      ...(tide && t.ttl ? { duration: t.ttl } : {}),
+    };
+  });
+  // Under Tide a request's line says how long it has waited: read again each 30 s while one is pending.
+  const [now, setNow] = useState(() => Date.now());
+  const asks = tide && labTideSnooze.value; // Requests wait for an answer (labs.tidesnooze)
+  const waiting = asks && pendingRequests.value.length > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    setNow(Date.now());
+    const h = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(h);
+  }, [waiting]);
+  // Lab off: no snooze is kept and no wake timer is left running (turning it back on raises the requests again).
+  useEffect(() => { if (!asks) clearSnoozes(); }, [asks]);
+  useEffect(() => { if (!tide) clearShown(); }, [tide]);
+  void now; void snoozedRequests.value; // the clock moving, or a snooze ending, draws the requests again
   // Requests stay in front of plain notices (the last item is the front of the stack).
-  const items = [...plain, ...requestToasts()];
+  const drawnAt = Date.now();
+  const items = [...plain, ...requestToasts(asks, drawnAt, tide)];
+  // A guarded Approve is drawn disabled: draw again when the next guard ends, or it would stay that way. Only while one
+  // is drawn so (a toast with no Approve needs no timer). Keyed on the clock too, so a timer that fires a moment early
+  // is set again rather than leaving the button dead.
+  const guardEnd = items.some((t) => t.actions?.some((a) => a.disabled)) ? guardEnds(drawnAt) : 0;
+  useEffect(() => {
+    if (!guardEnd) return;
+    const h = setTimeout(() => setNow(Date.now()), Math.max(0, guardEnd - Date.now()));
+    return () => clearTimeout(h);
+  }, [guardEnd, now]);
   const n = items.length;
   // Toasts occlude native pages only when they actually overlap one (pages sit over `iframe[data-native]`).
   useLayoutEffect(() => {
@@ -162,6 +226,8 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
 ];
 /** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
 export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
+/** "Cue sheet" (labs.cuesheet) adds its own key: open the sheet, then the next cue. */
+export const CUE_SHEET_ROWS: [string, Keys][] = [["Cue sheet: open, then next cue (in a Room)", sc(CUE_SHORTCUT)]];
 /** The sheet's rows, with `palette` added to the Palette group. */
 const withPaletteRows = (palette: [string, Keys][]): [string, [string, Keys][]][] =>
   palette.length ? SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, g === "Palette" ? [...rows, ...palette] : rows]) : SHORTCUTS;
@@ -174,7 +240,7 @@ export function findShortcuts(query: string, palette: [string, Keys][] = []): [s
 }
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
-  const groups = findShortcuts(query, labCopyCall.value ? COPY_CALL_ROWS : []);
+  const groups = findShortcuts(query, [...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])]);
   void activeBindings.value; // keys the person moved show where they are now (Settings › Shortcuts)
   /** A default key as it is now: moved, removed, or still the default. */
   const keyNow = (k: string): ComponentChildren => {
@@ -316,8 +382,8 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const decide = async (d: Decision, limits?: Record<string, unknown>) => {
     setBusy(true); setErr("");
     try {
-      await api.decide(r.id, d, limits); await refreshRequests();
-      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { icon: d === "deny" ? "x" : "check" });
+      await decideShown(r, d, limits); await refreshRequests();
+      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check" });
       close();
     } catch (e) {
       const no = decideRefusal(e);

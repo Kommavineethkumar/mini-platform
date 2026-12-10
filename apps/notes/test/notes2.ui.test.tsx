@@ -121,6 +121,24 @@ describe("tags and backlinks", () => {
     expect(host.querySelector(".bar .grow")?.textContent).toBe("Missing Note");
   });
 
+  it("does not create a linked note after Cancel retires its review", async () => {
+    await mount();
+    await click(tab("Preview"));
+    const missingLink = () => host.querySelector(".md-wiki.missing") as HTMLElement;
+    await click(missingLink());
+    const confirm = buttons(/^Create note$/)[0] as HTMLButtonElement;
+    await act(() => { buttons(/^Cancel$/)[0]?.click(); confirm.click(); });
+    await tick();
+    expect(apiMocks.create).not.toHaveBeenCalled();
+    expect(host.querySelector(".bar .grow")?.textContent).toBe("Plan");
+
+    await click(missingLink());
+    await act(() => { const create = buttons(/^Create note$/)[0] as HTMLButtonElement; create.click(); create.click(); });
+    await tick();
+    expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("Missing Note\n\n", false, "local:ws_1");
+    expect(host.querySelector(".bar .grow")?.textContent).toBe("Missing Note");
+  });
+
   it("view params open a tag filter and a mode", async () => {
     sdk.params = { tag: "#Home", mode: "split" };
     await mount();
@@ -175,8 +193,8 @@ describe("Trash", () => {
   it.each(["cancel", "switch"] as const)("does not delete a Notes item after %s retires its review", async action => {
     await mount();
     await click(buttons(/^Delete note$/)[0]);
-    const old = buttons(/^Delete$/)[0]!;
-    const leave = action === "cancel" ? buttons(/^Cancel$/)[0]! : [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === "Roadmap")!;
+    const old = buttons(/^Delete$/)[0] as HTMLButtonElement;
+    const leave = (action === "cancel" ? buttons(/^Cancel$/)[0] : [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === "Roadmap")) as HTMLButtonElement;
     await act(() => { leave.click(); old.click(); });
     await tick();
     expect(apiMocks.remove).not.toHaveBeenCalled();
@@ -293,6 +311,29 @@ describe("Trash", () => {
     expect(host.querySelector("textarea")?.value).toBe(GONE.text);
   });
 
+  it("restores the note without opening it after leaving Trash", async () => {
+    apiMocks.trash.mockResolvedValue([GONE]);
+    sdk.params = { trash: true };
+    const restored = { ...PLAN, id: GONE.id, title: GONE.title, text: GONE.text };
+    let finish!: (note: typeof PLAN) => void;
+    const pending = new Promise<typeof PLAN>(resolve => { finish = resolve; });
+    apiMocks.restore.mockImplementationOnce(() => pending);
+    await mount();
+    await click(host.querySelector(".item") ?? undefined);
+    await click(buttons(/^Restore$/)[0]);
+    expect(apiMocks.restore).toHaveBeenCalledExactlyOnceWith(GONE.id, "local:ws_1");
+    await click(buttons(/^Show all notes$/)[0]);
+    apiMocks.list.mockResolvedValue([PLAN, ROAD, restored]);
+
+    await act(async () => { finish(restored); await pending; });
+    await tick();
+    expect(sdk.toast).toHaveBeenCalledExactlyOnceWith("Note restored");
+    expect(host.querySelector("textarea")).toBeNull();
+    const opened = [...host.querySelectorAll(".item")].find(row => row.textContent?.includes(GONE.title));
+    await click(opened);
+    expect(host.querySelector("textarea")?.value).toBe(GONE.text);
+  });
+
   it("restores one exact note through the worker while the reply is held", async () => {
     const { ctx, calls } = fakeCtx();
     const created = await worker["notes.create.v1"]({ text: GONE.text }, ctx);
@@ -365,6 +406,25 @@ describe("Trash", () => {
     await tick();
     expect(host.querySelector("textarea")?.value).toBe(other.text);
     expect(host.querySelector(".trash-open")?.textContent).toBe("Trash");
+  });
+
+  it.each(["Empty Trash", "Delete permanently"])("ignores stale %s confirmation after Cancel", async (action) => {
+    apiMocks.trash.mockResolvedValue([GONE]);
+    sdk.params = { trash: true };
+    await mount();
+    if (action === "Delete permanently") await click(host.querySelector(".item") ?? undefined);
+    const open = () => buttons(new RegExp(`^${action}$`))[0];
+    await click(open());
+    const dialog = document.querySelector('[role="dialog"]');
+    const cancel = [...(dialog?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Cancel");
+    const confirm = [...(dialog?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === action);
+    if (!cancel || !confirm) throw new Error("Trash confirmation missing");
+    await act(() => { cancel.click(); confirm.click(); confirm.click(); });
+    expect(apiMocks.remove).not.toHaveBeenCalled();
+    expect(sdk.toast).not.toHaveBeenCalledWith(expect.stringContaining("deleted permanently"));
+    await click(open());
+    await click(buttons(new RegExp(`^${action}$`)).pop());
+    expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith(GONE.id, "local:ws_1", true, GONE.trashedAt);
   });
 
   it("requires a fresh Empty Trash review if another note arrives before confirmation", async () => {

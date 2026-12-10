@@ -90,6 +90,36 @@ it.each(["direct", "wrapped"])("updates Browser inputs on a %s warm handoff, inc
   await v.close();
 });
 
+it("keeps a newly opened recipe in view when an earlier editor save finishes", async () => {
+  let finish!: (saved: Awaited<ReturnType<typeof api.save>>) => void;
+  const held = new Promise<Awaited<ReturnType<typeof api.save>>>(resolve => { finish = resolve; });
+  const save = vi.spyOn(api, "save").mockReturnValue(held);
+  const original = BUILTIN.find(r => r.id === "summarise-page");
+  if (!original) throw new Error("Missing the summarize recipe");
+  const v = await open({ recipeId: original.id, inputs: { url: "https://example.org/first" } });
+  const button = (label: string) => {
+    const b = [...v.root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
+    if (!b) throw new Error(`Missing button ${label}`);
+    return b;
+  };
+  try {
+    await act(() => button("Edit").click());
+    await act(() => button("Save").click());
+    expect(save).toHaveBeenCalledTimes(1);
+    await v.command({ name: "view.params", args: { recipeId: "daily-standup" } });
+    expect(v.root.querySelector('[role="dialog"][aria-label="Recipe Daily standup note"]')).not.toBeNull();
+    const refreshed = refresh.mock.calls.length;
+    await act(async () => { finish(original); await held; });
+    expect(v.root.querySelector('[role="dialog"][aria-label="Recipe Daily standup note"]')).not.toBeNull();
+    expect(v.root.querySelector('input[type="url"]')).toBeNull();
+    expect(refresh.mock.calls.length).toBe(refreshed + 1);
+    expect(save).toHaveBeenCalledTimes(1);
+  } finally {
+    finish(original);
+    await v.close();
+  }
+});
+
 it("runs the latest recipe input and checkbox choice before repaint", async () => {
   const run = vi.spyOn(api, "run").mockResolvedValue({ status: "ok", summary: "Done", steps: [] } as never);
   const v = await open({ recipeId: "summarise-page", inputs: { url: "https://example.org/old" } });
@@ -257,6 +287,53 @@ it.each(["Delete routine", "Save"])("keeps routine actions exclusive when %s is 
     expect(onSaved).not.toHaveBeenCalled();
   } finally {
     await act(async () => { refuse(new Error("Fixture cleanup")); render(null, root); });
+    root.remove();
+  }
+});
+
+it("retires all old routine controls as soon as the sheet closes", async () => {
+  const refused = new Error("Fixture refused");
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(refused);
+  const fire = vi.spyOn(api, "fire").mockRejectedValue(refused);
+  const remove = vi.spyOn(api, "removeRoutine").mockRejectedValue(refused);
+  const close = vi.fn(), saved = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const recipe = BUILTIN.find(r => r.id === "summarise-page");
+  if (!recipe) throw new Error("Missing recipe fixture");
+  const routine = {
+    id: "fixture-routine", recipeId: recipe.id, label: "Fixture review", createdAt: 1, updatedAt: 1,
+    enabled: true, catchUp: false, schedule: { kind: "daily" as const, at: "09:30" }, tzOffsetMinutes: 0,
+    inputs: { url: "https://example.org/fixture" }, notify: "none" as const, history: [], allow: [],
+  };
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing button: ${label}`);
+    return found;
+  };
+  const show = (key: string) => act(() => render(<RoutineSheet key={key} recipe={recipe} routine={routine}
+    actions={[]} installed={new Set()} onClose={close} onSaved={saved} />, root));
+  try {
+    await show("first");
+    await act(async () => {
+      button("Close").click();
+      button("Run now").click();
+      button("Save").click();
+      button("Delete routine").click();
+      button("Close").click();
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(fire).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
+    await show("fresh");
+    await act(async () => { button("Save").click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: routine.id, label: routine.label }));
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe(refused.message);
+  } finally {
+    await act(() => render(null, root));
     root.remove();
   }
 });
