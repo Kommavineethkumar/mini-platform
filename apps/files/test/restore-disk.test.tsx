@@ -348,3 +348,42 @@ it("saves a rejected draft only to a deliberately named new file", async () => {
     await cleanup();
   }
 });
+
+it("leaves the disk unchanged when an old Save fires during discard review", async () => {
+  const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "Original fixture");
+    wired.write.mockImplementation((path: string, content: string, expectedRevision: string) =>
+      worker["files.write.v1"]({ path, content, expectedRevision }, ctx));
+    await act(() => render(<App />, rootEl));
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Original fixture"));
+    await press("Edit");
+    const field = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    const button = (label: string) => {
+      const found = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+      if (!found) throw new Error(`Missing ${label} control`);
+      return found;
+    };
+    if (!field) throw new Error("Missing Files draft editor");
+    const type = (value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const save = button("Save file");
+    await act(async () => { type("Discard this edit"); button("Cancel").click(); save.click(); });
+    expect(wired.write).not.toHaveBeenCalled();
+    await act(async () => { button("Discard changes").click(); save.click(); });
+    expect(wired.write).not.toHaveBeenCalled();
+    expect(await readFile(f, "utf8")).toBe("Original fixture");
+    expect(writes).toEqual([]);
+
+    await press("Edit");
+    const fresh = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    if (!fresh) throw new Error("Missing fresh Files editor");
+    await act(() => { fresh.value = "Save this edit"; fresh.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Save file");
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved with a checkpoint"));
+    expect(writes).toEqual(["Save this edit"]);
+    expect(await readFile(f, "utf8")).toBe("Save this edit");
+  } finally { await cleanup(); }
+});
