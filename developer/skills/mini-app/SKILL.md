@@ -11,6 +11,7 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
 
 - You need Node and pnpm on this computer, and the `mini` command. Run `mini --version`. If it is missing, stop and tell the person: you cannot build without it.
 - Work in a folder the person chose. Do not write outside it.
+- Unless it is a `--script` service (see step 2), the app folder must be inside a Mini repository checkout. The template depends on `@mini/kit`, `@mini/sdk` and `@mini/types` as workspace packages, and they are not published, so outside a checkout `pnpm install` cannot work. If there is no checkout, stop and ask the person where theirs is. Do not edit the code to get around it.
 
 ## Steps
 
@@ -23,7 +24,7 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
 2. Scaffold: `mini app new <name> --kind <kind>`. Add `--surfaces widget,status` only when the person wants a widget or a status item. For a small background job with no screen, `--kind service --script` writes one plain `worker.js` and needs no build: `mini app check` and `mini app pack` run on the folder as it is.
 3. Edit the files it wrote. The manifest is `manifest.json`; the code is under `src/`.
 4. Check, and read the messages: `mini app check <folder> --json`. The errors are plain sentences; fix what they say and run it again until `ok` is true. Warnings are worth reading too.
-5. Build: `pnpm install` once, then `pnpm build` in the folder.
+5. Build (a `--script` service has no build; skip to 6 with the folder itself). In the checkout, run `pnpm install` once, then `pnpm --filter @mini-app/<name> build`.
 6. Check the build: `mini app check <folder>/dist --json`.
 7. Pack: `mini app pack <folder>/dist --out <name>.minipkg`.
 8. Tell the person the file is ready and where it is. Installing is their decision (see below).
@@ -42,9 +43,10 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
 ## When something fails
 
 - `mini app check` fails: the message says what to change. Do not work around it by removing the check.
-- `pnpm build` fails: read the first error. Fix the source, not the config.
+- `pnpm install` fails, or cannot find `@mini/kit`, `@mini/sdk` or `@mini/types`: the folder is not inside a Mini checkout. Stop and ask the person. It is not a source error, so do not edit the code.
+- The build fails after a good install: read the first error. Fix the source, not the config.
 - You are not sure a command exists: run `mini --help`. That output is the source of truth, not this file.
 
 ## Not covered here
 
-`mini app test`, `dev`, `sign` and `publish` are not available yet.
+`mini app test`, `sign` and `publish` are not available yet. `mini app dev` needs the person's own host started with `--dev`; leave it to them.

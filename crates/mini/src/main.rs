@@ -60,6 +60,7 @@ const USAGE: &str = "Usage:
   mini app pack <built-folder> [--out FILE]          zip a built app into a .minipkg
   mini app dev [<folder>] [--json] [--profile DIR]   link a folder into a host started with --dev and relink on every save
   mini app test|sign|publish                         coming in a later phase
+  mini skill install [DIR] [--force]                 write the agent skill for building Mini apps to DIR/.claude/skills/mini-app (default: this folder)
   mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed]
                                                      run a Portal server (default 127.0.0.1:7420). --closed turns
                                                      self-service sign-up off (invite only); it wins over MINI_PORTAL_CLOSED.
@@ -165,6 +166,7 @@ fn run() -> Result<()> {
             "backup" => datacmd::backup(p),
             "restore" => datacmd::restore(p),
             "app" => app(p),
+            "skill" => skill(p),
             "portal" => portal(p),
             "mcp" => mcp(p),
             "logs" => logs(p),
@@ -507,22 +509,36 @@ fn logs(mut p: lexopt::Parser) -> Result<()> {
 
 // ---------------------------------------------------------------- mcp
 
-fn mcp(mut p: lexopt::Parser) -> Result<()> {
-    let mut name = String::from("MCP agent");
-    let mut profile: Option<PathBuf> = None;
-    let mut compact = false;
+/// What `mini mcp` was asked for.
+#[derive(Debug, PartialEq)]
+struct McpArgs {
+    name: String,
+    profile: Option<PathBuf>,
+    compact: bool,
+}
+
+/// Read the `mini mcp` flags. `None` means `--help` was printed.
+fn parse_mcp_args(mut p: lexopt::Parser) -> Result<Option<McpArgs>> {
+    let mut args = McpArgs { name: String::from("MCP agent"), profile: None, compact: false };
     while let Some(arg) = p.next()? {
         match arg {
-            Long("name") => name = p.value()?.string()?,
-            Long("profile") => profile = Some(p.value()?.into()),
-            Long("compact") => compact = true,
+            Long("name") => args.name = p.value()?.string()?,
+            Long("profile") => args.profile = Some(p.value()?.into()),
+            Long("compact") => args.compact = true,
             Long("help") => {
                 println!("{USAGE}");
-                return Ok(());
+                return Ok(None);
             }
             other => return Err(other.unexpected().into()),
         }
     }
+    Ok(Some(args))
+}
+
+fn mcp(p: lexopt::Parser) -> Result<()> {
+    let Some(McpArgs { name, profile, compact }) = parse_mcp_args(p)? else {
+        return Ok(());
+    };
     // stdout carries the MCP protocol: logs must go to stderr only.
     use tracing_subscriber::EnvFilter;
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
@@ -695,6 +711,45 @@ fn app(mut p: lexopt::Parser) -> Result<()> {
         "test" | "sign" | "publish" => bail!("`mini app {sub}` is coming in a later phase (see docs/design/app-kinds.md § 12). Today: new, check, schema, pack, install, dev."),
         other => bail!("unknown app command `{other}`\n\n{USAGE}"),
     }
+}
+
+/// The agent skill for building apps, written into the binary so `mini skill install` needs no checkout.
+const APP_SKILL: &str = include_str!("../../../developer/skills/mini-app/SKILL.md");
+
+/// Write the skill to `<dir>/.claude/skills/mini-app/SKILL.md`. An existing different file is kept unless `force`.
+fn install_skill(dir: &std::path::Path, force: bool) -> Result<PathBuf> {
+    let target = dir.join(".claude/skills/mini-app/SKILL.md");
+    if let Ok(existing) = std::fs::read_to_string(&target) {
+        if existing == APP_SKILL {
+            return Ok(target);
+        }
+        if !force {
+            bail!("{} already exists and differs. Use --force to replace it.", target.display());
+        }
+    }
+    std::fs::create_dir_all(target.parent().expect("the target has a folder"))
+        .and_then(|()| std::fs::write(&target, APP_SKILL))
+        .with_context(|| format!("cannot write {}", target.display()))?;
+    Ok(target)
+}
+
+fn skill(mut p: lexopt::Parser) -> Result<()> {
+    match p.next()? {
+        Some(Value(v)) if v.to_str() == Some("install") => {}
+        _ => bail!("usage: mini skill install [DIR] [--force]"),
+    }
+    let mut dir: Option<PathBuf> = None;
+    let mut force = false;
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("force") => force = true,
+            Value(v) if dir.is_none() => dir = Some(v.into()),
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let target = install_skill(&dir.unwrap_or_else(|| PathBuf::from(".")), force)?;
+    println!("Wrote {}. An agent that reads skills from this folder can now build Mini apps with `mini app`.", target.display());
+    Ok(())
 }
 
 /// The install review sends the publisher as a string; older hosts sent `{id, name}`.
@@ -888,11 +943,11 @@ fn app_dev(mut p: lexopt::Parser) -> Result<()> {
         }
         Ok(())
     };
+    // A failed write means whoever was reading the output has gone (Rust ignores SIGPIPE), so the watch ends.
     let emit = |event: &appdev_watch::Event| {
         let line = if json_out { event.to_json().to_string() } else { event.text() };
         let mut out = std::io::stdout().lock();
-        // A closed pipe means whoever was reading has gone; the next write fails the same way, so there is nothing to report.
-        let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+        writeln!(out, "{line}").and_then(|()| out.flush()).is_ok()
     };
     appdev_watch::watch(&folder, Duration::from_millis(400), link, emit, || false)
 }
@@ -917,36 +972,92 @@ fn app_pack(mut p: lexopt::Parser) -> Result<()> {
 mod tests {
     use super::*;
 
-    const APP_SKILL: &str = include_str!("../../../developer/skills/mini-app/SKILL.md");
     const KINDS: &str = include_str!("../../../tools/templates/kinds.json");
 
-    /// Every `--flag` the agent skill tells an agent to type, as written.
+    /// Every `--flag` the skill shows in a `mini ...` command or in prose (not other tools' flags, such as pnpm's).
     fn skill_flags() -> std::collections::BTreeSet<&'static str> {
+        let flags = |text: &'static str| -> Vec<&'static str> {
+            text.split(|c: char| !(c == '-' || c.is_ascii_alphanumeric()))
+                .filter(|w| w.strip_prefix("--").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_alphabetic())))
+                .collect()
+        };
         APP_SKILL
-            .split(|c: char| !(c == '-' || c.is_ascii_alphanumeric()))
-            .filter(|w| w.strip_prefix("--").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_alphabetic())))
+            .lines()
+            .filter(|l| !l.contains("pnpm"))
+            .flat_map(flags)
             .collect()
+    }
+
+    /// Whole words of `text`: runs of letters, digits and dashes, so `--out` is not found inside `--out-dir`.
+    fn tokens(text: &str) -> Vec<&str> {
+        text.split(|c: char| !(c == '-' || c.is_ascii_alphanumeric())).filter(|t| !t.is_empty()).collect()
+    }
+
+    /// The `mini --help` entry for `mini <command...>`: its line and the continuation lines under it.
+    fn usage_entry(command: &str) -> Option<String> {
+        let lines: Vec<&str> = USAGE.lines().collect();
+        let start = lines.iter().position(|l| {
+            let l = l.trim_start();
+            l.starts_with(command) && !l[command.len()..].starts_with(|c: char| c.is_ascii_alphanumeric())
+                || l.strip_prefix("mini app ").zip(command.strip_prefix("mini app ")).is_some_and(|(have, want)| have.split_whitespace().next().is_some_and(|names| names.split('|').any(|n| n == want)))
+        })?;
+        let mut entry = vec![lines[start]];
+        entry.extend(lines[start + 1..].iter().take_while(|l| !l.trim_start().starts_with("mini ") && l.starts_with(' ')));
+        Some(entry.join("\n"))
     }
 
     #[test]
     fn app_skill_only_names_flags_and_subcommands_the_cli_has() {
+        let usage_words = tokens(USAGE);
         for flag in skill_flags() {
             if flag == "--help" || flag == "--version" {
                 continue;
             }
-            assert!(USAGE.contains(flag), "SKILL.md uses {flag}, which `mini --help` does not list");
+            assert!(usage_words.contains(&flag), "SKILL.md uses {flag}, which `mini --help` does not list");
         }
         for line in APP_SKILL.lines() {
-            let spans = line.split('`').skip(1).step_by(2);
-            for code in spans.filter(|c| c.starts_with("mini app ")) {
-                let sub = code.split_whitespace().nth(2).unwrap_or_default();
-                assert!(
-                    USAGE.contains(&format!("mini app {sub}"))
-                        || USAGE.contains(&format!("|{sub}")),
-                    "SKILL.md runs `mini app {sub}`, which `mini --help` does not list"
-                );
+            for code in line.split('`').skip(1).step_by(2).filter(|c| c.starts_with("mini app ")) {
+                let words: Vec<&str> = code.split_whitespace().collect();
+                let command = words[..3.min(words.len())].join(" ");
+                let entry = usage_entry(&command).unwrap_or_else(|| panic!("SKILL.md runs `{command}`, which `mini --help` does not list"));
+                let entry_words = tokens(&entry);
+                for flag in words.iter().filter(|w| w.starts_with("--")) {
+                    assert!(entry_words.contains(flag), "SKILL.md uses {flag} with `{command}`, but `mini --help` does not list it there");
+                }
             }
         }
+    }
+
+    #[test]
+    fn usage_entries_are_matched_by_whole_words() {
+        assert!(usage_entry("mini app new").unwrap().contains("--kind"));
+        assert!(usage_entry("mini app dev").is_some());
+        assert!(usage_entry("mini app ne").is_none(), "a prefix of a subcommand is not a subcommand");
+        assert!(!tokens("--out-dir").contains(&"--out"));
+    }
+
+    #[test]
+    fn the_skill_can_be_installed_and_is_not_overwritten_by_surprise() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = install_skill(dir.path(), false).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), APP_SKILL);
+        install_skill(dir.path(), false).unwrap();
+        std::fs::write(&target, "my edits").unwrap();
+        assert!(install_skill(dir.path(), false).unwrap_err().to_string().contains("--force"));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "my edits");
+        install_skill(dir.path(), true).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), APP_SKILL);
+    }
+
+    #[test]
+    fn mcp_flags_reach_the_server_settings() {
+        let parse = |args: &[&str]| parse_mcp_args(lexopt::Parser::from_args(args.iter().copied())).unwrap().unwrap();
+        assert_eq!(parse(&[]), McpArgs { name: "MCP agent".into(), profile: None, compact: false });
+        assert_eq!(
+            parse(&["--name", "Claude Code", "--compact"]),
+            McpArgs { name: "Claude Code".into(), profile: None, compact: true }
+        );
+        assert!(parse_mcp_args(lexopt::Parser::from_args(["--nope"])).is_err());
     }
 
     #[test]

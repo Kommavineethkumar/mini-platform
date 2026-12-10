@@ -3,6 +3,11 @@
 //! The watcher polls file sizes and modification times, so it needs no platform file-event backend and behaves the same
 //! on every system. A burst of saves (a build writing many files) is waited out before the folder is checked and linked
 //! again, and a folder that does not pass the install check is reported in plain words without stopping the watch.
+//!
+//! It watches the package root (the built `dist/` of a source project), so saving a source file that has not been
+//! rebuilt does not report a link. It relinks only: the host has no reload event yet, so the author reopens the app's
+//! view to see a change. The watch ends when the reader of the output goes away (see [`watch`]); Ctrl+C and SIGTERM
+//! end the process through their default handling.
 
 use crate::appdev;
 use anyhow::{bail, Result};
@@ -125,40 +130,46 @@ where
 
 /// Link `folder`, then link it again after every settled change until `stop` says so. The first link must succeed:
 /// when the host refuses it (it is not in developer mode, say) this returns that reason instead of watching.
+/// `emit` returns false when nobody is reading any more (a closed pipe); the watch then ends instead of linking forever.
 pub fn watch<L, E, S>(folder: &Path, interval: Duration, mut link: L, mut emit: E, mut stop: S) -> Result<()>
 where
     L: FnMut(&Path) -> Result<()>,
-    E: FnMut(&Event),
+    E: FnMut(&Event) -> bool,
     S: FnMut() -> bool,
 {
-    let mut seen = snapshot(folder);
+    let mut seen = snapshot(&appdev::package_root(folder));
     let first = sync(folder, true, &mut link);
     if let Event::Refused { message } = &first {
         bail!("{message}");
     }
-    emit(&first);
+    if !emit(&first) {
+        return Ok(());
+    }
     while !stop() {
         std::thread::sleep(interval);
-        let mut now = snapshot(folder);
+        // `dist/` can appear after the watch starts, so the root is looked up on every poll.
+        let root = appdev::package_root(folder);
+        let mut now = snapshot(&root);
         if now == seen {
             continue;
         }
         // A build writes many files; wait until two polls in a row agree before looking.
         for _ in 0..MAX_SETTLE_POLLS {
             std::thread::sleep(interval);
-            let again = snapshot(folder);
+            let again = snapshot(&root);
             if again == now {
                 break;
             }
             now = again;
         }
-        let files = changed_files(folder, &seen, &now);
+        let files = changed_files(&root, &seen, &now);
         seen = now;
         if files.is_empty() {
             continue;
         }
-        emit(&Event::Changed { files });
-        emit(&sync(folder, false, &mut link));
+        if !emit(&Event::Changed { files }) || !emit(&sync(folder, false, &mut link)) {
+            break;
+        }
     }
     Ok(())
 }
@@ -185,7 +196,7 @@ mod tests {
     fn run(folder: &Path, link: impl FnMut(&Path) -> Result<()>, mut act: impl FnMut(u32) -> bool) -> (Result<()>, Vec<Event>) {
         let events = RefCell::new(Vec::new());
         let polls = Cell::new(0);
-        let result = watch(folder, TICK, link, |e| events.borrow_mut().push(e.clone()), || {
+        let result = watch(folder, TICK, link, |e| { events.borrow_mut().push(e.clone()); true }, || {
             polls.set(polls.get() + 1);
             act(polls.get())
         });
@@ -250,6 +261,56 @@ mod tests {
         });
         result.unwrap();
         assert!(matches!(events.last(), Some(Event::Refused { message }) if message == "The host said no."));
+    }
+
+    #[test]
+    fn the_watch_ends_when_nobody_is_reading_the_output() {
+        let dir = app_folder("1.0.0");
+        let links = Cell::new(0);
+        let emitted = Cell::new(0);
+        let polls = Cell::new(0);
+        let result = watch(
+            dir.path(),
+            TICK,
+            |_| { links.set(links.get() + 1); Ok(()) },
+            |_| { emitted.set(emitted.get() + 1); emitted.get() < 2 },
+            || {
+                polls.set(polls.get() + 1);
+                if polls.get() == 2 {
+                    std::fs::write(dir.path().join("index.html"), "<p>changed, longer</p>").unwrap();
+                }
+                assert!(polls.get() < 20, "the watch kept polling after the output closed");
+                false
+            },
+        );
+        result.unwrap();
+        // The first line was read; the "changed" line was not, so there was no second link.
+        assert_eq!(emitted.get(), 2);
+        assert_eq!(links.get(), 1);
+    }
+
+    #[test]
+    fn a_source_save_that_was_not_rebuilt_is_not_linked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("package.json"), "{}").unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::fs::write(dir.path().join("src/main.tsx"), "a").unwrap();
+        std::fs::create_dir_all(dir.path().join("dist")).unwrap();
+        std::fs::write(dir.path().join("dist/manifest.json"), manifest("1.0.0")).unwrap();
+        std::fs::write(dir.path().join("dist/index.html"), "<p>hi</p>").unwrap();
+        let links = Cell::new(0);
+        let (result, events) = run(dir.path(), |_| { links.set(links.get() + 1); Ok(()) }, |poll| {
+            match poll {
+                2 => std::fs::write(dir.path().join("src/main.tsx"), "edited source").unwrap(),
+                8 => std::fs::write(dir.path().join("dist/index.html"), "<p>rebuilt, longer</p>").unwrap(),
+                _ => {}
+            }
+            poll > 10
+        });
+        result.unwrap();
+        assert_eq!(links.get(), 2, "linked at start and once after the rebuild, not after the source save");
+        assert!(events.iter().all(|e| !matches!(e, Event::Changed { files } if files.iter().any(|f| f.starts_with("src")))));
+        assert!(events.iter().any(|e| matches!(e, Event::Changed { files } if files == &["index.html"])));
     }
 
     #[test]

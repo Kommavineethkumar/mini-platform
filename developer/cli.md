@@ -9,7 +9,8 @@
 | `mini app schema [--out FILE\|-]` | Write the manifest JSON Schema (default `manifest.schema.json`) |
 | `mini app pack <built-folder> [--out FILE]` | Zip a built folder into a deterministic `.minipkg` |
 | `mini app install <file.minipkg> [--scope S] [--yes]` | Install into a running Mini |
-| `mini app dev [<folder>] [--json] [--profile DIR]` | Link a folder into a host started with `--dev`, and link it again after every settled save |
+| `mini app dev [<folder>] [--json] [--profile DIR]` | Link a folder into a host started with `--dev`, and link it again after every settled save of its built files (`dist/`). It relinks only: reopen the app's view to see a change. It stops when its output is closed |
+| `mini skill install [DIR] [--force]` | Write the agent skill for building apps to `DIR/.claude/skills/mini-app/SKILL.md` (default: this folder). Replaces a changed copy only with `--force` |
 | `mini app test`, `sign`, `publish` | Coming in a later phase; today they print that and exit with an error |
 
 ## new
@@ -48,4 +49,4 @@ The same file is committed as `sdk/types/manifest.schema.json`. In VS Code: `"js
 
 ## Building with an AI agent
 
-`developer/skills/mini-app/SKILL.md` is a short, ready-to-use skill for coding agents (for example, copy the folder to `.claude/skills/mini-app/`). It walks an agent through `mini app new`, `check`, build and `pack`, and tells it to leave the install review to the person: an agent never passes `--yes` on its own. A test in the `mini` crate fails if the skill names a command or flag that `mini --help` does not list, or skips one of the kinds `mini app new` can scaffold.
+`developer/skills/mini-app/SKILL.md` is a short, ready-to-use skill for coding agents (`mini skill install` writes it to `.claude/skills/mini-app/` in the folder you name; the skill is built into the `mini` binary). It walks an agent through `mini app new`, `check`, build and `pack`, and tells it to leave the install review to the person: an agent never passes `--yes` on its own. A test in the `mini` crate fails if the skill names a command or flag that `mini --help` does not list, or skips one of the kinds `mini app new` can scaffold, and another test runs its `new` and `check` examples through the binary. The skill says an app folder must be inside a Mini checkout (the SDK is not published); a `--script` service works anywhere. There is no Builder or Library button that opens an agent chat yet.
