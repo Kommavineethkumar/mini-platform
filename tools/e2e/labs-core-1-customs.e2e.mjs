@@ -312,11 +312,9 @@ try {
 
   // Round twenty-four: the hallway is walled too. A run outside every Room reads only what belongs to no Room.
   await check("Customs on: a run in the hallway does not hand the model a Room's note, by recall or by its id", async () => {
-    await leaveRoom();
-    await waitFor("the window to be outside every Room", async () => (await hereIs()) === null);
-    // A screen that still shows a Room's panes is taken back into that Room when it settles (Rooms, E12), so the hallway
-    // is a screen no Room shows: here, two columns.
-    await page.mouse.click(130, 700); // an empty stretch of the sidebar, so the key goes to the shell
+    // A screen that still shows a Room's panes is taken back into that Room about half a second after Leave, when it
+    // settles (Rooms, E12). So the hallway is a screen no Room shows: two columns, asked for before that settle.
+    await page.getByRole("button", { name: /^Leave .*, keep the panes on screen/ }).click();
     await page.keyboard.press(process.platform === "darwin" ? "Meta+2" : "Control+2");
     await settle(2500);
     assert.equal(await hereIs(), null, "outside every Room once the screen settles");
