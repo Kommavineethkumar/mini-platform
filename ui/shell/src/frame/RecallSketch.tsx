@@ -7,7 +7,8 @@
 // that brings the most back, with Put it back.
 //
 // Nothing is opened or changed until the person presses a result: then that one view opens beside the pane you are in
-// (command `recall:thing:<id>/<n>`, the same undoable path as "Open again"). Keyboard first: one tab stop for the
+// (command `recall:thing:<id>/<n>`, the same undoable path as "Open again"), or, with "Open here" or Shift+Return, in that
+// pane's place (`recall:thing:<id>/<n>@here`, Undo brings the pane back). Keyboard first: one tab stop for the
 // screen (arrows move between cells, Space or Return places, Delete clears, S marks sure), the chip rows as in the clue
 // form, and the results (arrows, Return opens, Delete says Not it).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -21,6 +22,7 @@ import {
   type Sketch, type SketchCell, type SketchHit, type SketchKind,
 } from "../state/recallSketch";
 import { ChipGroup } from "./RecallClue";
+import { RECALL_HERE } from "./recallCommands";
 
 /** The most things listed at once. */
 export const SKETCH_ROWS = 6;
@@ -125,14 +127,15 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
     list.current?.focus({ preventScroll: true });
   };
 
-  const open = (h: SketchHit) => onOpen(`${h.entry.id}/${h.index}`);
+  // Return (or a press on the row) opens it beside the pane you are in; Shift+Return or "Open here" in that pane's place.
+  const open = (h: SketchHit, here = false) => onOpen(`${h.entry.id}/${h.index}${here ? RECALL_HERE : ""}`);
   const onListKey = (e: KeyboardEvent) => {
     if (!results.length) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(results.length - 1, a + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
     else if (e.key === "Home") { e.preventDefault(); setActive(0); }
     else if (e.key === "End") { e.preventDefault(); setActive(results.length - 1); }
-    else if (e.key === "Enter" && cur) { e.preventDefault(); open(cur); }
+    else if (e.key === "Enter" && cur) { e.preventDefault(); open(cur, e.shiftKey); }
     else if ((e.key === "Delete" || e.key === "Backspace") && cur) { e.preventDefault(); notIt(cur); }
   };
 
@@ -204,6 +207,7 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
               </div>
               <span class="rcl-fit" role="img" aria-label={`${pc} percent fit`}><i style={{ width: `${pc}%` }} /></span>
               <span class="rcl-acts">
+                <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); open(h, true); }} aria-label={`Open here, in place of the pane you are in: ${h.label}`}>Open here</button>
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(h); }} aria-label={`Not it: ${h.label}`}>Not it</button>
                 {selected && <Kbd>↵</Kbd>}
               </span>
@@ -222,7 +226,7 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
       </div>
       <div class="rcl-foot">
         <span><Kbd>←→↓</Kbd> screen</span><span><Kbd>space</Kbd> place</span><span><Kbd>⌫</Kbd> clear</span><span><Kbd>S</Kbd> sure or maybe</span>
-        <span><Kbd>↑↓</Kbd> things</span><span><Kbd>↵</Kbd> open beside</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
+        <span><Kbd>↑↓</Kbd> things</span><span><Kbd>↵</Kbd> open beside</span><span><Kbd>⇧↵</Kbd> open here</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
     </>
   );
