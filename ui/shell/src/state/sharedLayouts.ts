@@ -18,8 +18,8 @@ import {
 import { api, explain } from "../api/client";
 import { saved as myLayout, layoutRevertTaps, layoutSavedTaps, teamLook } from "./layoutEdit";
 import { LAYOUT_EDIT_KEY } from "@mini/types/layoutEdit";
-import { addSavedLayout, bundleEnv, captureLayout, parseSavedLayout, partHooks, savedLayoutFor, type SavedLayout } from "./savedLayouts";
-import { appById, confirmDlg, contexts, layout, maxPanes, replaceLayout, status, failToast, toast } from "./store";
+import { addSavedLayout, bundleEnv, captureLayout, parseSavedLayout, partHooks, savedLayoutFor, showApplied, type SavedLayout } from "./savedLayouts";
+import { appById, confirmDlg, contexts, layout, maxPanes, status, failToast, toast } from "./store";
 
 export const DASHBOARD_APP = "dev.mini.dashboard";
 /** A saved layout's pane arrangement as it travels: no id, pin, timestamps or view params. */
@@ -202,17 +202,22 @@ function applyTeamArrangement(force = false) {
   if (!force && seen[k] === t.rev) return;
   seen[k] = t.rev;
   try { ls?.setItem(APPLIED_KEY, JSON.stringify(seen)); } catch { /* none */ }
-  applyArrangementNow(t.bundle.name, a);
+  // The team layout's panes come with its other parts and the person's follow choice, so a panes-only Undo is not offered
+  // here; only an app it skipped is said. (Use my layout and Undo layout change still put the panes back.)
+  applyArrangementNow(t.bundle.name, a, { text: `The team layout “${t.bundle.name}” is in place.`, quiet: true });
 }
-/** Open a received arrangement's views in its shape (never as a recipe launch: its params are gone, it is a plain bundle here). */
-function applyArrangementNow(name: string, a: Arrangement) {
-  untracked(() => {
+/**
+ * Open a received arrangement's views in its shape (never as a recipe launch: its params are gone, it is a plain bundle here),
+ * with one toast that names any app it skipped and offers Undo (`showApplied`). False when nothing of it could be opened.
+ */
+function applyArrangementNow(name: string, a: Arrangement, o: { text?: string; quiet?: boolean } = {}): boolean {
+  return untracked(() => {
     const s = parseSavedLayout({ ...a, kind: a.kind === "recipe" ? "bundle" : a.kind, id: "shared", name, pinned: false, createdAt: 0, updatedAt: 0 });
-    if (!s) return;
+    if (!s) return false;
     const r = savedLayoutFor(layout.peek(), s, bundleEnv());
-    if (r.layout === layout.peek() && s.kind !== "structure") { toast(`Nothing in “${name}” can be opened here.`, { icon: "warn" }); return; }
-    replaceLayout(r.layout, r.closed, r.focus);
-    if (r.skipped.length) toast(`${r.skipped.length === 1 ? "One app" : `${r.skipped.length} apps`} in “${name}” ${r.skipped.length === 1 ? "is" : "are"} not installed here and ${r.skipped.length === 1 ? "was" : "were"} skipped.`, { icon: "warn" });
+    if (r.layout === layout.peek() && s.kind !== "structure") { toast(`Nothing in “${name}” can be opened here.`, { icon: "warn" }); return false; }
+    showApplied(r, o.text ?? `Applied “${name}”.`, o.quiet ? { quiet: true } : {});
+    return true;
   });
 }
 
@@ -368,14 +373,23 @@ export async function applyDashboard(name: string, part: DashboardPart): Promise
   } catch (e) { failToast(e); return false; }
 }
 
-/** Apply every part of a bundle (the person's click). A layout this Mini cannot read is refused whole. */
-export async function applyBundle(d: Decoded<Arrangement>): Promise<boolean> {
+/** The `dropped` notes `parseArrangement` writes for panes whose apps are not installed (the applied toast names those apps itself). */
+const PANES_SKIPPED = /^\d+ panes? skipped: /;
+
+/**
+ * Apply every part of a bundle (the person's click). A layout this Mini cannot read is refused whole. `from`: who sent it, so
+ * the toast says "Applied Tomas's “Review bench”." (SHL-19); its Undo puts the panes back, and the sidebar and top bar have
+ * their own Undo (`applyLook`).
+ */
+export async function applyBundle(d: Decoded<Arrangement>, from?: string): Promise<boolean> {
   if (!d.ok) { toast(d.message, { icon: "warn" }); return false; }
   const b = d.bundle;
-  if (b.parts.arrangement) applyArrangementNow(b.name, b.parts.arrangement);
+  const who = from?.trim();
+  const panes = b.parts.arrangement ? applyArrangementNow(b.name, b.parts.arrangement, { text: who ? `Applied ${who}’s “${b.name}”.` : `Applied “${b.name}”.` }) : false;
   if (b.parts.shell) await applyLook(b.name, b.parts.shell);
   if (b.parts.dashboard) await applyDashboard(b.name, b.parts.dashboard);
-  if (d.dropped.length) toast(d.dropped.join(". ") + ".", { icon: "warn" });
+  const rest = panes ? d.dropped.filter((x) => !PANES_SKIPPED.test(x)) : d.dropped;
+  if (rest.length) toast(rest.join(". ") + ".", { icon: "warn" });
   return true;
 }
 

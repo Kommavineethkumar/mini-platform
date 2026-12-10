@@ -19,9 +19,12 @@ import {
   CORE, DEFAULT_DOCK, MIN_DOCK, columnSlots, columns, dockOf, emptyLayout, setMode as lSetMode, sidePanelOf, weights as colWeights, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { api } from "../api/client";
+import { sameLayout } from "./layoutHistory";
 import { noteRestore } from "./restoreFocus";
 import { appliedSummary } from "./resumeModel";
-import { appById, hooks, itemTitle, layout, maxPanes, newItemId, refreshContexts, replaceLayout, slotsOf, switchContext, failToast, toast, writeWorkspaceLayout } from "./store";
+import {
+  appById, hooks, itemTitle, layout, layoutHistory, maxPanes, newItemId, refreshContexts, replaceLayout, slotsOf, switchContext, failToast, toast, undoLayout, writeWorkspaceLayout,
+} from "./store";
 
 // ------------------------------------------------------------------ arrangement presets
 export type ArrangementId = "solo" | "split-even" | "split-focus-left" | "split-focus-right" | "triple-even" | "triple-center" | "main-dock" | "split-dock";
@@ -378,6 +381,39 @@ export function suggestName(l: ShellLayout, maxCols: Mode, title: (i: ViewItem) 
   for (let k = 2; ; k++) { const c = `${base} ${k}`; if (!lower.has(c.toLowerCase())) return c; }
 }
 
+/**
+ * Why saved layout `id` cannot be called `name`, in plain words, or null when it can (SHL-15 Rename). Empty is refused, and
+ * so is a name another saved layout already has (letter case aside), because two rows of the same name cannot be told apart.
+ */
+export function renameProblem(list: readonly SavedLayout[], id: string, name: string): string | null {
+  const n = cleanName(name);
+  if (!n) return "A layout needs a name. Type one, or press Escape to keep the old one.";
+  const other = list.find((s) => s.id !== id && s.name.toLowerCase() === n.toLowerCase());
+  return other ? `Another saved layout is already called “${other.name}”. Pick a different name.` : null;
+}
+
+/** `list` with deleted layout `s` put back where it was (`index`, or the end when the list is shorter now). Unchanged when it is back already. */
+export function restoreSavedAt(list: readonly SavedLayout[], s: SavedLayout, index: number): SavedLayout[] {
+  if (list.some((x) => x.id === s.id)) return [...list];
+  const at = Math.max(0, Math.min(index, list.length));
+  return [...list.slice(0, at), s, ...list.slice(at)];
+}
+
+/** A readable name for an app that may not be installed: its manifest's name when known, else the last part of its id ("dev.mini.terminal" → "Terminal"). */
+export function appLabelFromId(id: string, known?: string): string {
+  if (known?.trim()) return known.trim();
+  const tail = (id.split(".").pop() ?? id).replace(/[-_]+/g, " ").trim() || id;
+  return tail.charAt(0).toUpperCase() + tail.slice(1);
+}
+
+/** "Terminal and Canvas aren’t installed here, so they were skipped." for the apps a bundle could not open (empty: ""). */
+export function skippedSentence(names: readonly string[]): string {
+  const list = [...new Set(names.filter(Boolean))];
+  if (!list.length) return "";
+  const joined = list.length === 1 ? list[0]! : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+  return list.length === 1 ? `${joined} isn’t installed here, so it was skipped.` : `${joined} aren’t installed here, so they were skipped.`;
+}
+
 // ------------------------------------------------------------------ validation (everything read from storage)
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown, max = 200): string | null => (typeof v === "string" && v.trim() && v.length <= max ? v : null);
@@ -579,9 +615,45 @@ export function applySavedLayout(id: string): boolean {
   if (s.lookOnly) return true;
   const r = savedLayoutFor(layout.value, s, env());
   if (r.layout === layout.value && s.kind !== "structure") { toast(`Nothing in “${s.name}” can be opened here.`, { icon: "warn" }); return false; }
-  replaceLayout(r.layout, r.closed, r.focus);
+  showApplied(r, `Applied “${s.name}”.`);
   noteRestore(appliedSummary(s.name, layout.value.items.filter((i) => i.slot === "pane").map((i) => appById.value.get(i.appId)?.manifest.name ?? i.appId)));
-  if (r.skipped.length) toast(`${r.skipped.length === 1 ? "One app" : `${r.skipped.length} apps`} in “${s.name}” ${r.skipped.length === 1 ? "is" : "are"} not installed here and ${r.skipped.length === 1 ? "was" : "were"} skipped.`, { icon: "warn" });
+  return true;
+}
+
+/** How long the Undo on "Applied …" and "Deleted …" stays offered (ms). */
+export const LAYOUT_UNDO_MS = 10_000;
+/** Said when an Undo finds the panes moved on since. */
+export const PANES_CHANGED = "The panes changed since, so nothing was put back.";
+const appLabel = (id: string) => appLabelFromId(id, appById.peek().get(id)?.manifest.name);
+
+/**
+ * Put an applied layout on screen and say so (SHL-15, SHL-19): one toast naming any app it skipped, with Undo, which puts the
+ * arrangement from before back while nothing has changed since (the panes on screen are still exactly what the layout made
+ * and no other layout change was recorded). `quiet` (a team layout applying itself) raises the toast, with no Undo, only when
+ * an app was skipped. Returns whether the panes changed.
+ */
+export function showApplied(r: BundleResult, text: string, o: { quiet?: boolean } = {}): boolean {
+  const before = layout.peek();
+  replaceLayout(r.layout, r.closed, r.focus);
+  const after = layout.peek();
+  const mark = layoutHistory.peek();
+  const skipped = skippedSentence(r.skipped.map(appLabel));
+  const changed = !sameLayout(before, after);
+  const line = skipped ? `${text} ${skipped}` : text;
+  if (o.quiet) { if (skipped) toast(line, { icon: "warn" }); return changed; }
+  if (!changed) { toast(line, { icon: skipped ? "warn" : "check" }); return changed; }
+  toast(line, {
+    icon: skipped ? "warn" : "check", action: "Undo", undo: true, ttl: LAYOUT_UNDO_MS,
+    onAction: () => { undoApplied(mark, after); },
+  });
+  return changed;
+}
+
+/** Undo of an applied layout: back to the arrangement before it, only while the screen still shows what it made (`after`) and nothing else was recorded since (`mark`). */
+export function undoApplied(mark: typeof layoutHistory.value, after: ShellLayout): boolean {
+  if (layoutHistory.peek() !== mark || !sameLayout(layout.peek(), after)) { toast(PANES_CHANGED, { icon: "warn" }); return false; }
+  if (!undoLayout()) { toast(PANES_CHANGED, { icon: "warn" }); return false; }
+  toast("Back to your arrangement.", { icon: "check" });
   return true;
 }
 
@@ -599,8 +671,44 @@ export const updateSavedLayout = (id: string) => edit(id, (s) => {
   const next = captureLayout(layout.value, maxPanes.value, { id: s.id, name: s.name, kind: layout.value.items.length > 0 ? s.kind : "structure", pinned: s.pinned, now: Date.now(), createdAt: s.createdAt });
   return { ...next, ...(look ? { look } : {}), ...(dashboard ? { dashboard } : {}), ...(base ? { base } : {}) };
 });
-export const renameSavedLayout = (id: string, name: string) => { const n = cleanName(name); return !!n && edit(id, (s) => ({ ...s, name: n, updatedAt: Date.now() })); };
+/** Rename (SHL-15). Refused, with the reason in plain words, when the name is empty or another saved layout has it. */
+export function renameSavedLayoutChecked(id: string, name: string): { ok: true; name: string } | { ok: false; message: string } {
+  const cur = savedLayouts.value.find((s) => s.id === id);
+  if (!cur) return { ok: false, message: "That layout is no longer saved." };
+  const problem = renameProblem(savedLayouts.value, id, name);
+  if (problem) return { ok: false, message: problem };
+  const n = cleanName(name);
+  if (n !== cur.name) edit(id, (s) => ({ ...s, name: n, updatedAt: Date.now() }));
+  return { ok: true, name: n };
+}
+export const renameSavedLayout = (id: string, name: string) => renameSavedLayoutChecked(id, name).ok;
 export const deleteSavedLayout = (id: string) => edit(id, () => null);
+
+/**
+ * Delete with Undo (SHL-15): the layout goes at once and a toast offers Undo for LAYOUT_UNDO_MS, which puts it back as it
+ * was (same id, name, pin, contents and place in the list). Nothing else changes: panes on screen stay as they are.
+ */
+export function deleteSavedLayoutUndoable(id: string): boolean {
+  const cur = savedLayouts.value;
+  const index = cur.findIndex((s) => s.id === id);
+  const s = cur[index];
+  if (!s || !deleteSavedLayout(id)) return false;
+  toast(`Deleted “${s.name}”.`, { icon: "trash", action: "Undo", undo: true, ttl: LAYOUT_UNDO_MS, onAction: () => { restoreSavedLayout(s, index); } });
+  return true;
+}
+
+/** Bring a deleted layout back where it was. Refused, never evicting another, when the list is full. */
+export function restoreSavedLayout(s: SavedLayout, index: number): boolean {
+  const cur = savedLayouts.value;
+  if (cur.some((x) => x.id === s.id)) return false;
+  if (cur.length >= MAX_SAVED_LAYOUTS) {
+    toast(`You have ${MAX_SAVED_LAYOUTS} saved layouts, the most Mini keeps. Delete one to bring “${s.name}” back.`, { icon: "warn" });
+    return false;
+  }
+  persist(restoreSavedAt(cur, s, index));
+  toast(`“${s.name}” is back in your layouts.`, { icon: "check" });
+  return true;
+}
 
 /** How many views a saved layout opens. */
 export const appCount = (s: SavedLayout) => (s.panes?.length ?? 0) + (s.dock?.appId ? 1 : 0) + (s.sidePanel ? 1 : 0);
