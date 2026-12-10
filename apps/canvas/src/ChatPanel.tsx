@@ -112,15 +112,17 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     if (live.current) { setSaved(next); setRestored(false); }
   };
   const availableDraft = held?.consumesDraft && saved?.id === held.original ? undefined : saved;
-  const matchesDraft = (copy: SavedDraft) => draft === copy.text && encodeMentions(draft, picked) === encodeMentions(copy.text, copy.picked);
+  const matchesDraft = (copy: SavedDraft, composer = { text: draft, picked }) =>
+    composer.text === copy.text && encodeMentions(composer.text, composer.picked) === encodeMentions(copy.text, copy.picked);
   const saveDraft = () => write(async () => {
     const { text, picked } = currentDraft.current;
     if (chat.canWrite && text.trim()) await replace({ v: 1, id: crypto.randomUUID(), text, picked });
   });
   const discardDraft = () => write(async () => {
     if (!availableDraft) return;
+    const composer = currentDraft.current;
     await replace(undefined);
-    if (live.current && matchesDraft(availableDraft)) { editDraft("", []); setQuery(null); }
+    if (live.current && currentDraft.current === composer && matchesDraft(availableDraft, composer)) { editDraft("", []); setQuery(null); }
   });
   const close = () => { if (!writing.current) onClose(); };
   const dismissRefusal = async (clientId: string) => {
