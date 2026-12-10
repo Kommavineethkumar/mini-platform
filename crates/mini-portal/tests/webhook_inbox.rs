@@ -293,6 +293,142 @@ fn someone_elses_acknowledgement_removes_nothing() {
     assert_eq!(seqs(&drain(&p, &c.rahul, &id)), vec![1]);
 }
 
+/// The answer to an acknowledgement of `up_to`: `(status, detail.code, detail.readSeq, acked)`.
+fn try_ack(p: &TestPortal, token: &str, id: &str, up_to: i64) -> (u16, Option<String>, Option<i64>, Option<i64>) {
+    let (status, body) = p.post(&format!("/me/webhook-inboxes/{id}/ack"), token, json!({"upTo": up_to}));
+    let detail = &body["error"]["detail"];
+    (status, detail["code"].as_str().map(str::to_string), detail["readSeq"].as_i64(), body["acked"].as_i64())
+}
+
+fn past_read(read_seq: i64) -> (u16, Option<String>, Option<i64>, Option<i64>) {
+    (400, Some("ack_past_read".to_string()), Some(read_seq), None)
+}
+
+fn acked(n: i64) -> (u16, Option<String>, Option<i64>, Option<i64>) {
+    (200, None, None, Some(n))
+}
+
+/// `(readSeq, pending)` of an inbox as the listing shows it, which reads no delivery.
+fn read_mark(p: &TestPortal, token: &str, id: &str) -> (Option<i64>, Option<u64>) {
+    let list = p.ok(p.get("/me/webhook-inboxes", token));
+    let row = list["inboxes"].as_array().unwrap().iter().find(|i| i["id"] == id).unwrap().clone();
+    (row["readSeq"].as_i64(), row["pending"].as_u64())
+}
+
+#[test]
+fn an_acknowledgement_cannot_remove_what_no_drain_returned() {
+    let p = start();
+    let c = crew(&p);
+    let (id, path) = inbox(&p, &c.rahul);
+    let ack = |up_to: i64| try_ack(&p, &c.rahul, &id, up_to);
+    // Nothing was ever read: the number in the listing's `lastSeq` acknowledges nothing.
+    assert_eq!(hook_post(&p, &path, b"m1", &[]).status, 200);
+    assert_eq!(hook_post(&p, &path, b"m2", &[]).status, 200);
+    assert_eq!(read_mark(&p, &c.rahul, &id), (Some(0), Some(2)));
+    assert_eq!(ack(2), past_read(0));
+    assert_eq!(ack(1), past_read(0));
+    assert_eq!(read_mark(&p, &c.rahul, &id), (Some(0), Some(2)));
+
+    let page = p.ok(p.get(&format!("/me/webhook-inboxes/{id}/deliveries"), &c.rahul));
+    assert_eq!((seqs(page["deliveries"].as_array().unwrap()), page["readSeq"].as_i64(), page["lastSeq"].as_i64()), (vec![1, 2], Some(2), Some(2)));
+    // One arrives between the host's read and its acknowledgement, and the host sends a number higher than it read.
+    assert_eq!(hook_post(&p, &path, b"m3", &[]).status, 200);
+    assert_eq!(ack(3), past_read(2));
+    assert_eq!(read_mark(&p, &c.rahul, &id), (Some(2), Some(3)), "the refusal removed nothing");
+    // Past the newest delivery as well: that is the more specific answer, and the one given.
+    let (status, body) = p.post(&format!("/me/webhook-inboxes/{id}/ack"), &c.rahul, json!({"upTo": 4}));
+    assert_eq!((status, &body["error"]["code"], &body["error"]["detail"]), (400, &json!("invalid_input"), &json!({"code": "ack_past_last", "lastSeq": 3})));
+    assert_eq!(read_mark(&p, &c.rahul, &id), (Some(2), Some(3)));
+
+    // Up to exactly what was read goes; again, or an older number, is `200` and removes nothing.
+    assert_eq!(ack(2), acked(2));
+    for replay in [2, 1, 0] {
+        assert_eq!(ack(replay), acked(0), "upTo {replay}");
+    }
+    assert_eq!(ack(3), past_read(2));
+    assert_eq!(seqs(&drain(&p, &c.rahul, &id)), vec![3], "the unread delivery is still there");
+    assert_eq!(ack(3), acked(1));
+    assert_eq!(read_mark(&p, &c.rahul, &id), (Some(3), Some(0)));
+}
+
+#[test]
+fn a_short_page_allows_acknowledging_only_what_it_held() {
+    let p = start();
+    let c = crew(&p);
+    let (id, path) = inbox(&p, &c.rahul);
+    for n in 1..=3 {
+        assert_eq!(hook_post(&p, &path, format!("m{n}").as_bytes(), &[]).status, 200);
+    }
+    // Cut short by `limit`: the mark is the last delivery in the page, not the last one looked at.
+    let page = p.ok(p.get(&format!("/me/webhook-inboxes/{id}/deliveries?limit=1"), &c.rahul));
+    assert_eq!((seqs(page["deliveries"].as_array().unwrap()), page["more"].as_bool(), page["readSeq"].as_i64()), (vec![1], Some(true), Some(1)));
+    assert_eq!(try_ack(&p, &c.rahul, &id, 3), past_read(1));
+    assert_eq!(try_ack(&p, &c.rahul, &id, 2), past_read(1));
+    assert_eq!(try_ack(&p, &c.rahul, &id, 1), acked(1));
+    assert_eq!(read_mark(&p, &c.rahul, &id), (Some(1), Some(2)));
+    // A shorter page after a longer one does not take the mark back.
+    assert_eq!(seqs(&drain(&p, &c.rahul, &id)), vec![2, 3]);
+    let page = p.ok(p.get(&format!("/me/webhook-inboxes/{id}/deliveries?limit=1"), &c.rahul));
+    assert_eq!((seqs(page["deliveries"].as_array().unwrap()), page["readSeq"].as_i64()), (vec![2], Some(3)));
+
+    // Cut short by the bytes a page may carry: the same.
+    let (id, path) = inbox(&p, &c.rahul);
+    let big = vec![b'x'; 2_200_000];
+    assert_eq!(hook_post(&p, &path, &big, &[]).status, 200);
+    assert_eq!(hook_post(&p, &path, &big, &[]).status, 200);
+    let page = p.ok(p.get(&format!("/me/webhook-inboxes/{id}/deliveries"), &c.rahul));
+    assert_eq!((seqs(page["deliveries"].as_array().unwrap()), page["more"].as_bool(), page["readSeq"].as_i64()), (vec![1], Some(true), Some(1)));
+    assert_eq!(try_ack(&p, &c.rahul, &id, 2), past_read(1));
+    assert_eq!(try_ack(&p, &c.rahul, &id, 1), acked(1));
+    assert_eq!(seqs(&drain(&p, &c.rahul, &id)), vec![2]);
+}
+
+#[test]
+fn deliveries_that_age_out_neither_lower_the_read_mark_nor_block_an_acknowledgement() {
+    let p = start();
+    let c = crew(&p);
+    let (id, path) = inbox(&p, &c.rahul);
+    assert_eq!(hook_post(&p, &path, b"read, then stale", &[]).status, 200);
+    assert_eq!(hook_post(&p, &path, b"read, then stale too", &[]).status, 200);
+    assert_eq!(seqs(&drain(&p, &c.rahul, &id)), vec![1, 2]);
+    let now = mini_portal::mini_contract::now_ms();
+    assert_eq!(p.rt.block_on(mini_portal::sweep::run_once(&state(&p).store, now + MAX_AGE_MS + 60_000)).webhook_deliveries, Some(2));
+    // What the host read is gone before it acknowledged: the acknowledgement is still taken, and the mark stays.
+    assert_eq!(drain(&p, &c.rahul, &id), Vec::<Value>::new());
+    assert_eq!(read_mark(&p, &c.rahul, &id), (Some(2), Some(0)));
+    assert_eq!(try_ack(&p, &c.rahul, &id, 2), acked(0));
+
+    // One that aged out unread is not handed out, so it never raises the mark; the next one read does.
+    state(&p).set_webhook_inbox_limits(Limits { max_age_ms: 50, ..Limits::default() });
+    assert_eq!(hook_post(&p, &path, b"never read", &[]).status, 200);
+    std::thread::sleep(Duration::from_millis(120));
+    assert_eq!(drain(&p, &c.rahul, &id), Vec::<Value>::new());
+    assert_eq!(try_ack(&p, &c.rahul, &id, 3), past_read(2));
+    state(&p).set_webhook_inbox_limits(Limits { max_age_ms: 60_000, ..Limits::default() });
+    assert_eq!(hook_post(&p, &path, b"fresh", &[]).status, 200);
+    assert_eq!(seqs(&drain(&p, &c.rahul, &id)), vec![3, 4]);
+    assert_eq!(try_ack(&p, &c.rahul, &id, 4), acked(2));
+}
+
+#[test]
+fn two_drains_at_once_leave_the_mark_at_the_further_one() {
+    let p = start();
+    let c = crew(&p);
+    let (id, path) = inbox(&p, &c.rahul);
+    for n in 1..=4 {
+        assert_eq!(hook_post(&p, &path, format!("m{n}").as_bytes(), &[]).status, 200);
+    }
+    std::thread::scope(|s| {
+        for limit in [1, 3, 2, 1] {
+            let (p, c, id) = (&p, &c, &id);
+            s.spawn(move || p.ok(p.get(&format!("/me/webhook-inboxes/{id}/deliveries?limit={limit}"), &c.rahul)));
+        }
+    });
+    assert_eq!(read_mark(&p, &c.rahul, &id), (Some(3), Some(4)));
+    assert_eq!(try_ack(&p, &c.rahul, &id, 4), past_read(3));
+    assert_eq!(try_ack(&p, &c.rahul, &id, 3), acked(3));
+}
+
 #[test]
 fn an_empty_inbox_waits_a_bounded_time_for_a_delivery() {
     let p = start();
@@ -498,6 +634,7 @@ fn deliveries_survive_a_restart() {
         let body = b"\x00\xffkept on disk".to_vec();
         assert_eq!(hook_post(&p, &path, b"first", &[]).status, 200);
         assert_eq!(hook_post(&p, &path, &body, &[("x-hub-signature-256", "sha256=abc")]).status, 200);
+        assert_eq!(seqs(&drain(&p, &token, &id)), vec![1, 2]);
         p.ok(p.post(&format!("/me/webhook-inboxes/{id}/ack"), &token, json!({"upTo": 1})));
         (id, path, body)
     };
@@ -510,6 +647,31 @@ fn deliveries_survive_a_restart() {
     assert_eq!(hook_get(&p, &format!("{path}?hub.mode=subscribe&hub.verify_token={VERIFY}&hub.challenge=abc")).text(), "abc");
     assert_eq!(hook_post(&p, &path, b"after", &[]).status, 200);
     assert_eq!(seqs(&drain(&p, &token, &id)), vec![2, 3]);
+}
+
+#[test]
+fn the_read_mark_survives_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let login = |p: &TestPortal| p.ok(p.call("POST", "/auth/login", None, Some(json!({"email": "owner@acme.test", "password": "correct horse"}))))["token"].as_str().unwrap().to_string();
+    let id = {
+        let p = start_at(dir.path(), false, vec![]);
+        p.register("owner@acme.test", "Owner", None);
+        let token = login(&p);
+        let (id, path) = inbox(&p, &token);
+        for n in 1..=3 {
+            assert_eq!(hook_post(&p, &path, format!("m{n}").as_bytes(), &[]).status, 200);
+        }
+        let page = p.ok(p.get(&format!("/me/webhook-inboxes/{id}/deliveries?limit=2"), &token));
+        assert_eq!(seqs(page["deliveries"].as_array().unwrap()), vec![1, 2]);
+        id
+    };
+    // The host read two before the portal went down, and acknowledges them to the portal that came back.
+    let p = start_at(dir.path(), false, vec![]);
+    let token = login(&p);
+    assert_eq!(read_mark(&p, &token, &id), (Some(2), Some(3)));
+    assert_eq!(try_ack(&p, &token, &id, 3), past_read(2));
+    assert_eq!(try_ack(&p, &token, &id, 2), acked(2));
+    assert_eq!(seqs(&drain(&p, &token, &id)), vec![3]);
 }
 
 // ---------------------------------------------------------------- the per-caller limit and the unread body

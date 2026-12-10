@@ -15,6 +15,9 @@ pub struct WebhookInbox {
     pub created_at: i64,
     /// The sequence number of the newest delivery ever stored (0 before the first). Never goes down.
     pub last_seq: i64,
+    /// The highest sequence number a drain has returned to the owner (0 before the first). Never goes down, and an
+    /// acknowledgement cannot pass it: `acked_seq <= read_seq <= last_seq`.
+    pub read_seq: i64,
     /// The highest sequence number the owner acknowledged.
     pub acked_seq: i64,
     pub last_received_at: Option<i64>,
@@ -44,6 +47,8 @@ pub trait WebhookInboxTx {
     fn webhook_delivery_push(&mut self, inbox_id: &str, received_at: i64, headers: &str, body: &[u8]) -> MiniResult<Option<i64>>;
     /// The oldest `limit` deliveries received after `after`, in sequence order.
     fn webhook_inbox_deliveries(&mut self, inbox_id: &str, after: i64, limit: usize) -> MiniResult<Vec<WebhookDelivery>>;
+    /// Records that a drain returned the deliveries up to and including `seq`. The mark only ever goes up.
+    fn webhook_inbox_mark_read(&mut self, inbox_id: &str, seq: i64) -> MiniResult<()>;
     /// Removes the deliveries up to and including `up_to` and remembers it; returns how many went.
     fn webhook_deliveries_ack(&mut self, inbox_id: &str, up_to: i64) -> MiniResult<u64>;
     /// Whether any inbox holds a delivery received at or before `cutoff`.

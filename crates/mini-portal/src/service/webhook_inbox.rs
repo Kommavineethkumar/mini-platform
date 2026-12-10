@@ -91,6 +91,7 @@ fn view(tx: &mut dyn Tx, inbox: &WebhookInbox, limits: &Limits, now: i64) -> Min
         "label": inbox.label,
         "createdAt": inbox.created_at,
         "lastSeq": inbox.last_seq,
+        "readSeq": inbox.read_seq,
         "ackedSeq": inbox.acked_seq,
         "lastReceivedAt": inbox.last_received_at,
         "pending": pending,
@@ -129,6 +130,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, body: &Value, limits: &Limits, publi
         label: label.to_string(),
         created_at: now,
         last_seq: 0,
+        read_seq: 0,
         acked_seq: 0,
         last_received_at: None,
     };
@@ -169,6 +171,10 @@ fn delivery_view(d: WebhookDelivery) -> Value {
 }
 
 /// `GET /me/webhook-inboxes/{id}/deliveries`: the oldest waiting deliveries, in order. Reading removes nothing.
+///
+/// It does move the inbox's read mark up to the last delivery of the page it answers with (the page as cut by `limit`
+/// and by [`MAX_PAGE_BYTES`], not the rows looked at), in this same transaction: that mark is what an acknowledgement
+/// may reach. So this takes a write transaction.
 pub fn pending(tx: &mut dyn Tx, user: &User, id: &str, limit: usize, limits: &Limits, now: i64) -> MiniResult<Value> {
     let inbox = owned(tx, user, id)?;
     let limit = limit.clamp(1, MAX_PAGE);
@@ -185,10 +191,16 @@ pub fn pending(tx: &mut dyn Tx, user: &User, id: &str, limit: usize, limits: &Li
     }
     more |= keep < rows.len();
     rows.truncate(keep);
+    let mut read_seq = inbox.read_seq;
+    if let Some(last) = rows.last().map(|d| d.seq).filter(|seq| *seq > read_seq) {
+        tx.webhook_inbox_mark_read(&inbox.id, last)?;
+        read_seq = last;
+    }
     Ok(json!({
         "deliveries": rows.into_iter().map(delivery_view).collect::<Vec<_>>(),
         "more": more,
         "ackedSeq": inbox.acked_seq,
+        "readSeq": read_seq,
         "lastSeq": inbox.last_seq,
     }))
 }
@@ -196,13 +208,19 @@ pub fn pending(tx: &mut dyn Tx, user: &User, id: &str, limit: usize, limits: &Li
 /// `POST /me/webhook-inboxes/{id}/ack` `{upTo}`: removes the deliveries up to and including that sequence number.
 ///
 /// Sending it again, or sending an older number, removes nothing and is not an error (the answer to the first may
-/// have been lost). A number the inbox has not given out yet is refused: accepting it would acknowledge deliveries
-/// the host has never seen.
+/// have been lost). A number the inbox has not given out yet is refused (`ack_past_last`), and so is one past the
+/// read mark (`ack_past_read`): accepting either would discard deliveries no drain has returned, one that arrived
+/// after the host's last read among them. Every number past `last_seq` is also past the mark; `ack_past_last` is
+/// the answer then, being the more specific.
 pub fn ack(tx: &mut dyn Tx, user: &User, id: &str, body: &Value) -> MiniResult<Value> {
     let inbox = owned(tx, user, id)?;
     let up_to = body.get("upTo").and_then(Value::as_i64).filter(|n| *n >= 0).ok_or_else(|| MiniError::invalid("upTo must be a sequence number."))?;
     if up_to > inbox.last_seq {
         return Err(MiniError::invalid("upTo is past the newest delivery of this inbox.").with_detail(json!({"code": "ack_past_last", "lastSeq": inbox.last_seq})));
+    }
+    if up_to > inbox.read_seq {
+        return Err(MiniError::invalid("upTo is past the newest delivery this inbox has handed out. Read the deliveries first.")
+            .with_detail(json!({"code": "ack_past_read", "readSeq": inbox.read_seq})));
     }
     let removed = tx.webhook_deliveries_ack(&inbox.id, up_to)?;
     Ok(json!({"acked": removed, "ackedSeq": inbox.acked_seq.max(up_to)}))
@@ -320,6 +338,7 @@ mod tests {
             label: String::new(),
             created_at: 1,
             last_seq: 0,
+            read_seq: 0,
             acked_seq: 0,
             last_received_at: None,
         }

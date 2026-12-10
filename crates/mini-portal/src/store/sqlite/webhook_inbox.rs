@@ -1,5 +1,5 @@
 //! SQLite side of [`WebhookInboxTx`] (tables `webhook_inboxes`, `webhook_inbox_deliveries`; migration
-//! `webhook_inboxes`).
+//! `webhook_inboxes`; `webhook_inboxes.read_seq` is added by the hook of migration `webhook_inbox_read_seq`).
 //!
 //! `size` sits before `headers` and `body` in a delivery row so that counting an inbox's bytes never follows a body's
 //! overflow pages. A delivery's number comes from its inbox row (`last_seq`), not from the rows that are left, so a
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS webhook_inbox_deliveries(
 CREATE INDEX IF NOT EXISTS webhook_inbox_deliveries_received ON webhook_inbox_deliveries(received_at);
 "#;
 
-const INBOX: &str = "SELECT id, user_id, key_hash, verify_hash, label, created_at, last_seq, acked_seq, last_received_at FROM webhook_inboxes";
+const INBOX: &str = "SELECT id, user_id, key_hash, verify_hash, label, created_at, last_seq, acked_seq, last_received_at, read_seq FROM webhook_inboxes";
 
 fn inbox(r: &Row) -> rusqlite::Result<WebhookInbox> {
     Ok(WebhookInbox {
@@ -46,15 +46,16 @@ fn inbox(r: &Row) -> rusqlite::Result<WebhookInbox> {
         last_seq: r.get(6)?,
         acked_seq: r.get(7)?,
         last_received_at: r.get(8)?,
+        read_seq: r.get(9)?,
     })
 }
 
 impl WebhookInboxTx for SqliteTx<'_> {
     fn webhook_inbox_insert(&mut self, i: &WebhookInbox) -> MiniResult<()> {
         self.exec(
-            "INSERT INTO webhook_inboxes(id, user_id, key_hash, verify_hash, label, created_at, last_seq, acked_seq, last_received_at) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-            params![i.id, i.user_id, i.key_hash, i.verify_hash, i.label, i.created_at, i.last_seq, i.acked_seq, i.last_received_at],
+            "INSERT INTO webhook_inboxes(id, user_id, key_hash, verify_hash, label, created_at, last_seq, acked_seq, last_received_at, read_seq) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![i.id, i.user_id, i.key_hash, i.verify_hash, i.label, i.created_at, i.last_seq, i.acked_seq, i.last_received_at, i.read_seq],
         )?;
         Ok(())
     }
@@ -101,6 +102,10 @@ impl WebhookInboxTx for SqliteTx<'_> {
             params![inbox_id, after, limit as i64],
             |r| Ok(WebhookDelivery { seq: r.get(0)?, received_at: r.get(1)?, headers: r.get(2)?, body: r.get(3)? }),
         )
+    }
+    fn webhook_inbox_mark_read(&mut self, inbox_id: &str, seq: i64) -> MiniResult<()> {
+        self.exec("UPDATE webhook_inboxes SET read_seq = MAX(read_seq, ?2) WHERE id = ?1", params![inbox_id, seq])?;
+        Ok(())
     }
     fn webhook_deliveries_ack(&mut self, inbox_id: &str, up_to: i64) -> MiniResult<u64> {
         self.exec("UPDATE webhook_inboxes SET acked_seq = MAX(acked_seq, ?2) WHERE id = ?1", params![inbox_id, up_to])?;

@@ -69,7 +69,8 @@ async fn deliveries(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<
     let limit = q.limit.unwrap_or(svc::DEFAULT_PAGE);
     let read = || {
         let (user, id, limits) = (c.user.clone(), id.clone(), hub.limits());
-        s.store.read(move |tx| svc::pending(tx, &user, &id, limit, &limits, now_ms()))
+        // A write: the page and the inbox's read mark, which an acknowledgement may not pass, are one step.
+        s.store.write(move |tx| svc::pending(tx, &user, &id, limit, &limits, now_ms()))
     };
     let has_some = |v: &Value| v["deliveries"].as_array().is_some_and(|d| !d.is_empty());
     // This first read is also what shows the inbox is the caller's, before they take a place among its waiters.
