@@ -446,11 +446,62 @@ extern "C" {
     fn CGEventCreateScrollWheelEvent2(source: *const std::ffi::c_void, units: u32, count: u32, vertical: i32, horizontal: i32, third: i32) -> *mut std::ffi::c_void;
     fn CGEventSetLocation(event: *mut std::ffi::c_void, point: NSPoint);
     fn CGEventSetFlags(event: *mut std::ffi::c_void, flags: u64);
+    fn CGEventCreateKeyboardEvent(source: *const std::ffi::c_void, virtual_key: u16, key_down: bool) -> *mut std::ffi::c_void;
+    fn CGEventPostToPid(pid: i32, event: *mut std::ffi::c_void);
+    fn CGPreflightPostEventAccess() -> bool;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     fn CFRelease(object: *const std::ffi::c_void);
+}
+
+/// Why [`post_os_key`] sent nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OsKeyRefusal {
+    /// macOS has not let this process post events (Privacy & Security > Accessibility).
+    NotPermitted,
+    /// The key has no hardware code on a Mac keyboard.
+    NoKeyCode(String),
+    /// The OS did not make the event.
+    NotCreated,
+}
+
+impl std::fmt::Display for OsKeyRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OsKeyRefusal::NotPermitted => f.write_str("macOS has not allowed this process to post key events (System Settings > Privacy & Security > Accessibility)."),
+            OsKeyRefusal::NoKeyCode(code) => write!(f, "The key {code} has no hardware code on macOS."),
+            OsKeyRefusal::NotCreated => f.write_str("macOS could not create the key event."),
+        }
+    }
+}
+
+/// Press and release one key through the OS, held modifiers included: a Quartz event posted to this process, which
+/// arrives in the app's event queue like a key from the keyboard and takes AppKit's own route from there (key
+/// equivalents, the menu bar, then the first responder). [`send_input`] cannot stand in for that: it decides the route
+/// itself. Only this process receives the event, whatever is in front. Tests and tools only.
+pub fn post_os_key(key: &automation::Key, mods: automation::Mods) -> Result<(), OsKeyRefusal> {
+    let code = mackeys::key_code(&key.code).ok_or_else(|| OsKeyRefusal::NoKeyCode(key.code.clone()))?;
+    // SAFETY: a plain query with no arguments.
+    if !unsafe { CGPreflightPostEventAccess() } {
+        return Err(OsKeyRefusal::NotPermitted);
+    }
+    let flags = mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta) as u64;
+    let pid = std::process::id() as i32;
+    for down in [true, false] {
+        // SAFETY: a null source is allowed; the event is ours until released, and posting copies it.
+        unsafe {
+            let event = CGEventCreateKeyboardEvent(std::ptr::null(), code, down);
+            if event.is_null() {
+                return Err(OsKeyRefusal::NotCreated);
+            }
+            CGEventSetFlags(event, flags);
+            CGEventPostToPid(pid, event);
+            CFRelease(event.cast_const());
+        }
+    }
+    Ok(())
 }
 
 fn wheel_delta(value: f64) -> Option<i32> {

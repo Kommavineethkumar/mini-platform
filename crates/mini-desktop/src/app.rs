@@ -360,6 +360,26 @@ impl Ready {
         tokio::time::timeout(Duration::from_secs(10), rx).await.map_err(|_| "The window did not answer.".to_string())?.map_err(|_| "The window closed before it answered.".to_string())?
     }
 
+    /// Press and release one key through the OS (macOS: a Quartz event posted to this process), so it takes the route a
+    /// key from the keyboard takes: key equivalents, the menu bar, then whatever has the keyboard. [`Ready::shell_input`]
+    /// routes a key itself and cannot show which of them gets it. The error is `{ reason, message }`: `permission` when
+    /// the OS has not let this process post events, `unsupported` elsewhere (tests and tools only).
+    pub fn os_key(&self, key: &crate::automation::Key, mods: crate::automation::Mods) -> Result<(), Value> {
+        #[cfg(target_os = "macos")]
+        {
+            use crate::auto_mac_ui::OsKeyRefusal;
+            crate::auto_mac_ui::post_os_key(key, mods).map_err(|why| {
+                let reason = if why == OsKeyRefusal::NotPermitted { "permission" } else { "unsupported" };
+                serde_json::json!({ "reason": reason, "message": why.to_string() })
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (key, mods);
+            Err(serde_json::json!({ "reason": "unsupported", "message": "Keys can be sent through the OS on macOS only." }))
+        }
+    }
+
     /// A picture of the shell view of window `window` as it is drawn, app frames included: base64 in
     /// [`crate::occlusion::SNAPSHOT_FORMAT`] (tests and tools only).
     pub async fn shell_capture(&self, window: &str) -> Result<String, String> {
