@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlatformKind } from "@mini/kit";
-import { ariaKeys, BINDINGS, matchKey, shownKeys, spokenKeys, type CommandId, type KeyBinding, type KeyLike } from "../src/keys";
+import { ariaKeys, BINDINGS, findBindings, matchKey, shownKeys, spokenKeys, type CommandId, type KeyBinding, type KeyLike } from "../src/keys";
 
 const ctx = { ready: true, typing: false, view: "page", presenting: false } as const;
 const k = (key: string, m: Partial<KeyLike> = {}): KeyLike => ({ key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...m });
@@ -217,5 +217,54 @@ describe("Print: Mod+P (19b-f)", () => {
     expect(BINDINGS.find((b) => b.id === "print")).toMatchObject({ label: "Print", group: "Tools" });
     expect(spokenKeys("print", "mac")).toEqual(["Command P"]);
     expect(spokenKeys("print", "windows")).toEqual(["Control P"]);
+  });
+});
+
+describe("findBindings: the sheet's Find a shortcut field (APP-READER-12)", () => {
+  const ids = (q: string, platform: PlatformKind = "mac") => findBindings(q, platform).map((b) => b.id);
+  const withKeys = BINDINGS.filter((b) => b.keys.length > 0).map((b) => b.id);
+
+  it("keeps every binding with keys, in table order, for an empty or blank query", () => {
+    expect(ids("")).toEqual(withKeys);
+    expect(ids("   ")).toEqual(withKeys);
+  });
+  it("never finds a binding the sheet does not show (no keys)", () => {
+    expect(ids("rotate left")).toEqual([]);
+    expect(ids("save a copy")).toEqual([]);
+    expect(ids("rotate")).toEqual(["rotateRight"]);
+  });
+  it("finds by part of a label, ignoring case", () => {
+    expect(ids("pres")).toEqual(["present"]);
+    expect(ids("ZOOM")).toEqual(["sizeUp", "sizeDown", "zoomReset"]);
+  });
+  it("needs every word, each anywhere in the row", () => {
+    expect(ids("zoom out")).toEqual(["sizeDown"]);
+    expect(ids("page next")).toEqual(["next"]);
+    expect(ids("zoom nothing-like-this")).toEqual([]);
+  });
+  it("finds by group and by the view a binding works in", () => {
+    expect(ids("tools")).toEqual(BINDINGS.filter((b) => b.group === "Tools" && b.keys.length > 0).map((b) => b.id));
+    expect(ids("page view")).toEqual(BINDINGS.filter((b) => b.view === "page" && b.keys.length > 0).map((b) => b.id));
+  });
+  it("finds by a key as each platform draws it", () => {
+    expect(ids("⌘F", "mac")).toEqual(["find"]);
+    expect(ids("⌘F", "windows")).toEqual([]);
+    expect(ids("ctrl+f", "windows")).toEqual(["find"]);
+    expect(ids("⇧P", "mac")).toEqual(["present"]);
+    expect(ids("→")).toEqual(["next"]);
+  });
+  it("finds by a key as a screen reader says it, and by the key itself", () => {
+    expect(ids("question mark")).toEqual(["shortcuts"]);
+    expect(ids("?")).toEqual(["shortcuts"]);
+    expect(ids("right arrow")).toEqual(["next"]);
+    expect(ids("command i", "mac")).toEqual(["properties"]);
+    expect(ids("control i", "windows")).toEqual(["properties"]);
+  });
+  it("takes a one-character word as a key, not as the start of a label's word", () => {
+    expect(ids("p")).toEqual(["prev", "present", "print"]);
+    expect(ids("0")).toEqual(["zoomReset"]);
+    expect(ids("+")).toEqual(["sizeUp"]);
+    expect(ids("f", "windows")).toEqual(["find"]);
+    expect(ids("pr")).toEqual(["prev", "present", "properties", "print"]);
   });
 });

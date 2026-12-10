@@ -2863,3 +2863,33 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   BlockWords.tsx, index.tsx (`CatalogCard`, the Installed tab's `noteOf`), AppDetail.tsx, library.css (`.lib-block`);
   state/labs.ts and labSignals.ts, pages/settings/search.ts. Tests: pages/library/blockLine.test.ts,
   pages/tests/library.libblocked.ui.test.ts, state/labs.ui.test.ts.
+
+## Flow APP-READER-12: the Reader's Keyboard shortcuts sheet, with Find a shortcut (`browse.html#flow=APP-READER-12`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right about the one gap): the Reader app's sheet
+  (apps/reader/src/Shortcuts.tsx) is drawn from the same key table the handler matches (`BINDINGS` and `matchKey` in
+  apps/reader/src/keys.ts), grouped Navigate, View, Find, Tools, each key as the platform writes it (⌘F or Ctrl+F) with a
+  spoken form beside it. ? opens it with or without a document, More → Keyboard shortcuts and the start screen's button open
+  it, ? typed into a field does nothing (`matchKey` drops a plain key while typing), and the kit `Sheet` closes on Escape and
+  gives focus back to what had it.
+- Built: the missing step, "find a binding". A "Find a shortcut" field heads the sheet and takes focus when it opens; it keeps
+  the rows whose label, group, view ("Page view") or keys, drawn ("⌘F", "Ctrl+F", "→") or said ("Command F", "question mark"),
+  hold every word typed. A one-character word is a key, not the start of a word, so "p" finds what P does and "command i" finds
+  Properties alone. Rows keep their group headings; a live line says how many it found, and shows "No shortcut matches …"
+  when none. The query starts empty each time the sheet opens. Matching is `findBindings` in keys.ts, beside the table, so the
+  search cannot drift from the keys either. Keys typed into the field stay in the field: the Reader's keys are already off
+  while the sheet is up.
+- On by default: it is part of an app that already shipped, needs nothing from the Rust host, sends nothing anywhere and gives
+  the agent nothing, so there is no Labs entry.
+- Not done, on purpose: the shell's Settings → Shortcuts page lists Mini's own actions and "Open <app>" per app, not keys
+  inside apps, so the Reader's keys are not listed there (the brief asked for that only if the page lists app keys). The
+  brief named the groups Reading, Pages, Highlights and notes, Find; the Reader's table has no highlight or note keys, so its
+  own groups stay. The Browser's Typeset Reader (apps/browser/src/ui/Typeset.tsx) turns pages with the arrows, Page Up and
+  Down, Space and Home and End through `keyTurn` in core/typesetPages.ts; that is another app, not APP-READER-12, and has no
+  sheet yet.
+- Code: apps/reader/src/keys.ts (`findBindings`, `VIEW_NAME`), apps/reader/src/Shortcuts.tsx, apps/reader/src/styles.css
+  (`.shortcuts-find`, `.shortcuts-none`). Tests: apps/reader/test/keys.test.ts (findBindings: words, groups, views, keys as
+  drawn and said per platform, one-character keys, keyless rows never found), test/shortcuts.test.tsx (the field, focus,
+  rows equal to findBindings group by group, the live count and the empty line, Escape), test/app-keys.test.tsx (the whole App:
+  ? opens with focus in the field, Escape closes and gives focus back to More, keys typed in the field do nothing in the Reader,
+  ? in another field opens nothing, More → Keyboard shortcuts, the query empty again on reopening).
