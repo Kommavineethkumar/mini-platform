@@ -693,13 +693,30 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   today−7); no network, no model, no new worker call; it never writes a record. It is shown on the Patterns page alone: the two
   `private` widgets and the agent-callable `capital.analytics.weekly.v1` are untouched, so the sentences never appear where
   Capital's numbers are marked private. Capital has no in-app "hide numbers" mode to honour.
-- Not built: a Sentences/Numbers switch or hiding the table in a narrow pane (the sentences simply sit above the table); a
-  sentence in the widgets (they are private); comparing more than the week before; other languages (the templates are
-  English). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): off shows figures only; on, a sentence above the
-  figures whose number opens what it rests on; off again removes it.
-- Code: apps/capital/src/sentences.ts (pure rules and templates), src/PlainSentences.tsx, PatternsView.tsx (`data-ref` rows and
-  the lit row), App.tsx (setting followed live), the `.cw-*` rules in src/styles.css, manifest `settings`. Tests:
-  test/sentences.test.ts, test/ui.sentences.test.tsx.
+- Follow-up, the Sentences / Numbers switch (same `labsCapitalWords` switch, off by default): beside the page title, the kit's
+  segmented control (`Segmented`, label "Show": Both, Sentences, Numbers; arrow keys, Home and End move it). Both is the default
+  and is the page as before; Sentences shows the sentences alone (the recommendation line, tiles and lists go with the numbers);
+  Numbers shows the page as it is with the lab off. The choice is remembered on this device only, in Capital's own localStorage
+  (`capital.labsCapitalWords.view`); anything unreadable or unknown reads as Both, and a blocked store keeps it for the visit.
+- Narrow pane: when Capital's frame is 639px wide or less (`(max-width: 639px)`, followed live as the pane is resized), Both puts
+  the sentences first and folds the numbers under a "Show the numbers" disclosure ("Hide the numbers" when open); the switch
+  still works (Numbers shows them in full, Sentences shows none). The mock's other half, the table appearing only when there
+  is width, is this fold.
+- Sentence-to-row links: each sentence has a "Show rows" toggle (`aria-pressed`; a click on the sentence's words does the
+  same) that lights every row of the numbers the sentence was built from at once (`sentenceRows`: each figure's `ref`, once),
+  scrolls the first into view, unfolds the numbers in a narrow pane, and says "Lit in the numbers: Learning, Closed hours." in a
+  polite status line. Pressing it again, another sentence or Escape clears it; a number still lights its own one row. With
+  Sentences alone there are no rows on screen, so the toggle is not offered.
+- Not built: a sentence in the widgets (they are private); comparing more than the week before; other languages (the templates
+  are English); remembering whether the fold was open. The app catalog (packages/catalog.json) still carries the setting's
+  older description until the next repack. Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): off shows figures only;
+  on, a sentence above the figures whose number opens what it rests on; off again removes it (the e2e does not yet press the
+  switch, the fold or Show rows).
+- Code: apps/capital/src/sentences.ts (pure rules and templates, `sentenceRows`), src/wordsView.ts (the switch's choices, the
+  device store and the layout per choice and width), src/PlainSentences.tsx (Show rows, the status line), PatternsView.tsx (the
+  switch, the narrow fold, `data-ref` rows and the lit rows), App.tsx (setting followed live), the `.cw-*` rules in
+  src/styles.css, manifest `settings`. Tests: test/sentences.test.ts, test/ui.sentences.test.tsx, test/wordsView.test.ts,
+  test/ui.wordsview.test.tsx.
 
 ## The day as a river (apps hub, Labs `river`, Schedule's own `labsRiver`, off by default)
 
