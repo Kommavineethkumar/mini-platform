@@ -53,6 +53,7 @@ export interface SessionStoreOptions { delayMs?: number; log?: (msg: string, err
 export class SessionStore {
   private pending = new Map<string, OpenSession | null>();
   private writes = new Map<string, Promise<void>>();
+  private failed = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private delay: number;
   private log: (msg: string, err: unknown) => void;
@@ -85,10 +86,19 @@ export class SessionStore {
       const run = () => (s ? kv.set(key, s, ws) : kv.delete(key, ws));
       const prev = this.writes.get(ws);
       const next: Promise<void> = (prev ? prev.then(run) : (async () => run())())
-        .catch((e) => this.log(`could not save the open tabs of ${ws}`, e))
+        .then(() => { this.failed.delete(ws); }, (e) => {
+          this.failed.add(ws);
+          this.log(`could not save the open tabs of ${ws}`, e);
+        })
         .finally(() => { if (this.writes.get(ws) === next) this.writes.delete(ws); });
       this.writes.set(ws, next);
     }
+  }
+
+  async confirmed(workspace: string): Promise<boolean> {
+    this.flush();
+    while (this.writes.has(workspace)) await this.writes.get(workspace);
+    return !!this.kv && !this.failed.has(workspace) && !this.pending.has(workspace);
   }
 
   /**

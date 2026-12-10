@@ -185,3 +185,26 @@ it("a late restore does not close or displace tabs the user opened meanwhile", a
   hide(); await flush();
   expect((kvHost.data.get(slot("ws-a")) as { paths: string[] }).paths.sort()).toEqual(["a.txt", "c.txt"]);
 });
+
+it("recovers an edited file after the frame is removed with no browser storage", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => { const v = view(); v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: "unsaved" } }); });
+  hide(); await flush(); unmount(); localStorage.clear();
+  await mount();
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe("unsaved"));
+  expect(root.querySelector('[aria-label="Unsaved changes"]')).toBeTruthy();
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it("retains the draft and offers comparison when disk changed during eviction", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => { const v = view(); v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: "private changes" } }); });
+  hide(); await flush(); unmount(); localStorage.clear();
+  disk["a.txt"] = "updated on disk";
+  mocks.stat.mockResolvedValue({ kind: "file", size: disk["a.txt"].length, mtime: 2 });
+  await mount();
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe("private changes"));
+  expect(root.textContent).toContain("Compare versions");
+  expect(root.textContent).toContain("Save a copy");
+  expect(mocks.write).not.toHaveBeenCalled();
+});

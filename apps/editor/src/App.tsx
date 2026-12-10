@@ -6,7 +6,8 @@ import { kinSourceOf } from "@mini/types";
 import { Banner, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
-import { DraftSaver, DraftStore, browserStorage, shouldRestore } from "./drafts";
+import { DraftSaver, DraftStore, browserStorage } from "./drafts";
+import { HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
 import { explain, fsx, indexFiles, isNoWorkspace, isNotText, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
@@ -176,7 +177,16 @@ export function App() {
   /** Whether work begun under workspace sequence `seq` may still change what is shown: not after a workspace switch, nor once the app is gone. */
   const live = (seq: number): boolean => mounted.current && seq === contextSeq.current;
 
-  const store = useMemo(() => new DraftStore(browserStorage()), []);
+  const [draftProblems, setDraftProblems] = useState(new Map<string, string>());
+  const store = useMemo(() => new HostDraftStore(mini.kv, new DraftStore(browserStorage()), (ws, path, problem) => {
+    if (!mounted.current || wsRef.current !== ws) return;
+    setDraftProblems((current) => {
+      if (current.get(path) === (problem ?? undefined)) return current;
+      const next = new Map(current);
+      if (problem) next.set(path, problem); else next.delete(path);
+      return next;
+    });
+  }), []);
   const saver = useMemo(() => new DraftSaver(store), [store]);
   const flights = useMemo(() => new Flights(), []);
   const openTabs = useMemo(() => new SessionStore(mini.kv, browserStorage()), []);
@@ -191,7 +201,7 @@ export function App() {
   const draftSource = (ws: string, path: string) => {
     const st = stateOf(path), base = saved.current.get(path), t = tabsRef.current.find((x) => x.path === path);
     if (!st || !base || !t || wsRef.current !== ws || st.doc.eq(base)) return null;
-    return { text: st.doc.toString(), mtime: t.mtime };
+    return { text: st.doc.toString(), mtime: t.mtime, external: t.external };
   };
 
   // ------------------------------------------------------------------ editor view
@@ -371,15 +381,19 @@ export function App() {
     // The wait may have outlasted the workspace, the Editor, or another open of this same file: nothing below may run for a stale one.
     checkContext();
     if (tabsRef.current.some((t) => t.path === path)) return null;
-    // An unsaved draft from an earlier session comes back when it is newer than the file; an older one is dropped.
-    const ws = wsRef.current, draft = store.load(ws, path);
-    const restore = shouldRestore(draft, { text, mtime: toMs(st.mtime) }) ? draft : null;
+    // Preserve both versions after a disk change. The existing compare/copy UI blocks
+    // an ordinary save until the user decides what to do with the conflicting draft.
+    const ws = wsRef.current, draft = await store.load(ws, path);
+    checkContext();
+    if (tabsRef.current.some((t) => t.path === path)) return null;
+    const restore = draft && draft.text !== text ? draft : null;
+    const changed = restore && (restore.external || toMs(restore.mtime) !== toMs(st.mtime));
     if (draft && !restore) store.clear(ws, path);
     const s = newState(core, restore ? restore.text : text, lang, path);
     const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
     const dirty = !s.doc.eq(disk);
     states.current.set(path, s); saved.current.set(path, disk);
-    return { path, name, lang, dirty, mtime: st.mtime, kind: "text", ...(dirty && restore ? { restored: restore.at } : {}) };
+    return { path, name, lang, dirty, mtime: st.mtime, kind: "text", ...(dirty && restore ? { restored: restore.at, external: !!changed } : {}) };
   }, [store]);
 
   const revealInTree = useCallback((path: string) => {
@@ -710,11 +724,13 @@ export function App() {
       const current = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
       if (current && tabsRef.current.some((t) => t.path === draftPath)) {
         const clean = current.doc.eq(state.doc);
+        store.created(wsRef.current, path);
         states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc);
         seamFollow.current.rename(draftPath, path);
         tabsRef.current = tabsRef.current.map((t) => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t);
         setTabs(tabsRef.current);
         if (activeRef.current === draftPath) { activeRef.current = path; setActive(path); }
+        if (!clean) { const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); }
         if (closeAfter && clean) doClose(path);
       }
       setSaveAs(null); refreshTree(); mini.ui.toast(`Saved ${basename(path)}`);
@@ -1048,7 +1064,10 @@ export function App() {
       const st = await fsx.stat(path).catch((e: unknown) => { if ((e as { code?: string })?.code === "not_found") return null; throw e; });
       return !st || st.exists === false || st.kind === "dir" ? null : fsx.read(path);
     },
-    unsaved: (path) => isEdited(path) || !!store.load(wsRef.current, path),
+    unsaved: async (path) => {
+      const seq = contextSeq.current;
+      return isEdited(path) || await store.hasDraft(wsRef.current, path) || !live(seq) || isEdited(path);
+    },
     remove: (path) => mini.fs.remove(toHostPath(path)),
     changed: () => { if (mounted.current) refreshTree(); },
   };
@@ -1202,6 +1221,19 @@ export function App() {
     });
     const onFocus = () => { if (!hidden) void checkExternal(); };
     const onHide = () => { saver.flush(); openTabs.flush(); };
+    // A parked frame can be the only copy of an unsaved edit. Acknowledge only after
+    // the host has stored the exact document revisions we saw when asked.
+    const offCheckpoint = mini.handle("view.checkpoint.v1", async () => {
+      const ws = wsRef.current, seq = contextSeq.current;
+      const dirty = () => tabsRef.current.filter((t) => t.draft || t.dirty || isEdited(t.path));
+      const before = dirty().map((t) => ({ path: t.path, doc: stateOf(t.path)?.doc, draft: t.draft }));
+      onHide();
+      if (!before.length) return { saved: true };
+      if (before.some((t) => t.draft || !t.doc)) return { saved: false };
+      const ok = await Promise.all([openTabs.confirmed(ws), ...before.map((t) => store.confirmed(ws, t.path, t.doc!.toString()))]);
+      return { saved: live(seq) && ok.every(Boolean) && dirty().length === before.length &&
+        before.every((t) => stateOf(t.path)?.doc === t.doc) };
+    });
     window.addEventListener("focus", onFocus);
     window.addEventListener("pagehide", onHide);
     const offCtx = mini.on("context", (ctx) => {
@@ -1210,6 +1242,7 @@ export function App() {
       restoring.current = true; // the cleared tab list below belongs to no workspace: keep it from overwriting either one
       restoreOwed.current = false; owedDrafts.current = []; // what a failed editor load left waiting belonged to the workspace being left
       contextSeq.current++;
+      setDraftProblems(new Map());
       wsRef.current = ctx?.workspace ?? mini.context.workspace;
       askSeq.current++;
       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
@@ -1253,7 +1286,7 @@ export function App() {
       else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
     };
     window.addEventListener("keydown", key);
-    return () => { saver.flush(); openTabs.flush(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offIntent(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
+    return () => { saver.flush(); openTabs.flush(); offCheckpoint(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offIntent(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
   }, []);
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
@@ -1349,6 +1382,9 @@ export function App() {
         )}
 
         {error && <div style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>}
+        {Array.from(draftProblems, ([path, problem]) => (
+          <Banner key={path} class="ed-ext" layout="bleed" role="alert" tone="warn">{basename(path)} · {problem}</Banner>
+        ))}
         {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => { reviewChoice.current++; setReview(null); }} /></div>}
         {tab?.sourceUrl && <Banner class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>}
         {tab?.external && (

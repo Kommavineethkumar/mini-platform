@@ -56,7 +56,7 @@ export interface DuplicateDeps {
   /** A file's text now, or null when it is not there. */
   read(path: string): Promise<string | null>;
   /** Whether `path` has edits in the Editor that are not saved (an open tab, or a kept draft). */
-  unsaved(path: string): boolean;
+  unsaved(path: string): boolean | Promise<boolean>;
   /** Remove a file. */
   remove(path: string): Promise<void>;
   /** The folder changed: list it again. */
@@ -101,7 +101,7 @@ export function makeEditorDuplicate(depsNow: () => DuplicateDeps) {
       const now = await deps.read(path);
       if (now === null) { made.delete(path); return { deleted: false, reason: "It is no longer in your workspace folder." }; }
       if (now !== text) return { deleted: false, reason: "It was changed after it was made, so it stays." };
-      if (deps.unsaved(path)) return { deleted: false, reason: "It has unsaved edits in the Editor, so it stays." };
+      if (await deps.unsaved(path)) return { deleted: false, reason: "It has unsaved edits in the Editor, so it stays." };
       const no = deps.refusal();
       if (no) return { deleted: false, reason: no };
       await deps.remove(path);
