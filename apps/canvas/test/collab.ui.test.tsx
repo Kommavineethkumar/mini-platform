@@ -1501,6 +1501,38 @@ describe("Canvas chat", () => {
     expect(chat.posts).toEqual([]);
   });
 
+  it("keeps an acknowledged Canvas send confirmed when local cleanup first fails", async () => {
+    const chat = chatNet(), device = fakeKv();
+    mocks.messages = chat.api("usr_me");
+    mocks.kv = device;
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await waitFor(() => expect(composer()?.disabled).toBe(false));
+    await typeIn("One acknowledged message");
+    await click(button("Save draft on this device"));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    const key = need([...device.store.keys()].find(k => k.includes("chat")), "stored chat draft");
+    const compare = device.compareExchange.bind(device);
+    let failClear = true;
+    const mock = vi.spyOn(device, "compareExchange").mockImplementation(async (k, expected, replacement) => {
+      if (k === `${key}:sending` && replacement === undefined && failClear) { failClear = false; return false; }
+      return compare(k, expected, replacement);
+    });
+    try {
+      await click(button("Send"));
+      await waitFor(() => expect(button("Retry cleanup")).not.toBeNull());
+      expect(host.textContent).toContain("Portal confirmed delivery");
+      expect(host.textContent).not.toContain("This send is not confirmed");
+      expect(chat.posts).toHaveLength(1);
+      expect(chat.messages).toHaveLength(1);
+      await click(button("Retry cleanup"));
+      await waitFor(() => expect(button("Retry cleanup")).toBeNull());
+      expect(device.store.has(`${key}:sending`)).toBe(false);
+      expect(chat.posts).toHaveLength(1);
+      expect(chat.routes.filter(route => route.path.includes("/receipts/"))).toEqual([]);
+    } finally { mock.mockRestore(); }
+  });
+
   it("does not clear a newer private draft when an older message is confirmed", async () => {
     const chat = chatNet();
     mocks.messages = chat.api("usr_me");

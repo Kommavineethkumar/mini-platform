@@ -198,6 +198,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   };
   const settle = async (attempt: HeldSend, result: "confirmed" | "read_only" | "not_started" | "dismissed") => {
     if (!kv || !workspace || !key || !holdKey) return;
+    if (result === "confirmed" && live.current) setConfirmedAttempt(attempt.attemptId);
     const stored = await kv.get<HeldSend>(holdKey, workspace);
     if (stored && stored.attemptId !== attempt.attemptId) {
       throw new Error("This device has a newer send to check. Reopen chat to see it.");
@@ -238,7 +239,6 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     if (deliveryConfirmed) { await settle(held, "confirmed"); return; }
     const receipt = await chat.readSendReceipt(held.attemptId, held.conversation, held.author);
     if (receipt?.clientId === held.attemptId && receipt.conversationId === held.conversation && receipt.from === held.author) {
-      if (live.current) setConfirmedAttempt(held.attemptId);
       await settle(held, "confirmed");
     } else if (live.current) {
       setProblem("Portal has not confirmed this send. The text is still on this device.");
@@ -266,7 +266,9 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     if (!live.current) return;
     editDraft("", []); setQuery(null);
     void chat.send(body, attempt?.attemptId).then(async outcome => {
-      if (attempt && outcome) await settle(attempt, outcome);
+      if (!attempt || !outcome) return;
+      try { await settle(attempt, outcome); }
+      catch (error) { if (live.current) setProblem(error instanceof Error ? error.message : "Mini couldn’t clear the saved copy on this device."); }
     }).catch(() => { if (live.current && attempt) setProblem("Mini couldn't confirm this send. Check its status before sending again."); });
   });
   const onKey = (e: KeyboardEvent) => {
