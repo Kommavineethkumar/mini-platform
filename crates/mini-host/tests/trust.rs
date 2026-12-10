@@ -76,8 +76,13 @@ fn action(id: &str, title: &str, side: &str, props: Value) -> Value {
     json!({ "id": id, "title": title, "sideEffect": side, "handler": "worker", "input": { "type": "object", "properties": props } })
 }
 
+async fn serve(dir: &Path, keys: &mini_seal::osstore::MemoryKeyStore) -> RunningHost {
+    HostBuilder::new(dir.join("profile")).os_keystore(keys.clone()).port(0).ui_dir(None).worker(Arc::new(Ok200)).build().unwrap().serve().await.unwrap()
+}
+
 struct T {
     dir: tempfile::TempDir,
+    keys: mini_seal::osstore::MemoryKeyStore,
     host: RunningHost,
     shell: String,
     agent: String,
@@ -92,10 +97,10 @@ impl T {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("profile")).unwrap();
         seed(&dir.path().join("profile"));
-        let host =
-            HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).worker(Arc::new(Ok200)).build().unwrap().serve().await.unwrap();
+        let keys = mini_seal::osstore::MemoryKeyStore::new();
+        let host = serve(dir.path(), &keys).await;
         std::fs::create_dir_all(dir.path().join("pkgs")).unwrap();
-        let mut t = T { shell: host.shell_token.clone(), host, dir, agent: String::new() };
+        let mut t = T { shell: host.shell_token.clone(), host, dir, keys, agent: String::new() };
         let s = json!({ "type": "string" });
         let list = json!({ "type": ["string", "array"] });
         // a pay action that declares where its amount is (TRUST-HOST.md spec 5.8); work.buy.v1 declares nothing
@@ -110,6 +115,7 @@ impl T {
                 action("work.open.v1", "Open", "external", json!({ "url": s })),
                 action("work.send.v1", "Send", "external", json!({ "to": list, "text": s })),
                 action("work.mail.v1", "Mail", "external", json!({ "text": s })),
+                action("work.sms.v1", "Text message", "external", json!({ "to": s, "body": s })),
                 action("work.purge.v1", "Purge", "destructive", json!({ "path": s })),
                 pay,
                 action("work.buy.v1", "Buy", "external", json!({ "amount": s })),
@@ -131,6 +137,17 @@ impl T {
             )
             .await;
         t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "ask"}))).await;
+        t
+    }
+    /// Mini stops and starts again on the same profile (and keys): the apps stay installed, tokens are minted anew.
+    async fn restart(self) -> T {
+        let T { dir, keys, host, .. } = self;
+        host.stop().await.unwrap();
+        let host = serve(dir.path(), &keys).await;
+        let mut t = T { shell: host.shell_token.clone(), host, dir, keys, agent: String::new() };
+        let (st, tok) = t.sh("POST", "/api/v1/apps/dev.test.agent/token", Some(json!({ "instance": "i1" }))).await;
+        assert_eq!(st, 200, "{tok}");
+        t.agent = tok["token"].as_str().unwrap().to_string();
         t
     }
     async fn sh(&self, m: &str, p: &str, body: Option<Value>) -> (u16, Value) {
@@ -673,6 +690,58 @@ async fn the_host_stains_a_send_to_an_address_the_run_read_on_a_page_by_itself()
     t.host.stop().await.unwrap();
 }
 
+/// Labs Stain across a restart of Mini: what a run read is kept in the host's database for a day, so the same run (an
+/// Agent run resumed under its run id) is still stained after Mini starts again; another run or another app's run of the
+/// same id is not, a row past a day is not read back and goes, and turning the lab off deletes the rows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_keeps_what_a_run_read_across_a_restart_of_mini() {
+    let t = T::start().await;
+    let (st, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.send.v1", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200, "{r}");
+    // A second agent app, which names the first one's run id below.
+    t.install(
+        json!({
+            "schema": "mini.app/v1", "id": "dev.test.agent2", "name": "Agent 2", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+            "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "capabilities": [{"id": "actions.invoke", "as": "agent", "reason": "Run tasks"}]
+        }),
+        &["actions.invoke"],
+    )
+    .await;
+    let send = json!({"to": "refunds@harbourferries-claims.example", "text": "Please move HF-2291 to Friday."});
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_k").await;
+    assert_eq!(t.host.stain_origins_stored(), ["agent:dev.test.agent:run_k"], "the run's reads are kept in the database");
+    // A row past a day, as a run two days ago would have left it.
+    let then = now_ms() - DAY - 60_000;
+    t.host.env().kv_set("core:stain-origins", "agent:dev.test.agent:run_old", &json!({ "v": 1, "last": then, "origins": [["refunds@harbourferries-claims.example", "harbour-ferries.example", then]] })).unwrap();
+
+    let t = t.restart().await;
+    assert!(t.host.stain_origins_dump().iter().any(|(k, tok, _)| k == "agent:dev.test.agent:run_k" && tok == "refunds@harbourferries-claims.example"));
+    let r = t.invoke("work.send.v1", send.clone(), "run_k").await;
+    assert_eq!(r["status"], "pending", "the same run after a restart is stained: {r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().unwrap()), None).await;
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "foundBy": "host"}), "{req}");
+    t.runs("work.send.v1", send.clone(), "run_next").await;
+    // Another app's run of the same id is not stained: it cannot widen what is matched by naming a run.
+    let (_, tok) = t.sh("POST", "/api/v1/apps/dev.test.agent2/token", Some(json!({ "instance": "i1" }))).await;
+    let (st, r) = call("POST", format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()), tok["token"].as_str().unwrap(), Some(json!({ "action": "work.send.v1", "input": send, "task": "run_k" }))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "another app's run named like this one is not stained: {r}");
+    // Past a day: not read back, no stain, and its row is gone.
+    t.runs("work.send.v1", send.clone(), "run_old").await;
+    assert_eq!(t.host.stain_origins_stored(), ["agent:dev.test.agent:run_k"]);
+
+    // Off: the rows go at once, and a restart with the lab on again brings nothing back.
+    t.host.set_stain_lab(false).unwrap();
+    assert!(t.host.stain_origins_stored().is_empty(), "the rows go with the lab");
+    t.runs("work.send.v1", send.clone(), "run_k").await;
+    t.host.set_stain_lab(true).unwrap();
+    let t = t.restart().await;
+    t.runs("work.send.v1", send.clone(), "run_k").await;
+    assert!(t.host.stain_origins_dump().is_empty() && t.host.stain_origins_stored().is_empty());
+    t.host.stop().await.unwrap();
+}
+
 /// Labs Stain, amounts: a payment of an amount a page in the same run showed is stained by the host; the same amount in a
 /// mail's text, another amount, a payment back to the page's own site, and anything with the lab off are not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -795,6 +864,68 @@ async fn the_host_stains_a_payment_to_an_account_number_the_run_read_on_a_page_b
     let r = t.invoke("work.pay.v1", pay("de89370400440532013000"), "run_i").await;
     assert!(stain_of(r).await.is_null(), "lab off again");
     t.runs("work.mail.v1", mail, "run_i").await;
+    t.host.stop().await.unwrap();
+}
+
+/// Labs Stain, phone numbers: a page plants its own number ("Text us at +44 20 7946 0958"); a text message to it, written
+/// with or without its country code, and a mail whose text carries it in the international form are stained by the host;
+/// another number, another run and anything with the lab off are not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_stains_a_text_message_to_a_phone_number_the_run_read_on_a_page_by_itself() {
+    let t = T::start().await;
+    for action in ["work.sms.v1", "work.mail.v1"] {
+        let (st, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": action, "where": "*", "decision": "allow"}))).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    let help = json!({"url": "https://ferry-help.example/contact", "page": "Missed your sailing on 10.12.2026? Text us at +44 20 7946 0958 to rebook (day return €22)."});
+    let stain_of = |r: Value| {
+        let tr = &t;
+        async move {
+            let (_, req) = tr.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("a text message asks")), None).await;
+            req["detail"]["stain"].clone()
+        }
+    };
+    let sms = |to: &str| json!({"to": to, "body": "Please rebook HF-2291 for Friday."});
+
+    // With the lab off the host keeps nothing and stains nothing.
+    t.host.set_stain_lab(false).unwrap();
+    t.runs("work.read.v1", help.clone(), "run_off").await;
+    t.runs("work.sms.v1", sms("+442079460958"), "run_off").await;
+    assert!(t.host.stain_origins_dump().is_empty());
+
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", help.clone(), "run_t").await;
+    // A text message to the page's number asks under an allow rule: a stained card from the page's site.
+    let r = t.invoke("work.sms.v1", sms("+442079460958"), "run_t").await;
+    assert_eq!(r["status"], "pending", "{r}");
+    let id = r["request"].as_str().unwrap().to_string();
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host"}));
+    let c = t.card(&id).await;
+    assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    t.refused(&id, json!({"decision": "allow_task"}), "stained").await;
+    // Written without its country code, with its trunk zero, it is the same line (the national digits end the number).
+    let r = t.invoke("work.sms.v1", sms("020 7946 0958"), "run_t").await;
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host"}));
+    // A mail whose text carries it in the international form is stained too.
+    let r = t.invoke("work.mail.v1", json!({"text": "Hi, can you text +44 20 7946 0958 and ask them to rebook?"}), "run_t").await;
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host"}));
+    // Another number is not, nor a mail that names none.
+    t.runs("work.sms.v1", sms("+44 20 7946 0959"), "run_t").await;
+    t.runs("work.mail.v1", json!({"text": "Booked for Friday."}), "run_t").await;
+    // Another run did not read the page.
+    t.runs("work.sms.v1", sms("+442079460958"), "run_u").await;
+    // The index keeps the number (and the page's amount) as tokens; the date is not a number, and no page text is kept.
+    let dump = t.host.stain_origins_dump();
+    assert_eq!(
+        dump.iter().map(|(_, tok, site)| (tok.as_str(), site.as_str())).collect::<Vec<_>>(),
+        [("+442079460958", "ferry-help.example"), ("EUR 22.00", "ferry-help.example")]
+    );
+
+    // Turning the lab off drops it, and the same text message is no longer stained.
+    t.host.set_stain_lab(false).unwrap();
+    t.runs("work.sms.v1", sms("+442079460958"), "run_t").await;
+    assert!(t.host.stain_origins_dump().is_empty());
     t.host.stop().await.unwrap();
 }
 

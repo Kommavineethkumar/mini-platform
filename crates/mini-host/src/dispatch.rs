@@ -1684,9 +1684,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
 
-    // Labs "Stain", found by the host (stain_origins.rs): a call that leaves Mini and carries an address or a bank account
-    // number the same run read on a web page, or that amount in an amount field, is stained even when the caller declared
-    // nothing. A declared stain gains the sites the host found (at most 8 in all) and is never taken away.
+    // Labs "Stain", found by the host (stain_origins.rs): a call that leaves Mini and carries an address, a bank account
+    // number or a phone number the same run read on a web page, or that amount in an amount field, is stained even when
+    // the caller declared nothing. A declared stain gains the sites the host found (at most 8 in all) and is never taken away.
     if def.side_effect == SideEffect::External {
         // A link followed exactly as the page wrote it (a navigation) and text going back to its own site are no stain,
         // as the Agent's own check has it (`stainFlag` in apps/agent/src/core/stain.ts).
@@ -1986,7 +1986,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     match result {
         Ok(output) => {
             // Labs "Stain": page content an agent run or a guest gets back (the Browser's `untrusted` envelope) is indexed by
-            // its addresses, so a later call of the same run that carries one is stained by the host (stain_origins.rs).
+            // its addresses, amounts, account and phone numbers, so a later call of the same run that carries one is stained
+            // by the host (stain_origins.rs).
             crate::stain_origins::note_action_output(state, &actor, req.task.as_deref(), &output);
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
             // refreshes would fill the log (CR RC5). Writes, other actors and other apps' actions are always logged.
