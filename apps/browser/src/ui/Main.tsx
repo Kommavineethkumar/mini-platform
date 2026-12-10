@@ -1,4 +1,5 @@
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
+import { readerFinder } from "../typesetFind";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
 import { isReadable, type Article } from "../core/reader";
@@ -109,6 +110,8 @@ const readerFor = (id: string): ReaderState | undefined => {
 
 // Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
+/** Typeset Reader (Labs): the finder of the typeset article shown for this tab, or null when the page itself is searched. */
+const typesetFinder = (id: string) => (settings.peek().labsTypeset === true && readerFor(id)?.state === "ready" ? readerFinder.peek() : null);
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
 const activeEngine = computed(() => { const t = activeTab.value; return t ? engineInfoOfTab(t.id) : undefined; });
@@ -295,7 +298,7 @@ export function Main() {
     onResize();
     addEventListener("resize", onResize);
     mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => {
-      if (p && p.font && p.theme && p.size) { const { justify, ...rest } = p; setPrefsState({ ...DEFAULT_READER, ...rest, ...(typeof justify === "boolean" ? { justify } : {}) }); }
+      if (p && p.font && p.theme && p.size) { const { justify, paged, ...rest } = p; setPrefsState({ ...DEFAULT_READER, ...rest, ...(typeof justify === "boolean" ? { justify } : {}), ...(typeof paged === "boolean" ? { paged } : {}) }); }
     }).catch(() => {});
     void loadClosed().catch(() => {});
     if (standalone) demoFromQuery();
@@ -507,7 +510,9 @@ export function Main() {
     findTimer.current = null;
     const seq = ++findSeq.current;
     try {
-      const r = await findIn(tab.id, text, backwards);
+      // Typeset Reader (Labs): with the typeset article in front, find searches the article and lands on its page.
+      const local = typesetFinder(tab.id);
+      const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
       if (seq !== findSeq.current || activeTab.peek()?.id !== tab.id) return;
       // Selecting a match can pull keyboard focus into the page; keep typing in the find field.
       if (document.activeElement !== findInput.current) findInput.current?.focus({ preventScroll: true });
@@ -534,12 +539,14 @@ export function Main() {
     findTab.current = tab?.id;
     if (previous && previous !== tab?.id && find.open) {
       clearFind();
+      readerFinder.peek()?.("", false);
       void findIn(previous, "").catch(() => {});
     }
   }, [tab?.id]);
   function closeFind() {
     clearFind();
     if (!tab) return;
+    typesetFinder(tab.id)?.("", false);
     void findIn(tab.id, "").catch(() => {});
     setTimeout(() => {
       if (activeTab.peek()?.id === tab.id) focusSurface(pages.value[tab.id]?.wvId);
