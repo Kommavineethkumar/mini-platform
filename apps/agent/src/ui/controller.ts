@@ -53,7 +53,7 @@ import { readSettings } from "../core/settings";
 import { nightCrewOn } from "../core/nightcrew";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
-import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
+import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
@@ -5854,8 +5854,15 @@ export class Controller {
     const queued = (Array.isArray(queuedRaw) ? queuedRaw : []).filter((q) => now - q.at < QUEUED_FRESH_MS);
     const top = runs.filter((r) => !r.parentRunId);
     const { days, totals } = usageLast7Days(top, now);
-    const order = (r: RunSummary) => (r.status === "running" || r.status === "waiting" ? 0 : 1);
-    const sorted = [...top].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
+    const listed = new Set(runs.map(r => r.id));
+    // Recoverable work in a retained chat stays actionable even when it is no longer in recent activity.
+    const older = await Promise.all(this.state.convs.filter(c => c.lastStatus === "interrupted" && c.lastRunId && !listed.has(c.lastRunId))
+      .slice(0, 100).map(async chat => {
+        const run = await this.store.getRun(chat.lastRunId!).catch(() => undefined);
+        return run?.status === "interrupted" && run.resume && run.conversationId === chat.id && !run.parentRunId ? runSummary(run) : undefined;
+      }));
+    const order = (r: RunSummary) => r.status === "running" || r.status === "waiting" ? 0 : r.status === "interrupted" ? 1 : 2;
+    const sorted = [...top, ...older.filter(r => r !== undefined)].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
     // A pause that was asked for stays "pausing" until the run's record says it holds; a run that ended is no longer pausing.
     const pausing = this.state.tasks.pausing.filter((id) => sorted.some((r) => r.id === id && (r.status === "running" || r.status === "waiting") && !r.paused));
     this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals, pausing } });

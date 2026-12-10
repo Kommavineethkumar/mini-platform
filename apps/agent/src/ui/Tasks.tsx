@@ -128,7 +128,8 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   useEffect(() => c.watchTasks(), [c]);
   const t = s.tasks;
   const going = t.runs.filter(live);
-  const recent = t.runs.filter((r) => !live(r)).slice(0, 20);
+  const interrupted = t.runs.filter((r) => r.status === "interrupted");
+  const recent = t.runs.filter((r) => !live(r) && r.status !== "interrupted").slice(0, 20);
   const { limit, running, queued } = s.slots;
   // This view's own waiting runs are counted by its slots; the published list adds those of other Agent panes.
   const waiting = queued + t.queued.filter((q) => !c.ownsWaiting(q)).length;
@@ -161,6 +162,11 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
               <Group title="Queued for a slot" label="tasks-queued" sub={`${running} of ${limit} slots in use`}>
                 {shownQueued.map((q) => <QueuedRow key={q.id} c={c} q={q} />)}
                 {removed.map((r) => <RemovedRow key={`removed-${r.id}`} c={c} id={r.id} title={r.title} />)}
+              </Group>
+            )}
+            {interrupted.length > 0 && (
+              <Group title="Needs attention" label="tasks-needs-attention" sub="Interrupted runs you can resume or discard">
+                {interrupted.map((r) => <RunRow key={r.id} c={c} r={r} onOpenChat={onOpenChat} />)}
               </Group>
             )}
             <Usage s={s} />
