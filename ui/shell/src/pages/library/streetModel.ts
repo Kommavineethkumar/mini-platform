@@ -74,6 +74,10 @@ export interface Street {
   order: Shop[];
 }
 
+/** Names come from a catalogue or a portal this shell does not control: shown as text only, and never longer than a shopfront can hold. */
+const NAME_MAX = 60;
+export const clip = (s: string, max = NAME_MAX): string => { const cs = [...s]; return cs.length > max ? `${cs.slice(0, max - 1).join("")}…` : s; };
+
 const ORG_SCOPES = new Set(["org", "workspace", "project"]);
 /** Listed for you by one of your organisations, from a connected portal. */
 export const onHighStreet = (e: Pick<RichEntry, "source" | "scopeKind">): boolean => e.source.startsWith("portal:") && ORG_SCOPES.has(e.scopeKind);
@@ -82,14 +86,14 @@ export const onHighStreet = (e: Pick<RichEntry, "source" | "scopeKind">): boolea
 export function plaqueOf(e: RichEntry, tree: ContextsTree | undefined): string {
   const required = e.availability === "required";
   if (e.scopeKind === "workspace") {
-    const ws = workspaceName(tree, e.scopeId);
+    const ws = clip(workspaceName(tree, e.scopeId) ?? "") || undefined;
     return required ? `Required for ${ws ?? "your workspace"}` : `Approved for ${ws ?? "your workspace"}`;
   }
   if (e.scopeKind === "project") {
-    const p = projectName(tree, e.scopeId);
+    const p = clip(projectName(tree, e.scopeId) ?? "") || undefined;
     return required ? `Required for ${p ?? "your project"}` : `Approved for ${p ?? "your project"}`;
   }
-  const o = orgName(tree, e.scopeId) ?? "your organisation";
+  const o = clip(orgName(tree, e.scopeId) ?? "") || "your organisation";
   return required ? `Required by ${o}` : `Approved by ${o}`;
 }
 
@@ -99,7 +103,7 @@ const day = (at: number | null | undefined) => (at ? ` on ${new Date(at).toLocal
 export function shopState(e: RichEntry): { state: ShopState; why?: string } {
   if (e.blocked) {
     const kept = e.installed ? " Your copy keeps working, but it can’t be reinstalled or updated to this version." : " It can’t be installed.";
-    return { state: "boarded", why: `Version ${e.blocked.version} was blocked by your portal’s operator${day(e.blocked.blockedAt)}.${kept} The portal doesn’t say why: ask your admin.` };
+    return { state: "boarded", why: `Version ${clip(e.blocked.version, 40)} was blocked by your portal’s operator${day(e.blocked.blockedAt)}.${kept} The portal doesn’t say why: ask your admin.` };
   }
   const r = e.rollout;
   if (e.installed && r?.rollBack && r.stage === "rolledBack" && r.fromVersion) {
@@ -129,10 +133,10 @@ export function shopOf(e: RichEntry, tree: ContextsTree | undefined): Shop {
   const high = onHighStreet(e);
   const { state, why } = shopState(e);
   return {
-    key: catalogKey(e), entry: e, name: e.name, maker: e.publisher || "An unnamed maker", high,
+    key: catalogKey(e), entry: e, name: clip(e.name), maker: clip(e.publisher || "An unnamed maker"), high,
     plaque: high ? plaqueOf(e, tree) : undefined,
     state, lamp: lampOf(e, state), why,
-    where: high ? `On your high street: ${plaqueOf(e, tree).replace(/^\w/, (c) => c.toLowerCase())}.` : `${LANE_FROM[laneKind(e)]}, in ${e.publisher || "its maker"}’s lane.`,
+    where: high ? `On your high street: ${plaqueOf(e, tree).replace(/^\w/, (c) => c.toLowerCase())}.` : `${LANE_FROM[laneKind(e)]}, in ${clip(e.publisher || "its maker")}’s lane.`,
     touch: touchOf(e),
     canAdd: !e.installed && state !== "boarded",
     installed: e.installed, update: e.updateAvailable && state !== "boarded",
@@ -167,9 +171,12 @@ export function buildStreet(entries: readonly RichEntry[], tree: ContextsTree | 
 }
 
 /** Walking the street with the keyboard: where focus goes from shop `at` of `count` on `key`, or null when the key is not a step. */
-export function step(at: number, count: number, key: string): number | null {
+export function step(at: number, count: number, key: string, rtl = false): number | null {
   if (count <= 0) return null;
-  switch (key) {
+  // In a right-to-left page the row runs the other way, so Left is the next shop.
+  const flip: Record<string, string> = { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft" };
+  const sideways = rtl ? flip[key] : undefined;
+  switch (sideways ?? key) {
     case "ArrowRight": case "ArrowDown": return Math.min(count - 1, at + 1);
     case "ArrowLeft": case "ArrowUp": return Math.max(0, at - 1);
     case "Home": return 0;
