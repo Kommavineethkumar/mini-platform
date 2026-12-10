@@ -350,4 +350,17 @@ describe("Channels settings", () => {
     expect(root.textContent).toContain("Phone number or email vinny@example.com");
     expect(root.textContent).not.toContain("iMessage ID");
   });
+
+  it("shows the callback URL and verify token of a platform that delivers by webhook", async () => {
+    const webhook = { url: "https://portal.example/portal/v1/hooks/abc123", verifyToken: "whv_0123456789abcdef" };
+    channels = [telegram({ id: "whatsapp", name: "WhatsApp", state: "on", hasToken: true, enabled: true, webhook })];
+    await mount();
+    expect(root.textContent).toContain("Give WhatsApp this callback URL and verify token");
+    expect([...root.querySelectorAll("pre")].map((pre) => pre.textContent)).toEqual([webhook.url, webhook.verifyToken]);
+    // A platform with no webhook shows neither.
+    channels = [ready()];
+    await changed();
+    expect(root.textContent).not.toContain("callback URL");
+    expect(root.querySelectorAll("pre").length).toBe(0);
+  });
 });

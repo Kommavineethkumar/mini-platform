@@ -446,6 +446,8 @@ export interface Channel {
   bot?: { handle: string }; accounts: ChannelAccount[];
   /** A pairing code is live until `expiresAt` (RFC 3339). The code itself comes once, from `pairChannel`. */
   pairing?: { expiresAt: string };
+  /** For a platform that delivers by webhook: what to paste into the platform's settings so messages reach Mini. */
+  webhook?: { url: string; verifyToken: string };
 }
 /** A one-time pairing code, returned only when it is made. `expiresAt` is RFC 3339. */
 export interface ChannelPairing { code: string; expiresAt: string }
