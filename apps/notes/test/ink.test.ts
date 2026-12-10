@@ -1,6 +1,6 @@
 // Circle it in Notes, the pure part: what a block is, finding it again, cutting it and putting it back exactly.
 import { describe, expect, it } from "vitest";
-import { blockAtLine, blockAtOffset, blockId, blockLabel, cutBlock, findBlock, noteBlocks, uncutBlock } from "../src/ink";
+import { blockAtLine, blockAtOffset, blockForRange, blockId, blockLabel, cutBlock, findBlock, followRange, noteBlocks, uncutBlock } from "../src/ink";
 import { plainBlock } from "../src/inkView";
 
 /** Item `i`, or the test fails here. */
@@ -107,5 +107,34 @@ describe("cutBlock and uncutBlock", () => {
 
   it("will not put a piece back past the end of a note that got shorter", () => {
     expect(uncutBlock("ab", { at: 5, removed: "x" })).toBeNull();
+  });
+});
+
+// An arrow's cable follows its paragraph through the note's edits (Patch cables): one edited stretch at a time.
+describe("followRange and blockForRange", () => {
+  const T = "Intro line.\n\nShip the rail fix.\nIt waits.\n\nLast one.";
+  const start = T.indexOf("Ship"), end = T.indexOf("waits.") + 6;
+  const follow = (after: string) => { const r = followRange(T, after, start, end); return r ? blockForRange(after, r)?.text ?? null : null; };
+
+  it("keeps the block as it is when nothing changed, and moves it with text before it", () => {
+    expect(followRange(T, T, start, end)).toEqual({ start, end });
+    expect(follow(`New first.\n\n${T}`)).toBe("Ship the rail fix.\nIt waits.");
+  });
+
+  it("follows edits inside it, typing at its start and at its end", () => {
+    expect(follow(T.replace("rail", "harbour rail"))).toBe("Ship the harbour rail fix.\nIt waits.");
+    expect(follow(T.replace("Ship the", "Now ship the"))).toBe("Now ship the rail fix.\nIt waits.");
+    expect(follow(T.replace("It waits.", "It waits on review."))).toBe("Ship the rail fix.\nIt waits on review.");
+    expect(follow(T.replace("Ship", "Then ship"))).toBe("Then ship the rail fix.\nIt waits.");
+  });
+
+  it("is not fooled by edits after it or a new paragraph typed after it", () => {
+    expect(follow(T.replace("Last one.", "Last two."))).toBe("Ship the rail fix.\nIt waits.");
+    expect(follow(T.replace("It waits.", "It waits.\n\nA new one."))).toBe("Ship the rail fix.\nIt waits.");
+  });
+
+  it("follows a paragraph typed over in place, and is gone when the paragraph is deleted", () => {
+    expect(follow(T.replace("Ship the rail fix.\nIt waits.", "All new words."))).toBe("All new words.");
+    expect(followRange(T, T.replace("Ship the rail fix.\nIt waits.\n\n", ""), start, end)).toBeNull();
   });
 });

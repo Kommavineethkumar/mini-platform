@@ -5,8 +5,9 @@
 // the lab off change nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AGENT_APP, NOTES_APP } from "./cables";
-import { cables, plugCable, resetCablesForTest, setCableDepsForTest, wireCables } from "./cablesStore";
-import { closeInk, inkAtCaret, inkDo, inkFromFrame, inkNotThat, inkPoints, inkPrompt, inkTrace, inkUndo, readInk, resetCircleItForTest, setInkDepsForTest, wireCircleIt, INFO_MS } from "./circleitStore";
+import { BLOCK_POLL_MS } from "./cables";
+import { cables, crossings, plugCable, pollBlocks, resetCablesForTest, setCableDepsForTest, wireCables } from "./cablesStore";
+import { askDraft, closeInk, EDITOR_APP, inkAlt, inkAtCaret, inkDo, inkFromFrame, inkNotThat, inkPoints, inkPrompt, inkTrace, inkUndo, inkUndoKept, inkUndoKey, readInk, resetCircleItForTest, setInkDepsForTest, wireCircleIt, INFO_MS, UNDO_KEEP_MS } from "./circleitStore";
 import type { PaneBox, Pt } from "./circleit";
 import type { FrameCommandReply } from "./bridgeMsg";
 import { visibleFrames } from "./frames";
@@ -23,6 +24,10 @@ const NAMES: Record<string, string> = { [NOTES_APP]: "Notes", [AGENT_APP]: "Agen
 const BLOCK = { id: "40.73.abc", label: "Line 14: review the Dusk contrast", noun: "list item" };
 let calls: { item: string; name: string; args: unknown }[] = [];
 let block: typeof BLOCK | null = BLOCK;
+/** What Notes says the followed paragraph holds now (`ink.follow.read`). */
+let followed: unknown = { ok: true, text: "Line 14: review the Dusk contrast" };
+let asked: string[] = [];
+let clock = 5_000_000;
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
 const line = (a: Pt, b: Pt, n = 20): Pt[] => Array.from({ length: n + 1 }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n }));
@@ -32,7 +37,8 @@ const draw = async (pts: Pt[]) => { await readInk(pts); await flush(); };
 
 beforeEach(() => {
   vi.useFakeTimers();
-  calls = []; block = BLOCK;
+  calls = []; block = BLOCK; asked = []; clock = 5_000_000;
+  followed = { ok: true, text: "Line 14: review the Dusk contrast" };
   resetLabsForTest(); resetCablesForTest(); resetCircleItForTest();
   labCircleIt.value = true; labCables.value = true;
   visibleFrames.value = new Set(["n1", "a1", "b1"]);
@@ -41,6 +47,7 @@ beforeEach(() => {
     if (name === "ink.at") return { output: { block } };
     if (name === "ink.pick") return { output: { ok: true, text: "Line 14: review the Dusk contrast" } };
     if (name === "ink.cut") return { output: { ok: true, token: "cut1" } };
+    if (name === "ink.follow") return { output: { ok: true, token: "follow1", text: "Line 14: review the Dusk contrast" } };
     return { output: { ok: true } };
   };
   setInkDepsForTest({
@@ -48,10 +55,11 @@ beforeEach(() => {
     frameAt: (item) => ({ n1: { x: 0, y: 30 }, a1: { x: 506, y: 30 }, b1: { x: 0, y: 436 } } as Record<string, { x: number; y: number }>)[item] ?? null,
     panes: () => [NOTES, AGENT, BROWSER],
     nameOf: (a) => NAMES[a] ?? a,
+    openAgent: (prefill) => { asked.push(prefill); },
   });
   setCableDepsForTest({
-    call: async (item, name, args) => { calls.push({ item, name, args }); return { output: { ok: true } }; },
-    now: () => 5_000_000,
+    call: async (item, name, args) => { calls.push({ item, name, args }); return name === "ink.follow.read" ? { output: followed } : { output: { ok: true } }; },
+    now: () => clock,
     nameOf: (a) => NAMES[a] ?? a,
   });
   wireCables();
@@ -114,21 +122,67 @@ describe("a loop and a strike in Notes", () => {
 });
 
 describe("an arrow into another pane", () => {
-  it("asks to plug the block it starts on into that pane, and on Do it plugs the cable and carries the block once", async () => {
+  it("asks to plug the block it starts on into that pane, and on Do it plugs a cable that follows it and carries it once", async () => {
     await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
     expect(calls).toEqual([{ item: "n1", name: "ink.at", args: { x: 300, y: 120 } }]);
     expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Plug “Line 14: review the Dusk contrast” into Agent?" });
-    expect(inkPrompt.value?.detail).toMatch(/Notes \(Selected text\) into Agent \(a draft in the message box, never sent\)/);
+    expect(inkPrompt.value?.detail).toMatch(/from this list item in Notes into Agent \(a draft in the message box, never sent\)/);
+    expect(inkPrompt.value?.detail).toMatch(/again each time you change it, in place of what crossed before/);
     expect(cables.value).toEqual([]);
+    expect(names()).toEqual(["ink.at"]);
     await inkDo(); await flush();
     expect(cables.value).toHaveLength(1);
-    expect(cables.value[0]).toMatchObject({ from: { app: NOTES_APP, item: "n1", port: "selection" }, to: { app: AGENT_APP, item: "a1", port: "agent-draft" } });
-    expect(calls.find((c) => c.name === "ink.pick")?.args).toEqual({ id: BLOCK.id, select: false });
+    expect(cables.value[0]).toMatchObject({ from: { app: NOTES_APP, item: "n1", port: "block", block: "follow1" }, to: { app: AGENT_APP, item: "a1", port: "agent-draft" } });
+    expect(calls.find((c) => c.name === "ink.follow")?.args).toEqual({ id: BLOCK.id });
     expect(calls.find((c) => c.name === "cable.in")).toMatchObject({ item: "a1", args: { text: "Line 14: review the Dusk contrast", from: "Notes", port: "agent-draft" } });
     expect(inkPrompt.value).toMatchObject({ state: "done", undo: true, title: "Plugged into Agent" });
     await inkUndo(); await flush();
     expect(calls.some((c) => c.name === "cable.undo")).toBe(true);
     expect(cables.value).toEqual([]);
+  });
+
+  it("the cable follows the paragraph: a change crosses once two looks agree, in place of what crossed before", async () => {
+    await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
+    await inkDo(); await flush();
+    calls = [];
+    // Unchanged: nothing crosses.
+    await pollBlocks(); await flush();
+    expect(names()).toEqual(["ink.follow.read"]);
+    followed = { ok: true, text: "Line 14: review the Dusk contrast twice" };
+    calls = [];
+    await pollBlocks(); await flush();
+    expect(names()).toEqual(["ink.follow.read"]);
+    // The next look agrees: what crossed before is taken back, the new words cross.
+    clock += 5000;
+    calls = [];
+    await pollBlocks(); await flush();
+    expect(names()).toEqual(["ink.follow.read", "cable.undo", "cable.in"]);
+    expect(calls[1]?.args).toMatchObject({ text: "Line 14: review the Dusk contrast" });
+    expect(calls[2]?.args).toMatchObject({ text: "Line 14: review the Dusk contrast twice" });
+    expect(crossings.value.map((x) => x.state)).toEqual(["undone", "landed"]);
+  });
+
+  it("asks Notes on a timer only while a cable follows a paragraph, and unplugs the cable when the paragraph is gone", async () => {
+    await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
+    await inkDo(); await flush();
+    calls = [];
+    followed = { ok: false, gone: true, reason: "The paragraph it followed was deleted." };
+    await vi.advanceTimersByTimeAsync(BLOCK_POLL_MS + 10); await flush();
+    expect(names()).toContain("ink.follow.read");
+    expect(cables.value).toEqual([]);
+    calls = [];
+    await vi.advanceTimersByTimeAsync(BLOCK_POLL_MS * 3);
+    expect(names()).toEqual([]);
+  });
+
+  it("waits while the note it follows is not open, and crosses nothing", async () => {
+    await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
+    await inkDo(); await flush();
+    followed = { ok: false, reason: "The note it follows is not open in this pane." };
+    calls = [];
+    await pollBlocks(); await pollBlocks(); await flush();
+    expect(names()).toEqual(["ink.follow.read", "ink.follow.read"]);
+    expect(cables.value).toHaveLength(1);
   });
 
   it("is still an arrow however flat or short, but a pane that takes no cable is told so and nothing is plugged", async () => {
@@ -146,9 +200,10 @@ describe("an arrow into another pane", () => {
   });
 
   it("refuses in the cable's own words, and never starts from a pane that is not Notes", async () => {
-    expect(plugCable({ app: NOTES_APP, item: "n1", port: "selection" }, { app: AGENT_APP, item: "a1", port: "agent-draft" })).toBeNull();
+    lockedPanes.value = new Set(["a1"]);
     await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Cannot plug into Agent", detail: "That cable is already plugged in. Nothing changed." });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Cannot plug into Agent", detail: "That pane is lent to you view only, so nothing can be plugged into it. Nothing changed." });
+    expect(names()).toEqual(["ink.at"]);
     calls = [];
     await draw(line({ x: 700, y: 150 }, { x: 300, y: 152 }));
     expect(calls).toEqual([]);
@@ -239,5 +294,146 @@ describe("the typed twins", () => {
     expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Cut this list item?" });
     closeInk();
     expect(inkPrompt.value).toBeNull();
+  });
+});
+
+describe("Ask the Agent about this", () => {
+  it("a loop offers it; it quotes the block into the Agent's message box as a draft and sends nothing", async () => {
+    await draw(loop({ x: 200, y: 130 }));
+    expect(inkPrompt.value).toMatchObject({ state: "ask", alt: "Ask the Agent about this" });
+    expect(inkPrompt.value?.detail).toMatch(/sends nothing until you press Send there/);
+    await inkAlt(); await flush();
+    expect(calls[1]).toEqual({ item: "n1", name: "ink.pick", args: { id: BLOCK.id, select: false } });
+    expect(asked).toEqual(["About this, from my note:\n\n> Line 14: review the Dusk contrast\n\n"]);
+    expect(inkPrompt.value).toMatchObject({ state: "done", title: "In the Agent's message box" });
+    expect(inkPrompt.value?.detail).toMatch(/Nothing was sent/);
+    // Asking is not a pick: nothing was selected, and Do it does nothing now.
+    await inkDo();
+    expect(names()).toEqual(["ink.at", "ink.pick"]);
+  });
+
+  it("a strike does not offer it, and it does nothing unless asked or with the lab off", async () => {
+    await draw(line({ x: 40, y: 200 }, { x: 300, y: 203 }));
+    expect(inkPrompt.value?.alt).toBeUndefined();
+    await inkAlt();
+    expect(asked).toEqual([]);
+    await draw(loop({ x: 200, y: 130 }));
+    labCircleIt.value = false;
+    await inkAlt();
+    expect(asked).toEqual([]);
+  });
+
+  it("the draft quotes every line, cut to a bound, and names where it came from", () => {
+    expect(askDraft("one\n\ntwo", "Editor")).toBe("About this, from Editor:\n\n> one\n>\n> two\n\n");
+    expect(askDraft("x".repeat(9000), "my note").length).toBeLessThan(4100);
+  });
+});
+
+describe("Undo after the prompt closes", () => {
+  const cut = async () => { await draw(line({ x: 40, y: 200 }, { x: 300, y: 203 })); await inkDo(); await flush(); };
+
+  it("stays offered for a short while once the result is closed, then goes", async () => {
+    await cut();
+    expect(inkUndoKept.value).toMatchObject({ what: "Cut “Line 14: review the Dusk contrast” from Notes", closed: false });
+    closeInk();
+    expect(inkPrompt.value).toBeNull();
+    expect(inkUndoKept.value?.closed).toBe(true);
+    vi.advanceTimersByTime(UNDO_KEEP_MS - 10);
+    expect(await inkUndo()).toBe(true);
+    await flush();
+    expect(calls.at(-1)).toEqual({ item: "n1", name: "ink.uncut", args: { token: "cut1" } });
+    expect(inkPrompt.value).toMatchObject({ title: "Put “Line 14: review the Dusk contrast” back" });
+    expect(inkUndoKept.value).toBeNull();
+  });
+
+  it("is gone after UNDO_KEEP_MS, and waits while Mini asks something else", async () => {
+    await cut();
+    await draw(loop({ x: 200, y: 130 }));
+    expect(inkPrompt.value?.state).toBe("ask");
+    expect(inkUndoKept.value?.closed).toBe(true);
+    expect(await inkUndo()).toBe(false);
+    inkNotThat();
+    vi.advanceTimersByTime(UNDO_KEEP_MS + 10);
+    expect(inkUndoKept.value).toBeNull();
+    expect(await inkUndo()).toBe(false);
+    expect(names().filter((n) => n === "ink.uncut")).toEqual([]);
+  });
+
+  it("⌘Z takes it outside a field, and leaves a field's own ⌘Z alone", async () => {
+    await cut();
+    closeInk();
+    const key = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { key: "z", code: "KeyZ", cancelable: true, ...init });
+    const field = document.createElement("input");
+    expect(inkUndoKey(key({ metaKey: true }), true, field)).toBe(false);
+    expect(inkUndoKey(key({ metaKey: true, shiftKey: true }), true, document.body)).toBe(false);
+    expect(inkUndoKey(key({ key: "y", code: "KeyY", metaKey: true }), true, document.body)).toBe(false);
+    expect(inkUndoKey(key({}), false, document.body)).toBe(false);
+    const frame = document.createElement("iframe");
+    expect(inkUndoKey(key({ metaKey: true }), true, frame)).toBe(false);
+    const e = key({ metaKey: true });
+    expect(inkUndoKey(e, true, document.body)).toBe(true);
+    expect(e.defaultPrevented).toBe(true);
+    await flush();
+    expect(calls.at(-1)?.name).toBe("ink.uncut");
+    // Nothing kept: ⌘Z is left to whoever else takes it.
+    expect(inkUndoKey(key({ metaKey: true }), true, document.body)).toBe(false);
+  });
+
+  it("a scribble's unplug and an arrow's plug are kept the same way", async () => {
+    plugCable({ app: NOTES_APP, item: "n1", port: "selection" }, { app: AGENT_APP, item: "a1", port: "agent-draft" });
+    await draw(scribble());
+    await inkDo(); await flush();
+    closeInk();
+    expect(cables.value).toEqual([]);
+    expect(await inkUndo()).toBe(true); await flush();
+    expect(cables.value).toHaveLength(1);
+  });
+
+  it("turning the lab off forgets it", async () => {
+    wireCircleIt();
+    await cut();
+    closeInk();
+    labCircleIt.value = false;
+    expect(inkUndoKept.value).toBeNull();
+  });
+});
+
+describe("the Editor", () => {
+  const ED: PaneBox = { item: "e1", app: EDITOR_APP, x: 0, y: 406, w: 500, h: 300 };
+  beforeEach(() => {
+    NAMES[EDITOR_APP] = "Editor";
+    setInkDepsForTest({
+      call: async (item, name, args) => { calls.push({ item, name, args }); return name === "ink.at" ? { output: { block: { id: "0.20.x", label: "const b = 2;", noun: "line" } } } : name === "ink.cut" ? { output: { ok: true, token: "cut1" } } : { output: { ok: true, text: "const b = 2;" } }; },
+      frameAt: () => ({ x: 0, y: 436 }), panes: () => [NOTES, AGENT, ED], nameOf: (a) => NAMES[a] ?? a,
+      openAgent: (prefill) => { asked.push(prefill); },
+    });
+  });
+
+  it("a strike over a line in the Editor asks to cut it from the file, with Undo", async () => {
+    await draw(line({ x: 40, y: 500 }, { x: 300, y: 503 }));
+    expect(calls[0]).toMatchObject({ item: "e1", name: "ink.at" });
+    expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Cut this line?" });
+    expect(inkPrompt.value?.detail).toMatch(/comes out of the file in Editor/);
+    await inkDo(); await flush();
+    expect(inkPrompt.value).toMatchObject({ state: "done", undo: true, title: "Cut “const b = 2;” from Editor" });
+  });
+
+  it("a loop in the Editor can ask the Agent about it, and an arrow from it is not read", async () => {
+    await draw(loop({ x: 200, y: 560 }));
+    expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Pick this line?", alt: "Ask the Agent about this" });
+    await inkAlt(); await flush();
+    expect(asked[0]).toBe("About this, from Editor:\n\n> const b = 2;\n\n");
+    calls = [];
+    await draw(line({ x: 300, y: 500 }, { x: 700, y: 150 }));
+    expect(calls).toEqual([]);
+    expect(inkPrompt.value).toMatchObject({ title: "An arrow starts on a paragraph in Notes" });
+  });
+
+  it("the typed twin works with the cursor in the Editor", async () => {
+    layout.value = { mode: 1, items: [{ id: "e1", appId: EDITOR_APP, viewId: "main", slot: "pane" }] };
+    focusedId.value = "e1";
+    await inkAtCaret("loop"); await flush();
+    expect(calls).toEqual([{ item: "e1", name: "ink.at", args: { caret: true } }]);
+    expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Pick this line?" });
   });
 });

@@ -5,8 +5,9 @@
 //   loop      Notes (or the Editor) selects that block (`ink.pick`); the loop's prompt also offers "Ask the Agent about
 //             this", which opens the Agent with the block quoted as the person's draft question, never sent
 //   strike    Notes (or the Editor) cuts that block (`ink.cut`), through the same path as typing; Undo puts it back (`ink.uncut`)
-//   arrow     a patch cable is plugged from Notes (Selected text) into the other pane's input, through the same plugCable the
-//             ports use, and the block crosses it once; Undo takes the crossing back and unplugs it
+//   arrow     a patch cable is plugged from that paragraph of Notes (followed by Notes as it changes, `ink.follow`) into
+//             the other pane's input, through the same plugCable the ports use; the paragraph crosses now and again each
+//             time it changes, in place of what crossed before; Undo takes the crossing back and unplugs it
 //   scribble  the cables across that seam are unplugged; Undo plugs them back in
 // Arrows and scribbles need Patch cables (labs.cables) on, and say so when it is off. Everything is in this window's memory.
 // A result's Undo stays offered for UNDO_KEEP_MS after its prompt closes (a small Undo beside where the prompt was, the
@@ -16,13 +17,15 @@ import { broadcast, callFrame, frameById, handleCentrally } from "../frame/bridg
 import { frameEl } from "../frame/layoutEdit/pointFrame";
 import { announce } from "./announce";
 import { AGENT_APP, canPlug, cableLine, cleanText, inputsOf, NOTES_APP, PLUG_WORDS, PORTS, type Cable, type Crossing } from "./cables";
-import { cables, cross, plugCable, undoCrossing, unplugCable } from "./cablesStore";
+import { cables, carryBlock, crossings, plugCable, undoCrossing, unplugCable } from "./cablesStore";
 import { addPoints, cablesAcross, quoted, readStroke, toFrame, toWindow, type PaneBox, type Pt } from "./circleit";
 import type { FrameCommandReply } from "./bridgeMsg";
 import { findItem } from "./layout";
 import { labCables, labCircleIt } from "./labs";
 import { lockedPanes } from "./paneLocks";
 import { appById, focused, layout, openView } from "./store";
+
+const crossingsOf = (cable: string): Crossing[] => crossings.peek().filter((k) => k.cable === cable);
 
 /** The stroke being drawn now, in the window's coordinates, for the ink trace. */
 export const inkTrace = signal<readonly Pt[] | null>(null);
@@ -316,33 +319,39 @@ function proposeBlock(kind: "loop" | "strike", pane: string, b: BlockInfo, app: 
 /** How the prompt names ⌘Z: the shell's own window only, so it says where. */
 const UNDO_KEY = "⌘Z / Ctrl+Z outside a text field";
 
-/** Propose plugging block `b` of Notes pane `from` into pane `to`. */
+/** Propose plugging block `b` of Notes pane `from` into pane `to`: a cable that follows the paragraph as it changes. */
 function proposePlug(from: PaneBox, to: PaneBox, b: BlockInfo): void {
   const q = quoted(b.label), app = deps.nameOf(to.app);
   if (!labCables.peek()) { info("Arrows need Patch cables", `An arrow plugs ${q} into ${app} as a patch cable. Turn on Patch cables in Settings › Labs to use it.`); return; }
   const port = inputsOf(to.app)[0];
   if (!port) { info(`${app} takes no cable`, `An arrow plugs a block into a pane that takes one: Notes takes a new line, the Agent a message draft. ${app} takes none.`); return; }
-  const out = { app: NOTES_APP, item: from.item, port: "selection" as const }, inn = { app: to.app, item: to.item, port };
-  const v = canPlug(cables.peek(), out, inn, lockedPanes.peek());
+  // Checked before asking, with a stand-in token: the real one comes from Notes only on Do it.
+  const inn = { app: to.app, item: to.item, port };
+  const v = canPlug(cables.peek(), { app: NOTES_APP, item: from.item, port: "block", block: "check" }, inn, lockedPanes.peek());
   if (!v.ok) { info(`Cannot plug into ${app}`, PLUG_WORDS[v.reason]); return; }
   show({
     state: "ask", title: `Plug ${q} into ${app}?`, act: "Do it", twin: PLUG_TWIN,
-    detail: `A patch cable from Notes (Selected text) into ${app} (${PORTS[port].long}). ${q} crosses first; what you select in Notes later crosses too, until you unplug it. On this device only.`,
+    detail: `A patch cable from this ${b.noun} in Notes into ${app} (${PORTS[port].long}). ${q} crosses now, and again each time you change it, in place of what crossed before, until you unplug it. On this device only.`,
   }, async () => {
+    // Notes starts following the paragraph (read only) and says what it holds now.
+    const f = answerOf(await deps.call(from.item, "ink.follow", { id: b.id }));
+    if (!f.ok || !f.token) { failed("Could not plug it in", f.ok ? "Notes could not follow that paragraph." : f.reason); return; }
+    const out = { app: NOTES_APP, item: from.item, port: "block" as const, block: f.token };
     const no = plugCable(out, inn);
     if (no) { failed("Could not plug it in", no); return; }
-    const c = cables.peek().find((k) => k.from.item === out.item && k.from.port === out.port && k.to.item === inn.item && k.to.port === inn.port);
-    const a = answerOf(await deps.call(from.item, "ink.pick", { id: b.id, select: false }));
+    const c = cables.peek().find((k) => k.from.item === out.item && k.from.block === out.block && k.to.item === inn.item && k.to.port === inn.port);
     let x: Crossing | null = null;
-    if (c && a.ok && a.text) x = await cross(c, a.text);
+    if (c && f.text) x = await carryBlock(c, f.text);
     const landed = x?.state === "landed";
-    const said = landed ? `${q} crossed into ${app}. Change what you select in Notes and it crosses again.`
+    const said = landed ? `${q} crossed into ${app}. Change it in Notes and the new words take its place there.`
       : x?.state === "refused" ? `The cable is in, but ${q} did not land: ${x.note ?? ""}`
-      : !a.ok ? `The cable is in, but ${q} did not cross: ${a.reason}`
       : `The cable is in. ${q} did not cross yet.`;
     show({ state: "done", title: `Plugged into ${app}`, detail: said }, null, async () => {
-      if (x?.state === "landed") await undoCrossing(x.id);
-      if (c && cables.peek().some((k) => k.id === c.id)) unplugCable(c.id);
+      if (c) {
+        const last = [...crossingsOf(c.id)].reverse().find((k) => k.state === "landed");
+        if (last) await undoCrossing(last.id);
+        if (cables.peek().some((k) => k.id === c.id)) unplugCable(c.id);
+      }
       show({ state: "done", title: "Unplugged it", detail: landed ? `The cable is out and ${q} was taken back where ${app} could.` : "The cable is out." });
     });
   });
