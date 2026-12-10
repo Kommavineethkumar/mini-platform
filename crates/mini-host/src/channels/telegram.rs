@@ -1,8 +1,12 @@
-//! Telegram Bot API over `reqwest`: `getMe`, `getUpdates`, `sendMessage`, `sendChatAction`.
+//! Telegram Bot API over `reqwest`: `getMe`, `getUpdates`, `sendMessage`, `sendChatAction`,
+//! `setMessageReaction`, and `getFile` with the download it prepares.
 //!
-//! Bot API URLs carry the token (`/bot<token>/<method>`), so every error built here drops the request
-//! URL and redacts the token from anything the server said.
-use super::adapter::{Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender, MAX_RETRY_AFTER};
+//! Bot API URLs carry the token (`/bot<token>/<method>`, `/file/bot<token>/<path>`), so every error built
+//! here drops the request URL and redacts the token from anything the server said. What a failed download
+//! said is not repeated at all.
+use super::adapter::{
+    Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender, MAX_RETRY_AFTER, RECEIVED_EMOJI,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -14,6 +18,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(40);
 /// Used when a 429 carries no `parameters.retry_after`.
 const DEFAULT_RETRY: Duration = Duration::from_secs(5);
 const MAX_DESCRIPTION_CHARS: usize = 200;
+/// The longest `file_path` taken from `getFile`. Telegram's are a folder and a file name.
+const MAX_FILE_PATH: usize = 512;
 
 pub struct Telegram {
     /// `None` only if the HTTP client could not be built; every call then fails as `Transient`.
@@ -77,6 +83,45 @@ impl Telegram {
                 ChannelError::Transient(redact(&format!("Telegram {method} failed (HTTP {status}): {detail}", status = status.as_u16()), token))
             }
         })
+    }
+
+    /// Download `file_path`, which [`file_path_ok`] has passed, refusing a body longer than `max_bytes`: on
+    /// its declared length before any of it is read, and again as it is read.
+    ///
+    /// The address holds the token. It goes nowhere but into the request: every error here is made without
+    /// it, and without anything the server answered.
+    async fn download(&self, token: &str, file_path: &str, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
+        let http = self.http.as_ref().ok_or_else(|| ChannelError::Transient("HTTP client unavailable".into()))?;
+        let mut url =
+            reqwest::Url::parse(&self.base).map_err(|_| ChannelError::Transient("bad Telegram base URL".into()))?;
+        url.path_segments_mut()
+            .map_err(|()| ChannelError::Transient("bad Telegram base URL".into()))?
+            .pop_if_empty()
+            .push("file")
+            .push(&format!("bot{token}"))
+            .extend(file_path.split('/'));
+        let failed = |error: reqwest::Error| {
+            ChannelError::Transient(redact(&format!("Telegram file download failed: {}", error.without_url()), token))
+        };
+        let mut response = http.get(url).send().await.map_err(failed)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(match status.as_u16() {
+                401 => ChannelError::Unauthorized,
+                code => ChannelError::Transient(format!("Telegram file download failed (HTTP {code})")),
+            });
+        }
+        if response.content_length().is_some_and(|length| length > max_bytes) {
+            return Err(too_large(max_bytes));
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(failed)? {
+            if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
+                return Err(too_large(max_bytes));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
     }
 }
 
@@ -144,6 +189,54 @@ impl ChannelAdapter for Telegram {
             self.call(token, "sendChatAction", json!({ "chat_id": chat(chat_id), "action": "typing" })).await.map(drop)
         })
     }
+
+    /// One emoji reaction on the message. Setting it again changes nothing.
+    fn received<'a>(&'a self, token: &'a str, chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            // `inbound` made the id as `<chat>:<message>`; one of another chat is not reacted to.
+            let message = message_id
+                .strip_prefix(chat_id)
+                .and_then(|rest| rest.strip_prefix(':'))
+                .and_then(|id| id.parse::<i64>().ok())
+                .ok_or_else(|| ChannelError::Transient("not a Telegram message id".into()))?;
+            let body = json!({
+                "chat_id": chat(chat_id),
+                "message_id": message,
+                "reaction": [{ "type": "emoji", "emoji": RECEIVED_EMOJI }],
+            });
+            self.call(token, "setMessageReaction", body).await.map(drop)
+        })
+    }
+
+    /// `getFile` for where the file is, then the file. The size is checked against `max_bytes` three times:
+    /// as the sender's app declared it, as Telegram declares it, and as the bytes arrive.
+    fn fetch<'a>(&'a self, token: &'a str, attachment: &'a Attachment, max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
+        Box::pin(async move {
+            if attachment.size.is_some_and(|size| size > max_bytes) {
+                return Err(too_large(max_bytes));
+            }
+            let found: Found = decode(self.call(token, "getFile", json!({ "file_id": attachment.id })).await?, "getFile")?;
+            if found.file_size.is_some_and(|size| size > max_bytes) {
+                return Err(too_large(max_bytes));
+            }
+            let path = found.file_path.filter(|path| file_path_ok(path)).ok_or_else(|| unexpected("getFile"))?;
+            self.download(token, &path, max_bytes).await
+        })
+    }
+}
+
+fn too_large(max_bytes: u64) -> ChannelError {
+    ChannelError::Transient(format!("the Telegram file is larger than {max_bytes} bytes"))
+}
+
+/// Whether a `file_path` from `getFile` is a plain relative path (`photos/file_7.jpg`) that can be put after
+/// `/file/bot<token>/` and stay under it: no empty, `.` or `..` part, and nothing but letters, digits, `_`,
+/// `-` and `.` in a part, so no `%`, `\`, `?` or `#` either.
+fn file_path_ok(path: &str) -> bool {
+    let plain = |part: &str| {
+        !part.is_empty() && part != "." && part != ".." && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    };
+    path.len() <= MAX_FILE_PATH && path.split('/').all(plain)
 }
 
 /// Telegram chat ids are integers; send them as such, and anything else as the string it is.
@@ -159,7 +252,11 @@ fn redact(text: &str, token: &str) -> String {
 }
 
 fn decode<T: serde::de::DeserializeOwned>(result: Value, method: &str) -> Result<T, ChannelError> {
-    serde_json::from_value(result).map_err(|_| ChannelError::Transient(format!("Telegram {method} returned an unexpected result")))
+    serde_json::from_value(result).map_err(|_| unexpected(method))
+}
+
+fn unexpected(method: &str) -> ChannelError {
+    ChannelError::Transient(format!("Telegram {method} returned an unexpected result"))
 }
 
 /// A message with a sender and text, or a file, becomes an `Inbound`; anything else is skipped. A file's
@@ -251,6 +348,13 @@ struct File {
     file_size: Option<u64>,
 }
 
+/// What `getFile` says of a file: where to download it, when it can be, and how large it is.
+#[derive(Deserialize)]
+struct Found {
+    file_path: Option<String>,
+    file_size: Option<u64>,
+}
+
 #[derive(Deserialize)]
 struct Chat {
     id: i64,
@@ -270,7 +374,7 @@ struct User {
 mod tests {
     use super::super::adapter::CredentialField;
     use super::*;
-    use axum::{extract::{Path, State}, http::StatusCode, routing::post, Json, Router};
+    use axum::{body::{Body, Bytes}, extract::{Path, State}, http::StatusCode, response::Response, routing::{get, post}, Json, Router};
     use std::{collections::HashMap, sync::{Arc, Mutex}};
 
     const TOKEN: &str = "123456789:AAH-secret_bot_token_value";
@@ -280,6 +384,22 @@ mod tests {
     struct Fake {
         replies: Arc<Mutex<HashMap<&'static str, (u16, Value)>>>,
         calls: Arc<Mutex<Vec<(String, String, Value)>>>,
+        /// What a download answers, and the `(bot, path)` of every download asked for.
+        download: Arc<Mutex<Download>>,
+        downloads: Arc<Mutex<Vec<(String, String)>>>,
+    }
+
+    /// What `GET /file/bot<token>/<path>` answers.
+    #[derive(Clone, Default)]
+    enum Download {
+        #[default]
+        Missing,
+        /// The bytes, with their length declared.
+        Whole(Vec<u8>),
+        /// No length declared, and no end: the same chunk for as long as anyone reads.
+        Endless,
+        /// A failure whose body repeats the address it was asked for, token and all.
+        Failing,
     }
 
     impl Fake {
@@ -314,7 +434,24 @@ mod tests {
                     .unwrap_or((500, json!({ "ok": false, "description": "no canned reply" })));
                 (StatusCode::from_u16(status).unwrap(), Json(reply))
             }
-            let app = Router::new().route("/{bot}/{method}", post(handle)).with_state(self.clone());
+            async fn download(State(fake): State<Fake>, Path((bot, path)): Path<(String, String)>) -> Response {
+                fake.downloads.lock().unwrap().push((bot.clone(), path.clone()));
+                let answer = fake.download.lock().unwrap().clone();
+                let (status, body) = match answer {
+                    Download::Missing => (404, Body::empty()),
+                    Download::Whole(bytes) => (200, Body::from(bytes)),
+                    Download::Endless => {
+                        let chunk = Ok::<_, std::convert::Infallible>(Bytes::from(vec![7u8; 64 * 1024]));
+                        (200, Body::from_stream(futures_util::stream::repeat(chunk)))
+                    }
+                    Download::Failing => (500, Body::from(format!("cannot serve /file/{bot}/{path}"))),
+                };
+                Response::builder().status(status).body(body).unwrap()
+            }
+            let app = Router::new()
+                .route("/{bot}/{method}", post(handle))
+                .route("/file/{bot}/{*path}", get(download))
+                .with_state(self.clone());
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let base = format!("http://{}", listener.local_addr().unwrap());
             tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -648,6 +785,145 @@ mod tests {
                 assert!(!rendered.contains("/bot"), "{rendered}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn received_sets_one_reaction_on_the_message() {
+        let fake = Fake::default();
+        fake.reply("setMessageReaction", 200, ok(json!(true)));
+        let telegram = fake.serve().await;
+        // The bridge hands back the `message_id` the adapter made: `<chat>:<message>`.
+        telegram.received(TOKEN, "500", "500:42").await.unwrap();
+        assert_eq!(
+            fake.body("setMessageReaction"),
+            json!({ "chat_id": 500, "message_id": 42, "reaction": [{ "type": "emoji", "emoji": "\u{1f440}" }] })
+        );
+    }
+
+    #[tokio::test]
+    async fn received_asks_nothing_for_an_id_that_is_not_one_of_the_chats() {
+        let fake = Fake::default();
+        let telegram = fake.serve().await;
+        for id in ["42", "501:42", "500:", "500:x", ""] {
+            assert!(matches!(telegram.received(TOKEN, "500", id).await, Err(ChannelError::Transient(_))), "{id}");
+        }
+        assert!(fake.calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_reaction_is_an_error_without_the_token() {
+        let fake = Fake::default();
+        fake.reply("setMessageReaction", 400, json!({ "ok": false, "error_code": 400, "description": format!("Bad Request: REACTION_INVALID at /bot{TOKEN}/") }));
+        let telegram = fake.serve().await;
+        let error = telegram.received(TOKEN, "500", "500:42").await.unwrap_err();
+        assert!(error.to_string().contains("REACTION_INVALID"), "{error}");
+        assert!(!error.to_string().contains(TOKEN) && !error.to_string().contains("AAH-secret"), "{error}");
+    }
+
+    fn photo(id: &str, size: Option<u64>) -> Attachment {
+        Attachment { kind: AttachmentKind::Image, size, id: id.into(), ..Default::default() }
+    }
+
+    fn secret_free(error: &ChannelError) {
+        for rendered in [error.to_string(), format!("{error:?}")] {
+            assert!(!rendered.contains(TOKEN) && !rendered.contains("AAH-secret"), "{rendered}");
+            assert!(!rendered.contains("/bot") && !rendered.contains("/file"), "{rendered}");
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_asks_for_the_files_path_and_downloads_it() {
+        let fake = Fake::default();
+        fake.reply("getFile", 200, ok(json!({ "file_id": "large", "file_unique_id": "u", "file_size": 5, "file_path": "photos/file_7.jpg" })));
+        *fake.download.lock().unwrap() = Download::Whole(b"hello".to_vec());
+        let telegram = fake.serve().await;
+        assert_eq!(telegram.fetch(TOKEN, &photo("large", Some(5)), 5).await.unwrap(), b"hello");
+        assert_eq!(fake.body("getFile"), json!({ "file_id": "large" }));
+        assert_eq!(*fake.downloads.lock().unwrap(), [(format!("bot{TOKEN}"), "photos/file_7.jpg".to_owned())]);
+    }
+
+    #[tokio::test]
+    async fn a_file_declared_larger_than_the_cap_is_refused_before_anything_is_asked() {
+        let fake = Fake::default();
+        let telegram = fake.serve().await;
+        let error = telegram.fetch(TOKEN, &photo("large", Some(1025)), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("the Telegram file is larger than 1024 bytes".into()));
+        assert!(fake.calls.lock().unwrap().is_empty() && fake.downloads.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_file_telegram_says_is_larger_than_the_cap_is_not_downloaded() {
+        let fake = Fake::default();
+        fake.reply("getFile", 200, ok(json!({ "file_id": "large", "file_size": 1025, "file_path": "photos/file_7.jpg" })));
+        *fake.download.lock().unwrap() = Download::Whole(vec![0; 1025]);
+        let telegram = fake.serve().await;
+        // The sender's app said nothing about the size, or said less than the truth.
+        for said in [None, Some(10)] {
+            let error = telegram.fetch(TOKEN, &photo("large", said), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient("the Telegram file is larger than 1024 bytes".into()));
+        }
+        assert!(fake.downloads.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_download_longer_than_the_cap_is_refused_without_reading_it_all() {
+        let fake = Fake::default();
+        fake.reply("getFile", 200, ok(json!({ "file_id": "large", "file_path": "documents/file_1.bin" })));
+        let telegram = fake.serve().await;
+        // The length is declared, and is over the cap: refused on the headers.
+        *fake.download.lock().unwrap() = Download::Whole(vec![0; 1025]);
+        let error = telegram.fetch(TOKEN, &photo("large", None), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("the Telegram file is larger than 1024 bytes".into()));
+        // No length is declared and the body never ends: reading stops once it passes the cap, so this returns.
+        *fake.download.lock().unwrap() = Download::Endless;
+        let error = tokio::time::timeout(Duration::from_secs(10), telegram.fetch(TOKEN, &photo("large", None), 100_000)).await.unwrap().unwrap_err();
+        assert_eq!(error, ChannelError::Transient("the Telegram file is larger than 100000 bytes".into()));
+        // Exactly the cap is allowed.
+        *fake.download.lock().unwrap() = Download::Whole(vec![1; 1024]);
+        assert_eq!(telegram.fetch(TOKEN, &photo("large", None), 1024).await.unwrap().len(), 1024);
+    }
+
+    #[tokio::test]
+    async fn a_file_path_that_could_leave_the_files_folder_is_refused() {
+        let fake = Fake::default();
+        *fake.download.lock().unwrap() = Download::Whole(b"x".to_vec());
+        let telegram = fake.serve().await;
+        for path in ["../getMe", "photos/../../x", "/etc/passwd", "photos//x", "./x", "photos/%2e%2e/x", "photos\\x", "a?b", "a#b", "", "photos/"] {
+            fake.reply("getFile", 200, ok(json!({ "file_id": "large", "file_path": path })));
+            let error = telegram.fetch(TOKEN, &photo("large", None), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient("Telegram getFile returned an unexpected result".into()), "{path}");
+        }
+        // No path at all: Telegram gives none for a file over its own 20 MB limit.
+        fake.reply("getFile", 200, ok(json!({ "file_id": "large" })));
+        assert!(telegram.fetch(TOKEN, &photo("large", None), 1024).await.is_err());
+        assert!(fake.downloads.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_token_is_in_no_fetch_error() {
+        // A refused `getFile` whose description repeats the address.
+        let fake = Fake::default();
+        fake.reply("getFile", 400, json!({ "ok": false, "error_code": 400, "description": format!("Bad Request: no file at /bot{TOKEN}/getFile") }));
+        let telegram = fake.serve().await;
+        let refused = telegram.fetch(TOKEN, &photo("large", None), 1024).await.unwrap_err().to_string();
+        assert!(refused.contains("no file at /bot[token]/getFile") && !refused.contains("AAH-secret"), "{refused}");
+        // A download that fails, with a body that repeats the address; and one that is not there.
+        fake.reply("getFile", 200, ok(json!({ "file_id": "large", "file_path": "photos/file_7.jpg" })));
+        for answer in [Download::Failing, Download::Missing] {
+            *fake.download.lock().unwrap() = answer;
+            let error = telegram.fetch(TOKEN, &photo("large", None), 1024).await.unwrap_err();
+            assert!(matches!(error, ChannelError::Transient(_)), "{error:?}");
+            secret_free(&error);
+        }
+        // Too large.
+        *fake.download.lock().unwrap() = Download::Endless;
+        secret_free(&telegram.fetch(TOKEN, &photo("large", None), 10).await.unwrap_err());
+        // Nothing listening at all: the error `reqwest` makes names the address, which is dropped.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let nowhere = Telegram::with_base(&format!("http://127.0.0.1:{port}"));
+        secret_free(&nowhere.fetch(TOKEN, &photo("large", None), 1024).await.unwrap_err());
+        secret_free(&nowhere.download(TOKEN, "photos/file_7.jpg", 1024).await.unwrap_err());
+        secret_free(&nowhere.received(TOKEN, "500", "500:42").await.unwrap_err());
     }
 
     #[tokio::test]
