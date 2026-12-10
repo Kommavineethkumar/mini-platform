@@ -626,3 +626,21 @@ it("honors a native page press as soon as the hosted address field takes focus",
     document.removeEventListener("focusin", clickAtFocus);
   }
 });
+
+it("uses the finished composition when Return beats the final input event", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "intermediate";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => {
+    input.value = "completed search";
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(calls("toolbar.commit")).toEqual([expect.objectContaining({ args: expect.objectContaining({ text: "completed search", row: null }) })]);
+});
