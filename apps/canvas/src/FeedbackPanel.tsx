@@ -391,6 +391,7 @@ function Composer(p: {
   const setActive = (index: number) => { selection.current = index; renderActive(index); };
   const pickedFrom = useRef<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const lastDismissed = useRef<string | null>(null);
   const submitting = useRef(false);
   const composing = useRef(false);
   const own = useRef<HTMLTextAreaElement>(null);
@@ -400,7 +401,8 @@ function Composer(p: {
   const listed = choices && dismissed !== `${choices.at.start}:${p.draft}` ? choices : null;
   const at = (e: Event) => setCaret((e.currentTarget as HTMLTextAreaElement).selectionStart ?? 0);
   const pickTag = (b: BoardBot) => {
-    if (composing.current || !listed || pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
+    if (composing.current || !listed || lastDismissed.current === `${listed.at.start}:${p.draft}` ||
+        pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
     pickedFrom.current = p.draft;
     const next = insertTag(p.draft, listed.at, b);
     p.setDraft(next.text);
@@ -431,7 +433,12 @@ function Composer(p: {
               const n = listed.bots.length;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((Math.min(selection.current, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
               if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); const b = listed.bots[Math.min(selection.current, n - 1)]; if (b && !e.repeat) pickTag(b); return; }
-              if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) setDismissed(`${listed.at.start}:${p.draft}`); return; }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!e.repeat) { lastDismissed.current = `${listed.at.start}:${p.draft}`; setDismissed(lastDismissed.current); }
+                return;
+              }
             }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void go(); }
             else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) p.onCancel(); }

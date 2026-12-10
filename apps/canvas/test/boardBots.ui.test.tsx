@@ -100,6 +100,26 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.textContent).not.toContain("Thoughts @Review full");
   });
 
+  it("ignores an old Canvas bot suggestion immediately after Escape", async () => {
+    const room = fakeRoom([]);
+    const el = mount(view(), [], room);
+    const area = must(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment on Frame 1"]'));
+    await type(area, "Thoughts @Rev");
+    const tag = must(el.querySelector<HTMLButtonElement>(".fb-taglist button"));
+    await act(() => {
+      area.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      tag.click();
+    });
+    expect(area.value).toBe("Thoughts @Rev");
+    expect(el.querySelector(".fb-taglist")).toBeNull();
+    expect(room.update).not.toHaveBeenCalled();
+
+    await type(area, "More thoughts @Rev");
+    await act(() => { must(el.querySelector<HTMLButtonElement>(".fb-taglist button")).click(); });
+    expect(area.value).toBe("More thoughts @Reviewer ");
+    expect(room.update).not.toHaveBeenCalled();
+  });
+
   it("keeps a teammate reply open when Escape is held after dismissing bot tags", async () => {
     const room = fakeRoom([]);
     const el = mount(view(), [], room);
