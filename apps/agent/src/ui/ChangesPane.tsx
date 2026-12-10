@@ -78,7 +78,9 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const composing = useRef(false);
   const committing = useRef(false);
   const updateMessage = (value: string) => { latestMessage.current = value; setMessage(value); };
-  const [commitAll, setCommitAll] = useState(false);
+  const [commitAll, paintCommitAll] = useState(false);
+  const latestCommitAll = useRef(false);
+  const setCommitAll = (value: boolean) => { latestCommitAll.current = value; paintCommitAll(value); };
   type DiscardReview = { file: ChangeFile; repo: string; generation: number };
   const [discard, paintDiscard] = useState<DiscardReview | null>(null);
   const activeDiscard = useRef<DiscardReview | null>(null);
@@ -159,12 +161,14 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     void c.removeWorktree(reviewed.chat, { deleteBranch: reviewed.deleteBranch, force: true });
   };
   const commit = async () => {
-    if (!st || !canCommit || busy || running || committing.current || composing.current) return;
+    const all = latestCommitAll.current;
+    if (!mounted.current || currentScope.current !== scope || !st || !canCommitWith(all) ||
+        busy || running || committing.current || composing.current) return;
     const draft = latestMessage.current;
     committing.current = true;
     try {
       await act(async () => {
-        const r = await c.gitCommit(draft || suggestCommitMessage(files, ""), { all: commitAll }, { repo: st.repo });
+        const r = await c.gitCommit(draft || suggestCommitMessage(files, ""), { all }, { repo: st.repo });
         if (!mounted.current) return;
         setCommitted(true);
         if (latestMessage.current === draft) updateMessage("");
@@ -173,7 +177,8 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     } finally { committing.current = false; }
   };
   const toggle = (p: string) => setOpen((o) => { const n = new Set(o); if (n.has(p)) n.delete(p); else n.add(p); return n; });
-  const canCommit = (scope === "staged" && files.length > 0) || (commitAll && (counts.unstaged > 0 || counts.staged > 0));
+  const canCommitWith = (all: boolean) => (scope === "staged" && files.length > 0) || (all && (counts.unstaged > 0 || counts.staged > 0));
+  const canCommit = canCommitWith(commitAll);
 
   return (
     <div class="ag-changes" aria-label="Changes in the repository">
