@@ -2,7 +2,7 @@
 //!
 //! Bot API URLs carry the token (`/bot<token>/<method>`), so every error built here drops the request
 //! URL and redacts the token from anything the server said.
-use super::adapter::{Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender, MAX_RETRY_AFTER};
+use super::adapter::{Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender, MAX_RETRY_AFTER};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -92,6 +92,9 @@ impl ChannelAdapter for Telegram {
     fn max_text(&self) -> usize {
         4096
     }
+    fn setup_help(&self) -> &'static str {
+        "Create a bot with @BotFather in Telegram and paste its token here."
+    }
 
     fn identify<'a>(&'a self, token: &'a str) -> BoxFut<'a, Identity> {
         Box::pin(async move {
@@ -118,7 +121,8 @@ impl ChannelAdapter for Telegram {
                 .filter_map(|update| update.get("update_id").and_then(Value::as_i64))
                 .max()
                 .map(|id| id.saturating_add(1).to_string());
-            // An update that is not a readable text message is skipped; the cursor still moves past it.
+            // An update that is not a readable message with text or a file is skipped; the cursor still
+            // moves past it.
             let messages = updates
                 .into_iter()
                 .filter_map(|mut update| serde_json::from_value::<Message>(update.get_mut("message")?.take()).ok())
@@ -158,10 +162,31 @@ fn decode<T: serde::de::DeserializeOwned>(result: Value, method: &str) -> Result
     serde_json::from_value(result).map_err(|_| ChannelError::Transient(format!("Telegram {method} returned an unexpected result")))
 }
 
-/// A text message with a sender becomes an `Inbound`; anything else is skipped.
+/// A message with a sender and text, or a file, becomes an `Inbound`; anything else is skipped. A file's
+/// caption is its text.
 fn inbound(message: Message) -> Option<Inbound> {
     let from = message.from?;
-    let text = message.text?;
+    // One file a message: a photo's last size is its largest, and a GIF is an animation that older
+    // clients are also sent as a document, so the animation is looked at first.
+    let attachments: Vec<Attachment> = [
+        (AttachmentKind::Image, message.photo.into_iter().last()),
+        (AttachmentKind::Video, message.animation),
+        (AttachmentKind::File, message.document),
+        (AttachmentKind::Video, message.video),
+        (AttachmentKind::Video, message.video_note),
+        (AttachmentKind::Audio, message.audio),
+        (AttachmentKind::Audio, message.voice),
+        (AttachmentKind::Image, message.sticker),
+    ]
+    .into_iter()
+    .find_map(|(kind, file)| file.map(|file| Attachment { kind, name: file.file_name, mime: file.mime_type, size: file.file_size, id: file.file_id }))
+    .into_iter()
+    .collect();
+    let text = match message.text {
+        Some(text) => text,
+        None if attachments.is_empty() => return None,
+        None => message.caption.unwrap_or_default(),
+    };
     let name = [from.first_name, from.last_name].into_iter().flatten().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ");
     Some(Inbound {
         message_id: format!("{}:{}", message.chat.id, message.message_id),
@@ -170,6 +195,7 @@ fn inbound(message: Message) -> Option<Inbound> {
         sender: Sender { id: from.id.to_string(), handle: from.username, name: (!name.is_empty()).then_some(name) },
         text,
         sent_at_ms: message.date.and_then(|seconds| seconds.checked_mul(1000)),
+        attachments,
     })
 }
 
@@ -204,6 +230,25 @@ struct Message {
     chat: Chat,
     from: Option<User>,
     text: Option<String>,
+    caption: Option<String>,
+    #[serde(default)]
+    photo: Vec<File>,
+    animation: Option<File>,
+    document: Option<File>,
+    video: Option<File>,
+    video_note: Option<File>,
+    audio: Option<File>,
+    voice: Option<File>,
+    sticker: Option<File>,
+}
+
+/// What every kind of file in a message has in common (a `PhotoSize`, a `Document`, a `Voice`).
+#[derive(Deserialize)]
+struct File {
+    file_id: String,
+    file_name: Option<String>,
+    mime_type: Option<String>,
+    file_size: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -223,6 +268,7 @@ struct User {
 
 #[cfg(test)]
 mod tests {
+    use super::super::adapter::CredentialField;
     use super::*;
     use axum::{extract::{Path, State}, http::StatusCode, routing::post, Json, Router};
     use std::{collections::HashMap, sync::{Arc, Mutex}};
@@ -299,6 +345,11 @@ mod tests {
         assert_eq!(telegram.id(), "telegram");
         assert_eq!(telegram.name(), "Telegram");
         assert_eq!(telegram.max_text(), 4096);
+        // What Settings shows: one bot token, where to get it, and what the pairing row calls an account's id.
+        assert_eq!(telegram.credentials(), [CredentialField { key: "token", label: "Bot token", help: "" }]);
+        assert_eq!(telegram.setup_help(), "Create a bot with @BotFather in Telegram and paste its token here.");
+        assert_eq!(telegram.account_label(), "Telegram ID");
+        assert_eq!(telegram.unavailable(), None);
         assert_eq!(telegram.base, "https://api.telegram.org");
         assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(40));
     }
@@ -371,6 +422,7 @@ mod tests {
                     sender: Sender { id: "77".into(), handle: Some("ada".into()), name: Some("Ada Byron".into()) },
                     text: "hello".into(),
                     sent_at_ms: Some(1_000),
+                    attachments: Vec::new(),
                 },
                 Inbound {
                     message_id: "-900:4".into(),
@@ -379,6 +431,7 @@ mod tests {
                     sender: Sender { id: "77".into(), handle: Some("ada".into()), name: Some("Ada Byron".into()) },
                     text: "group chatter".into(),
                     sent_at_ms: Some(1_000),
+                    attachments: Vec::new(),
                 },
             ]
         );
@@ -514,6 +567,60 @@ mod tests {
         assert!(message.contains("502"), "{message}");
 
         assert!(matches!(telegram.poll(TOKEN, None).await, Err(ChannelError::Transient(_))));
+    }
+
+    fn media_update(update_id: i64, message_id: i64, media: Value) -> Value {
+        let mut update = text_update(update_id, 500, "private", message_id, "");
+        let message = update["message"].as_object_mut().unwrap();
+        message.remove("text");
+        message.extend(media.as_object().unwrap().clone());
+        update
+    }
+
+    #[tokio::test]
+    async fn poll_reads_a_file_with_its_caption_as_an_attachment() {
+        let fake = Fake::default();
+        fake.reply(
+            "getUpdates",
+            200,
+            ok(json!([
+                // A photo comes in several sizes: the last is the largest, and the one named.
+                media_update(1, 1, json!({ "photo": [{ "file_id": "small", "file_size": 900 }, { "file_id": "large", "file_size": 90_000 }] })),
+                media_update(2, 2, json!({ "caption": "the contract", "document": { "file_id": "doc", "file_name": "contract.pdf", "mime_type": "application/pdf", "file_size": 12_345 } })),
+                media_update(3, 3, json!({ "voice": { "file_id": "voice", "mime_type": "audio/ogg" } })),
+                // A GIF is an animation and, for older clients, the same file again as a document.
+                media_update(4, 4, json!({ "animation": { "file_id": "gif", "mime_type": "video/mp4" }, "document": { "file_id": "gif", "mime_type": "video/mp4" } })),
+                // Neither text nor a file (a location): still skipped.
+                media_update(5, 5, json!({ "location": { "latitude": 1.0, "longitude": 2.0 } })),
+                // A file whose shape cannot be read: the message is skipped, not half-read.
+                media_update(6, 6, json!({ "caption": "run this", "document": { "file_id": 7 } })),
+            ])),
+        );
+        let telegram = fake.serve().await;
+        let batch = telegram.poll(TOKEN, None).await.unwrap();
+        assert_eq!(batch.cursor.as_deref(), Some("7"));
+        let read: Vec<(&str, &str, &[Attachment])> =
+            batch.messages.iter().map(|message| (message.message_id.as_str(), message.text.as_str(), message.attachments.as_slice())).collect();
+        assert_eq!(
+            read,
+            vec![
+                ("500:1", "", &[Attachment { kind: AttachmentKind::Image, size: Some(90_000), id: "large".into(), ..Default::default() }][..]),
+                (
+                    "500:2",
+                    "the contract",
+                    &[Attachment {
+                        kind: AttachmentKind::File,
+                        name: Some("contract.pdf".into()),
+                        mime: Some("application/pdf".into()),
+                        size: Some(12_345),
+                        id: "doc".into(),
+                    }][..],
+                ),
+                ("500:3", "", &[Attachment { kind: AttachmentKind::Audio, mime: Some("audio/ogg".into()), id: "voice".into(), ..Default::default() }][..]),
+                ("500:4", "", &[Attachment { kind: AttachmentKind::Video, mime: Some("video/mp4".into()), id: "gif".into(), ..Default::default() }][..]),
+            ]
+        );
+        assert!(batch.messages.iter().all(|message| message.private && message.sender.id == "77"));
     }
 
     #[tokio::test]

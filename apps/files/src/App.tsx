@@ -104,13 +104,16 @@ export function App() {
   const folderSeen = useRef(false);
   const seenLookup = useRef<{ workspace: string | undefined; seen: boolean }>();
   const noFolderLookup = useRef(0);
-  const [query, setQuery] = useState("");
+  const [queryState, renderQuery] = useState({ text: "" });
+  const query = queryState.text;
+  const currentQuery = useRef(queryState);
   const composingSearch = useRef(false);
   const [searchComposing, setSearchComposing] = useState(false);
-  const updateSearch = (value: string) => {
-    if (value === query) return;
+  const setQuery = (value: string) => {
+    if (value === currentQuery.current.text) return;
+    currentQuery.current = { text: value };
     setSearchResult(undefined);
-    setQuery(value);
+    renderQuery(currentQuery.current);
   };
   const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; truncated?: boolean; error?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
@@ -178,6 +181,7 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
   const folderRequest = useRef(0);
+  const folderListing = useRef(false);
   const previewRequest = useRef(0);
   const readerFlights = useRef(new Set<string>());
   const [readerOpening, setReaderOpening] = useState<ReadonlySet<string>>(new Set());
@@ -211,6 +215,7 @@ export function App() {
   const loadFolder = useCallback(async (folder: string, force = false): Promise<FileEntry[]> => {
     if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
     const request = ++folderRequest.current;
+    folderListing.current = true;
     setBusy(true); setError("");
     try {
       const result = await api.list(folder, true);
@@ -224,7 +229,7 @@ export function App() {
       const reason = noFolderReason(e);
       if (reason) void showNoFolder(reason); else setError(explain(e));
       return [];
-    } finally { if (request === folderRequest.current) setBusy(false); }
+    } finally { if (request === folderRequest.current) { folderListing.current = false; setBusy(false); } }
   }, [guard]);
   const openFile = useCallback(async (file: string, force = false) => {
     if (!force && dirtyRef.current) { guard(() => void openFile(file, true)); return; }
@@ -329,16 +334,18 @@ export function App() {
   const searching = !!query.trim();
   const searchKey = JSON.stringify([query, path]);
   const [searchAttempt, setSearchAttempt] = useState(0);
-  const result = !searchComposing && searchResult?.key === searchKey ? searchResult : undefined;
+  const result = !busy && !searchComposing && searchResult?.key === searchKey ? searchResult : undefined;
   const searchFlight = useRef<{ running: boolean; next: (() => void) | null }>({ running: false, next: null });
   useEffect(() => {
-    if (!searching || searchComposing) { setSearchResult(undefined); searchFlight.current.next = null; return; }
+    if (!searching || searchComposing || busy) { setSearchResult(undefined); searchFlight.current.next = null; return; }
     let live = true;
     const flight = searchFlight.current;
+    const wanted = () => live && !folderListing.current && !composingSearch.current && currentQuery.current === queryState;
     const run = () => {
+      if (!wanted()) return;
       flight.running = true;
-      api.search(query, path).then((r) => live && setSearchResult({ key: searchKey, rows: r.results, truncated: r.truncated }))
-        .catch((e) => live && setSearchResult({ key: searchKey, error: explain(e) })).finally(() => {
+      api.search(query, path).then((r) => wanted() && setSearchResult({ key: searchKey, rows: r.results, truncated: r.truncated }))
+        .catch((e) => wanted() && setSearchResult({ key: searchKey, error: explain(e) })).finally(() => {
         flight.running = false;
         const next = flight.next;
         flight.next = null;
@@ -347,7 +354,7 @@ export function App() {
     };
     const timer = window.setTimeout(() => { if (flight.running) flight.next = run; else run(); }, 300);
     return () => { live = false; window.clearTimeout(timer); if (flight.next === run) flight.next = null; };
-  }, [query, path, searchAttempt, searchComposing]);
+  }, [queryState, path, searchAttempt, searchComposing, busy]);
 
   const recentSet = useMemo(() => new Set(recent), [recent]);
   const shown = useMemo(() => {
@@ -362,7 +369,7 @@ export function App() {
     }
   }, [entries, filter, recentSet, searching, result]);
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
-    if (composingSearch.current || (filterRef.current && filterRef.current.value !== query)) return;
+    if ((searching && folderListing.current) || composingSearch.current || currentQuery.current !== queryState) return;
     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
     if (entry.kind === "dir") {
       guard(() => {
@@ -659,13 +666,13 @@ export function App() {
         <div class="location" data-mini-region="location" data-mini-region-label="Location bar">{crumbs}<span class="location-spacer" />{count}</div></>}
     <div class="browser-body" data-mini-region="browser" data-mini-region-label="Browser">
       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
-        <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => updateSearch(e.currentTarget.value)}
+        <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)}
           onCompositionStart={() => { composingSearch.current = true; setSearchComposing(true); }}
-          onCompositionEnd={(e) => { composingSearch.current = false; setSearchComposing(false); updateSearch(e.currentTarget.value); }}
+          onCompositionEnd={(e) => { composingSearch.current = false; setSearchComposing(false); setQuery(e.currentTarget.value); }}
           onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><Kbd>⌘P</Kbd></label>
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</Chip>)}</div>
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
-        {busy && !entries.length ? <div class="loading"><Spinner/> Loading workspace</div> : <div class="file-list" role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
+        {busy && (searching || !entries.length) ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list" role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
           {dryMark?.ghost && dryMark.name && <div class="file-row dry-ghost" aria-hidden="true" data-dry-row="new"><span class={`ficon tone-${fileTone({ kind: "file", name: dryMark.name })}`}><Icon name={fileIcon({ kind: "file", name: dryMark.name })} size={14}/></span><span class="file-name">{dryMark.name}</span><span class="row-meta">New</span></div>}
           {shown.map((entry) => {
             const name = entry.path.split("/").at(-1) || entry.path;
@@ -683,7 +690,7 @@ export function App() {
         {searching && result?.error && <div class="error-note">
           <p role="alert">{result.error}</p>
           <Button size="sm" onClick={() => {
-            if (filterRef.current?.value !== query) return;
+            if (folderListing.current || composingSearch.current || currentQuery.current !== queryState) return;
             setSearchResult(undefined);
             setSearchAttempt(searchAttempt + 1);
           }}>Retry search</Button>

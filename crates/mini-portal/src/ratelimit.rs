@@ -54,6 +54,11 @@ pub enum Class {
     FedRecipient,
     /// Conversations one portal (or org here) opens in one org.
     FedNewConversation,
+    /// Requests to one webhook inbox's public address (`/portal/v1/hooks/{key}`), per inbox, whoever sends them.
+    WebhookInbox,
+    /// Requests to any webhook inbox's public address, per client address, before the key is looked up: a key
+    /// that is nobody's has no inbox to be counted against.
+    WebhookCaller,
 }
 
 impl Class {
@@ -70,6 +75,8 @@ impl Class {
             Class::FedOrg => "fed-org",
             Class::FedRecipient => "fed-recipient",
             Class::FedNewConversation => "fed-new-conversation",
+            Class::WebhookInbox => "webhook-inbox",
+            Class::WebhookCaller => "webhook-caller",
         }
     }
 }
@@ -91,6 +98,11 @@ pub struct RateLimits {
     pub fed_org: Bucket,
     pub fed_recipient: Bucket,
     pub fed_new_conversation: Bucket,
+    /// Per inbox: a burst of 120, then five a second. One person's chat is a few requests a minute.
+    pub webhook_inbox: Bucket,
+    /// Per client address, over every inbox and every key that is nobody's: a burst of 240, then ten a second. Twice
+    /// [`Self::webhook_inbox`] both ways, so one address delivering to one inbox meets that limit first.
+    pub webhook_caller: Bucket,
     /// Trust the last `X-Forwarded-For` entry as the client address (only behind your own reverse proxy).
     pub trust_proxy: bool,
 }
@@ -111,6 +123,8 @@ impl Default for RateLimits {
             fed_org: Bucket::new(600, Duration::from_millis(100)),
             fed_recipient: Bucket::new(60, Duration::from_secs(1)),
             fed_new_conversation: Bucket::new(30, Duration::from_secs(20)),
+            webhook_inbox: Bucket::new(120, Duration::from_millis(200)),
+            webhook_caller: Bucket::new(240, Duration::from_millis(100)),
             trust_proxy: false,
         }
     }
@@ -144,6 +158,8 @@ impl RateLimits {
             Class::FedOrg => self.fed_org,
             Class::FedRecipient => self.fed_recipient,
             Class::FedNewConversation => self.fed_new_conversation,
+            Class::WebhookInbox => self.webhook_inbox,
+            Class::WebhookCaller => self.webhook_caller,
         }
     }
 }
@@ -397,6 +413,19 @@ mod tests {
         assert!(rl.check(Class::Login, "c").is_ok(), "the overflow bucket's first token");
         assert!(rl.check(Class::Login, "d").is_err());
         assert!(rl.check(Class::Login, "a").is_err(), "its own bucket, spent");
+    }
+
+    /// The per-caller class of webhook inboxes is keyed by an address anyone may have many of: it is held by the same
+    /// cap, and what does not fit shares one bucket instead of going unlimited.
+    #[test]
+    fn webhook_callers_are_bounded_like_every_other_client() {
+        let rl = RateLimiter::with_max_keys(RateLimits { webhook_caller: Bucket::new(2, Duration::from_secs(3600)), ..RateLimits::default() }, 100);
+        for i in 0..10_000u32 {
+            let _ = rl.check(Class::WebhookCaller, &format!("2001:db8::{i:x}"));
+        }
+        let total: usize = rl.shards.iter().map(|s| s.lock().unwrap_or_else(|e| e.into_inner()).buckets.len()).sum();
+        assert!(total <= 101, "{total}");
+        assert!(rl.check(Class::WebhookCaller, "2001:db8::ffff:1").is_err());
     }
 
     #[test]

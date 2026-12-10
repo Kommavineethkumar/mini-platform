@@ -2,7 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import { ConfirmHost } from "./kitx";
+import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount } from "./portal";
 import { Devices } from "./sections/Devices";
 
@@ -109,13 +109,18 @@ it("does not approve or deny a device again while the denial is pending", async 
     await act(() => render(<><Devices /><ConfirmHost /></>, root));
     await vi.waitFor(() => expect(buttons("Approve")).toHaveLength(2));
     await click("Deny");
-    await click("Revoke device");
+    expect(buttons("Deny device")).toHaveLength(1);
+    expect(document.body.textContent).toContain("This device will stay blocked from signing in to Fixture Portal.");
+    await click("Cancel");
+    expect(posts()).toEqual([]);
+    await click("Deny");
+    await click("Deny device");
     expect(posts()).toEqual(["/orgs/org/devices/waiting/revoke"]);
     await act(() => { buttons("Approve").forEach(b => b.click()); buttons("Deny")[0].click(); });
     expect(posts()).toEqual(["/orgs/org/devices/waiting/revoke"]);
     expect(buttons("Approve").every(b => b.disabled)).toBe(true);
     expect(buttons("Deny")[0].disabled).toBe(true);
-    expect(buttons("Revoke device")).toHaveLength(0);
+    expect(buttons("Deny device")).toHaveLength(0);
     await act(async () => { release(); await held; });
     await vi.waitFor(() => expect(buttons("Approve again").length).toBe(1));
     await click("Approve again");
@@ -126,6 +131,81 @@ it("does not approve or deny a device again while the denial is pending", async 
     if (buttons("Cancel").length) await click("Cancel");
     await act(() => render(null, root));
     root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
+it("requires a fresh review rather than revoking a device that was approved before Deny confirms", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const devices = ["first", "second"].map(id => ({ id, name: id, ownerName: "Teammate", userId: id, os: "macOS", miniVersion: "1", status: "pending" }));
+  request.mockImplementation(async (_account, method, path) => {
+    if (method === "GET") return { devices: devices.map(d => ({ ...d })) };
+    if (path.endsWith("/second/approve")) devices.forEach(d => { d.status = "approved"; });
+    return {};
+  });
+  const buttons = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === label);
+  const click = (label: string, index = 0) => act(() => buttons(label)[index].click());
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST").map(([, , route]) => route);
+  setAccount("fixture");
+  try {
+    await act(() => render(<><Devices /><ConfirmHost /><ToastHost /></>, root));
+    await vi.waitFor(() => expect(buttons("Approve")).toHaveLength(4));
+    await click("Deny");
+    await click("Approve", 1);
+    await vi.waitFor(() => expect(buttons("Revoke")).toHaveLength(2));
+    await click("Deny device");
+    expect(posts()).toEqual(["/orgs/org/devices/second/approve"]);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("This device changed. Review its current status before trying again."));
+
+    await click("Revoke");
+    await click("Revoke device");
+    await vi.waitFor(() => expect(posts()).toEqual(["/orgs/org/devices/second/approve", "/orgs/org/devices/first/revoke"]));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
+it.each([true, false])("keeps a delayed device result out of a new Portal account (success: %s)", async (success) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const device = (name: string) => ({ id: "same-device", name, ownerName: "Teammate", userId: "member", os: "macOS", miniVersion: "1", status: "pending" });
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  request.mockImplementation(async (account, method) => {
+    if (method === "GET") return { devices: [device(account === "fixture" ? "Old workspace laptop" : "New workspace laptop")] };
+    await held;
+    if (!success) throw new Error("Old workspace laptop denied");
+    return {};
+  });
+  const show = () => render(<><Devices /><ToastHost /></>, root);
+  const approvals = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === "Approve");
+  setAccount("fixture");
+  try {
+    await act(show);
+    await vi.waitFor(() => expect(approvals()).toHaveLength(2));
+    await act(() => approvals()[0].click());
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+    await act(() => {
+      scope.account = "other-account"; scope.org = "other-org"; scope.user = "other-admin";
+      setAccount(scope.account);
+      show();
+    });
+    await vi.waitFor(() => expect(root.textContent).toContain("New workspace laptop"));
+    const calls = request.mock.calls.length;
+    const badges = refreshBadges.mock.calls.length;
+    await act(async () => { finish(); await held; });
+    expect(request.mock.calls).toHaveLength(calls);
+    expect(refreshBadges.mock.calls).toHaveLength(badges);
+    expect(document.body.textContent).not.toContain("Old workspace laptop");
+    expect(approvals().every(b => !b.disabled)).toBe(true);
+  } finally {
+    finish();
+    await act(() => render(null, root));
+    root.remove();
+    scope.account = "fixture"; scope.org = "org"; scope.user = "admin";
     setAccount("");
     request.mockReset();
   }

@@ -20,6 +20,11 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
     if ev.kind == crate::caps::OPEN_HERE_EVENT {
         return caller.is_shell();
     }
+    // Channels are set up and read on this computer only (`channels::routes`): a relay session is the person, and
+    // is still refused there, so it is not told when one changes either. Nor is a surface, or any app.
+    if ev.kind == crate::channels::CHANGED_EVENT {
+        return caller.is_user() && caller.relay_session.is_none() && caller.surface.is_none();
+    }
     if caller.is_user() {
         return true;
     }
@@ -504,6 +509,33 @@ mod pty_tests {
         let external = caller(Actor::External { agent_id: "ext".into(), name: "Ext".into() }, TokenKind::External, None, false, None);
         for c in [&app, &agent, &external] {
             assert!(!visible(c, &shown()), "{:?}", c.actor);
+        }
+    }
+
+    /// `channels.changed` goes where the channels routes answer: the person on this computer (the shell, the CLI). A
+    /// Relay session is a user caller and still does not get it, full or read-only; nor does an app or a surface.
+    #[test]
+    fn a_channel_change_reaches_the_person_on_this_computer_only() {
+        let changed = || Event::new(crate::channels::CHANGED_EVENT, serde_json::json!({"id": "telegram"}));
+        let caller = |actor: Actor, kind: TokenKind, app_id: Option<&str>, read_only: bool, relay: Option<&str>, surface: Option<&str>| Caller {
+            actor, kind, app_id: app_id.map(Into::into), token_hash: String::new(), surface: surface.map(Into::into), read_only,
+            relay_session: relay.map(Into::into), instance: None, view_authority: None,
+        };
+        for kind in [TokenKind::Shell, TokenKind::Cli] {
+            assert!(visible(&caller(Actor::User, kind, None, false, None, None), &changed()), "{kind:?}");
+        }
+        for (read_only, session) in [(false, "s1"), (true, "s2")] {
+            let relay = caller(Actor::User, TokenKind::Shell, None, read_only, Some(session), None);
+            assert!(!visible(&relay, &changed()), "a relay session ({session}) is told when a channel changes");
+            assert!(visible(&relay, &Event::new("toast", serde_json::json!({}))), "and only that is kept from it");
+        }
+        let app = caller(Actor::App { app_id: "dev.mini.agent".into() }, TokenKind::App, Some("dev.mini.agent"), false, None, None);
+        let surface = caller(Actor::App { app_id: "dev.mini.agent".into() }, TokenKind::App, Some("dev.mini.agent"), false, None, Some("panel"));
+        let remote_app = caller(Actor::App { app_id: "dev.mini.agent".into() }, TokenKind::App, Some("dev.mini.agent"), false, Some("s1"), None);
+        let external = caller(Actor::External { agent_id: "ext".into(), name: "Ext".into() }, TokenKind::External, None, false, None, None);
+        for c in [&app, &surface, &remote_app, &external] {
+            assert!(!visible(c, &changed()), "{:?}", c.actor);
+            assert!(!visible(c, &changed().for_app("dev.mini.agent")), "{:?}", c.actor);
         }
     }
 

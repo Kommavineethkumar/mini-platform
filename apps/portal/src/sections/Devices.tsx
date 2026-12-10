@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
@@ -22,13 +22,20 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const [pending, setPending] = useState<string[]>([]);
   const manage = can(s.role, "members.manage");
   const all = res.data ?? [];
+  const latest = useRef(all);
+  latest.current = all;
   const waiting = all.filter((d) => d.status === "pending");
   const rows = f === "all" ? all : all.filter((d) => d.status === f);
-  const refresh = async () => { await res.reload(); await s.refreshBadges(); };
+  const refresh = async () => { await res.reload(); if (!scope.signal.aborted) await s.refreshBadges(); };
   const owner = (d: Device) => d.ownerName || s.nameOf(d.userId);
 
   const withDeviceAction = async (d: Device, action: () => Promise<unknown>) => {
     if (scope.signal.aborted || !manage || pendingDevices.current.has(d.id)) return;
+    const current = latest.current.find(row => row.id === d.id);
+    if (!current || current.status !== d.status || current.name !== d.name || current.userId !== d.userId || owner(current) !== owner(d)) {
+      toast("This device changed. Review its current status before trying again.", "error");
+      return;
+    }
     pendingDevices.current.add(d.id);
     setPending([...pendingDevices.current]);
     try { await action(); }
@@ -38,11 +45,17 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
     }
   };
   const approve = (d: Device) => withDeviceAction(d, () =>
-    run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), refresh));
+    run({ done: `${d.name} approved`, signal: scope.signal }, () => api.approveDevice(org, d.id), refresh));
   const revoke = async (d: Device) => {
     if (scope.signal.aborted || !manage || pendingDevices.current.has(d.id)) return;
-    if (!(await confirmDialog({ title: `Revoke ${d.name}?`, body: `${owner(d)} is signed out of ${s.org.name} on this device. Their other devices are not affected.`, confirmLabel: "Revoke device", signal: scope.signal }))) return;
-    await withDeviceAction(d, () => run({ done: `${d.name} revoked` }, () => api.revokeDevice(org, d.id), refresh));
+    const deny = d.status === "pending";
+    if (!(await confirmDialog({
+      title: `${deny ? "Deny" : "Revoke"} ${d.name}?`,
+      body: deny ? `This device will stay blocked from signing in to ${s.org.name}.`
+        : `${owner(d)} will be signed out of ${s.org.name} on this device. Their other devices are not affected.`,
+      confirmLabel: deny ? "Deny device" : "Revoke device", signal: scope.signal,
+    }))) return;
+    await withDeviceAction(d, () => run({ done: `${d.name} ${deny ? "denied" : "revoked"}`, signal: scope.signal }, () => api.revokeDevice(org, d.id), refresh));
   };
 
   return (

@@ -543,6 +543,76 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
 });
 
 
+it("cannot approve a revised partner result from a closed review", async () => {
+  const v = verified(); v.proposal.accepted = true;
+  const agreement = { revision: 1, digest: v.proposal.reviewDigest };
+  const resultDigest = "d".repeat(64);
+  const artifact = { title: "Revised fixture result", kind: "report", expiresAt: Date.now() + 60_000 };
+  request.mockImplementation(async (_a, _m, p) => {
+    if (p.endsWith("/review")) return v;
+    if (p.endsWith("/result-status")) return { messageId, result: { state: "unavailable" } };
+    if (p.endsWith("/result-versions")) return { messageId, protocolVersion: 2, current: {
+      version: 2, agreement, resultDigest, attachedAt: 4, reviewState: "awaitingReview", available: true, artifact,
+    } };
+    if (p.endsWith("/result-version-open")) return { messageId, version: 2, agreement, resultDigest, readOnly: true,
+      resultAccepted: false, workStarted: false, artifact: { ...artifact, content: "Synthetic revised report" } };
+    if (p.endsWith("/result-version-approve")) return { messageId, version: 2, agreement, resultDigest, approval: { acceptedAt: 10, workStarted: false } };
+    throw new Error("Unexpected request");
+  });
+  await show();
+  await click("Check for partner proposal");
+  await click("Check attached result");
+  await click("Open revised artifact");
+  await vi.waitFor(() => expect(button("Review revised result approval")?.disabled).toBe(false));
+  const stale = button("Review revised result approval")!;
+  const writes = () => request.mock.calls.filter(([, , path]) => path.endsWith("/result-version-approve"));
+  await act(() => { button("Close result details")!.click(); stale.click(); });
+  expect(button("Confirm revised result approval")).toBeUndefined();
+  expect(writes()).toHaveLength(0);
+  expect(store.size).toBe(0);
+
+  await click("Check attached result");
+  await click("Open revised artifact");
+  await click("Review revised result approval");
+  await click("Confirm revised result approval");
+  await vi.waitFor(() => expect(topic()).toContain("Version 2 approval recorded"));
+  expect(writes().map(([, , , body]) => body)).toEqual([{ conversationId, messageId, version: 2, resultDigest }]);
+  expect(store.size).toBe(0);
+});
+
+it("cannot approve an original partner result from a closed review", async () => {
+  const v = verified(); v.proposal.accepted = true;
+  const agreement = { revision: 1, digest: v.proposal.reviewDigest };
+  const resultDigest = "c".repeat(64);
+  const artifact = { title: "Checked fixture result", kind: "report", expiresAt: Date.now() + 60_000 };
+  request.mockImplementation(async (_a, _m, p) => {
+    if (p.endsWith("/review")) return v;
+    if (p.endsWith("/result-status")) return { messageId, result: { state: "available", agreement, resultDigest,
+      attachedAt: 2, artifact, readOnly: true, accepted: false, workStarted: false } };
+    if (p.endsWith("/result-open")) return { messageId, agreement, resultDigest, readOnly: true, resultAccepted: false, workStarted: false,
+      artifact: { ...artifact, content: "Synthetic partner report" } };
+    if (p.endsWith("/result-accept")) throw new Error("Fixture withheld request before Portal");
+    throw new Error("Unexpected request");
+  });
+  await show();
+  await click("Check for partner proposal");
+  await click("Check attached result");
+  await click("Open attached artifact");
+  await vi.waitFor(() => expect(button("Review result acceptance")?.disabled).toBe(false));
+  const stale = button("Review result acceptance")!;
+  await act(() => { button("Close result details")!.click(); stale.click(); });
+  expect(button("Confirm result acceptance")).toBeUndefined();
+  expect(request.mock.calls.filter(([, , path]) => path.endsWith("/result-accept"))).toHaveLength(0);
+  expect(store.size).toBe(0);
+
+  await click("Check attached result");
+  await click("Open attached artifact");
+  await click("Review result acceptance");
+  await click("Confirm result acceptance");
+  await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm acceptance."));
+  expect(request.mock.calls.filter(([, , path]) => path.endsWith("/result-accept"))).toHaveLength(1);
+});
+
 it("keeps an unconfirmed result approval across reopening and checks without another send", async () => {
   const v = verified(); v.proposal.accepted = true;
   const agreement = { revision: 1, digest: v.proposal.reviewDigest };
@@ -1133,6 +1203,11 @@ it("P126 keeps original feedback readable after revocation without reopening the
   const reports = () => request.mock.calls.filter(([, , p]) => p.endsWith("/result-original-feedback"));
   expect(reports()).toHaveLength(0);
   if (!base) {
+    const stale = button("Read original feedback")!;
+    await act(() => { button("Close result details")!.click(); stale.click(); });
+    expect(reports()).toHaveLength(0);
+    expect(topic()).not.toContain(note);
+    await click("Check attached result");
     await click("Read original feedback");
     await click("Close result details");
     await click("Check attached result");
