@@ -116,10 +116,10 @@ describe("installTail", () => {
     expect(posts.length).toBe(1);
   });
 
-  it("stops listening when stopped", () => {
+  it("stops listening when stopped, and Shift+Escape is the app's again (the shell stops the watch where the tail is not drawn)", () => {
     stop();
     fire("pointermove", { clientX: 10, clientY: 20, pointerType: "mouse" });
-    fire("keydown", { key: "Escape", shiftKey: true });
+    expect(fire("keydown", { key: "Escape", shiftKey: true }).defaultPrevented).toBe(false);
     vi.advanceTimersByTime(TAIL_POINT_MS * 2);
     expect(posts).toEqual([]);
   });

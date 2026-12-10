@@ -344,3 +344,29 @@ it("never inserts a snippet into the next terminal after switching panes", async
   expect(fixture.insert).toHaveBeenCalledExactlyOnceWith("two", "fixture text");
   expect(fixture.type).not.toHaveBeenCalled();
 });
+
+it("leaves both terminals untouched when an old history result fires on tab switch", async () => {
+  document.body.append(root);
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  fixture.panes.get("one")?.onCommand?.("fixture history line", "one");
+  const opener = () => {
+    const found = root.querySelector<HTMLButtonElement>('button[aria-label^="Command history"]');
+    if (!found) throw new Error("Missing command history control");
+    return found;
+  };
+  const item = () => root.querySelector<HTMLElement>('[aria-label="Command history"] [role="option"]');
+  await act(() => opener().click());
+  await vi.waitFor(() => expect(item()).not.toBeNull());
+  const old = item(), second = tab();
+  if (!old || !second) throw new Error("Missing history item or second Terminal tab");
+  await act(() => { second.click(); old.click(); });
+  expect(fixture.insert).not.toHaveBeenCalled();
+  expect(fixture.type).not.toHaveBeenCalled();
+  expect(item()).toBeNull();
+  await act(() => opener().click());
+  await vi.waitFor(() => expect(item()).not.toBeNull());
+  await act(() => item()?.click());
+  expect(fixture.insert).toHaveBeenCalledExactlyOnceWith("two", "fixture history line");
+  expect(fixture.type).not.toHaveBeenCalled();
+});

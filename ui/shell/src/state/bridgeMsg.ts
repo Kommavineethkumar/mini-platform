@@ -2,6 +2,7 @@
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
 import { COLLAB_ROLES, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
+import { isIslandHoldPhase, type IslandHoldPhase } from "@mini/sdk/island";
 import { parseModeRequest, type TakeoverMode } from "./island";
 import type { EngineActionRequest, TabDragState } from "@mini/types";
 import { parseEngineAction } from "./engineActions";
@@ -83,6 +84,8 @@ export type AppMessage =
   | { type: "island.dock"; w: number; h: number }
   | { type: "island.act"; op: string; key: string; action?: string }
   | { type: "island.start" }
+  /** One island as a controller (labs): the Island app's pill pressed and held, a gesture only (state/islandControlsStore.ts `appHold`). */
+  | { type: "island.hold"; phase: IslandHoldPhase }
   // App links (docs/INTEGRATION.md): validated by `@mini/sdk/link`, brokered by state/islandLink.ts.
   | LinkIn
   | { type: "developerMode.ask"; id: string }
@@ -430,6 +433,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "island.start":
       return { type: "island.start" };
+    case "island.hold": // a gesture only: no position, key or entry; acted on only from the Island app's own frame with labs.islandcc on
+      return isIslandHoldPhase(d.phase) ? { type: "island.hold", phase: d.phase } : null;
     case "link.hello": case "link.bye": case "link.ping": case "link.publish": case "link.call":
       return parseLinkMessage(d);
     case "collab.scope.get": // a request: the answer is `collab.scope {re}`

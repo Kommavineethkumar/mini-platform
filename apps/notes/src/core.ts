@@ -451,9 +451,18 @@ export function revisionSummary(text: string, current: string): string {
 
 export const CURRENT_REVISION = "current";
 
-/** Revisions oldest first, ending with the note as it is now: the items of a RewindScrubber. Structural: no kit import here. */
-export function revisionTimeline(revs: Revision[], current: { text: string; updatedAt: number }): { id: string; label: string; ts: number; summary?: string }[] {
-  const items = [...revs].sort((a, b) => a.at - b.at || a.savedAt - b.savedAt).map((r) => ({ id: r.id, label: titleOf(r.text), ts: r.at, summary: revisionSummary(r.text, current.text) }));
+/** What History says of a version that is an Agent's edit Baton (labs) is holding, not yet taken or dropped. */
+export const HELD_FROM_AGENT = "held, from the Agent";
+
+/**
+ * Revisions oldest first, ending with the note as it is now: the items of a RewindScrubber. Structural: no kit import here.
+ * A version whose text is in `held` (Baton: an Agent's write with an edit still waiting) says so in its summary.
+ */
+export function revisionTimeline(revs: Revision[], current: { text: string; updatedAt: number }, held?: ReadonlySet<string>): { id: string; label: string; ts: number; summary?: string }[] {
+  const items = [...revs].sort((a, b) => a.at - b.at || a.savedAt - b.savedAt).map((r) => {
+    const summary = revisionSummary(r.text, current.text);
+    return { id: r.id, label: titleOf(r.text), ts: r.at, summary: held?.has(r.text) ? `${summary} · ${HELD_FROM_AGENT}` : summary };
+  });
   const last = items[items.length - 1]?.ts ?? 0;
   items.push({ id: CURRENT_REVISION, label: "Current version", ts: Math.max(current.updatedAt, last + 1), summary: `${wordCount(current.text)} words · what you see now` });
   return items;

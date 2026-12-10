@@ -1,11 +1,13 @@
 // Circle it (Labs: labs.circleit; state/circleitStore.ts): the ink trace while a pen draws, the prompt that says what Mini
 // read (with Do it and Not that), and the pen in the shell's own window (strokes over app frames come from the frames). The
 // prompt is a non-modal dialog: it takes the keyboard when it asks, is announced, and Escape is Not that. Nothing acts
-// before Do it. Mouse and touch are never read; a pen press on a control stays that control's.
+// before Do it (or, on a loop, Ask the Agent about this, which only opens a draft). Mouse and touch are never read; a pen
+// press on a control stays that control's. Once a result with Undo has closed, a small Undo stays where the prompt was
+// for a short while, and ⌘Z (Ctrl+Z) does the same while the shell's focus is not in a field.
 import { useEffect, useRef } from "preact/hooks";
-import { Button, useOverlayHold } from "@mini/kit";
+import { Button, modPressed, useOverlayHold } from "@mini/kit";
 import { inkLeavesAlone } from "@mini/types/ink";
-import { closeInk, inkDo, inkNotThat, inkPoints, inkPrompt, inkTrace, inkUndo } from "../state/circleitStore";
+import { closeInk, inkAlt, inkDo, inkNotThat, inkPoints, inkPrompt, inkTrace, inkUndo, inkUndoKept, inkUndoKey } from "../state/circleitStore";
 import { strokePath } from "../state/circleit";
 import { labCircleIt } from "../state/labs";
 import { focusFrontView } from "./focusReturn";
@@ -43,12 +45,24 @@ function useShellPen(on: boolean): void {
   }, [on]);
 }
 
+/** ⌘Z (Ctrl+Z) in the shell's own window undoes the kept ink command while the focus is not in a field. */
+function useUndoKey(on: boolean): void {
+  useEffect(() => {
+    if (!on) return;
+    const key = (e: KeyboardEvent) => { if (inkUndoKey(e, modPressed(e), document.activeElement)) e.stopPropagation(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [on]);
+}
+
 export function CircleIt() {
   const on = labCircleIt.value;
   const trace = inkTrace.value;
   const p = inkPrompt.value;
+  const kept = inkUndoKept.value;
   const ref = useRef<HTMLElement>(null);
   useShellPen(on);
+  useUndoKey(on && !!kept);
   // While Mini asks, native pages step aside so the prompt shows over them.
   useOverlayHold("circleit", !!p && (p.state === "ask" || p.state === "working"));
   // The prompt takes the keyboard when it asks (on Do it) and when a result can be undone (on Undo).
@@ -73,6 +87,7 @@ export function CircleIt() {
           <div class="ink-prompt-acts">
             {p.state === "ask" && <>
               <Button size="sm" kind="primary" class="ink-first" onClick={() => { void inkDo(); }}>{p.act ?? "Do it"}</Button>
+              {p.alt && <Button size="sm" class="ink-alt" onClick={() => { void inkAlt(); }}>{p.alt}</Button>}
               <Button size="sm" kind="ghost" onClick={leave(inkNotThat)}>Not that</Button>
             </>}
             {p.state === "working" && <span class="ink-prompt-busy" role="status">Working…</span>}
@@ -83,6 +98,12 @@ export function CircleIt() {
             {p.state === "info" && <Button size="sm" kind="ghost" onClick={leave(closeInk)}>OK</Button>}
           </div>
         </section>
+      )}
+      {kept?.closed && !p && (
+        <div class="ink-undo">
+          <span class="ink-undo-what">{kept.what}</span>
+          <Button size="sm" label={`Undo: ${kept.what}`} title="Undo (⌘Z outside a text field)" onClick={() => { void inkUndo(); }}>Undo</Button>
+        </div>
       )}
     </>
   );

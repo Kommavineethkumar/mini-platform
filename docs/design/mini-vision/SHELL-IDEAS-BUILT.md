@@ -1622,11 +1622,10 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   (docs/CONTRACT.md "Ink commands"). No Rust change, no host op. Nothing leaves the device; nothing widens what an app or the
   Agent may do; a cable plugged by an arrow is the same as one plugged by the ports and keeps every cable rule.
 - Missing: not yet tried with a real pen against a running Mini, and pen behaviour per engine is unverified (WebKit's stylus
-  scrolling, Chromium's pen text selection); the tap-through caret uses `caretPositionFromPoint` where it exists; blocks only in
-  Notes (other apps' structure is not read); the arrow carries a Selected text cable, not one that follows the block as it
-  changes; the Browser takes no input, so an arrow into it only says so; pages the Browser draws natively sit above the trace;
-  ⌘Z does not undo an ink command (Undo in the prompt does); no palm rejection beyond pen-only; a loop cannot yet ask the Agent
-  about the block.
+  scrolling, Chromium's pen text selection); the tap-through caret uses `caretPositionFromPoint` where it exists; blocks in
+  Notes and the Editor only (see the follow-up below; other apps' structure is not read); the Browser takes no input, so an
+  arrow into it only says so; pages the Browser draws natively sit above the trace; no palm rejection beyond pen-only. (Asking
+  the Agent about a block, ⌘Z and a cable that follows its block were closed by the follow-up below.)
 - Code: sdk/types/ink.ts (messages, parser, control selector), sdk/types/index.ts, sdk/js/src/ink.ts and mini.ts;
   apps/notes/src/ink.ts, inkView.ts, markdown.tsx (`data-block-line`), App.tsx (handlers); ui/shell/src/state/circleit.ts
   (classifier), circleitStore.ts (prompt, proposals, `wireCircleIt`), frame/CircleIt.tsx and circleIt.css, circleItCommands.ts,
@@ -1634,6 +1633,39 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   pages/settings/Labs.tsx, pages/settings/search.ts.
 - Tests: sdk/js/test/ink.test.ts; apps/notes/test/ink.test.ts and ink.ui.test.tsx; ui/shell/src/state/circleit.test.ts,
   circleitStore.ui.test.ts, frame/CircleIt.ui.test.ts, state/labs.ui.test.ts, frame/bridgeTypes.test.ts.
+- Follow-up (the gaps above, same switch, still off by default):
+  - Ask the Agent: a loop's prompt offers "Ask the Agent about this". On that press only, the shell reads the block
+    (`ink.pick {select: false}`) and opens the Agent with `view.params {prefill, source: "ink"}`: "About this, from my note:"
+    and the block quoted line by line (at most 4000 characters), as the person's own draft. The Agent treats `"ink"` like
+    `"cable"` and `"customs"`: a draft only, never sent, whatever the hand-off says (apps/agent/src/core/launch.ts
+    `DRAFT_ONLY`). Nothing is picked or selected by asking.
+  - Undo after: a cut, plug or unplug's Undo stays offered for 30 s (`UNDO_KEEP_MS`) after its prompt closes or another
+    prompt takes its place: a small Undo where the prompt was (never takes the keyboard), "Undo the last pen command" in the
+    command bar, and ⌘Z (Ctrl+Z) in the shell's own window while the focus is not in a text field, editable area or an app's
+    frame. Not while another question is up (it is answered first). Turning the lab off forgets it.
+  - Following cable: an arrow now plugs a Patch cable from the paragraph itself (output port `"block"`, which only an arrow
+    plugs and which is drawn from the pane's Selected text port). Notes follows the paragraph through each edit
+    (`ink.follow`, `ink.follow.read`, read only; one edited stretch per edit, so text moving above it and words changing in
+    it are both followed); the shell looks every 2 s while the cable is live, carries a change once two looks agree, and
+    first takes back what the cable carried last, so the Agent's draft (or the note's line) holds the paragraph as it is now.
+    A deleted paragraph unplugs its cable. All JS (shell + Notes), no Rust; every cable rule (rate gate, hold, view-only,
+    never sent) holds.
+  - The Editor: loops and strikes (and their typed twins, and Ask the Agent) work on the Editor's paragraphs (runs of lines
+    up to an empty line; a single one is a "line"), through CodeMirror's own hit-test (`posAtCoords`); a cut is one CodeMirror
+    change, so the Editor's own ⌘Z undoes it too. Arrows still start in Notes only.
+  - Code: ui/shell/src/state/circleitStore.ts (alt press, kept Undo, `inkUndoKey`, `INK_BLOCK_APPS`, block cable),
+    frame/CircleIt.tsx and circleIt.css (`.ink-alt`, `.ink-undo`), frame/circleItCommands.ts (`circleit.undo`),
+    state/cables.ts (`"block"`, `portAnchor`), state/cablesStore.ts (`carryBlock`, `pollBlocks`), frame/CableLayer.tsx;
+    apps/notes/src/ink.ts (`followRange`, `blockForRange`), inkView.ts (`follow`, `read`, `track`), App.tsx;
+    apps/editor/src/ink.ts (new), App.tsx; apps/agent/src/core/launch.ts.
+  - Tests: ui/shell/src/state/circleitStore.ui.test.ts, frame/CircleIt.ui.test.ts, state/cables.test.ts;
+    apps/notes/test/ink.test.ts and ink.ui.test.tsx; apps/editor/test/ink.test.ts; apps/agent/test/launch.test.ts.
+  - Still missing: ⌘Z while the focus is inside an app's frame is that app's own (frames do not forward ⌘Z), so after the
+    prompt closes and focus goes back to the pane, the small Undo or the command bar is the way; the small Undo sits under
+    pages the Browser draws natively; an arrow from the Editor (a following cable from a file) is not offered; a following
+    cable whose take-back fails because the person edited the draft adds the new words after it rather than replacing; two
+    separate edits that reach Notes as one change (a sync from elsewhere) are followed as one stretch, which can lose the
+    paragraph; still untried with a real pen against a running Mini.
 
 ## Baton (`moonshots.html`, the grounded set: one writer per pane with agent edits held and rebased; core Labs `baton`, off by default)
 
@@ -1654,7 +1686,8 @@ the open note; the person's first keystroke takes the pen back.
   and acts only on a stamped text it has not seen. Its own saves and other writers' are left as before.
 - Held, not applied: the person's text is saved back over the Agent's at once, so the note is theirs; the worker always keeps an
   agent's text in History when anyone else writes over it (it skips the usual one-revision-per-burst gap), so an edit that was
-  held and never taken is not lost, even if the pane closes. The held list itself is in memory only, per open note, at most 40.
+  held and never taken is not lost, even if the pane closes. The held list (at most 40 per note) is also kept on this device
+  beside the note (see the follow-up below).
 - Rebase: line-based. Each Agent write is diffed against the text it was most likely made on (of the pane's last save and the
   Agent's own last write here, the one it differs from least), giving hunks; each hunk is laid onto the person's latest text by
   diffing that same base against it. A hunk whose lines the person left alone is clean and placed where those lines are now; one
@@ -1663,15 +1696,46 @@ the open note; the person's first keystroke takes the pen back.
 - What it never does: nothing the Agent could not already do becomes possible (it already writes notes through
   `notes.update.v1`); Baton only holds and orders its edits. Nothing is sent anywhere: the shell only tells Notes frames the
   switch, as the command `baton.state { on }` (with `init` while the lab is on, and to every Notes frame when it changes).
-- Missing: the Agent is not told that its edit is being held (it sees the note as the person left it); the review is by lines, so
-  two edits to different words of one line clash; the held list does not survive a reload (History keeps the text, not the list);
-  no Editor support (see above). Not yet tried in a running desktop window with a live Agent run.
+- Missing: the Agent is not told that its edit is being held (it sees the note as the person left it); no Editor support (see
+  above). Not yet tried in a running desktop window with a live Agent run. (The word-level review, the kept list and the History
+  label were added in the follow-up below.)
 - Code: apps/notes/src/baton.ts (diff, rebase, take, the baton's state, words), batonLab.ts (the switch, listened for from
   main.tsx before the first render), BatonPanel.tsx (the strip and the review), App.tsx (holding, the revert save, the pause, the
   presses), styles.css; core.ts (`editedBy`, `byAgent`, `stampWriter`) and worker.ts (the stamp and the kept revision). Shell:
   ui/shell/src/state/baton.ts (`wireBaton` in Frame.tsx, `postBatonTo` in AppFrame.tsx), Labs entry in state/labs.ts, signal in
   state/labSignals.ts, search words in pages/settings/search.ts. Tests: apps/notes/test/baton.test.ts, baton.ui.test.tsx,
   ui/shell/src/state/baton.test.ts, state/labs.ui.test.ts.
+
+### Baton follow-up: word by word, a list that survives a reload, and History says "held"
+
+Same switch (`labs.baton`), still off by default; the Agent may do nothing new, and nothing is sent anywhere.
+
+- Word by word: when a held edit shares lines with the person's change, the stretch is laid together line by line with a word
+  diff (`mergeLine`/`mergeLines` in baton.ts: words, the spaces between them and each mark are the units; an LCS diff of each
+  side against the line as it was, insertions and deletions slid right so the same change seen from two texts sits in one
+  place). Two changes to different words merge; the same change made by both counts once. It stays a clash, with both versions,
+  when both changed the same words, when one added words right beside the other's change, when both added the same words in two
+  places, or when either added or removed a line in that stretch. A merged edit is listed as one that fits, shown as "Yours" and
+  "Together" with "You and the Agent changed different words here, so both are kept.", and is taken only on a press (Take, or
+  Take all). So two Agent edits to different words of one line now take one after the other, and an Agent edit to words the
+  person did not touch on a line they changed fits. No model: the same texts always give the same answer.
+- Kept with the note: the held list is written to Notes' own storage on this device, one key per note (`held:<noteId>`, each
+  text stored once, at most 40 edits and 512 KB, the oldest left out first), only by the open pane and only for notes in a
+  personal workspace. It is removed once nothing waits (every edit taken, dropped, or already in the note), and the worker
+  removes it when the note is deleted for good. Opening the note, or turning the lab on, reads it back (an Agent write held
+  while it is read joins it); the pane writes nothing for a note until it has read that note's list, so it never overwrites
+  it. The Agent's last write is kept with it, so the next one is measured from the right text after a reload. No action reads
+  or writes the key, so the Agent never sees it. Leaving a note or turning the lab off now says the edits wait with that note.
+- History: a version whose text is an Agent's write with an edit still held ends its summary with "held, from the Agent"
+  (`HELD_FROM_AGENT`, `revisionTimeline`'s optional held texts in core.ts; the RewindScrubber's summary line is the place for
+  it). Once taken or dropped it is a plain version again.
+- Left: the Agent is still not told its edit is held (out of scope); an Agent write overwritten by a second Agent write within
+  the History gap has no version of its own, so it carries no label; a change that adds or removes lines beside the person's
+  change is still reviewed by lines.
+- Code: apps/notes/src/baton.ts (`diffHunks`, `wordsOf`, `mergeLine`, `mergeLines`, `packHeld`, `unpackHeld`, `heldKey`,
+  `heldTexts`), App.tsx (`batonKeep`, `batonActs.load`, the History label), BatonPanel.tsx, styles.css, core.ts
+  (`revisionTimeline`), worker.ts (`forgetHeld`); Labs sentence in ui/shell/src/state/labs.ts. Tests: apps/notes/test/baton.test.ts,
+  baton.ui.test.tsx.
 
 ## Tab for the desk (`moonshots.html`, the grounded set: "Tab for the desk, finish what you just did across apps")
 - Switch: Settings › Labs › Tab for the desk (`labs.desktab`), off by default. Core, because the move it repeats can cross apps
@@ -1689,7 +1753,9 @@ the open note; the person's first keystroke takes the pen back.
   same fields and pages in the same Browser pane, the second time within 5 minutes and both within 15. A value is carried on only
   the way the person carried it, by local rules and no model: the same again; a number by the same step; a day (YYYY-MM-DD) by the
   same number of days; the one number inside a text or an address (`Row 9`, `Row 10`; `/issues/41`, `/issues/42`; `?page=2`),
-  leading zeros kept; or the next row of a list the shell already shows (an app's sidebar rows, by address or title, never a
+  leading zeros kept; a letter (a, b, c / A, B, C, same case, same step, never past z) or a weekday (Mon, Tue / Monday, Tuesday,
+  written the same way, round the week), alone or as the one word that changed in a text (`Part A`, `Part B`; `Standup Mon`,
+  `Standup Tue`); or the next row of a list the shell already shows (an app's sidebar rows, by address or title, never a
   private or redacted row), and nothing past its end. Anything else, or a move where nothing moved on, is not offered.
 - Where it learns from: the shell's own record, not a recorder of its own. Recipes by doing's hook for actions run from the
   command bar (`noteRecdoAction`) now hands every action to taps (`tapActionsSeen`), and its desk watcher (which pages opened in
@@ -1711,9 +1777,9 @@ the open note; the person's first keystroke takes the pen back.
   pages (macOS), never while something that needs pictures holds, so a page is never frozen into a picture for as long as a ghost
   shows.
 - Missing: copy and paste between panes (the shell sees only that a crossing happened, never what, so "copy a row's value, paste
-  it into the next line" works only when both halves are app actions run from the command bar); actions done inside an app's own
-  screen (the same gap as Recipes by doing); top-bar action buttons as steps; letters and weekdays as sequences; Undo of a
-  finished move; on Windows and Linux a ghost over a native page sits under the page (use the command bar). Seen in a
+  it into the next line" works only when both halves are app actions run from the command bar or the top bar); actions done
+  inside an app's own screen (the same gap as Recipes by doing); on Windows and Linux a ghost over a native page sits under the
+  page (use the command bar). Top-bar steps, letters and weekdays, and Undo came in the follow-up below. Seen in a
   running Mini (`tools/e2e/labs-round15-b.e2e.mjs`, headless Chrome): off leaves no ghost and no command bar rows; the ghost
   after the same save twice; Tab staying with an app frame and with the ghost's own buttons; one Tab, one move, a held Tab no
   more; Esc ignoring; a reload forgetting the log; off taking a standing ghost away. Not live: a move that waits for approval,
@@ -1724,6 +1790,35 @@ the open note; the person's first keystroke takes the pen back.
   registered in commands.ts); `tapActionsSeen` and `createDeskWatch` in state/recdoStore.ts; Labs entry in state/labs.ts, signal
   in state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/deskTab.test.ts, frame/deskTab.ui.test.ts,
   state/labs.ui.test.ts, frame/popups.audit.test.ts (the ghost registered), and the Recipes by doing tests unchanged.
+
+### Tab for the desk, the follow-up: top-bar steps, letters and weekdays, Undo
+- Same switch (`labs.desktab`), still off by default; nothing new is stored, sent or widened.
+- Top-bar action buttons are steps. A press of the focused app's strip (`pressTopbarAction`, state/topbarActions.ts) is handed,
+  with its input and result, to the same taps the command bar feeds (`noteTopbarAction` in state/recdoStore.ts, only while the
+  lab is on), named as the app's own action, so a move can mix a command-bar run and a top-bar press, and Tab repeats it through
+  the ordinary action path. A press that went through the strip's confirm step (a declared `confirm`, or a destructive or external
+  action) is never repeated without that step: it breaks the move. A recipe recording keeps to the command bar, as before.
+- Letters and weekdays are sequences (`nextWord` in state/deskTab.ts; see "What a move is" above).
+- Undo of a finished move (state/deskTabUndo.ts, pure; `undoDeskTab` in state/deskTabStore.ts). Right after Tab finishes, the Done
+  line offers Undo (a button, ⌘Z or Ctrl+Z while the line shows, and "Undo the repeated move" in the command bar) only when every
+  step of the move has a reverse the shell knows: a page Tab opened in a tab of its own is closed again (the Browser's own Close
+  tab, `sidebar.close`, on the one new tab at that page, or the one new tab of that pane; never a tab that was already open, nor
+  one since made private, pinned or handed to an agent), and an action whose answer carries the app's own `undo` (CONTRACT "Undo
+  from the bar", checked by the bar's `undoOf`) runs that undo, but only when the app lists it and it passes the same `refusal`
+  as every step Tab runs. So an undo that deletes, sends or approves is never run by Tab: Notes' undo of a new note (Move to
+  Trash) is refused, and that move says it can't be undone. Otherwise the Done line says "It can't be undone: …" and offers
+  nothing. Reverses run last step first, each checked again just before it runs; an action's goes through the host's ordinary
+  path, so approvals apply. The line with Undo stands for 8 s (`UNDO_MS`) instead of 2.5 s, and goes as soon as the person runs
+  another action; ⌘Z is taken only while it shows, never from a text field, a pane, the command bar or a dialog. After an Undo
+  the log starts afresh, so the move just taken back is not offered again.
+- Passing paper as steps: not built, by the brief's own condition. Passing paper (`labs.paper`) passes whole panes to a Room, a
+  window or a person and logs that in What crossed; it never moves text between panes or tells the shell what text crossed, so
+  there is no give or copy between panes for Tab to hear. Nothing reads the system clipboard.
+- Not seen in a running Mini yet (unit and UI tests only): the top-bar press, Undo by ⌘Z, and the close of a real Browser tab.
+- Code: state/deskTab.ts (`nextWord`), state/deskTabUndo.ts, state/deskTabStore.ts (`deskTabUndo`, `undoDeskTab`, `closeTab`
+  dep), state/recdoStore.ts (`noteTopbarAction`, `ActionHow`), state/topbarActions.ts, frame/DeskTab.tsx (`deskTabUndoKey`, the
+  Done line's Undo), frame/deskTabCommands.ts (`desktab.undo`). Tests: state/deskTab.test.ts, state/deskTabUndo.test.ts,
+  frame/deskTabUndo.ui.test.ts, and the earlier ones unchanged.
 
 ## Standing in the Commons, the flat fallback (`frontier.html#standing-room`; the hub's "Bets worth placing": prove it flat first)
 - Switch: Settings › Labs › Standing in the Commons (`labs.commons`, signal `labCommons`), off by default. Shell only: no Rust,
@@ -1802,9 +1897,20 @@ the open note; the person's first keystroke takes the pen back.
   pointer out, Shift+Esc); never text, keys or a password field's caret; touch and synthetic events ignored
   (docs/CONTRACT.md "Pointer tail"). No Rust change, no host op. Nothing leaves the device; nothing widens what an app or the
   Agent may do.
+- Follow-up (same lab): Open, in the unfurled tail, lands where the island card's Open does: in the pane that owns the entry
+  (the focused pane when it is the app's, else the app's first pane) or, with none open, split beside the focused pane, and
+  only then opens the entry or the run's chat there (`openItem` → `landThen`, `state/islandControlsStore.ts`); Review (an
+  approval) and Mini's own entries open as before. The tail names the app pane the top entry belongs to ("in Browser";
+  `whereOf` in `state/pointerTail.ts`), also while parked, and each menu row names it too; not when the label already says
+  it (an app's own line, "Agent run" from the Agent), nor for an approval. The name is inside the pill, which keeps its size
+  limit (the line gives way first), and the measured size still keeps the tail off the caret's line.
+- Shift+Esc no longer leaks: frames are asked (`tail.watch`) only while the tail can show here (`tailWatched`: the lab on,
+  not a coarse pointer, not tablet mode), and told to stop when that ends, so in tablet mode or on touch a frame neither
+  reports positions nor takes Shift+Esc. An unfocused window does not stop the watch (a frame there gets no keys).
 - Missing: not yet tried against a running Mini window; the folded tail sits under a page the Browser draws natively (the menu and the Steer box make
   it step aside), and the caret in native fields would need the host's accessibility API (Rust, out of scope); frames on an SDK that predates `tail.watch` give no pointer or
-  caret, so the tail parks over them; Stop has no Undo; Steer is for Agent runs only (other runs have Stop and Open).
+  caret, so the tail parks over them; Stop has no Undo; Steer is for Agent runs only (other runs have Stop and Open). The tail
+  names the app, not which of two panes of the same app.
 - Code: sdk/types/tail.ts (messages, parser), sdk/types/index.ts, sdk/js/src/tail.ts and mini.ts, sdk/js/package.json;
   ui/shell/src/state/pointerTail.ts (pure model: items, braid, follow, caret, park, reaching), state/pointerTailStore.ts
   (signals, hold, Stop, Steer, listeners, `wirePointerTail`), state/islandPresented.ts (shared with the island),
@@ -1955,10 +2061,20 @@ the open note; the person's first keystroke takes the pen back.
   `frame/IslandControls.tsx` + `frame/islandControls.css` (view), `frame/Island.tsx` (press and hold, hint, card footer,
   Open), `frame/islandControlsCommands.ts` (palette), `frame/voice/IslandHost.tsx` (the app pill steps aside).
   Tests: `state/islandControls.test.ts`, `frame/IslandControls.ui.test.ts`.
-- Not built: a press and hold on the Island app's own pill (it is drawn in the app's frame, so the shell cannot see the
-  press; it would need a new `island.*` bridge message and an SDK change), so with the Island app presenting, the control
-  centre opens from the command bar only. Per-platform
-  surfaces (the notch, the Windows/Linux float, the tray) are the host's and were not touched.
+- The Island app's own pill (follow-up): while the lab is on, the shell's `island.state` says `hold: true`, and the Island
+  app's pill (`apps/island/src/model/hold.ts`, `ui/Dock.tsx`) times a press and hold, or a held Enter, by the shell's own rule
+  (`ISLAND_HOLD` in `@mini/sdk/island`, which `CC_HOLD_MS`/`CC_SLOP` now come from) and says only how the press goes:
+  `island.hold {phase: start | held | end}`, a gesture with no position, key or entry (`mini.island.hold()`, sdk/types,
+  CONTRACT § 5 "Island takeover"). The shell acts on it only from the presenting `bar` frame and only with the lab on
+  (`appHold` in `state/islandControlsStore.ts`, via `frame/voice/IslandHost.tsx`): `start` keeps the pill in place while
+  pressed (it does not step aside for the Pointer tail mid-press), `held` opens the control centre, `end` lets go; a press
+  whose end never comes is let go after 2 s. The click that ends a hold (or a drag) does not also open the app's card; with
+  the lab off the pill is a click as before. The idle "Mini" pill becomes a button whose only press is the hold. When the
+  controls fold, focus returns to the Island app's frame (its pill keeps its own focus inside).
+  Tests: `apps/island/test/hold.test.ts`, `sdk/js/test/island.test.ts`, `state/bridgeMsg.test.ts`, `frame/IslandControls.ui.test.ts`.
+- Not built: per-platform surfaces (the notch, the Windows/Linux float, the tray) are the host's and were not touched. The
+  Island app's pill press is tested through its model and handlers (the app has no DOM test environment); its browser test
+  (`apps/island/test/ui.browser.mjs`, needs Chrome) was not extended.
 
 ## The run on the phone (`mobile.html#live-run`, "The run as a Live Activity"; core Labs `runcard`, off by default)
 - Built as the Companion's web version only. The native iOS Live Activity, the island and the Android ongoing notification need a

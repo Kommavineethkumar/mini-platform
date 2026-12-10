@@ -282,7 +282,10 @@ export function App() {
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
       <div class="actions"><Button disabled={busy} onClick={() => void draftFromTasks()}>Draft from my tasks</Button>
-      <Button onClick={() => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(form)}`, send: false, source: "checkin" } })}>Ask Agent to refine</Button></div>
+      <Button onClick={() => {
+        if (activeContext.current !== ctx) return;
+        mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(currentForm.current)}`, send: false, source: "checkin" } });
+      }}>Ask Agent to refine</Button></div>
       <div class="actions"><Button disabled={busy} onClick={() => void pullSources()}>Pull from sources</Button></div>
       {gathered ? <section class="stack" aria-label="Draft sources">
         <p class="muted">Nothing is shared unless you pick it.</p>
