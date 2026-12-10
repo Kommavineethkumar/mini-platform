@@ -32,6 +32,7 @@ import { annotateLab, queueKey, target } from "./annotate";
 import { sentKey } from "./agentReplies";
 import { AnnotateLayer } from "./AnnotateLayer";
 import { boardPicture } from "./boardPicture";
+import { ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { placeSeams, seamShape } from "./seams";
@@ -1170,6 +1171,8 @@ export function App() {
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>
           <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)} />
           <IconButton icon="layers" label="Layers" pressed={layersOpen} onClick={() => setLayersOpen(!layersOpen)} />
+          <ExportMenu doc={() => store.current.doc} selection={selection} say={(text, ok) => (ok ? tell(text) : setToast(text))}
+            palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />
           {placeBoard(room) && kv && <IconButton icon="pin" label="Pin this board" title={pinnedNow ? "Unpin this board" : "Pin this board to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
         </span>
         <span class="group">

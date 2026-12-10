@@ -4,6 +4,7 @@ import { arrowhead, type ConnectorPath } from "./connector";
 import { FILLS, isConnector, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
 import type { Guide } from "./snap";
 import { HEX_INSET, handlePoints, intersects, placedBounds, type Layout, type Placed } from "./spatial";
+import { FRAME_LABEL, LINE, wrapLines } from "./textLayout";
 import type { Viewport } from "./tools";
 import { isTranslation, type Mat, type Pt } from "./transform";
 
@@ -51,7 +52,6 @@ export interface Scene {
 }
 
 export const TEXT_SIZE = 16;
-const LINE = 1.3;
 const layouts = new Map<string, string[]>();
 
 /** Lines of a text shape, wrapped to its width. Cached: text is laid out once and drawn every frame. */
@@ -63,15 +63,7 @@ function layout(g: CanvasRenderingContext2D, text: string, width: number): strin
     layouts.set(key, hit);
     return hit;
   }
-  const lines: string[] = [];
-  for (const para of text.split("\n")) {
-    let line = "";
-    for (const word of para.split(/(\s+)/)) {
-      const next = line + word;
-      if (line && g.measureText(next).width > width) { lines.push(line.trimEnd()); line = word.trimStart(); } else line = next;
-    }
-    lines.push(line);
-  }
+  const lines = wrapLines(text, width, (t) => g.measureText(t).width);
   if (layouts.size >= 2000) {
     let drop = Math.max(1, Math.floor(layouts.size * 0.25));
     for (const k of layouts.keys()) {
@@ -84,7 +76,7 @@ function layout(g: CanvasRenderingContext2D, text: string, width: number): strin
 }
 
 /** How tall the caps of a cylinder are, as a share of its height (and never taller than half its width). */
-const capOf = (r: Rect) => Math.min(r.h * 0.15, r.w / 2);
+export const capOf = (r: Rect) => Math.min(r.h * 0.15, r.w / 2);
 
 /** The outline of a box shape. `spatial.ts` `contains` hit-tests the same outlines. */
 function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
@@ -176,9 +168,9 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   }
   if (s.kind === "frame") {
     g.fillStyle = pal.muted;
-    g.font = `${12 / zoom}px ${pal.font}`;
+    g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
-    g.fillText(s.text || "Frame", box.x, box.y - 4 / zoom);
+    g.fillText(s.text || FRAME_LABEL.fallback, box.x, box.y - FRAME_LABEL.gap / zoom);
   }
   if (s.kind === "cylinder" && s.stroke !== "none") {
     // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
