@@ -20,6 +20,17 @@
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright © @YEAR@ @PUBLISHER@</string>
 
+  <!-- A mini://open?app=…&view=… link clicked in another app (mail, a chat, a web page) opens in Mini. macOS hands the
+       address to the app, running or not; the shell decides whether it may open (ui/shell/src/state/openLink.ts). -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>@BUNDLE_ID@</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>CFBundleURLSchemes</key><array><string>mini</string></array>
+    </dict>
+  </array>
+
   <!-- Voice records through the shell page (CHANGE_REQUESTS V2, V5). Without this key macOS
        ends the process the first time the microphone is touched. -->
   <key>NSMicrophoneUsageDescription</key>

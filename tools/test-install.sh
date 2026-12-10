@@ -106,7 +106,7 @@ linux_suite() {
   [ $rc -eq 0 ] && ok "fresh install exits 0" || bad "fresh install exits 0" "$out"
   check "binary installed and runs" test "$("$home/.local/bin/mini" --version)" = "mini 1.2.3"
   check "desktop entry installed" test -f "$home/.local/share/applications/mini.desktop"
-  check "desktop entry points at the installed binary" grep -q "^Exec=$home/.local/bin/mini\$" "$home/.local/share/applications/mini.desktop"
+  check "desktop entry points at the installed binary" grep -q "^Exec=$home/.local/bin/mini %u\$" "$home/.local/share/applications/mini.desktop"
   check "icons installed" test -f "$home/.local/share/icons/hicolor/256x256/apps/mini.png"
   check "SHA-256 was checked" grep -q 'SHA-256 ok' <<<"$out"
   check "next steps are printed" grep -q 'Next:' <<<"$out"
@@ -259,7 +259,7 @@ STUB
   # custom prefix
   run_install --prefix "$work/pfx with space"
   check "--prefix with a space installs there" test -x "$work/pfx with space/bin/mini"
-  check "space in the path is quoted in the desktop entry" grep -q "^Exec=\"$work/pfx with space/bin/mini\"\$" "$work/pfx with space/share/applications/mini.desktop"
+  check "space in the path is quoted in the desktop entry" grep -q "^Exec=\"$work/pfx with space/bin/mini\" %u\$" "$work/pfx with space/share/applications/mini.desktop"
   run_install --prefix "$work/pfx with space" --uninstall
   check "--prefix uninstall" test ! -e "$work/pfx with space/bin/mini"
 }
