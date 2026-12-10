@@ -6,6 +6,7 @@ import { Chip, EmptyPanel, Icon } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
 import { AGENT_APP_ID, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, type Layout } from "../model";
 import { ActionSheet } from "./ActionSheet";
+import { notePocketUse } from "./pocketUse";
 import { AppGlyph, FeedbackIcon, Panel, stripKeys, useNow } from "./bits";
 import { QuickOffers, RequestCard } from "./Requests";
 import type { RemoteCtl } from "./state";
@@ -221,9 +222,11 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
   const now = useNow(ctl.visible && !!live?.endsAt, 1000);
   const { topbar, pinned, quick, inputs } = ctl.layout;
   const fb = (k: string) => ctl.feedback[k];
+  // Labs, Pocket Mini: with it on, a press here counts towards the fan's order for this app (on this device, counts only).
+  const counted = (key: string) => { if (ctl.settings.labsPocket && app) notePocketUse(app.id, key); };
   if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title="Open an app in Mini to control it here." /></div>;
   const btn = (a: RemoteActionSchema, kind: "pin" | "quick" | "input") => (
-    <button type="button" class={`tb-btn act ${kind}`} title={a.description ?? a.title} onClick={() => launch(ctl, app, a.id, { action: a })}>
+    <button type="button" class={`tb-btn act ${kind}`} title={a.description ?? a.title} onClick={() => { counted(`act:${a.id}`); launch(ctl, app, a.id, { action: a }); }}>
       <FeedbackIcon state={fb(`act:${a.id}`)} icon={kind === "pin" ? "star" : kind === "input" ? "edit" : a.sideEffect === "destructive" ? "trash" : "zap"} size={13} />
       <span>{a.title}</span>{kind === "input" && <span class="more" aria-label="needs input">…</span>}
     </button>
@@ -252,7 +255,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
       )}
       {topbar.map(({ topbar: t, action }) => (
         <button type="button" class={`tb-btn act topbar${t.hidden ? " hidden-tb" : ""}`} title={t.shortcut ? `${t.title} (${t.shortcut})` : t.title}
-          onClick={() => launch(ctl, app, t.action, { ...(action ? { action } : {}), ...(t.input ? { preset: t.input } : {}), ...(t.confirm ? { confirm: t.confirm } : {}), title: t.title, key: `tb:${t.id}` })}>
+          onClick={() => { counted(`tb:${t.id}`); launch(ctl, app, t.action, { ...(action ? { action } : {}), ...(t.input ? { preset: t.input } : {}), ...(t.confirm ? { confirm: t.confirm } : {}), title: t.title, key: `tb:${t.id}` }); }}>
           <FeedbackIcon state={fb(`tb:${t.id}`)} icon={t.icon} size={13} /><span>{t.title}</span>
         </button>
       ))}

@@ -381,6 +381,9 @@ textarea { resize: vertical; min-height: 64px; }
 .pocket-row { flex: none; /* a long list scrolls; its rows must not be squeezed into each other */ display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: var(--sp-2); min-height: 44px; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); text-align: left; }
 .pocket-row:hover, .pocket-row:focus-visible { background: var(--fill2); }
 .pocket-row-d { grid-column: 2; font-size: var(--fs-sm); }
+.pocket-stop.run { background: var(--ink-fill); color: var(--on-ink); }
+.pocket-stop.run.danger { background: var(--sheet); color: var(--danger-ink); }
+.pocket-use { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; justify-content: space-between; padding-top: var(--sp-15); border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
 @media (prefers-reduced-motion: reduce) { .pocket-stop, .pocket-scrim { animation: none; } }
 
 /* Phone as a remote hand (Labs: labs.remotehand): a trackpad for the person's own second cursor on the Mac. The dot shows where
