@@ -79,6 +79,28 @@ it("offers Reader for a completed PDF with a UUID path and handles unsupported c
   expect(live.toasts.value.at(-1)?.text).toBe("Couldn’t confirm download cancellation.");
 });
 
+it("opens a downloaded PDF once while Reader is responding", async () => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const send = vi.spyOn(mini.intents, "send").mockImplementationOnce(async () => {
+    await pending;
+    return { ok: true, handler: "dev.mini.reader" };
+  });
+  send.mockClear();
+  const pdf = live.noteDownload({ downloadId: "report", state: "completed", path: "/fixture/report.pdf" }, { private: true });
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === label)!;
+  const open = button("Open in Reader");
+  try {
+    await act(() => { open.click(); open.click(); void live.openDownloadInReader(pdf); });
+    expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "/fixture/report.pdf", mime: "application/pdf" } });
+    expect(button("Opening…").disabled).toBe(true);
+  } finally { await act(async () => { release(); await pending; }); }
+  await vi.waitFor(() => expect(button("Open in Reader")?.disabled).toBe(false));
+  await act(async () => { button("Open in Reader").click(); });
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
 it.each(["Clear", "Remove old.pdf from the list"])("does not restore dismissed download history after a slow read (%s)", async (action) => {
   const old = live.noteDownload({ downloadId: "old", state: "completed", suggestedFilename: "old.pdf" }, { wvId: "cr" });
   const active = live.noteDownload({ downloadId: "running", state: "started", suggestedFilename: "ongoing.pdf" }, { wvId: "cr" });

@@ -1,7 +1,7 @@
 import { useEffect } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, inProgress, statusLine } from "../core/downloads";
-import { cancelDownload, cancellingDownloads, openDownloadInReader, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
+import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
 import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
@@ -9,6 +9,7 @@ import { downloadsLandOn, openShelf } from "../landing";
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
   const cancelling = cancellingDownloads.value;
+  const opening = openingDownloads.value;
   useEffect(() => { downloadsUnseen.value = 0; void loadDownloads(); }, []);
   const now = Date.now();
   return (
@@ -25,7 +26,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <div class="dl-main">
             <div class="dl-name" title={d.name}>{d.name}</div>
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
-            {canOpenInReader(d) && <Button size="sm" kind="ghost" onClick={() => void openDownloadInReader(d)}>Open in Reader</Button>}
+            {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => void openDownloadInReader(d)}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {d.state === "started" && <div class="dl-bar" aria-hidden="true"><span /></div>}
           </div>
           {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={async () => await copyAndToast(d.path!, "Location copied", "Couldn't copy the location")} />}

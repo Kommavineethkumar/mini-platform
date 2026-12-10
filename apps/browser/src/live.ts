@@ -71,16 +71,20 @@ export const removeDownload = (id: string) => {
   downloads.value = downloads.value.filter(d => d.id !== id);
   saveDismissedHistory();
 };
+export const openingDownloads = signal<string[]>([]);
+
 /**
  * Open a finished PDF in Reader through the `open.file` intent (the one open path the Browser has). Nothing else is ever
  * opened or run. Kin: it names the tab the download came from (`kinFrom`, the tab's sidebar id), never a private tab's.
  */
 export async function openDownloadInReader(d: Download): Promise<void> {
-  if (!canOpenInReader(d)) return;
+  if (!canOpenInReader(d) || openingDownloads.value.includes(d.id)) return;
+  openingDownloads.value = [...openingDownloads.value, d.id];
   try {
     const result = await mini.intents.send({ intent: "open.file", data: downloadOpenData(d) });
     if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
   } catch (e) { quietToast((e as Error).message); }
+  finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
 }
 
 export async function loadDownloads() {
