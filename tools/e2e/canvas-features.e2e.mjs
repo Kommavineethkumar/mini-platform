@@ -357,6 +357,29 @@ try {
     assert.equal((text.match(/--/g) ?? []).length >= 4, true, "with its four edges");
   });
 
+  await check("line styles: a dashed and a thick Mermaid edge keep their style on the board, in the SVG and in Copy as Mermaid", async () => {
+    await clear();
+    await page.evaluate(() => navigator.clipboard.writeText("graph LR\n  P[Plain] --> Q[Dotted]\n  Q -.-> R[Heavy]\n  R ==> S[End]"));
+    await canvas.focus();
+    await page.keyboard.press(`${MOD}+v`);
+    await waitLabel(/with 7 shapes/);
+    const lines = [...(await svgOf()).matchAll(/<polyline\b[^>]*>/g)].map((m) => m[0]);
+    assert.equal(lines.length, 3, "three connectors are exported");
+    const width = (l) => Number(/stroke-width="([^"]+)"/.exec(l)?.[1]);
+    const dashed = lines.filter((l) => l.includes("stroke-dasharray="));
+    assert.equal(dashed.length, 1, `exactly the dashed edge is exported dashed:\n${lines.join("\n")}`);
+    const widths = lines.map(width).sort((a, b) => a - b);
+    assert.deepEqual(widths, [1.5, 1.5, 3], "the thick edge is exported twice as wide as the other two");
+    assert.equal(width(dashed[0]), 1.5, "the dashed edge has the plain width");
+    await openExport(/^Whole board/);
+    await menuItem(/^Copy as Mermaid/).click();
+    let text = "";
+    for (let i = 0; i < 20 && !/^flowchart/.test(text); i++) { await page.waitForTimeout(200); text = await clipboardText(); }
+    assert.match(text, /-\.->/, `the dashed edge is written dashed:\n${text}`);
+    assert.match(text, /==>/, `the thick edge is written thick:\n${text}`);
+    assert.equal((text.match(/-->/g) ?? []).length, 1, `the plain edge stays plain:\n${text}`);
+  });
+
   await check("mind map: New mind map, then Tab adds a child and Enter (once to finish the text, once more) a sibling", async () => {
     await clear();
     await frame.getByRole("button", { name: "New mind map", exact: true }).click();
