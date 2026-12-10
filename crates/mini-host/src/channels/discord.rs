@@ -1,5 +1,5 @@
 //! Discord bot, direct messages only: REST v10 over `reqwest` (`/users/@me`, `/gateway/bot`,
-//! `/channels/{id}/messages`, `/channels/{id}/typing`) and the Gateway v10 WebSocket (JSON) over
+//! `/channels/{id}/messages`, `/channels/{id}/typing`, a message's `reactions`) and the Gateway v10 WebSocket (JSON) over
 //! `tokio-tungstenite` for what arrives.
 //!
 //! The token goes in the `Authorization` header and in the gateway's Identify and Resume payloads, never in
@@ -26,7 +26,9 @@
 //! of minutes. After that Discord answers Invalid Session, the adapter identifies afresh, and every direct
 //! message sent while Mini was not running is gone: Discord does not queue them for a bot that is offline,
 //! and this adapter does not read channel history to find them.
-use super::adapter::{Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender, MAX_RETRY_AFTER};
+use super::adapter::{
+    Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender, MAX_RETRY_AFTER, RECEIVED_EMOJI,
+};
 use super::lock;
 use futures_util::{SinkExt, StreamExt};
 use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_LENGTH, RETRY_AFTER};
@@ -224,6 +226,15 @@ impl ChannelAdapter for Discord {
     fn typing<'a>(&'a self, token: &'a str, chat_id: &'a str) -> BoxFut<'a, ()> {
         Box::pin(async move {
             self.rest.call(token, "typing", reqwest::Method::POST, &["channels", channel(chat_id)?, "typing"], None).await.map(drop)
+        })
+    }
+
+    /// The bot's own reaction on the message. `Rest::call` percent-encodes the emoji, as Discord requires;
+    /// in a DM no permission is needed, and adding it again changes nothing.
+    fn received<'a>(&'a self, token: &'a str, chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let path = ["channels", channel(chat_id)?, "messages", channel(message_id)?, "reactions", RECEIVED_EMOJI, "@me"];
+            self.rest.call(token, "reaction", reqwest::Method::PUT, &path, None).await.map(drop)
         })
     }
 
@@ -654,14 +665,37 @@ impl Link {
     }
 }
 
-/// A message with text from a person becomes an `Inbound`; anything else is skipped: a bot's or a
-/// webhook's, the bot's own, and one with no text (an attachment, a sticker).
+/// A message with text or files from a person becomes an `Inbound`, the text being the files' caption;
+/// anything else is skipped: a bot's or a webhook's, the bot's own, and one with neither (a sticker).
 fn inbound(message: Value, me: Option<&str>) -> Option<Inbound> {
     let message: MessageCreate = serde_json::from_value(message).ok()?;
     let author = message.author;
-    if author.bot || message.webhook_id.is_some() || me == Some(author.id.as_str()) || message.content.is_empty() {
+    if author.bot || message.webhook_id.is_some() || me == Some(author.id.as_str()) {
         return None;
     }
+    if message.content.is_empty() && message.attachments.is_empty() {
+        return None;
+    }
+    // The address Discord gives for a file is signed: whoever holds it can read the file until it expires,
+    // so it is not kept. What is kept names the file: `<channel>:<message>:<attachment>`, three snowflakes.
+    // Reading the message again with the bot token (`GET /channels/{channel}/messages/{message}`) gives a
+    // fresh address for the attachment of that id. A file whose ids are not ids cannot be named, and its
+    // message is skipped.
+    let attachments = message
+        .attachments
+        .into_iter()
+        .map(|file| {
+            let id = format!("{}:{}:{}", channel(&message.channel_id).ok()?, channel(&message.id).ok()?, channel(&file.id).ok()?);
+            let mime = file.content_type.filter(|mime| !mime.is_empty());
+            Some(Attachment {
+                kind: mime.as_deref().map_or(AttachmentKind::File, AttachmentKind::from_mime),
+                name: file.filename.filter(|name| !name.is_empty()),
+                mime,
+                size: file.size,
+                id,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
     Some(Inbound {
         sent_at_ms: sent_at(message.timestamp.as_deref(), &message.id),
         message_id: message.id,
@@ -675,7 +709,7 @@ fn inbound(message: Value, me: Option<&str>) -> Option<Inbound> {
             name: author.global_name.filter(|name| !name.is_empty()),
         },
         text: message.content,
-        ..Default::default()
+        attachments,
     })
 }
 
@@ -698,6 +732,17 @@ struct MessageCreate {
     content: String,
     timestamp: Option<String>,
     webhook_id: Option<String>,
+    #[serde(default)]
+    attachments: Vec<File>,
+}
+
+/// An attachment as Discord describes it, less the addresses it is served from.
+#[derive(Deserialize)]
+struct File {
+    id: String,
+    filename: Option<String>,
+    content_type: Option<String>,
+    size: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -711,7 +756,7 @@ struct Author {
 
 #[cfg(test)]
 mod tests {
-    use super::super::adapter::CredentialField;
+    use super::super::adapter::{AttachmentKind, CredentialField};
     use super::*;
     use axum::{
         body::Bytes,
@@ -1418,12 +1463,90 @@ mod tests {
         assert_eq!(fake.api.body("POST /channels/500/typing"), Value::Null);
     }
 
+    /// `PUT` of the "seen" emoji, percent-encoded as Discord requires, as the bot's own reaction.
+    const REACTION: &str = "PUT /channels/500/messages/900/reactions/%F0%9F%91%80/@me";
+
+    #[tokio::test]
+    async fn received_adds_the_bots_reaction_to_the_message() {
+        let fake = Fake::start().await;
+        fake.api.reply(REACTION, 204, Value::Null);
+        assert_eq!(fake.discord.received(TOKEN, "500", "900").await, Ok(()));
+        assert_eq!(fake.api.body(REACTION), Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_refused_reaction_is_an_error_without_the_token() {
+        let fake = Fake::start().await;
+        fake.api.reply(REACTION, 403, json!({ "message": format!("Missing Permissions for Bot {TOKEN}"), "code": 50013 }));
+        let error = fake.discord.received(TOKEN, "500", "900").await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Discord reaction failed (HTTP 403): Missing Permissions for Bot [token]".into()));
+    }
+
+    #[tokio::test]
+    async fn a_file_sent_in_a_dm_is_one_message_with_its_attachments_and_its_caption() {
+        let Fake { mut sockets, discord, .. } = Fake::start().await;
+        assert_eq!(discord.poll(TOKEN, None).await, Ok(Batch::default()));
+        let socket = sockets.opened().await;
+        let signed = "https://cdn.discordapp.com/attachments/500/1001/cat.png?ex=66&is=65&hm=abcdef";
+        let files = json!([
+            { "id": "1001", "filename": "cat.png", "content_type": "image/png", "size": 2048, "url": signed, "proxy_url": signed },
+            { "id": "1002", "filename": "voice-message.ogg", "content_type": "audio/ogg", "size": 512, "url": signed, "duration_secs": 1.5 },
+            { "id": "1003", "filename": "clip.mov", "content_type": "video/quicktime", "size": 9000, "url": signed },
+            { "id": "1004", "filename": "notes", "size": 12, "url": signed },
+        ]);
+        socket.send(message(2, "920", json!({ "content": "what is this?", "attachments": files })));
+        // A file with nothing said about it.
+        socket.send(message(3, "921", json!({ "content": "", "attachments": [{ "id": "1005", "filename": "a.pdf", "content_type": "application/pdf", "size": 7, "url": signed }] })));
+        let mut messages = until(&discord, TOKEN, None).await.messages;
+        while messages.len() < 2 {
+            messages.extend(until(&discord, TOKEN, None).await.messages);
+        }
+        let file = |kind, name: &str, mime: Option<&str>, size, id: &str| Attachment {
+            kind,
+            name: Some(name.into()),
+            mime: mime.map(str::to_owned),
+            size: Some(size),
+            id: id.into(),
+        };
+        assert_eq!((messages[0].message_id.as_str(), messages[0].text.as_str(), messages[0].private), ("920", "what is this?", true));
+        assert_eq!(
+            messages[0].attachments,
+            [
+                file(AttachmentKind::Image, "cat.png", Some("image/png"), 2048, "500:920:1001"),
+                file(AttachmentKind::Audio, "voice-message.ogg", Some("audio/ogg"), 512, "500:920:1002"),
+                file(AttachmentKind::Video, "clip.mov", Some("video/quicktime"), 9000, "500:920:1003"),
+                file(AttachmentKind::File, "notes", None, 12, "500:920:1004"),
+            ]
+        );
+        assert_eq!((messages[1].message_id.as_str(), messages[1].text.as_str()), ("921", ""));
+        assert_eq!(messages[1].attachments, [file(AttachmentKind::File, "a.pdf", Some("application/pdf"), 7, "500:921:1005")]);
+        // The signed address Discord serves the file from is a key to it, and is kept nowhere.
+        assert!(!format!("{messages:?}").contains("cdn.discordapp.com"));
+    }
+
+    #[tokio::test]
+    async fn a_file_whose_ids_are_not_ids_is_skipped_and_a_bots_file_is_never_returned() {
+        let Fake { mut sockets, discord, .. } = Fake::start().await;
+        assert_eq!(discord.poll(TOKEN, None).await, Ok(Batch::default()));
+        let socket = sockets.opened().await;
+        socket.send(message(2, "930", json!({ "content": "", "attachments": [{ "id": "../../users/@me", "filename": "x" }] })));
+        socket.send(message(3, "931", json!({ "content": "", "attachments": [{ "id": "1", "filename": "x" }], "author": { "id": "88", "username": "other_bot", "bot": true } })));
+        // Files Mini cannot read at all: the text is not run without them.
+        socket.send(message(4, "932", json!({ "attachments": "none" })));
+        socket.send(message(5, "933", json!({})));
+        let batch = until(&discord, TOKEN, None).await;
+        assert_eq!(ids(&batch), ["933"]);
+        assert!(batch.messages[0].attachments.is_empty());
+    }
+
     #[tokio::test]
     async fn a_chat_id_that_is_not_a_channel_id_is_not_sent() {
         let fake = Fake::start().await;
         for chat_id in ["", "../users/@me", "500/../501", "5 0", "abc"] {
             assert!(matches!(fake.discord.send(TOKEN, chat_id, "hi").await, Err(ChannelError::Transient(_))), "{chat_id}");
             assert!(matches!(fake.discord.typing(TOKEN, chat_id).await, Err(ChannelError::Transient(_))), "{chat_id}");
+            assert!(matches!(fake.discord.received(TOKEN, chat_id, "900").await, Err(ChannelError::Transient(_))), "{chat_id}");
+            assert!(matches!(fake.discord.received(TOKEN, "500", chat_id).await, Err(ChannelError::Transient(_))), "{chat_id}");
         }
         assert!(fake.api.calls.lock().unwrap().is_empty());
     }
