@@ -71,7 +71,8 @@ ul, ol { margin: 0; padding: 0; }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; font-size: 19px; letter-spacing: -.02em; }
 .brand img { border-radius: 7px; }
 .nav { display: flex; align-items: center; gap: 4px; flex: 1; }
-.nav-cta { margin-left: auto; min-height: 36px; font-size: 14px; }
+.nav-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.nav-end .btn { min-height: 36px; font-size: 14px; }
 .mega { position: relative; }
 .mega summary { list-style: none; cursor: pointer; padding: 8px 12px; border-radius: 8px; color: var(--silver); font-size: 15px; display: flex; align-items: center; gap: 6px; }
 .mega summary::-webkit-details-marker { display: none; }
@@ -448,11 +449,12 @@ h1 .dot { color: var(--dot); }
 }
 @media (max-width: 900px) {
   .menu-btn { display: inline-flex; }
-  .nav { display: none; position: absolute; top: 64px; left: 0; right: 0; flex-direction: column; align-items: stretch; gap: 0; padding: 8px 16px 20px; background: #141517; box-shadow: 0 1px 0 var(--hair), 0 30px 60px -20px rgba(0,0,0,.8); max-height: calc(100dvh - 64px); overflow-y: auto; }
+  .nav { display: none; position: absolute; top: 64px; left: 0; right: 0; flex-direction: column; align-items: stretch; gap: 0; padding: 8px 16px 20px; background: var(--surface); box-shadow: 0 1px 0 var(--hair), 0 30px 60px -20px rgba(0,0,0,.8); max-height: calc(100dvh - 64px); overflow-y: auto; }
   .nav.open { display: flex; }
   .mega summary { padding: 14px 8px; font-size: 16px; justify-content: space-between; border-bottom: 1px solid var(--hair); border-radius: 0; }
   .mega-panel { position: static; width: auto; box-shadow: none; background: transparent; padding: 4px 0 10px; animation: none; }
-  .nav-cta { margin: 16px 0 0; justify-content: center; min-height: 46px; font-size: 16px; }
+  .nav-end { margin: 16px 0 0; flex-direction: column; align-items: stretch; }
+  .nav-end .btn { justify-content: center; min-height: 46px; font-size: 16px; }
   .split, .trust-split, .remote-split, .verify, .try, .source { grid-template-columns: 1fr; }
   .remote-split { gap: 56px; }
   .bento { grid-template-columns: 1fr 1fr; }
