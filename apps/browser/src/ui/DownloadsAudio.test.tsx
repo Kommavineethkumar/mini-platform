@@ -43,6 +43,27 @@ it("shows byte progress, cancels from the button, and cancels on removal", async
   expect(cancel).toHaveBeenLastCalledWith("cr", "two"); expect(live.downloads.value).toHaveLength(1);
 });
 
+it("keeps downloading when cancellation is refused and allows one deliberate retry", async () => {
+  let reply!: (value: { ok: boolean }) => void;
+  const pending = new Promise<{ ok: boolean }>(resolve => { reply = resolve; });
+  const cancel = vi.spyOn(wv, "cancelDownload").mockReturnValueOnce(pending).mockResolvedValueOnce({ ok: true });
+  live.noteDownload({ downloadId: "active", state: "started", suggestedFilename: "in-progress.pdf" }, { wvId: "cr", private: true });
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const control = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text)!;
+  const button = control("Cancel");
+  await act(() => { button.click(); button.click(); });
+  expect(cancel).toHaveBeenCalledExactlyOnceWith("cr", "active");
+  expect(live.downloads.value[0]?.state).toBe("started");
+  expect(control("Cancelling…").disabled).toBe(true);
+  await act(async () => { reply({ ok: false }); await pending; });
+  expect(live.downloads.value[0]?.state).toBe("started");
+  expect(live.toasts.value.at(-1)?.text).toBe("Couldn’t confirm download cancellation.");
+  await act(async () => { control("Cancel").click(); });
+  expect(cancel).toHaveBeenCalledTimes(2);
+  expect(live.downloads.value[0]?.state).toBe("cancelled");
+  expect(storage.get("browser.downloads")).toBeUndefined();
+});
+
 it("offers Reader for a completed PDF with a UUID path and handles unsupported cancel", async () => {
   live.noteDownload({ downloadId: "dl", state: "started", suggestedFilename: "report.pdf" }, { wvId: "cr" });
   live.noteDownload({ downloadId: "dl", state: "completed", path: "/Downloads/raw-uuid" }, { wvId: "cr" });
@@ -54,7 +75,8 @@ it("offers Reader for a completed PDF with a UUID path and handles unsupported c
   vi.spyOn(wv, "cancelDownload").mockRejectedValueOnce(new Error("unsupported"));
   const d = live.noteDownload({ downloadId: "old", state: "started" }, { wvId: "old-page" });
   await expect(live.cancelDownload(d.id)).resolves.toBeUndefined();
-  expect(live.downloads.value.find((row) => row.id === d.id)?.state).toBe("cancelled");
+  expect(live.downloads.value.find((row) => row.id === d.id)?.state).toBe("started");
+  expect(live.toasts.value.at(-1)?.text).toBe("Couldn’t confirm download cancellation.");
 });
 
 it.each(["Clear", "Remove old.pdf from the list"])("does not restore dismissed download history after a slow read (%s)", async (action) => {
