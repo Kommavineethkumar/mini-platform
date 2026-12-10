@@ -102,3 +102,37 @@ it("does not publish to the old audience or pick a project implicitly", async ()
     root.remove();
   }
 });
+
+it("validates and publishes the current Catalog package path before repaint", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const button = (label: string) => {
+    const node = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!node) throw new Error(`Missing ${label} button`);
+    return node;
+  };
+  try {
+    await act(async () => render(<Catalog />, root));
+    await act(() => button("Publish…").click());
+    await act(() => button("Use a file path").click());
+    const path = document.querySelector<HTMLInputElement>("input[placeholder='/path/to/app.minipkg']");
+    if (!path) throw new Error("Missing package path");
+    const type = (value: string) => {
+      path.value = value;
+      path.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const enter = () => path.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await act(() => type("/fixture/old.minipkg"));
+    await act(async () => { type(""); enter(); });
+    expect(fixture.publish).not.toHaveBeenCalled();
+    await act(() => type("/fixture/previous.minipkg"));
+    await act(async () => { type("/fixture/current.minipkg"); enter(); button("Publish").click(); });
+    expect(fixture.publish).toHaveBeenCalledExactlyOnceWith({
+      path: "/fixture/current.minipkg", account: "fixture", scope: { kind: "user", id: undefined }, availability: undefined,
+    });
+    expect(fixture.upload).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
