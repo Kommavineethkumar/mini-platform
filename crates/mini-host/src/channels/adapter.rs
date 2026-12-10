@@ -246,6 +246,38 @@ pub trait ChannelAdapter: Send + Sync {
     /// Send `text` (at most [`max_text`](Self::max_text) units) to `chat_id`, an [`Inbound::chat_id`].
     fn send<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, ()>;
 
+    /// Whether a message this adapter sent can be changed afterwards: [`send_returning_id`](Self::send_returning_id)
+    /// returns an id and [`edit`](Self::edit) takes it. The default is `false`.
+    ///
+    /// When `true`, a run that takes long is shown in the chat as one short status message that the bridge
+    /// edits as the run goes and removes when the answer comes. When `false`, the chat sees "typing" and
+    /// nothing else until the answer.
+    fn edits(&self) -> bool {
+        false
+    }
+
+    /// [`send`](Self::send), returning the id the platform gave the message, for [`edit`](Self::edit) and
+    /// [`delete`](Self::delete). `None`: the message was sent and cannot be named. The default sends and
+    /// returns `None`. The id is the adapter's own: the bridge only hands it back, with the same `chat_id`.
+    fn send_returning_id<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, Option<String>> {
+        Box::pin(async move { self.send(token, chat_id, text).await.map(|()| None) })
+    }
+
+    /// Replace the text of `message_id`, which [`send_returning_id`](Self::send_returning_id) returned for
+    /// `chat_id`, with `text` (at most [`max_text`](Self::max_text) units). The default refuses: not supported.
+    ///
+    /// A courtesy like `typing`: the bridge drops the call after 3 seconds and only logs its error at debug
+    /// level, so return one freely, but never with a credential in it.
+    fn edit<'a>(&'a self, _token: &'a str, _chat_id: &'a str, _message_id: &'a str, _text: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move { Err(ChannelError::Transient(format!("{} messages cannot be edited: not supported", self.name()))) })
+    }
+
+    /// Remove `message_id`, which [`send_returning_id`](Self::send_returning_id) returned for `chat_id`. The
+    /// default refuses: not supported, and the bridge then edits the message to a closing word instead.
+    fn delete<'a>(&'a self, _token: &'a str, _chat_id: &'a str, _message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move { Err(ChannelError::Transient(format!("{} messages cannot be deleted: not supported", self.name()))) })
+    }
+
     /// Show the chat that an answer is being written. A courtesy: return `Ok(())` if the platform has no
     /// such thing. Dropped by the bridge after 3 seconds.
     fn typing<'a>(&'a self, token: &'a str, chat_id: &'a str) -> BoxFut<'a, ()>;
@@ -339,6 +371,7 @@ mod tests {
         assert_eq!(bare.setup_help(), "");
         assert_eq!(bare.account_label(), "Bare ID");
         assert!(!bare.silent_to_strangers());
+        assert!(!bare.edits());
         bare.session_ended();
         assert_eq!(bare.webhook(), None);
     }

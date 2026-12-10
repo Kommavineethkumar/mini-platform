@@ -184,6 +184,33 @@ impl ChannelAdapter for Telegram {
         })
     }
 
+    fn edits(&self) -> bool {
+        true
+    }
+
+    /// The id is Telegram's `message_id`, which is unique within the chat.
+    fn send_returning_id<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, Option<String>> {
+        Box::pin(async move {
+            let sent = self.call(token, "sendMessage", json!({ "chat_id": chat(chat_id), "text": text })).await?;
+            Ok(sent.get("message_id").and_then(Value::as_i64).map(|id| id.to_string()))
+        })
+    }
+
+    /// Plain text, as `send` is.
+    fn edit<'a>(&'a self, token: &'a str, chat_id: &'a str, message_id: &'a str, text: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let body = json!({ "chat_id": chat(chat_id), "message_id": sent_id(message_id)?, "text": text });
+            self.call(token, "editMessageText", body).await.map(drop)
+        })
+    }
+
+    fn delete<'a>(&'a self, token: &'a str, chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let body = json!({ "chat_id": chat(chat_id), "message_id": sent_id(message_id)? });
+            self.call(token, "deleteMessage", body).await.map(drop)
+        })
+    }
+
     fn typing<'a>(&'a self, token: &'a str, chat_id: &'a str) -> BoxFut<'a, ()> {
         Box::pin(async move {
             self.call(token, "sendChatAction", json!({ "chat_id": chat(chat_id), "action": "typing" })).await.map(drop)
@@ -223,6 +250,11 @@ impl ChannelAdapter for Telegram {
             self.download(token, &path, max_bytes).await
         })
     }
+}
+
+/// An id `send_returning_id` returned: Telegram's `message_id`, a number.
+fn sent_id(message_id: &str) -> Result<i64, ChannelError> {
+    message_id.parse().map_err(|_| ChannelError::Transient("not a Telegram message id".into()))
 }
 
 fn too_large(max_bytes: u64) -> ChannelError {
@@ -818,6 +850,42 @@ mod tests {
         let error = telegram.received(TOKEN, "500", "500:42").await.unwrap_err();
         assert!(error.to_string().contains("REACTION_INVALID"), "{error}");
         assert!(!error.to_string().contains(TOKEN) && !error.to_string().contains("AAH-secret"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_sent_messages_id_comes_back_and_edits_and_deletes_it() {
+        let fake = Fake::default();
+        fake.reply("sendMessage", 200, ok(json!({ "message_id": 77, "chat": { "id": 500 } })));
+        fake.reply("editMessageText", 200, ok(json!({ "message_id": 77 })));
+        fake.reply("deleteMessage", 200, ok(json!(true)));
+        let telegram = fake.serve().await;
+        assert!(telegram.edits());
+        let id = telegram.send_returning_id(TOKEN, "500", "Still working").await.unwrap();
+        assert_eq!(id.as_deref(), Some("77"));
+        assert_eq!(fake.body("sendMessage"), json!({ "chat_id": 500, "text": "Still working" }));
+        // Plain text, as `send` is: no `parse_mode`.
+        telegram.edit(TOKEN, "500", "77", "*3* steps").await.unwrap();
+        assert_eq!(fake.body("editMessageText"), json!({ "chat_id": 500, "message_id": 77, "text": "*3* steps" }));
+        telegram.delete(TOKEN, "500", "77").await.unwrap();
+        assert_eq!(fake.body("deleteMessage"), json!({ "chat_id": 500, "message_id": 77 }));
+    }
+
+    #[tokio::test]
+    async fn an_edit_of_something_that_is_not_a_message_id_asks_nothing_and_a_refused_one_keeps_the_token_out() {
+        let fake = Fake::default();
+        fake.reply("editMessageText", 400, json!({ "ok": false, "error_code": 400, "description": format!("Bad Request: message can't be edited at /bot{TOKEN}/") }));
+        let telegram = fake.serve().await;
+        for id in ["", "x", "500:77", "7 7"] {
+            assert!(matches!(telegram.edit(TOKEN, "500", id, "text").await, Err(ChannelError::Transient(_))), "{id}");
+            assert!(matches!(telegram.delete(TOKEN, "500", id).await, Err(ChannelError::Transient(_))), "{id}");
+        }
+        assert!(fake.calls.lock().unwrap().is_empty());
+        let error = telegram.edit(TOKEN, "500", "77", "text").await.unwrap_err();
+        assert!(error.to_string().contains("can't be edited"), "{error}");
+        assert!(!error.to_string().contains(TOKEN) && !error.to_string().contains("AAH-secret"), "{error}");
+        // A reply with no id in it: the message was sent, and cannot be edited.
+        fake.reply("sendMessage", 200, ok(json!(true)));
+        assert_eq!(telegram.send_returning_id(TOKEN, "500", "hi").await.unwrap(), None);
     }
 
     fn photo(id: &str, size: Option<u64>) -> Attachment {
