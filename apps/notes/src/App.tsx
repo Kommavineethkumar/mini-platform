@@ -18,12 +18,13 @@ import { makeInkActs } from "./inkView";
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer } from "@mini/types/oneSurface";
 import { BOARD_APP, CANVAS_APP, NOTES_APP, NOTES_WHERE, TOO_LONG, deleteWords, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "./surface";
-import { createLandings, createSources, landedEdit, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamUndoRefusal, sourceChangedSeam, sourceSeams, swapLanding, undoLanding } from "./seams";
+import { createLandings, createSources, insertQuote, landedEdit, landSeams, parseSeamQuote, placeSeams, quoteAt, quoteBlock, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamQuoteRefusal, seamUndoRefusal, sourceChangedSeam, sourceSeams, swapLanding, undoLanding } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
 import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, likelyBase, markerWords, packHeld, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, unpackHeld, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
 import { batonLab } from "./batonLab";
+import { isWebLink, kinLab, kinRowOf, openFromNote } from "./kinLinks";
 import { BatonReview, BatonStrip } from "./BatonPanel";
 
 const loadBriefPanel = () => import("./BriefPanel");
@@ -1081,7 +1082,33 @@ export function App() {
     announce("Took the change into the note.");
     return { ok: true };
   };
+  // Quote the selection (labs; src/seams.ts): the person pressed "Quote into Notes" on the Lasso card beside text selected
+  // in the pane next to this one. The quote goes where they were writing in the note open here (or at its end), with its
+  // source under it, through the same path as typing, and the landing token lets the seam's ledger take it back out.
+  const quoteCaret = useRef<{ noteId: string; at: number; text: string } | null>(null);
+  const seamQuoteActs = useRef(async (_i: unknown): Promise<{ ok: boolean; reason?: string; landing?: string }> => ({ ok: false }));
+  seamQuoteActs.current = async (input) => {
+    const q = parseSeamQuote(input);
+    if (!q) return { ok: false, reason: "Notes could not read that quote." };
+    const open = selRef.current;
+    const no = seamQuoteRefusal({
+      readOnly: readOnlyRef.current, conflict: !!conflictRef.current,
+      trash: open.kind === "trash" || (open.kind === "none" && viewScope === "trash"),
+      locked: open.kind === "note" && deletingRef.current?.id === open.id,
+      openNote: open.kind === "note" ? open.id : null,
+    });
+    if (no || open.kind !== "note") return { ok: false, reason: no ?? "Open a note in that pane, then quote into it." };
+    const draft = draftRef.current;
+    const ta = taRef.current;
+    const at = ta && document.activeElement === ta ? ta.selectionEnd : quoteAt(quoteCaret.current, open.id, draft);
+    const put = insertQuote(draft, at, quoteBlock(q));
+    draftRef.current = put.draft;
+    onInput(put.draft);
+    const landing = landings.current.add({ noteId: open.id, at: put.at, inserted: put.inserted, replaced: "" });
+    return { ok: true, landing };
+  };
   useEffect(() => {
+    const offQuote = mini.handle(SEAM_QUOTE, (input: unknown) => seamQuoteActs.current(input));
     const offLand = landSeams((e) => {
       const ta = taRef.current;
       const open = selRef.current;
@@ -1102,7 +1129,7 @@ export function App() {
       return sources.current.take((input as { source?: unknown } | null | undefined)?.source);
     });
     const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => seamUpdateActs.current(input));
-    return () => { offLand(); offUndo(); offSource(); offUpdate(); };
+    return () => { offQuote(); offLand(); offUndo(); offSource(); offUpdate(); };
   }, []);
   // Baton (labs, core setting `labs.baton`; src/baton.ts): the person holds the pen while they type. An edit the Agent
   // makes to the note open here (stamped by the worker as an agent's) is held instead of landing under their cursor: the
@@ -1379,6 +1406,16 @@ export function App() {
     } catch (e) { setError(explain(e)); }
   };
   const pickTag = useCallback((t: string) => mdActs.current.pickTag(t), []);
+  // Kin (labs.kin, kinLinks.ts): with the lab on, a web link in a note that has a sidebar row opens in Mini's Browser naming
+  // that row, so the tab reads "Opened from" the note. Any other link, or the lab off, opens as a plain link, as before.
+  const openWebLink = useCallback((url: string): boolean => {
+    if (!kinLab.on || !isWebLink(url) || !keepsSpots()) return false;
+    const s = selRef.current;
+    const row = s.kind === "note" ? kinRowOf(s.id, notesRef.current ?? []) : undefined;
+    if (!row) return false;
+    void openFromNote(url, row);
+    return true;
+  }, []);
 
   const copy = async () => {
     try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toastError("Could not copy"); return false; }
@@ -1905,10 +1942,10 @@ export function App() {
                 )}
                 {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c)} error={conflictErr} />}
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
-                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) { batonTyped(); onInput((e.target as HTMLTextAreaElement).value); } }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); void flush(); }} />}
+                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) { batonTyped(); onInput((e.target as HTMLTextAreaElement).value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
                   {showPreview && (
                     <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                      <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} readOnly={locked || readOnly} />
+                      <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} />
                     </div>
                   )}
                 </div>

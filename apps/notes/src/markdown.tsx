@@ -15,6 +15,11 @@ export interface MarkdownProps {
   /** Whether a note with this title exists: links to missing notes are shown as such. */
   hasNote?: (title: string) => boolean;
   readOnly?: boolean;
+  /**
+   * A link to `url` was pressed. Answer true when it was handled (Kin: opened in Mini's Browser naming the note), and the
+   * link does not also open as a plain link. Without it, or answering false, a link opens as it always did.
+   */
+  onLink?: (url: string) => boolean;
 }
 
 type Line = { text: string; n: number };
@@ -42,6 +47,9 @@ const TAIL_PUNCT = /[.,;:!?'"]+$/;
 const TAG_TRAIL = /[/-]+$/;
 const DIGIT_RE = /\d/;
 
+/** A link's press: handed to `onLink` first, and kept from opening as a plain link only when that handled it. */
+const follow = (url: string, c: Ctx) => (c.onLink ? (e: MouseEvent) => { if (c.onLink?.(url)) e.preventDefault(); } : undefined);
+
 function inline(text: string, c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   let at = 0;
@@ -62,7 +70,7 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       const url = safeUrl(m[6]);
       const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined });
       // A link whose address is not http(s) or mailto is shown as its text, never as something to press.
-      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer">{label}</a> : <span>{label}</span>);
+      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{label}</a> : <span>{label}</span>);
     } else if (m[7] !== undefined) out.push(<strong>{inline(m[7], c)}</strong>);
     else if (m[8] !== undefined) out.push(<del>{inline(m[8], c)}</del>);
     else if (m[9] !== undefined) out.push(<em>{inline(m[9], c)}</em>);
@@ -70,7 +78,7 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       const tail = m[10].match(TAIL_PUNCT)?.[0] ?? "";
       const raw = tail ? m[10].slice(0, -tail.length) : m[10];
       const url = safeUrl(raw);
-      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer">{raw}</a> : raw);
+      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{raw}</a> : raw);
       if (tail) out.push(tail);
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(TAG_TRAIL, "");
@@ -200,7 +208,8 @@ export class Markdown extends Component<MarkdownProps> {
       next.onWikiLink !== p.onWikiLink ||
       next.onTag !== p.onTag ||
       next.hasNote !== p.hasNote ||
-      next.readOnly !== p.readOnly
+      next.readOnly !== p.readOnly ||
+      next.onLink !== p.onLink
     );
   }
   render({ text, ...c }: MarkdownProps) {
