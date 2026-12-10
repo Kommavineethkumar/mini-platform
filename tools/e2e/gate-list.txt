@@ -137,3 +137,9 @@ teamboard.e2e.mjs
 theme-dusk.e2e.mjs
 vault.e2e.mjs
 voice.e2e.mjs
+
+# Added 2026-12-10: the Canvas features of feat/canvas-whimsical (connectors and shape kinds, snapping and tidy, export,
+# command menu, presenting, links, Mermaid, mind maps, history, Describe a diagram against a scripted model), driven in
+# Mini's real shell page. 15 of 15 checks, twice in a row against a debug binary built from the same tree. It takes
+# about a minute and a half: the history checks wait for the board to go quiet before the first moment is recorded.
+canvas-features.e2e.mjs
