@@ -1,7 +1,9 @@
 // Standing in the Commons, the flat fallback (Labs, `labs.commons`; state/commons.ts, state/commonsStore.ts). Drawn by Panes in
 // place of the columns while the view is up: the panes on screen stand around you as cards on a dial (an Arc, a Ring or a
-// Wall), and the card you face is the focused pane, drawn in front of you as the real pane, live. The others are named cards,
-// not pictures: their pages keep running out of sight, as a hidden column does, and come back as they were.
+// Wall), and the card you face is the focused pane, drawn in front of you as the real pane, live. The others are named cards:
+// their pages keep running out of sight, as a hidden column does, and come back as they were. A card shows a picture of its
+// page only when Zoom out to the desk already took one of that pane (never a new one, never live); otherwise it is the named
+// card. A split pair stands as one card, a diptych, and comes in front of you as both its panes, side by side.
 //
 // Turn with the slider, Left and Right on the dial (Shift for a few degrees, Home and End for the ends), a click on a card, or
 // a drag across the dial (it settles on the nearest card when you let go). Escape, or "Back to the panes", leaves. With
@@ -9,27 +11,52 @@
 import { useEffect, useRef } from "preact/hooks";
 import { AppIcon, Icon, reducedMotion } from "@mini/kit";
 import { api } from "../api/client";
-import { CORE, type ViewItem } from "../state/layout";
+import { CORE, type Mode, type ViewItem } from "../state/layout";
 import {
-  ARRANGEMENTS, ARRANGEMENT_NAMES, FIELD, bearingWords, cardText, dialPlace, presenceWords, sayLine, type CardName,
+  ARRANGEMENTS, ARRANGEMENT_NAMES, FIELD, bearingWords, cardText, dialPlace, presenceWords, sayLine, sayPair, type CardName,
 } from "../state/commons";
 import {
-  closeCommons, commonsAngles, commonsArrangement, commonsCards, commonsFacing, commonsPlace, commonsPresence, commonsYaw, dragCommons,
-  faceCard, setArrangement, settleCommons, stepCommons, turnTo, watchPresence,
+  cardIndexOf, closeCommons, commonsAngles, commonsArrangement, commonsCards, commonsFacing, commonsKeptHere, commonsPlace, commonsPresence, commonsYaw,
+  dragCommons, faceCard, faceFocused, resetCommons, setArrangement, settleCommons, stepCommons, turnTo, watchPresence, type CommonsCard,
 } from "../state/commonsStore";
-import { dragging, focused, itemTitle, soloPane, titles } from "../state/store";
+import { paneFacts } from "../state/deskTapeStore";
+import { paneKeyOf } from "../state/rooms";
+import { currentRoom } from "../state/roomsStore";
+import { dragging, focused, itemTitle, layout, maxPanes, soloPane, titles } from "../state/store";
+import { SCREEN_ID } from "../state/zoomDesk";
+import { deskPictures, pictureFor, picturesHidden } from "../state/zoomDeskStore";
 import { Pane } from "./Panes";
 import "./commons.css";
 
 /** What the view says about the cards that are not in front, always on screen while it is up. */
 export const COMMONS_LEGEND =
   "The pane in front of you is live. The others are named cards, not pictures: they keep running out of sight and come back as they were.";
+/** The same, while some card shows the picture Zoom out to the desk took of its page. */
+export const COMMONS_LEGEND_PICTURES =
+  "The pane in front of you is live. The others are named cards; a picture on a card is the one Zoom out to the desk last took of that page, not live. They keep running out of sight and come back as they were.";
 
 const nameOf = (item: ViewItem): CardName => {
   const t = itemTitle(item);
   const live = titles.value[item.id]?.title || t.title;
   return { app: t.app, ...(live ? { title: live } : {}) };
 };
+/** The words of a card: one pane's name, or both halves of a split pair. */
+const cardWords = (c: CommonsCard): string => c.items.map((i) => cardText(nameOf(i))).join(" and ");
+
+/**
+ * The picture of a pane's page that Zoom out to the desk already took (in memory, of this Room's pane in that place, showing
+ * the same app and view), or null: none is taken for the Commons, none of a private pane, none while pictures are hidden
+ * (locked, Presenting, someone beside you).
+ */
+function pictureOfPane(item: ViewItem): string | null {
+  const pics = deskPictures.value;
+  if (picturesHidden() || !Object.keys(pics).length) return null;
+  const l = layout.value;
+  const key = paneKeyOf(l, item.id, maxPanes.value as Mode);
+  if (!key || key === "side" || paneFacts(item, l).private) return null;
+  return pictureFor(pics, currentRoom.value?.id ?? SCREEN_ID, { key, appId: item.appId, viewId: item.viewId })?.src ?? null;
+}
+
 /** A field that has its own use for Escape. The view's own Turn slider is not one: Escape goes back from it like from a card. */
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && !t.closest(".cm-turn")
   && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -41,7 +68,9 @@ export function Commons() {
   const arr = commonsArrangement.value;
   const facing = commonsFacing.value;
   const front = focused.value;
-  const frontCard = front && cards.some((c) => c.id === front.id) ? front : null;
+  const frontAt = cardIndexOf(cards, front?.id);
+  const frontCard = frontAt >= 0 ? cards[frontAt] : undefined;
+  const frontItem = frontCard && front ? frontCard.items.find((i) => i.id === front.id) ?? null : null;
   const who = commonsPresence.value;
   const still = reducedMotion();
   const dial = useRef<HTMLFieldSetElement>(null);
@@ -51,13 +80,14 @@ export function Commons() {
   const drag = useRef<{ x: number; yaw: number; id: number; moved: boolean } | null>(null);
   const swallowClick = useRef(false);
 
-  // Someone else moved the focus (a click into the live pane, the palette, an app): turn to face that pane.
+  // Someone else moved the focus (a click into the live pane, the palette, an app): turn to face that pane. Not as the view
+  // comes up: a kept turn between cards stays where it was.
   const fid = front?.id ?? null;
+  const lastFid = useRef(fid);
   useEffect(() => {
-    const i = fid ? commonsCards.peek().findIndex((c) => c.id === fid) : -1;
-    if (i < 0 || commonsFacing.peek() === i) return;
-    const a = commonsAngles.peek()[i];
-    if (a !== undefined) commonsYaw.value = a;
+    if (lastFid.current === fid) return;
+    lastFid.current = fid;
+    faceFocused();
   }, [fid]);
 
   // Where each card stood last time, so a card that crosses the seam behind you jumps instead of sweeping across the dial.
@@ -122,17 +152,23 @@ export function Commons() {
   };
 
   const facingCard = facing >= 0 ? cards[facing] : undefined;
-  const facingName = facingCard ? nameOf(facingCard) : null;
-  const stillName = frontCard ? nameOf(frontCard) : null;
-  const say = cards.length ? sayLine(facingName, stillName) : "Nothing is on screen yet. Open an app, then turn to it here.";
-  const tabAt = facing >= 0 ? facing : Math.max(0, frontCard ? cards.findIndex((c) => c.id === frontCard.id) : 0);
+  const facingName: CardName | null = facingCard ? (facingCard.items.length > 1 ? { app: cardWords(facingCard) } : nameOf(facingCard.items[0] as ViewItem)) : null;
+  const stillName = frontItem ? nameOf(frontItem) : null;
+  const facingHalves = facingCard && facingCard.items.length > 1 ? ([nameOf(facingCard.items[0] as ViewItem), nameOf(facingCard.items[1] as ViewItem)] as const) : null;
+  const say = !cards.length ? "Nothing is on screen yet. Open an app, then turn to it here."
+    : facingHalves && stillName && facingCard === frontCard ? sayPair(facingHalves, stillName)
+      : sayLine(facingName, stillName);
+  const tabAt = facing >= 0 ? facing : Math.max(0, frontAt);
   const whoLine = presenceWords(who);
+  const pics = new Map(cards.flatMap((c) => c.items).map((i) => [i.id, pictureOfPane(i)] as const));
+  const anyPic = [...pics.values()].some(Boolean);
+  const place = commonsPlace.value;
 
   return (
     <section class="cm" aria-label="The Commons" data-arr={arr} data-still={still ? "" : undefined}>
       <header class="cm-bar">
         <h2 class="cm-title">The Commons</h2>
-        <span class="cm-place">{commonsPlace.value}</span>
+        <span class="cm-place">{place}</span>
         <fieldset class="cm-seg" aria-label="How the cards stand">
           {ARRANGEMENTS.map((a) => (
             <button key={a} type="button" class="cm-seg-btn" aria-pressed={a === arr} onClick={() => setArrangement(a)}>{ARRANGEMENT_NAMES[a]}</button>
@@ -149,13 +185,18 @@ export function Commons() {
             ))}
           </p>
         )}
+        <button type="button" class="cm-btn" onClick={resetCommons} aria-label={`Reset: stand the cards in ${place} as at first`}
+          title={commonsKeptHere.value ? `Forget how the cards stand in ${place} and stand them on an Arc, facing the focused pane` : "The cards stand as at first"}>Reset</button>
         <button type="button" class="cm-btn primary" onClick={closeCommons}>Back to the panes</button>
       </header>
 
       <div class="cm-stage">
-        {frontCard ? (
-          <section class="panes single cm-panes" aria-label={`In front of you: ${cardText(nameOf(frontCard))}`} style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr)" }}>
-            <Pane key={frontCard.id} item={frontCard} focusedPane={false} multi={false} style={{ gridColumn: 1, gridRow: 1 }} bare={soloPane.value?.id === frontCard.id} />
+        {frontCard && frontItem ? (
+          <section class={`panes${frontCard.items.length > 1 ? "" : " single"} cm-panes`} aria-label={`In front of you: ${cardWords(frontCard)}${frontCard.items.length > 1 ? ", a split pair" : ""}`} data-pair={frontCard.items.length > 1 ? "" : undefined}
+            style={{ gridTemplateColumns: frontCard.items.map(() => "minmax(0, 1fr)").join(" "), gridTemplateRows: "minmax(0, 1fr)" }}>
+            {frontCard.items.length > 1
+              ? frontCard.items.map((it, k) => <Pane key={it.id} item={it} focusedPane={it.id === frontItem.id} multi style={{ gridColumn: k + 1, gridRow: 1 }} pos={k === 0 ? "first" : "last"} />)
+              : <Pane key={frontItem.id} item={frontItem} focusedPane={false} multi={false} style={{ gridColumn: 1, gridRow: 1 }} bare={soloPane.value?.id === frontItem.id} />}
           </section>
         ) : (
           <div class="cm-empty">{cards.length ? "Turn to a card to bring its pane in front of you." : "Nothing is on screen yet. Open an app, then stand here again."}</div>
@@ -169,18 +210,27 @@ export function Commons() {
           const was = prevX.get(c.id);
           nextX.set(c.id, p.x);
           const jump = was !== undefined && Math.abs(was - p.x) > 0.5;
-          const n = nameOf(c);
+          const pair = c.items.length > 1;
           return (
-            <button key={c.id} type="button" class={`cm-card${jump ? " jump" : ""}`} data-i={i} data-front={i === facing ? "" : undefined} data-behind={p.behind ? "" : undefined} data-beyond={p.beyond ? "" : undefined}
-              aria-pressed={i === facing} tabIndex={i === tabAt ? 0 : -1} aria-label={`${cardText(n)}, ${bearingWords(p.delta)}`}
+            <button key={c.id} type="button" class={`cm-card${jump ? " jump" : ""}${pair ? " pair" : ""}`} data-i={i} data-front={i === facing ? "" : undefined} data-behind={p.behind ? "" : undefined} data-beyond={p.beyond ? "" : undefined}
+              aria-pressed={i === facing} tabIndex={i === tabAt ? 0 : -1} aria-label={`${cardWords(c)}${pair ? ", a split pair" : ""}, ${bearingWords(p.delta)}`}
               style={{ "--cm-x": String(p.x), "--cm-near": String(p.near), "--cm-z": String(i === facing ? 20 : Math.round(p.near * 10)) }}
               onKeyDown={(e) => onCardKey(e, i)}
               onClick={() => { if (swallowClick.current) return; faceCard(i); }}>
-              {c.appId === CORE ? <Icon name={itemTitle(c).icon} size={14} /> : <AppIcon src={api.iconUrl(c.appId)} size={14} fallback="box" />}
-              <span class="cm-card-text">
-                <span class="cm-card-app">{n.app}</span>
-                {n.title && <span class="cm-card-tab">{n.title}</span>}
-              </span>
+              {c.items.map((it) => {
+                const n = nameOf(it);
+                const pic = pics.get(it.id);
+                return (
+                  <span key={it.id} class="cm-half" data-pic={pic ? "" : undefined}>
+                    {pic ? <img class="cm-card-pic" src={pic} alt="" draggable={false} />
+                      : it.appId === CORE ? <Icon name={itemTitle(it).icon} size={14} /> : <AppIcon src={api.iconUrl(it.appId)} size={14} fallback="box" />}
+                    <span class="cm-card-text">
+                      <span class="cm-card-app">{n.app}</span>
+                      {n.title && <span class="cm-card-tab">{n.title}</span>}
+                    </span>
+                  </span>
+                );
+              })}
               {p.behind && <span class="cm-card-where">behind you</span>}
             </button>
           );
@@ -195,7 +245,7 @@ export function Commons() {
         </label>
         <p class="cm-say" aria-live="polite">{say}</p>
       </div>
-      <p class="cm-legend">{COMMONS_LEGEND}</p>
+      <p class="cm-legend">{anyPic ? COMMONS_LEGEND_PICTURES : COMMONS_LEGEND}</p>
     </section>
   );
 }

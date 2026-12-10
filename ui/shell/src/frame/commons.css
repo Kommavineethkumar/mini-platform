@@ -54,6 +54,12 @@
 .cm-card[data-behind] { background: transparent; box-shadow: inset 0 0 0 1px var(--hair3); outline: 1px dashed var(--hair3); outline-offset: -1px; }
 .cm-card[data-beyond] { opacity: var(--op-dim); }
 .cm-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* One half of a card: a pane's icon (or the picture Zoom out to the desk took of its page) and its name. A split pair's card
+   holds two halves side by side with a seam between them, and stands wider. */
+.cm-half { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 1 1 0; }
+.cm-card.pair { width: clamp(176px, 24%, 320px); }
+.cm-card.pair .cm-half + .cm-half { padding-left: var(--sp-1); box-shadow: inset 1px 0 0 var(--hair3); }
+.cm-card-pic { flex: none; width: 44px; height: 28px; object-fit: cover; object-position: top; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--hair); background: var(--fill); }
 .cm-card-text { display: grid; min-width: 0; }
 .cm-card-app { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-card-tab, .cm-card-where { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -72,4 +78,5 @@
 @media (forced-colors: active) {
   .cm-card, .cm-chip { forced-color-adjust: auto; border: 1px solid CanvasText; }
   .cm-card[data-front] { border-color: Highlight; }
+  .cm-card-pic { forced-color-adjust: none; }
 }

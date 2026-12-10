@@ -1,6 +1,7 @@
 // Standing in the Commons, the flat fallback (Labs, `labs.commons`; frontier.html#standing-room). The pure part: where each
 // pane of the screen stands around you in an Arc, a Ring or a Wall, which one you face at a given turn, how a turn steps from
-// card to card, where each card sits on the flat dial, and the words the view says. No signals, no DOM.
+// card to card, where each card sits on the flat dial, a split pair standing as one card (a diptych), how the arrangement and
+// the turn are kept per Room, and the words the view says. No signals, no DOM.
 //
 // Angles are degrees, 0 straight ahead, negative to your left, wrapped to [-180, 180). The pane you face is the shell's
 // focused pane (state/store.ts `focusView`), the one signal ⌘K and everything that acts on "this pane" already follow.
@@ -131,6 +132,14 @@ export interface CardName { app: string; title?: string }
 export const cardText = (c: CardName): string => (c.title ? `${c.app} · ${c.title}` : c.app);
 
 /**
+ * The line under the dial while you face a split pair: both halves are in front of you and turn together; the focus is on one
+ * of them, and that one is what ⌘K acts on.
+ */
+export function sayPair(halves: readonly [CardName, CardName], focused: CardName): string {
+  return `Facing ${cardText(halves[0])} and ${cardText(halves[1])}, a split pair that turns together. ${cardText(focused)} is the focused pane: ⌘K and anything that acts on the focused pane act on it.`;
+}
+
+/**
  * The line under the dial. Facing a card: it is the focused pane. Between cards: nothing new is focused, and the pane that
  * still is gets named, because the shell always has one.
  */
@@ -179,4 +188,82 @@ export function presenceWords(list: readonly Presence[]): string | null {
   const last = names.pop() ?? "";
   const joined = names.length ? `${names.join(", ")} and ${last}` : last;
   return `Also here: ${joined}.`;
+}
+
+// ---------------------------------------------------------------- a split pair stands as one card
+
+/**
+ * The cards from the panes on screen (left to right, then the dock): each pane is its own card, except a split pair, whose two
+ * panes stand side by side as one card (a diptych) and turn together. `pair` is the split the shell remembers as a pair (two
+ * views opened side by side, state/pair.ts), only while it is shown as that split; its halves must be neighbours here.
+ */
+export function cardGroups<T extends { id: string }>(panes: readonly T[], pair: { left: string; right: string } | null): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < panes.length; i++) {
+    const a = panes[i] as T;
+    const b = panes[i + 1];
+    if (pair && b && a.id === pair.left && b.id === pair.right) { out.push([a, b]); i++; } else out.push([a]);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- kept per Room, on this device
+
+/** How the cards stood and where you faced, in one Room (or on the screen out of any Room), and when that was. */
+export interface Kept { arr: Arrangement; yaw: number; at: number }
+/** The place the screen's own arrangement is kept under while you are in no Room (Room ids start `rm_`). */
+export const SCREEN_PLACE = "screen";
+/** The most Rooms kept at once; the one stood in longest ago goes first. */
+export const KEPT_LIMIT = 40;
+
+const isArrangement = (v: unknown): v is Arrangement => typeof v === "string" && (ARRANGEMENTS as readonly string[]).includes(v);
+
+/** What was kept, read defensively: anything that is not a place with an arrangement, a turn and a time is dropped. */
+export function parseKept(v: unknown): Record<string, Kept> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  const out: Record<string, Kept> = {};
+  for (const [k, e] of Object.entries(v as Record<string, unknown>).slice(0, KEPT_LIMIT * 2)) {
+    if (!/^[\w-]{1,80}$/.test(k) || !e || typeof e !== "object") continue;
+    const { arr, yaw, at } = e as Record<string, unknown>;
+    if (!isArrangement(arr) || typeof yaw !== "number" || !Number.isFinite(yaw) || typeof at !== "number" || !Number.isFinite(at)) continue;
+    out[k] = { arr, yaw: wrap(yaw), at };
+  }
+  return trimKept(out);
+}
+
+function trimKept(map: Record<string, Kept>, limit = KEPT_LIMIT): Record<string, Kept> {
+  const keys = Object.keys(map);
+  if (keys.length <= limit) return map;
+  const keep = keys.sort((a, b) => (map[b]?.at ?? 0) - (map[a]?.at ?? 0)).slice(0, limit);
+  return Object.fromEntries(keep.map((k) => [k, map[k] as Kept]));
+}
+
+/** `map` with `place` kept as `k` (the turn to a tenth of a degree), at most `limit` places. The same map when nothing changed. */
+export function withKept(map: Record<string, Kept>, place: string, k: Kept, limit = KEPT_LIMIT): Record<string, Kept> {
+  const yaw = Math.round(wrap(k.yaw) * 10) / 10;
+  const was = map[place];
+  if (was && was.arr === k.arr && was.yaw === yaw) return map;
+  return trimKept({ ...map, [place]: { arr: k.arr, yaw, at: k.at } }, limit);
+}
+
+/** `map` without `place` (Reset). The same map when it held nothing there. */
+export function withoutKept(map: Record<string, Kept>, place: string): Record<string, Kept> {
+  if (!(place in map)) return map;
+  const { [place]: _gone, ...rest } = map;
+  return rest;
+}
+
+/**
+ * Where you face as the view comes up. Coming in never moves the focus by itself: the kept turn comes back when it faces the
+ * card that holds the focused pane, or stands between cards (the focus stays where it is), or when the focused pane has no
+ * card; otherwise you face the focused pane's card, as with nothing kept.
+ */
+export function openingYaw(angles: readonly number[], reach: number, focusAt: number, kept?: number): number {
+  const front = focusAt >= 0 ? angles[focusAt] : undefined;
+  if (kept !== undefined && Number.isFinite(kept)) {
+    const k = wrap(kept);
+    const i = facingIndex(angles, k, reach);
+    if (front === undefined || i === -1 || i === focusAt) return k;
+  }
+  return front ?? 0;
 }

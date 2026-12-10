@@ -906,13 +906,15 @@ export const LABS: readonly Lab[] = [
   // Frontier hub: Standing in the Commons (frontier.html#standing-room), its flat fallback, which the hub's "Bets worth placing"
   // says to prove first. The panes on screen stand around you as cards on an Arc, a Ring or a Wall; you turn with a slider, the
   // arrow keys or a drag, and the card you face is the focused pane (the shell's one focus signal, `focusView`). The pane in
-  // front is the real pane, live; the others are labelled cards. Nothing about the layout changes, nothing is stored, nothing
-  // leaves the device; no headset (state/commons.ts, state/commonsStore.ts, frame/Commons.tsx).
+  // front is the real pane, live; the others are labelled cards (with Zoom out to the desk's last picture of the page, when it
+  // took one), and a split pair turns together as one card. Its own key is ⌘⇧H. Nothing about the layout changes; how the cards
+  // stand is kept per Room on this device only, and nothing leaves it; no headset (state/commons.ts, state/commonsStore.ts,
+  // frame/Commons.tsx, frame/commonsCommands.ts).
   {
     id: "commons",
     name: "Standing in the Commons",
-    sentence: "See the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.",
-    where: "Palette: \"Stand in the Commons\"",
+    sentence: "Press ⌘⇧H (Ctrl+Shift+H) to see the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag; the same key goes back. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards, showing the last picture Zoom out to the desk took of their page when there is one. Two panes you opened side by side as a pair turn together as one card. How the cards stand and where you face are kept for each Room on this device, and Reset forgets them. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.",
+    where: "Palette: \"Stand in the Commons\", or ⌘⇧H (Ctrl+Shift+H)",
     switch: { kind: "core", key: "labs.commons" },
   },
   // Command hub, "Pointer tail" with "One island (for an unfocused window)" (command.html#pointer-tail). The tail shows the
@@ -940,12 +942,13 @@ export const LABS: readonly Lab[] = [
   // Rooms spec, "Beyond v1: rooms that drift" (rooms-spec.html#later): the Room list ordered by Recency (today's order) or by
   // Pull. Rooms that need you (an approval, a run waiting on you, a reply, something due on Schedule that names the room) or
   // that you keep coming back to float up, and each row that moved says why. The order changes only when the list is opened
-  // again or after you have been away from it, placed rooms stay put, and the reasons come only from what the shell already
-  // knows on this device: no model, nothing sent (state/drift.ts, state/driftStore.ts, frame/sidebar/DriftOrder.tsx).
+  // again or after you have been away from it (rows then slide to their places, or just appear there with motion reduced), placed rooms stay
+  // put, and the reasons come only from what the shell already knows on this device: no model, nothing sent (state/drift.ts,
+  // state/driftStore.ts, frame/sidebar/DriftOrder.tsx).
   {
     id: "drift",
     name: "Rooms that drift",
-    sentence: "The Room list can be ordered by Pull instead of Recency: rooms that need you, with an approval, a run waiting on you, a reply or something due, and rooms you keep coming back to move up, and each row that moved says why in a short line. The order only changes when you open the list again or after you have been away from it, never under the pointer; rooms you placed stay where they are, and Recency is one press away. The reasons come only from what Mini already knows on this device: no model is asked and nothing is sent.",
+    sentence: "The Room list can be ordered by Pull instead of Recency: rooms that need you, with an approval, a run waiting on you, a reply or something due, and rooms you keep coming back to move up, and each row that moved says why in a short line. The order only changes when you open the list again or after you have been away from it, never under the pointer; when it does, the rows slide to their new places (they just appear there with motion reduced) and the room with the keyboard focus keeps it. Rooms you placed stay where they are, and Recency is one press away. The reasons come only from what Mini already knows on this device: no model is asked and nothing is sent.",
     where: "Sidebar, Rooms layout: Order by Recency or Pull above the rooms",
     switch: { kind: "core", key: "labs.drift" },
   },
