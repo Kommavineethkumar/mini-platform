@@ -22,6 +22,7 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { TurnRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { replayLocked } from "./replayModel";
@@ -646,6 +647,7 @@ export function Chat({ c }: { c: Controller }) {
   // In Mini's shell the sidebar already lists the chats and the top band names the view: the list here starts closed.
   const [hosted] = useState(inShell);
   const roomy = useWide(1080);
+  const railRoom = useWide(960);
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
   const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots">("chat");
@@ -802,6 +804,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
+        {conv && page === "chat" && railRoom && <TurnRail key={conv.id} items={conv.items} />}
         <div class="ag-scroll" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>

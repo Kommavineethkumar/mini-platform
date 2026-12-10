@@ -1,0 +1,78 @@
+// A rail of dashes down the left edge of a long chat, one per message you sent. Hovering or focusing one swells it and its
+// neighbours (a dock magnifier), shows what that turn said, and a click jumps the thread to it. It works from the
+// conversation's items, not the DOM, so turns the thread has windowed out are still on it (the jump mounts them back).
+import { useRef, useState } from "preact/hooks";
+import type { ConvItem } from "../core/types";
+import { scrollToItem } from "./scrollItem";
+
+/** The rail keeps the latest turns only: more dashes than this stop being individually pointable. */
+export const TURN_RAIL_MAX = 25;
+/** Fewer turns than this need no map. */
+export const TURN_RAIL_MIN = 2;
+/** Dash widths in px by distance from the pointed one (the rest sit at the last). */
+export const TURN_DASH_WIDTHS = [26, 20, 15, 11] as const;
+const PREVIEW_CHARS = 240;
+
+export type RailTurn = { id: string; n: number; text: string };
+
+/** The turns the rail draws: your messages, numbered from the start of the chat, latest `TURN_RAIL_MAX`. */
+export function railTurns(items: readonly ConvItem[]): { turns: RailTurn[]; total: number } {
+  const all: RailTurn[] = [];
+  for (const it of items) if (it.kind === "user") all.push({ id: it.id, n: all.length + 1, text: it.text });
+  return { turns: all.slice(-TURN_RAIL_MAX), total: all.length };
+}
+
+export const dashWidth = (distance: number) => TURN_DASH_WIDTHS[Math.min(distance, TURN_DASH_WIDTHS.length - 1)] ?? 11;
+
+const gist = (text: string) => {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (!t) return "(attachment only)";
+  return t.length > PREVIEW_CHARS ? `${t.slice(0, PREVIEW_CHARS - 1)}…` : t;
+};
+
+export function TurnRail({ items }: { items: readonly ConvItem[] }) {
+  const { turns, total } = railTurns(items);
+  const [hover, setHover] = useState<number | null>(null);
+  const [at, setAt] = useState(turns.length - 1);
+  const [focused, setFocused] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  if (total < TURN_RAIL_MIN) return null;
+  const tab = Math.min(at, turns.length - 1);
+  const active = hover ?? (focused ? tab : null);
+  const move = (to: number) => {
+    const next = Math.max(0, Math.min(turns.length - 1, to));
+    setAt(next);
+    (list.current?.children[next]?.firstElementChild as HTMLElement | undefined)?.focus();
+  };
+  return (
+    <nav class="ag-turnrail" aria-label={`Your ${total} messages in this chat`}>
+      <ul ref={list} onPointerLeave={() => setHover(null)}>
+        {turns.map((t, i) => (
+          <li key={t.id} onPointerEnter={() => setHover(i)}>
+            <button type="button" tabIndex={i === tab ? 0 : -1} aria-label={`Message ${t.n}: ${gist(t.text)}`}
+              onClick={() => { scrollToItem(t.id); }}
+              onFocus={() => { setAt(i); setFocused(true); }}
+              onBlur={() => setFocused(false)}
+              onKeyDown={(e) => {
+                const k = e.key;
+                if (k === "ArrowUp" || k === "ArrowDown" || k === "Home" || k === "End") {
+                  e.preventDefault();
+                  move(k === "Home" ? 0 : k === "End" ? turns.length : i + (k === "ArrowUp" ? -1 : 1));
+                }
+              }}>
+              <span class="ag-turnrail-dash" style={{ width: `${dashWidth(active === null ? 3 : Math.abs(i - active))}px` }} />
+            </button>
+            {active === i && (
+              <div class="ag-turnrail-pop" aria-hidden="true">
+                <div class="ag-turnrail-card">
+                  <span class="ag-turnrail-n">Message {t.n} of {total}</span>
+                  <span class="ag-turnrail-text">{gist(t.text)}</span>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
