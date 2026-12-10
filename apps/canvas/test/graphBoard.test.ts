@@ -2,7 +2,7 @@
 // goes on as ops every teammate's validation accepts, in one transaction, or is refused whole; shapes come back as the
 // graph they form; and a flowchart survives the trip onto the board and back.
 import { describe, expect, it } from "vitest";
-import { COLLAB_LIMITS } from "@mini/types";
+import { ROOM_MAX } from "../src/collab";
 import {
   boardToGraph, colorOfBox, fillOfNode, graphCost, graphToBoard, headOfArrow, kindOfNode, lossWords, nodeOfKind, treeCost, treeToBoard,
   type BoardTarget, type PlaceResult, type PlacedDiagram,
@@ -191,7 +191,7 @@ describe("a graph onto the board", () => {
   });
 
   it("refuses a diagram the board has no room for, and writes none of it", () => {
-    const full = COLLAB_LIMITS.roomEntries;
+    const full = ROOM_MAX;
     const doc = docOf(Array.from({ length: full - 2 }, (_, i): [string, Shape] => [`s:${i + 1}`, box()]));
     const graph = flow("flowchart TD\nA --> B");
     const { target, minted } = onto(doc);

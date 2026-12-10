@@ -1,7 +1,10 @@
 // An outline as text, in and out of a mind map: one node a line, a child indented under its parent. Reading takes what
-// people actually have on a clipboard: lines indented with spaces or tabs, Markdown bullets ("-", "*", "+", "1."), task
-// boxes, and headings (a heading holds the lines under it). Writing gives Markdown bullets two spaces deep, which reads
-// back as the same tree. Pure: no board, no clipboard.
+// people actually have on a clipboard: lines indented with spaces or tabs, bullets ("-", "*", "+", "•"), numbers ("1.",
+// "1)"), task boxes, and headings (a heading holds the lines under it). Writing gives Markdown bullets two spaces deep.
+// That reads back as the same tree when every label has text, and as nearly the same one otherwise, because reading
+// is the looser side: a node with no text is a bullet with nothing after it, which reads as an empty line, so the node
+// is dropped and what hung under it hangs from the node above; a label that opens with a task box loses the box; and
+// a label comes back trimmed and on one line. Pure: no board, no clipboard.
 import { MAX_LABEL, MAX_NODES, MAX_TREE_DEPTH, type TreeNode } from "./graph/types";
 
 export interface ReadOutline {
@@ -41,7 +44,7 @@ export function parseOutline(text: string): ReadOutline | null {
   return tree ? { tree, nodes, left } : null;
 }
 
-/** A tree as Markdown bullets, a level two spaces deep. A label's line breaks become spaces: a line is a node. */
+/** A tree as Markdown bullets, a level two spaces deep. A label's line breaks become spaces: a line is a node. An empty label is a bare bullet, which `parseOutline` skips. */
 export function toOutline(tree: TreeNode): string {
   const out: string[] = [], stack: [TreeNode, number][] = [[tree, 0]];
   for (let top = stack.pop(); top; top = stack.pop()) {

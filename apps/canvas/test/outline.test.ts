@@ -1,5 +1,5 @@
 // Outlines as text (outline.ts): what people have on a clipboard reads as a tree, and a tree written out reads back
-// as itself.
+// as itself when every label has text (and as what, when one does not).
 import { describe, expect, it } from "vitest";
 import { MAX_LABEL, MAX_NODES, MAX_TREE_DEPTH, type TreeNode } from "../src/graph/types";
 import { parseOutline, toOutline } from "../src/outline";
@@ -55,6 +55,18 @@ describe("writing an outline", () => {
     const text = toOutline(tree);
     expect(text).toBe("- Plan\n  - Build\n    - Parser\n    - Layout\n  - Ship\n    - Soon\n");
     expect(read(text)).toBe(shape(tree));
+  });
+  it("reads back without a node that has no text, its children under the node above, and without a label's task box", () => {
+    const node = (label: string, ...children: TreeNode[]): TreeNode => ({ id: label, label, children });
+    const back = (tree: TreeNode) => read(toOutline(tree));
+    // Reading skips a bare bullet (pinned above), so the round trip is exact only for labels with text.
+    expect(back(node("a", node("", node("c")), node("d")))).toBe("a(c,d)");
+    expect(back(node("", node("b", node("c"))))).toBe("b(c)");
+    expect(parseOutline(toOutline(node("")))).toBeNull();
+    expect(back(node("a", node("[x] done")))).toBe("a(done)");
+    expect(back(node("a", node("two\nlines"), node("  pad  ")))).toBe("a(two lines,pad)");
+    // What looks like a bullet, a number or a heading inside a label is kept: only the writer's own bullet is taken off.
+    expect(back(node("a", node("- b"), node("# c"), node("1. d")))).toBe("a(- b,# c,1. d)");
   });
   it("writes a label with line breaks on one line", () => {
     expect(toOutline({ id: "a", label: "two\n  lines", children: [{ id: "b", label: "", children: [] }] })).toBe("- two lines\n  - \n");

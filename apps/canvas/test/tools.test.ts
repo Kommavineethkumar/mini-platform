@@ -135,4 +135,15 @@ describe("tool state machine", () => {
     expect(run([[down(100, 25, { hit: "a:3", end: "to" }), { selection: ["a:3" as ShapeId, "a:1" as ShapeId] }]]).mode.kind).toBe("dragging");
     expect(run([[down(100, 25, { hit: "a:3", end: "to" }), { ...sel, readOnly: true }]]).mode.kind).not.toBe("connecting");
   });
+
+  // Just after a view opens the shell is still placing the app's frame, and the browser hands a press made in
+  // that moment to the shell's page, not to the Canvas. The Canvas then sees a move and a release with no press.
+  it("ignores a move and a release that had no press, and the next whole drag still draws", () => {
+    for (const tool of ["select", "rect", "connector"] as const) {
+      const stray = run([[move(60, 40), { tool }], [{ type: "up" }, { tool }]]);
+      expect(stray).toEqual({ mode: idle, effects: [] });
+    }
+    const next = run([[move(60, 40), { tool: "rect" }], [{ type: "up" }], [down(10, 10), { tool: "rect" }], [move(60, 40)], [{ type: "up" }]]);
+    expect(next.effects).toEqual([{ type: "create", kind: "rect", rect: { x: 10, y: 10, w: 50, h: 30 } }]);
+  });
 });

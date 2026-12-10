@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { IconButton, useCollabRoom } from "@mini/kit";
 import type { CollabOp, CollabRoom, MiniCollab } from "@mini/sdk";
 import { COLLAB_LIMITS } from "@mini/types";
-import type { CanvasRoom } from "./collab";
+import { ROOM_MAX, type CanvasRoom } from "./collab";
 import { commands } from "./commands";
 import { COPY_PREFIX } from "./duplicate";
 import {
@@ -258,7 +258,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     if (!past) { h.toast("That moment is no longer in the history."); return; }
     const now = h.doc(), made = copyOps(now, past, ids, h.newId);
     if (!made.ops.length) return;
-    if (now.size + made.ops.length > COLLAB_LIMITS.roomEntries) { h.toast(`This canvas holds ${COLLAB_LIMITS.roomEntries} shapes: there is no room for ${made.ops.length} more.`); return; }
+    if (now.size + made.ops.length > ROOM_MAX) { h.toast(`This canvas holds ${ROOM_MAX} shapes and connectors: there is no room for ${made.ops.length} more.`); return; }
     if (!h.commit(made.ops)) { h.toast("The shapes could not be copied to the board."); return; }
     h.setSelection(made.ids);
     setOpen(false);

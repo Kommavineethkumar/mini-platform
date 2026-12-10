@@ -134,8 +134,11 @@ try {
 
   await frame.getByText("Pick a tool and drag on the canvas to draw.").waitFor();
   await waitLabel(/^Canvas with 0 shapes$/);
-  // The shell's layout settles by a pixel in the first moments after a view opens, and Chrome discards pointer input
-  // to a cross-origin frame that has just moved (so a press lands on nothing). Nobody draws that fast; a script does.
+  // The shell keeps placing the app's frame for about a tenth of a second after the view opens (it follows the pane
+  // as it opens, then settles by a pixel). Chrome hands a press made within a few milliseconds of such a move to the
+  // shell's page, on the iframe element, and the Canvas never sees it: measured, four first drags in six were lost
+  // with no wait, and none with one. The Canvas cannot answer a press it is not given, so the wait stays. Nobody
+  // draws that fast; a script does.
   await page.evaluate(() => new Promise((ok) => {
     const at = () => { const r = document.querySelector('iframe[title="Canvas"]')?.getBoundingClientRect(); return r ? `${r.x},${r.y},${r.width},${r.height}` : ""; };
     let was = at(), since = performance.now();
@@ -199,7 +202,7 @@ try {
     await clear();
     await draw("r", 300, 100, 400, 170);
     await draw("d", 600, 100, 700, 170);
-    await draw("c", 350, 135, 650, 135);
+    await draw("l", 350, 135, 650, 135);
     await waitLabel(/with 3 shapes/);
     assert.ok((await layers()).some((s) => s.trim().startsWith("Connector")), "the connector is a layer of its own");
     const [a0, b0] = lineEnds(await svgOf());
