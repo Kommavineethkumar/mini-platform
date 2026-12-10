@@ -43,7 +43,10 @@ async function mount(view: "main" | "sidebar", rows: SidebarEntry[] = []) {
   vi.spyOn(mini, "on").mockImplementation((() => () => {}) as never);
   vi.spyOn(mini.kv, "get").mockResolvedValue(null as never);
   vi.spyOn(mini.kv, "set").mockResolvedValue();
-  const old = { ui: Object.getOwnPropertyDescriptor(mini, "ui")!, sidebar: Object.getOwnPropertyDescriptor(mini, "sidebar")! };
+  const ui = Object.getOwnPropertyDescriptor(mini, "ui");
+  const bar = Object.getOwnPropertyDescriptor(mini, "sidebar");
+  if (!ui || !bar) throw new Error("mini.ui and mini.sidebar are own properties");
+  const old = { ui, sidebar: bar };
   Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {}, toast() {}, toastError() {}, openView } });
   Object.defineProperty(mini, "sidebar", { configurable: true, value: { on: (c: string, fn: never) => { handlers.set(c, fn); return () => handlers.delete(c); }, list: async () => rows, upsert, set: vi.fn(), remove: vi.fn() } });
   const root = document.createElement("div"); document.body.append(root);
@@ -61,7 +64,8 @@ afterEach(() => { vi.restoreAllMocks(); refresh.mockClear(); });
 describe("Recipes answers its sidebar rows", () => {
   it("the main view opens the recipe a row names, and leaves other ids alone", async () => {
     const v = await mount("main");
-    const recipe = BUILTIN[0]!;
+    const recipe = BUILTIN[0];
+    if (!recipe) throw new Error("no built-in recipe");
     expect(await v.activate(`recipe:${recipe.id}`)).toEqual({ opened: true });
     expect(refresh).toHaveBeenCalled();
     expect(v.root.textContent).toContain(recipe.title);
@@ -80,7 +84,7 @@ describe("Recipes answers its sidebar rows", () => {
   it("a view that opens sets a stale Running row right, and only that row", async () => {
     const v = await mount("main", [stale, live, done]);
     expect(v.upsert).toHaveBeenCalledTimes(1);
-    expect(v.upsert.mock.calls[0]![0]).toEqual([{ id: "recipe:standup", kind: "item", title: "Standup", lastActiveAt: NOW - RUNNING_STALE_MS, state: { unread: true } }]);
+    expect(v.upsert.mock.calls[0]?.[0]).toEqual([{ id: "recipe:standup", kind: "item", title: "Standup", lastActiveAt: NOW - RUNNING_STALE_MS, state: { unread: true } }]);
     await v.close();
     const quiet = await mount("sidebar", [live, done]);
     expect(quiet.upsert).not.toHaveBeenCalled();

@@ -49,7 +49,7 @@ describe("recipe rows (pure)", () => {
     expect(e).toHaveLength(RECENT_IN_SIDEBAR);
     expect(e.every((x) => x.subtitle === "Partly done" && !x.state)).toBe(true);
     expect(JSON.stringify(e)).not.toContain("secret");
-    const many = Array.from({ length: 8 }, (_, i) => ({ runId: `r${i}`, recipeId: "abcdefg"[i % 7]!, at: now - i }));
+    const many = Array.from({ length: 8 }, (_, i) => ({ runId: `r${i}`, recipeId: "abcdefg".charAt(i % 7), at: now - i }));
     expect(recipeEntries([], many, titleOf, now).filter((x) => x.state?.loading)).toHaveLength(RUNNING_IN_SIDEBAR);
     expect(isLive({ runId: "x", recipeId: "a", at: now - RUNNING_STALE_MS + 1 }, now)).toBe(true);
     expect(isLive({ runId: "x", recipeId: "a", at: now + 120_000 }, now)).toBe(false);
