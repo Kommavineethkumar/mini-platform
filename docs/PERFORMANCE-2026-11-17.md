@@ -222,3 +222,7 @@ application were not replaced.
 
 The trusted native input and window capture run closes the remaining runtime
 verification item for this performance pass.
+
+## App frame open marks (in-page)
+
+Each app frame leaves one `mini:frame-open` measure on the shell's performance timeline, with marks for when the frame was asked for, first shown, its document `load`, and the finished handshake (`ui/shell/src/state/frameTiming.ts`). Open the shell with `?perf=1` and run `__miniFrameOpens()` in the console for the last 30 opens as JSON. These are shell-clock marks; first paint inside the app is still measured by the native probe. Warm/cold budgets are not set until a baseline is recorded.

@@ -34,6 +34,7 @@ import { frameById, markReady, post, registerFrame, type FrameCtx } from "./brid
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced } from "./layer/placed";
 import { mountedFrames, rememberTitle } from "../state/frames";
+import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
 import { showAppMenu } from "../state/appMenu";
@@ -162,6 +163,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     if (visSent.current !== visible) { visSent.current = visible; post(ctx, { type: "visibility", visible }); }
     post(ctx, { type: "lifecycle", state: lifecycleOf(hidden) });
   }, [hidden, item.id]);
+  // The open being timed (state/frameTiming.ts). "Shown" is the first moment the frame is on screen: for a frame kept warm
+  // that is after it started loading.
+  const openTimer = useRef<FrameTimer | null>(null);
+  useEffect(() => { if (!hidden) openTimer.current?.shown(); }, [hidden, item.id, attempt]);
 
   // A layout effect: the frame must be registered with the bridge in the same task that put its iframe in the page.
   // A passive effect runs after the next paint (or a timer), and by then a small app has loaded and said `hello` to
@@ -172,6 +177,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     if (!win || !view || !src) return;
     setPhase("loading");
     setLoaded(false);
+    const timer = startFrameTimer(app.id, item.id, !!live.current.hidden);
+    openTimer.current = timer;
     let rectOn = false;
     let raf = 0;
     let gone = false;
@@ -182,6 +189,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const onLoad = () => {
       clearTimeout(loadTimer);
       if (!opened || reg.ctx.ready) return;
+      timer.loaded();
       loadTimer = setTimeout(() => setLoaded(true), 1500);
     };
     iframe.addEventListener("load", onLoad);
@@ -225,7 +233,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       }
       return issued;
     });
-    tokenR.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); } });
+    tokenR.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); timer.finish(false); } });
 
     // Liquid Glass: the app's `glass.panels`, offset by this iframe and clipped to it; nothing while hidden.
     const glass = registerGlassFrame(iframe, () => !live.current.hidden);
@@ -329,6 +337,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             post(reg.ctx, { type: "events.status", connected: connectedNow });
             ho?.ready(reg.ctx);
             setPhase("ready");
+            timer.finish(true);
             clearTimeout(loadTimer);
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
             // A new document always hears where it stands, whatever the last one was told.
@@ -356,6 +365,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (gone || thisDoc !== handoffDoc) break;
             const message = explain(e);
             setErr(message); setPhase("error");
+            timer.finish(false);
             void api.started(app, false, message).catch(() => {});
           }
           break;

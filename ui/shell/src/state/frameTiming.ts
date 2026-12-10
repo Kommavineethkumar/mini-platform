@@ -1,0 +1,78 @@
+// Where an app frame spends its first seconds. Each frame that opens leaves one `mini:frame-open` measure on the
+// performance timeline (the latest only), and a record in `frameOpens`, which `frameOpenReport()` hands over as JSON
+// (and `window.__miniFrameOpens()` returns when the shell is opened with `?perf=1`). Marks are taken from the shell's own clock: when the frame was asked for, when it was first shown, when its
+// document fired `load`, and when its handshake finished (the app is ready to be used). The first paint inside the app's
+// own document is not visible from here; the native probe measures that (docs/PERFORMANCE-2026-11-17.md).
+import { signal } from "@preact/signals";
+
+export const FRAME_MEASURE = "mini:frame-open";
+/** The report keeps this many of the latest opens. */
+export const FRAME_OPENS_KEPT = 30;
+
+export interface FrameOpen {
+  app: string;
+  instance: string;
+  /** The frame was created hidden (kept warm), so "shown" came after it started loading. */
+  prewarmed: boolean;
+  /** The frame reached ready; false when its handshake failed. */
+  ok: boolean;
+  /** Milliseconds from asking for the frame to its document's `load`; null when it never fired before the end. */
+  loadMs: number | null;
+  /** Milliseconds from asking for the frame to the end (ready, or the failure). */
+  readyMs: number;
+  /** Milliseconds from the frame first being shown to the end; null if it was never shown. 0 when ready came first. */
+  shownToReadyMs: number | null;
+}
+
+export const frameOpens = signal<readonly FrameOpen[]>([]);
+
+export interface FrameTimer {
+  /** The frame is on screen now. Only the first call counts. */
+  shown(): void;
+  /** The frame's document fired `load`. Only the first call counts. */
+  loaded(): void;
+  /** The open is over: the handshake finished (`ok`) or failed. Only the first call counts. */
+  finish(ok: boolean): void;
+}
+
+const now = () => performance.now();
+const round = (ms: number) => Math.round(ms * 10) / 10;
+
+export function startFrameTimer(app: string, instance: string, hidden: boolean): FrameTimer {
+  const begin = now();
+  let shownAt: number | null = hidden ? null : begin;
+  let loadAt: number | null = null;
+  let done = false;
+  return {
+    shown() { if (shownAt === null) shownAt = now(); },
+    loaded() { if (loadAt === null) loadAt = now(); },
+    finish(ok) {
+      if (done) return;
+      done = true;
+      const end = now();
+      const open: FrameOpen = {
+        app, instance, prewarmed: hidden, ok,
+        loadMs: loadAt === null ? null : round(loadAt - begin),
+        readyMs: round(end - begin),
+        shownToReadyMs: shownAt === null ? null : round(Math.max(0, end - shownAt)),
+      };
+      performance.clearMeasures(FRAME_MEASURE);
+      performance.measure(FRAME_MEASURE, { start: begin, end, detail: open });
+      frameOpens.value = [...frameOpens.value, open].slice(-FRAME_OPENS_KEPT);
+    },
+  };
+}
+
+/** The recorded opens as JSON, with the clock origin so runs on different machines line up. */
+export function frameOpenReport(): string {
+  return JSON.stringify({ timeOrigin: performance.timeOrigin, opens: frameOpens.value }, null, 2);
+}
+
+/** `?perf=1` on the shell's address turns the console report on. */
+export function perfOverlayOn(search: string = location.search): boolean {
+  return new URLSearchParams(search).get("perf") === "1";
+}
+
+if (typeof window !== "undefined" && perfOverlayOn()) {
+  (window as unknown as { __miniFrameOpens?: () => string }).__miniFrameOpens = frameOpenReport;
+}
