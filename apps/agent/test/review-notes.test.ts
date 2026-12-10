@@ -4,7 +4,7 @@ import type { PinnedContextItem } from "../src/core/types";
 import { commentsContext, type LineComment } from "../src/ui/changes";
 import {
   addNote, applyStale, clearSent, clearUnsent, editNote, markSent, MAX_NOTE_EXCERPT, MAX_NOTE_TEXT, MAX_QUEUE_NOTES, MAX_QUEUES,
-  NOTE_PIN_BUDGET, noteCounts, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, unsentNotes,
+  NOTE_PIN_BUDGET, noteCounts, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, stillPending, unsentNotes,
   type ReviewNote,
 } from "../src/ui/reviewNotes";
 
@@ -138,6 +138,44 @@ describe("pinned texts for a batch of notes", () => {
     expect(only.notes).toEqual(original);
     expect(only.notes[0]).toBe(notes[0]);
     expect(notes).toEqual(original);
+  });
+
+  it("shortens a path too long for one pin from the front, keeping the file's name and the queued note", () => {
+    const path = `${"`".repeat(900)}/deep/file.ts`;
+    const notes = queue({ path });
+    const only = the(notePins(notes)[0]);
+    expect(only.content.length).toBeLessThanOrEqual(NOTE_PIN_BUDGET);
+    const sent = the(parsed(only.content)[0]);
+    expect(sent.path.startsWith("…")).toBe(true);
+    expect(sent.path.endsWith("/deep/file.ts")).toBe(true);
+    expect(sent.text).toBe("Check this");
+    expect(the(notes[0]).path).toBe(path);
+  });
+
+  it("stillPending: only while every note of the snapshot is queued, unsent and unchanged", () => {
+    const notes = queue({}, { line: 5, text: "Second" });
+    const snapshot = snapshotOf(notes);
+    expect(stillPending(notes, snapshot)).toBe(true);
+    expect(stillPending(editNote(notes, the(notes[1]).id, "Reworded", 900), snapshot)).toBe(false);
+    expect(stillPending(removeNote(notes, the(notes[0]).id), snapshot)).toBe(false);
+    expect(stillPending(markSent(notes, snapshot.slice(0, 1), 900), snapshot)).toBe(false);
+    expect(stillPending(notes, [])).toBe(true);
+  });
+
+  it("gives a queue to one send at a time and does not evict a queue that is being sent", () => {
+    reviewNoteQueues.reset();
+    const sent = reviewNoteQueues.key("sending", "/r");
+    reviewNoteQueues.update(sent, () => queue({}));
+    expect(reviewNoteQueues.beginSend(sent)).toBe(true);
+    expect(reviewNoteQueues.beginSend(sent)).toBe(false);
+    expect(reviewNoteQueues.beginSend(reviewNoteQueues.key("other", "/r"))).toBe(true);
+    for (let i = 0; i < MAX_QUEUES + 2; i++) reviewNoteQueues.update(reviewNoteQueues.key(`c${i}`, "/r"), () => queue({}));
+    expect(reviewNoteQueues.get(sent)).toHaveLength(1);
+    reviewNoteQueues.endSend(sent);
+    expect(reviewNoteQueues.beginSend(sent)).toBe(true);
+    reviewNoteQueues.reset();
+    expect(reviewNoteQueues.beginSend(sent)).toBe(true);
+    reviewNoteQueues.reset();
   });
 
   it("keeps a small budget for every chunk, with an oversized note on its own", () => {

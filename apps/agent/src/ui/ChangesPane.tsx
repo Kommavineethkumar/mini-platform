@@ -10,7 +10,7 @@ import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
 import { ReviewNotes } from "./ReviewNotesList";
-import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, unsentNotes, type ReviewNote } from "./reviewNotes";
+import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
 
 const LETTER_KIND: Record<string, "ok" | "danger" | "agent" | "neutral" | "warn"> = { A: "ok", "?": "ok", D: "danger", U: "warn", R: "agent", M: "neutral", C: "agent", T: "neutral" };
 const LETTER_WORD: Record<string, string> = { A: "added", "?": "new, not tracked", D: "deleted", U: "conflict", R: "renamed", M: "modified", C: "copied", T: "type changed" };
@@ -161,20 +161,28 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
    * the model whole. Only what the chat's pinned context still has room for is sent; the rest stays queued and says so.
    */
   const sendNotes = async (path?: string) => {
-    const pins = notePins(unsentNotes(reviewNoteQueues.get(queueKey), path));
-    const fit = pinsThatFit(c.state.conv?.pinnedContext ?? [], pins.map((p) => p.content));
-    for (let i = 0; i < fit; i++) {
-      // Pins go to the open chat: stop if the person moved to another one part-way.
-      if (c.state.conv?.id !== conv?.id) return;
-      const pin = pins[i]!;
-      const delivered = snapshotOf(pin.notes);
-      await c.pinContext({kind: "text", label: pinLabel(i + 1, pins.length, path), content: pin.content});
-      editNotes((all) => markSent(all, delivered, Date.now()));
-    }
-    if (fit < pins.length) {
-      const left = pins.slice(fit).reduce((n, p) => n + p.notes.length, 0);
-      throw new Error(`${left} comments did not fit in this chat's pinned context. Unpin older items in the Inspector, then send again.`);
-    }
+    // One send per queue at a time, whichever pane started it: a pane closed and reopened mid-send is a new instance
+    // whose `busy` knows nothing of the send still going, and would pin the same notes again.
+    if (!reviewNoteQueues.beginSend(queueKey)) throw new Error("These comments are already being sent.");
+    try {
+      const pins = notePins(unsentNotes(reviewNoteQueues.get(queueKey), path));
+      const fit = pinsThatFit(c.state.conv?.pinnedContext ?? [], pins.map((p) => p.content));
+      for (let i = 0; i < fit; i++) {
+        // Pins go to the open chat: stop if the person moved to another one part-way.
+        if (c.state.conv?.id !== conv?.id) return;
+        const pin = pins[i]!;
+        const delivered = snapshotOf(pin.notes);
+        // Editing and deleting stay on during a send. A chunk whose notes changed since it was built would pin text
+        // the queue no longer holds (and pin it again on the next send), so it waits for that next send instead.
+        if (!stillPending(reviewNoteQueues.get(queueKey), delivered)) continue;
+        await c.pinContext({kind: "text", label: pinLabel(i + 1, pins.length, path), content: pin.content});
+        editNotes((all) => markSent(all, delivered, Date.now()));
+      }
+      if (fit < pins.length) {
+        const left = pins.slice(fit).reduce((n, p) => n + p.notes.length, 0);
+        throw new Error(`${left} comments did not fit in this chat's pinned context. Unpin older items in the Inspector, then send again.`);
+      }
+    } finally { reviewNoteQueues.endSend(queueKey); }
   };
   const discardReviewed = (review: DiscardReview) => {
     if (!mounted.current || activeDiscard.current !== review) return;

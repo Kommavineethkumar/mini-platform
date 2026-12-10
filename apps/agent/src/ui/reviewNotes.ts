@@ -64,6 +64,12 @@ export function snapshotOf(notes: readonly ReviewNote[]): SentSnapshot[] {
   return notes.map(({ id, text, updatedAt }) => ({ id, text, updatedAt }));
 }
 
+/** Whether every note of `snapshot` is still in the queue, unsent and reading as it did when the snapshot was taken. */
+export function stillPending(notes: readonly ReviewNote[], snapshot: readonly SentSnapshot[]): boolean {
+  const now = new Map(notes.map((n) => [n.id, n]));
+  return snapshot.every((d) => { const n = now.get(d.id); return !!n && n.sentAt === undefined && n.text === d.text && n.updatedAt === d.updatedAt; });
+}
+
 /** Marks sent only the notes that still read as they did when they were delivered. */
 export function markSent(notes: ReviewNote[], delivered: readonly SentSnapshot[], now: number): ReviewNote[] {
   const was = new Map(delivered.map((d) => [d.id, d]));
@@ -112,6 +118,7 @@ export function noteCounts(notes: readonly ReviewNote[]): { unsent: number; sent
 }
 
 const MIN_PINNED_EXCERPT = 40;
+const MIN_PINNED_PATH = 40;
 
 /**
  * One note's pinned text, within `budget`. The caps on a note do not promise that on their own: the fence escaping and
@@ -122,6 +129,10 @@ function pinnedAlone(note: ReviewNote, budget: number): string {
   let content = commentsContext([copy]);
   while (content.length > budget) {
     if (copy.excerpt.length > MIN_PINNED_EXCERPT) copy = { ...copy, excerpt: clip(copy.excerpt, Math.max(MIN_PINNED_EXCERPT, copy.excerpt.length >> 1)) };
+    // The path, when it is what fills the pin (a repository can hold one long enough, or full of backticks): its tail
+    // names the file. Before the person's words then, and otherwise only once they are gone.
+    else if (copy.path.length > MIN_PINNED_PATH && (copy.text.length <= 1 || commentsContext([{ ...copy, excerpt: "", text: "" }]).length > budget >> 1))
+      copy = { ...copy, path: `…${copy.path.slice(1 - Math.max(MIN_PINNED_PATH, copy.path.length >> 1))}` };
     else if (copy.text.length > 1) copy = { ...copy, text: clip(copy.text, copy.text.length >> 1) };
     else break;
     content = commentsContext([copy]);
@@ -177,6 +188,7 @@ export function pinsThatFit(existing: readonly { content: string }[], contents: 
 type QueueListener = (notes: ReviewNote[]) => void;
 const queues = new Map<string, ReviewNote[]>();
 const listeners = new Map<string, Set<QueueListener>>();
+const sending = new Set<string>();
 const tell = (key: string, notes: ReviewNote[]) => { for (const listener of [...(listeners.get(key) ?? [])]) listener(notes); };
 
 /** Queues for this Agent session, by chat and repository. Not persisted: a reload starts empty. */
@@ -197,7 +209,7 @@ export const reviewNoteQueues = {
     else {
       if (!stored && queues.size >= MAX_QUEUES) {
         // Room for the new queue: forget the oldest one no pane is showing.
-        for (const old of queues.keys()) if (!listeners.has(old)) { queues.delete(old); break; }
+        for (const old of queues.keys()) if (!listeners.has(old) && !sending.has(old)) { queues.delete(old); break; }
       }
       queues.set(key, next);
     }
@@ -214,9 +226,19 @@ export const reviewNoteQueues = {
   drop(key: string): void {
     if (queues.delete(key)) tell(key, []);
   },
-  /** Tests: queues and listeners. */
+  /** Claims the queue for one send. False when a send of it is still going, from this pane or one since closed. */
+  beginSend(key: string): boolean {
+    if (sending.has(key)) return false;
+    sending.add(key);
+    return true;
+  },
+  endSend(key: string): void {
+    sending.delete(key);
+  },
+  /** Tests: queues, listeners and sends. */
   reset(): void {
     queues.clear();
     listeners.clear();
+    sending.clear();
   },
 };
