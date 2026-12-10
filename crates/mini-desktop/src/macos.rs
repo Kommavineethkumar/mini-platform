@@ -317,6 +317,121 @@ fn submenu(mtm: MainThreadMarker, title: &str, items: &[Retained<NSMenuItem>]) -
     (top, menu)
 }
 
+/// One entry of a menu built from the pure model below.
+#[derive(Debug, Clone, PartialEq)]
+enum Entry {
+    Separator,
+    /// A standard first-responder item: `action` is the selector name, `mods` are `MOD_*` bits, `tag` is passed to the
+    /// action (the `NSTextFinderAction` for Find items).
+    Std { title: &'static str, action: &'static str, key: &'static str, mods: u8, tag: isize },
+    Sub { title: &'static str, items: Vec<Entry> },
+}
+
+const MOD_CMD: u8 = 1;
+const MOD_SHIFT: u8 = 2;
+const MOD_OPT: u8 = 4;
+const MOD_CTRL: u8 = 8;
+
+const fn std_item(title: &'static str, action: &'static str, key: &'static str, mods: u8) -> Entry {
+    Entry::Std { title, action, key, mods, tag: 0 }
+}
+
+/// `NSTextFinderAction` values for `performTextFinderAction:` (NSTextFinder.h): ShowFindInterface, NextMatch,
+/// PreviousMatch, SetSearchString.
+const FIND_SHOW: isize = 1;
+const FIND_NEXT: isize = 2;
+const FIND_PREVIOUS: isize = 3;
+const FIND_USE_SELECTION: isize = 7;
+
+/// The standard Edit menu. WKWebView answers these selectors itself (and the ones it does not stay disabled).
+fn edit_menu_model() -> Vec<Entry> {
+    let find = |title, key, mods, tag| Entry::Std { title, action: "performTextFinderAction:", key, mods, tag };
+    vec![
+        std_item("Undo", "undo:", "z", MOD_CMD),
+        std_item("Redo", "redo:", "z", MOD_CMD | MOD_SHIFT),
+        Entry::Separator,
+        std_item("Cut", "cut:", "x", MOD_CMD),
+        std_item("Copy", "copy:", "c", MOD_CMD),
+        std_item("Paste", "paste:", "v", MOD_CMD),
+        std_item("Paste and Match Style", "pasteAsPlainText:", "v", MOD_CMD | MOD_SHIFT | MOD_OPT),
+        std_item("Delete", "delete:", "", 0),
+        std_item("Select All", "selectAll:", "a", MOD_CMD),
+        Entry::Separator,
+        Entry::Sub {
+            title: "Find",
+            items: vec![
+                find("Find…", "f", MOD_CMD, FIND_SHOW),
+                find("Find Next", "g", MOD_CMD, FIND_NEXT),
+                find("Find Previous", "g", MOD_CMD | MOD_SHIFT, FIND_PREVIOUS),
+                find("Use Selection for Find", "e", MOD_CMD, FIND_USE_SELECTION),
+            ],
+        },
+        Entry::Sub {
+            title: "Spelling and Grammar",
+            items: vec![
+                std_item("Show Spelling and Grammar", "showGuessPanel:", ":", MOD_CMD),
+                std_item("Check Document Now", "checkSpelling:", ";", MOD_CMD),
+                Entry::Separator,
+                std_item("Check Spelling While Typing", "toggleContinuousSpellChecking:", "", 0),
+                std_item("Check Grammar With Spelling", "toggleGrammarChecking:", "", 0),
+                std_item("Correct Spelling Automatically", "toggleAutomaticSpellingCorrection:", "", 0),
+            ],
+        },
+        Entry::Sub {
+            title: "Substitutions",
+            items: vec![
+                std_item("Show Substitutions", "orderFrontSubstitutionsPanel:", "", 0),
+                Entry::Separator,
+                std_item("Smart Copy/Paste", "toggleSmartInsertDelete:", "", 0),
+                std_item("Smart Quotes", "toggleAutomaticQuoteSubstitution:", "", 0),
+                std_item("Smart Dashes", "toggleAutomaticDashSubstitution:", "", 0),
+                std_item("Smart Links", "toggleAutomaticLinkDetection:", "", 0),
+                std_item("Text Replacement", "toggleAutomaticTextReplacement:", "", 0),
+            ],
+        },
+        Entry::Sub {
+            title: "Transformations",
+            items: vec![
+                std_item("Make Upper Case", "uppercaseWord:", "", 0),
+                std_item("Make Lower Case", "lowercaseWord:", "", 0),
+                std_item("Capitalize", "capitalizeWord:", "", 0),
+            ],
+        },
+        Entry::Sub { title: "Speech", items: vec![std_item("Start Speaking", "startSpeaking:", "", 0), std_item("Stop Speaking", "stopSpeaking:", "", 0)] },
+    ]
+}
+
+fn modifier_flags(mods: u8) -> NSEventModifierFlags {
+    let mut flags = NSEventModifierFlags::empty();
+    for (bit, flag) in [(MOD_CMD, NSEventModifierFlags::Command), (MOD_SHIFT, NSEventModifierFlags::Shift), (MOD_OPT, NSEventModifierFlags::Option), (MOD_CTRL, NSEventModifierFlags::Control)] {
+        if mods & bit != 0 {
+            flags |= flag;
+        }
+    }
+    flags
+}
+
+/// Append the model's entries to `menu`, with submenus that validate against the first responder.
+fn fill_menu(mtm: MainThreadMarker, menu: &NSMenu, entries: &[Entry]) {
+    menu.setAutoenablesItems(true);
+    for entry in entries {
+        match entry {
+            Entry::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
+            Entry::Std { title, action, key, mods, tag } => {
+                let name = std::ffi::CString::new(*action).expect("selector names have no NUL");
+                let it = item(mtm, title, Some(Sel::register(&name)), key, modifier_flags(*mods), None);
+                it.setTag(*tag);
+                menu.addItem(&it);
+            }
+            Entry::Sub { title, items } => {
+                let (top, sub) = submenu(mtm, title, &[]);
+                fill_menu(mtm, &sub, items);
+                menu.addItem(&top);
+            }
+        }
+    }
+}
+
 /// Install the menu bar. The returned controller must stay alive as long as the menu is in use.
 pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name: &str, dev: bool) -> MenuController {
     observe_power_state(proxy.clone());
@@ -367,17 +482,11 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     ];
     let (file_top, _) = submenu(mtm, "File", &file_items);
 
-    // Edit
-    let edit_items = [
-        item(mtm, "Undo", Some(sel!(undo:)), "z", cmd, None),
-        item(mtm, "Redo", Some(sel!(redo:)), "z", cmd | shift, None),
-        sep(),
-        item(mtm, "Cut", Some(sel!(cut:)), "x", cmd, None),
-        item(mtm, "Copy", Some(sel!(copy:)), "c", cmd, None),
-        item(mtm, "Paste", Some(sel!(paste:)), "v", cmd, None),
-        item(mtm, "Select All", Some(sel!(selectAll:)), "a", cmd, None),
-    ];
-    let (edit_top, _) = submenu(mtm, "Edit", &edit_items);
+    // Edit: every item goes up the responder chain (no target) and AppKit enables it from the first responder, so
+    // `autoenablesItems` stays on here. Emoji & Symbols and Start Dictation are added by AppKit itself.
+    let (edit_top, edit_menu) = submenu(mtm, "Edit", &[]);
+    fill_menu(mtm, &edit_menu, &edit_menu_model());
+
 
     // View
     let mut view_items = Vec::new();
@@ -408,6 +517,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let window_items = [
         item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m", cmd, None),
         item(mtm, "Zoom", Some(sel!(performZoom:)), "", none, None),
+        item(mtm, "Bring All to Front", Some(sel!(arrangeInFront:)), "", none, None),
         item(mtm, "Show Main Window", Some(sel!(miniShowMain:)), "", none, Some(t)),
         sep(),
         item(mtm, "Tile Left Half", Some(sel!(miniTileLeft:)), "", none, Some(t)),
@@ -425,7 +535,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         item(mtm, "Mini Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "", none, Some(t)),
         item(mtm, "Open Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
     ];
-    let (help_top, _) = submenu(mtm, "Help", &help_items);
+    let (help_top, help_menu) = submenu(mtm, "Help", &help_items);
 
     let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
     for top in [&mini_top, &file_top, &edit_top, &view_top, &app_menu_top, &window_top, &help_top] {
@@ -435,6 +545,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&window_menu));
     app.setServicesMenu(Some(&services_menu));
+    app.setHelpMenu(Some(&help_menu));
     install_dock_menu(mtm, &app, &target);
     MenuController { target, app_menu_top, app_submenu }
 }
@@ -1498,6 +1609,41 @@ mod tests {
     fn only_a_shadowed_window_gets_a_near_clear_backing() {
         assert_eq!(backing_alpha(true), 0.01);
         assert_eq!(backing_alpha(false), 0.0);
+    }
+
+    #[test]
+    fn edit_menu_has_the_standard_items_and_no_appkit_managed_ones() {
+        fn flat(entries: &[Entry], out: &mut Vec<(String, &'static str, &'static str, u8, isize)>) {
+            for e in entries {
+                match e {
+                    Entry::Std { title, action, key, mods, tag } => out.push((title.to_string(), action, key, *mods, *tag)),
+                    Entry::Sub { items, .. } => flat(items, out),
+                    Entry::Separator => {}
+                }
+            }
+        }
+        let mut all = Vec::new();
+        flat(&edit_menu_model(), &mut all);
+        for title in ["Undo", "Redo", "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All", "Find…", "Find Next", "Find Previous", "Use Selection for Find", "Smart Quotes", "Start Speaking", "Stop Speaking"] {
+            assert!(all.iter().any(|e| e.0 == title), "missing {title}");
+        }
+        // AppKit adds these to the Edit menu itself.
+        assert!(!all.iter().any(|e| e.0.contains("Emoji") || e.0.contains("Dictation")));
+        assert!(all.iter().all(|e| e.1.ends_with(':')));
+        let mut seen = std::collections::HashSet::new();
+        for e in all.iter().filter(|e| !e.2.is_empty()) {
+            assert!(seen.insert((e.2, e.3)), "duplicate shortcut for {}", e.0);
+        }
+        let find_tags: Vec<isize> = all.iter().filter(|e| e.1 == "performTextFinderAction:").map(|e| e.4).collect();
+        assert_eq!(find_tags, [FIND_SHOW, FIND_NEXT, FIND_PREVIOUS, FIND_USE_SELECTION]);
+        let paste_style = all.iter().find(|e| e.0 == "Paste and Match Style").unwrap();
+        assert_eq!(paste_style.3, MOD_CMD | MOD_SHIFT | MOD_OPT);
+    }
+
+    #[test]
+    fn modifier_bits_map_to_appkit_flags() {
+        assert_eq!(modifier_flags(0), NSEventModifierFlags::empty());
+        assert_eq!(modifier_flags(MOD_CMD | MOD_CTRL), NSEventModifierFlags::Command | NSEventModifierFlags::Control);
     }
 
     #[test]
