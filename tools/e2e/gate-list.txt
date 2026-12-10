@@ -141,22 +141,29 @@ terminal.e2e.mjs
 #                       the SDK deletes each sent row after the portal answers, one kv call per row, and the script read
 #                       the queue once as soon as A saw the writes. It now waits up to 5 s for the queue to empty:
 #                       0 of 15 full runs since.
-#                       browser-walkthrough: FAILS ON MAIN AND THE BRANCH, product fault, not fixed here. 6 of 6 full
-#                       Browser runs and 12 of 12 alone (11 branch, 1 main at 1d7f32d2e). In 12 of the 18 it stops at
-#                       "the highlight selected in Bob's page": Bob's Browser opens the step's page, then reports "The
-#                       tab changed before Mini could confirm the walkthrough page". The follower (Walkthrough.tsx
-#                       openStep, since 943aeba2c) compares a snapshot of the tab before and after the load, and the
-#                       snapshot holds the page's loadCompletion count, which pages.ts raises on every "loaded" webview
-#                       event. The Chromium engine sends "loaded" more than once for one document
-#                       (Page.loadEventFired, Page.frameStoppedLoading and navigation_event(true) in
-#                       crates/mini-host/src/engines/chromium.rs): measured 1 before and 3 after on the same address,
-#                       webview and loadStart. Both files are identical on main. Either the engine sends one "loaded"
-#                       per document or the Browser stops counting repeats; the count is also the document identity
-#                       for the reader, highlights and review, so the choice belongs with that code, not this branch.
-#                       The other 6 of the 18 stopped earlier in the scenario, causes not found: the "Join" click
-#                       timed out with "element is not stable" (4, all alone, while another checkout's tests were
-#                       loading the machine), Bob's "not invited" banner never showed (1, same conditions), and
-#                       '[aria-label="Start a walkthrough"]' matched two sections (1, in a full run).
+#                       browser-walkthrough: failed 6 of 6 full Browser runs and 12 of 12 alone at 6fb7dc07e, on main alike.
+#                       FIXED 2026-12-11 (a047804e7, d6d43b483, script e06d9a594). Three causes:
+#                       1. Engine. Chrome ends one load with Page.loadEventFired and Page.frameStoppedLoading, and the
+#                       history read after it sent a third "loaded". pages.ts counts "loaded" as the document identity
+#                       (reader, highlights, review, walkthrough), so the follower saw the count move on one address and
+#                       reported "The tab changed before Mini could confirm the walkthrough page". The Chromium engine
+#                       now sends "loaded" once per document, after that document's "navigated"; history changes go out
+#                       as "navigated" only (docs/CONTRACT.md, lifecycle_tests.rs).
+#                       2. Browser. lazyModule remounted a dialog on the first re-render after its chunk resolved, so the
+#                       Live walkthrough dialog was rebuilt under the pointer: the "Join" click's "element is not
+#                       stable" (lazy.test.tsx).
+#                       3. Script. The follower bar's notices are kit Banners (assertive live region, no role="alert"),
+#                       so the sign-in redirect notice was never read; and "Share this page" is refused while the page
+#                       is still loading, so the script now clicks again when it reads that note and says so.
+#                       After: alone 39 of 40 (7 of 8, then 32 of 32 once the share retry was in); 6 of 6 in full Browser
+#                       runs at e06d9a594. The one failure, "Bob's Browser opening the next page after rejoining", was
+#                       not explained: it did not recur, and no later run logged a share retry, so the retry is not
+#                       shown to be its fix. That step now reports the room step and both bars if it stops again.
+#                       Not explained either: '[aria-label="Start a walkthrough"]' matching two sections (1 run before
+#                       the fix, none since), and Bob's "not invited" banner not showing (1 run before, none since).
+#                       Full Browser runs at e06d9a594: 5 of 6 with no FAIL lines (38 ok). The sixth failed
+#                       board-review-settings (5 s timeout waiting for the "Require review before Done" checkbox), cause
+#                       not found: 10 of 10 alone on this binary and 10 of 10 on the baseline binary.
 #                       With Google Chrome as CHROME on this managed Mac the Playwright browser can be closed under
 #                       the script (see tools/chrome-path.mjs); use Chrome for Testing.
 #                       Still out: every run has INCONCLUSIVE lines for scenarios the chosen --app skips (Notes UI, Canvas UI,
@@ -164,7 +171,7 @@ terminal.e2e.mjs
 #                       (both pass in the Notes run) and browser-walkthrough. browser-walkthrough runs only with
 #                       --app dev.mini.browser AND MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM set to a Chromium binary
 #                       (else inconclusive). The Task 9 failure there ("timed out after 60000 ms waiting for Bob's
-#                       'presenter is away' banner") did not recur; the scenario no longer gets that far.
+#                       'presenter is away' banner") did not recur in the 6 full runs above (banner shown after 34-39 s).
 #                       Gating needs flags: a list entry is a bare script name, so
 #                       one entry per --app flag would need the list format to accept arguments.
 # canvas-perf.mjs       a benchmark that writes a summary, not a pass/fail test.
