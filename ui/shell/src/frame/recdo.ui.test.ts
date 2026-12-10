@@ -14,7 +14,7 @@ import { labRecdo } from "../state/labs";
 import type { ShellLayout, ViewItem } from "../state/layout";
 import { protection } from "../state/lock";
 import {
-  noteRecdoAction, recdoDraft, recdoError, recdoRecording, recdoShown, resetRecdoForTests, saveDraft, setRecdoDeps, startRecording, wireRecdo,
+  noteRecdoAction, recdoDraft, recdoError, recdoRecording, recdoShown, resetRecdoForTests, saveDraft, setRecdoDeps, startRecording, tapActionsSeen, wireRecdo,
 } from "../state/recdoStore";
 import { sidebarEntries } from "../state/sidebar";
 import { stageRequested } from "../state/stageMode";
@@ -22,6 +22,7 @@ import type { SbEntry } from "../state/sidebarModel";
 import { apps, confirmDlg, layout } from "../state/store";
 import { pressTopbarAction } from "../state/topbarActions";
 import { PALETTE_COMMANDS, handlePaletteDispatch, runCommand } from "./commands";
+import { runAction } from "./paneRun";
 import { RecdoMount, RecdoPill } from "./Recdo";
 import { RECDO_START, RECDO_STOP } from "./recdoCommands";
 
@@ -219,6 +220,38 @@ describe("with the lab on", () => {
     handlePaletteDispatch({ kind: "action", actionId: "notes.create.v1", title: "Create a note", input: { title: "From the bar" } });
     await vi.waitFor(() => expect(recdoRecording.value?.events).toHaveLength(1));
     expect(recdoRecording.value?.events[0]).toMatchObject({ kind: "action", appId: NOTES, appName: "Notes", action: "notes.create.v1", input: { title: "From the bar" } });
+    expect(recdoRecording.value?.events[0]).not.toHaveProperty("ask");
+  });
+
+  it("a command-bar step that went through the bar's own confirm is saved as one that asks again; any other is not", async () => {
+    vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: {}, invocation: "i" } as InvokeResponse);
+    runCommand(RECDO_START);
+    // The window's bar: its second press (paneRun.ts runAction with `asked`), then a plain run.
+    await act(async () => { await runAction({ ...NOTE_ACTION, input: NOTE_ACTION.schema, handler: "worker" } as never, { title: "Confirmed" }, { asked: true }); });
+    await act(async () => { await runAction({ ...NOTE_ACTION, input: NOTE_ACTION.schema, handler: "worker" } as never, { title: "Plain" }); });
+    // The standalone bar's second press comes over as `asked: true`; anything else there is a plain run.
+    handlePaletteDispatch({ kind: "action", actionId: "notes.create.v1", title: "Create a note", input: { title: "Standalone" }, asked: true });
+    await vi.waitFor(() => expect(recdoRecording.value?.events).toHaveLength(3));
+    handlePaletteDispatch({ kind: "action", actionId: "notes.create.v1", title: "Create a note", input: { title: "Not asked" }, asked: "yes" });
+    await vi.waitFor(() => expect(recdoRecording.value?.events).toHaveLength(4));
+    expect(recdoRecording.value?.events.map((e) => ("ask" in e ? e.ask : false))).toEqual([true, false, true, false]);
+    runCommand(RECDO_STOP);
+    expect(recdoDraft.value?.steps.map((s) => !!s.ask)).toEqual([true, false, true, false]);
+    act(() => { render(h(RecdoMount, {}), root); });
+    expect(root.textContent).toMatch(/asks you again before this step every time it runs/);
+    invoked = [];
+    expect(await saveDraft()).toBe(true);
+    const saved = validateRecipe((invoked[0]?.input as { recipe: unknown } | undefined)?.recipe);
+    expect(saved.steps.map((s) => !!s.ask)).toEqual([true, false, true, false]);
+  });
+
+  it("Tab for the desk hears a confirmed bar run as one that asked first", async () => {
+    const heard: unknown[] = [];
+    const off = tapActionsSeen((_a, _i, _s, _at, how) => { heard.push(how); });
+    await noteRecdoAction(NOTE_ACTION, { title: "x" }, "ok", true);
+    await noteRecdoAction(NOTE_ACTION, { title: "y" }, "ok");
+    off();
+    expect(heard).toEqual([{ from: "bar", asked: true }, { from: "bar" }]);
   });
 
   it("stops when Mini locks, and throws the recording away when the lab goes off", async () => {

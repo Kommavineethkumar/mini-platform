@@ -908,13 +908,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     runWith(row, fs, initialValues(fs), opts);
   };
 
-  /** The confirm step's Run: the person's second press runs exactly what the first one showed. */
+  /** The confirm step's Run: the person's second press runs exactly what the first one showed. `asked`: Recipes by doing keeps
+   *  it as a step that asks again at every run, never as one that skips the question. */
   const runConfirmed = () => {
     const c = confirm;
     if (!c) return;
     close();
-    if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input }); return; }
-    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length) } : {});
+    if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input, asked: true }); return; }
+    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length), asked: true } : { asked: true });
     // A pasted line that ran: Mini points at the control on screen that runs the same action (PastedHand.tsx). It only shows.
     if (isPastedRow(c.itemId)) {
       const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };

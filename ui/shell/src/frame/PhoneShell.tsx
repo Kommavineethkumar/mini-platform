@@ -236,7 +236,7 @@ function PaneFan() {
             <fieldset class="pf-panel pf-confirm" aria-label={`Confirm ${view.action.title}`} aria-describedby="pf-confirm-why" onKeyDown={onKey}>
               <div id="pf-confirm-why" class="pf-why"><Icon name={view.action.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{confirmWhy(view.action)} Run it?</div>
               <div class="pf-acts">
-                <Button kind={view.action.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={() => { const c = view; close(); void runAction(c.action, c.input); }}>Run {view.action.title}</Button>
+                <Button kind={view.action.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={() => { const c = view; close(); void runAction(c.action, c.input, { asked: true }); }}>Run {view.action.title}</Button>
                 <Button size="sm" onClick={() => setView({ kind: "stops" })}>Back</Button>
               </div>
             </fieldset>
