@@ -16,6 +16,7 @@ import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
 import { sourceChanged } from "../state/seamTake";
 import { cableSelection } from "../state/cablesStore";
+import { noteAppDid } from "../state/recdoStore";
 import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
@@ -439,6 +440,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "seam.changed": // Living seams (labs): what this pane lifted changed here since; marks the crossings, moves nothing
           sourceChanged(it.id, msg.source, a.manifest.name);
+          break;
+        case "action.did": // Recipes by doing (labs): one of this app's own actions, run in its screen; kept only while recording
+          // Who sent it comes from the frame, never from the message: an app can only describe its own actions.
+          if (!hid) noteAppDid(a.id, msg.action, msg.input);
           break;
         case "glass.panels":
           glass.report(msg.panels);

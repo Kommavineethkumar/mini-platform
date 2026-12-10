@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   FAN_RADIUS, FAN_STOPS, MAX_CARD_STONES, PHONE_BREAKPOINT, arcPoints, arcStep, edgeWords, fanButtonLabel, fanStops, homeCardLabel, homeLine, homePaneLine, normalizeHand, optionsPoint, phoneModeFor,
-  phoneSteps, positionLine, positionWords, shownStep, stepFrom, stonesInRoom, stopHint, stripKey, type FanCommand, type HomePane,
+  awayLine, awayName, phoneSteps, phoneStepsFor, positionLine, positionWords, shownStep, stepFrom, stonesInRoom, stopHint, stripKey, type FanCommand, type HomePane,
 } from "./phoneShell";
 
 const s = (id: string) => ({ id });
@@ -25,6 +25,26 @@ describe("one pane at a time", () => {
     expect(phoneSteps([s("a"), null, s("c")], s("d")).map((x) => x.id)).toEqual(["a", "c", "d"]);
     expect(phoneSteps([s("a")], null).map((x) => x.id)).toEqual(["a"]);
     expect(phoneSteps([], s("d")).map((x) => x.id)).toEqual(["d"]);
+  });
+  it("panes whose app needs a computer are left out of the steps, in order; with none, the steps are phoneSteps' own", () => {
+    const big = new Set(["b", "d"]);
+    const r = phoneStepsFor([s("a"), s("b"), null, s("c")], s("d"), (x) => big.has(x.id));
+    expect(r.steps.map((x) => x.id)).toEqual(["a", "c"]);
+    expect(r.away.map((x) => x.id)).toEqual(["b", "d"]);
+    const none = phoneStepsFor([s("a"), s("b")], null);
+    expect(none.steps.map((x) => x.id)).toEqual(["a", "b"]);
+    expect(none.away).toEqual([]);
+    expect(phoneStepsFor([s("a")], null, () => true)).toEqual({ steps: [], away: [s("a")] });
+  });
+  it("the line says which were left out, why, and how to see them; nothing when none were", () => {
+    expect(awayLine([])).toBe("");
+    expect(awayLine(["", ""])).toBe("");
+    expect(awayLine(["Lathe"])).toBe("Lathe needs a computer (a large screen and a keyboard), so it is left out here. Make the window wider, or open this room on a computer, to see it.");
+    expect(awayLine(["Lathe", "Loom"])).toBe("Lathe and Loom need a computer (a large screen and a keyboard), so they are left out here. Make the window wider, or open this room on a computer, to see them.");
+    expect(awayLine(["Lathe", "Loom", "Kiln"])).toMatch(/^Lathe, Loom and Kiln need a computer/);
+    // Two panes of one app: named once, but both are "them".
+    expect(awayLine(["Lathe", "Lathe"])).toBe("Lathe needs a computer (a large screen and a keyboard), so they are left out here. Make the window wider, or open this room on a computer, to see them.");
+    expect(awayName("Lathe")).toBe("Lathe (on a computer)");
   });
   it("the pane on screen is the focused one, else the first", () => {
     const steps = [s("a"), s("b")];

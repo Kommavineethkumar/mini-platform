@@ -12,6 +12,7 @@ import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, isRecor
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, type MiniUi } from "./ui";
+import { makeActionDid } from "./actionDid";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
 import { makePoint, type MiniPoint } from "./pointParts";
@@ -36,6 +37,7 @@ import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection } from "./selection";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey } from "@mini/types/shellKeys";
+import { installSwipeWatch } from "./swipes";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
@@ -198,6 +200,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopDismissWatch: (() => void) | null = null;
   let stopChromeWatch: (() => void) | null = null;
   let stopLabKeys: (() => void) | null = null;
+  let stopSwipes: (() => void) | null = null;
   let stopInk: (() => void) | null = null;
   let stopTail: (() => void) | null = null;
   let stopFaults: (() => void) | null = null;
@@ -310,6 +313,18 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const doc = getEnv().document;
     if (m.watch !== true || !bridge || !doc?.defaultView) { stopChromeWatch?.(); stopChromeWatch = null; return; }
     stopChromeWatch ??= installChromeWatch(bridge, doc);
+  }
+
+  /**
+   * `shell.swipes`: the shell's phone or tablet shell (labs.phoneshell, labs.tabletrooms) is on at those widths and wants to hear
+   * of a pane or room swipe that starts over this page. `watch: true` starts following touches here (`installSwipeWatch`, which
+   * leaves alone any touch the app took for itself and says only the direction, `shell.swipe`); anything else stops it and takes
+   * the listeners off, so with both labs off, at other widths, or in a shell that never sends this, nothing here listens.
+   */
+  function applyShellSwipes(m: Envelope) {
+    const doc = getEnv().document;
+    if (m.watch !== true || !bridge || !doc?.defaultView) { stopSwipes?.(); stopSwipes = null; return; }
+    stopSwipes ??= installSwipeWatch(bridge, doc);
   }
 
   /**
@@ -707,6 +722,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       bridge.on("shell.keys", applyShellKeys);
       // Chrome on demand (the shell's lab `labs.chromeond`): activity kinds told only while the shell asks.
       bridge.on("shell.chrome", applyShellChrome);
+      // Pane and room swipes over this page (labs.phoneshell, labs.tabletrooms): followed only while the shell asks, direction only.
+      bridge.on("shell.swipes", applyShellSwipes);
       // Circle it (the shell's lab `labs.circleit`): pen strokes forwarded, points only, only while the shell asks.
       bridge.on("ink.watch", applyInkWatch);
       // Pointer tail (the shell's lab `labs.pointertail`): where the pointer and the caret are, positions only, only while the shell asks.
@@ -768,7 +785,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 
@@ -877,6 +894,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));
   const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
   const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));
+  const actionDid = makeActionDid((type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; });
   const surface = makeSurface((type, payload) => bridge?.post(type, payload), (name, fn) => mini.handle(name, fn));
   const link = makeLink(() => bridge ?? (() => { throw notReady(); })(), (name, fn) => mini.handle(name, fn));
   const intents = makeIntents(async (type, payload, timeoutMs) => {
@@ -1037,8 +1055,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
     /** The effective org policy for the current context (`GET /api/v1/policy`). */
     policy: () => http().request<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
-    /** Invocable actions visible to this app (`GET /api/v1/actions`). */
-    actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current") },
+    /**
+     * Invocable actions visible to this app (`GET /api/v1/actions`), and `did`: tell a recipe being recorded that the person
+     * just ran one of this app's own actions from its screen (`mini.actions.did(name, input)`). CONTRACT § 5, "Actions done in
+     * an app's own screen".
+     */
+    actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current"), ...actionDid },
 
     kv: makeKv({ ...callerBase }),
     fs: makeFs({ ...callerBase }),

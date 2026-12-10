@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type MiniCollab } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
+import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, MenuItem, Popover, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { CURRENT_REVISION, KEY_PREFIX, type Note, type NoteView, type PlaceState, type RevisionView, type SearchHit, backlinksFor, sidebarEntries, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
@@ -16,8 +16,8 @@ import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine, 
 import { INK_AT, INK_CUT, INK_FOLLOW, INK_FOLLOW_READ, INK_PICK, INK_UNCUT } from "./ink";
 import { makeInkActs } from "./inkView";
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
-import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep } from "@mini/types/oneSurface";
-import { BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG, deleteWords, separateWords, surfaceRefusal, tooLongForSticky } from "./surface";
+import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer } from "@mini/types/oneSurface";
+import { BOARD_APP, CANVAS_APP, NOTES_APP, NOTES_WHERE, TOO_LONG, deleteWords, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "./surface";
 import { createLandings, createSources, landedEdit, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamUndoRefusal, sourceChangedSeam, sourceSeams, swapLanding, undoLanding } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
@@ -933,12 +933,33 @@ export function App() {
     return link.elsewhere.map((e) => e.where);
   };
   const stillOn = (stays: string[], done: string) => (stays.length ? `${done}. Still on ${stays.join(", ")}.` : done);
+  /**
+   * A sticky or a card the person put in Notes from its side (`surface.take`): a new note on this device with its words, the
+   * same object, not a copy. Only notes on this device take one, as for "Put on …" from here; anything else is said in words.
+   */
+  const surfaceTake = useRef(async (_t: { id: string; text: string }): Promise<SurfaceTakeAnswer> => ({ refused: "Notes is not open yet." }));
+  surfaceTake.current = async ({ id, text }) => {
+    const no = takeRefusal({ onDevice: store.current === api && !team, readOnly: readOnlyRef.current, loaded: notesRef.current !== null });
+    const ws = workspace.current;
+    if (no || !ws || ws !== mini.context?.workspace) return { refused: no ?? "Notes is not open yet." };
+    const r = await store.current.create(text, false, ws);
+    if (ws === workspace.current) upsert(r.note);
+    surfSync.current.base.set(id, r.note.text);
+    announce(takenWords(titleOf(r.note.text)));
+    if (selRef.current.kind === "none" && ws === workspace.current) void openNote(r.id);
+    return { place: { scope: ws, item: r.id, where: NOTES_WHERE, params: { noteId: r.id } } };
+  };
   useEffect(() => {
     const sf = surfaceApi();
     if (!sf) return;
     const off = sf.onState((st) => setSurf(st));
+    const offTake = sf.onTake(async (t) => {
+      // Notes that are still loading get a moment; anything else that stands in the way is said, never worked around.
+      for (let i = 0; i < 20 && notesRef.current === null; i++) await new Promise((res) => setTimeout(res, 250));
+      return surfaceTake.current(t);
+    });
     sf.hello();
-    return off;
+    return () => { off(); offTake(); };
   }, []);
   const surfaceWs = ctx?.workspace ?? "";
   const surfaceNow = (): string | null => {
@@ -1001,6 +1022,8 @@ export function App() {
       announce(to === CANVAS_APP ? "Putting this note on a canvas. It stays one note: edit it in either place." : "Putting this note on a board. Pick its column on the Team board. It stays one note: edit it in any place.");
     }
   };
+  /** "Also on…": the places this note can be put, as the shell offers them, at the button that opened it. */
+  const [alsoMenu, setAlsoMenu] = useState<{ x: number; y: number } | null>(null);
   const separateCopy = () => {
     const link = openLink;
     if (!link || !surfaceApi()?.unlink(link.id, "copy")) return;
@@ -1341,7 +1364,11 @@ export function App() {
     const nav = ++navigation.current;
     if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return;
     try {
-      const r = await store.current.create(`${title}\n\n`, false, ws);
+      const text = `${title}\n\n`;
+      const r = await store.current.create(text, false, ws);
+      // Recipes by doing (labs): the person pressed Create note here, so a recipe being recorded may keep it as a step, with the
+      // same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
+      mini.actions?.did?.("notes.create.v1", { text });
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
       upsert(r.note);
       if (nav !== navigation.current) return;
@@ -1791,6 +1818,11 @@ export function App() {
                     <Icon name="history" size={13} /><span class="hist-label">History</span>
                   </button>
                   <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
+                  {surf.on && sel.kind === "note" && (
+                    <Button size="sm" kind="ghost" icon="link" haspopup="menu" expanded={!!alsoMenu} disabled={!current}
+                      title="Show this note on a canvas or your personal board too, as the same note"
+                      onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAlsoMenu(alsoMenu ? null : { x: b.left, y: b.bottom + 4 }); }}>Also on…</Button>
+                  )}
                   {team && personalCopy && current && (
                     <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}>Share as project brief…</Button>
                   )}
@@ -1801,7 +1833,9 @@ export function App() {
                 const no = surfaceNow();
                 const putCanvasButton = <Button size="sm" kind="ghost" icon="link" onClick={() => void putOnOther(CANVAS_APP)} disabled={!current} title="The same note as a sticky on a canvas, not a copy: edit it in either place">Put on a canvas</Button>;
                 const putBoardButton = <Button size="sm" kind="ghost" icon="kanban" onClick={() => void putOnOther(BOARD_APP)} disabled={!current} title="The same note as a card on your personal Team board, not a copy: edit it in any place. Team boards are not offered: a linked card stays on this device.">Put on a board</Button>;
-                if (openLink) {
+                // linked and shown somewhere else (or on its way): a link whose other place was deleted there and may come back
+                // by that app's Undo shows nothing linked here
+                if (openLink && (openLink.elsewhere.length > 0 || openLink.pending)) {
                   const long = tooLongForSticky(draft);
                   return (
                     <fieldset class="surface-strip" aria-label="Where else this note lives" data-mini-region="editor/surface" data-mini-region-label="Also on">
@@ -1826,6 +1860,20 @@ export function App() {
                     {putCanvasButton}
                     {putBoardButton}
                   </fieldset>
+                );
+              })()}
+              {alsoMenu && surf.on && sel.kind === "note" && (() => {
+                const no = surfaceNow();
+                const shown = openLink && (openLink.elsewhere.length > 0 || openLink.pending) ? openLink : undefined;
+                const close = () => setAlsoMenu(null);
+                return (
+                  <Popover x={alsoMenu.x} y={alsoMenu.y} width={280} label="Also on" onClose={close}>
+                    {surfaceTargets(NOTES_APP, shown).map((t) => t.where
+                      ? <MenuItem key={t.app} icon="link" check onClick={() => { close(); if (shown) surfaceApi()?.open(shown.id, t.app); }}>{`Open on ${t.where}`}</MenuItem>
+                      : <MenuItem key={t.app} icon={t.app === BOARD_APP ? "kanban" : "link"} disabled={!!no || !!t.pending || !!shown?.pending}
+                          sub={no ?? (t.pending ? "On its way…" : shown?.pending ? `Still on its way to ${shown.pending.appName}` : t.app === BOARD_APP ? "A card on your personal board, on this device" : "A sticky on a canvas on this device")}
+                          onClick={() => { close(); void putOnOther(t.app as typeof CANVAS_APP | typeof BOARD_APP); }}>{t.put}</MenuItem>)}
+                  </Popover>
                 );
               })()}
               {batonShown && <BatonStrip holder={holder} waiting={held.length} open={batonReview} onHand={() => void batonHand()} onTakeBack={batonTakeBack} onReview={() => setBatonReview((o) => !o)} />}

@@ -45,6 +45,7 @@ import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
 import type { ChromeAct, DismissBy, GlideAct, ShellKey, LabKey } from "./shellKeys";
+import type { SwipeDir } from "./swipes";
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -103,6 +104,12 @@ export interface Manifest {
   entry: { ui?: string; worker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[];
+  /**
+   * The app needs a computer: a large screen and a keyboard. Leave it out (or `false`) unless the app plainly cannot work on a
+   * small screen. With the shell at phone widths (`labs.phoneshell`) on, its panes are left out of stepping there, with a line
+   * saying why and that a wider window shows them; at other widths, or with the lab off, it changes nothing. CONTRACT § 2.
+   */
+  needsComputer?: boolean;
   /** The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. */
   minHost?: string;
   /** The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. */
@@ -770,6 +777,13 @@ export type BridgeMessage =
   // Typing or reading in this frame, at most once a second per kind, or a way back to the band (F6, a tap of Alt) pressed
   // here (./shellKeys `ChromeAct`): the kind only, never a key or anything on the page.
   | { mini: 1; type: "shell.busy"; act: ChromeAct }
+  // Shell → app: the shell at phone widths (the lab `labs.phoneshell`) or Rooms on a tablet (`labs.tabletrooms`) is on at its
+  // widths and wants to hear of a pane or room swipe that starts over this frame; sent once that holds (and to each frame at
+  // `init` while it does), and again (`watch: false`) when it stops. While it holds the frame says `shell.swipe`.
+  | { mini: 1; type: "shell.swipes"; watch: boolean }
+  // A two-finger swipe, or one along the bottom edge (./swipes `classifySwipe`), over this frame that the app did not take for
+  // itself: the direction only, never a position or anything on the page.
+  | { mini: 1; type: "shell.swipe"; dir: SwipeDir }
   // Shell → app: Circle it (the lab `labs.circleit`, ./ink) wants this frame's pen strokes; sent once that is on, and again
   // (`on: false`) when it goes off. While it is on the frame forwards each pen stroke as `ink.stroke`.
   | { mini: 1; type: "ink.watch"; on: boolean }
@@ -856,6 +870,10 @@ export type BridgeMessage =
   // App → shell: the passage a lift named with `source` (a token, ids only, `mini.seam.source`) changed in the app since (`mini.seam.changed`,
   // `./seam` `parseSeamChanged`). Nothing about how. The seam's ledger may then offer "Take the change"; only the person's press runs it.
   | { mini: 1; type: "seam.changed"; source: string }
+  // App → shell: Recipes by doing (labs `recdo`; `./actionDid`, CONTRACT § 5 "Actions done in an app's own screen"). The person just ran one
+  // of this app's own declared actions from its own screen: the action's id and its input only (`mini.actions.did`). The shell runs nothing;
+  // it keeps it as a recipe step only while a recording is on, only for an action the sending app declares and input its schema takes.
+  | { mini: 1; type: "action.did"; action: string; input: Record<string, unknown> }
   // App → shell: One surface (labs `surface`; `./oneSurface`, CONTRACT § 5 "One surface"). An item here is the same object as an item in
   // another app; the shell keeps the links on this device and answers with the commands `surface.state` and `surface.take`. Ignored with the lab off.
   | { mini: 1; type: "surface.hello" }
@@ -864,6 +882,7 @@ export type BridgeMessage =
   | { mini: 1; type: "surface.seen"; id: string; rev: number }
   | { mini: 1; type: "surface.unlink"; id: string; why: "copy" | "deleted" }
   | { mini: 1; type: "surface.open"; id: string; app: string }
+  | { mini: 1; type: "surface.restore"; id: string; place: { scope: string; item: string; where: string; params: Record<string, string> } }
   // Shell → app while the person points at parts of Mini (`./pointParts`, CONTRACT § 5 "Pointing at an app's parts"): look at (x, y) in the
   // frame's viewport; `point.end` when pointing stops. App → shell: the named part there and its settings section, or `part: null`. Optional.
   | { mini: 1; type: "point.at"; x: number; y: number; seq: number }
