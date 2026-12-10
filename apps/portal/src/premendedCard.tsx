@@ -81,3 +81,29 @@ export function PremendedError({ error, onRetry, read, loadedAt, onOpenAccounts 
     />
   );
 }
+
+/** Reload the Portal's own frame (a press only). */
+function reloadPortal(): void {
+  try { window.location.reload(); } catch { /* the card's words still say what to do */ }
+}
+
+/**
+ * A section whose code could not be fetched, with the lab on. Loading code asks nothing of the portal, so nothing in the
+ * organisation changed. The first failures offer Try again; from the second in a row the one fix is to reload the Portal,
+ * since the likeliest cause then is that Mini was updated while the Portal was open. Nothing happens without a press.
+ */
+export function PremendedSectionFailed({ fails, onRetry, onReload = reloadPortal }: { fails: number; onRetry: () => void; onReload?: () => void }) {
+  const again = fails >= 2;
+  return (
+    <ErrorCard
+      title="This section could not load"
+      tone="error"
+      level={3}
+      happened="The Portal could not load the code for this section, so it can’t show it."
+      safe="Nothing in your organisation was changed."
+      todo={again ? "Mini may have been updated while the Portal was open. Reload the Portal to load its newest version." : "Try again."}
+      action={again ? { label: "Reload the Portal", icon: "refresh", onClick: onReload } : { label: "Try again", icon: "refresh", onClick: onRetry }}
+      attrs={{ "data-portal-failure": "section", "data-fails": String(fails) }}
+    />
+  );
+}
