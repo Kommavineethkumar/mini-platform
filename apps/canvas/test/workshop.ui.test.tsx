@@ -304,6 +304,40 @@ it("sends one voting transition while review is opening", async () => {
   expect(sessionIn(net)?.stage).toBe("vote");
 });
 
+it("does not close voting after closing the workshop during the review read", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  await a.addIdea("An idea teammates can vote on");
+  await a.click("Open review and vote");
+  await vi.waitFor(() => expect(b.ideas()).toHaveLength(1));
+  const id = sessionId(asha.id);
+  const entry = must(a.room.get(id), "saved workshop");
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const request = vi.fn(async (method: string) => {
+    if (method === "GET") {
+      await held;
+      return { v: 1, room: WORKSHOP_ROOM, head: entry.seq, canvasWorkshopCloseEpoch: 1,
+        entries: { [id]: { ...entry, by: asha.id } } };
+    }
+    return {};
+  });
+  const pane = await mountWorkshop(a.room, a.kv, asha, undefined, undefined, undefined, request as PortalRequest);
+  await pane.click("Close voting");
+  expect(request.mock.calls.map(([method]) => method)).toEqual(["GET"]);
+  await act(async () => {
+    must(pane.button("Close workshop"), "close workshop").click();
+    release();
+    await held;
+  });
+  await tick();
+  expect(pane.text()).not.toMatch(/Could not verify|workshop changed|confirm pending/);
+  expect(request.mock.calls.map(([method]) => method)).toEqual(["GET"]);
+  expect(sessionIn(net)?.stage).toBe("vote");
+  await b.click("Vote for: An idea teammates can vote on");
+  expect(b.button("Remove your vote for: An idea teammates can vote on")).not.toBeNull();
+});
+
 it("recovers only the author's private drafts after the facilitator starts another workshop", async () => {
   const net = relay();
   const { a, b, board } = await startWorkshop(net);
