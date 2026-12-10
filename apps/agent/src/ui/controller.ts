@@ -5747,14 +5747,24 @@ export class Controller {
 
   async refreshInterrupted(): Promise<void> {
     if (this.disposed) return;
+    const workspace = this.selWorkspace;
+    const active = () => !this.disposed && this.selWorkspace === workspace;
+    const previousRuns = this.state.runs;
     const runs = await findInterruptedRuns(this.store).catch((): Run[] => []);
-    if (!runs.length) return;
+    if (!runs.length || !active()) return;
+    const previousList = this.state.convs;
+    const convs = await this.store.listConversations().catch(() => undefined);
+    if (!active()) return;
+    const shown = this.state.conv, navigation = this.navSeq;
+    const current = shown && runs.some((run) => run.conversationId === shown.id)
+      ? await this.store.getConversation(shown.id).catch(() => undefined) : undefined;
+    if (!active()) return;
     const byId = { ...this.state.runs };
-    for (const run of runs) byId[run.id] = run;
-    const convs = await this.store.listConversations().catch(() => this.state.convs);
-    const current = this.state.conv && runs.some((run) => run.conversationId === this.state.conv?.id)
-      ? await this.store.getConversation(this.state.conv.id).catch(() => undefined) : undefined;
-    this.set({ runs: byId, convs, ...(current ? { conv: current } : {}) });
+    for (const run of runs) {
+      if (byId[run.id] === previousRuns[run.id]) byId[run.id] = run;
+    }
+    this.set({ runs: byId, ...(convs && previousList === this.state.convs ? { convs } : {}),
+      ...(current && navigation === this.navSeq && shown === this.state.conv ? { conv: current } : {}) });
     this.tasksChanged();
     this.announce();
   }
