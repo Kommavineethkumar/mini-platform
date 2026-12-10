@@ -14,7 +14,7 @@ import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { offerFromEntry } from "../../state/updatesModel";
-import { labGrow, labStreet } from "../../state/labs";
+import { labGrow, labLibBlocked, labStreet } from "../../state/labs";
 import { forgetGrow, growPreview, growTiles, snoozeGrowNudge } from "../../state/growStore";
 import { loadUsage, usageInfo } from "../../state/usage";
 import "./library.css";
@@ -29,6 +29,8 @@ import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { PublishDialog } from "./PublishDialog";
 import { MyListings } from "./MyListings";
 import type { PublishOutcome } from "./publish";
+import { blockLine, installedBlockNote } from "./blockLine";
+import { BlockWords } from "./BlockWords";
 import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
 type GrowView = "garden" | "list";
@@ -96,7 +98,11 @@ export function LibraryPage(props: PageProps) {
   };
   const openSettings = (id: string) => { setSelected(undefined); props.navigate("library", { appId: id }); };
 
-  const noteOf = (a: ShellApp) => installedNote(a, entries.find((e) => e.packageId === a.id && e.installed));
+  // LIB-23 (labs.libblocked): a blocked or yanked copy says who did it and when, before the usual note.
+  const noteOf = (a: ShellApp) => {
+    const own = entries.find((e) => e.packageId === a.id && e.installed);
+    return (labLibBlocked.value ? installedBlockNote(a, own) : undefined) ?? installedNote(a, own);
+  };
   const installedAll = dedupedApps(tree.data);
   const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
 
@@ -246,24 +252,32 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
   const status = entryStatus(e, tree);
   const dev = installedApp?.source === "dev";
   const id = useFieldId("lib");
+  // LIB-23 (labs.libblocked): Blocked or Yanked with who and when, and a plain line in place of Get.
+  const block = labLibBlocked.value && !dev ? blockLine(e, installedApp) : undefined;
   return (
     <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} style={{ "--h": appHue(e.packageId) }}>
       <span class="lib-aw" aria-hidden="true" />
       <div class="lib-top">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={40} />
         <div class="lib-name">
-          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum`} onClick={onOpen}><span class="lib-open-t">{e.name}</span></button>
+          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t">{e.name}</span></button>
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
         <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} tabIndex={tabIndex} />
-        {!dev && status?.kind === "danger" && <Pill kind="danger">{status.text}</Pill>}
-        {dev ? <Pill kind="progress">Dev</Pill>
-          : status?.kind === "danger" && !e.updateAvailable ? null
-          : e.updateAvailable ? <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>
-          : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
-          : <Button size="sm" label={`Get ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Get</Button>}
+        {block ? <>
+          <Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill>
+          {block.update && <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>}
+        </> : <>
+          {!dev && status?.kind === "danger" && <Pill kind="danger">{status.text}</Pill>}
+          {dev ? <Pill kind="progress">Dev</Pill>
+            : status?.kind === "danger" && !e.updateAvailable ? null
+            : e.updateAvailable ? <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>
+            : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
+            : <Button size="sm" label={`Get ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Get</Button>}
+        </>}
       </div>
       <div id={`${id}-sum`} class="lib-sum muted">{e.summary || e.description}</div>
+      {block && <BlockWords id={`${id}-blk`} block={block} />}
       <span style={{ flex: 1 }} />
       <div class="lib-tags">
         <Pill>{kindLabel(e)}</Pill>

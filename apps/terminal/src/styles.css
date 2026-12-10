@@ -335,3 +335,21 @@ body { overflow: hidden; }
 @media (forced-colors: active) {
   .term :is(.bar-dry, .bar-dry-pane) { border-color: Highlight; background: Canvas; color: CanvasText; }
 }
+
+/* Labs: Drop files to paste paths (drop.ts). While a file or text is dragged over a pane, a dashed frame says what a drop does.
+   Pointer events pass through, so the pane keeps getting the drag events that keep it up. */
+.term .drop-cue {
+  position: absolute;
+  inset: var(--sp-4);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 2px dashed var(--accent);
+  border-radius: var(--r-xl);
+  background: linear-gradient(var(--sel), var(--sel)), var(--term-bg);
+  color: var(--accent-text);
+  font-family: var(--font, inherit);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  z-index: 9; /* style-ok: above xterm's layers and the co-pilot overlay (8) */
+}

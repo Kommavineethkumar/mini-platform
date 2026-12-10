@@ -8,12 +8,14 @@ import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { listingLines, listingSentences, type ListingUpdate } from "../common/touchMap";
-import { labTouch } from "../../state/labs";
+import { labLibBlocked, labTouch } from "../../state/labs";
 import { apps as appsSignal } from "../../state";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips } from "../common/ui";
 import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
+import { blockLine } from "./blockLine";
+import { BlockWords } from "./BlockWords";
 import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
@@ -42,6 +44,11 @@ export function AppDetail(props: {
   // to an older listed version, which is not what is installed.
   const ownVersion = e.installed && e.installedVersion ? e.installedVersion : e.version;
   const blockedHere = (versions.data ?? []).find((v) => v.version === ownVersion && v.blockedAt !== undefined);
+  // LIB-23 (labs.libblocked): the card's words. The operator's block of the installed copy is already said by the notice
+  // above (from the versions list); the words fill in only before that list has loaded, or for the other two kinds.
+  const installedCopy = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
+  const block = labLibBlocked.value && installedCopy?.source !== "dev" ? blockLine(e, installedCopy) : undefined;
+  const blockWords = block && !(blockedHere && e.blocked) ? block : undefined;
   const caps = e.capabilities ?? [];
   const rel = worksWith(e, props.all ?? []);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
@@ -66,16 +73,18 @@ export function AppDetail(props: {
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
-        {!e.installed && !blockedHere && <Button kind="primary" onClick={props.onGet}>Install</Button>}
+        {!e.installed && !blockedHere && !block && <Button kind="primary" onClick={props.onGet}>Install</Button>}
       </>}>
       {blockedHere && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", padding: "var(--sp-2) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", fontSize: "var(--fs-sm)" }}>
         Version {blockedHere.version} was blocked by the portal operator{blockedHere.blockedAt ? ` on ${new Date(blockedHere.blockedAt).toLocaleDateString()}` : ""}. {e.installed ? "Your copy keeps working, but it can’t be reinstalled or updated to this version." : "It can’t be installed."} Ask your admin for the reason.
       </div>}
+      {blockWords && <BlockWords block={blockWords} sheet />}
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {ownVersion}</span></div>
-          {status && <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
+          {block ? <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill></div>
+            : status && <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
         </div>
       </div>
       <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>{e.summary || e.description || "No description."}</p>

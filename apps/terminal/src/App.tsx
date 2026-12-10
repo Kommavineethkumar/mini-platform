@@ -13,6 +13,7 @@ import {
 } from "./layout";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { lineCount, pastePreview } from "./paste";
+import { dropPlan, shellKind, type Dropped } from "./drop";
 import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -252,6 +253,7 @@ export function App() {
     onCommandDone: () => metaRefresh(),
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
+    onDropped: (d, id) => { void dropInto(d, id); },
   }), []);
 
   const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
@@ -919,6 +921,23 @@ export function App() {
     catch { if (samePane()) mini.ui.toast(OS === "mac" ? "Press ⌘V to paste" : "Press Ctrl+Shift+V to paste"); }
     if (samePane()) target.focus();
   };
+  // ---- Labs: Drop files to paste paths. The pane dropped on takes the keyboard, then the quoted paths go in through the normal
+  // paste path (bracketed paste, the multi-line question), never followed by Enter.
+  const dropInto = async (d: Dropped, id: string) => {
+    if (!lookingRef.current || endedRef.current.has(id)) return;
+    focusPane(id);
+    arrange();
+    const s = live.current.get(id);
+    if (!s) return;
+    const plan = dropPlan(d, shellKind(sessionsRef.current.find((x) => x.id === id)?.shell, OS));
+    if (!plan.text) { if (plan.note) mini.ui.toast(plan.note); return; }
+    if (!s.accepting) { mini.ui.toast(s.ended ? "This shell has ended: nothing was pasted" : "Not connected to this shell: nothing was pasted"); return; }
+    const pasted = await s.pasteText(plan.text);
+    if (live.current.get(id) !== s) return;
+    s.focus();
+    if (pasted && plan.note) mini.ui.toast(plan.note);
+  };
+
   const finishPaste = (review: PasteAsk, approved: boolean) => {
     if (pendingPaste.current !== review) return;
     const current = review.valid();

@@ -550,3 +550,71 @@ it("steps through every quick Reader Find action in reflow", async () => {
   expect(count()).toBe("1 of 3");
   expect(session().state.page).toBe(1);
 });
+
+describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
+  const SHEET = '[role="dialog"][aria-label="Keyboard shortcuts"]';
+  const sheet = () => document.querySelector<HTMLElement>(SHEET);
+  /** The element `sel` names, or a failure that says which was missing. */
+  const one = <T extends Element>(sel: string, root: ParentNode = document): T => {
+    const el = root.querySelector<T>(sel);
+    if (!el) throw new Error(`no ${sel}`);
+    return el;
+  };
+  const field = () => one<HTMLInputElement>(`${SHEET} input[aria-label="Find a shortcut"]`);
+  /** The sheet is loaded on first open: wait for it, and for its focus scope to place focus. */
+  const opened = async () => {
+    for (let i = 0; i < 50 && !sheet(); i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    return sheet();
+  };
+  const press = async (target: EventTarget, k: string, over: KeyboardEventInit = {}) => {
+    await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over })); });
+  };
+  const more = () => one<HTMLButtonElement>('button[aria-label="More"]', host);
+
+  it("? opens it with focus in Find a shortcut; Escape closes it and gives focus back", async () => {
+    more().focus();
+    await press(window, "?", { shiftKey: true });
+    expect(await opened()).toBeTruthy();
+    expect(document.activeElement).toBe(field());
+    await press(field(), "Escape");
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).toBe(more());
+  });
+
+  it("keys typed into Find a shortcut find rows and do nothing in the Reader, ? included", async () => {
+    await press(window, "?", { shiftKey: true });
+    await opened();
+    for (const k of ["n", "r", "?", "]", "s"]) await press(field(), k, k === "?" ? { shiftKey: true } : {});
+    expect(sheet()).toBeTruthy();
+    expect(session().state.page).toBe(150);
+    expect(view()).toBe("page");
+    expect(host.querySelector(".side")).toBeNull();
+    await act(async () => { field().value = "pres"; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...one(SHEET).querySelectorAll("dl > div > dt")].map((d) => d.textContent)).toEqual(["Present Page view"]);
+  });
+
+  it("? typed into another field does not open it", async () => {
+    const other = document.createElement("input");
+    document.body.append(other);
+    try {
+      await press(other, "?", { shiftKey: true });
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      expect(sheet()).toBeNull();
+    } finally { other.remove(); }
+  });
+
+  it("More → Keyboard shortcuts opens it, and the query starts empty each time it opens", async () => {
+    await act(async () => { more().click(); });
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.textContent === "Keyboard shortcuts");
+    expect(item?.getAttribute("aria-keyshortcuts")).toBe("?");
+    await act(async () => { item?.click(); });
+    expect(await opened()).toBeTruthy();
+    await act(async () => { field().value = "zoom"; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    await press(field(), "Escape");
+    expect(sheet()).toBeNull();
+    await press(window, "?", { shiftKey: true });
+    await opened();
+    expect(field().value).toBe("");
+  });
+});

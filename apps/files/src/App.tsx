@@ -6,6 +6,7 @@ import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { fileIcon, fileTone, formatBytes, handOffPdf, previewOf, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview } from "./core";
 import { joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
+import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason, noFolderView, type NoFolderReason, type NoFolderView } from "./noFolder";
 
 // Keep path labels and actions in one small local helper set.
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -76,6 +77,11 @@ function jsonNode(value: unknown, label: string, depth: number, budget: JsonBudg
   </details>;
 }
 
+/** A storage call that may be missing (an older SDK, a test) or fail: the no-folder memory is a nicety, never a blocker. */
+async function quietly<T>(run: () => Promise<T> | undefined): Promise<T | undefined> {
+  try { return await run(); } catch { return undefined; }
+}
+
 /** What the editor holds: the file's own bytes. JSON and HTML previews are renderings of it, so they carry it separately. */
 const rawText = (p: Preview | null): string | undefined => p ? p.source ?? p.content : undefined;
 
@@ -86,6 +92,16 @@ export function App() {
   const [selection, setSelection] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
+  // No folder yet (APP-FILES-07): the host refused with its no-folder reason, so the tree is replaced by an empty state.
+  const [noFolder, paintNoFolder] = useState<NoFolderView | null>(null);
+  const noFolderRef = useRef<NoFolderView | null>(null);
+  const setNoFolder = useCallback((next: NoFolderView | null) => {
+    if (noFolderRef.current?.kind === next?.kind && noFolderRef.current?.body === next?.body) return;
+    noFolderRef.current = next; paintNoFolder(next);
+  }, []);
+  const folderSeen = useRef(false);
+  const seenLookup = useRef<{ workspace: string | undefined; seen: boolean }>();
+  const noFolderLookup = useRef(0);
   const [query, setQuery] = useState("");
   const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; error?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
@@ -163,6 +179,24 @@ export function App() {
 
   const dirty = edit && !!preview && draft !== (rawText(preview) ?? "");
   dirtyRef.current = dirty;
+  /** Files lists this workspace's folder: remember it, so a later no-folder refusal reads as "moved or removed". */
+  function markFolderSeen() {
+    if (folderSeen.current) return;
+    folderSeen.current = true;
+    const workspace = mini.context?.workspace;
+    void quietly(() => mini.kv?.set(FOLDER_SEEN_KEY, true, workspace));
+  }
+  /** Show the empty state for the host's no-folder refusal, worded for never had one, moved or removed, or a team workspace. */
+  async function showNoFolder(reason: NoFolderReason) {
+    const lookup = ++noFolderLookup.current;
+    const workspace = mini.context?.workspace;
+    const known = seenLookup.current?.workspace === workspace ? seenLookup.current.seen : undefined;
+    const hadFolder = folderSeen.current || (known ?? (await quietly(() => mini.kv?.get<boolean>(FOLDER_SEEN_KEY, workspace))) === true);
+    seenLookup.current = { workspace, seen: hadFolder };
+    if (lookup !== noFolderLookup.current || workspace !== mini.context?.workspace) return;
+    setError(""); setEntries([]); setPath("");
+    setNoFolder(noFolderView({ workspace, reason, hadFolder }));
+  }
   /** Unsaved edits are never dropped silently: navigation asks first, then runs `action`. */
   const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(action); else action(); }, [setPendingNav]);
   const loadFolder = useCallback(async (folder: string, force = false): Promise<FileEntry[]> => {
@@ -172,9 +206,14 @@ export function App() {
     try {
       const result = await api.list(folder, true);
       if (request !== folderRequest.current) return [];
+      noFolderLookup.current++;
+      setNoFolder(null);
+      markFolderSeen();
       setPath(result.path); setEntries(result.entries); return result.entries;
     } catch (e) {
-      if (request === folderRequest.current) setError(explain(e));
+      if (request !== folderRequest.current) return [];
+      const reason = noFolderReason(e);
+      if (reason) void showNoFolder(reason); else setError(explain(e));
       return [];
     } finally { if (request === folderRequest.current) setBusy(false); }
   }, [guard]);
@@ -187,8 +226,42 @@ export function App() {
       const value = await api.read(file);
       if (request !== previewRequest.current) return;
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
-    } catch (e) { if (request === previewRequest.current) { setPreview(null); setError(explain(e)); } }
+    } catch (e) {
+      if (request !== previewRequest.current) return;
+      setPreview(null);
+      const reason = noFolderReason(e);
+      if (reason) { setSelection(null); void showNoFolder(reason); } else setError(explain(e));
+    }
   }, [guard, closeDiskReview]);
+  /** After the workspace root loads: preview its first file, unless the pane is narrow. */
+  const openFirstFile = useCallback((items: FileEntry[]) => {
+    const first = items.find((item) => item.kind === "file" && !item.hidden && !item.blocked);
+    // A narrow pane shows either the list or a file: do not hide the list behind a file nobody chose.
+    const narrowPane = mini.view.slot === "sidebar-panel" || window.innerWidth < 620;
+    if (first && !narrowPane) void openFile(first.path);
+  }, [openFile]);
+  // While the no-folder state shows, look again when the view comes back on screen, when the window gets focus and every
+  // few seconds while it is visible: once a folder is chosen (Settings › Workspaces), the tree loads without a reload.
+  const showingNoFolder = !!noFolder;
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => {
+    if (!showingNoFolder) return;
+    let flight = false, live = true;
+    const retry = () => {
+      if (flight || !live || dirtyRef.current) return;
+      flight = true;
+      // A success clears the state, which ends this effect; the tree's first file still opens unless Files went away.
+      void loadFolder("", true).then((items) => {
+        if (!mounted.current || noFolderRef.current) return;
+        openFirstFile(items);
+        try { mini.ui.toast("Files is showing this workspace's folder"); } catch { /* not hosted */ }
+      }).finally(() => { flight = false; });
+    };
+    const offActive = mini.activeInterval?.(retry, NO_FOLDER_RETRY_MS, { resume: "always" });
+    window.addEventListener("focus", retry);
+    return () => { live = false; offActive?.(); window.removeEventListener("focus", retry); };
+  }, [showingNoFolder, loadFolder, openFirstFile]);
   const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
     diffRequest.current++;
@@ -218,12 +291,7 @@ export function App() {
     try { if (typeof initial?.path === "string") initialFile = normalizePath(initial.path); }
     catch (e) { setError(explain(e)); }
     if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
-    else void loadFolder("").then((items) => {
-      const first = items.find((item) => item.kind === "file" && !item.hidden && !item.blocked);
-      // A narrow pane shows either the list or a file: do not hide the list behind a file nobody chose.
-      const narrowPane = mini.view.slot === "sidebar-panel" || window.innerWidth < 620;
-      if (first && !narrowPane) void openFile(first.path);
-    });
+    else void loadFolder("").then(openFirstFile);
     void api.recent().then((r) => setRecent((r.items ?? []).map((i: any) => i.id))).catch(() => {});
     void api.bookmarks().then((r) => setBookmarks(r.bookmarks)).catch(() => {});
     const ro = new ResizeObserver(([entry]) => {
@@ -551,6 +619,14 @@ export function App() {
   };
 
   const shell = inShell();
+  if (noFolder) {
+    const workspace = mini.context?.workspace;
+    return <main class={`files no-folder${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
+      <EmptyPanel fill level={2} announce focusAction icon="folder" title={noFolder.title} body={noFolder.body}
+        attrs={{ role: "region", "data-no-folder": noFolder.kind, "data-mini-region": "no-folder", "data-mini-region-label": "No folder" }}
+        action={noFolder.canChoose && workspace ? { label: "Choose folder", icon: "folder", onClick: () => mini.ui.openView(chooseFolderTarget(workspace)) } : undefined} />
+    </main>;
+  }
   const rootSwitch = <div class="root-switch"><Icon name="folder" size={14} /><Select popup ariaLabel="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(next) => { void loadFolder(next); }} options={[{ value: "", label: "Active workspace" }, ...bookmarks.map((b) => ({ value: b, label: b || "Workspace root" }))]} /></div>;
   const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending} onClick={() => void toggleBookmark()} /></>;
   const crumbs = <><IconButton icon="left" label="Go to parent folder" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;

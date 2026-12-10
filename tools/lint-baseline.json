@@ -38,7 +38,7 @@
     "lint/complexity/useArrowFunction": 76,
     "lint/complexity/useLiteralKeys": 36,
     "lint/complexity/useMathMinMax": 7,
-    "lint/complexity/useOptionalChain": 159,
+    "lint/complexity/useOptionalChain": 158,
     "lint/correctness/noInnerDeclarations": 236,
     "lint/correctness/noSelfAssign": 1,
     "lint/correctness/noUnsafeFinally": 2,
