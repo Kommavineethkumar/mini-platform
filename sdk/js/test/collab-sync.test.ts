@@ -1,7 +1,7 @@
 // Design § 8, specs 20-24: convergence, the offline queue, resync, presence, status throttling.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WireOp } from "@mini/types";
-import { createCollabRoom } from "../src/collab";
+import { createCollabRoom, teamDriver } from "../src/collab";
 import { CollabConflictError, MiniApiError } from "../src/errors";
 import { fakeCollabDriver, fakeCollabHost, fakeCollabRelay, fakeKv, fakePortal, teamScope, tick } from "./harness";
 
@@ -27,7 +27,7 @@ function deltaPortal() {
         .filter(([, row]) => row.seq > since)
         .map(([id, row]) => ({ op: "set", id, ...row }))
         .sort((a, b) => a.seq - b.seq);
-      return Promise.resolve({ head: portal.head, since, ops });
+      return Promise.resolve({ head: portal.head, roomGeneration: portal.roomGeneration, since, ops });
     }
     return portal.request(method, path, body);
   };
@@ -493,6 +493,76 @@ describe("sync", () => {
       }
       expect(portal.gets()).toBe(1);
     } finally { room.close(); }
+  });
+
+  it("replaces the visible and cached snapshot on equal or higher head deltas from a recreated room", async () => {
+    for (const higher of [false, true]) {
+      const { portal, request, cursors } = deltaPortal();
+      portal.set("same-key", { title: "original" });
+      portal.set("gone", { title: "deleted" });
+      const h = fakeCollabHost(teamScope(), { request });
+      const open = () => createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+      const room = await open();
+      const changes: string[] = [];
+      room.subscribe("change", ({ entries }) => changes.push(...entries.map((e) => e.value.title)));
+      portal.drop();
+      portal.set("same-key", { title: "replacement" }); // same key and same sequence as the old room
+      portal.set("new", { title: "appeared" });
+      if (higher) portal.set("tail", { title: "later" });
+      h.hostEmit("events.lagged");
+      await vi.waitFor(() => expect(room.get("same-key")?.value.title).toBe("replacement"));
+      expect(changes).toContain("replacement");
+      expect(room.get("gone")).toBeUndefined();
+      expect(room.get("new")?.value.title).toBe("appeared");
+      expect(cursors).toEqual([2]);
+      expect(portal.gets()).toBe(2);
+      await tick();
+      room.close();
+      portal.up = false;
+      const offline = await open();
+      expect(offline.get("gone")).toBeUndefined();
+      expect(offline.get("same-key")?.value.title).toBe("replacement");
+      offline.close();
+    }
+  });
+
+  it("retries a direct incremental load without its old cursor when the room was recreated", async () => {
+    const { portal, request, cursors } = deltaPortal();
+    const scope = teamScope();
+    const h = fakeCollabHost(scope, { request });
+    const driver = teamDriver(h.host, { room: "board", scope, session: "s_test", workspace: scope.workspaceId });
+    try {
+      portal.set("gone", { title: "original" });
+      await driver.load();
+      portal.drop();
+      portal.set("fresh", { title: "replacement" });
+      const next = await driver.load(1);
+      expect(cursors).toEqual([1]);
+      expect(next.ops).toBeUndefined();
+      expect(next.doc?.entries.fresh).toMatchObject({ value: { title: "replacement" } });
+      expect(next.doc?.entries.gone).toBeUndefined();
+    } finally { driver.close(); }
+  });
+
+  it("refreshes on a replacement event even when its inline or compact head has already been seen", async () => {
+    for (const source of ["inline", "compact", "window"]) {
+      const { portal, request } = deltaPortal();
+      portal.set("gone", { title: "original" });
+      const h = fakeCollabHost(teamScope(), { request });
+      const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+      portal.drop();
+      const row = portal.set("new", { title: "fresh" });
+      const data = { k: "ops", session: "other", roomGeneration: portal.roomGeneration, head: 1,
+        ...(source === "compact" ? {} : { ops: [{ op: "set", id: "new", ...row }] }) };
+      if (source === "window") h.local("board", TEAM_KEY, data);
+      else h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data });
+      await vi.waitFor(() => expect(room.get("new")?.value.title).toBe("fresh"));
+      expect(room.get("gone")).toBeUndefined();
+      expect(portal.gets()).toBe(2);
+      await room.update("mine", { title: "in the new room" });
+      expect(portal.entries.mine.value.title).toBe("in the new room");
+      room.close();
+    }
   });
 
   it("recovers a peer write whose head-only event is delivered after a higher local receipt", async () => {

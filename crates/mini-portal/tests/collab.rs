@@ -361,7 +361,11 @@ fn ops_and_presence_reach_the_org_feed_for_people_who_can_see_the_scope() {
     let second = got[2].json();
     assert_eq!(second["data"]["head"], 2);
     assert!(second["data"].get("ops").is_none(), "large ops are fetched with ?since=");
-    assert_eq!(p.ok(p.get(&format!("{r}?since=1"), &c.priya))["ops"][0]["id"], "big");
+    let delta = p.ok(p.get(&format!("{r}?since=1"), &c.priya));
+    assert_eq!(delta["ops"][0]["id"], "big");
+    assert!(delta["roomGeneration"].is_string());
+    assert_eq!(first["data"]["roomGeneration"], delta["roomGeneration"]);
+    assert_eq!(second["data"]["roomGeneration"], delta["roomGeneration"]);
 
     // someone outside the workspace gets only the marker
     let other = outside.collect_until("skill.published", WAIT).expect("marker");

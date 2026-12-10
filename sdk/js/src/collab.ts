@@ -222,6 +222,8 @@ export function missingWrites(sent: SentWrite[], doc: Record<string, unknown>): 
 }
 export interface CollabLoadResult {
   doc?: CollabDoc<unknown, unknown>; ops?: WireOp[]; head: number;
+  /** Sequence numbers from the previous snapshot are no longer comparable. */
+  generationChanged?: true;
   /** Ops still waiting in the offline queue: the room shows them as pending. */
   queued?: WireOp[];
   /** The doc came from the local cache. */
@@ -274,7 +276,7 @@ function validPresence(p: unknown): p is WirePresence {
 
 function validLocal(p: unknown): p is WireLocal {
   if (!isRecord(p)) return false;
-  if (p.k === "ops") return typeof p.session === "string" && Array.isArray(p.ops) && p.ops.every(validOp);
+  if (p.k === "ops") return typeof p.session === "string" && (p.roomGeneration === undefined || typeof p.roomGeneration === "string") && Array.isArray(p.ops) && p.ops.every(validOp);
   if (p.k === "presence") return validPresence(p.peer);
   return p.k === "bye" && typeof p.session === "string";
 }
@@ -630,6 +632,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   // A first offline open and legacy queue rows can target only a room with no recorded deletion.
   const initialGeneration = "initial";
   let roomGeneration: string | undefined;
+  // A replacement can already have the same head, or a higher one, than the deleted room.
+  const differentGeneration = (r: unknown) =>
+    isRecord(r) && typeof r.roomGeneration === "string" && r.roomGeneration !== (roomGeneration ?? initialGeneration);
   const pinned = new WeakMap<WireOp, string>();
   const persisting = new Map<string, { result?: CollabSendResult }>();
   const completed = new Map<Draft, boolean>();
@@ -834,7 +839,8 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     remember(kept);
     if (accessRemoved) return;
     cache(done);
-    host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "ops", head: r.head, session, ops: done } satisfies WireLocal });
+    host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "ops", head: r.head, session, ops: done,
+      ...(r.roomGeneration ? { roomGeneration: r.roomGeneration } : {}) } satisfies WireLocal });
   }
 
   async function cleanCompleted() {
@@ -1060,7 +1066,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const r = await request<Record<string, unknown>>("GET", `${base}${qs({ since })}`);
         if (closed || !online) return;
         if (version !== snapshotVersion) continue;
-        if (isRecord(r?.doc) || isRecord(r?.entries)) { emit({ k: "resync" }); return; }
+        if (differentGeneration(r) || isRecord(r?.doc) || isRecord(r?.entries)) { emit({ k: "resync" }); return; }
         if (Array.isArray(r?.ops)) {
           const ops = r.ops.filter(validOp);
           applyDelta(ops, since, r.head);
@@ -1106,6 +1112,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (!d) return;
     if (!online) { void sync(); return; }
     if (d.session === session) return;
+    if (differentGeneration(d)) { emit({ k: "resync" }); return; }
     if (!Array.isArray(d.ops)) { observe([], d.head); void catchUp(); return; }
     const ops = d.ops.filter(validOp).map((o) => ({ ...o, by: o.by ?? (typeof e.actorId === "string" ? e.actorId : undefined), ...(o.op !== "arr" ? { at: o.at ?? (num(e.at) ? e.at : undefined) } : {}) }) as WireOp);
     cache(ops);
@@ -1157,6 +1164,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     const p = m.payload;
     if (p.k !== "ops") { emit(p); return; }
     if (p.session === session) return;
+    if (differentGeneration(p)) { emit({ k: "resync" }); return; }
     cache(p.ops);
     observe(p.ops, p.head);
     emit({ ...p, origin: "window" });
@@ -1183,8 +1191,13 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (recheckingAccess) since = 0;
       try {
         const before = Math.max(head, cacheHead);
-        const r = await request<Record<string, unknown>>("GET", `${base}${qs(since ? { since } : {})}`);
+        let r = await request<Record<string, unknown>>("GET", `${base}${qs(since ? { since } : {})}`);
         if (version !== accessVersion) return denied;
+        if (since && Array.isArray(r?.ops) && differentGeneration(r)) {
+          since = 0;
+          r = await request<Record<string, unknown>>("GET", `${base}${qs()}`);
+          if (version !== accessVersion) return denied;
+        }
         const raw = isRecord(r?.doc) ? r.doc : isRecord(r?.entries) ? r : undefined;
         const ops = Array.isArray(r?.ops) ? r.ops.filter(validOp) : undefined;
         const doc = raw ? normalizeDoc(raw, room) : undefined;
@@ -1192,9 +1205,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const next = typeof r.roomGeneration === "string" ? r.roomGeneration : undefined;
         const q = await loadDrafts(next);
         if (version !== accessVersion) return denied;
+        const changed = !!doc && next !== roomGeneration;
         if (doc) {
           if (num(r.head)) doc.head = Math.max(doc.head, r.head);
-          const changed = next !== roomGeneration;
           roomGeneration = next;
           const rollback = recheckingAccess || doc.head < before || (changed && before > 0);
           covered = doc.head;
@@ -1213,7 +1226,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         if (raw && !since) void checkOpen(num(r?.restoreEpoch) ? r.restoreEpoch : undefined, raw).catch(() => {});
         // Let the room adopt the snapshot before delivering a delta for changes that raced the read.
         if (catchUpRequested || (doc && covered < head)) queueMicrotask(() => void catchUp());
-        return { ...(doc ? { doc } : {}), ...(ops ? { ops } : {}), head, queued: q.ops };
+        return { ...(doc ? { doc } : {}), ...(ops ? { ops } : {}), head, queued: q.ops, ...(changed ? { generationChanged: true as const } : {}) };
       } catch (e) {
         if (accessRemoved) { await savingCache; schedule(); return denied; }
         if (!isOffline(e)) throw e;
@@ -1672,7 +1685,9 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const after = new Map<string, number>();
       for (const [id, e] of Object.entries(doc.entries)) after.set(`e:${id}`, "tomb" in e ? -e.seq : e.seq);
       for (const [key, a] of Object.entries(doc.arrangement)) after.set(`a:${key}`, "tomb" in a ? -a.seq : a.seq);
-      for (const k of new Set([...before.keys(), ...after.keys()])) if (before.get(k) !== after.get(k) && !pending.has(k)) touched.push(k);
+      for (const k of new Set([...before.keys(), ...after.keys()])) {
+        if ((r.generationChanged || before.get(k) !== after.get(k)) && !pending.has(k)) touched.push(k);
+      }
       refresh(touched, "remote");
     }
     setStatus(r.offline ? "offline" : "live");

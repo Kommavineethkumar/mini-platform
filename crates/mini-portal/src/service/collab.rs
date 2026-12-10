@@ -447,9 +447,9 @@ fn send_inner(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn, closing_
         ));
     }
     let session = input.session.filter(|s| valid_id(s)).unwrap_or_default();
-    let mut data = json!({"head": head, "session": session, "ops": numbered});
+    let mut data = json!({"head": head, "session": session, "roomGeneration": room_generation, "ops": numbered});
     if data.to_string().len() > INLINE_OPS_BYTES {
-        data = json!({"head": head, "session": session});
+        data = json!({"head": head, "session": session, "roomGeneration": room_generation});
     }
     Ok((answer, Some(room.draft(user, data))))
 }
