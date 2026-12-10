@@ -45,6 +45,14 @@ describe("looseThreads", () => {
     expect(t.origin).toBe("Ring buffers chat");
   });
 
+  it("joins a tab copy Passing paper made with the tab it copied (`forked`), named after the original", () => {
+    const rows = [tab("a", { title: "Ring buffers" }), tab("b", { from: [{ rel: "forked", id: "a" }], openedAt: 2000, title: "Ring buffers" }), tab("z", { title: "Lunch menu" })];
+    const [t, ...rest] = run(rows);
+    expect(rest).toEqual([]);
+    expect(ids(t.tabs)).toEqual(["a", "b"]);
+    expect(t.origin).toBe("Ring buffers");
+  });
+
   it("joins two tabs a note cites, through the note", () => {
     const note: SbEntry = { appId: NO, id: "n1", kind: "item", title: "Queue notes", from: [{ rel: "cites", id: "p", appId: B }, { rel: "cites", id: "q", appId: B }] };
     const rows = [tab("p", { openedAt: 2000 }), tab("q", { openedAt: 1000 }), note];

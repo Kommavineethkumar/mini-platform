@@ -42,6 +42,7 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "dark at night")[0]).toMatchObject({ value: "appearance", row: "auto-look" });
     expect(searchSettings(SECTIONS, "sundown")[0]).toMatchObject({ value: "appearance", row: "auto-look" });
     expect(searchSettings(SECTIONS, "start page")[0]).toMatchObject({ value: "general", row: "start-page" });
+    expect(searchSettings(SECTIONS, "new tab start page")[0]).toMatchObject({ value: "general", row: "start-page" });
     expect(searchSettings(SECTIONS, "replay tour")[0]).toMatchObject({ value: "general", row: "welcome-tour" });
     expect(searchSettings(SECTIONS, "start in the strip")[0]).toMatchObject({ value: "general", row: "start-in-strip" });
     expect(searchSettings(SECTIONS, "launcher strip")[0]).toMatchObject({ value: "general", row: "start-in-strip" });
@@ -77,7 +78,7 @@ describe("searchSettings", () => {
 // Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
-  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background"], shortcuts: ["Shortcuts"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
+  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background", "PalettePins"], shortcuts: ["Shortcuts"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
   models: ["Models"], agents: ["Agents"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
   privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance"],

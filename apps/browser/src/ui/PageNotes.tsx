@@ -1,5 +1,7 @@
 import { Button, EmptyPanel, FailureCard } from "@mini/kit";
 import { pageFailure, type PageFailureButton } from "../core/pageFailure";
+import { policyBlockCard } from "../core/policyBlock";
+import type { Blocked } from "../orgPolicy";
 import { premendedOn } from "../premended";
 
 /** A card over the page area: the page failed to open, or another Browser view holds it. */
@@ -34,6 +36,30 @@ export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltI
     <PageNote icon="warn" title={engineName ? `${engineName} could not open this page` : "This page didn't open"}
       action={{ label: "Try again", run: onRetry }} secondary={offerBuiltIn ? { label: "Open in Built-in", run: onBuiltIn } : undefined}>
       {failed}{offerBuiltIn ? " Settings › Browser engine can switch every tab back to Built-in." : ""}
+    </PageNote>
+  );
+}
+
+/** A tab the organisation's policy stopped (orgPolicy.ts): who decided, and the https address when that is allowed.
+ *  With Pre-mended on (STA-08), the three-part card instead: whose policy and its area, what is safe only where it holds,
+ *  and the one thing to do (core/policyBlock.ts). Its only button is the one the card already had, Open the https address,
+ *  only on a press; a blocked site or a site the agent may not work on gets none. */
+export function BlockedNote({ blocked, agent, onOpen }: { blocked: Blocked; agent: boolean; onOpen(url: string): void }) {
+  if (premendedOn.value) {
+    const c = policyBlockCard(blocked, { agent });
+    const a = c.action;
+    return (
+      <div class="int page-note premended" data-blocked={c.why}>
+        <FailureCard class="mini-error-card" title={c.title} happened={c.happened} safe={c.safe} todo={c.todo} tone="blocked" icon="shield" level={2}
+          action={a && { label: a.label, onClick: () => onOpen(a.url) }} details={c.details} />
+      </div>
+    );
+  }
+  const upgrade = blocked.upgrade;
+  return (
+    <PageNote icon="shield" title={blocked.title}
+      action={upgrade ? { label: "Open the https address", run: () => onOpen(upgrade) } : undefined}>
+      {blocked.text} {agent ? "The agent was told." : "If you need this site, ask your administrator."}
     </PageNote>
   );
 }

@@ -6,6 +6,9 @@
 // Round twenty-seven: the agents too. A standing yes in the Trust ledger that lets the Agent, a guest or a harness reach a
 // tile without asking lights that tile and is listed under the picked tile's apps, with Revoke and Undo where the host
 // restores the very same line, and Open in the Trust ledger where it can't (touchAgents.ts). Still nothing here grants.
+// Round thirty-seven: "Ask me first for all of it" (the hub's Installed "Don't allow any of it"). One press strikes every
+// agent yes the map can revoke with Undo, says what it leaves and why, and one Undo for 10 minutes puts back exactly the
+// lines that press struck. It only takes yeses away; nothing here makes or widens one.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { InstalledApp } from "@mini/types";
 import { Button, ErrorNote } from "@mini/kit";
@@ -20,7 +23,8 @@ import {
 } from "../common/touchMap";
 import { ErrorState, Loading } from "../common/ui";
 import {
-  agentHolds, agentNames, agentRestoredText, agentRevokedText, agentSummary, holdNotes, holdWhat, withAgentLines, type AgentHold,
+  ASK_FIRST_UNDO_MS, agentHolds, agentNames, agentRestoredText, agentRevokedText, agentSummary, askFirstLabel, askFirstPlan, askFirstRestoredText,
+  askFirstStayText, askFirstStruckText, holdNotes, holdWhat, withAgentLines, type AgentHold,
 } from "../common/touchAgents";
 import { hostLedgerLines, restoreRefusal } from "./trustLogic";
 import { labTouch } from "../../state/labs";
@@ -44,6 +48,12 @@ interface Recent { appId: string; name: string; cap: string; r: MapRevoke; undoi
 /** An agent's yes revoked a moment ago, shown with its Undo while the window lasts. */
 interface RecentAgent { hold: AgentHold; undoing?: boolean }
 
+/** The lines "Ask me first for all of it" struck, shown with one Undo while its window lasts. */
+interface AskedFirst { struck: AgentHold[]; undoing?: boolean }
+
+/** A refused restore of one of those lines, in words about the agent (the host's reason when it gave one). */
+const askFirstRefusal = (e: unknown): string => restoreRefusal(e) ?? "Some of them can no longer be put back. The agent will ask next time, and you can allow it again then.";
+
 type TouchApi = RevokeApi & Pick<typeof api, "apps" | "grants"> & Partial<Pick<typeof api, "trust">>;
 
 export function TouchAcross(props: { navigate?: (page: string, params?: Record<string, unknown>) => void; api?: TouchApi; notify?: Notify }) {
@@ -61,6 +71,9 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
   const [recent, setRecent] = useState<Recent[]>([]);
   const [recentAgents, setRecentAgents] = useState<RecentAgent[]>([]);
   const spentLines = useRef(new Set<string>());
+  const [askedFirst, setAskedFirst] = useState<AskedFirst>();
+  // The lines the last "Ask me first" press struck and its Undo has not put back yet: an Undo restores only these, once.
+  const askStruck = useRef(new Set<string>());
   const act = useAction();
   const spent = useRef(new WeakSet<MapRevoke>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -113,6 +126,53 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
     void data.reload();
   };
 
+  // "Ask me first for all of it": strike each line in the plan, one by one. A failure stops there; what was struck is kept
+  // with its Undo and the error is said, so the press never hides what it did.
+  const askFirstAll = async (strike: readonly AgentHold[]) => {
+    if (!strike.length || act.busy) return;
+    const struck: AgentHold[] = [];
+    await act.run(async () => {
+      for (const h of strike) {
+        await client.revokeTrust(h.line.id);
+        struck.push(h);
+        askStruck.current.add(h.line.id);
+      }
+    });
+    if (struck.length) {
+      // A second press within the window joins the first, so one Undo still puts back everything not yet back.
+      const x: AskedFirst = { struck: [...(askedFirst?.struck ?? []).filter((h) => askStruck.current.has(h.line.id)), ...struck] };
+      setAskedFirst(x);
+      const t = setTimeout(() => {
+        timers.current.delete(t);
+        setAskedFirst((cur) => {
+          if (cur !== x) return cur;
+          for (const h of x.struck) askStruck.current.delete(h.line.id);
+          return undefined;
+        });
+      }, ASK_FIRST_UNDO_MS);
+      timers.current.add(t);
+      notify(askFirstStruckText(struck), { action: "Undo", onAction: () => { void undoAskFirst(x); }, ttl: TOUCH_UNDO_MS });
+    }
+    void data.reload();
+  };
+  const undoAskFirst = async (x: AskedFirst) => {
+    const todo = x.struck.filter((h) => askStruck.current.has(h.line.id));
+    if (!todo.length) return;
+    for (const h of todo) askStruck.current.delete(h.line.id);
+    setAskedFirst((cur) => (cur === x ? { ...x, undoing: true } : cur));
+    act.setError(undefined);
+    const back: AgentHold[] = [];
+    let refusal: string | undefined;
+    for (const h of todo) {
+      // Restore puts back the very line the press struck (same limits and end); the host refuses one that ended meanwhile.
+      try { await client.restoreTrust(h.line.id); back.push(h); } catch (e) { refusal ??= askFirstRefusal(e); }
+    }
+    notify(askFirstRestoredText(back, todo.length, refusal));
+    if (refusal) act.setError(refusal);
+    setAskedFirst((cur) => (cur && cur.struck === x.struck ? undefined : cur));
+    void data.reload();
+  };
+
   const drop = (r: MapRevoke) => setRecent((cur) => cur.filter((x) => x.r !== r));
   const undo = async (x: Recent) => {
     if (!x.r.undoable || spent.current.has(x.r)) return;
@@ -146,6 +206,9 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
     <SettingGroup id="touch-across" title="What your apps can touch" sub="Every app installed here, on one map. Press a lit area to see which apps can reach it." data-testid="touch-across">
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
         <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="touch-across-summary">{[...acrossSummary(areas, across.apps), ...agentSummary(holds)].join(" ")}</p>
+        <AskFirst plan={askFirstPlan(holds)} asked={askedFirst} busy={act.busy}
+          onAsk={(strike) => { void askFirstAll(strike); }} onUndo={(x) => { void undoAskFirst(x); }}
+          onOpenLedger={props.navigate ? () => props.navigate?.("settings", { section: "agent", row: "trust" }) : undefined} />
         {data.data.trust.failed && <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="touch-agents-unread">Mini couldn't read the yeses you gave agents, so this map shows apps only.</p>}
         <CapabilityMap lines={withAgentLines(across.lines, holds)} title="Across your apps" holders={holders} picked={picked}
           onPick={(id) => setPicked((p) => (p === id ? undefined : id))} />
@@ -162,6 +225,48 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
         )}
       </div>
     </SettingGroup>
+  );
+}
+
+/**
+ * "Ask me first for all of it", under the summary: the press, what it leaves and why, and once pressed, what it did with
+ * one Undo. Shown only when agents hold a yes the map can revoke, or a press is still in its Undo window.
+ */
+function AskFirst(props: {
+  plan: ReturnType<typeof askFirstPlan>; asked?: AskedFirst; busy: boolean;
+  onAsk: (strike: readonly AgentHold[]) => void; onUndo: (x: AskedFirst) => void; onOpenLedger?: () => void;
+}) {
+  const { plan, asked } = props;
+  if (!plan.strike.length && !asked) return null;
+  const stay = askFirstStayText(plan.stay);
+  const n = asked?.struck.length ?? 0;
+  return (
+    <div data-testid="touch-ask-first" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+      {asked && (
+        <div data-testid="touch-ask-first-done" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }} role="status">
+          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>
+            {askFirstStruckText(asked.struck)} You can undo this for 10 minutes, or restore each one from the Trust ledger.
+          </span>
+          <Button size="sm" disabled={asked.undoing} onClick={() => props.onUndo(asked)} label={`Undo: put back the ${n === 1 ? "yes" : `${n} yeses`} you just revoked`}>
+            {asked.undoing ? "Undoing…" : "Undo"}
+          </Button>
+        </div>
+      )}
+      {plan.strike.length > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <Button size="sm" disabled={props.busy} onClick={() => props.onAsk(plan.strike)} title={askFirstLabel(plan)}>
+            Ask me first for all of it
+          </Button>
+          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }}>Agents keep working, and ask you before they use these areas.</span>
+        </div>
+      )}
+      {stay && (
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="touch-ask-first-stay">{stay}</span>
+          {props.onOpenLedger && <Button size="sm" onClick={props.onOpenLedger}>Open the Trust ledger</Button>}
+        </div>
+      )}
+    </div>
   );
 }
 

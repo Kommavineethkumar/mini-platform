@@ -30,14 +30,58 @@ export const palettePins = signal<string[]>(typeof localStorage === "undefined" 
 /** Read the pins again from the device (another window may have changed them). */
 export function reloadPalettePins(): void { palettePins.value = read(); }
 
+function write(next: string[]): void {
+  palettePins.value = next;
+  try { localStorage.setItem(PINS_KEY, JSON.stringify(next)); } catch { /* private mode: kept for this session */ }
+}
+
 /** Pin or unpin `id`. Returns whether it is pinned now. */
 export function togglePalettePin(id: string): boolean {
   const cur = palettePins.peek();
   const on = !cur.includes(id);
-  const next = on ? [...cur, id].slice(-PIN_CAP) : cur.filter((x) => x !== id);
-  palettePins.value = next;
-  try { localStorage.setItem(PINS_KEY, JSON.stringify(next)); } catch { /* private mode: kept for this session */ }
+  write(on ? [...cur, id].slice(-PIN_CAP) : cur.filter((x) => x !== id));
   return on;
+}
+
+/** Take one pin off (Settings, or a row's menu); the others keep their order. */
+export function unpinPalette(id: string): void {
+  const cur = palettePins.peek();
+  if (cur.includes(id)) write(cur.filter((x) => x !== id));
+}
+
+/** Take every pin off (Settings › General). */
+export function clearPalettePins(): void {
+  if (palettePins.peek().length) write([]);
+}
+
+/** The key that pins or unpins the selected row while the bar is open (⌘⇧P on a Mac, Ctrl+Shift+P elsewhere). */
+export const PIN_KEY = "Mod+Shift+P";
+
+type KeyLike = Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "altKey">;
+
+/** Is this press the pin key? `mod`: the platform's command key is held (⌘ on a Mac, Ctrl elsewhere). The physical key is
+ *  read where the browser gives it, so a layout that types another letter there, or Shift's capital, still counts. */
+export function isPinKey(e: KeyLike, mod: boolean): boolean {
+  if (!mod || !e.shiftKey || e.altKey) return false;
+  return e.code ? e.code === "KeyP" : e.key.toLowerCase() === "p";
+}
+
+/** Is this press the key that opens a row's menu: the menu key, or Shift+F10 (what a right click does, from the keyboard). */
+export const isRowMenuKey = (e: Pick<KeyboardEvent, "key" | "shiftKey">): boolean => e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
+
+/** The row menu's one entry for `title`, as the mock words it. */
+export const pinMenuLabel = (title: string, pinned: boolean): string => (pinned ? `Unpin “${title}”` : `Pin “${title}” to the top`);
+
+/**
+ * What Settings calls a pin: the row's own title when the palette lists it now (`titles`, by item id), else a plain name
+ * read from the id itself (an app that has gone, an action whose app is not running), so a pin can still be found and taken off.
+ */
+export function pinName(id: string, titles: ReadonlyMap<string, string>): { name: string; listed: boolean } {
+  const t = titles.get(id);
+  if (t) return { name: t, listed: true };
+  const at = id.indexOf(":");
+  const rest = at >= 0 ? id.slice(at + 1) : id;
+  return { name: rest || id, listed: false };
 }
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");

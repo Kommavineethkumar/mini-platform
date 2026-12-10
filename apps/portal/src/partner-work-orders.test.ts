@@ -505,7 +505,14 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
   await choose(siblingShare);
   await click("Preview result attachment");
   await vi.waitFor(() => expect(button("Attach reviewed result")).toBeTruthy());
-  await choose(expectedShare);
+  await act(() => {
+    const select = need(row.querySelector("select"), "share select");
+    const stale = need(button("Attach reviewed result"), "old attachment button");
+    select.value = expectedShare;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    stale.click();
+  });
+  expect(button("Confirm result attachment")).toBeUndefined();
   expect(button("Attach reviewed result")).toBeUndefined();
   await click("Preview result attachment");
   await vi.waitFor(() => expect(shown()).toContain("Reviewed result · Agreement revision 1"));
@@ -530,7 +537,7 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
   expect(request.mock.calls.filter(([, m, p]) => m === "POST" && p === path)).toHaveLength(1);
 });
 
-it("closing result review before confirmation leaves the old proposal untouched", async () => {
+it.each(["closing", "switching accounts during"] as const)("%s result review before confirmation leaves the old proposal untouched", async (exit) => {
   const id = "old-result";
   const row = { ...historyRow, requestId: id, accepted: true };
   request.mockImplementation(async (_a, m, p) => {
@@ -551,8 +558,16 @@ it("closing result review before confirmation leaves the old proposal untouched"
   await act(async () => { const s = need(root.querySelector("select"), "select"); s.value = "one-share"; s.dispatchEvent(new Event("change", { bubbles: true })); });
   await click("Preview result attachment");
   await click("Attach reviewed result");
-  await show("neighbor", "other-org");
-  await click("Confirm result attachment");
+  if (exit === "closing") {
+    await act(async () => {
+      need(button("Close result attachment"), "close attachment review").click();
+      need(button("Confirm result attachment"), "stale confirmation").click();
+      await Promise.resolve();
+    });
+  } else {
+    await show("neighbor", "other-org");
+    await click("Confirm result attachment");
+  }
   expect(request.mock.calls.filter(([, m, p]) => m === "POST" && p.endsWith("/result"))).toHaveLength(0);
   expect(shown()).not.toContain("Private original title");
 });
@@ -766,6 +781,17 @@ it("P126 sender saves the exact reviewed revision privately and checks without a
   }
   await vi.waitFor(() => expect(button("Preview revised result")?.disabled).toBe(true));
   if (!base) {
+    await select("same-title-other"); await click("Preview revised result");
+    await vi.waitFor(() => expect(button("Save revised result privately")).toBeTruthy());
+    await act(() => {
+      const choose = need(root.querySelector("select"), "revision share select");
+      const stale = need(button("Save revised result privately"), "old private save button");
+      choose.value = expectedShare;
+      choose.dispatchEvent(new Event("change", { bubbles: true }));
+      stale.click();
+    });
+    expect(button("Confirm private revision save")).toBeUndefined();
+    expect(writes()).toHaveLength(0);
     await select("same-title-other"); await click("Preview revised result");
     await click("Save revised result privately"); await click("Confirm private revision save");
     await vi.waitFor(() => expect(shown()).toContain("This result share is not available"));

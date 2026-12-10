@@ -1,8 +1,8 @@
 // General: where Mini opens, how it lays out, the window (start in the strip), quicklinks, running in the background, first-run
 // tips, the welcome tour. (Look and feel: Appearance.)
-import { ErrorNote, Locked, Select, Toggle, formatShortcut, Button } from "@mini/kit";
-import { apps as installedApps, launchable } from "../../state";
-import { startOptions } from "../../state/startPage";
+import { ErrorNote, Icon, Select, Toggle, formatShortcut, Button } from "@mini/kit";
+import { contexts, apps as installedApps, launchable } from "../../state";
+import { lockedStartLine, startLabel as labelOfStart, startOptions } from "../../state/startPage";
 import { layoutMode, LAYOUT_MODES, setLayoutMode, type LayoutMode } from "../../state/layoutMode";
 import { surfaceAppFor } from "../../state/layoutModeModel";
 import { useAction } from "../common/hooks";
@@ -12,7 +12,8 @@ import { useCoreSettings } from "./core";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { Background } from "./Background";
 import { QuicklinksEditor } from "./Quicklinks";
-import { labMoving, labSeasons } from "../../state/labSignals";
+import { labBar, labMoving, labSeasons } from "../../state/labSignals";
+import { PalettePins } from "./PalettePins";
 import { seasonWhyNow } from "../../state/seasonsStore";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
@@ -28,7 +29,14 @@ export function General(props: PageProps) {
   const start = startChoices.some((o) => o.value === rawStart) ? rawStart : "restore";
   // The organization fixed where Mini opens in its workspaces (dashboard.startPage): the host says so, and saving would be refused.
   const startLocked = cs.get<boolean>("general.startPageLocked", false) === true;
-  const startLabel = rawStart === "home" ? "New tab" : startChoices.find((o) => o.value === rawStart)?.label ?? "Where I left off";
+  // Flow ACC-22's locked copy: "Fieldwork Studio · Dashboard", the organisation in front and what it chose.
+  const lockedLine = lockedStartLine(contexts.value, labelOfStart(rawStart, startChoices));
+  /** Keep the new start page and say where Mini opens next time (the mock's "Saved." toast). */
+  const saveStart = async (v: string) => {
+    if (v === rawStart) return;
+    const ok = await act.run(() => cs.save("general.startPage", v));
+    if (ok !== undefined) props.toast("Saved. Mini opens there next time.");
+  };
   const mode = LAYOUT_MODES.find((m) => m.id === layoutMode.value);
   const keys = `${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.`;
   const loading = cs.loading && !cs.data;
@@ -37,10 +45,13 @@ export function General(props: PageProps) {
       <SectionHead title="General" sub="Where Mini opens and how it is laid out" />
       {loading ? <Loading rows={3} /> : (
         <SettingGroup>
-          <Setting id="start-page" title="Start page" sub={startLocked ? "Your organization decides what Mini shows when it opens in its workspaces." : "What Mini shows when it opens."}
+          <Setting id="start-page" title="Start page"
+            sub={startLocked
+              ? <><span style={{ display: "block" }}>Set by your organisation</span><span style={{ display: "block" }}>Your admin chose this. You can still open a new tab any time.</span></>
+              : "What Mini shows when it opens."}
             control={startLocked
-              ? <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)", fontSize: "var(--fs-body)" }}><span>{startLabel}</span><Locked text="Set by your organization" /></span>
-              : <Select width={240} value={start} onChange={(v) => void act.run(() => cs.save("general.startPage", v))} options={startChoices} />} />
+              ? <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-body)", color: "var(--muted)" }}><Icon name="lock" size={13} /><span>{lockedLine}</span></span>
+              : <Select width={240} value={start} onChange={(v) => void saveStart(v)} options={startChoices} />} />
           <Setting id="reopen-windows" title="Reopen windows and tabs" control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
@@ -89,6 +100,8 @@ export function General(props: PageProps) {
           </div>
         </SettingGroup>
       )}
+      {/* Pinned results lead the window's bar, so they are listed while "The bar knows the pane" is on (flow SRC-15). */}
+      {!loading && labBar.value && <PalettePins />}
       <Background toast={props.toast} />
       <ErrorNote error={act.error ?? cs.error} />
     </>

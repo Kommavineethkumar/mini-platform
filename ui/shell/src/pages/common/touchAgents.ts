@@ -155,3 +155,71 @@ export function holdNotes(h: AgentHold, now = Date.now()): string {
 /** What a revoke says, and what its Undo says once the line is back. */
 export const agentRevokedText = (h: Pick<AgentHold, "name" | "cap">): string => `${h.name} will ask before it uses ${tileName(h.cap)} again`;
 export const agentRestoredText = (h: Pick<AgentHold, "name" | "cap">): string => `Put back. ${h.name} can use ${tileName(h.cap)} without asking`;
+
+// ---------------------------------------------------------------- ask me first for all of it
+
+/**
+ * Round thirty-seven, "Ask me first for all of it" (portal.html#touch, Installed: "Don't allow any of it ... Undo for 10
+ * minutes"). One press strikes every agent yes the map can revoke with Undo, so each agent asks before it uses any of
+ * those areas again. It never makes or widens a line: `strike` holds only lines that apply now and whose very same line the
+ * host puts back (`revoke: "undo"`). A harness's yes (striking it ends the agent) and an organisation's are left, in `stay`,
+ * and said in words, so the press never claims more than it did.
+ */
+export interface AskFirstPlan { strike: AgentHold[]; stay: AgentHold[] }
+
+/** The undo window for the whole press, as the hub gives it. Each line can still be restored from the Trust ledger after. */
+export const ASK_FIRST_UNDO_MS = 10 * 60_000;
+
+/** What one press would strike and what it leaves, once each by line, in map order. Reads only. */
+export function askFirstPlan(holds: Readonly<Record<string, readonly AgentHold[]>>): AskFirstPlan {
+  const order = KNOWN.filter((id) => holds[id]?.length).concat(Object.keys(holds).filter((id) => !KNOWN.includes(id)).sort());
+  const seen = new Set<string>();
+  const strike: AgentHold[] = [];
+  const stay: AgentHold[] = [];
+  for (const id of order) {
+    for (const h of holds[id] ?? []) {
+      if (seen.has(h.line.id)) continue;
+      seen.add(h.line.id);
+      (h.revoke === "undo" ? strike : stay).push(h);
+    }
+  }
+  return { strike, stay };
+}
+
+const yeses = (n: number): string => (n === 1 ? "1 yes" : `${n} yeses`);
+const areasOf = (hs: readonly AgentHold[]): string[] => [...new Set(hs.map((h) => tileName(h.cap)))];
+const whoOf = (hs: readonly AgentHold[]): { who: string; one: boolean } => {
+  const names = [...new Set(hs.map((h) => h.name))];
+  return names.length === 1 ? { who: names[0] ?? "Agent", one: true } : { who: "Agents", one: false };
+};
+
+/** The button's full name for screen readers: what it strikes and that it can be undone. */
+export function askFirstLabel(p: AskFirstPlan): string {
+  return `Revoke ${yeses(p.strike.length)} so agents ask before they use ${andList(areasOf(p.strike))}. You can undo it for 10 minutes.`;
+}
+
+/** What is left after the press, with why each one is not struck here. Empty when nothing stays. */
+export function askFirstStayText(stay: readonly AgentHold[]): string {
+  if (!stay.length) return "";
+  const why = (h: AgentHold): string => {
+    if (h.revoke === "locked") return `set by ${h.line.locked?.orgName ?? "your organisation"}`;
+    return isHarnessLine(h.line) ? "striking it ends the agent, so do it from the Trust ledger" : "strike it from the Trust ledger";
+  };
+  const items = stay.map((h) => `${h.name} on ${tileName(h.cap)} (${why(h)})`);
+  return `${stay.length === 1 ? "This leaves 1 yes" : `This leaves ${stay.length} yeses`}: ${andList(items)}.`;
+}
+
+/** What the press says once it struck these lines. */
+export function askFirstStruckText(struck: readonly AgentHold[]): string {
+  const { who, one } = whoOf(struck);
+  return `${who} will ask before ${one ? "it uses" : "they use"} ${andList(areasOf(struck))}. ${yeses(struck.length)} revoked.`;
+}
+
+/** What its Undo says: every line back, or how many and why the rest could not come back. */
+export function askFirstRestoredText(back: readonly AgentHold[], of: number, refusal?: string): string {
+  if (!back.length) return `Nothing was put back. ${refusal ?? ""}`.trim();
+  const { who } = whoOf(back);
+  const head = back.length === of ? `Put back ${yeses(of)}.` : `Put back ${back.length} of ${yeses(of)}.`;
+  const tail = `${who} can use ${andList(areasOf(back))} without asking again.`;
+  return [head, tail, back.length === of ? "" : refusal ?? ""].filter(Boolean).join(" ");
+}

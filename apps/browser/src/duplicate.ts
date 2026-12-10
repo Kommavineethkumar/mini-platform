@@ -14,11 +14,12 @@ export const browserDuplicateDeps: DuplicateDeps = {
   open: () => activeTab.peek(),
   never: async () => readNeverList(await mini.kv.get<unknown>(NEVER_KV_KEY)),
   // The address and the title only: the tab starts with no page here and no history, so the pane that opens it loads it fresh.
+  // Kin: it keeps the tab it copies (`forkedFrom`, the Browser's own id for the tab in front), published as `forked`.
   openCopy: async (url: string, from: CopySource) => {
     const id = uid("t");
     await dispatch({
       type: "open", id, url, title: from.title, after: from.id, group: from.group ?? null, activate: false, now: Date.now(),
-      ...(from.profile ? { profile: from.profile } : {}),
+      ...(from.profile ? { profile: from.profile } : {}), forkedFrom: from.id,
     });
     return id;
   },
