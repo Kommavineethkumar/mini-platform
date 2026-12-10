@@ -63,7 +63,7 @@ async function type(area: HTMLTextAreaElement, value: string) {
 }
 
 describe("Tag a bot on the board, in Comments", () => {
-  it("submits only one Canvas thread resolution while the first is pending", async () => {
+  it("shows pending confirmation and submits only one Canvas thread resolution", async () => {
     const room = fakeRoom([{ id: T, value: newThread(FRAME, ME, "First pass", 1), seq: 1 }]);
     let finish!: () => void;
     const waiting = new Promise<void>(resolve => { finish = resolve; });
@@ -76,7 +76,26 @@ describe("Tag a bot on the board, in Comments", () => {
       expect(update).toHaveBeenCalledTimes(1);
       expect(update.mock.calls[0]?.[0]).toBe(T);
       expect(update.mock.calls[0]?.[2]).toEqual({ ifSeq: 1 });
+      expect(resolve.disabled).toBe(true);
+      expect(el.textContent).toContain("Waiting for Canvas to confirm this thread.");
     } finally { await act(async () => { finish(); await waiting; }); }
+    expect(resolve.disabled).toBe(false);
+    expect(el.textContent).not.toContain("Waiting for Canvas to confirm this thread.");
+  });
+
+  it("does not resolve a Canvas thread from a closed Comments panel", async () => {
+    const room = fakeRoom([{ id: T, value: newThread(FRAME, ME, "First pass", 1), seq: 1 }]);
+    const el = mount(undefined, [], room);
+    const close = need(el.querySelector<HTMLButtonElement>('[aria-label="Close comments"]'), "close comments");
+    const resolve = need([...el.querySelectorAll("button")].find(button => button.textContent === "Resolve"), "resolve thread");
+    await act(() => { close.click(); resolve.click(); });
+    expect(room.update).not.toHaveBeenCalled();
+    await act(() => render(null, el));
+    el.remove();
+    const reopened = mount(undefined, [], room);
+    const fresh = need([...reopened.querySelectorAll("button")].find(button => button.textContent === "Resolve"), "resolve after reopen");
+    await act(async () => { fresh.click(); });
+    expect(room.update).toHaveBeenCalledExactlyOnceWith(T, expect.objectContaining({ resolved: expect.objectContaining({ by: ME }) }), { ifSeq: 1 });
   });
 
   it("shows nothing new with the switch off", async () => {

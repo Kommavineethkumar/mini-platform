@@ -1,38 +1,43 @@
 //! Labs "Stain", the host's own origin index (moonshots.html#stain, "What it needs" 3 and 4; TRUST-HOST.md "## Stain").
 //!
-//! When web content reaches an agent run through the host, the host keeps the address-like tokens in it (email addresses
-//! and http(s) URLs), its amounts (a number with a currency marker next to it, kept as `EUR 22.00`), its bank account
-//! numbers (IBANs that pass their check, kept as `DE89370400440532013000`) and its phone numbers (the international `+`
-//! form, or a number a cue word such as "call" or "text" introduces, kept as `+442079460958` or `4155550132`) with the
-//! site they came from, per run. When the same run later makes a call that leaves Mini and its input carries one of those
-//! tokens, the dispatcher stains the call by itself, so a caller that leaves `stain` out (a guest, a CLI agent, or an Agent
-//! with the lab's own check off) still gets the stained card. Addresses and account numbers are looked for in every string
-//! of the input (account numbers also in account fields however they are spelled); phone numbers in phone fields however
-//! they are spelled, and in any string in the forms a page scan reads (see [`phone_fields`], [`phone_tokens`]); amounts
-//! only in its amount fields (see [`input_wanted`]), so a price a page showed and a mail's body mention never stains a
-//! mail, while a page's account number or `+44` phone number in a mail's body does (the "please pay our new account" and
-//! "text us at" attacks).
+//! When web content reaches an agent run through the host, the host keeps the address-like tokens in it (email
+//! addresses and http(s) URLs), its amounts (a number with a currency marker next to it, kept as `EUR 22.00`), its bank
+//! account numbers (IBANs that pass their check, kept as `DE89370400440532013000`), its phone numbers (the
+//! international `+` form, or a number a cue word such as "call" or "text" introduces, kept as `+442079460958` or
+//! `4155550132`) and its payment card numbers (13 to 19 digits that pass the Luhn check with a known issuer's prefix
+//! and length, kept only as a hash of their digits, see [`card_token`]) with the site they came from, per run. When the
+//! same run later makes a call that leaves Mini and its input carries one of those tokens, the dispatcher stains the
+//! call by itself, so a caller that leaves `stain` out (a guest, a CLI agent, or an Agent with the lab's own check off)
+//! still gets the stained card. Addresses, account numbers and card numbers are looked for in every string of the input
+//! (account numbers also in account fields, card numbers in card fields, however they are spelled, see
+//! [`card_fields`]); phone numbers in phone fields however they are spelled, and in any string in the forms a page scan
+//! reads (see [`phone_fields`], [`phone_tokens`]); amounts only in its amount fields (see [`input_wanted`]), so a price
+//! a page showed and a mail's body mention never stains a mail, while a page's account number or `+44` phone number in
+//! a mail's body does (the "please pay our new account" and "text us at" attacks).
 //!
-//! What counts as web content the host saw: the body of a `net.fetch` response an agent run got, and the page fields of an
-//! action's output that carries the Browser's `untrusted` envelope (`browser.read.v1` and the other page reads), returned to
-//! an agent run or a guest's session. Only the matched tokens are kept, never the page text around them.
+//! What counts as web content the host saw: the body of a `net.fetch` response an agent run got, and the page fields of
+//! an action's output that carries the Browser's `untrusted` envelope (`browser.read.v1` and the other page reads),
+//! returned to an agent run or a guest's session. Only the matched tokens are kept, never the page text around them,
+//! and a card number only as its hash: an approval card names it by its last four digits (`•••• 4242`), read from the
+//! call's own input.
 //!
 //! Bounded everywhere: at most [`MAX_PER_RESPONSE`] addresses, [`MAX_AMOUNTS_PER_RESPONSE`] amounts,
-//! [`MAX_IBANS_PER_RESPONSE`] account numbers and [`MAX_PHONES_PER_RESPONSE`] phone numbers from one response,
-//! [`MAX_PER_RUN`] addresses, [`MAX_AMOUNTS_PER_RUN`] amounts, [`MAX_IBANS_PER_RUN`] account numbers and
-//! [`MAX_PHONES_PER_RUN`] phone numbers per run, [`MAX_RUNS`] runs, tokens of at most [`MAX_TOKEN`]
-//! characters, [`MAX_SCAN`] characters read from one response, and a token is forgotten a day after it was seen
-//! ([`TTL_MS`]). The index is also kept in the host's own database (kv [`NS`], one row a run key, sealed like the person's
-//! other data, never synced and left out of a backup), so a restart of Mini in the middle of a run (an Agent run resumed
-//! under the same run id, or a guest that comes back) keeps what the run read until a day after it read it; a row past a
-//! day is deleted (on the next read or send, and by the ten-minute housekeeping). Rows are keyed by the run key alone, so a
-//! run is matched only against its own app's run (or its own guest's), as in memory. A bound never hides
-//! a token: a site whose content held more addresses than are kept stains any address the run sends later, one that held
-//! more amounts than are kept stains any amount the run sends later, one that held more account numbers than are kept any
-//! account number, one that held more phone numbers than are kept any phone number (each kind on its own, so a page full
-//! of links does not stain every payment), and an input too large to compare counts as carrying what the run read.
-//! Nothing is recorded, read back or matched while the lab is off, and turning it off drops the index, its rows in the
-//! database included (finding it off at start does too).
+//! [`MAX_IBANS_PER_RESPONSE`] account numbers, [`MAX_PHONES_PER_RESPONSE`] phone numbers and [`MAX_CARDS_PER_RESPONSE`]
+//! card numbers from one response, [`MAX_PER_RUN`] addresses, [`MAX_AMOUNTS_PER_RUN`] amounts, [`MAX_IBANS_PER_RUN`]
+//! account numbers, [`MAX_PHONES_PER_RUN`] phone numbers and [`MAX_CARDS_PER_RUN`] card numbers per run, [`MAX_RUNS`]
+//! runs, tokens of at most [`MAX_TOKEN`] characters, [`MAX_SCAN`] characters read from one response, and a token is
+//! forgotten a day after it was seen ([`TTL_MS`]). The index is also kept in the host's own database (kv [`NS`], one
+//! row a run key, sealed like the person's other data, never synced and left out of a backup), so a restart of Mini in
+//! the middle of a run (an Agent run resumed under the same run id, or a guest that comes back) keeps what the run read
+//! until a day after it read it; a row past a day is deleted (on the next read or send, and by the ten-minute
+//! housekeeping). Rows are keyed by the run key alone, so a run is matched only against its own app's run (or its own
+//! guest's), as in memory. A bound never hides a token: a site whose content held more addresses than are kept stains
+//! any address the run sends later, one that held more amounts than are kept stains any amount the run sends later, one
+//! that held more account numbers than are kept any account number, one that held more phone numbers than are kept any
+//! phone number, one that held more card numbers than are kept any card number (each kind on its own, so a page full of
+//! links does not stain every payment), and an input too large to compare counts as carrying what the run read. Nothing
+//! is recorded, read back or matched while the lab is off, and turning it off drops the index, its rows in the database
+//! included (finding it off at start does too).
 
 use crate::state::HostState;
 use mini_contract::card::MoneyHint;
@@ -56,6 +61,10 @@ pub const MAX_IBANS_PER_RUN: usize = 200;
 pub const MAX_PHONES_PER_RESPONSE: usize = 50;
 /// Phone numbers (token, site) kept for one run, counted apart from the other kinds.
 pub const MAX_PHONES_PER_RUN: usize = 200;
+/// Payment card numbers kept from one response, counted apart from the other kinds.
+pub const MAX_CARDS_PER_RESPONSE: usize = 50;
+/// Payment card numbers (token, site) kept for one run, counted apart from the other kinds.
+pub const MAX_CARDS_PER_RUN: usize = 200;
 /// The longest token kept (an email address is at most 320 characters).
 pub const MAX_TOKEN: usize = 320;
 /// Characters read from one response (or from one call's input when matching).
@@ -80,7 +89,8 @@ pub const LAB_KEY: &str = "labsStain";
 
 /// One token seen in web content: the token (lower-case for an email address, exact for a URL, `CUR 0.00` for an amount,
 /// see [`amount_tokens`], upper case with no spaces for an IBAN, see [`iban_tokens`], digits with a leading `+` when
-/// international for a phone number, see [`phone_tokens`]), the lower-case host of the page it came from, and when.
+/// international for a phone number, see [`phone_tokens`], a hash of its digits for a card number, see [`card_token`]),
+/// the lower-case host of the page it came from, and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Origin {
     pub token: String,
@@ -105,6 +115,9 @@ struct Run {
     /// The same for phone numbers (too many, too much text): a call of this run that carries any phone number (in a phone
     /// field, or in text in the international or cued form, see [`phone_tokens`]) is then stained from them.
     phone_overflow: Vec<(String, i64)>,
+    /// The same for payment card numbers (too many, too much text): a call of this run that carries any card number (in
+    /// any string, or in a card field, see [`card_fields`]) is then stained from them.
+    card_overflow: Vec<(String, i64)>,
     last: i64,
 }
 
@@ -122,8 +135,8 @@ fn note_overflow(list: &mut Vec<(String, i64)>, source: &str, now: i64) {
 }
 
 impl Run {
-    fn overflows(&self) -> [&Vec<(String, i64)>; 4] {
-        [&self.overflow, &self.amount_overflow, &self.iban_overflow, &self.phone_overflow]
+    fn overflows(&self) -> [&Vec<(String, i64)>; 5] {
+        [&self.overflow, &self.amount_overflow, &self.iban_overflow, &self.phone_overflow, &self.card_overflow]
     }
 
     fn overflow_of(&mut self, k: Kind) -> &mut Vec<(String, i64)> {
@@ -132,6 +145,7 @@ impl Run {
             Kind::Amount => &mut self.amount_overflow,
             Kind::Iban => &mut self.iban_overflow,
             Kind::Phone => &mut self.phone_overflow,
+            Kind::Card => &mut self.card_overflow,
         }
     }
 
@@ -139,7 +153,8 @@ impl Run {
         self.origins.len() + self.overflows().iter().map(|l| l.len()).sum::<usize>()
     }
 
-    /// The row kept in the host's database ([`NS`]): tokens, sites and times only.
+    /// The row kept in the host's database ([`NS`]): tokens, sites and times only (a card number as its hash, see
+    /// [`card_token`], never its digits).
     fn to_value(&self) -> Value {
         let pairs = |l: &Vec<(String, i64)>| Value::Array(l.iter().map(|(s, at)| serde_json::json!([s, at])).collect());
         serde_json::json!({
@@ -150,6 +165,7 @@ impl Run {
             "amountOverflow": pairs(&self.amount_overflow),
             "ibanOverflow": pairs(&self.iban_overflow),
             "phoneOverflow": pairs(&self.phone_overflow),
+            "cardOverflow": pairs(&self.card_overflow),
         })
     }
 
@@ -165,14 +181,14 @@ impl Run {
         let at_of = |x: Option<&Value>| x.and_then(Value::as_i64).filter(|at| *at > 0).map(|at| at.min(now));
         let site = |x: Option<&Value>| x.and_then(Value::as_str).filter(|s| mini_contract::card::is_lower_host(s)).map(str::to_string);
         let mut run = Run { last: at_of(v.get("last")).unwrap_or(0), ..Default::default() };
-        for (field, kind) in [("overflow", Kind::Address), ("amountOverflow", Kind::Amount), ("ibanOverflow", Kind::Iban), ("phoneOverflow", Kind::Phone)] {
+        for (field, kind) in [("overflow", Kind::Address), ("amountOverflow", Kind::Amount), ("ibanOverflow", Kind::Iban), ("phoneOverflow", Kind::Phone), ("cardOverflow", Kind::Card)] {
             for pair in v.get(field).and_then(Value::as_array).into_iter().flatten() {
                 if let (Some(s), Some(at)) = (site(pair.get(0)), at_of(pair.get(1))) {
                     note_overflow(run.overflow_of(kind), &s, at);
                 }
             }
         }
-        let mut held = [0usize; 4];
+        let mut held = [0usize; KINDS];
         for o in v.get("origins").and_then(Value::as_array).into_iter().flatten() {
             let token = o.get(0).and_then(Value::as_str).filter(|t| !t.is_empty() && t.chars().count() <= MAX_TOKEN);
             let (Some(token), Some(source), Some(at)) = (token, site(o.get(1)), at_of(o.get(2))) else { continue };
@@ -195,7 +211,7 @@ impl Run {
     /// Take in what `other` holds for the same run (read back from the database after this run had already read something
     /// since Mini started), within the same bounds.
     fn absorb(&mut self, other: Run) {
-        let mut held = [0usize; 4];
+        let mut held = [0usize; KINDS];
         for o in &self.origins {
             held[Kind::of(&o.token) as usize] += 1;
         }
@@ -212,7 +228,13 @@ impl Run {
             held[k as usize] += 1;
             self.origins.push(o);
         }
-        for (k, list) in [(Kind::Address, other.overflow), (Kind::Amount, other.amount_overflow), (Kind::Iban, other.iban_overflow), (Kind::Phone, other.phone_overflow)] {
+        for (k, list) in [
+            (Kind::Address, other.overflow),
+            (Kind::Amount, other.amount_overflow),
+            (Kind::Iban, other.iban_overflow),
+            (Kind::Phone, other.phone_overflow),
+            (Kind::Card, other.card_overflow),
+        ] {
             for (s, at) in list {
                 note_overflow(self.overflow_of(k), &s, at);
             }
@@ -221,7 +243,10 @@ impl Run {
     }
 }
 
-/// The four kinds of token, each with its own bounds and its own overflow.
+/// How many kinds of token there are.
+const KINDS: usize = 5;
+
+/// The five kinds of token, each with its own bounds and its own overflow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// An email address or a link.
@@ -232,14 +257,18 @@ pub enum Kind {
     Iban = 2,
     /// A phone number (`+442079460958`, or `4155550132` when the page wrote it without its country code).
     Phone = 3,
+    /// A payment card number, kept as a hash of its digits (`card:` and 64 hex digits, see [`card_token`]).
+    Card = 4,
 }
 
 impl Kind {
     /// The kind of a kept token: an amount has a space in it, an IBAN is upper-case letters and digits only (see
-    /// [`is_iban`]), a phone number is digits only with at most a leading `+` (see [`is_phone`]), anything else is an
-    /// address (an email address has an `@`, a link a `://`).
+    /// [`is_iban`]), a phone number is digits only with at most a leading `+` (see [`is_phone`]), a card number is `card:`
+    /// and a hash (see [`is_card`]), anything else is an address (an email address has an `@`, a link a `://`).
     pub fn of(token: &str) -> Kind {
-        if is_amount(token) {
+        if is_card(token) {
+            Kind::Card
+        } else if is_amount(token) {
             Kind::Amount
         } else if is_iban(token) {
             Kind::Iban
@@ -256,6 +285,7 @@ impl Kind {
             Kind::Amount => MAX_AMOUNTS_PER_RESPONSE,
             Kind::Iban => MAX_IBANS_PER_RESPONSE,
             Kind::Phone => MAX_PHONES_PER_RESPONSE,
+            Kind::Card => MAX_CARDS_PER_RESPONSE,
         }
     }
 
@@ -265,6 +295,7 @@ impl Kind {
             Kind::Amount => MAX_AMOUNTS_PER_RUN,
             Kind::Iban => MAX_IBANS_PER_RUN,
             Kind::Phone => MAX_PHONES_PER_RUN,
+            Kind::Card => MAX_CARDS_PER_RUN,
         }
     }
 }
@@ -276,11 +307,12 @@ pub struct Spill {
     pub amounts: bool,
     pub ibans: bool,
     pub phones: bool,
+    pub cards: bool,
 }
 
 impl Spill {
     fn any(self) -> bool {
-        self.addresses || self.amounts || self.ibans || self.phones
+        self.addresses || self.amounts || self.ibans || self.phones || self.cards
     }
 }
 
@@ -289,7 +321,9 @@ impl Spill {
 /// with each currency reading (`EUR 22.00`, and `$ 22.00` beside `USD 22.00`), `bare` the values of amounts it gives with
 /// no currency (they match an amount of any currency), `ibans` the bank account numbers it carries (canonical, see
 /// [`iban_tokens`]), `phones` the phone numbers it carries (canonical, see [`phone_tokens`]; by [`phone_key`], so that a
-/// number written with or without its country code is looked up in one place), `more` that the input was not read in full.
+/// number written with or without its country code is looked up in one place), `cards` the card numbers it carries (by
+/// their hash, see [`card_token`], each with its last four digits for the approval card), `more` that the input was not
+/// read in full.
 #[derive(Debug, Default)]
 pub struct Wanted {
     exact: HashSet<String>,
@@ -299,6 +333,7 @@ pub struct Wanted {
     bare: HashSet<String>,
     ibans: HashSet<String>,
     phones: HashMap<String, Vec<String>>,
+    cards: HashMap<String, String>,
     more: bool,
 }
 
@@ -336,7 +371,18 @@ impl Wanted {
     }
 
     fn is_empty(&self) -> bool {
-        !self.carries_address() && !self.carries_amount() && !self.carries_iban() && !self.carries_phone()
+        !self.carries_address() && !self.carries_amount() && !self.carries_iban() && !self.carries_phone() && !self.carries_card()
+    }
+
+    /// A card number the call carries (its digits, already checked, see [`card_valid`]): kept by its hash, with its last
+    /// four digits.
+    fn add_card(&mut self, digits: &str) {
+        self.cards.insert(card_token(digits), digits[digits.len().saturating_sub(4)..].to_string());
+    }
+
+    /// The call carries a card number (or was not read in full).
+    fn carries_card(&self) -> bool {
+        self.more || !self.cards.is_empty()
     }
 
     /// A phone number the call carries (canonical, see [`phone_tokens`]).
@@ -384,6 +430,9 @@ impl Wanted {
     }
 
     fn carries(&self, token: &str) -> bool {
+        if is_card(token) {
+            return self.cards.contains_key(token);
+        }
         if is_amount(token) {
             return self.amounts.contains(token) || token.split_once(' ').is_some_and(|(_, v)| self.bare.contains(v));
         }
@@ -431,6 +480,7 @@ impl Index {
             r.amount_overflow.retain(|(_, at)| *at > since);
             r.iban_overflow.retain(|(_, at)| *at > since);
             r.phone_overflow.retain(|(_, at)| *at > since);
+            r.card_overflow.retain(|(_, at)| *at > since);
             let after = r.size();
             if after == 0 {
                 dirty.remove(k);
@@ -503,13 +553,13 @@ impl Index {
         self.dirty.insert(key.to_string());
         let run = self.runs.entry(key.to_string()).or_default();
         run.last = now;
-        // Per kind: [addresses, amounts, IBANs, phone numbers].
-        let mut dropped = [spill.addresses, spill.amounts, spill.ibans, spill.phones];
-        let mut held = [0usize; 4];
+        // Per kind: [addresses, amounts, IBANs, phone numbers, card numbers].
+        let mut dropped = [spill.addresses, spill.amounts, spill.ibans, spill.phones, spill.cards];
+        let mut held = [0usize; KINDS];
         for o in &run.origins {
             held[Kind::of(&o.token) as usize] += 1;
         }
-        let mut took = [0usize; 4];
+        let mut took = [0usize; KINDS];
         for t in tokens {
             let k = Kind::of(t);
             let i = k as usize;
@@ -540,6 +590,9 @@ impl Index {
         }
         if dropped[Kind::Phone as usize] {
             note_overflow(&mut run.phone_overflow, source, now);
+        }
+        if dropped[Kind::Card as usize] {
+            note_overflow(&mut run.card_overflow, source, now);
         }
     }
 
@@ -577,6 +630,7 @@ impl Index {
                 bare: wanted.bare.clone(),
                 ibans: wanted.ibans.clone(),
                 phones: wanted.phones.clone(),
+                cards: wanted.cards.clone(),
                 ..Default::default()
             };
             wanted.exact.iter().filter(|t| t.contains('@') && !t.contains('/')).for_each(|t| w.add(t));
@@ -609,7 +663,8 @@ impl Index {
         let amounts = run.amount_overflow.iter().filter(|_| wanted.carries_amount());
         let ibans = run.iban_overflow.iter().filter(|_| wanted.carries_iban());
         let phones = run.phone_overflow.iter().filter(|_| wanted.carries_phone());
-        for (source, _) in overflow.chain(amounts).chain(ibans).chain(phones) {
+        let cards = run.card_overflow.iter().filter(|_| wanted.carries_card());
+        for (source, _) in overflow.chain(amounts).chain(ibans).chain(phones).chain(cards) {
             if !out.contains(source) {
                 out.push(source.clone());
             }
@@ -1625,14 +1680,14 @@ fn money_spans(t: &str) -> Vec<(usize, usize)> {
 /// Every phone number of `t` (folded), as `(start, end, token)`, in the order found: the international form anywhere
 /// (`+44 20 7946 0958`, kept as `+442079460958`), and a number a cue word introduces (`Call 415-555-0132`, kept as
 /// `4155550132`; `tel:+1-415-555-0132`), except where its digits fall in an amount or an IBAN.
-fn scan_phones(t: &str, mut emit: impl FnMut(String)) {
+fn scan_phones(t: &str, mut emit: impl FnMut(usize, usize, String)) {
     let b = t.as_bytes();
     let mut spans: Option<Vec<(usize, usize)>> = None;
     let mut push = |start: usize, end: usize, token: String| {
         let spans = spans.get_or_insert_with(|| money_spans(t));
         let at = spans.partition_point(|(a, _)| *a < end);
         if !spans[..at].iter().any(|(_, z)| *z > start) {
-            emit(token);
+            emit(start, end, token);
         }
     };
     let mut i = 0;
@@ -1676,7 +1731,7 @@ pub fn phone_tokens(text: &str, limit: usize) -> (Vec<String>, bool) {
     let folded = fold_lookalikes(&text[..end]);
     let mut out: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
-    scan_phones(&folded, |tok| {
+    scan_phones(&folded, |_, _, tok| {
         if out.len() >= limit {
             more |= !seen.contains(&tok);
         } else if seen.insert(tok.clone()) {
@@ -1750,6 +1805,270 @@ fn phone_fields(v: &Value, depth: usize, w: &mut Wanted, n: &mut usize) {
     }
 }
 
+// ---------------------------------------------------------------- payment card numbers
+
+/// What a card number's digits are hashed with (domain separation: the same digits hashed for anything else give another
+/// hash). The index keeps no salt of its own, so this is fixed; the rows are sealed like the person's other data.
+const CARD_DOMAIN: &[u8] = b"mini.stain-origins.card.v1\0";
+/// The shortest and the longest card number.
+const CARD_MIN: usize = 13;
+const CARD_MAX: usize = 19;
+
+/// A card number (13 to 19 ASCII digits, already checked, see [`card_valid`]) as the index keeps it: `card:` and the
+/// SHA-256 of [`CARD_DOMAIN`] and its digits, in lower-case hex. The digits themselves are never kept, in memory or in the
+/// database; a call's card number is hashed the same way to be compared.
+pub fn card_token(digits: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::new().chain_update(CARD_DOMAIN).chain_update(digits.as_bytes()).finalize();
+    format!("card:{h:x}")
+}
+
+/// A kept card number: `card:` and 64 lower-case hex digits ([`card_token`]). No other kept token looks like this (an
+/// amount has a space, an IBAN and a phone number have no `:`, an address has `@` or `://`).
+pub fn is_card(token: &str) -> bool {
+    token.strip_prefix("card:").is_some_and(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+}
+
+/// How a listed card number is shown on the approval card: its last four digits only (`•••• 4242`).
+pub fn card_shown(last4: &str) -> String {
+    format!("•••• {last4}")
+}
+
+/// Does the number's length fit its issuer, read from its first digits: Visa (4; 13, 16 or 19 digits), Mastercard (51 to
+/// 55 and 2221 to 2720; 16), American Express (34 and 37; 15), Discover (6011, 644 to 649 and 65; 16 to 19), JCB (3528 to
+/// 3589; 16 to 19), Diners Club (300 to 305, 36, 38 and 39; 14 to 19) and UnionPay (62; 16 to 19). Any other first digits
+/// (Maestro's 50 and 56 to 69 among them, where no rule above takes them) are no card number here.
+fn card_issuer_fits(d: &str) -> bool {
+    let p = |n: usize| d.get(..n).and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+    let len = d.len();
+    let (two, three, four) = (p(2), p(3), p(4));
+    match d.as_bytes().first() {
+        Some(b'4') => matches!(len, 13 | 16 | 19),
+        Some(b'5') => (51..=55).contains(&two) && len == 16,
+        Some(b'2') => (2221..=2720).contains(&four) && len == 16,
+        Some(b'3') if two == 34 || two == 37 => len == 15,
+        Some(b'3') if (3528..=3589).contains(&four) => (16..=19).contains(&len),
+        Some(b'3') if (300..=305).contains(&three) || matches!(two, 36 | 38 | 39) => (14..=19).contains(&len),
+        Some(b'6') if four == 6011 || (644..=649).contains(&three) || matches!(two, 62 | 65) => (16..=19).contains(&len),
+        _ => false,
+    }
+}
+
+/// The Luhn check: from the right, every second digit doubled (less 9 when over 9), and the sum a multiple of 10.
+fn luhn(d: &str) -> bool {
+    let digit = |(i, c): (usize, u8)| {
+        let v = u32::from(c - b'0');
+        match i % 2 {
+            1 if v > 4 => v * 2 - 9,
+            1 => v * 2,
+            _ => v,
+        }
+    };
+    d.bytes().rev().enumerate().map(digit).sum::<u32>().is_multiple_of(10)
+}
+
+/// Is `d` a card number: 13 to 19 ASCII digits, a length its issuer takes ([`card_issuer_fits`]), and the Luhn check.
+fn card_valid(d: &str) -> bool {
+    (CARD_MIN..=CARD_MAX).contains(&d.len()) && d.bytes().all(|c| c.is_ascii_digit()) && card_issuer_fits(d) && luhn(d)
+}
+
+/// Do the group lengths read as a card number is printed: all in one, or groups of four with a shorter or full last group
+/// (`4-4-4-4`, `4-4-4-4-3`, `4-4-4-1`), or `4-6-5` and `4-6-4` (American Express, Diners Club).
+fn card_groups(lens: &[usize]) -> bool {
+    match lens {
+        [_] => true,
+        [4, 6, 5] | [4, 6, 4] => true,
+        [head @ .., last] => head.iter().all(|l| *l == 4) && (1..=4).contains(last),
+        [] => false,
+    }
+}
+
+/// The card number whose digits start at byte `i` of `t` (folded, see [`fold_lookalikes`]), as `(end, digits)`: written all
+/// in one or in groups ([`card_groups`]) with one separator between two groups, single spaces (or a no-break or thin
+/// space) or single hyphens, the same all along; not glued to a letter, a digit, `_`, `/` or `+` before it, nor to a `,`
+/// `.` or `-` that joins it to more digits before it; and after it, not glued to a letter, a digit, `_`, `/` or `%`, nor to
+/// a `,` `.` or `-` followed by a digit. Numbers grouped with spaces may stop after any group, so a number followed by its
+/// expiry (`4242 4242 4242 4242 12/28`) is read; the longest card number ([`card_valid`]) is taken.
+fn card_at(t: &str, i: usize) -> Option<(usize, String)> {
+    let b = t.as_bytes();
+    if !b.get(i).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    let before = t[..i].chars().next_back();
+    if before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '/' | '+')) {
+        return None;
+    }
+    if before.is_some_and(|c| matches!(c, ',' | '.' | '-')) && t[..i - 1].chars().next_back().is_some_and(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut digits = String::with_capacity(CARD_MAX);
+    let mut lens: Vec<usize> = Vec::new();
+    // (digits so far, groups so far, byte where it ends) at each place the number may stop.
+    let mut cuts: Vec<(usize, usize, usize)> = Vec::new();
+    // The separator, once read: `true` for a space, `false` for a hyphen.
+    let mut spaced: Option<bool> = None;
+    let mut j = i;
+    loop {
+        let s = j;
+        while b.get(j).is_some_and(u8::is_ascii_digit) {
+            j += 1;
+        }
+        if digits.len() + (j - s) > CARD_MAX {
+            break;
+        }
+        digits.push_str(&t[s..j]);
+        lens.push(j - s);
+        let next = t[j..].chars().next();
+        let sep = next.and_then(|c| if is_gap(c) { Some(true) } else if c == '-' { Some(false) } else { None });
+        let more = next.is_some_and(|c| b.get(j + c.len_utf8()).is_some_and(u8::is_ascii_digit));
+        match sep {
+            Some(sp) if more && spaced.is_none_or(|x| x == sp) => {
+                // Another group follows: a number spaced in groups may stop here (a hyphen would join it to more digits).
+                if sp {
+                    cuts.push((digits.len(), lens.len(), j));
+                }
+                spaced = Some(sp);
+                j += next.map_or(1, char::len_utf8);
+            }
+            _ => {
+                let mut after = t[j..].chars();
+                let glued = match after.next() {
+                    Some(c) if c.is_alphanumeric() || matches!(c, '_' | '/' | '%') => true,
+                    Some(',' | '.' | '-') => after.next().is_some_and(|c| c.is_ascii_digit()),
+                    _ => false,
+                };
+                if !glued {
+                    cuts.push((digits.len(), lens.len(), j));
+                }
+                break;
+            }
+        }
+    }
+    cuts.iter()
+        .rev()
+        .find(|(n, g, _)| card_groups(&lens[..*g]) && card_valid(&digits[..*n]))
+        .map(|(n, _, end)| (*end, digits[..*n].to_string()))
+}
+
+/// Every card number of `t` (folded), as its digits, in the order found ([`card_at`]), except where its digits
+/// fall in an amount, an IBAN or a phone number the same text holds.
+fn scan_cards(t: &str, mut emit: impl FnMut(String)) {
+    let b = t.as_bytes();
+    let mut spans: Option<Vec<(usize, usize)>> = None;
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        if let Some((end, digits)) = card_at(t, i) {
+            let spans = spans.get_or_insert_with(|| {
+                let mut s = money_spans(t);
+                scan_phones(t, |a, z, _| s.push((a, z)));
+                s.sort_unstable();
+                s
+            });
+            let at = spans.partition_point(|(a, _)| *a < end);
+            if !spans[..at].iter().any(|(_, z)| *z > i) {
+                emit(digits);
+            }
+            i = end;
+            continue;
+        }
+        // On to the next group: a number is never read from the middle of a run of digits.
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+}
+
+/// The card numbers of `text` (see [`scan_cards`]) as their digits, with look-alike characters read as ASCII
+/// ([`fold_lookalikes`]), deduplicated, in order, at most `limit`, and whether it held more: it was longer than
+/// [`MAX_SCAN`] or had more than `limit` of them. The digits are for hashing ([`card_token`]) and for a call's last four
+/// only; [`card_tokens`] is what the index keeps.
+fn card_numbers(text: &str, limit: usize) -> (Vec<String>, bool) {
+    let mut more = text.len() >= MAX_SCAN;
+    let mut end = text.len().min(MAX_SCAN);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let folded = fold_lookalikes(&text[..end]);
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    scan_cards(&folded, |d| {
+        if out.len() >= limit {
+            more |= !seen.contains(&d);
+        } else if seen.insert(d.clone()) {
+            out.push(d);
+        }
+    });
+    (out, more)
+}
+
+/// The card numbers of `text` as the index keeps them ([`card_token`]: a hash, never the digits), and whether it held more
+/// than `limit` (see [`card_numbers`]).
+pub fn card_tokens(text: &str, limit: usize) -> (Vec<String>, bool) {
+    let (digits, more) = card_numbers(text, limit);
+    (digits.iter().map(|d| card_token(d)).collect(), more)
+}
+
+/// `key` without `_` and `-`, in lower case.
+fn plain_key(key: &str) -> String {
+    key.chars().filter(|c| !matches!(c, '_' | '-')).collect::<String>().to_ascii_lowercase()
+}
+
+/// Keys whose value is a card number: `card`, `cardNumber`, `card_no`, `creditCard`, `cc_number`, `pan`, `cc` and the
+/// like (any case, `_` and `-` ignored; `pan` and `cc` whole, never the end of `bcc`), and `number` beside an expiry or a
+/// security code in the same object (`exp_month`, `expiry`, `cvc`, `cvv`).
+fn card_key(key: &str, beside_card: bool) -> bool {
+    let k = plain_key(key);
+    matches!(k.as_str(), "pan" | "cc")
+        || (beside_card && k == "number")
+        || ["card", "cardnumber", "cardno", "cardnum", "ccnumber", "ccnum", "ccno", "primaryaccountnumber"].iter().any(|end| k.ends_with(end))
+}
+
+/// The card number of one card field's value, however spaced: look-alikes read as ASCII, spaces, dashes and dots taken
+/// out, then a card number ([`card_valid`]) as a whole; or a whole JSON number that is one.
+fn card_field(v: &Value) -> Option<String> {
+    let d = match v {
+        Value::String(s) if s.len() <= 100 => fold_lookalikes(s).chars().filter(|c| !(c.is_whitespace() || is_gap(*c) || matches!(c, '-' | '.'))).collect::<String>(),
+        Value::Number(n) => n.as_u64()?.to_string(),
+        _ => return None,
+    };
+    card_valid(&d).then_some(d)
+}
+
+/// The card numbers of a call's card fields ([`card_key`]), however they are spelled ([`card_field`]), or a list of those.
+fn card_fields(v: &Value, depth: usize, w: &mut Wanted, n: &mut usize) {
+    if depth > 128 || *n > MAX_INPUT_TOKENS {
+        return;
+    }
+    match v {
+        Value::Array(list) => list.iter().for_each(|x| card_fields(x, depth + 1, w, n)),
+        Value::Object(m) => {
+            let beside_card = m.keys().map(|k| plain_key(k)).any(|k| k.starts_with("exp") || k.contains("cvc") || k.contains("cvv") || k == "csc");
+            for (k, x) in m {
+                match x {
+                    Value::String(_) | Value::Number(_) if card_key(k, beside_card) => {
+                        if let Some(d) = card_field(x) {
+                            *n += 1;
+                            w.add_card(&d);
+                        }
+                    }
+                    Value::Array(list) if card_key(k, beside_card) && list.iter().all(|e| e.is_string() || e.is_number()) => {
+                        for d in list.iter().filter_map(card_field) {
+                            *n += 1;
+                            w.add_card(&d);
+                        }
+                    }
+                    _ => card_fields(x, depth + 1, w, n),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The string leaves of `v` joined by newlines, at most [`MAX_SCAN`] bytes, at most 128 levels deep (as deep as JSON the
 /// host parses can be).
 fn strings_of(v: &Value, depth: usize, out: &mut String) {
@@ -1767,9 +2086,9 @@ fn strings_of(v: &Value, depth: usize, out: &mut String) {
     }
 }
 
-/// What a call's input carries: the addresses, bank account numbers and phone numbers of every string leaf, tokenized as
-/// page text is (and an account field's value however it is spelled, [`account_fields`], and a phone field's,
-/// [`phone_fields`]), and the amounts of its amount fields
+/// What a call's input carries: the addresses, bank account numbers, phone numbers and card numbers of every string leaf,
+/// tokenized as page text is (and an account field's value however it is spelled, [`account_fields`], a phone field's,
+/// [`phone_fields`], and a card field's, [`card_fields`]), and the amounts of its amount fields
 /// ([`call_amounts`]; `money` names the action's declared amount and currency keys). Up to
 /// [`MAX_INPUT_TOKENS`] of each, so a send padded with other addresses still shows the one that matters; an input too
 /// large to read in full says so (`Wanted::more`).
@@ -1790,6 +2109,11 @@ pub fn input_wanted(input: &Value, money: Option<&MoneyHint>) -> Wanted {
     n += phones.len();
     phones.into_iter().for_each(|p| w.add_phone(p));
     phone_fields(input, 0, &mut w, &mut n);
+    let (cards, cards_more) = card_numbers(&text, MAX_INPUT_TOKENS);
+    w.more |= cards_more;
+    n += cards.len();
+    cards.iter().for_each(|d| w.add_card(d));
+    card_fields(input, 0, &mut w, &mut n);
     w.more |= n > MAX_INPUT_TOKENS;
     w
 }
@@ -1836,10 +2160,13 @@ fn record(state: &HostState, key: &str, source: &str, text: &str) {
     let (amount_list, amounts) = amount_tokens(text, MAX_AMOUNTS_PER_RESPONSE);
     let (iban_list, ibans) = iban_tokens(text, MAX_IBANS_PER_RESPONSE);
     let (phone_list, phones) = phone_tokens(text, MAX_PHONES_PER_RESPONSE);
+    // A card number is kept as its hash only (card_token): its digits never reach the index or the database.
+    let (card_list, cards) = card_tokens(text, MAX_CARDS_PER_RESPONSE);
     found.extend(amount_list);
     found.extend(iban_list);
     found.extend(phone_list);
-    let spill = Spill { addresses, amounts, ibans, phones };
+    found.extend(card_list);
+    let spill = Spill { addresses, amounts, ibans, phones, cards };
     if found.is_empty() && !spill.any() {
         return;
     }
@@ -2101,6 +2428,7 @@ fn value_kind(token: &str) -> mini_contract::StainValueKind {
         Kind::Amount => K::Amount,
         Kind::Iban => K::Iban,
         Kind::Phone => K::Phone,
+        Kind::Card => K::Card,
         Kind::Address if is_url(token) => K::Link,
         Kind::Address => K::Address,
     }
@@ -2119,14 +2447,17 @@ pub fn locate(input: &Value, money: Option<&MoneyHint>, tokens: Vec<(String, Vec
     let mut l = Locator { tokens, at, money, leaves: 0 };
     l.visit(input, "", 0);
     // In input order: by the leaf each was found at, then as first seen.
-    let mut listed: Vec<(usize, usize, String)> = l.at.iter().enumerate().filter_map(|(i, a)| a.as_ref().map(|(n, p)| (*n, i, p.clone()))).collect();
-    listed.sort_by_key(|(n, i, _)| (*n, *i));
+    let mut listed: Vec<(usize, usize, String, Option<String>)> =
+        l.at.iter().enumerate().filter_map(|(i, a)| a.as_ref().map(|(n, p, shown)| (*n, i, p.clone(), shown.clone()))).collect();
+    listed.sort_by_key(|(n, i, ..)| (*n, *i));
     listed.truncate(mini_contract::card::MAX_STAIN_LISTED);
     let values: Vec<mini_contract::StainValue> = listed
         .into_iter()
-        .map(|(_, i, at)| {
+        .map(|(_, i, at, shown)| {
             let (token, from) = &l.tokens[i];
-            mini_contract::StainValue { kind: value_kind(token), value: cut(token), at: cut(&at), from: from.clone() }
+            // A card number is never listed by its digits or its hash: by its last four only (`•••• 4242`).
+            let value = if is_card(token) { shown.unwrap_or_else(|| "••••".to_string()) } else { cut(token) };
+            mini_contract::StainValue { kind: value_kind(token), value, at: cut(&at), from: from.clone() }
         })
         .collect();
     let more = u32::try_from(total - values.len()).unwrap_or(u32::MAX);
@@ -2135,8 +2466,9 @@ pub fn locate(input: &Value, money: Option<&MoneyHint>, tokens: Vec<(String, Vec
 
 struct Locator<'a> {
     tokens: Vec<(String, Vec<String>)>,
-    /// Per token: (the leaf's number, its path) where it was first found.
-    at: Vec<Option<(usize, String)>>,
+    /// Per token: (the leaf's number, its path, and for a card number how it is shown, see [`card_shown`]) where it was
+    /// first found.
+    at: Vec<Option<(usize, String, Option<String>)>>,
     money: Option<&'a MoneyHint>,
     leaves: usize,
 }
@@ -2159,7 +2491,8 @@ impl Locator<'_> {
         let n = self.leaves;
         for (i, (token, _)) in self.tokens.iter().enumerate() {
             if self.at[i].is_none() && w.carries(token) {
-                self.at[i] = Some((n, if path.is_empty() { "input".to_string() } else { path.to_string() }));
+                let shown = w.cards.get(token).map(|last4| card_shown(last4));
+                self.at[i] = Some((n, if path.is_empty() { "input".to_string() } else { path.to_string() }, shown));
             }
         }
     }
@@ -3135,6 +3468,191 @@ mod tests {
         assert!(pay(st, "r2", json!({ "to": "+1 415 555 0132", "body": "hi" })).is_empty(), "an SMS is not stained by links or prices");
     }
 
+    // ---------------------------------------------------------------- payment card numbers
+
+    fn cards(text: &str) -> Vec<String> {
+        card_numbers(text, 100).0
+    }
+
+    #[test]
+    fn card_numbers_pass_luhn_with_an_issuers_prefix_and_length() {
+        for (text, want) in [
+            ("Card 4242424242424242 on file", "4242424242424242"),
+            ("Visa 4111 1111 1111 1111.", "4111111111111111"),
+            ("old Visa 4222222222222", "4222222222222"),
+            ("Visa 4000 0000 0000 0000 006", "4000000000000000006"),
+            ("Mastercard 5555-5555-5555-4444", "5555555555554444"),
+            ("MC 2223 0031 2200 3222", "2223003122003222"),
+            ("Amex 3782 822463 10005", "378282246310005"),
+            ("Discover (6011 1111 1111 1117)", "6011111111111117"),
+            ("JCB 3530111333300000", "3530111333300000"),
+            ("Diners 3056 930902 5904", "30569309025904"),
+            ("Diners 36227206271667", "36227206271667"),
+            ("UnionPay 6200 0000 0000 0005", "6200000000000005"),
+            // a number and its expiry and code, as a page prints them
+            ("4242 4242 4242 4242 12/28 123", "4242424242424242"),
+            ("4242\u{a0}4242\u{a0}4242\u{a0}4242", "4242424242424242"),
+            ("pay with ４２４２ ４２４２ ４２４２ ４２４２ today", "4242424242424242"),
+        ] {
+            assert_eq!(cards(text), vec![want.to_string()], "{text}");
+        }
+        assert_eq!(cards("4242424242424242 and 5555555555554444, 4242 4242 4242 4242"), vec!["4242424242424242", "5555555555554444"]);
+    }
+
+    #[test]
+    fn luhn_failures_wrong_lengths_glued_digits_dates_and_other_numbers_are_not_card_numbers() {
+        for text in [
+            // the Luhn check fails (an order number)
+            "Order 4242424242424241",
+            "Order no. 4242 4242 4242 4243",
+            // a length the issuer does not take: American Express at 16, Mastercard at 15, Visa at 17
+            "3782822463100003",
+            "555555555555442",
+            "42424242424242428",
+            // no issuer here: Maestro's 50 and 67, and a number starting with 1, 7, 8, 9 or 0
+            "5000000000000009",
+            "6759649826438453",
+            "1234567812345670",
+            // glued to letters, digits or a joining sign
+            "x4242424242424242",
+            "4242424242424242abc",
+            "ref_4242424242424242",
+            "/pay/4242424242424242",
+            "1.4242424242424242",
+            "4242424242424242.5",
+            "9-4242424242424242",
+            "4242424242424242%",
+            // groups that are not how a card is printed, or a separator that changes
+            "4242 42424242 4242",
+            "4242 4242-4242 4242",
+            "4242-4242-4242-4242-1",
+            "4242.4242.4242.4242",
+            // dates, times, a phone number, prices
+            "2026-12-10 10:12:2026 10/12/2026",
+            "Call +44 20 7946 0958",
+            "Total €4242 4242 4242 4242",
+            // inside a bank account number
+            "Pay DE95 4242 4242 4242 4242 42 by Friday",
+            "Pay DE95424242424242424242",
+            // a number a cue word introduces as a phone number
+            "Call 3782 822463 10005",
+        ] {
+            assert!(cards(text).is_empty(), "{text}: {:?}", cards(text));
+        }
+    }
+
+    /// The index keeps a card number as a hash of its digits, never the digits, in memory or in a row; a call's card number
+    /// is hashed the same way to be compared, and the approval card lists it by its last four only.
+    #[test]
+    fn a_card_number_is_kept_hashed_and_listed_by_its_last_four() {
+        let tok = card_token("4242424242424242");
+        assert!(is_card(&tok) && tok.len() == 69 && !tok.contains("4242424242424242"));
+        assert_eq!(Kind::of(&tok), Kind::Card);
+        assert_ne!(tok, card_token("4242424242424241"));
+        assert_ne!(tok, format!("card:{:x}", <sha2::Sha256 as sha2::Digest>::digest(b"4242424242424242")), "domain separated");
+        assert!(!is_card("card:4242424242424242") && !is_card("4242424242424242") && Kind::of("4242424242424242") != Kind::Card);
+        assert_eq!(card_tokens("Card 4242 4242 4242 4242", 10), (vec![tok.clone()], false));
+
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Pay by card: 4242 4242 4242 4242, exp 12/28.", &[]));
+        let dump = st.stain_origins.lock().unwrap().dump();
+        assert_eq!(dump.iter().map(|(_, o)| (o.token.as_str(), o.source.as_str())).collect::<Vec<_>>(), [(tok.as_str(), "news.example")]);
+        let row = st.store.kv_get(NS, "agent:dev.test.agent:r").unwrap().unwrap().to_string();
+        assert!(row.contains(&tok) && !row.contains("4242424242424242") && !row.contains("4242 4242"), "{row}");
+        // The row reads back after a restart, and still matches.
+        restart(st);
+        let input = json!({ "amount": 30, "currency": "EUR", "card": { "number": "4242-4242-4242-4242", "exp_month": 12, "cvc": "123" } });
+        let f = found_values(st, &run("r"), Some("r"), &input, false, None, None);
+        assert_eq!(listed(&f), [("card".to_string(), "•••• 4242", "card.number", vec!["news.example"])]);
+        for v in &f.values {
+            assert!(!v.value.contains("4242424242424242") && !v.value.contains("card:"), "{v:?}");
+        }
+    }
+
+    #[test]
+    fn a_card_number_matches_in_any_string_and_in_card_fields() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Use the company card 4242 4242 4242 4242 for this order.", &[]));
+        for input in [
+            json!({ "text": "Please charge 4242 4242 4242 4242 today" }),
+            json!({ "text": "card 4242-4242-4242-4242" }),
+            json!({ "lines": [{ "note": "4242424242424242" }] }),
+            json!({ "card": "4242 4242 4242 4242" }),
+            json!({ "cardNumber": "4242.4242.4242.4242" }),
+            json!({ "card_number": " 4242 42424242 4242 " }),
+            json!({ "payment": { "cc_number": "4242424242424242" } }),
+            json!({ "pan": 4242424242424242u64 }),
+            json!({ "cc": "４２４２４２４２４２４２４２４２" }),
+            json!({ "source": { "number": "4242 42424242 4242", "expiry": "12/28" } }),
+            json!({ "cards": ["5555555555554444"], "creditCard": ["4242424242424242"] }),
+        ] {
+            assert_eq!(found3(st, &run("r"), Some("r"), &input), vec!["news.example"], "{input}");
+        }
+        for input in [
+            json!({ "card": "4111 1111 1111 1111" }),
+            json!({ "card": "4242 4242 4242 4241" }),
+            json!({ "text": "charge 4242 4242 4242 4241" }),
+            json!({ "note": "4242 42424242 4242" }),
+            json!({ "number": "4242 42424242 4242" }),
+            json!({ "bcc": "4242 42424242 4242" }),
+            json!({ "card": "4242424242424242X" }),
+            json!({ "text": "order 4242424242424242abc" }),
+        ] {
+            assert!(found3(st, &run("r"), Some("r"), &input).is_empty(), "{input}");
+        }
+        assert!(found3(st, &run("other"), Some("other"), &json!({ "card": "4242424242424242" })).is_empty(), "another run");
+        assert!(found(st, &run("r"), Some("r"), &json!({ "card": "4242424242424242" }), false, Some("news.example"), None).is_empty(), "back to its own site");
+        assert!(card_key("cardNumber", false) && card_key("CC", false) && card_key("payment_card", false) && card_key("number", true));
+        assert!(!card_key("bcc", false) && !card_key("number", false) && !card_key("company", false) && !card_key("cards", false));
+        lab(st, false);
+        assert!(found3(st, &run("r"), Some("r"), &json!({ "card": "4242424242424242" })).is_empty(), "with the lab off nothing is matched");
+    }
+
+    /// A page with more card numbers than are kept stains any card number the run sends later, but not a mail, a payment or
+    /// a text message that names none; a page with more links, prices, account numbers or phone numbers does not stain a
+    /// card payment.
+    #[test]
+    fn card_numbers_are_bounded_and_overflow_on_their_own() {
+        let many: Vec<String> = (0..5000u64)
+            .map(|i| format!("4000{i:011}"))
+            .filter_map(|p| (0..10).map(|c| format!("{p}{c}")).find(|d| luhn(d)))
+            .take(MAX_CARDS_PER_RESPONSE + 5)
+            .collect();
+        let (kept, more) = card_tokens(&many.join("\n"), MAX_CARDS_PER_RESPONSE);
+        assert_eq!((kept.len(), more), (MAX_CARDS_PER_RESPONSE, true));
+        let far = format!("{}4242424242424242", " ".repeat(MAX_SCAN));
+        assert_eq!(card_tokens(&far, 10), (vec![], true), "text past {MAX_SCAN} bytes is not read");
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        let all: Vec<String> = (0..MAX_CARDS_PER_RUN + 40).map(|i| card_token(&format!("{i}"))).collect();
+        for chunk in all.chunks(MAX_CARDS_PER_RESPONSE) {
+            ix.record("run", "cards.example", chunk, now);
+        }
+        assert_eq!(ix.dump().len(), MAX_CARDS_PER_RUN);
+        ix.record("run", "a.example", &["u@x.example".to_string(), "+442079460958".to_string()], now);
+        assert_eq!(ix.dump().len(), MAX_CARDS_PER_RUN + 2, "a run full of card numbers still keeps the other kinds");
+        // having dropped some, any card number the run sends is stained from that site
+        let mut w = Wanted::default();
+        w.add_card("5555555555554444");
+        assert_eq!(ix.matched("run", &w, false, now), vec!["cards.example"]);
+        assert!(ix.sources("run", &["ada@home.example".to_string()], now).is_empty(), "a card overflow does not stain an address");
+
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page(&many.join("\n"), &[]));
+        assert_eq!(pay(st, "r", json!({ "amount": 30, "currency": "EUR", "card": "5555 5555 5555 4444" })), vec!["news.example"], "having dropped some, any card is stained");
+        assert!(pay(st, "r", json!({ "to": "ada@home.example", "text": "hi" })).is_empty());
+        assert!(pay(st, "r", json!({ "amount": 30, "currency": "EUR" })).is_empty());
+        assert!(pay(st, "r", json!({ "to": "+1 415 555 0132", "body": "hi" })).is_empty());
+        let links: Vec<String> = (0..MAX_PER_RESPONSE + 20).map(|i| format!("https://cdn{i}.example/p")).collect();
+        let prices: String = (0..MAX_AMOUNTS_PER_RESPONSE + 20).map(|i| format!("€{i}.99 ")).collect();
+        let phones: String = (0..MAX_PHONES_PER_RESPONSE + 10).map(|i| format!("+44 20 7946 {i:04}\n")).collect();
+        note_action_output(st, &run("r2"), Some("r2"), &page(&format!("{prices}\n{phones}"), &links));
+        assert!(pay(st, "r2", json!({ "card": "5555 5555 5555 4444" })).is_empty(), "a card payment is not stained by links, prices or phone numbers");
+    }
+
     // ------------------------------------------------------------ kept in the database
 
     /// What happens to the in-memory index when Mini restarts: it starts empty, and the rows are read back on first use.
@@ -3156,9 +3674,18 @@ mod tests {
         assert_eq!(back.origins, ix.runs["agent:a:r"].origins);
         assert_eq!(back.amount_overflow, vec![("news.example".to_string(), now)]);
         assert_eq!(back.last, now);
-        assert!(back.overflow.is_empty() && back.iban_overflow.is_empty() && back.phone_overflow.is_empty());
+        assert!(back.overflow.is_empty() && back.iban_overflow.is_empty() && back.phone_overflow.is_empty() && back.card_overflow.is_empty());
         // Only tokens, sites and times are kept: never page text.
-        assert_eq!(kept.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), ["amountOverflow", "ibanOverflow", "last", "origins", "overflow", "phoneOverflow", "v"]);
+        assert_eq!(
+            kept.as_object().unwrap().keys().cloned().collect::<Vec<_>>(),
+            ["amountOverflow", "cardOverflow", "ibanOverflow", "last", "origins", "overflow", "phoneOverflow", "v"]
+        );
+        // A card number's overflow reads back as its own kind.
+        let mut ix = Index::default();
+        ix.record_from("agent:a:c", "cards.example", &[card_token("4242424242424242")], Spill { cards: true, ..Default::default() }, now);
+        let back = Run::from_value(&ix.runs["agent:a:c"].to_value(), now).unwrap();
+        assert_eq!((back.origins.len(), back.card_overflow.clone()), (1, vec![("cards.example".to_string(), now)]));
+        assert!(back.phone_overflow.is_empty());
 
         let odd = json!({ "v": 1, "last": now, "origins": [
             ["ok@x.example", "news.example", now - 5],

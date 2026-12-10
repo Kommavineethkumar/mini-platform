@@ -3546,6 +3546,13 @@
       "title": "Labs: Wake me later",
       "description": "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsGenUi",
+      "type": "boolean",
+      "title": "Labs: Answers you can press",
+      "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

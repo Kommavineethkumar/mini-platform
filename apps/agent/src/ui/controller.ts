@@ -79,6 +79,8 @@ import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
+import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
+import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
 import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
@@ -216,6 +218,8 @@ export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> 
 
 export class Controller {
   readonly store: AgentStore;
+  /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
+  readonly surfaceWaits = createSurfaceWaits(() => this.set({}));
   readonly memory: LazyMemoryEngine;
   /** The limit on runs at once, shared by every chat's session. */
   readonly slots: RunSlots;
@@ -375,6 +379,7 @@ export class Controller {
     this.progressPreviewScope = this.graphContextKey();
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     platform.stainWashes = (runId) => this.stainRecord(runId);
+    platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
     // Host storage where the SDK has it; `localStorage` only without (tests, the app run on its own).
     const stainKv = typeof (mini as { kv?: { get?: unknown } }).kv?.get === "function" ? platform.store : undefined;
@@ -497,6 +502,7 @@ export class Controller {
       model: pm.model,
       research: this.state.research,
       labsStain: cfg.labsStain,
+      labsGenUi: cfg.labsGenUi,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
@@ -2912,6 +2918,25 @@ export class Controller {
       .catch(() => undefined);
     if (this.effortPicked || !isEffort(saved)) return;
     this.set({ effort: saved, thinking: thinkingFor(saved) });
+  }
+
+  // ---------------------------------------------------------------- Labs: generative UI (core/surface.ts)
+
+  /**
+   * The person acted on a surface no run waits on: it goes to the agent as their next message. Once that is out, the
+   * step of the finished run keeps what they did, so the card reads as answered when the chat is opened again.
+   */
+  async surfaceActed(runId: string, stepId: string, acted: SurfaceActed, dataModel: SurfaceShown["dataModel"]): Promise<boolean> {
+    const shown = this.state.runs[runId]?.steps.find((x) => x.id === stepId)?.surface;
+    if (!shown || shown.acted) return false;
+    if ((await this.send(actionMessage(shown, acted, dataModel), { literal: true, attachments: [] })) !== true) return false;
+    const run = this.state.runs[runId];
+    if (!run || run.status === "running" || run.status === "waiting") return true;
+    const next = { ...run, steps: run.steps.map((x) => (x.id === stepId && x.surface ? { ...x, surface: { ...x.surface, dataModel, acted } } : x)) };
+    this.set({ runs: { ...this.state.runs, [runId]: next } });
+    // The message is out either way; a save that fails only leaves the card as it was first shown.
+    await this.store.saveRun(next).catch(() => undefined);
+    return true;
   }
 
   // ---------------------------------------------------------------- token budget
