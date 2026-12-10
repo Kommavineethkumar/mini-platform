@@ -2370,6 +2370,50 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     expect(input().value).toBe("Why did this fail?");
   });
 
+  it("flow AGT-04: a message sent while a run is going is asked about, and each answer goes to the run that way", async () => {
+    const { c, mini } = await setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    (mini as { capStream: unknown }).capStream = async function* () {
+      await gate;
+      yield { type: "text", text: "On it." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    const send = vi.spyOn(c, "send");
+    await show(c);
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input") ?? document.createElement("textarea");
+    const enter = async () => { await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
+    const pick = async (label: string) => {
+      const b = [...root.querySelectorAll<HTMLButtonElement>(".ag-steer-ask-pick")].find((x) => x.textContent === label);
+      expect(b, label).toBeDefined();
+      await act(async () => { b?.click(); });
+    };
+    await type(input(), "Compare the invoices");
+    await enter();
+    await until(() => expect(c.state.session.running).toBe(true));
+    await type(input(), "then tag them");
+    await enter();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".ag-steer-ask")).not.toBeNull();
+    await pick("Queue for next");
+    expect(send).toHaveBeenLastCalledWith("then tag them", { how: "queue", fromDraft: true });
+    await until(() => expect(c.state.session.queue).toMatchObject([{ text: "then tag them", how: "queue" }]));
+    await settle();
+    expect(root.querySelector(".ag-queue-chip")?.textContent).toContain("Queued:");
+    await type(input(), "ignore the cab expenses");
+    await enter();
+    await pick("Steer now");
+    expect(send).toHaveBeenLastCalledWith("ignore the cab expenses", { how: "steer", fromDraft: true });
+    expect(await send.mock.results[2]?.value).toBeTruthy();
+    await settle();
+    expect(input().value).toBe("");
+    // It went to the run as a steer: waiting for the run's next step, or already taken in by it.
+    const st = c.state.session;
+    expect(st.queue.some((q) => q.text === "ignore the cab expenses" && q.how === "steer") || !!st.steered?.length).toBe(true);
+    await act(async () => { release(); });
+    await idle(c);
+  });
+
   it("clears a /skill follow-up's draft and chips from the chat its new chat became while the skill was read, without re-queueing the session", async () => {
     const { c } = await setup();
     await act(async () => { c.newChat(); });
@@ -2396,6 +2440,10 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     c.set({ attachments: [{ kind: "terminal", label: "Terminal: npm test", text: "Error" } as never] });
     await type(input(), "/report Q3 numbers");
     await enter();
+    // Sent while the first run is going, the Agent asks steer or queue (flow AGT-04, its default): queue it.
+    const queue = [...root.querySelectorAll<HTMLButtonElement>(".ag-steer-ask-pick")].find((b) => b.textContent === "Queue for next");
+    expect(queue).toBeDefined();
+    await act(async () => { queue?.click(); });
     // The chat is created while the skill is still being read: the new chat becomes that chat.
     await act(async () => { releaseSave(); });
     await settle(20);

@@ -50,7 +50,7 @@ import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSe
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
-import { readSettings } from "../core/settings";
+import { readSettings, type FollowUpChoice } from "../core/settings";
 import { nightCrewOn } from "../core/nightcrew";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
@@ -637,9 +637,9 @@ export class Controller {
     return s ? s.snapshot : idleSession();
   }
 
-  /** What a message sent while a run is going does by default: queue it, or steer the run (the setting). */
-  followUpDefault(): FollowUp {
-    return readSettings(this.mini.settings).followUp;
+  /** What a message sent while a run is going does (the setting): ask each time (flow AGT-04), or queue it, or steer the run. */
+  followUpDefault(): FollowUpChoice {
+    return readSettings(this.mini.settings).followUpChoice;
   }
 
   maxSteps(): number {

@@ -559,7 +559,7 @@ button.bot-working-open:hover { background: var(--wash); }
   .msg-user-edit textarea { font-size: var(--fs-lg); }
 }
 @media (forced-colors: active) {
-  .bot-recovery, .bot-duties, .quiet-pill, .ensemble-badge, .bot-preview, .ask-choice, .run-limit, .bs-state-json { border: 1px solid CanvasText; }
+  .bot-recovery, .bot-duties, .quiet-pill, .ensemble-badge, .bot-preview, .ask-choice, .run-limit, .bs-state-json, .ag-steer-ask { border: 1px solid CanvasText; }
   .pick[aria-pressed="true"], .bot-create-template[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .bot-create-template, .bot-create-note, .bot-create-proposal, .bot-create-preview, .bots-template, .bots-card-open { border: 1px solid CanvasText; }
   .composer.drag, .drop-hint { outline: 2px dashed Highlight; }
@@ -982,6 +982,14 @@ button.todo-strip:hover { background: var(--hover); }
 .todo-bar > span { display: block; height: 100%; background: var(--agent); border-radius: var(--r-pill); }
 
 /* composer: unknown /command hint, editing a queued message */
+/* Flow AGT-04: Steer now / Queue for next, asked at the composer when a message is sent while a run is going */
+.ag-steer-ask { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin: 0 0 var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 0; border-radius: var(--r-lg); background: var(--agent-wash); font-size: var(--fs-sm); line-height: 1.4; }
+/* A floated legend lays out as an ordinary first line of the fieldset. */
+.ag-steer-ask-h { float: left; width: 100%; padding: 0; font-weight: var(--fw-semibold); color: var(--agent-ink); }
+.ag-steer-ask-q { clear: both; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-steer-ask-opts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+.ag-steer-ask-opt { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.ag-steer-ask-help, .ag-steer-ask-foot { font-size: var(--fs-meta); color: var(--muted); }
 .ag-slash-unknown { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25); font-size: var(--fs-meta); color: var(--warn-ink); }
 .ag-queue-chip.ag-queue-edit { height: auto; max-width: 100%; width: 100%; padding: var(--sp-1) var(--sp-15) var(--sp-1) 9px; border-radius: var(--r-lg); }
 .ag-queue-edit .inp { height: 24px; font-size: var(--fs-sm); }
