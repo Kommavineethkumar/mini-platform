@@ -99,6 +99,32 @@ describe("Bot Studio work settings", () => {
   });
 });
 
+it("offers a read-only retry when the first team queue load fails", async () => {
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const convs = [{ id: "b1", title: "Triage", bot: true }];
+  let state = { convs, sessions: {}, runs: {}, work: { team: true, loading: false, bots: [], error: "Team queue is unavailable." } } as unknown as UiState;
+  const workAct = vi.fn();
+  const row = { id: "b1", title: "Triage", registered: true, tasks: [task()] };
+  const loadWork = vi.fn(async () => {});
+  const c = { loadWork, workAct, scheduledRuns: async () => [], state } as unknown as Controller;
+  const show = () => render(<WorkView c={c} s={state} />, root);
+  await act(show);
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Team queue is unavailable.");
+  expect(root.textContent).not.toContain("No bots yet");
+
+  loadWork.mockImplementationOnce(async () => {
+    state = { ...state, work: { team: true, loading: false, bots: [row] } };
+    show();
+  });
+  loadWork.mockClear();
+  await act(() => button(root, "Check now")!.click());
+  expect(loadWork).toHaveBeenCalledTimes(1);
+  expect(workAct).not.toHaveBeenCalled();
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(root.textContent).toContain(row.tasks[0]!.title);
+});
+
 describe("the Work page's scheduled runs", () => {
   it("loads the replacement bot's queue even when the bot count is unchanged", async () => {
     const old: ScheduledRun = { id: "old", botId: "b1", triggerId: "daily", label: "Old bot check", scheduledAt: 1, queuedAt: 1 };
