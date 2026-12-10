@@ -88,12 +88,23 @@ describe("snapping a move", () => {
     expect(r.dx).toBeCloseTo(0); expect(r.dy).toBeCloseTo(16);
   });
 
-  it("a selection spread over several frames snaps to the canvas grid only", () => {
+  it("a selection spread over several frames snaps to neighbours in canvas space", () => {
     const l = board({ "f:1": { kind: "frame", x: 500, y: 300, w: 400, h: 300 }, "c:1": { x: 10, y: 10, parent: { id: "f:1", pos: "V" } }, "a:1": { x: 3, y: 5 }, "a:2": { x: 300, y: 5 } });
     const s = need(beginMove(l, ["a:1", "c:1"]));
-    expect([s.xs, s.ys]).toEqual([[], []]);
     expect(s.box).toEqual({ x: 3, y: 5, w: 607, h: 405 });
-    expect(snapMove(s, 2, 0, 1)).toEqual({ dx: 5, dy: 3, guides: [] });
+    expect(s.xs.some((x) => x.at === 700)).toBe(true); // the frame's centre line
+    const r = snapMove(s, 88, 0, 1); // right edge 698 → the frame's centre, 700
+    expect(r.dx).toBe(90);
+    expect(r.guides.some((g) => g.x1 === 700 && g.x2 === 700)).toBe(true);
+  });
+
+  it("in a spread selection, a rotated frame and what it holds offer no lines (not axis-aligned in the canvas)", () => {
+    const l = board({
+      "f:1": { kind: "frame", x: 500, y: 300, w: 400, h: 300, rot: 0.4 }, "c:1": { x: 10, y: 10, parent: { id: "f:1", pos: "V" } },
+      "a:1": { x: 3, y: 5 }, "a:2": { x: 3000, y: 5 },
+    });
+    const spread = need(beginMove(l, ["a:1", "c:1"]));
+    expect(spread.xs.some((x) => x.at > 400 && x.at < 1000)).toBe(false);
   });
 
   it("a frame selected with what it holds moves as the frame", () => {

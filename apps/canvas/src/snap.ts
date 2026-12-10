@@ -6,7 +6,7 @@
 import { boxOf, topLevel, type ParentId, type Rect, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
 import type { Ctx, Handle } from "./tools";
-import { apply, applyLinear, boxBounds, invert, localMatrix, type Mat } from "./transform";
+import { IDENTITY, apply, applyLinear, boxBounds, invert, localMatrix, multiply, type Mat } from "./transform";
 
 /** Grid pitch, in the units of the frame the selection lives in (canvas units at the root). */
 export const GRID = 8;
@@ -78,11 +78,42 @@ export function collectTargets(layout: Layout, parent: ParentId, moving: Readonl
   return { space: layout.space(parent), xs: sorted(xs), ys: sorted(ys), grid };
 }
 
-const NO_TARGETS = (grid: number): SnapTargets => ({ space: [1, 0, 0, 1, 0, 0], xs: [], ys: [], grid });
+/** Whether `m` keeps a box's edges on the canvas axes: no turn, or a quarter turn (edges swap axes). */
+const axisAligned = (m: Mat): boolean =>
+  (Math.abs(m[1]) < 1e-9 && Math.abs(m[2]) < 1e-9) || (Math.abs(m[0]) < 1e-9 && Math.abs(m[3]) < 1e-9);
 
 /**
- * Start snapping a move of `ids`. The top-level shapes of the selection must share a parent to snap to
- * neighbours; a selection spread over several frames snaps to the canvas grid only.
+ * The lines the neighbours of a selection spread over several frames offer, in canvas coordinates:
+ * the children of every frame the selection touches, and those frames themselves. Walks each such
+ * frame's children once, when the gesture starts; a pointer move still only searches the sorted lines.
+ * World-space edge snapping only means something for a box whose edges lie on the canvas axes, so a
+ * neighbour that is rotated, or that sits in a frame turned by anything but quarter turns, offers
+ * nothing and is skipped (it never produces a line that is not on screen).
+ */
+function collectWorldTargets(layout: Layout, parents: ReadonlySet<ParentId>, moving: ReadonlySet<ShapeId>, grid: number): SnapTargets {
+  const xs = new Map<number, SnapLine>(), ys = new Map<number, SnapLine>();
+  const add = (b: Rect) => {
+    for (const x of [b.x, b.x + b.w / 2, b.x + b.w]) addLine(xs, x, b.y, b.y + b.h);
+    for (const y of [b.y, b.y + b.h / 2, b.y + b.h]) addLine(ys, y, b.x, b.x + b.w);
+  };
+  for (const parent of parents) {
+    const space = layout.space(parent);
+    for (const id of layout.tree.children.get(parent) ?? []) {
+      if (moving.has(id)) continue;
+      const s = boxOf(layout.doc, id);
+      if (!s) continue;
+      const m = multiply(space, localMatrix(s));
+      if (axisAligned(m)) add(boxBounds(m, s.w, s.h));
+    }
+    const frame = parent === "root" ? undefined : boxOf(layout.doc, parent);
+    if (frame && axisAligned(space)) add(boxBounds(space, frame.w, frame.h));
+  }
+  return { space: IDENTITY, xs: sorted(xs), ys: sorted(ys), grid };
+}
+
+/**
+ * Start snapping a move of `ids`. A selection in one parent snaps in that parent's space; one spread over
+ * several frames snaps in canvas space, to the axis-aligned neighbours of every frame it touches.
  */
 export function beginMove(layout: Layout, ids: readonly ShapeId[], grid = GRID): MoveSnap | null {
   const top = topLevel(layout.tree, ids.filter((id) => layout.doc.has(id)));
@@ -99,7 +130,7 @@ export function beginMove(layout: Layout, ids: readonly ShapeId[], grid = GRID):
     return { ...collectTargets(layout, parent, new Set(top), grid), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
   }
   for (const id of top) grow(layout.bounds(id));
-  return { ...NO_TARGETS(grid), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+  return { ...collectWorldTargets(layout, new Set(parents), new Set(top), grid), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
 }
 
 /**
