@@ -297,7 +297,7 @@ function Welcome(c: Ctx & { onQuick: () => Promise<void>; note?: string; catalog
     <div class="onb-hello">
       <span class="onb-mark" aria-hidden="true">mi</span>
       <h1 class="t-head">Welcome to Mini</h1>
-      <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. Setup takes about a minute, and the sidebar fills in as you go.</p>
+      <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. Quick start sets everything up in one step. Get started lets you choose.</p>
       <div class="onb-hello-acts">
         <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-quick onClick={() => void quick()} disabled={busy} aria-describedby="onb-quick-what">
           {busy ? <><Spinner size={12} />Setting up…</> : <>Quick start<Icon name="right" size={13} /></>}

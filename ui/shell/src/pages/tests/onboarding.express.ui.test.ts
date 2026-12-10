@@ -87,6 +87,15 @@ describe("Welcome and the opening steps", () => {
     expect(m.install).toHaveBeenCalled();
   });
 
+  it("Get started still opens the guided flow, and the Welcome copy names Quick start as the default", async () => {
+    mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    expect(text()).toContain("Quick start sets everything up in one step");
+    await click(button(/^Get started/));
+    expect(text()).not.toContain("Welcome to Mini");
+    expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
+  });
+
   it("asks about a team after the name: three choices as a radio group, moved with the arrow keys", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
