@@ -16,6 +16,8 @@ pub mod binding;
 pub mod cap;
 pub mod clipboard;
 pub mod cookies;
+pub mod deeplink;
+pub mod dragout;
 pub mod drive;
 pub mod edge;
 mod engine_warmup;

@@ -459,6 +459,9 @@ pub enum ShellIpc {
     LaunchSystemApp { path: String },
     /// `{type:"clipboard.clear"}`: clear clipboard history and pasteboard.
     ClipboardClear,
+    /// `{type:"drag.files", paths:[…]}`: the shell's `dragstart` on items that are real files; start a native file drag
+    /// (macOS). The paths are checked against the active workspace's folder before anything is dragged ([`crate::dragout`]).
+    DragFiles { paths: Vec<String> },
     /// `{type:"menu.app", title, items}`: sync the focused Mini app's commands into the native App menu.
     AppMenuSync { title: String, items: Vec<AppMenuItem> },
     /// `{type:"log", level:"warn"|"error", text}`: a console warning or error of the shell itself (never of an app
@@ -522,6 +525,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         ShellIpc::Shortcut(_)
         | ShellIpc::LaunchSystemApp { .. }
         | ShellIpc::ClipboardClear
+        | ShellIpc::DragFiles { .. }
         | ShellIpc::PaletteClose
         | ShellIpc::PaletteReady
         | ShellIpc::PaletteDispatch { .. }
@@ -587,6 +591,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::WindowTile { .. } => "window.tile",
         ShellIpc::LaunchSystemApp { .. } => "launch.app",
         ShellIpc::ClipboardClear => "clipboard.clear",
+        ShellIpc::DragFiles { .. } => "drag.files",
         ShellIpc::AppMenuSync { .. } => "menu.app",
         ShellIpc::Log { .. } => "log",
         ShellIpc::Glass(_) => "glass",
@@ -1098,6 +1103,14 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::LaunchSystemApp { path })
         }
         Some("clipboard.clear") => Ok(ShellIpc::ClipboardClear),
+        Some("drag.files") => {
+            let list = v.get("paths").and_then(|x| x.as_array()).ok_or_else(|| MiniError::invalid("paths is required."))?;
+            if list.is_empty() || list.len() > crate::dragout::MAX_FILES {
+                return Err(MiniError::invalid("paths must name between one and 32 files."));
+            }
+            let paths = list.iter().map(|p| p.as_str().filter(|s| !s.is_empty() && s.len() <= crate::dragout::MAX_PATH && !s.chars().any(|c| c.is_control())).map(str::to_string)).collect::<Option<Vec<_>>>();
+            Ok(ShellIpc::DragFiles { paths: paths.ok_or_else(|| MiniError::invalid("a path is not valid."))? })
+        }
         Some("menu.app") => {
             let title = v.get("title").and_then(|x| x.as_str()).map(clean_text).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "App".to_string());
             let items = parse_app_menu_items(&v)?;
@@ -1688,6 +1701,12 @@ mod tests {
         assert!(parse(r#"{"type":"window.tile","op":"diagonal"}"#).is_err());
         assert_eq!(parse(r#"{"type":"system.launchApp","path":"/Applications/Safari.app"}"#).unwrap(), ShellIpc::LaunchSystemApp { path: "/Applications/Safari.app".into() });
         assert_eq!(parse(r#"{"type":"clipboard.clear"}"#).unwrap(), ShellIpc::ClipboardClear);
+        assert_eq!(parse(r#"{"type":"drag.files","paths":["a.txt","/x/b"]}"#).unwrap(), ShellIpc::DragFiles { paths: vec!["a.txt".into(), "/x/b".into()] });
+        for bad in [r#"{"type":"drag.files"}"#, r#"{"type":"drag.files","paths":[]}"#, r#"{"type":"drag.files","paths":[1]}"#, r#"{"type":"drag.files","paths":[""]}"#, r#"{"type":"drag.files","paths":["a\u0000"]}"#, r#"{"type":"drag.files","paths":"a"}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        let many = format!(r#"{{"type":"drag.files","paths":[{}]}}"#, vec![r#""a""#; 33].join(","));
+        assert!(parse(&many).is_err());
         assert_eq!(
             parse(r#"{"type":"menu.app","title":"Browser","items":[{"id":"newTab","label":"New Tab","shortcut":"t"},{"separator":true}]}"#).unwrap(),
             ShellIpc::AppMenuSync {
@@ -1980,6 +1999,7 @@ mod tests {
             ShellIpc::WindowTile { op: crate::window_state::TileOp::Left },
             ShellIpc::LaunchSystemApp { path: "/Applications/Calculator.app".into() },
             ShellIpc::ClipboardClear,
+            ShellIpc::DragFiles { paths: vec!["a.txt".into()] },
             ShellIpc::AppMenuSync { title: "Notes".into(), items: Vec::new() },
             ShellIpc::Log { error: false, text: "x".into() },
             ShellIpc::Glass(GlassIpc::Pointer { x: 1.0, y: 1.0 }),
