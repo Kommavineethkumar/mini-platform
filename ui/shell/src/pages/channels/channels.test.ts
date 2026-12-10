@@ -9,7 +9,20 @@ import { ChannelsPanel } from "./index";
 
 const TOKEN = "123456:AAH-secret-bot-token";
 const CODE = "MINI-7K3Q-9TWX";
-const telegram = (patch: Partial<Channel> = {}): Channel => ({ id: "telegram", name: "Telegram", state: "off", hasToken: false, enabled: false, accounts: [], ...patch });
+const HINT = "Create a bot with @BotFather in Telegram and paste its token here.";
+const telegram = (patch: Partial<Channel> = {}): Channel => ({
+  id: "telegram", name: "Telegram", state: "off", hasToken: false, enabled: false, accounts: [],
+  credentials: [{ key: "token", label: "Bot token", help: "" }], available: true, setupHelp: HINT, accountLabel: "Telegram ID", ...patch,
+});
+/** A platform that needs two secrets. */
+const slack = (patch: Partial<Channel> = {}) => telegram({
+  id: "slack", name: "Slack", accountLabel: "Member ID", setupHelp: "1. Create a Slack app.\n2. Turn on Socket Mode.",
+  credentials: [{ key: "appToken", label: "App-level token", help: "Starts with xapp-." }, { key: "botToken", label: "Bot token", help: "Starts with xoxb-." }], ...patch,
+});
+/** A platform that needs none: nothing to save, so the host says nothing is missing. */
+const messages = (patch: Partial<Channel> = {}) => telegram({
+  id: "imessage", name: "iMessage", hasToken: true, credentials: [], accountLabel: "Phone number or email", setupHelp: "Allow Mini to read Messages in System Settings.", ...patch,
+});
 const ready = (patch: Partial<Channel> = {}) => telegram({ state: "on", hasToken: true, enabled: true, bot: { handle: "mini_owner_bot" }, ...patch });
 
 let root: HTMLDivElement;
@@ -31,7 +44,7 @@ beforeEach(() => {
   vi.spyOn(api, "channels").mockImplementation(async () => ({ channels: structuredClone(channels) }));
   vi.spyOn(api, "setChannel").mockImplementation(async (id, body) => {
     const c = found(channels.find((x) => x.id === id), id);
-    if (body.token) Object.assign(c, { hasToken: true, enabled: true, state: "connecting", bot: { handle: "mini_owner_bot" } });
+    if (body.token || body.credentials) Object.assign(c, { hasToken: true, enabled: true, state: "connecting", bot: { handle: "mini_owner_bot" } });
     if (body.enabled !== undefined) Object.assign(c, { enabled: body.enabled, state: body.enabled ? "on" : "off" });
     return structuredClone(c);
   });
@@ -67,7 +80,7 @@ describe("Channels settings", () => {
   });
 
   it("draws one card per channel and gives an unknown platform a neutral hint", async () => {
-    channels = [telegram(), telegram({ id: "signal", name: "Signal" })];
+    channels = [telegram(), telegram({ id: "signal", name: "Signal", setupHelp: "" })];
     await mount();
     expect(root.querySelectorAll('input[type="password"]').length).toBe(2);
     expect(root.textContent).toContain("Paste the bot token for Signal here");
@@ -134,6 +147,19 @@ describe("Channels settings", () => {
     await click("Remove Telegram", dialog());
     expect(api.removeChannel).toHaveBeenCalledWith("telegram");
     expect(field("Bot token").value).toBe("");
+  });
+
+  it("offers Remove again when a removal left something behind", async () => {
+    // What the host lists after a removal that could not reach the portal: no credential, the inbox still there.
+    channels = [telegram({ webhook: { url: "https://portal.example/portal/v1/hooks/abc", verifyToken: "whv_secret" } })];
+    await mount();
+    expect(field("Bot token").value).toBe("");
+    expect(root.textContent).toContain("Removing Telegram did not finish");
+    await click("Remove");
+    await click("Remove Telegram", dialog());
+    expect(api.removeChannel).toHaveBeenCalledWith("telegram");
+    // Finished: nothing left, so nothing to remove.
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Save"]);
   });
 
   it("shows a pairing code with its expiry, and drops it once a pending account appears", async () => {
@@ -239,5 +265,149 @@ describe("Channels settings", () => {
     expect(api.setChannel).toHaveBeenCalledWith("telegram", { token: TOKEN });
     expect(root.innerHTML).not.toContain(TOKEN);
     expect(() => field("Bot token")).toThrow();
+  });
+
+  // ---- platforms that are not "one bot token": everything on the card comes from what the host says about them.
+
+  it("asks for every credential a platform needs, with its setup steps, and saves them together", async () => {
+    channels = [slack()];
+    await mount();
+    expect(root.querySelectorAll('input[type="password"]').length).toBe(2);
+    expect(root.textContent).toContain("1. Create a Slack app.");
+    expect(root.textContent).toContain("2. Turn on Socket Mode.");
+    expect(root.textContent).toContain("Starts with xapp-.");
+    expect(root.textContent).toContain("Starts with xoxb-.");
+    expect(root.textContent).not.toContain("BotFather");
+    // Every field is wanted before anything is sent.
+    await input("App-level token", "xapp-SECRET-A");
+    expect(button("Save").disabled).toBe(true);
+    await input("Bot token", " xoxb-SECRET-B ");
+    await click("Save");
+    expect(api.setChannel).toHaveBeenCalledTimes(1);
+    expect(api.setChannel).toHaveBeenCalledWith("slack", { credentials: { appToken: "xapp-SECRET-A", botToken: "xoxb-SECRET-B" } });
+    expect(root.innerHTML).not.toContain("SECRET");
+    expect(root.querySelector('input[type="password"]')).toBeNull();
+  });
+
+  it("empties every credential field while the request is still out, whatever the host answers", async () => {
+    channels = [slack()];
+    let seen: string[] = [];
+    vi.mocked(api.setChannel).mockImplementationOnce(async () => {
+      // The request is on its way and has not been answered: the page has drawn again by now.
+      await new Promise((r) => setTimeout(r, 5));
+      seen = [...root.querySelectorAll<HTMLInputElement>('input[type="password"]')].map((el) => el.value);
+      throw new HostError(400, { code: "invalid_input", message: "Slack rejected the credentials. Save new ones in Settings." });
+    });
+    await mount();
+    await input("App-level token", "xapp-SECRET-A");
+    await input("Bot token", "xoxb-SECRET-B");
+    await click("Save");
+    expect(seen).toEqual(["", ""]);
+    expect(root.textContent).toContain("Slack rejected the credentials. Save new ones in Settings.");
+    expect(root.innerHTML).not.toContain("SECRET");
+    expect(field("App-level token").value).toBe("");
+    expect(field("Bot token").value).toBe("");
+  });
+
+  it("shows the credential fields again when a several-field channel is in error", async () => {
+    channels = [slack({ hasToken: true, enabled: true, state: "error", error: "Slack rejected the credentials. Save new ones in Settings." })];
+    await mount();
+    expect(root.querySelectorAll('input[type="password"]').length).toBe(2);
+    expect(root.textContent).toContain("1. Create a Slack app.");
+  });
+
+  it("turns on a platform that needs no credential without asking for one", async () => {
+    channels = [messages()];
+    await mount();
+    expect(root.querySelector('input[type="password"]')).toBeNull();
+    expect(root.textContent).not.toContain("Save");
+    expect(root.textContent).toContain("Allow Mini to read Messages in System Settings.");
+    await click("iMessage");
+    expect(api.setChannel).toHaveBeenCalledWith("imessage", { enabled: true });
+    // Nothing is stored for it, so removing it does not speak of a token.
+    await click("Remove");
+    expect(dialog().textContent).toContain("This disconnects every account and ends their conversations.");
+    expect(dialog().textContent).not.toContain("token");
+  });
+
+  it("says what removing a channel deletes, in the platform's own words", async () => {
+    channels = [ready(), slack({ hasToken: true, enabled: true, state: "on" })];
+    await mount();
+    await click("Remove", found(root.querySelector('[data-setting="channel-telegram"]'), "the Telegram card"));
+    expect(dialog().textContent).toContain("This deletes the bot token from this Mac, disconnects every account and ends their conversations.");
+    await click("Cancel", dialog());
+    await click("Remove", found(root.querySelector('[data-setting="channel-slack"]'), "the Slack card"));
+    expect(dialog().textContent).toContain("This deletes the credentials from this Mac, disconnects every account and ends their conversations.");
+  });
+
+  it("lists a platform that cannot run here with the reason and nothing to press", async () => {
+    channels = [messages({ available: false, unavailableReason: "Needs macOS", hasToken: true }), telegram()];
+    await mount();
+    const card = found(root.querySelector('[data-setting="channel-imessage"]'), "the iMessage card");
+    expect(card.textContent).toContain("iMessage");
+    expect(card.textContent).toContain("Not available on this computer: Needs macOS");
+    expect(card.querySelectorAll("button, input").length).toBe(0);
+    expect(card.textContent).not.toContain("Allow Mini to read Messages");
+    // The other channels are untouched by it.
+    expect(field("Bot token").type).toBe("password");
+  });
+
+  it("lets a channel that can no longer run here be turned off, emptied and removed, and never turned on", async () => {
+    const since = new Date().toISOString();
+    channels = [messages({ available: false, unavailableReason: "Full Disk Access was withdrawn", enabled: true, state: "error", accounts: [
+      { id: "+15550100", name: "Vinny", state: "connected", since },
+      { id: "+15550111", state: "pending", since },
+    ] })];
+    await mount();
+    const card = found(root.querySelector('[data-setting="channel-imessage"]'), "the iMessage card");
+    expect(found(card.querySelector('[role="note"]'), "the notice").textContent).toBe("Not available on this computer: Full Disk Access was withdrawn");
+    // Nothing that would grant anything: no pairing, no Connect, no setup steps.
+    expect([...card.querySelectorAll("button")].map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["iMessage", "Remove", "Don't connect", "Disconnect"]);
+    expect(card.textContent).not.toContain("Allow Mini to read Messages");
+
+    await click("Disconnect");
+    expect(api.disconnectChannelAccount).toHaveBeenLastCalledWith("imessage", "+15550100");
+    await click("Don't connect");
+    expect(api.disconnectChannelAccount).toHaveBeenLastCalledWith("imessage", "+15550111");
+    await click("iMessage");
+    expect(api.setChannel).toHaveBeenLastCalledWith("imessage", { enabled: false });
+    // Nothing is left on it now: the bare notice again, with no switch to turn it back on.
+    expect(found(root.querySelector('[data-setting="channel-imessage"]'), "the iMessage card").querySelectorAll("button, input").length).toBe(0);
+  });
+
+  it("offers Remove for an unavailable channel that still holds a credential", async () => {
+    channels = [ready({ available: false, unavailableReason: "Sign in to a portal first", enabled: false, state: "off" })];
+    await mount();
+    expect(root.textContent).toContain("Not available on this computer: Sign in to a portal first");
+    expect((button("Telegram") as HTMLButtonElement).disabled).toBe(true);
+    expect(root.querySelectorAll("input").length).toBe(0);
+    await click("Remove");
+    await click("Remove Telegram", dialog());
+    expect(api.removeChannel).toHaveBeenCalledWith("telegram");
+  });
+
+  it("names an account's id as its platform does", async () => {
+    channels = [messages({ enabled: true, state: "on", accounts: [
+      { id: "+15550100", name: "Vinny", state: "pending", since: new Date().toISOString() },
+      { id: "vinny@example.com", state: "connected", since: new Date().toISOString() },
+    ] })];
+    await mount();
+    expect(root.textContent).toContain("Phone number or email +15550100");
+    expect(root.textContent).toContain("Connect it only if this account is yours: its Phone number or email must match the one your bot sent you in the chat.");
+    expect(root.textContent).toContain("Phone number or email vinny@example.com");
+    expect(root.textContent).not.toContain("iMessage ID");
+  });
+
+  it("shows the callback URL and verify token of a platform that delivers by webhook", async () => {
+    const webhook = { url: "https://portal.example/portal/v1/hooks/abc123", verifyToken: "whv_0123456789abcdef" };
+    channels = [telegram({ id: "whatsapp", name: "WhatsApp", state: "on", hasToken: true, enabled: true, webhook })];
+    await mount();
+    expect(root.textContent).toContain("Give WhatsApp this callback URL and verify token");
+    expect([...root.querySelectorAll("pre")].map((pre) => pre.textContent)).toEqual([webhook.url, webhook.verifyToken]);
+    // A platform with no webhook shows neither.
+    channels = [ready()];
+    await changed();
+    expect(root.textContent).not.toContain("callback URL");
+    expect(root.querySelectorAll("pre").length).toBe(0);
   });
 });

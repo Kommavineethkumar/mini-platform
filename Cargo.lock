@@ -2617,6 +2617,7 @@ dependencies = [
  "mini-trust",
  "rand 0.9.5",
  "reqwest",
+ "rusqlite",
  "rustls",
  "semver",
  "serde",

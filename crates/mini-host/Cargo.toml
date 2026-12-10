@@ -38,6 +38,8 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
 tokio = { workspace = true }
+# channels/imessage.rs: read the Mac's Messages database, read-only (already in the tree via mini-store).
+rusqlite = { workspace = true }
 axum = { workspace = true, features = ["original-uri"] }
 tower-http = { workspace = true }
 # relay/rpc.rs: dispatch one socket frame into the host router (already in the tree via axum).

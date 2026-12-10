@@ -427,12 +427,27 @@ export interface HostStatus { version: string; role: string; profile: string; up
 
 /** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
 export interface ChannelAccount { id: string; handle?: string; name?: string; state: "pending" | "connected"; since: string }
-/** A chat platform the agent can be reached from ("telegram"). The bot token is never part of it; `hasToken` says one is stored. */
+/** One secret a chat platform needs from the owner. `help` is one plain line on where to find it, or empty. Never carries a value. */
+export interface ChannelCredentialField { key: string; label: string; help: string }
+/**
+ * A chat platform the agent can be reached from. No credential value is ever part of it. `hasToken` says nothing more has to
+ * be saved before it can be turned on: every field of `credentials` is stored, or the platform has none.
+ */
 export interface Channel {
   id: string; name: string; state: "off" | "connecting" | "on" | "error"; error?: string; hasToken: boolean; enabled: boolean;
+  /** The secrets to ask for, in order. Empty for a platform that needs none. */
+  credentials: ChannelCredentialField[];
+  /** False when the platform cannot run on this computer; `unavailableReason` says why ("Needs macOS"). */
+  available: boolean; unavailableReason?: string;
+  /** Plain text on how to set the platform up, one step per line. May be empty. */
+  setupHelp: string;
+  /** What the platform calls an account's id ("Telegram ID"). */
+  accountLabel: string;
   bot?: { handle: string }; accounts: ChannelAccount[];
   /** A pairing code is live until `expiresAt` (RFC 3339). The code itself comes once, from `pairChannel`. */
   pairing?: { expiresAt: string };
+  /** For a platform that delivers by webhook: what to paste into the platform's settings so messages reach Mini. */
+  webhook?: { url: string; verifyToken: string };
 }
 /** A one-time pairing code, returned only when it is made. `expiresAt` is RFC 3339. */
 export interface ChannelPairing { code: string; expiresAt: string }
@@ -541,7 +556,7 @@ export const api = {
 
   // Channels: trusted shell controls; the bot token goes in and never comes back.
   channels: () => req<{ channels: Channel[] }>("GET", "/api/v1/channels"),
-  setChannel: (id: string, body: { token?: string; enabled?: boolean }) => req<Channel>("PUT", `/api/v1/channels/${encodeURIComponent(id)}`, body),
+  setChannel: (id: string, body: { token?: string; credentials?: Record<string, string>; enabled?: boolean }) => req<Channel>("PUT", `/api/v1/channels/${encodeURIComponent(id)}`, body),
   removeChannel: (id: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}`),
   pairChannel: (id: string) => req<ChannelPairing>("POST", `/api/v1/channels/${encodeURIComponent(id)}/pair`, {}),
   connectChannelAccount: (id: string, accountId: string) => req<unknown>("POST", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}/connect`, {}),

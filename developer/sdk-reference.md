@@ -335,7 +335,7 @@ Send the owner a message through the chat channels they connected in Settings â€
 | Member | What it does |
 | --- | --- |
 | `mini.channels.send(text: string, opts?: { channel?: string }): Promise<{ sent: number }>` | Send `text` to every connected account of every channel that is turned on, or only of `opts.channel` (`"telegram"`). `sent` is how many accounts it reached. Needs `channels.send`, which the install review marks as sensitive because the text leaves the computer. |
-| `mini.channels.list(): Promise<Channel[]>` | The channels: `id`, `name`, `state` (`"off"`, `"connecting"`, `"on"`, `"error"`), `error?`, `hasToken`, `enabled` and `accounts`. Needs `channels.read`. |
+| `mini.channels.list(): Promise<Channel[]>` | The channels: `id`, `name`, `state` (`"off"`, `"connecting"`, `"on"`, `"error"`), `error?`, `hasToken` (nothing more has to be saved before it can be turned on), `enabled`, `available` (false when the platform cannot run on this computer) and `accounts`. Needs `channels.read`. |
 
 **What the owner sees.** The line `From the app <name>:`, then your text exactly as sent, as plain text. `<name>` is your manifest name as one plain line of at most 48 characters; invisible and control characters are removed, and your app id is used if nothing visible is left. A text too long for one message of the chat platform arrives as several, and each starts with that line.
 

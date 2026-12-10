@@ -52,7 +52,7 @@ interface Connector { kind: "connector"; parent;   // same parent rules as a box
   from: End; to: End;                              // End = { shape: ShapeId; side: "top"|"right"|"bottom"|"left"|"auto" } | { x; y }
   route: "elbow" | "straight"; fromHead: Head; toHead: Head;  // Head = "none" | "arrow"
   stroke; text?;                                   // a box field on a connector is refused by validate; no connector joins a shape to itself
-  line?: "dashed" | "thick" }                      // absent = plain. Added in Canvas 0.3.0. From 0.3.0 a connector keeps keys it does not know (DECISIONS D71, D73)
+  line?: "dashed" | "thick" }                      // absent = plain. Added in Canvas 0.3.0. From 0.3.0 a connector keeps keys it does not know (DECISIONS D75, D77)
 // Board history (apps/canvas/src/history.ts): a second room beside the board's. Name: "canvas-history" for the shared board,
 // "canvas.past.<suffix>" for a copy board. One entry per moment:
 interface Moment { v: 1; at; by: string[]; base: MomentId | null; set: Record<ShapeId, Shape>; del: ShapeId[]; hidden?; note? }

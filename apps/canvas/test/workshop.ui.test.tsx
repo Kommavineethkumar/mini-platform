@@ -1477,6 +1477,51 @@ describe("a facilitated workshop", () => {
     expect(board.tasks.map(task => task.title)).toEqual(["Revised follow-up", "An onboarding checklist"]);
   });
 
+  it("does not publish when the facilitator closes the workshop during the preflight read", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let confirm!: () => void;
+    const held = new Promise<void>((resolve) => { confirm = resolve; });
+    let checks = 0;
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "GET" && path === "/me") {
+        if (++checks === 1) await held;
+        return { user: asha, workshopPublication: 1 } as T;
+      }
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    const follow = 'input[aria-label="Follow-up 1 title"]';
+    const owner = 'select[aria-label="Follow-up 1 owner"]';
+    await b.addIdea("Make onboarding shorter");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["Make onboarding shorter"]));
+    await a.click("Close voting");
+    await a.type(follow, "Write the checklist");
+    await a.choose(owner, ben.id);
+    const workshop = net.room(WORKSHOP_ROOM);
+    const writes = workshop.log.length;
+    try {
+      await a.click("Publish decision and tasks");
+      expect(checks).toBe(1);
+      await a.click("Close workshop");
+      await act(async () => { confirm(); await held; });
+      await tick(40);
+      expect(board.tasks).toEqual([]);
+      expect(workshop.log).toHaveLength(writes);
+      expect(sessionIn(net)?.publication).toBeUndefined();
+      expect(b.text()).toContain("Waiting for Asha to publish the decision.");
+
+      await act(() => render(null, a.host));
+      const reopened = await mountWorkshop(a.room, a.kv, asha, request);
+      await reopened.type(follow, "Write the checklist");
+      await reopened.choose(owner, ben.id);
+      await reopened.click("Publish decision and tasks");
+      await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+      expect(board.tasks.map(task => task.title)).toEqual(["Write the checklist", "Make onboarding shorter"]);
+    } finally { confirm(); }
+  });
+
   it("does not publish a Canvas decision while the input method is composing a follow-up", async () => {
     const net = relay();
     const board = fakeBoard();

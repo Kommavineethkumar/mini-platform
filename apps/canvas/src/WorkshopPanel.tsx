@@ -132,7 +132,7 @@ function WorkshopPane(p: WorkshopProps) {
                   <SavedBallot session={session} state={state} me={me} room={room} request={p.roomRequest} />}
               </>}
               {session.stage === "decide" && (facilitator
-                ? <Decide key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
+                ? <Decide isOpen={() => !closed.current} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
               {session.stage === "published" && <Published session={session} />}
               {facilitator && session.stage !== "published" && <Facilitate
@@ -606,7 +606,7 @@ interface FollowUpRow { title: string; assignee: string; due: string }
 const blankRow = (): FollowUpRow => ({ title: "", assignee: "", due: "" });
 
 /** The facilitator's last step: pick the decision, name its owners, publish. A started publication can be retried. */
-function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: readonly Person[]; request: PortalRequest | undefined; onProblem(s: string | null): void }) {
+function Decide(p: { isOpen(): boolean; room: WorkshopRoom; session: Session; me: Person; people: readonly Person[]; request: PortalRequest | undefined; onProblem(s: string | null): void }) {
   const { session: s, me } = p;
   const results = s.results ?? [];
   const saved = s.decision;
@@ -670,7 +670,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const reviewKey = (value: Decision) => JSON.stringify([
     value.idea, value.title, value.rationale, value.review, value.followUps.map(f => [f.title, f.assignee.id, f.assignee.name, f.due]),
   ]);
-  const live = () => active.current === p.room && p.room.status === "live" && !p.room.readOnly &&
+  const live = () => p.isOpen() && active.current === p.room && p.room.status === "live" && !p.room.readOnly &&
     p.room.scope.key === scopeKey && p.room.scope.self?.id === me.id;
   const mine = sessionId(me.id);
   const current = () => {
@@ -689,7 +689,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     await p.room.update(mine, published(latest.session, me, Date.now(), out.decisionTask, out.tasks), { ifSeq: seq });
   };
   const check = async () => {
-    if (sending.current || !base || !p.request || !pending || !saved) return;
+    if (!p.isOpen() || sending.current || !base || !p.request || !pending || !saved) return;
     const ticket = { cancellable: true, controller: new AbortController() };
     receiptCheck.current = ticket; setCheckingReceipt(true);
     p.onProblem(null); sending.current = true; setBusy(true); setRetryReady(undefined); clearRetryReview();
@@ -714,7 +714,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     }
   };
   const publish = async (retry = false) => {
-    if (sending.current || (!retry && composingDraft.current)) return;
+    if (!p.isOpen() || sending.current || (!retry && composingDraft.current)) return;
     if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
     if (retry) clearRetryReview();
     if (!base || !p.request) { p.onProblem("Publishing needs this board's Team board, on an organisation workspace."); return; }

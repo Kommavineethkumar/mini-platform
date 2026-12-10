@@ -678,6 +678,29 @@ it("distinguishes a failed output search from no matches and ignores an older qu
   expect(sheet()?.querySelector(".out-match")).toBeNull();
 });
 
+it("shows retention rather than search failure when Agent output is gone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const read = vi.fn().mockResolvedValueOnce("old held needle").mockResolvedValueOnce(undefined)
+    .mockResolvedValue("new exact needle");
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Retention search" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Retention search")!;
+  const input = () => byLabel<HTMLInputElement>("Search the full output", sheet())!;
+  await show("out:fixture:expired");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("old held needle"));
+  await type(input(), "needle");
+  await vi.waitFor(() => expect(input().disabled).toBe(true));
+  expect(sheet().textContent).toContain("This output is no longer kept.");
+  expect(sheet().textContent).not.toContain("Search failed");
+  expect(sheet().querySelector(".out-match")).toBeNull();
+  expect(read).toHaveBeenCalledTimes(2);
+
+  await show("out:fixture:current");
+  await type(input(), "needle");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("new exact needle"));
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
 it("retries the same failed output search without retyping or running anything", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = "first line\nneedle in the saved result";
@@ -746,6 +769,29 @@ it("keeps the latest search when an earlier output jump finishes late", async ()
   } finally {
     release();
   }
+});
+
+it("does not start a retained Load more action after closing full output", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "first output ".padEnd(20_000, "a") + "next page";
+  const read = vi.fn(async () => output);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Manual output" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Manual output")!;
+  const more = () => [...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more"))!;
+  await show("out:fixture:closed");
+  await vi.waitFor(() => expect(more()).toBeTruthy());
+  const retained = more();
+  await act(() => { btn("Close", sheet())!.click(); retained.click(); });
+  await settle(10);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  await show("out:fixture:reopened");
+  await vi.waitFor(() => expect(more()).toBeTruthy());
+  await click(more());
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(store.set).not.toHaveBeenCalled();
 });
 
 it("stops reading pages for a search jump when full output closes", async () => {
@@ -834,6 +880,37 @@ it("keeps saved-output matches and offers an exact retry when a jump cannot load
   expect(sheet()?.textContent).not.toContain("Could not load line 10,001");
   expect(read).toHaveBeenCalledTimes(4);
   expect(store.set).not.toHaveBeenCalled();
+});
+
+it("cannot copy the old page after Agent discovers that its saved output is gone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const fixture = "old first page ".padEnd(20_000, "a") + "old tail";
+  const clipboard = vi.fn(async (_text: string) => {});
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
+  cleanups.push(() => {
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+  const read = vi.fn().mockResolvedValueOnce(fixture).mockResolvedValueOnce(undefined).mockResolvedValueOnce("new output");
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Pruned output" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Pruned output")!;
+  const copy = (label: string) => byLabel<HTMLButtonElement>(label, sheet());
+  await show("out:fixture:pruned");
+  await vi.waitFor(() => expect(copy("Copy what is loaded")?.disabled).toBe(false));
+  const retained = copy("Copy what is loaded")!;
+  await click([...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+  await vi.waitFor(() => expect(sheet().textContent).toContain("This output is no longer kept."));
+  await click(retained);
+  await settle(10);
+  expect(clipboard).not.toHaveBeenCalled();
+  expect(copy("Copy output")?.disabled).toBe(true);
+
+  await show("out:fixture:kept");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("new output"));
+  await click(copy("Copy output"));
+  expect(clipboard).toHaveBeenCalledExactlyOnceWith("new output");
 });
 
 it("never copies blank output while loading or unavailable and copies only the confirmed page", async () => {

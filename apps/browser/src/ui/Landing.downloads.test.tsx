@@ -88,6 +88,21 @@ describe("Downloads land: unhappy paths", () => {
     expect(must(cards()[1]).textContent).toContain("a.pdf");
   });
 
+  it("does not copy a cleared download from an old shelf card", async () => {
+    on(true); await show();
+    await finish("old", "old.pdf", { private: true });
+    await act(() => { btn("Put old.pdf on the shelf").click(); });
+    await act(async () => { await L.openShelf(); });
+    const retained = btn("Copy the location of old.pdf");
+    await act(async () => { live.clearDownloads(); retained.click(); });
+    expect(copyText).not.toHaveBeenCalled();
+    expect(mini.ui.toast).not.toHaveBeenCalled();
+
+    await finish("new", "new.pdf", { private: true });
+    await act(async () => { btn("Copy the location of new.pdf").click(); });
+    expect(copyText).toHaveBeenCalledExactlyOnceWith("/Users/me/Downloads/new.pdf");
+  });
+
   it("says so when the location cannot be copied", async () => {
     vi.mocked(copyText).mockResolvedValueOnce(false);
     on(true); await show();

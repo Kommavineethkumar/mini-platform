@@ -341,9 +341,11 @@ describe("milestones", () => {
     await click([...must(sheet(), "sheet()").querySelectorAll(".ms-row")].find((r) => r.textContent?.includes("Release 1.4")));
     await type(document.getElementById("ms-title") as HTMLInputElement, "Release 1.4.1");
     await choose(document.getElementById("ms-status") as HTMLSelectElement, "closed");
+    const teammateDate = "2040-04-12";
+    must(milestones.find(m => m.id === "ms1"), "fixture milestone").dueDate = teammateDate;
     await click(button("Save", must(sheet(), "sheet()")));
-    expect(must(sent("PATCH", /^milestones\/ms1$/)[0], "sent(\"PATCH\", /^milestones\\/ms1$/)[0]").body).toMatchObject({ title: "Release 1.4.1", status: "closed" });
-    expect(must(sent("PATCH", /^milestones\/ms1$/)[0], "sent(\"PATCH\", /^milestones\\/ms1$/)[0]").body).not.toHaveProperty("dueDate"); // only edited fields are sent (ef1894df0)
+    expect(sent("PATCH", /^milestones\/ms1$/).map(write => write.body)).toEqual([{ title: "Release 1.4.1", status: "closed" }]);
+    expect(milestones.find(m => m.id === "ms1")?.dueDate).toBe(teammateDate);
     expect(must(sheet(), "sheet()").textContent).toContain("Closed");
 
     await click([...must(sheet(), "sheet()").querySelectorAll(".ms-row")].find((r) => r.textContent?.includes("Docs push")));
