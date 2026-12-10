@@ -46,6 +46,7 @@ import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { outcomeUnknown, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { MAX_SUBTASK_DEPTH } from "./work";
 import { extractToolImages, imageAttachment, userContent } from "./vision";
+import { chatKinOfRun } from "./kinFound";
 import {
   ACTIVATE_TOOLS,
   ASK_TOOL,
@@ -2498,7 +2499,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
 
     // Keys that keep parallel runs apart (the run's own browser tab, its run id), then the call with the run's mode: the host
     // applies the mode as a downgrade only (CR A4), so a page that dropped this run to Ask holds for every later call.
-    let scoped = guard.scope(action, input ?? {}, runId, run.title);
+    let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
     // A routine or a digest the agent makes is in the person's time zone, not UTC: the device's offset goes with every call
     // whose schema takes one and that the model left blank.
     if (opts.tzOffsetMinutes !== undefined && takesTz(action) && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {

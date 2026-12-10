@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { redactSecrets } from "../common/redact";
 import type { ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, textPx } from "@mini/kit";
+import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
@@ -15,6 +15,7 @@ import { useLoad, useVisiblePoll, useWatch } from "../common/hooks";
 import { activityTick } from "../../state";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
+import { whyFailed } from "./whyFailed";
 import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, exportPayload, heatDays, kindLabel, resultView, ruleFromEvent, summarize, type ActorFilter, type RangeKey } from "./logic";
 
 export function ActivityPage(props: PageProps) {
@@ -47,6 +48,10 @@ export function ActivityPage(props: PageProps) {
   const selected = all.find((e) => e.id === sel);
   // Pre-mended, STA-07: a refused action says which rule stopped it and opens that rule in the Trust ledger.
   const denial = labPremended.value && selected?.result === "denied" ? readDenial(selected.detail?.error) : undefined;
+  // Pre-mended (STA-14, STA-17, STA-21 in the record): a failed action says why, what is safe and the one thing to do. Its
+  // one button only opens a page; nothing here runs the action again.
+  const why = labPremended.value && selected && !denial ? whyFailed(selected) : undefined;
+  const whyFix = why?.fix;
   const total = sum.allowed + sum.denied;
 
   const appOptions = [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? id }))];
@@ -98,9 +103,16 @@ export function ActivityPage(props: PageProps) {
                 { key: "t", title: "Time", width: 110, render: (e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span> },
                 { key: "who", title: "Who", width: 170, render: (e) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}</span> },
                 { key: "what", title: "What", render: (e) => <span title={e.summary}>{e.summary}</span> },
-                { key: "dec", title: "Result", width: 160, render: (e) => { const r = resultView(e); return <Pill kind={r.kind}>{r.text}</Pill>; } },
+                { key: "dec", title: "Result", width: 160, render: (e) => {
+                  const r = resultView(e);
+                  // Pre-mended, STA-21: a read Mini refused while locked was not a failure, so the list says so.
+                  const refused = labPremended.value ? whyFailed(e)?.pill : undefined;
+                  return refused ? <Pill kind="warn">{refused}</Pill> : <Pill kind={r.kind}>{r.text}</Pill>;
+                } },
               ]} />}
-        {events.error && events.data && <ErrorNote error={events.error} />}
+        {events.error && events.data && (labPremended.value
+          ? <div class="hint" role="status" data-stale="true">Mini could not refresh the activity log, so the newest events may be missing. Nothing was changed, since Mini was only reading. It tries again by itself.</div>
+          : <ErrorNote error={events.error} />)}
       </Body>
 
       {selected && (
@@ -114,12 +126,19 @@ export function ActivityPage(props: PageProps) {
             ["Who", `${actorLabel(selected.actor, names)}${actorSub(selected.actor, names) ? ` · ${actorSub(selected.actor, names)}` : ""}`],
             ...(selected.action ? [["Action", <span class="mono">{selected.action}</span>] as [string, any]] : []),
             ...(selected.appId ? [["App", names[selected.appId] ?? selected.appId] as [string, any]] : []),
-            ["Result", resultView(selected).text],
+            ["Result", why?.pill ?? resultView(selected).text],
             ...(selected.task ? [["Run", <span class="mono">{selected.task}</span>] as [string, any]] : []),
             ...(selected.context?.workspace ? [["Workspace", selected.context.workspace] as [string, any]] : []),
           ]} />
           {denial && <DenialCard denial={denial} title="Why it was not allowed" level={3}
             onOpen={(line, to) => props.navigate("settings", denialTarget({ line, to }))} orgNameOf={(id) => orgName(tree.data, id)} context={selected.context} />}
+          {why && (
+            <ErrorCard title="Why it did not work" level={3} tone={why.tone}
+              happened={why.happened} safe={why.safe} todo={why.todo}
+              action={whyFix && { label: whyFix.label, icon: "right", onClick: () => props.navigate(whyFix.page, whyFix.params) }}
+              details={why.details}
+              attrs={{ "data-why": why.kind }} />
+          )}
           <div>
             <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Detail</div>
             <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>

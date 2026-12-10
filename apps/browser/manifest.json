@@ -70,6 +70,11 @@
           "incognito": {
             "type": "boolean",
             "description": "Open the page in a private agent tab that keeps no cookies or history after it closes. Use it for a task that must leave nothing behind."
+          },
+          "kinFrom": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Filled in by Mini with the chat this task runs in, so the sidebar can show which chat a new agent tab came from. Leave it out."
           }
         },
         "required": [

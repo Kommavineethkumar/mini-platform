@@ -40,6 +40,7 @@ import { focusFrontView } from "./focusReturn";
 import { LIFTABLE_REASONS, desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld, whenOcclusionReady } from "../state/occlusion";
 import { overlapsAny, seamHoldWanted, type Box } from "../state/seamsOcclusion";
 import "./tideLine.css";
+import { noticeSourceMark } from "./tideSource";
 
 /** How high the line rises: one step per missed notice, up to this many (2 px, then 1 px more each). */
 export const TIDE_LEVELS = 5;
@@ -467,8 +468,11 @@ function TideRow({ g, now, pane, onOpen, beside, onBeside, onRun, onDone, onKeep
   const whyId = useId();
   const t = g.item;
   const a = tideAction(t, now);
-  const from = t.source ? `From ${appName(t)}` : "";
-  const meta = [agoText(now - t.missedAt), from, g.times > 1 ? `${g.times} times` : "", a?.live ? `${t.action} for ${leftText(a.left)} more` : "", g.kept ? "Kept" : ""].filter(Boolean).join(" · ");
+  // Where it came from, in words and the app's hue, as its toast said it (frame/tideSource.tsx).
+  const mark = t.source ? noticeSourceMark(t, (id) => appById.value.get(id)?.manifest.name) : undefined;
+  const from = mark ? `From ${mark.name}` : "";
+  const rest = [g.times > 1 ? `${g.times} times` : "", a?.live ? `${t.action} for ${leftText(a.left)} more` : "", g.kept ? "Kept" : ""].filter(Boolean).join(" · ");
+  const meta = [agoText(now - t.missedAt), from, rest].filter(Boolean).join(" · ");
   const label = g.times > 1 ? `${t.text} (${g.times} times)` : t.text;
   const swipe = dx ? tideSwipe(dx) : null;
   const cue = swipe === "done" ? "Done" : swipe === "keep" ? (g.kept ? "Stop keeping" : "Keep") : null;
@@ -484,7 +488,9 @@ function TideRow({ g, now, pane, onOpen, beside, onBeside, onRun, onDone, onKeep
       <span class="tide-ic"><Icon name={t.icon ?? "check"} size={14} /></span>
       <span class="tide-body">
         <span class="tide-text">{t.text}</span>
-        <span class="tide-when">{meta}</span>
+        {mark
+          ? <span class="tide-when">{agoText(now - t.missedAt)} · <span class="tide-src-dot" aria-hidden="true" style={{ "--src-hue": String(mark.hue) }} />{from}{rest ? ` · ${rest}` : ""}</span>
+          : <span class="tide-when">{meta}</span>}
         {a && !a.live && <span id={whyId} class="tide-why">{a.why}</span>}
         {pane && "why" in pane && <span class="tide-why tide-gone">{pane.why}</span>}
         {beside && "why" in beside && <span class="tide-why tide-room">{beside.why}</span>}
