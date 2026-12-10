@@ -505,7 +505,14 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
   await choose(siblingShare);
   await click("Preview result attachment");
   await vi.waitFor(() => expect(button("Attach reviewed result")).toBeTruthy());
-  await choose(expectedShare);
+  await act(() => {
+    const select = need(row.querySelector("select"), "share select");
+    const stale = need(button("Attach reviewed result"), "old attachment button");
+    select.value = expectedShare;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    stale.click();
+  });
+  expect(button("Confirm result attachment")).toBeUndefined();
   expect(button("Attach reviewed result")).toBeUndefined();
   await click("Preview result attachment");
   await vi.waitFor(() => expect(shown()).toContain("Reviewed result · Agreement revision 1"));

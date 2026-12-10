@@ -16,6 +16,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
 }) {
   const [choices, setChoices] = useState<Choice[]>();
   const [selected, setSelected] = useState("");
+  const selectedNow = useRef("");
   const [preview, setPreview] = useState<api.PartnerResultPreview>();
   const [pending, setPending] = useState<api.PartnerResultPreview>();
   const [result, setResult] = useState<api.PartnerResultReceipt["result"]>();
@@ -47,6 +48,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
     finally { locked.current = false; if (live.current) setBusy(false); }
   }
   async function open() {
+    selectedNow.current = "";
     setResult(undefined); setChoices(undefined); setPreview(undefined); setSelected("");
     const saved = receipt(await api.attachedPartnerResult(account, org, requestId));
     if (!live.current) return;
@@ -64,11 +66,12 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
   }, []);
 
   async function review() {
-    if (!choices?.some(c => c.id === selected)) return;
+    const share = selectedNow.current;
+    if (!choices?.some(c => c.id === share)) return;
     setPreview(undefined);
-    const r = await api.previewPartnerResult(account, org, requestId, selected);
+    const r = await api.previewPartnerResult(account, org, requestId, share);
     if (!live.current) return;
-    if (r?.state !== "resultPreviewOnly" || r.requestId !== requestId || r.shareId !== selected ||
+    if (r?.state !== "resultPreviewOnly" || r.requestId !== requestId || r.shareId !== share ||
         !validArtifact(r) || !exactAgreement(r.agreement) || !digest(r.resultDigest) || r.workStarted !== false) {
       throw new Error("Portal did not confirm the exact share and agreement.");
     }
@@ -82,6 +85,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
     setResult(saved); setPending(undefined); setPreview(undefined);
   }
   async function confirm(expected: api.PartnerResultPreview) {
+    if (expected.shareId !== selectedNow.current) return;
     const ok = await confirmDialog({ title: "Attach this reviewed result?", body: "This links the existing share to this agreement. It does not send another message, change access or accept the result.",
       confirmLabel: "Confirm result attachment", danger: false });
     if (!ok || !live.current) return;
@@ -149,7 +153,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
     {result === null && choices && !pending && (choices.length ? <>
       <Select label="Existing partner share" value={selected} disabled={busy}
         options={[{ value: "", label: "Choose a share" }, ...choices.map(c => ({ value: c.id, label: c.label }))]}
-        onChange={value => { if (!locked.current) { setSelected(value); setPreview(undefined); setError(""); } }} />
+        onChange={value => { if (!locked.current) { selectedNow.current = value; setSelected(value); setPreview(undefined); setError(""); } }} />
       <Button disabled={busy || !selected} onClick={() => void action(review)}>Preview result attachment</Button>
       {preview && <Section title={`Reviewed result · Agreement revision ${preview.agreement.revision}`}>
         <ArtifactDetails artifact={preview} />

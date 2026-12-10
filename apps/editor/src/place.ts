@@ -57,6 +57,8 @@ export interface Places {
   pins: PinnedFile[];
   /** The pin given up last by Unpin (with its spot and more places), kept for PLACE_UNDO_MS so Undo can pin it again. */
   given?: { pin: PinnedFile; at: number };
+  /** Copies Passing paper made (Kin `forked`, `ForkedFile`). */
+  forks?: ForkedFile[];
 }
 /** Another place kept in a pinned file, by an id of the Editor's own (letters and digits). */
 export interface MorePlace { id: string; spot: FileSpot }
@@ -67,6 +69,14 @@ export const MAX_MORE_PLACES = 3;
 export const PLACE_UNDO_MS = 60_000;
 /** The action Mini's Undo sends after Unpin gave a place up (CONTRACT § 3.4, "Giving a place back"). */
 export const UNDO_PLACE = "undoPlace";
+/**
+ * Kin `forked`: a file Passing paper's Copy made (`view.duplicate`, duplicate.ts) and the file it was copied from, both workspace
+ * paths the Editor chose itself when the person pressed Copy, never from the request. Kept with the places so the copy names its
+ * original for as long as it lives; the published link needs both to be pinned rows (`sidebarEntries`).
+ */
+export interface ForkedFile { path: string; from: string; /** When the copy was made (ms). */ at: number }
+/** Copies remembered per workspace (the oldest goes first). */
+export const MAX_FORKS = 100;
 
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1;
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -136,6 +146,7 @@ function readPin(p: Partial<PinnedFile> | null | undefined): PinnedFile | null {
 export function readPlaces(raw: unknown): Places {
   const v = raw as { v?: unknown; pins?: unknown; given?: unknown } | null | undefined;
   if (!v || typeof v !== "object" || v.v !== 1 || !Array.isArray(v.pins)) return { v: 1, pins: [] };
+  const forks = readForks((v as { forks?: unknown }).forks);
   const seen = new Set<string>();
   const pins: PinnedFile[] = [];
   for (const raw of v.pins as Partial<PinnedFile>[]) {
@@ -147,12 +158,42 @@ export function readPlaces(raw: unknown): Places {
   const g = v.given as { pin?: Partial<PinnedFile>; at?: unknown } | null | undefined;
   const at = g && typeof g === "object" && isTime(g.at) ? g.at : null;
   const given = at !== null ? readPin(g?.pin) : null;
-  return { v: 1, pins: pins.slice(-MAX_PINS), ...(given && at !== null ? { given: { pin: given, at } } : {}) };
+  return { v: 1, pins: pins.slice(-MAX_PINS), ...(given && at !== null ? { given: { pin: given, at } } : {}), ...(forks.length ? { forks } : {}) };
+}
+
+/** Kept copies read back defensively: both paths ones a row could carry, never a file copied from itself, the newest per copy. */
+function readForks(raw: unknown): ForkedFile[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ForkedFile[] = [];
+  for (const f of raw as Partial<ForkedFile>[]) {
+    if (!f || typeof f.path !== "string" || typeof f.from !== "string" || !pinnable(f.path) || !pinnable(f.from) || f.path === f.from || typeof f.at !== "number") continue;
+    const at = out.findIndex((x) => x.path === f.path);
+    if (at >= 0) out.splice(at, 1);
+    out.push({ path: f.path, from: f.from, at: f.at });
+  }
+  return out.slice(-MAX_FORKS);
+}
+
+/** The forks kept with `places`, as a spread: none when there are none. */
+const keepForks = (places: Places) => (places.forks?.length ? { forks: places.forks } : {});
+
+/** The places remembering that `path` is a copy of `from` (Passing paper's Copy); a path that could not be a row is left out. */
+export function withFork(places: Places, path: string, from: string, now = Date.now()): Places {
+  if (!pinnable(path) || !pinnable(from) || path === from) return places;
+  const forks = [...(places.forks ?? []).filter((f) => f.path !== path), { path, from, at: now }].slice(-MAX_FORKS);
+  return { ...places, forks };
+}
+
+/** The places forgetting that `path` is a copy (the copy was taken back). */
+export function withoutFork(places: Places, path: string): Places {
+  const forks = (places.forks ?? []).filter((f) => f.path !== path);
+  const { forks: _old, ...rest } = places;
+  return forks.length ? { ...rest, forks } : rest;
 }
 
 /** `places` with its pins replaced (at most MAX_PINS), keeping the pin given up last (for Undo) unless `given` says otherwise (null: none). */
 const withPins = (places: Places, pins: PinnedFile[], given: Places["given"] | null = places.given): Places =>
-  ({ v: 1, pins: pins.slice(-MAX_PINS), ...(given ? { given } : {}) });
+  ({ v: 1, pins: pins.slice(-MAX_PINS), ...(given ? { given } : {}), ...keepForks(places) });
 
 /** The places with `path` pinned (its spot replaced when one is given), newest pin last, at most MAX_PINS. Its more places stay. */
 export function withPin(places: Places, path: string, spot: FileSpot | null, now = Date.now()): Places {
@@ -354,8 +395,11 @@ export function placeActions(place: PlaceState, more: readonly MorePlaceState[] 
 
 /** A pinned file as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). Structural type: no imports from the sdk. */
 export interface FileEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: FileKin[] }
-/** Kin (CONTRACT § 3.4 `from`): where a pinned file was opened from this session, another app's row. Ids only. */
-export interface FileKin { rel: "opened"; id: string; appId?: string }
+/**
+ * Kin (CONTRACT § 3.4 `from`): where a pinned file was opened from this session, another app's row (`opened`), or the pinned
+ * file a copy was made from (`forked`, same app). Ids only.
+ */
+export interface FileKin { rel: "opened" | "forked"; id: string; appId?: string }
 
 /** How a pinned file stands now: its place state, or `missing` when the file is no longer in the folder. */
 export type PinStatus = PlaceState | "missing";
@@ -363,7 +407,9 @@ export type PinStatus = PlaceState | "missing";
 /**
  * Pinned files, newest pin first, for the sidebar's "Editor" section. The title is the file's name (with its folder when two
  * pins share a name); the subtitle its folder, led by "Your spot here moved" when the file lost the kept spot. Never the spot.
- * `kinOf` gives the rows another app opened the file from (Kin), carried as the row's `from`.
+ * `kinOf` gives the rows another app opened the file from (Kin), carried as the row's `from`. A copy Passing paper made names
+ * the file it was copied from first (`forked`), only while both are in the folder and that file is pinned too: a file unpinned,
+ * deleted or moved has no row the sidebar could name, so the link goes.
  */
 export function sidebarEntries(
   places: Places,
@@ -374,12 +420,16 @@ export function sidebarEntries(
   const pins = [...places.pins].reverse();
   const names = new Map<string, number>();
   for (const p of pins) names.set(basename(p.path), (names.get(basename(p.path)) ?? 0) + 1);
+  const statuses = new Map(pins.map((p) => [p.path, statusOf(p)] as const));
+  const forkOf = new Map((places.forks ?? []).map((f) => [f.path, f.from] as const));
   return pins.map((p) => {
     const name = basename(p.path), dir = dirname(p.path);
-    const status = statusOf(p);
+    const status = statuses.get(p.path) ?? null;
     const where = dir || "Workspace folder";
     const sub = status === "missing" ? `Not in the folder now · ${where}` : status === "moved" ? `Your spot here moved · ${where}` : where;
-    const from = kinOf(p.path);
+    const original = forkOf.get(p.path);
+    const forked: FileKin[] = original && original !== p.path && status !== "missing" && statuses.has(original) && statuses.get(original) !== "missing" ? [{ rel: "forked", id: original }] : [];
+    const from = [...forked, ...(kinOf(p.path) ?? [])].slice(0, 3);
     return {
       id: p.path, kind: "item" as const,
       title: (names.get(name) ?? 0) > 1 && dir ? `${name} · ${dir}` : name,

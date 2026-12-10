@@ -91,7 +91,7 @@ export function ResultView({ value }: { value: unknown }) {
   if (img) return <img src={img} alt="Result" style={{ maxWidth: 240, maxHeight: 140, borderRadius: "var(--r-md)", boxShadow: "var(--canvas-shadow)" }} />;
   if (typeof value === "string") {
     const cut = value.length > RESULT_TEXT_CHARS;
-    return <div class="result"><pre>{cut ? value.slice(0, RESULT_TEXT_CHARS) + "…" : value}</pre>{cut && truncNote(RESULT_TEXT_CHARS, value.length)}</div>;
+    return <div class="result"><pre>{cut ? `${value.slice(0, RESULT_TEXT_CHARS)}…` : value}</pre>{cut && truncNote(RESULT_TEXT_CHARS, value.length)}</div>;
   }
   const o = value as Record<string, unknown>;
   const url = typeof o.url === "string" && /^https?:/.test(o.url) ? o.url : undefined;

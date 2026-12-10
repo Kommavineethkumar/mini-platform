@@ -1330,9 +1330,9 @@ export function App() {
       const now = selRef.current;
       return now.kind === "note" && now.id === s.id ? { id: s.id, text: draftRef.current } : null;
     },
-    create: async (text) => {
+    create: async (text, forkOf) => {
       const ws = workspace.current;
-      const r = await store.current.create(text, false, ws);
+      const r = await store.current.create(text, false, ws, forkOf);
       if (ws === workspace.current) upsert(r.note);
       return { id: r.id };
     },
