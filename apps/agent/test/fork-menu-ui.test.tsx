@@ -114,6 +114,12 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(document.querySelector('[role="menu"]')?.textContent).not.toMatch(/delete/i);
     await key("Escape");
     expect(document.querySelector('[role="menu"]')).toBeNull();
+    // A press anywhere else on the page closes it too, and changes nothing.
+    await click(msgMenus[1]);
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    await act(async () => { root.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(c.state.convs.length).toBe(1);
     await click(ansMenus[1]);
     expect(menuItems()).toEqual(["Copy", "Fork from here"]);
     expect(document.querySelector('[role="menu"] .s')?.textContent).toBe("New chat with the history up to this answer");

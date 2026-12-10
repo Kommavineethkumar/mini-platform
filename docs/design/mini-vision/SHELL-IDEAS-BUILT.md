@@ -3181,3 +3181,41 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   Remove (re-add from the site menu); the list shows the current workspace's rules (the store is per workspace) and refreshes
   when Settings opens, not while a Browser adds a rule; over Relay `capAs` is not relayed, so the list says it could not read
   the rules; screen 74's "this call needs Chromium" banner is not part of these flows.
+
+## Flow AGT-23: Fork or branch a chat, the message menu and Compare branches (`agent.html#flow=AGT-23`; on by default, no Labs entry)
+
+- What was there on main: forking a chat at a message (`core/branch.ts` `forkConversation`, a local copy into a new chat,
+  the source left as it is), branches inside a chat, the "Forked from" badge and branch bar, and the "◀ 1/2 ▶" stepper on a
+  message with versions. Fork was a bare icon on your messages and a "Fork from here" link under an answer, and both forked
+  at once. Missing were the ⋯ menu, a confirm card and Compare branches.
+- Built, the ⋯ menu: every message of yours and every finished answer has a "More actions" ⋯ button (a menu, Escape or a
+  press outside closes it, focus goes back to the button) with Copy (the message, or the answer's reply text, to the
+  clipboard, with a toast) and Fork from here (waits, with the reason, while a run is going or queued). It replaces the
+  separate fork icon and footer link; Branch and Edit & resend are unchanged.
+- No Delete: the Agent has no way to take one message out of a chat (branching and forking keep every turn, by design), so
+  the menu leaves Delete out rather than invent one.
+- Built, the Fork card: Fork from here opens a small card in the menu that says what the new chat takes, counted with the
+  same cut the fork makes (`forkPreview`): "A new chat takes the history up to this message and its reply: 2 messages, 2
+  answers.", what comes along (project, pinned items, Plan or Review mode, memory off), that a shared worktree means file
+  changes show in both, that only the open branch is copied, and "This chat stays as it is. Nothing is sent and the agent
+  does not run." A cut inside summarised turns says so and has no Fork button. Fork / Cancel.
+- Built, Compare branches: "Compare branches" in the branch bar (a fork, or a chat with branches) and in the palette (also
+  from a chat that has forks) shows the open thread beside another one from where they split: the chat it was forked from,
+  the branch it started from, another branch, or a chat forked from it (a picker when there is more than one). A line says
+  where they part; each side lists what came after (your messages, the answers' text, notes). Read-only: no composer, no
+  switch, nothing written; "Back to chat" or Escape returns. The split is found by item ids, which a fork and a branch keep.
+- On by default: it is a core flow that fully works end to end in the Agent app, needs nothing from the Rust host, sends
+  nothing off the device (Copy writes to the local clipboard; forking stays the local copy it was) and gives the agent
+  nothing new (no new action, nothing runs).
+- Code: apps/agent/src/core/branch.ts (`forkPreview`), src/ui/MessageMenu.tsx (menu, `forkCardLines`), src/ui/run/compare.ts
+  (`compareChoices`, `splitThreads`, `loadBranchCompare`), src/ui/BranchCompare.tsx, src/ui/Chat.tsx (menu on messages,
+  Compare button in `BranchBar`, the compare view), src/ui/parts.tsx (`RunHooks.menu` in the run footer),
+  src/ui/controller.ts (`branchCompareChoices`, `loadBranchCompare`), src/ui/CommandPalette.tsx (`chat.compare`),
+  src/ui/uiState.ts (`branchCompare`), src/ui/agent.css.
+- Tests: apps/agent/test/fork-compare.test.ts (what the fork keeps matches what it copies, the card's sentences, refusals,
+  compare choices, split, read only), test/fork-menu-ui.test.tsx (menu items and no Delete, Copy, blocked while running,
+  card and Cancel, Fork makes the copy and sends nothing, Compare from a fork and from a branched chat, Back, Escape, palette),
+  and the fork steps of test/ui-v2-workspace.test.tsx now go through the menu and the card.
+- Left: no Delete (above). The compare view shows answers as their reply text, not steps or tool calls, and does not line
+  up turns across the two sides. Bot chats and the Run view have no ⋯ menu of their own beyond the thread. The hub mock's
+  one-line summaries per side are not written (that would need the model). Not looked at in a running Mini window.
