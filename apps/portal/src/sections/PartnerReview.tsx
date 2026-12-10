@@ -29,6 +29,8 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
   const [recipient, setRecipient] = useState("");
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<{ for: string; p: SharePreview } | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<{ for: string; recipient: string }>();
+  const [checkNote, setCheckNote] = useState("");
   const [busy, wrap] = useBusy();
   const live = useRef(false);
   const working = useRef(false);
@@ -41,7 +43,9 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
     live.current = true;
     return () => { live.current = false; confirmation.current?.abort(); };
   }, [scope]);
-  const edit = () => { revision.current++; setPreview(null); confirmation.current?.abort(); };
+  const edit = () => {
+    revision.current++; setPreview(null); setUnconfirmed(undefined); setCheckNote(""); confirmation.current?.abort();
+  };
   const close = () => { live.current = false; confirmation.current?.abort(); onClose(); };
   const request = { snapshotId: snap.id, recipient: recipient.trim(), ...(note.trim() ? { note: note.trim() } : {}) };
   const key = JSON.stringify([scope, request]);
@@ -58,9 +62,27 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
   const look = () => one(async () => {
     try {
       const p = await api.previewPartnerShare(s.org.id, request);
-      if (isCurrent()) setPreview({ for: key, p });
+      if (isCurrent()) { setPreview({ for: key, p }); setUnconfirmed(undefined); setCheckNote(""); }
     } catch (e) {
       if (isCurrent()) { setPreview(null); toast((e as Error).message, "error"); }
+    }
+  });
+  const pendingCheck = unconfirmed?.for === key ? unconfirmed : undefined;
+  const check = () => one(async () => {
+    if (!pendingCheck) return;
+    setCheckNote("");
+    try {
+      const list = await api.partnerShares(s.org.id, s.account);
+      if (!isCurrent()) return;
+      if (!list) { setCheckNote("The sharing record could not be checked."); return; }
+      const matches = list.shares.filter(row => row.id && row.snapshotId === request.snapshotId &&
+        row.recipient === pendingCheck.recipient && row.createdBy.id === s.me.user.id && row.state === "live");
+      const [match] = matches;
+      if (matches.length === 1 && match) setCheckNote(`Matching share found. Delivery: ${deliveryLabel(match.delivery).label}.`);
+      else if (matches.length > 1) setCheckNote("More than one matching share is visible. Open the sharing record to review them.");
+      else setCheckNote("No matching live share is visible. This does not prove that the request failed.");
+    } catch {
+      if (isCurrent()) setCheckNote("The sharing record could not be checked. Nothing was sent again.");
     }
   });
   const share = () => one(async () => {
@@ -76,6 +98,8 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
         if (!result?.id || result.snapshotId !== request.snapshotId ||
             result.recipient !== current.recipient.address || result.state !== "live") {
           setPreview(null);
+          setUnconfirmed({ for: key, recipient: current.recipient.address });
+          setCheckNote("");
           toast("Portal did not confirm this share. Check the sharing record before trying again.", "error");
           return;
         }
@@ -84,6 +108,8 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
       } catch (error) {
         if (isCurrent()) {
           setPreview(null);
+          setUnconfirmed({ for: key, recipient: current.recipient.address });
+          setCheckNote("");
           toast(toPortalError(error).message, "error");
         }
       }
@@ -103,7 +129,11 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
       <Field label="Partner" value={recipient} onInput={value => { edit(); setRecipient(value); }} mono placeholder="user:usr_…@partner.example.com"
         hint="Their address on their own portal. Only this person can open it, and only read-only." />
       <TextArea label="Note" value={note} onInput={value => { edit(); setNote(value); }} rows={2} maxLength={1000} placeholder="Optional, for example which section to look at" />
-      {!current ? <Note icon="eye">Preview first: you see the recipient and exactly what leaves before anything is sent.</Note> : <PreviewBody p={current} />}
+      {pendingCheck ? <>
+        <Note icon="eye">Check whether a matching share is recorded. This does not send again.</Note>
+        <Button disabled={busy} onClick={check}>Check sharing record</Button>
+        {checkNote && <p role="status">{checkNote}</p>}
+      </> : !current ? <Note icon="eye">Preview first: you see the recipient and exactly what leaves before anything is sent.</Note> : <PreviewBody p={current} />}
     </Dialog>
   );
 }
