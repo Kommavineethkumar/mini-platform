@@ -336,7 +336,8 @@ const TEXT = "Copy, paste and undo";
 const BROWSER = "the Browser, when a Browser pane has focus";
 const ARRANGE = "pane arrangement";
 /**
- * The Ctrl+Alt keys on the focused pane (Frame.tsx `arrangeKey`), with what each does. They are Ctrl+Alt on every platform and
+ * The Ctrl+Alt keys (Frame.tsx `arrangeKey`), with what each does. They act on the focused pane, except Ctrl+Alt+M (switch the
+ * runtime), which works with no pane focused. They are Ctrl+Alt on every platform and
  * deliberately not remappable (AltGr types characters on Windows; collaborative-sdk-and-accessibility.md § 6.2). This one list
  * feeds the ⌘/ sheet's Arrange rows and the reserved chords, so a key cannot be on one and missing from the other.
  */
