@@ -1,4 +1,5 @@
 // The host as the live board tests give it to the worker: storage, scripted model replies, and action calls.
+import type { ActionInfo } from "../src/core/types";
 import { action } from "./fake";
 
 export interface Slot { present: boolean; value?: unknown }
@@ -10,13 +11,19 @@ export const call = (id: string, name: string, input: unknown) => [{ type: "tool
 /** The host's answer to one action call (`InvokeResponse`), or a promise of it. */
 export type Invoke = (action: string, input: unknown) => unknown;
 
+/** How the host answers a question the run puts to the person (`actions.invoke` ask, then wait): the request's final state. */
+export type AskDecision = { status: "allowed"; answer: { choiceId?: string; text?: string } } | { status: "expired" | "denied" };
+/** The person's side of a question; it settles when they have decided (or the question has expired). `n` counts the questions so far. */
+export type AskHost = (q: { prompt: string; choices: { id: string; label: string }[] }, n: number) => AskDecision | Promise<AskDecision>;
+
 /**
  * A ctx shaped like the host's QuickJS runtime (see worker.test.ts), with model replies from `respond`. `invoke` answers
  * the run's action calls in the host's place (liveboard.join.test.ts in Canvas passes them to the real Canvas).
  */
-export function fakeCtx(respond: Responder, settings: Record<string, unknown> = {}, kv = new Map<string, unknown>(), invoke?: Invoke) {
+export function fakeCtx(respond: Responder, settings: Record<string, unknown> = {}, kv = new Map<string, unknown>(), invoke?: Invoke, actions: ActionInfo[] = [action("notes.create.v1", "local"), action("notes.list.v1")], askHost?: AskHost) {
   const calls: { cap: string; op: string; args: CapArgs }[] = [];
   let n = 0;
+  const questions = new Map<string, Promise<AskDecision>>();
   const ctx = {
     actor: { kind: "user" as const },
     context: { workspace: "local:ws_1" },
@@ -37,10 +44,21 @@ export function fakeCtx(respond: Responder, settings: Record<string, unknown> = 
       if (cap === "storage.kv" && op === "set") return void kv.set(args.key, JSON.parse(JSON.stringify(args.value)));
       if (cap === "storage.kv" && op === "delete") return void kv.delete(args.key);
       if (cap === "model" && op === "complete") return respond(args, n++);
-      if (cap === "actions.invoke" && op === "list") return { actions: [action("notes.create.v1", "local"), action("notes.list.v1")] };
+      if (cap === "actions.invoke" && op === "list") return { actions };
       if (cap === "actions.invoke" && op === "invoke") return invoke ? invoke(String(args.action), args.input) : args.action === "canvas.liveboard.apply.v1" ? { status: "ok", output: { applied: true, frame: "frame_1" }, invocation: "i" } : { status: "ok", output: { id: "n_1" }, invocation: "i" };
       if (cap === "actions.invoke" && (op === "endTask" || op === "skills")) return {};
       if (cap === "notify") return {};
+      if (cap === "actions.invoke" && op === "ask" && askHost) {
+        const q = args as unknown as { prompt: string; choices?: { id: string; label: string }[] };
+        const id = `req_${questions.size + 1}`;
+        questions.set(id, Promise.resolve(askHost({ prompt: q.prompt, choices: q.choices ?? [] }, questions.size)));
+        return { request: id };
+      }
+      if (cap === "actions.invoke" && op === "wait" && askHost) {
+        const decided = await questions.get(String((args as unknown as { request: string }).request));
+        if (!decided) throw Object.assign(new Error("no such request"), { code: "not_found" });
+        return { request: decided };
+      }
       throw Object.assign(new Error(`unexpected ${cap}/${op}`), { code: "not_found" });
     },
   };
