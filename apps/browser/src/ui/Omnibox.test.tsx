@@ -209,6 +209,33 @@ it("still accepts a current suggestion when its row rather than the field has fo
   expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.test/latest");
 });
 
+it("keeps address suggestions focused until focus actually leaves the address controls", async () => {
+  vi.useFakeTimers();
+  try {
+    const onGo = vi.fn();
+    const outside = document.createElement("button");
+    root.parentElement!.append(outside);
+    try {
+      await show("https://example.com/current", onGo);
+      await act(() => { input().focus(); });
+      await type("https://new.example.test/draft");
+      await act(() => { vi.advanceTimersByTime(80); });
+      expect(shownRows()[0]).toBe("new.example.test/draft");
+      const row = root.querySelector<HTMLElement>('[role="option"]');
+      if (!row) throw new Error("Expected a suggestion");
+      await act(() => { row.focus(); });
+      await act(() => { vi.advanceTimersByTime(150); });
+      expect(document.activeElement).toBe(row);
+      expect(input().getAttribute("aria-expanded")).toBe("true");
+      await act(() => { outside.focus(); row.click(); });
+      expect(document.activeElement).toBe(outside);
+      expect(input().getAttribute("aria-expanded")).toBe("false");
+      expect(input().value).toBe("example.com");
+      expect(onGo).not.toHaveBeenCalled();
+    } finally { outside.remove(); }
+  } finally { vi.useRealTimers(); }
+});
+
 it.each(["field", "suggestion"] as const)("retires the in-pane address draft when its window blurs with focus on the %s", async (focus) => {
   const onGo = vi.fn();
   await show("https://example.com/current", onGo);

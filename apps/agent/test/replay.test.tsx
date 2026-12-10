@@ -2,6 +2,9 @@
 // Replay (labs, app setting `labsReplay`): "Rewind to here" on a message sets the later turns aside as a kept branch and
 // puts back the files their runs changed (through the checked restore of core/rewind-files.ts); "Undo rewind" brings the
 // turns back and writes the files again as the runs left them, until the next message is sent. Off: nothing changes.
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -16,9 +19,14 @@ import { undoable, undoState } from "../src/ui/replayModel";
 const ACTIONS = [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }];
 
 /** A shell whose Editor holds `files`: reads and writes through it, with or without a mode. */
-function stub(settings: Record<string, unknown>) {
+interface ReplayFiles {
+  has(path: string): boolean;
+  get(path: string): string | undefined;
+  set(path: string, content: string): unknown;
+  delete(path: string): unknown;
+}
+function stub(settings: Record<string, unknown>, files: ReplayFiles = new Map<string, string>()) {
   const data = new Map<string, unknown>();
-  const files = new Map<string, string>();
   const writes: [string, unknown][] = [];
   const failWrite = new Set<string>();
   const listeners = new Map<string, Set<(v: any) => void>>();
@@ -94,8 +102,29 @@ const chat = (o: Partial<Conversation> = {}): Conversation => ({
   ...o,
 });
 
-async function setup(settings: Record<string, unknown> = { labsReplay: true }, opts: { runs?: Run[]; conv?: Conversation } = {}) {
-  const s = stub(settings);
+async function withReplayFiles(run: (storage: ReplayFiles, a: string, b: string) => Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), "mini-agent-rewind-"));
+  try {
+    const a = join(dir, "selected.txt"), b = join(dir, "excluded.txt");
+    const file = (path: string) => {
+      if (path === "src/a.ts") return a;
+      if (path === "src/b.ts") return b;
+      throw new Error("Unexpected path outside the two fixture files");
+    };
+    const storage: ReplayFiles = {
+      has: path => existsSync(file(path)),
+      get: path => readFileSync(file(path), "utf8"),
+      set: (path, content) => writeFileSync(file(path), content, "utf8"),
+      delete: path => rmSync(file(path), { force: true }),
+    };
+    await run(storage, a, b);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function setup(settings: Record<string, unknown> = { labsReplay: true }, opts: { runs?: Run[]; conv?: Conversation; files?: ReplayFiles } = {}) {
+  const s = stub(settings, opts.files);
   s.files.set("src/a.ts", "v2");
   const c = new Controller(s.mini as never, init);
   controllers.push(c);
@@ -797,6 +826,61 @@ describe("Replay: keep some files as they are", () => {
     await settleUntil(() => files.get("src/b.ts") === "b1");
     expect(calls).toEqual([["m2", { keep: ["src/a.ts"] }]]);
     expect(files.get("src/a.ts")).toBe("v2");
+  });
+
+  it("restores selected bytes on disk without touching a newer write to an excluded file", async () => {
+    await withReplayFiles(async (storage, a, b) => {
+      const { c, writes } = await setup(undefined, { conv: two(), files: storage });
+      writeFileSync(b, "b2", "utf8");
+      await show(c);
+      await click(btn("Replay"));
+      await settleUntil(() => !!slider());
+      await key(must(slider(), "slider"), "ArrowLeft");
+      const side = must(root.querySelector(".ag-replay-side"), "side list");
+      const excluded = must(box(side, "src/b.ts"), "excluded file");
+      const confirm = must(btn("Rewind to here"), "reviewed rewind");
+      await act(() => {
+        excluded.checked = false;
+        excluded.dispatchEvent(new Event("change", { bubbles: true }));
+        // A separate writer does not call the Editor action or modify the reviewed fixture.
+        writeFileSync(b, "newer bytes from another worker", "utf8");
+        confirm.click();
+      });
+      await settleUntil(() => !!btn("Undo rewind"));
+      expect(readFileSync(a, "utf8")).toBe("v1");
+      expect(readFileSync(b, "utf8")).toBe("newer bytes from another worker");
+      expect(writes).toHaveLength(1);
+      expect(writes[0]).toMatchObject(["editor.write.v1", { path: "src/a.ts", content: "v1" }]);
+      expect(root.textContent).toContain("Put back 1 file.");
+      expect(userIds(c)).toEqual(["m1", "i1"]);
+    });
+  });
+
+  it("Undo restores the chat but leaves a newer write to a previously restored file alone", async () => {
+    await withReplayFiles(async (storage, a, b) => {
+      const { c, writes } = await setup(undefined, { conv: two(), files: storage });
+      writeFileSync(b, "b2", "utf8");
+      await show(c);
+      await click(btn("Replay"));
+      await settleUntil(() => !!slider());
+      await key(must(slider(), "slider"), "ArrowLeft");
+      await click(btn("Rewind to here"));
+      await settleUntil(() => !!btn("Undo rewind"));
+      expect(readFileSync(a, "utf8")).toBe("v1");
+      expect(readFileSync(b, "utf8")).toBe("b1");
+      expect(userIds(c)).toEqual(["m1", "i1"]);
+
+      writeFileSync(a, "new work after rewind", "utf8");
+      writes.length = 0;
+      await click(btn("Undo rewind"));
+      await settleUntil(() => !!document.querySelector(".mini-toasts")?.textContent?.includes("Rewind undone"));
+      expect(readFileSync(a, "utf8")).toBe("new work after rewind");
+      expect(readFileSync(b, "utf8")).toBe("b2");
+      expect(writes).toHaveLength(1);
+      expect(writes[0]).toMatchObject(["editor.write.v1", { path: "src/b.ts", content: "b2" }]);
+      expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+      expect(document.querySelector(".mini-toasts")?.textContent).toContain("src/a.ts:");
+    });
   });
 
   it("the scrubber's side list has the same boxes, and Rewind to here keeps what was unticked", async () => {
