@@ -1,7 +1,7 @@
 // Models (V2): providers (keys go to the host's vault), routing per task type.
 import { useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table, Toggle } from "@mini/kit";
-import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider, type ProviderQuotaWindow } from "../../api/client";
+import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
 import { contexts, modelsTick } from "../../state";
 import { labPremended } from "../../state/labSignals";
 import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
@@ -13,6 +13,8 @@ import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
 import { Choice, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { QuotaMeters } from "./QuotaMeters";
+import { quotaReading, quotaText } from "./quotaMeter";
 
 export function Models(props: PageProps) {
   const providers = useLoad(() => api.providers(), []);
@@ -182,17 +184,6 @@ const runtimePresets = [
   { label: "Hermes", command: "hermes", args: ["acp"], profile: "HERMES_HOME" },
 ];
 
-function quotaWindow(window: ProviderQuotaWindow, now = Date.now()) {
-  const left = 100 - window.usedPercent;
-  const remainingMinutes = window.resetsAt === null ? null : (window.resetsAt * 1000 - now) / 60000;
-  const reset = window.resetsAt === null ? "" : remainingMinutes !== null && remainingMinutes <= 0
-    ? " · reset passed, refresh quota" : ` · resets ${new Date(window.resetsAt * 1000).toLocaleString()}`;
-  const pace = remainingMinutes !== null && remainingMinutes > 0 && window.durationMinutes
-    ? ` · ${window.usedPercent > 100 * (1 - Math.min(1, remainingMinutes / window.durationMinutes)) ? "Ahead of" : "Within"} even pace`
-    : "";
-  return `${window.label ?? (window.durationMinutes ? `${window.durationMinutes} min window` : "Quota window")} · ${left.toFixed(1)}% left${reset}${pace}`;
-}
-
 /** Coding agents found on this Mac (signed-in ones are on by default) and providers read live from env keys. */
 export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "openApp" | "toast"> & { onChanged?: () => void }) {
   const detected = useLoad(api.detected, []);
@@ -313,19 +304,18 @@ function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "op
             if (await action.run(() => api.removeAcp(row.id)) !== undefined) await registrations.reload();
           }}>Remove</Button>
         </>} />
+      <QuotaMeters row={row} refreshing={checking === row.id} />
       {row.status && <details style={{ margin: "0 0 var(--sp-3)" }}>
         <summary>Models and usage</summary>
         {row.status.authMethodsOffered && !row.canSignIn && <p>Use the agent’s own sign-in flow on the runtime host.</p>}
         {!!row.status.models.length && <p>{row.status.models.join(", ")}</p>}
-        {row.status.usage?.length
-          ? <ul>{row.status.usage.map((window, index) => <li key={index}>{quotaWindow(window)}</li>)}</ul>
-          : <p>Account quota unavailable.</p>}
+        {!quotaReading(row, Date.now()) && <p>Account quota unavailable.</p>}
         {!!row.history.length && <>
           <strong>Recent usage</strong>
           <ul>{row.history.slice().reverse().map((sample, index) => <li key={index}>
             {new Date(sample.at).toLocaleString()} · {sample.kind === "turn"
               ? `${sample.model} · ${sample.tokens.inputTokens.toLocaleString()} input / ${sample.tokens.outputTokens.toLocaleString()} output tokens${sample.tokens.cachedInputTokens === undefined ? "" : ` · ${sample.tokens.cachedInputTokens.toLocaleString()} cached input`}`
-              : sample.windows.map((window) => quotaWindow(window, sample.at)).join(" · ")}
+              : sample.windows.map((window) => quotaText(window, sample.at)).join(" · ")}
           </li>)}</ul>
         </>}
       </details>}

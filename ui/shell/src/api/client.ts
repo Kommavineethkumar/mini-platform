@@ -193,6 +193,8 @@ export interface AcpStatus {
   authMethodsOffered: boolean;
   models: string[];
   usage: ProviderQuotaWindow[] | null;
+  /** When `usage` was read (ms). A check that got no quota answer keeps the last reading and this time. */
+  usageAt?: number;
   checkedAt: number;
 }
 export type AcpUsageSample =
@@ -205,6 +207,8 @@ export interface AcpRegistration {
   canSignIn: boolean;
   status: AcpStatus | null;
   history: AcpUsageSample[];
+  /** The last check failed: the agent is unreachable until one succeeds. */
+  checkError?: { reason: string; at: number } | null;
 }
 export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string; speech?: { transcribe?: string; speak?: string; voice?: string } }
 
