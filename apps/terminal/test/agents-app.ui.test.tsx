@@ -321,10 +321,27 @@ it("keeps an unconfirmed agent command save open and applies it only after a suc
   expect(fixture.update).not.toHaveBeenCalled();
   expect(document.querySelector(".prow")?.textContent).toContain("new-agent");
   await act(async () => { refuse(new Error("Fixture storage unavailable")); await pending.catch(() => {}); });
-  expect(document.body.textContent).toContain("Mini couldn’t confirm the save. Your edits are still here.");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Mini couldn’t confirm the save. Your edits are still here."));
   expect(document.querySelector(".prow")?.textContent).toContain("new-agent");
   await act(async () => { labelled("Save").click(); });
   expect(fixture.agentCommandsWrite).toHaveBeenCalledTimes(2);
   expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "new-agent", agent: null }] });
   await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull());
+});
+
+it("recovers a recorded agent command save without writing again after a lost reply", async () => {
+  fixture.agentCommandsWrite.mockImplementationOnce(async value => {
+    fixture.kv["agent-commands/v1"] = value;
+    throw new Error("Fixture lost the reply after saving");
+  });
+  await start([shell("one")]);
+  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("Agent commands…").click(); });
+  await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).not.toBeNull());
+  const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
+  await act(() => { input.value = "recorded-agent"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => { labelled("Add").click(); labelled("Save").click(); });
+  await vi.waitFor(() => expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "recorded-agent", agent: null }] }));
+  await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull());
+  expect(fixture.agentCommandsWrite).toHaveBeenCalledExactlyOnceWith([{ pattern: "recorded-agent", agent: null }]);
 });

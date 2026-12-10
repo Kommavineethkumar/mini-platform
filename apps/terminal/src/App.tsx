@@ -245,7 +245,14 @@ export function App() {
   }, [patternsRead]);
   const savePatterns = async (next: AgentPattern[]) => {
     const list = readPatterns(next);
-    await mini.kv.set(AGENT_COMMANDS_KEY, list);
+    try {
+      await mini.kv.set(AGENT_COMMANDS_KEY, list);
+    } catch (error) {
+      // A lost reply is not evidence the settings were lost. Verify the exact list without writing again.
+      const saved = await mini.kv.get<unknown>(AGENT_COMMANDS_KEY).catch(() => undefined);
+      if (!Array.isArray(saved) || saved.length !== list.length ||
+          !list.every((entry, i) => saved[i]?.pattern === entry.pattern && saved[i]?.agent === entry.agent)) throw error;
+    }
     patternsRef.current = list;
     setPatterns(list);
     // Sessions that are already open learn the new list too; an older host that cannot take it is left alone.
