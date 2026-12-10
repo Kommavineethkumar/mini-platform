@@ -22,7 +22,7 @@ export function FirstRunChoice() {
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       // A dialog, menu or result list owns its keys: a digit there belongs to it, not to the first-run rows.
-      if (t instanceof Element && t.closest('[role="dialog"],[role="listbox"],[role="menu"]')) return;
+      if (t instanceof Element && t.closest("[role=dialog],[role=listbox],[role=menu]")) return;
       const c = firstRunOffer.value[Number(e.key) - 1];
       if (!c) return;
       e.preventDefault();
