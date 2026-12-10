@@ -9,6 +9,7 @@
 //! mini app check [<folder>|<file.minipkg>] [--json]
 //! mini app schema [--out FILE|-]
 //! mini app pack <built-folder> [--out FILE]
+//! mini app dev [<folder>] [--json] [--profile DIR]
 //! mini --licenses
 //! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed] [--federation] [--federation-insecure-local]
 //! mini portal setup-code --rotate [--data DIR]
@@ -20,6 +21,7 @@
 //! ```
 
 mod appdev;
+mod appdev_watch;
 mod datacmd;
 mod doctor;
 mod relay;
@@ -56,7 +58,8 @@ const USAGE: &str = "Usage:
   mini app check [<folder>|<file.minipkg>] [--json] check a package the way an install would (same errors); exit 1 on error
   mini app schema [--out FILE|-]                     write the manifest JSON Schema (default manifest.schema.json) for editors
   mini app pack <built-folder> [--out FILE]          zip a built app into a .minipkg
-  mini app test|dev|sign|publish                     coming in a later phase
+  mini app dev [<folder>] [--json] [--profile DIR]   link a folder into a host started with --dev and relink on every save
+  mini app test|sign|publish                         coming in a later phase
   mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed]
                                                      run a Portal server (default 127.0.0.1:7420). --closed turns
                                                      self-service sign-up off (invite only); it wins over MINI_PORTAL_CLOSED.
@@ -679,7 +682,7 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
 fn app(mut p: lexopt::Parser) -> Result<()> {
     let sub = match p.next()? {
         Some(Value(v)) => v.string()?,
-        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | schema | pack <folder>"),
+        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | schema | pack <folder> | dev [<folder>]"),
     };
     match sub.as_str() {
         "install" => app_install(p),
@@ -687,8 +690,9 @@ fn app(mut p: lexopt::Parser) -> Result<()> {
         "check" => app_check(p),
         "schema" => app_schema(p),
         "pack" => app_pack(p),
+        "dev" => app_dev(p),
         // Planned in docs/design/app-kinds.md § 9.2 and § 12 (phase 6). They fail on purpose so a script never mistakes them for done.
-        "test" | "dev" | "sign" | "publish" => bail!("`mini app {sub}` is coming in a later phase (see docs/design/app-kinds.md § 12). Today: new, check, schema, pack, install."),
+        "test" | "sign" | "publish" => bail!("`mini app {sub}` is coming in a later phase (see docs/design/app-kinds.md § 12). Today: new, check, schema, pack, install, dev."),
         other => bail!("unknown app command `{other}`\n\n{USAGE}"),
     }
 }
@@ -858,6 +862,39 @@ fn app_schema(mut p: lexopt::Parser) -> Result<()> {
         println!("Wrote {}. Point your editor at it, for example in VS Code settings: \"json.schemas\": [{{ \"fileMatch\": [\"manifest.json\"], \"url\": \"./{}\" }}]", out.display(), out.display());
     }
     Ok(())
+}
+
+/// `mini app dev`: link the folder into the running developer host and link it again after every settled save.
+/// `--json` prints one JSON object per line so an editor or a coding agent can follow along.
+fn app_dev(mut p: lexopt::Parser) -> Result<()> {
+    let mut folder: Option<PathBuf> = None;
+    let mut profile = None;
+    let mut json_out = false;
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("json") => json_out = true,
+            Long("profile") => profile = Some(p.value()?.into()),
+            Value(v) if folder.is_none() => folder = Some(v.into()),
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let folder = folder.unwrap_or_else(|| PathBuf::from("."));
+    let folder = std::fs::canonicalize(&folder).with_context(|| format!("cannot open {}", folder.display()))?;
+    let client = Client::from_profile(profile)?;
+    let link = |root: &std::path::Path| -> Result<()> {
+        let (status, r) = client.send("POST", "/api/v1/dev/link", Some(&json!({ "path": root })))?;
+        if status != 200 {
+            bail!("{}", error_text(&r));
+        }
+        Ok(())
+    };
+    let emit = |event: &appdev_watch::Event| {
+        let line = if json_out { event.to_json().to_string() } else { event.text() };
+        let mut out = std::io::stdout().lock();
+        // A closed pipe means whoever was reading has gone; the next write fails the same way, so there is nothing to report.
+        let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+    };
+    appdev_watch::watch(&folder, Duration::from_millis(400), link, emit, || false)
 }
 
 fn app_pack(mut p: lexopt::Parser) -> Result<()> {

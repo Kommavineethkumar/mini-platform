@@ -91,7 +91,7 @@ fn validate(files: &[String], m: &Value) -> Result<()> {
 
 /// The folder that is the package root: `dir` itself, or its `dist/` when `dir` is an app's source project (it has a
 /// `package.json`) that has been built, or when `dir` has no manifest of its own.
-fn package_root(dir: &Path) -> PathBuf {
+pub fn package_root(dir: &Path) -> PathBuf {
     let built = dir.join("dist/manifest.json").is_file();
     if built && (dir.join("package.json").is_file() || !dir.join("manifest.json").is_file()) {
         dir.join("dist")

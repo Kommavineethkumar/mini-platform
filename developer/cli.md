@@ -9,7 +9,8 @@
 | `mini app schema [--out FILE\|-]` | Write the manifest JSON Schema (default `manifest.schema.json`) |
 | `mini app pack <built-folder> [--out FILE]` | Zip a built folder into a deterministic `.minipkg` |
 | `mini app install <file.minipkg> [--scope S] [--yes]` | Install into a running Mini |
-| `mini app test`, `dev`, `sign`, `publish` | Coming in a later phase; today they print that and exit with an error |
+| `mini app dev [<folder>] [--json] [--profile DIR]` | Link a folder into a host started with `--dev`, and link it again after every settled save |
+| `mini app test`, `sign`, `publish` | Coming in a later phase; today they print that and exit with an error |
 
 ## new
 
