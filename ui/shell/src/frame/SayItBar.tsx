@@ -7,7 +7,7 @@
 import { useRef } from "preact/hooks";
 import { Button, Icon, Kbd, formatShortcut, useFocusScope } from "@mini/kit";
 import { confirmLabel, gateLine, type SayPlan, type SaySlot } from "../state/sayIt";
-import { changeSlot, closeSayIt, confirmSayIt, sayDone, sayFinal, sayNote, sayOpen, sayPlan, sayUndo, sayUndoBusy, sayVoice, sayWords, talkAgain, undoSayIt } from "../state/sayItStore";
+import { changeSlot, closeSayIt, confirmSayIt, sayDone, sayFinal, sayNote, sayNow, sayOpen, sayPlan, sayUndo, sayUndoBusy, sayVoice, sayWords, talkAgain, undoSayIt } from "../state/sayItStore";
 import { minutesLeft, sayUndoWords } from "../state/sayItUndo";
 import "./sayIt.css";
 
@@ -50,7 +50,7 @@ function DoneLine() {
   const offer = sayUndo.value;
   const busy = sayUndoBusy.value;
   if (!done || !offer) return null;
-  const left = minutesLeft(done, Date.now());
+  const left = minutesLeft(done, sayNow());
   return (
     <section class="si-done" aria-label="What Say it did last">
       <p class="si-done-line"><Icon name="check" size={12} /> Done: {done.said}.</p>

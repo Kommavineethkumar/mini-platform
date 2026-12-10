@@ -19,7 +19,8 @@ import {
 import { sidebarEntries } from "../state/sidebar";
 import { stageRequested } from "../state/stageMode";
 import type { SbEntry } from "../state/sidebarModel";
-import { apps, layout } from "../state/store";
+import { apps, confirmDlg, layout } from "../state/store";
+import { pressTopbarAction } from "../state/topbarActions";
 import { PALETTE_COMMANDS, handlePaletteDispatch, runCommand } from "./commands";
 import { RecdoMount, RecdoPill } from "./Recdo";
 import { RECDO_START, RECDO_STOP } from "./recdoCommands";
@@ -249,5 +250,60 @@ describe("with the lab on", () => {
       act(() => { stageRequested.value = "full-shell"; });
     }
     expect(recCmds()).toContain("Record a recipe");
+  });
+});
+
+describe("a top-bar action button's press, while recording", () => {
+  const TIDY_DEF = { id: "notes.tidy.v1", title: "Tidy the list", sideEffect: "local", handler: "worker", input: { type: "object", properties: { list: { type: "string" } } } };
+  const SIGN_DEF = { id: "notes.lock.v1", title: "Lock the note", sideEffect: "local", handler: "worker", input: { type: "object", properties: { passcode: { type: "string" } } } };
+  const TIDY = { id: "tidy", title: "Tidy", action: "notes.tidy.v1", icon: "wand", input: { list: "Groceries" } };
+  const notesApp = () => ({ ...(app(NOTES, "Notes") as object), manifest: { ...(app(NOTES, "Notes") as { manifest: object }).manifest, actions: [TIDY_DEF, SIGN_DEF] } }) as never;
+  let status: InvokeResponse["status"] = "ok";
+  beforeEach(() => {
+    labRecdo.value = true;
+    status = "ok";
+    apps.value = [app(BROWSER, "Browser"), notesApp(), app(RECIPES, "Recipes")];
+    confirmDlg.value = null;
+    vi.spyOn(api, "invoke").mockImplementation(async () => (status === "ok" ? { status: "ok", output: {}, invocation: "t" } : status === "pending" ? { status: "pending", request: "r", expiresAt: 0, invocation: "t" } : { status: "denied", error: { code: "denied", message: "No" }, invocation: "t" }) as InvokeResponse);
+  });
+  afterEach(() => { confirmDlg.value = null; });
+  const press = async (a: typeof TIDY) => { await act(async () => { await pressTopbarAction(NOTES, a); await Promise.resolve(); await Promise.resolve(); }); };
+
+  it("is recorded as a step, with the same rules as one from the command bar; nothing before Record", async () => {
+    await press(TIDY);
+    expect(recdoRecording.value).toBeNull();
+    runCommand(RECDO_START);
+    await press(TIDY);
+    await vi.waitFor(() => expect(recdoRecording.value?.events).toHaveLength(1));
+    expect(recdoRecording.value?.events[0]).toEqual({ kind: "action", at: clock, appId: NOTES, appName: "Notes", action: "notes.tidy.v1", title: "Tidy the list", sideEffect: "local", input: { list: "Groceries" } });
+    // One that did not run is left out and said so; one with a code field is never kept.
+    status = "denied";
+    await press(TIDY);
+    status = "ok";
+    await press({ ...TIDY, id: "lock", action: "notes.lock.v1", input: { passcode: "1234" } } as never);
+    await vi.waitFor(() => expect(recdoRecording.value?.left).toHaveLength(2));
+    expect(recdoRecording.value?.events).toHaveLength(1);
+    expect(JSON.stringify(recdoRecording.value)).not.toMatch(/1234/);
+  });
+
+  it("one that went through its confirm is saved as a step that asks again, never as one that skips it", async () => {
+    runCommand(RECDO_START);
+    await act(async () => { await pressTopbarAction(NOTES, { ...TIDY, confirm: "Tidy the whole list?" }); });
+    expect(confirmDlg.value?.title).toBe("Tidy");
+    // Cancelled at the confirm: nothing ran, nothing is recorded.
+    confirmDlg.value = null;
+    expect(recdoRecording.value?.events).toEqual([]);
+    await act(async () => { await pressTopbarAction(NOTES, { ...TIDY, confirm: "Tidy the whole list?" }); });
+    await act(async () => { await confirmDlg.value?.run(); await Promise.resolve(); await Promise.resolve(); });
+    await vi.waitFor(() => expect(recdoRecording.value?.events).toHaveLength(1));
+    expect(recdoRecording.value?.events[0]).toMatchObject({ action: "notes.tidy.v1", ask: true });
+    runCommand(RECDO_STOP);
+    expect(recdoDraft.value?.steps[0]).toMatchObject({ ask: true });
+    act(() => { render(h(RecdoMount, {}), root); });
+    expect(root.textContent).toMatch(/asks you again before this step every time it runs/);
+    invoked = [];
+    expect(await saveDraft()).toBe(true);
+    const saved = validateRecipe((invoked[0]?.input as { recipe: unknown }).recipe);
+    expect(saved.steps).toEqual([{ label: "Tidy the list", action: "notes.tidy.v1", input: { list: "Groceries" }, ask: true }]);
   });
 });

@@ -65,6 +65,8 @@ export interface SayDeps {
 }
 const noDeps: SayDeps = { catalog: () => ({ apps: [], panes: [], commands: [], actions: [], focus: false, agent: false }), tellVoice: () => false, run: () => {}, announce: () => {} };
 const now = () => (deps.now ? deps.now() : Date.now());
+/** The clock Say it's Undo is judged by (the bar's "for N more minutes"). */
+export const sayNow = (): number => now();
 let deps: SayDeps = noDeps;
 /** The real side effects (frame/sayItRun.ts) or a test's. */
 export function setSayDeps(d: SayDeps | null): void { deps = d ?? noDeps; }
