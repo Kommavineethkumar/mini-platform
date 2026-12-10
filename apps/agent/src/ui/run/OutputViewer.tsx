@@ -150,7 +150,8 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   }, [active, focusLine, currentFound?.query]);
 
   /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
-  const jump = async (line: number) => {
+  const jump = async (line: number, matchedQuery: string) => {
+    if (!alive.current || composing.current || searchInput.current?.value.trim() !== matchedQuery) return;
     const revision = queryRevision.current;
     setFailedJump(undefined);
     setBusy(true);
@@ -209,7 +210,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
           searchInput.current?.focus();
           setSearchAttempt(count => count + 1);
         }}>Retry search</Button></Banner>}
-        {currentFound && failedJump !== undefined && <Banner tone="warn" role="alert">Could not load line {num(failedJump)}. <Button size="sm" disabled={busy} label={`Retry jump to line ${num(failedJump)}`} onClick={() => void jump(failedJump)}>Retry jump</Button></Banner>}
+        {currentFound && failedJump !== undefined && <Banner tone="warn" role="alert">Could not load line {num(failedJump)}. <Button size="sm" disabled={busy} label={`Retry jump to line ${num(failedJump)}`} onClick={() => void jump(failedJump, currentFound.query)}>Retry jump</Button></Banner>}
         {pageReadFailed && <Banner tone="warn" role="alert">Could not read the output. <Button size="sm" onClick={() => void loadMore()}>Retry output</Button></Banner>}
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>
@@ -219,7 +220,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
           <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${currentFound.query}`}>
             {currentFound.total > currentFound.matches.length && currentFound.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-05) 0 var(--sp-15)" }}>Showing the first {currentFound.matches.length} of {num(currentFound.total)} matching lines.</div>}
             {currentFound.matches.map((m, i) => (
-              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={() => void jump(m.line)}>
+              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={() => void jump(m.line, currentFound.query)}>
                 <span class="muted num n">{m.line}</span>
                 <span class="t">{highlight(m.text, currentFound.query)}</span>
               </button>
