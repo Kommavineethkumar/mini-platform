@@ -4,8 +4,8 @@
 import { describe, expect, it } from "vitest";
 import {
   CANVAS_APP, CHECKIN_APP, DRAFT_LINES, MAX_CUES, NOTES_APP, TEAMBOARD_APP, addCue, addDrafts, addMinute, addObject, bookKey, briefPrompt, cleanObject,
-  closeSheet, draftLines, draftPrompt, dropDraft, dropMinute, editCue, editDraft, editMinute, emptySheet, forgetBefore, keepDraft, moveCue, nextIndex,
-  objectOfHit, objectOfView, objectParams, objectsOnDesk, parseBook, prevIndex, reachCue, removeCue, removeObject, replayAt, viewShows, type CueObject, type Sheet,
+  closeSheet, cuePreview, draftLines, draftPrompt, dropDraft, dropMinute, editCue, editDraft, editMinute, emptySheet, forgetBefore, keepDraft, moveCue, nextIndex,
+  objectOfHit, objectOfView, objectParams, objectsOnDesk, parseBook, prevIndex, previewWords, reachCue, removeCue, removeObject, replayAt, viewShows, type CueObject, type Sheet,
 } from "./cueSheet";
 import type { SavedLayout } from "./savedLayouts";
 
@@ -232,5 +232,38 @@ describe("storage", () => {
     const back = must(parseBook(JSON.stringify({ rm_a: s })).rm_a);
     expect(back.live).toBeNull();
     expect(back.minutes).toEqual([{ id: "m1", cue: "c1", text: "x", at: 1 }]);
+  });
+});
+
+describe("looking ahead at a cue", () => {
+  const NAMES: Record<string, string> = { [CANVAS_APP]: "Canvas", [TEAMBOARD_APP]: "Team board", [NOTES_APP]: "Notes", [CHECKIN_APP]: "Check-ins", "dev.mini.browser": "Browser", core: "Settings" };
+  const opts = (over: Partial<Parameters<typeof cuePreview>[2]> = {}) => ({ available: () => true, name: (a: string) => NAMES[a] ?? a, maxCols: 3, core: "core", ...over });
+  const on = (...apps: string[]) => apps.map((appId, i) => ({ id: `v${i}`, appId, viewId: "main" }));
+
+  it("says which panes would open, which already on the desk stay, and what would be parked", () => {
+    const p = cuePreview(desk("vote", CANVAS_APP, TEAMBOARD_APP), on("dev.mini.browser", TEAMBOARD_APP), opts());
+    expect(p).toEqual({ panes: [{ where: 0, appId: CANVAS_APP, name: "Canvas", fate: "opens" }, { where: 1, appId: TEAMBOARD_APP, name: "Team board", fate: "stays" }], parks: ["Browser"] });
+    expect(previewWords(p)).toBe("Opens Canvas, keeps Team board, parks Browser.");
+  });
+
+  it("leaves out an app that is not installed, keeps to the columns that fit, and counts the dock", () => {
+    const d: SavedLayout = { ...desk("three", CANVAS_APP, NOTES_APP, CHECKIN_APP), dock: { size: 0.3, span: "first", appId: TEAMBOARD_APP, viewId: "main" } };
+    const p = cuePreview(d, on(TEAMBOARD_APP), opts({ available: (a) => a !== NOTES_APP, maxCols: 2 }));
+    expect(p.panes.map((x) => [x.where, x.name, x.fate])).toEqual([[0, "Canvas", "opens"], [1, "Notes", "missing"], ["dock", "Team board", "stays"]]);
+    expect(p.parks).toEqual([]);
+    expect(previewWords(p)).toBe("Opens Canvas, keeps Team board. Not installed here: Notes.");
+  });
+
+  it("matches one view on the desk once, and a shell page is always there", () => {
+    const p = cuePreview(desk("two notes", NOTES_APP, NOTES_APP), on(NOTES_APP), opts());
+    expect(p.panes.map((x) => x.fate)).toEqual(["stays", "opens"]);
+    const core: SavedLayout = { ...desk("settings"), mode: 1, weights: [1], panes: [{ col: 0, appId: "core", viewId: "settings" }] };
+    expect(cuePreview(core, [], opts({ available: () => false })).panes[0]?.fate).toBe("opens");
+  });
+
+  it("says so when nothing of the cue can open: the desk would stay as it is", () => {
+    const p = cuePreview(desk("gone", CHECKIN_APP), on(NOTES_APP), opts({ available: () => false }));
+    expect(previewWords(p)).toBe("Nothing in this cue can open here; the desk would stay as it is. Not installed here: Check-ins.");
+    expect(previewWords(cuePreview(desk("same", NOTES_APP), on(NOTES_APP), opts()))).toBe("Keeps Notes.");
   });
 });

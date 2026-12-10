@@ -335,6 +335,59 @@ export function replayAt(s: Sheet, k: number): { stop: Stop; number: number | nu
   return { stop, number: i < 0 ? null : i + 1, minutes: s.minutes.filter((m) => m.cue === stop.cue && m.at < until) };
 }
 
+// ------------------------------------------------------------------ looking ahead
+
+/** What going to a cue would do to one of its panes: open it, keep the one already on the desk, or leave it out (not installed). */
+export type PaneFate = "opens" | "stays" | "missing";
+export interface PanePreview { where: number | "dock"; appId: string; name: string; fate: PaneFate }
+/** What going to a cue would do to the desk: its panes, and the views on the desk now that it would park. */
+export interface CuePreview { panes: PanePreview[]; parks: string[] }
+
+/**
+ * Which panes a cue would open before you go to it, read the way going there arranges the desk (savedLayouts.ts
+ * `bundleLayout`): its columns up to `maxCols`, then its dock; a view already on the desk with the same app and view stays
+ * (it is moved, not reopened); a view whose app is not here is left out; what is on the desk now and not in the cue is
+ * parked. Pure: it moves nothing. `onScreen` is the desk's columns and dock now; `core` names a shell page's app id.
+ */
+export function cuePreview(
+  desk: SavedLayout,
+  onScreen: readonly { id: string; appId: string; viewId: string }[],
+  o: { available: (appId: string, viewId: string) => boolean; name: (appId: string, viewId: string) => string; maxCols: number; core: string },
+): CuePreview {
+  const used = new Set<string>();
+  const panes: PanePreview[] = [];
+  const mode = Math.max(1, Math.min(desk.mode, o.maxCols));
+  const taken = new Set<number>();
+  const fate = (appId: string, viewId: string): PaneFate => {
+    if (appId !== o.core && !o.available(appId, viewId)) return "missing";
+    const same = onScreen.find((i) => i.appId === appId && i.viewId === viewId && !used.has(i.id));
+    if (same) { used.add(same.id); return "stays"; }
+    return "opens";
+  };
+  for (const p of [...(desk.panes ?? [])].sort((a, b) => a.col - b.col)) {
+    if (p.col >= mode || taken.has(p.col)) continue;
+    taken.add(p.col);
+    panes.push({ where: p.col, appId: p.appId, name: o.name(p.appId, p.viewId), fate: fate(p.appId, p.viewId) });
+  }
+  const d = desk.dock;
+  if (d?.appId && d.viewId) panes.push({ where: "dock", appId: d.appId, name: o.name(d.appId, d.viewId), fate: fate(d.appId, d.viewId) });
+  const parks = onScreen.filter((i) => !used.has(i.id)).map((i) => o.name(i.appId, i.viewId));
+  return { panes, parks };
+}
+
+/** "a", "a and b", "a, b and c". */
+const andList = (xs: readonly string[]): string => (xs.length <= 1 ? xs[0] ?? "" : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/** The preview in a sentence: "Opens Canvas and Notes, keeps Team board, parks Browser. Not installed here: Check-ins." */
+export function previewWords(p: CuePreview): string {
+  const of = (f: PaneFate) => p.panes.filter((x) => x.fate === f).map((x) => x.name);
+  const opens = of("opens"), stays = of("stays"), missing = of("missing");
+  const parts = [opens.length ? `opens ${andList(opens)}` : "", stays.length ? `keeps ${andList(stays)}` : "", p.parks.length ? `parks ${andList(p.parks)}` : ""].filter(Boolean).join(", ");
+  // Nothing of the cue can open: going there leaves the desk as it is (as `bundleLayout` does).
+  const said = !opens.length && !stays.length ? "Nothing in this cue can open here; the desk would stay as it is." : `${parts.charAt(0).toUpperCase()}${parts.slice(1)}.`;
+  return missing.length ? `${said} Not installed here: ${andList(missing)}.` : said;
+}
+
 // ------------------------------------------------------------------ minutes
 
 export function addMinute(s: Sheet, m: { id: string; cue: string; text: string; source?: CueObject | null; agent?: boolean }, now: number): Sheet {

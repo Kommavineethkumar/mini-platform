@@ -6,6 +6,8 @@
 //     as Mise en place does), then hand the cue's objects to the views of their apps that the desk shows (`view.params`).
 //     The first cue remembers the desk you had, for "Put my desk back".
 //   - The scrub only shows an earlier cue (its desk as a miniature, its brief, its minutes): it never moves the live desk.
+//   - Looking ahead shows which panes a cue would open, keep and park before you go to it: it never moves the desk either.
+//   - The cue sheet's own key (⌘⇧G, Ctrl+Shift+G elsewhere; frame/Frame.tsx) opens the sheet, then steps to the next cue.
 //   - "Hand the brief to the Agent" opens the Agent with the brief as a draft in its message box; nothing is sent.
 //   - "Draft minutes with the Agent" asks Mini's agent (`agent.ask.v1`) in read mode, review, dry run: it may read, it
 //     changes nothing, and its lines wait as drafts to keep, edit or drop. Never minutes on their own, never without a press.
@@ -17,11 +19,13 @@ import { api } from "../api/client";
 import { announce } from "./announce";
 import { lockedNow } from "./audience";
 import {
-  addCue, addDrafts, addMinute, addObject, bookKey, briefPrompt, closeSheet, draftLines, draftPrompt, dropDraft, dropMinute, editCue, editDraft,
+  addCue, addDrafts, addMinute, addObject, bookKey, briefPrompt, closeSheet, cuePreview, draftLines, draftPrompt, dropDraft, dropMinute, editCue, editDraft,
   editMinute, emptySheet, forgetBefore, keepDraft, moveCue, nextIndex, objectParams, objectsOnDesk, parseBook, prevIndex, reachCue, removeCue,
-  removeObject, viewShows, type Book, type Cue, type CueObject, type Sheet,
+  removeObject, viewShows, type Book, type Cue, type CueObject, type CuePreview, type Sheet,
 } from "./cueSheet";
 import { labCueSheet } from "./labs";
+import { CORE, columnSlots, dockOf, type ViewItem } from "./layout";
+import { pageTitle } from "./pages";
 import { currentRoom } from "./roomsStore";
 import { bundleLayout, bundleEnv, captureLayout, type SavedLayout } from "./savedLayouts";
 import { activeWorkspaceId, appById, itemTitle, layout, maxPanes, openView, replaceLayout, toast } from "./store";
@@ -68,6 +72,8 @@ if (typeof window !== "undefined") window.addEventListener("storage", (e) => { i
 export const cueOpen = signal(false);
 /** The stop the scrub shows, or null for live. */
 export const cueScrub = signal<number | null>(null);
+/** The cue the look-ahead shows (which panes it would open, before you go to it), or null. Never moves the desk. */
+export const cueAhead = signal<number | null>(null);
 /** The cue the panel is editing (its title, brief, desk, objects and minutes). */
 export const cueSelected = signal<string | null>(null);
 /** The cue whose minutes the Agent is drafting, while it does. */
@@ -202,6 +208,7 @@ export function goToCue(i: number): boolean {
   batch(() => {
     change((x, now) => reachCue(x, i, now, before && hasViews(before) ? before : undefined));
     cueScrub.value = null;
+    cueAhead.value = null;
     cueSelected.value = c.id;
   });
   const left = skipped ? ` ${skipped === 1 ? "One app is" : `${skipped} apps are`} not installed and left out.` : "";
@@ -254,9 +261,44 @@ export function scrubTo(k: number | null): void {
   const s = cueSheet.peek();
   if (k === null || !s || !s.stops[k]) { cueScrub.value = null; return; }
   const lastLive = s.live !== null && k === s.stops.length - 1;
-  cueScrub.value = lastLive ? null : k;
+  batch(() => { cueScrub.value = lastLive ? null : k; if (!lastLive) cueAhead.value = null; });
 }
 export const backToLive = () => { cueScrub.value = null; };
+
+// ---------------------------------------------------------------- looking ahead
+
+const viewName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appById.value.get(appId)?.manifest.name ?? appId.split(".").pop() ?? appId);
+
+/** What going to cue `i` would do to the desk as it is now: the panes it opens, keeps and parks. Null when there is no such cue. */
+export function previewCue(i: number): CuePreview | null {
+  const c = cueSheet.value?.cues[i];
+  if (!c) return null;
+  const l = layout.value;
+  const dock = dockOf(l);
+  const onScreen = [...columnSlots(l).filter((x): x is ViewItem => !!x), ...(dock ? [dock] : [])];
+  return cuePreview(c.desk, onScreen, { available: bundleEnv().available, name: viewName, maxCols: maxPanes.value, core: CORE });
+}
+
+/** Look ahead at cue `k` (which panes it would open), or stop looking with null. Shows only; the desk does not move. */
+export function lookAhead(k: number | null): void {
+  const s = cueSheet.peek();
+  if (k === null || !s?.cues[k]) { cueAhead.value = null; return; }
+  batch(() => { cueScrub.value = null; cueAhead.value = k; });
+}
+
+/**
+ * The cue sheet's key: open the sheet, and once it is open step to the next cue (after the last one, close it, as Next cue
+ * does). False when nothing happened: no Room (said), a replay showing (said), or nothing to step to.
+ */
+export function cueKey(): boolean {
+  if (!cueRoom.peek()) { startCueSheet(); return false; }
+  if (!cueOpen.peek()) { if (!startCueSheet()) return false; cueOpen.value = true; return true; }
+  if (cueScrub.peek() !== null) { announce("Showing an earlier cue. Go back to live first."); return false; }
+  const s = cueSheet.peek();
+  if (!s?.cues.length) { announce("No cues yet. Arrange the desk for the first part, then add it as a cue."); return false; }
+  cueAhead.value = null;
+  return nextCue();
+}
 
 // ---------------------------------------------------------------- minutes
 
@@ -352,11 +394,11 @@ export function wireCueSheet(): void {
       const ws = activeWorkspaceId.value;
       if (ws === loadedWs) return;
       loadedWs = ws;
-      batch(() => { cueBook.value = readBook(ws); cueScrub.value = null; cueSelected.value = null; });
+      batch(() => { cueBook.value = readBook(ws); cueScrub.value = null; cueAhead.value = null; cueSelected.value = null; });
     }),
     effect(() => {
       if (cueRoom.value) return;
-      batch(() => { cueOpen.value = false; cueScrub.value = null; });
+      batch(() => { cueOpen.value = false; cueScrub.value = null; cueAhead.value = null; });
     }),
   ];
 }
@@ -372,6 +414,7 @@ export function __resetCueSheetForTests(ws = activeWorkspaceId.peek()): void {
     cueBook.value = readBook(ws);
     cueOpen.value = false;
     cueScrub.value = null;
+    cueAhead.value = null;
     cueSelected.value = null;
     cueDrafting.value = null;
     cueDraftNote.value = null;

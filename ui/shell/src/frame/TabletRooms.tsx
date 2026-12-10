@@ -10,9 +10,9 @@ import { pageTitle } from "../state/pages";
 import { cellsOf, type Room } from "../state/rooms";
 import { currentRoomId, rooms, saveAsRoom } from "../state/roomsStore";
 import { appName } from "../state/sidebar";
-import { layout, tabletMode } from "../state/store";
+import { layout, phoneMode, tabletMode } from "../state/store";
 import { paneCountWords, roomCardLabel, stepCard } from "../state/tabletRooms";
-import { closeRoomsSheet, enterFromSheet, openRoomsSheet, pinSlideIn, roomsSheetOpen, setSlide } from "../state/tabletRoomsStore";
+import { closeRoomsSheet, enterFromSheet, openRoomsSheet, pinSlideIn, roomsSheetMode, roomsSheetOpen, setSlide } from "../state/tabletRoomsStore";
 import { Miniature } from "./sidebar/Miniature";
 import "./sidebar/rooms.css";
 import "./tabletRooms.css";
@@ -31,9 +31,9 @@ export function TabletRoomsButton() {
   );
 }
 
-/** Mounted with the other overlays (frame/FrameOverlays.tsx). */
+/** Mounted with the other overlays (frame/FrameOverlays.tsx). The shell at phone widths (labs.phoneshell) shows it too. */
 export function RoomsSheetMount() {
-  if (!tabletMode.value || !roomsSheetOpen.value) return null;
+  if (!roomsSheetMode() || !roomsSheetOpen.value) return null;
   return <RoomsSheet />;
 }
 
@@ -123,7 +123,9 @@ function RoomsSheet() {
         </header>
         <p id="tr-sheet-sub" class="tr-sub">
           {all.length
-            ? "Each card is the screen the room makes. Swipe with two fingers, or along the bottom edge, to move between rooms."
+            ? phoneMode.value
+              ? "Each card is the screen the room makes. Open one to go through its panes one at a time."
+              : "Each card is the screen the room makes. Swipe with two fingers, or along the bottom edge, to move between rooms."
             : "No rooms yet. Arrange your panes, then save them as a room to come back to in one tap."}
         </p>
         {all.length > 0 && (
