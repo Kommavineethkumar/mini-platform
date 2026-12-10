@@ -602,6 +602,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-insp-tabs .mini-tabs { gap: var(--sp-3); }
 .ag-fork-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-fork-badge { max-width: 100%; min-width: 0; display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); box-sizing: border-box; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
+.ag-folder-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-branch-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-turn-actions { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 :hover > .ag-turn-actions, :focus-within > .ag-turn-actions, .ag-turn-actions:focus-within { opacity: 1; }

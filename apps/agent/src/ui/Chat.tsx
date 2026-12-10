@@ -4,6 +4,7 @@ import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run, RunCheckpoint } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
+import { folderRivals } from "../core/folder-collision";
 import { runReceipt } from "../core/rewind-files";
 import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
 import { useChatZoom } from "./Zoom";
@@ -617,6 +618,19 @@ function heroTagline(s: UiState): string {
 }
 
 /** The chat's branches (when it has more than one) and where it was forked from. */
+/** Another chat is running in the folder this one works in: say so, and offer a worktree thread, which has a folder of its own. */
+export function FolderCollisionNote({ conv, s, onWorktree }: { conv: Conversation; s: UiState; onWorktree(): void }) {
+  const rivals = folderRivals(conv, s.convs, (id) => !!s.sessions[id]?.running);
+  if (!rivals.length) return null;
+  const who = rivals.length === 1 ? `\u201c${rivals[0]?.title}\u201d is` : `${rivals.length} other chats are`;
+  return (
+    <div class="ag-folder-note" role="status" data-folder-collision="">
+      <span>{who} working in this folder, so your edits can collide. A worktree thread keeps its changes on its own branch.</span>
+      <Button size="sm" kind="ghost" onClick={onWorktree}>Start a worktree thread</Button>
+    </div>
+  );
+}
+
 export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState; conv: Conversation; /** Open Compare branches; absent: not offered. */ onCompare?: () => void }) {
   const branches = conv.branches ?? [];
   if (branches.length < 2 && !conv.forkOf) return null;
@@ -889,6 +903,7 @@ export function Chat({ c }: { c: Controller }) {
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
+        {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
