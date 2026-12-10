@@ -376,6 +376,22 @@ export interface TrustStain {
   from: string[]; to?: string; washed?: { count: number; of: number }; vouched?: { count: number; of: number };
   /** On a request's `detail.stain` only: "host" when the host found the stain by itself (Labs Stain's origin index). Never sent by a caller. */
   foundBy?: "host";
+  /**
+   * On a host-found stain only (`foundBy: "host"`): the values in the call's input the host matched to a page the run read, at
+   * most 8 in input order, so a surface with no list of its own (a guest's card) can say which came from a page. Absent on
+   * requests made before the host listed them. Never sent by a caller.
+   */
+  values?: TrustStainValue[];
+  /** How many more matched values there were than `values` lists (absent when it lists them all). */
+  more?: number;
+}
+/**
+ * One value a host-found stain names: its kind, the token as the host keeps it (an amount as `EUR 22.00`, an IBAN and a phone
+ * number as stored; at most 120 characters), the input path it is at (`to`, `body`, `recipients[1]`), and the site or sites
+ * whose page gave it.
+ */
+export interface TrustStainValue {
+  kind: "address" | "link" | "amount" | "iban" | "phone"; value: string; at: string; from: string[];
 }
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }

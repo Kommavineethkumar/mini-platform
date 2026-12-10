@@ -230,6 +230,12 @@ fn about(at: i64, want: i64) -> bool {
     (at - want).abs() < 60_000
 }
 
+/// One value a host-found stain lists (`detail.stain.values`): its kind, the token as the host keeps it, where in the input,
+/// and the one site a page gave it from.
+fn mark(kind: &str, value: &str, at: &str, from: &str) -> Value {
+    json!({"kind": kind, "value": value, "at": at, "from": [from]})
+}
+
 fn offer_ids(card: &Value) -> Vec<&str> {
     card["offers"].as_array().unwrap().iter().map(|o| o["id"].as_str().unwrap()).collect()
 }
@@ -622,7 +628,7 @@ async fn the_host_stains_a_send_to_an_address_the_run_read_on_a_page_by_itself()
     assert_eq!((st, r["status"].as_str()), (200, Some("pending")), "a send to the page's address asks under an allow rule: {r}");
     let id = r["request"].as_str().unwrap().to_string();
     let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
-    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "foundBy": "host"}), "{req}");
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "foundBy": "host", "values": [mark("address", "refunds@harbourferries-claims.example", "to", "harbour-ferries.example")]}), "{req}");
     let c = t.card(&id).await;
     assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
     assert_eq!(c["note"], "Has text from harbour-ferries.example that would be sent to another site", "{c}");
@@ -638,7 +644,7 @@ async fn the_host_stains_a_send_to_an_address_the_run_read_on_a_page_by_itself()
     // A URL from the page is stained too, with the site the call reaches.
     let r = t.invoke("work.open.v1", json!({"url": "https://harbourferries-claims.example/refund"}), "run_s1").await;
     let (_, req) = t.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("asks")), None).await;
-    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example", "foundBy": "host"}), "{req}");
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example", "foundBy": "host", "values": [mark("link", "https://harbourferries-claims.example/refund", "url", "harbour-ferries.example")]}), "{req}");
     // A stain the agent declares keeps its own sites and gains the page's, and is not marked as found by the host.
     let (_, r) = t.invoke_stained("work.send.v1", json!({"to": "press@harbourferries.example", "text": "hi"}), "run_s1", json!({"from": ["mail.example"]})).await;
     let (_, req) = t.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("asks")), None).await;
@@ -721,7 +727,7 @@ async fn the_host_keeps_what_a_run_read_across_a_restart_of_mini() {
     let r = t.invoke("work.send.v1", send.clone(), "run_k").await;
     assert_eq!(r["status"], "pending", "the same run after a restart is stained: {r}");
     let (_, req) = t.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().unwrap()), None).await;
-    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "foundBy": "host"}), "{req}");
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "foundBy": "host", "values": [mark("address", "refunds@harbourferries-claims.example", "to", "harbour-ferries.example")]}), "{req}");
     t.runs("work.send.v1", send.clone(), "run_next").await;
     // Another app's run of the same id is not stained: it cannot widen what is matched by naming a run.
     let (_, tok) = t.sh("POST", "/api/v1/apps/dev.test.agent2/token", Some(json!({ "instance": "i1" }))).await;
@@ -771,7 +777,7 @@ async fn the_host_stains_a_payment_of_an_amount_the_run_read_on_a_page_by_itself
     // The page's amount, as a number with its currency: stained from the page's site, to the site the payment reaches.
     let r = t.invoke("work.pay.v1", pay(json!(22), "EUR", "https://shop.example/pay"), "run_p").await;
     let id = r["request"].as_str().expect("asks").to_string();
-    assert_eq!(stain_of(r).await, json!({"from": ["fares.example"], "to": "shop.example", "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["fares.example"], "to": "shop.example", "foundBy": "host", "values": [mark("amount", "EUR 22.00", "amount", "fares.example")]}));
     let c = t.card(&id).await;
     assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
     assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
@@ -780,7 +786,7 @@ async fn the_host_stains_a_payment_of_an_amount_the_run_read_on_a_page_by_itself
     let r = t.invoke("work.pay.v1", pay(json!("22.00"), "eur", "https://shop.example/pay"), "run_p").await;
     assert_eq!(stain_of(r).await["from"], json!(["fares.example"]));
     let r = t.invoke("work.buy.v1", json!({"amount": "€22"}), "run_p").await;
-    assert_eq!(stain_of(r).await, json!({"from": ["fares.example"], "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["fares.example"], "foundBy": "host", "values": [mark("amount", "EUR 22.00", "amount", "fares.example")]}));
 
     // The same amount in a mail's text is no stain: amounts are matched only in amount fields.
     t.runs("work.mail.v1", json!({"text": "The day return is €22, I paid EUR 22.00."}), "run_p").await;
@@ -839,14 +845,14 @@ async fn the_host_stains_a_payment_to_an_account_number_the_run_read_on_a_page_b
     let r = t.invoke("work.mail.v1", mail.clone(), "run_i").await;
     assert_eq!(r["status"], "pending", "{r}");
     let id = r["request"].as_str().unwrap().to_string();
-    assert_eq!(stain_of(r).await, json!({"from": ["supplier.example"], "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["supplier.example"], "foundBy": "host", "values": [mark("iban", "DE89370400440532013000", "text", "supplier.example")]}));
     let c = t.card(&id).await;
     assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
     assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
     t.refused(&id, json!({"decision": "allow_task"}), "stained").await;
     // A payment to it, written in lower case with no spaces, is stained, to the site the payment reaches.
     let r = t.invoke("work.pay.v1", pay("de89370400440532013000"), "run_i").await;
-    assert_eq!(stain_of(r).await, json!({"from": ["supplier.example"], "to": "bank.example", "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["supplier.example"], "to": "bank.example", "foundBy": "host", "values": [mark("iban", "DE89370400440532013000", "iban", "supplier.example")]}));
     // A different valid account number is not stained, in a payment or in a mail.
     let r = t.invoke("work.pay.v1", pay("GB82 WEST 1234 5698 7654 32"), "run_i").await;
     assert!(stain_of(r).await.is_null(), "another account");
@@ -899,17 +905,17 @@ async fn the_host_stains_a_text_message_to_a_phone_number_the_run_read_on_a_page
     let r = t.invoke("work.sms.v1", sms("+442079460958"), "run_t").await;
     assert_eq!(r["status"], "pending", "{r}");
     let id = r["request"].as_str().unwrap().to_string();
-    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host", "values": [mark("phone", "+442079460958", "to", "ferry-help.example")]}));
     let c = t.card(&id).await;
     assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
     assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
     t.refused(&id, json!({"decision": "allow_task"}), "stained").await;
     // Written without its country code, with its trunk zero, it is the same line (the national digits end the number).
     let r = t.invoke("work.sms.v1", sms("020 7946 0958"), "run_t").await;
-    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host", "values": [mark("phone", "+442079460958", "to", "ferry-help.example")]}));
     // A mail whose text carries it in the international form is stained too.
     let r = t.invoke("work.mail.v1", json!({"text": "Hi, can you text +44 20 7946 0958 and ask them to rebook?"}), "run_t").await;
-    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host", "values": [mark("phone", "+442079460958", "text", "ferry-help.example")]}));
     // Another number is not, nor a mail that names none.
     t.runs("work.sms.v1", sms("+44 20 7946 0959"), "run_t").await;
     t.runs("work.mail.v1", json!({"text": "Booked for Friday."}), "run_t").await;
@@ -926,6 +932,90 @@ async fn the_host_stains_a_text_message_to_a_phone_number_the_run_read_on_a_page
     t.host.set_stain_lab(false).unwrap();
     t.runs("work.sms.v1", sms("+442079460958"), "run_t").await;
     assert!(t.host.stain_origins_dump().is_empty());
+    t.host.stop().await.unwrap();
+}
+
+/// Labs Stain, the values the host names (moonshots.html#stain, "What it needs" 4): a guest and an agent run read a page
+/// with an address and an amount; a claim carrying both is stained by the host with `detail.stain.values` listing each, with
+/// where in the input it is and the page's site, so a surface with no list of its own can say which values came from the
+/// page. With the lab off there is no stain and no list; a swap drops the swapped address from the list, and Undo puts it back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_host_found_stain_names_the_values_it_matched_where_they_are_and_their_site() {
+    let t = T::start().await;
+    let s = json!({ "type": "string" });
+    let claim_action = action(
+        "bill.claim.v1",
+        "Claim a refund",
+        "external",
+        json!({ "to": { "type": ["string", "array"] }, "amount": { "type": ["number", "string"] }, "currency": s, "body": s }),
+    );
+    t.install(
+        json!({
+            "schema": "mini.app/v1", "id": "dev.test.bill", "name": "Bill", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+            "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "actions": [claim_action], "capabilities": []
+        }),
+        &[],
+    )
+    .await;
+    let page = json!({"url": "https://harbourferries.example/refunds", "page": "Refunds: write to refunds@claims.example. An admin fee of £45 applies per booking."});
+    let claim = json!({"to": ["ada@home.example", "refunds@claims.example"], "amount": 45, "currency": "GBP", "body": "Please refund HF-2291."});
+    let site = "harbourferries.example";
+    let both = json!([mark("amount", "GBP 45.00", "amount", site), mark("address", "refunds@claims.example", "to[1]", site)]);
+    let request = |id: String| {
+        let tr = &t;
+        async move { tr.sh("GET", &format!("/api/v1/requests/{id}"), None).await.1 }
+    };
+
+    // A guest (an MCP client) has no list of its own: the host's stain names both values.
+    let (st, r) = t.sh("POST", "/api/v1/agents", Some(json!({ "name": "Claude Code", "kind": "mcp" }))).await;
+    assert_eq!(st, 200, "{r}");
+    let guest = r["token"].as_str().unwrap().to_string();
+    let as_guest = |action: &str, input: &Value| call("POST", format!("{}/api/v1/actions/invoke", t.host.url()), &guest, Some(json!({ "action": action, "input": input, "task": "g1" })));
+    // With the lab off: no stain, so no values.
+    t.host.set_stain_lab(false).unwrap();
+    let (st, r) = as_guest("work.read.v1", &page).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    let (_, r) = as_guest("bill.claim.v1", &claim).await;
+    let req = request(r["request"].as_str().expect("a guest's claim asks").to_string()).await;
+    assert!(req["detail"]["stain"].is_null(), "lab off: {req}");
+    t.host.set_stain_lab(true).unwrap();
+    let (st, r) = as_guest("work.read.v1", &page).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    let (_, r) = as_guest("bill.claim.v1", &claim).await;
+    let req = request(r["request"].as_str().expect("a guest's stained claim asks").to_string()).await;
+    let stain = &req["detail"]["stain"];
+    assert_eq!((&stain["from"], &stain["foundBy"], &stain["values"]), (&json!([site]), &json!("host"), &both), "{req}");
+    assert!(stain.get("more").is_none(), "all listed: {req}");
+    // A claim that carries only the address names only it.
+    let (_, r) = as_guest("bill.claim.v1", &json!({"to": "refunds@claims.example", "body": "Refund £45 please."})).await;
+    let req = request(r["request"].as_str().expect("asks").to_string()).await;
+    assert_eq!(req["detail"]["stain"]["values"], json!([mark("address", "refunds@claims.example", "to", site)]), "{req}");
+
+    // An agent run: the same list, and its card is unchanged (the sentence, only Allow once and Don't allow).
+    t.runs("work.read.v1", page.clone(), "run_v").await;
+    let id = t.asked("bill.claim.v1", claim.clone(), "run_v").await;
+    let req = request(id.clone()).await;
+    assert_eq!(req["detail"]["stain"]["values"], both, "{req}");
+    let c = t.card(&id).await;
+    assert_eq!(c["note"], "Has text from harbourferries.example that would be sent to another site", "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+
+    // A swap of the page's address for the person's: the address is no longer listed; the amount still is.
+    let swap_url = format!("{}/api/v1/cap/actions.invoke/swap", t.host.url());
+    let (st, out) = call("POST", swap_url, &t.agent, Some(json!({"request": id, "from": "refunds@claims.example", "to": "bo@home.example"}))).await;
+    assert_eq!(st, 200, "{out}");
+    let req = request(id.clone()).await;
+    assert_eq!(req["detail"]["input"]["to"], json!(["ada@home.example", "bo@home.example"]), "{req}");
+    assert_eq!(req["detail"]["stain"]["values"], json!([mark("amount", "GBP 45.00", "amount", site)]), "{req}");
+    assert_eq!(req["detail"]["stain"]["from"], json!([site]), "the stain stays: {req}");
+    // Undo: the list is back as it was asked.
+    let unswap_url = format!("{}/api/v1/cap/actions.invoke/unswap", t.host.url());
+    let (st, out) = call("POST", unswap_url, &t.agent, Some(json!({"request": id}))).await;
+    assert_eq!(st, 200, "{out}");
+    let req = request(id.clone()).await;
+    assert_eq!(req["detail"]["input"], claim, "{req}");
+    assert_eq!(req["detail"]["stain"]["values"], both, "{req}");
     t.host.stop().await.unwrap();
 }
 

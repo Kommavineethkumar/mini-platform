@@ -3,11 +3,11 @@
 // The card never takes focus by itself; the review dialog does, and puts it on Don't allow at high risk.
 import "./approvalCard.css";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { Button, textPx } from "@mini/kit";
 import {
   CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, guestBadge, guestWaiting, middleEllipsis, placeChoices,
-  sentenceFor, stainNote, waitLeft,
+  sentenceFor, stainNote, stainValueLines, waitLeft,
   type ApprovalCard, type CardCell, type CardFlag, type Offer, type UndoCell,
 } from "../state/trustModel";
 
@@ -86,6 +86,22 @@ function GuestWaiting({ card }: { card: ApprovalCard }) {
 }
 
 /**
+ * Under a stained note, the values the host matched to a page (`detail.stain.values`, Labs Stain), one plain line each:
+ * "Marked: refunds@claims.example in to, from harbourferries.example", at most eight, then "and 3 more". A guest has no card
+ * of its own that lists them, so this is where the person sees which value came from the page. Words only: no links, and
+ * the choices don't depend on it. Nothing when the request carries no list.
+ */
+function StainValues({ card }: { card: ApprovalCard }) {
+  const lines = stainValueLines(card.stain);
+  if (!lines.length) return null;
+  return (
+    <ul class="ac-stain-values" aria-label="Values from a web page">
+      {lines.map((l, i) => <li key={i}>{l}</li>)}
+    </ul>
+  );
+}
+
+/**
  * The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. `refusal` is the plain
  * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left.
  */
@@ -114,7 +130,12 @@ export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard;
       </dl>
       {card.blocked && <div class="ac-note danger" role="note">{card.blocked}</div>}
       {card.flags.map((f) => [f, flagNote(card, f)] as const).filter(([, note]) => note).map(([f, note]) => f === "stained"
-        ? <div key={f} class="ac-note warn ac-stain" role="note"><span class="ac-stain-mark" aria-hidden="true" /><span>{note}</span></div>
+        ? (
+          <Fragment key={f}>
+            <div class="ac-note warn ac-stain" role="note"><span class="ac-stain-mark" aria-hidden="true" /><span>{note}</span></div>
+            <StainValues card={card} />
+          </Fragment>
+        )
         : <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}
       {refusal && <div class="ac-note warn ac-refused" role="alert">{refusal}</div>}
       {card.preview && (

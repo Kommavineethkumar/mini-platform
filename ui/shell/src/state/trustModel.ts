@@ -17,8 +17,13 @@ export type RiskClass = "read" | "write_local" | "write_external" | "send_publis
 export type CardFlag = "injection" | "stained" | "outside_org" | "public" | "sudo" | "new_site" | "mixed_script" | "legacy_expired";
 /** Flags that leave only a one-time yes (Once and Deny). */
 export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained"];
-/** Where stained text came from and where it would go (`detail.stain`, TRUST-HOST.md Part 2). */
-export interface CardStain { from: string[]; to?: string }
+/**
+ * Where stained text came from and where it would go (`detail.stain`, TRUST-HOST.md Part 2), and on a host-found stain the
+ * values the host matched (`values`, at most 8, with `more` past them).
+ */
+export interface CardStain { from: string[]; to?: string; values?: CardStainValue[]; more?: number }
+/** One value a host-found stain names (`detail.stain.values`): the token as kept, where in the input, and its sites. */
+export interface CardStainValue { kind: "address" | "link" | "amount" | "iban" | "phone"; value: string; at: string; from: string[] }
 
 /**
  * A guest's card (TRUST-HOST.md Part 5, `card.guest`): the external agent entering a pane over MCP, the pane, the rule an Always
@@ -417,7 +422,42 @@ const isHost = (v: unknown): v is string => typeof v === "string" && v.length <=
 export function stainOf(r: Pick<ApprovalRequest, "detail">): CardStain | undefined {
   const st = isRecord(r.detail) ? r.detail.stain : undefined;
   if (!isRecord(st) || !Array.isArray(st.from) || st.from.length < 1 || st.from.length > 8 || !st.from.every(isHost)) return undefined;
-  return { from: [...st.from], ...(isHost(st.to) ? { to: st.to } : {}) };
+  const values = stainValuesOf(st);
+  const more = values && typeof st.more === "number" && Number.isInteger(st.more) && st.more > 0 ? st.more : undefined;
+  return { from: [...st.from], ...(isHost(st.to) ? { to: st.to } : {}), ...(values ? { values } : {}), ...(more ? { more } : {}) };
+}
+
+const STAIN_VALUE_KINDS = new Set(["address", "link", "amount", "iban", "phone"]);
+/** The most values a stain lists, and the longest value or path the host keeps (its `MAX_STAIN_LISTED`, `MAX_STAIN_VALUE_CHARS`). */
+const STAIN_LISTED_MAX = 8;
+const STAIN_VALUE_CHARS = 120;
+const isStainText = (v: unknown): v is string => typeof v === "string" && v.length > 0 && [...v].length <= STAIN_VALUE_CHARS;
+
+/**
+ * A host-found stain's `values` (Labs Stain: the values the host matched to a page), when the list has the shape the host
+ * writes: 1 to 8 entries of a known kind, a value and a path of at most 120 characters, and 1 to 8 source hosts. Any entry
+ * of another shape drops the whole list, so the card never names a value the host did not.
+ */
+function stainValuesOf(st: Record<string, unknown>): CardStainValue[] | undefined {
+  const list = st.values;
+  if (!Array.isArray(list) || list.length < 1 || list.length > STAIN_LISTED_MAX) return undefined;
+  const out: CardStainValue[] = [];
+  for (const v of list) {
+    if (!isRecord(v) || !STAIN_VALUE_KINDS.has(v.kind as string) || !isStainText(v.value) || !isStainText(v.at)) return undefined;
+    if (!Array.isArray(v.from) || v.from.length < 1 || v.from.length > 8 || !v.from.every(isHost)) return undefined;
+    out.push({ kind: v.kind as CardStainValue["kind"], value: v.value, at: v.at, from: [...v.from] });
+  }
+  return out;
+}
+
+/**
+ * The lines under a stained note that name the host's matched values (TRUST-HOST.md, Stain): "Marked: {value} in {path},
+ * from {sites}", one a value, then "and {n} more" past the eighth. Plain text: no value is a link. None without `values`.
+ */
+export function stainValueLines(st: CardStain | undefined): string[] {
+  if (!st?.values?.length) return [];
+  const lines = st.values.slice(0, STAIN_LISTED_MAX).map((v) => `Marked: ${v.value} in ${v.at}, from ${v.from.join(", ")}`);
+  return st.more ? [...lines, `and ${st.more} more`] : lines;
 }
 
 /**
