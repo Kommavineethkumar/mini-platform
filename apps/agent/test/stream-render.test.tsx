@@ -21,7 +21,8 @@ it("keeps historical Markdown stable while a reply streams", () => {
     let text = "start";
     for (let i = 0; i < 80; i++) { text += ` ${i}`; show(text); }
     const historicalParses = split.mock.contexts.filter((value) => String(value).startsWith("Historical ")).length;
-    expect(historicalParses).toBe(30);
+    // Each past message is read once, however many tokens the live one streams: one cut into blocks, then one line split per block (a paragraph and a list).
+    expect(historicalParses).toBe(30 * 2);
     const messages = () => Array.from(root.querySelectorAll(".msg-agent"));
     expect(messages()).toHaveLength(31);
     expect(messages().map((message) => message.textContent)).toEqual([

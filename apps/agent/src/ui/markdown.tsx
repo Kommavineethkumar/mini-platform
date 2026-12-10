@@ -254,12 +254,38 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   return blocks;
 }
 
-export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret?: boolean }) {
-  const blocks = blocksOf(text.replace(/\r\n/g, "\n").split("\n"));
-  if (caret) {
-    const caretEl = <span class="caret" aria-hidden="true" />;
-    if (!blocks.length) blocks.push(<p key="c" class="md-p">{caretEl}</p>);
-    else blocks.push(<span key="c" class="caret-wrap">{caretEl}</span>);
+/** The text cut into its top-level blocks: a cut falls on a blank line outside a code fence, unless the next line carries on a list
+ * item or is indented under one. Each piece reads the same alone as inside the whole, so a finished one never needs parsing again. */
+export function splitBlocks(text: string): string[] {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const out: string[] = [];
+  let from = 0;
+  let fenced = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (FENCE.test(lines[i].trim())) fenced = !fenced;
+    if (fenced || lines[i].trim()) continue;
+    let j = i + 1;
+    while (j < lines.length && !lines[j].trim()) j++;
+    if (j >= lines.length || LIST.test(lines[j]) || /^\s{2,}\S/.test(lines[j])) continue;
+    out.push(lines.slice(from, i).join("\n"));
+    from = j;
+    i = j - 1;
   }
-  return <div class="md">{blocks}</div>;
+  out.push(lines.slice(from).join("\n"));
+  return out.map((b) => b.replace(/\n+$/, "")).filter((b) => b.trim());
+}
+
+/** One top-level block. Memoised on its source, so while a reply streams only the block still growing is parsed again. */
+const Block = memo(function Block({ source }: { source: string }) {
+  return <>{blocksOf(source.split("\n"))}</>;
+});
+
+export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret?: boolean }) {
+  const parts = splitBlocks(text);
+  return (
+    <div class="md">
+      {parts.map((source, i) => <Block key={i} source={source} />)}
+      {caret && (parts.length ? <span class="caret-wrap"><span class="caret" aria-hidden="true" /></span> : <p class="md-p"><span class="caret" aria-hidden="true" /></p>)}
+    </div>
+  );
 });
