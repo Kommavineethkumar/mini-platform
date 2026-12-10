@@ -215,7 +215,7 @@ export function sceneSvg(scene: ExportScene, opts: SvgOptions): string {
   const cx: SvgContext = { layout, palette: opts.palette, text: opts.text, uid: (prefix) => `${prefix.replace(/[^a-z]/gi, "") || "id"}${++n}` };
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${num(b.w)}" height="${num(b.h)}" viewBox="${num(b.x)} ${num(b.y)} ${num(b.w)} ${num(b.h)}">`];
   if (opts.background && shown(opts.palette.ground)) out.push(`<rect ${boxAttrs(b)} ${paint("fill", opts.palette.ground)}/>`);
-  for (const id of layout.tree.order) { const el = shapeSvg(id, cx); if (el) out.push(el); }
+  for (const id of layout.tree.order) { if (layout.hidden.has(id)) continue; const el = shapeSvg(id, cx); if (el) out.push(el); }
   out.push("</svg>");
   return `${out.join("\n")}\n`;
 }

@@ -249,3 +249,18 @@ describe("the document and its bounds", () => {
     expect(out).not.toMatch(/<img/);
   });
 });
+
+describe("mind maps", () => {
+  it("leaves a folded branch out of the picture and out of its bounds", () => {
+    const line: Connector = { kind: "connector", parent: { id: "root", pos: "c" }, from: { shape: id(1), side: "right" }, to: { shape: id(2), side: "left" }, route: "straight", fromHead: "none", toHead: "none", stroke: "neutral" };
+    const map = (folded: boolean): Doc => new Map<ShapeId, BoxShape | Connector>([
+      [id(1), shape({ mind: folded ? { folded: true } : {} })],
+      [id(2), shape({ x: 300, parent: { id: "root", pos: "b" }, mind: {} })],
+      [id(3), line],
+    ]);
+    expect(body(svg(map(false)))).toHaveLength(3);
+    expect(svg(map(false))).toContain('viewBox="0 0 400 50"');
+    expect(body(svg(map(true)))).toHaveLength(1);
+    expect(svg(map(true))).toContain('viewBox="0 0 100 50"');
+  });
+});
