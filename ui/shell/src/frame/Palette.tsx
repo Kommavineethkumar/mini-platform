@@ -38,6 +38,7 @@ import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, th
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
 import { PINNED_GROUP_KEY, isPinnable, palettePins, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
+import { whyHere } from "./palette/barWhy";
 import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, shortSelection, webItem, type BarSelection } from "./palette/barRows";
 import { lassoSelection } from "../state/lasso";
 import { attachStage, shellStageMode } from "../state/stageMode";
@@ -757,6 +758,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   }, [barOn, locked, clue, wholeWindow, pane?.id, place, wW, wH, lay]);
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
+  // Why the selected row is where it is (lab on, the window's bar): read from what the bar ranked with, never stored.
+  const whyGroup = barOn && !locked && !reelFocus && cur ? groups.find((g) => g.items.includes(cur)) : undefined;
+  const why = whyGroup && cur ? whyHere(cur, { query: q, groupKey: whyGroup.key, groupTitle: whyGroup.title, paneApp: barApp ? paneApp : null, usage: usage.get(cur.id), first: flat[0] === cur }) : [];
 
   // Preview of a row's result (lab on, bar anchored): the shell's own pane and layout commands draw what they would do as a
   // ghost over the panes, in the scrim under the bar. Reading the boxes changes nothing; only Return runs the row.
@@ -1433,6 +1437,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </div>
         );
       })()}
+      {why.length > 0 && (
+        <div class="pal-why" id="pal-why" data-testid="pal-why">
+          <div class="lbl">Why it's here</div>
+          <div class="muted">{why.join(" ")}</div>
+        </div>
+      )}
       {isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} />}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
       {appPreview && (
