@@ -54,6 +54,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/deskTab.css": { holder: "frame/DeskTab.tsx", matches: /occlude\("desk-tab"\)/ }, // the ghost of the next move, only while it overlaps a native page (labs.desktab)
   "frame/cueSheet.css": { holder: "frame/CueSheet.tsx", matches: /useOverlayHold\("cuesheet", open\)/ }, // the cue sheet beside its group in the sidebar (labs.cuesheet)
   "frame/firstHint.css": { holder: "frame/FirstHint.tsx", matches: /occlude\("first-hint"\)/ }, // a first-run hint (flow ONB-22), only while no free side was left and it covers a page
+  "frame/pastedPerform.css": { holder: "frame/PastedPerform.tsx", matches: /useOverlayHold\("pasted-perform"\)/ }, // the hand on its way to a pasted line's button (labs.copycall)
   "frame/native.css": { why: "the occlusion pictures themselves" },
   "frame/circleIt.css": { holder: "frame/CircleIt.tsx", matches: /useOverlayHold\("circleit", /, }, // Circle it's prompt while it asks (labs.circleit); the pen trace takes no pointer events and may sit under a native page
   "frame/pointerTail.css": { holder: "frame/PointerTail.tsx", matches: /useOverlayHold\("pointer-tail-steer"\)/ }, // the Steer box (labs.pointertail); its menu is the kit's Popover, and the folded tail takes no pointer but its own and may sit under a native page
