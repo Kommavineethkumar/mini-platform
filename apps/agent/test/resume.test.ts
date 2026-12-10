@@ -261,7 +261,7 @@ describe("resuming interrupted runs", () => {
     const result = await resumeRun(p, runId);
     expect(result.run.status).toBe("done");
     expect(p.invocations).toHaveLength(1);
-    const block = results(p.requests[0].messages.at(-1)!.content)[0];
+    const block = results(p.requests[0].messages.at(-1)?.content ?? [])[0];
     expect(block.isError).toBeUndefined();
     expect(block.content).toContain("This action already ran once and finished. It was not run again; do not repeat it.");
     expect(result.run.steps.find((step) => step.toolUseId === "call-1" && step.status === "ok")).toMatchObject({ invocation: "inv_first", summary: "Already ran; not run again" });
@@ -273,7 +273,7 @@ describe("resuming interrupted runs", () => {
     p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call already ran once and failed. It was not run again.", detail: { reason: "already_ran", outcome: "error", errorCode: "upstream_error" } } });
     await resumeRun(p, runId);
     expect(p.invocations).toHaveLength(1);
-    expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ isError: true, content: expect.stringContaining("already ran once and failed (upstream_error)") });
+    expect(results(p.requests[0].messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("already ran once and failed (upstream_error)") });
   });
 
   it("leaves a call whose outcome the host does not know as a denial", async () => {
@@ -282,7 +282,7 @@ describe("resuming interrupted runs", () => {
     p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call was started and Mini cannot tell whether it finished. It was not run again.", detail: { reason: "outcome_unknown", startedAt: 5 } } });
     await resumeRun(p, runId);
     expect(p.invocations).toHaveLength(1);
-    expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ isError: true, content: expect.stringContaining("Denied (conflict)") });
+    expect(results(p.requests[0].messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("Denied (conflict)") });
   });
 
   it("sends no key for a checkpoint written before calls had keys", async () => {

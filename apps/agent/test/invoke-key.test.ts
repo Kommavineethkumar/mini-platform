@@ -128,7 +128,7 @@ describe("the key on the wire", () => {
     const { p } = uiPlatform();
     await p.invoke("mail.send.v1", {}, "run_1", "full", { workspace: "local:ws_1", project: "p1" }, { idempotencyKey: "run_1:2:x" });
     await p.invoke("mail.send.v1", {}, "run_1", "full", { workspace: "local:ws_1", project: "p1" });
-    expect(bodies[0]!.idempotencyKey).toBe("run_1:2:x");
+    expect(bodies[0]?.idempotencyKey).toBe("run_1:2:x");
     expect(bodies[1]).not.toHaveProperty("idempotencyKey");
   });
 
@@ -137,7 +137,7 @@ describe("the key on the wire", () => {
     const p = createWorkerPlatform({ cap: async (_c: string, _o: string, args: Record<string, unknown>) => { calls.push(args); return OK; }, context: {} } as never);
     await p.invoke("mail.send.v1", {}, "run_1", "full", undefined, { idempotencyKey: "run_1:2:x" });
     await p.invoke("mail.send.v1", {}, "run_1", "full");
-    expect(calls[0]!.idempotencyKey).toBe("run_1:2:x");
+    expect(calls[0]?.idempotencyKey).toBe("run_1:2:x");
     expect(calls[1]).not.toHaveProperty("idempotencyKey");
   });
 });

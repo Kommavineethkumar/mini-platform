@@ -8,8 +8,12 @@ import type { InvokeResponse } from "./types";
 const MAX_KEY_BYTES = 200;
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
-// Control characters, which the host refuses in a key.
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+/** Whether the text has a control character (C0, DEL or C1), which the host refuses in a key. */
+const hasControl = (text: string) =>
+  Array.from(text).some((ch) => {
+    const code = ch.charCodeAt(0);
+    return code < 0x20 || (code >= 0x7f && code < 0xa0);
+  });
 
 /**
  * The key of one tool call: the run, the turn that asked for it and the model's id for the call. The id alone is not
@@ -19,7 +23,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 export function invokeKey(runId: string, turn: number, toolUseId: string): string | undefined {
   if (!runId || !toolUseId) return undefined;
   const key = `${runId}:${turn}:${toolUseId}`;
-  return bytes(key) > MAX_KEY_BYTES || CONTROL.test(key) ? undefined : key;
+  return bytes(key) > MAX_KEY_BYTES || hasControl(key) ? undefined : key;
 }
 
 /** What the model is told about a call the host did not run again because its key already ran. */
