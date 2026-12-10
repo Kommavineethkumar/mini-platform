@@ -4,8 +4,8 @@
 //
 // What counts as running is only what the shell already knows and already shows: the island's list and the sidebar's live
 // runs, merged the way the Pointer tail merges them (state/pointerTail.ts `tailItems`), so the question never names something
-// the island would not. Approvals (they wait for the person), timers and voice (the person's own live session) are not work
-// that quitting would cut off, so they are left out. Nothing here stops, saves or sends anything; the question only adds a step.
+// the island would not. Approvals (they wait for the person), timers, media, voice (the person's own live session) and plain
+// notices are not work that quitting would cut off, so they are left out. Nothing here stops, saves or sends anything; the question only adds a step.
 import type { PresentedActivity } from "@mini/sdk/island";
 import { tailItems, type StrandKind, type TailItem, type TailRun } from "./pointerTail";
 
@@ -19,9 +19,14 @@ export function runningWork(items: readonly TailItem[]): TailItem[] {
   return items.filter((i) => QUIT_KINDS.has(i.kind));
 }
 
+/** The island's own kinds that are work quitting would cut off: a tracked job's progress, a download, an Agent run. Media,
+ *  timers, recordings, calls and plain notices are not; an old-style entry counts only while it says it is working. */
+const WORK_ACTIVITY = new Set(["progress", "download", "agent"]);
+const isWork = (a: PresentedActivity) => (a.legacy ? a.legacy.state === "working" : WORK_ACTIVITY.has(a.kind));
+
 /** The same, read from the island's list and the sidebar's runs. */
 export function runningWorkFrom(presented: readonly PresentedActivity[], runs: readonly TailRun[], now: number): TailItem[] {
-  return runningWork(tailItems(presented, runs, now));
+  return runningWork(tailItems(presented.filter(isWork), runs, now));
 }
 
 export interface QuitQuestion {

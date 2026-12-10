@@ -8,6 +8,7 @@ import { apps, layout, paletteOpen } from "../state/store";
 import { layoutMode } from "../state/layoutModeModel";
 import { usageInfo } from "../state/usage";
 import { Palette } from "./Palette";
+import { must } from "../testSupport";
 
 const A = (id: string, appId: string, sideEffect = "none", title = id, properties: Record<string, unknown> = {}) => ({ id, appId, appName: appId, title, sideEffect, input: { type: "object", properties } });
 const ACTIONS = [
@@ -222,9 +223,9 @@ describe("quick actions on the typed text", () => {
     await act(async () => { option("Add a board task").click(); });
     // The board's action sends data out (SRC-06): the verb asks once first, naming it, and only that press runs it.
     expect(invoke).not.toHaveBeenCalledWith({ action: "teamboard.task.create.v1", input: { title: "buy milk" } });
-    const step = root.querySelector<HTMLElement>(".pal-confirm")!;
+    const step = must(root.querySelector<HTMLElement>(".pal-confirm"), "the confirm step");
     expect(step.textContent).toContain("Create a task sends data out of Mini");
-    const run = [...step.querySelectorAll("button")].find((b) => b.textContent === "Run Create a task")!;
+    const run = must([...step.querySelectorAll("button")].find((b) => b.textContent === "Run Create a task"), "its Run button");
     expect(document.activeElement).toBe(run);
     await act(async () => { run.click(); });
     expect(invoke).toHaveBeenCalledWith({ action: "teamboard.task.create.v1", input: { title: "buy milk" } });

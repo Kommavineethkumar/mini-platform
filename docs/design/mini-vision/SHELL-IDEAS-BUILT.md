@@ -3312,3 +3312,38 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: no Delete (above). The compare view shows answers as their reply text, not steps or tool calls, and does not line
   up turns across the two sides. A run opened on its own (the Run view) has no ⋯ menu, only the thread does. The hub mock's
   one-line summaries per side are not written (that would need the model). Not looked at in a running Mini window.
+
+## Flows SRC-13 and SRC-06: Quit while work is running, and confirming risky bar rows (`command.html#flow=SRC-13`, `#flow=SRC-06`; on by default, no Labs entry)
+
+- What was there on main: Quit Mini in the bar quit at once. A risky action (one that sends data out or deletes) had a
+  confirm step in its form, but only with the lab "The bar knows the pane" on and never in the floating palette; commands
+  of Mini's own that throw something away (Forget this hour or today's tape, Cancel recording, Clear Clipboard History) and
+  quick verbs ran on the first press.
+- Built, SRC-13: choosing Quit Mini in the window's bar while an Agent run, a download or an app's tracked job is running
+  opens the shell's confirm dialog: "Quit Mini?", "Two things are still running. Quitting stops them.", one line for each
+  (as the island names it, at most five, then "and N more"), Cancel and a danger Quit anyway. Only Quit anyway quits; with
+  nothing running Quit quits at once as before. What counts is only what the shell already knows: the island's list and the
+  sidebar's live runs, merged as the Pointer tail merges them; approvals, timers, media, voice and plain notices are left out.
+- Built, SRC-06: the confirm step is the core flow, in every bar, whatever the lab says, and in the floating palette too
+  (its 680 px window hides the detail, so the detail comes up over the foot of the list while it asks). The same one-line
+  step ("… Run it?", its own button, Back; Escape backs out; moving or typing puts it away) now also covers a command or
+  system command the shell already marks as throwing something away (`commandRisky`, the mark voice uses), naming what it
+  does from its own line and that it may not be undone, a quick verb whose action sends data out or deletes (Add a board
+  task: the Board's create action is `external`), and a search hit's own Run (a recipe, a bot) when its action is risky.
+  Ordinary rows run as before. Confirms only add a step; nothing new can run.
+- On by default: both are core flows that fully work end to end in the shell, need nothing from the Rust host (Quit still
+  sends the same `menubar.action quit`), send nothing off the device and give the agent nothing new.
+- Code: ui/shell/src/state/quitAsk.ts (`runningWorkFrom`, `quitQuestion`, `quitOrAsk`), frame/palette/quit.ts
+  (`quitFromBar`, loaded on the press so the bar's chunk keeps its old module graph; if it cannot load, Quit quits as before), frame/palette/barRows.ts (`commandAsks`, `commandAskSentence`), frame/Palette.tsx (`runSystem`, the `ask`
+  step, `confirmRisky: true`, Escape), frame/palette/bar.css (`.pal-detail.asking`), state/store.ts (`confirmDlg.list`),
+  frame/Overlays.tsx (`ConfirmDialog` list).
+- Tests: ui/shell/src/state/quitAsk.test.ts, frame/palette/barRows.test.ts (`commandAsks`, `commandAskSentence`),
+  frame/palette.confirms.ui.test.ts (quit at once, ask with Cancel and Quit anyway, timers and media are not work, the
+  floating palette; Clear Clipboard History, a tape command, Back, Escape, moving rows, lab off, floating palette), and two
+  tests updated for the new behaviour: palette.flows.ui.test.ts (with the lab off a risky action now asks) and
+  palette.omni.ui.test.ts (Add a board task asks before it runs).
+- Left: the floating palette cannot see what runs in the window (activities reach the main window only), so its Quit still
+  quits at once; asking there would need the host to pass the running list or bring the main window forward. Quit from the
+  menu bar popover and the app menu (⌘Q) is the host's and does not ask. The clipboard scope's own "Clear clipboard
+  history" buttons still clear on the press. BUILD.md's two rows still say Partial (that file is generated). Not looked at
+  in a running Mini window.

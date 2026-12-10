@@ -74,7 +74,6 @@ import { shellAppActions } from "../state/nativeAppMenu";
 import { isDesktop } from "../state/popWindows";
 import "./palette.css";
 import "./palette/bar.css";
-import { quitFromBar } from "./palette/quit";
 import "./palette/call.css";
 import "./palette/preview.css";
 import "./palette/reel.css";
@@ -445,8 +444,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** The app's own commands lead only where its actions are listed. */
   const ownLead = barApp && (scope === "all" || scope === "actions") ? barApp : null;
   // The rest of the search flows around the bar (lab on, never in the floating palette): pinned commands lead (SRC-15),
-  // the text selected when the bar opened rides along (SRC-16), no results offer the agent and the web (SRC-18), a risky
-  // action waits for a second press (SRC-06), ⌘1 to ⌘9 pick a row and Escape clears before it closes (SRC-17).
+  // the text selected when the bar opened rides along (SRC-16), no results offer the agent and the web (SRC-18), ⌘1 to ⌘9
+  // pick a row and Escape clears before it closes (SRC-17). A risky row waiting for a second press (SRC-06) is not the lab's:
+  // it holds in every bar, the floating one too.
   const pinsOn = barOn && !locked;
   const pinIds = pinsOn ? palettePins.value : [];
   useEffect(() => { if (pinsOn) reloadPalettePins(); }, [pinsOn]);
@@ -904,8 +904,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     close();
     if (systemId === "clipboardClear") { clearClipboardHistory(); return; }
     // Quit (SRC-13): with an Agent run, a download or another tracked job running, the shell's confirm names them first, with
-    // Quit anyway and Cancel. The floating palette cannot see what runs in the window, so it quits as before.
-    if (systemId === "quitMini") { if (standalone) sendMenubarAction("quit"); else quitFromBar(() => sendMenubarAction("quit")); return; }
+    // Quit anyway and Cancel. The floating palette cannot see what runs in the window, so it quits as before. The check loads
+    // on the press (palette/quit.ts reads the island's list), so the bar's own chunk stays as small as it was; if it cannot
+    // load, Quit quits as it always did.
+    if (systemId === "quitMini") {
+      const quit = () => sendMenubarAction("quit");
+      if (standalone) quit();
+      else void import("./palette/quit").then((m) => m.quitFromBar(quit), quit);
+      return;
+    }
     if (standalone) {
       dispatchPalettePayload({ kind: "command", command: systemId });
       return;
@@ -1323,13 +1330,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </>
       )}
       {ask?.itemId === cur.id && (
-        <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${ask.label}`} aria-describedby="pal-ask-why">
+        <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${ask.label}`} aria-describedby="pal-ask-why">
           <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : "warn"} size={14} />{ask.sentence} Run it?</div>
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button kind={ask.danger ? "danger" : "primary"} size="sm" onClick={() => { const go = ask.go; setAsk(null); go(); }}>{ask.label}</Button>
             <Button size="sm" onClick={() => { setAsk(null); input.current?.focus(); }}>Back</Button>
           </div>
-        </div>
+        </fieldset>
       )}
       {cur.id === PASTED_MISS_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>{pasted?.error ? "Nothing runs. Copy a single mini call line and paste it again." : "Nothing runs. Check the action's name, or add the app that offers it."}</div>}
       {cur.kind === "agent" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
