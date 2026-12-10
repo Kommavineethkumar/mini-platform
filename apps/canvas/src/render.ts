@@ -225,8 +225,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const boundsOf = (id: ShapeId): Rect | undefined => { const p = moved.get(id); return p ? placedBounds(p) : layout.bounds(id); };
   const lineOf = (id: ShapeId): ConnectorPath | null | undefined => { const p = moved.get(id); return p ? ("path" in p ? p.path : null) : layout.path(id); };
   const list: ShapeId[] = [];
-  for (const id of layout.index.query(view)) if (!moved.has(id) && intersects(layout.bounds(id)!, view)) list.push(id);
-  for (const id of moved.keys()) { const b = doc.has(id) ? boundsOf(id) : undefined; if (b && intersects(b, view)) list.push(id); }
+  for (const id of layout.seen(view)) if (!moved.has(id) && intersects(layout.bounds(id)!, view)) list.push(id);
+  for (const id of moved.keys()) { const b = doc.has(id) && !layout.hidden.has(id) ? boundsOf(id) : undefined; if (b && intersects(b, view)) list.push(id); }
   list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
 
   g.setTransform(size.dpr * zoom, 0, 0, size.dpr * zoom, -vp.x * zoom * size.dpr, -vp.y * zoom * size.dpr);
@@ -241,14 +241,14 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     let first = true;
     for (const id of p.selection) {
       const b = boundsOf(id);
-      if (!b) continue;
+      if (!b || layout.hidden.has(id)) continue;
       outline(g, b, color, zoom, true);
       if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
     }
   }
   for (const id of scene.selection) {
     const b = boundsOf(id), line = lineOf(id);
-    if (!b) continue;
+    if (!b || layout.hidden.has(id)) continue;
     if (line) {
       // A selected connector: its line again in the selection colour, and a round grip on each end to drag it elsewhere.
       g.save(); g.strokeStyle = pal.accent; g.lineWidth = 3 / zoom; g.globalAlpha = 0.5; g.beginPath();

@@ -37,6 +37,7 @@ import { COLLAB_LIMITS } from "@mini/types";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { placeSeams, seamShape } from "./seams";
 import { useMermaid } from "./mermaid";
+import { useMindMap } from "./mindmap";
 import { useNavigation } from "./navigation";
 
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
@@ -355,7 +356,9 @@ export function App() {
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: m.kind === "drawing" ? { kind: m.shape, rect: rectFrom(m.from, m.to) } : null,
-      link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, m.tip), over: "shape" in m.tip ? m.tip.shape : null } : null,
+      link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, m.tip), over: "shape" in m.tip ? m.tip.shape : null }
+        // A dragged mind map node: the node it would hang from if let go here.
+        : m.kind === "dragging" && m.moved ? { path: null, over: mind.over(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) } : null,
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
       guides: snapper.guides(),
@@ -508,6 +511,16 @@ export function App() {
   };
   useTidyKeys(tidy, (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t));
 
+  // Mind maps (mindmap.tsx): its keys, text and drops are handed over below, one line each.
+  const mind = useMindMap({
+    ready: !!room && rs.status !== "loading", readOnly, get selection() { return selRef.current; }, layout: () => store.current,
+    stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), commit: (ops, extend) => commit(ops, extend), fits,
+    setSelection: (ids) => setSelection(ids),
+    edit: (id, opts) => { if (opts?.fresh) fresh.current = id; dispatch({ type: "edit", id }); if (opts?.text !== undefined) setDraft(opts.text); },
+    font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,
+    say: (text, ok) => sayDone(text, ok),
+  });
+
   const apply = (e: Effect) => {
     switch (e.type) {
       case "select": setSelection(e.ids); break;
@@ -529,16 +542,22 @@ export function App() {
       within: (rect) => within(layout, rect),
       snap: snapper.bind(layout, vpRef.current.zoom, snapModeFor(snapKeys.current)),
     });
-    mode.current = r.mode;
+    // A mind map node is dragged with its branch.
+    mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
     if (r.mode.kind !== "dragging" && r.mode.kind !== "resizing") snapper.end();
     if (before.kind !== "editingText" && r.mode.kind === "editingText") { setDraft(store.current.doc.get(r.mode.id)?.text ?? ""); setEditing(r.mode.id); }
     else if (before.kind === "editingText" && r.mode.kind !== "editingText") setEditing(null);
     for (const e of r.effects) apply(e);
+    // A node let go: it hangs from the node it was dropped on, in the same undo step as the move.
+    if (before.kind === "dragging" && before.moved && input.type === "up") mind.drop(before.ids, { x: before.from.x + before.dx, y: before.from.y + before.dy });
     invalidate();
   };
   const finishText = (id: ShapeId, text: string) => {
     const s = store.current.doc.get(id);
-    if (s) {
+    // A mind map node makes room for its text, and its map is laid out again around it.
+    const mindOps = s && mind.text(id, text);
+    if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
+    else if (s) {
       const lines = text.split("\n").length;
       // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
       if (s.kind !== "text") { if (text !== (s.text ?? "")) commit([{ op: "update", id, patch: { text } }]); }
@@ -632,8 +651,8 @@ export function App() {
   };
 
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, mindKey: mind.key };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null, a = acts.current;
@@ -646,6 +665,8 @@ export function App() {
       if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }
       if (mod && k === "y") { e.preventDefault(); a.travel("redo"); return; }
       if (!onCanvas) return;
+      // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
+      if (mode.current.kind === "idle" && a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection([...store.current.tree.order]); return; }
       const writes = !roomRef.current?.readOnly;
       if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
@@ -1198,6 +1219,7 @@ export function App() {
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>
           <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)} />
           <IconButton icon="layers" label="Layers" pressed={layersOpen} onClick={() => setLayersOpen(!layersOpen)} />
+          {!readOnly && <Button size="sm" kind="ghost" icon="plus" label="New mind map" onClick={mind.start}>Mind map</Button>}
           <ExportMenu doc={() => store.current.doc} selection={selection} say={sayDone} onCopyMermaid={mermaid.copy}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />
           {placeBoard(room) && kv && <IconButton icon="pin" label="Pin this board" title={pinnedNow ? "Unpin this board" : "Pin this board to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
@@ -1288,7 +1310,10 @@ export function App() {
               style={{ left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
               onInput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)}
               onBlur={(e) => finishText(editing, (e.currentTarget as HTMLTextAreaElement).value)}
-              onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); (e.currentTarget as HTMLTextAreaElement).blur(); } }} />
+              onKeyDown={(e) => {
+                if (e.key === "Escape") { e.preventDefault(); (e.currentTarget as HTMLTextAreaElement).blur(); }
+                else mind.editKey(e, editing, (e.currentTarget as HTMLTextAreaElement).value, finishText);
+              }} />
           )}
           {room && rs.status === "loading" && <div class="hint"><Spinner /> Loading the canvas</div>}
           {room && rs.status !== "loading" && !count && <div class="hint">{readOnly ? "Nothing on this canvas yet." : "Pick a tool and drag on the canvas to draw."}</div>}
