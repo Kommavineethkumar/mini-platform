@@ -28,6 +28,7 @@ import { makeStatus } from "./status";
 import { makeActivities } from "./activities";
 import { makeLink } from "./link";
 import { makeWidgets } from "./widgets";
+import { makeExtensions } from "./extensions";
 import { makeCollabLazy } from "./collabLazy";
 import { makeMessages } from "./messages";
 import { connectLayoutEditLazy } from "./layoutEditLazy";
@@ -1101,6 +1102,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     activities,
     /** Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. */
     link,
+    /** Discover compatible add-ons for this app and invoke only their declared handlers. */
+    extensions: makeExtensions(callerBase, hostEvent),
     /** Collaborative rooms with personal/team isolation and role-based access: `await mini.collab.room("board")`. docs/design/collaborative-sdk-and-accessibility.md. */
     collab,
     /** Team chat, @mentions and mail between people and bots, queued while offline: `mini.messages.open(id).send({body})`. Needs `collab.messages`. docs/design/collaboration-framework.md. */

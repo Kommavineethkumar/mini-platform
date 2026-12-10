@@ -259,6 +259,12 @@ function redactForApp(ev: MiniEvent): MiniEvent {
 /** Forward a host event from the shell's single WebSocket to every subscribed, authorised app frame. */
 export function forwardHostEvent(ev: MiniEvent) {
   notePageOwner(ev);
+  // An app may only see its own events. Send interested frames an invalidation without
+  // identifying another installation, then let the host resolve their own points again.
+  if (ev.type === "apps.changed" || ev.type === "grants.changed" || ev.type === "policy.changed") {
+    broadcast({ type: "host.event", event: { type: "extensions.changed", at: ev.at } },
+      (frame) => frame.eventSubs.has("extensions.changed"));
+  }
   let redacted: MiniEvent | null = null;
   for (const c of frames.values()) {
     if (!c.ready || (!c.eventSubs.has(ev.type) && !c.eventSubs.has("*"))) continue;

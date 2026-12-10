@@ -117,6 +117,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/intents", get(list_intents))
         .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/fs/blob", get(crate::blob::get).head(crate::blob::get))
+        .route("/extensions", get(crate::extensions::list))
+        .route("/extensions/call", post(crate::extensions::call))
         .route("/actions", get(list_actions))
         .route("/actions/invoke", post(invoke))
         .route("/actions/ui-result", post(ui_result))
@@ -1793,6 +1795,7 @@ async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
     c.need_shell()?;
     let g = s.store.grant_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such grant."))?;
     s.store.grant_delete(&id)?;
+    s.emit(Event::new("grants.changed", json!({})));
     s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability }), None, None);
     ok(json!({}))
 }
@@ -2304,7 +2307,7 @@ fn bind_webview_view(c: &Caller, headers: &HeaderMap, op: &str, app_id: &str, ar
     Ok(())
 }
 
-fn view_authority(c: &Caller) -> Result<Option<&caps::ViewAuthority>, ApiError> {
+pub(crate) fn view_authority(c: &Caller) -> Result<Option<&caps::ViewAuthority>, ApiError> {
     if c.instance.is_none() {
         return Ok(None);
     }

@@ -416,6 +416,9 @@ fn decorate_flat(state: &HostState, eff: &policy::Effective, visible: &[Installe
     DECORATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let pid = v["packageId"].as_str().unwrap_or_default().to_string();
     let installed = visible.iter().find(|a| a.id == pid);
+    if let Some(channel) = v["manifest"]["releaseChannel"].as_str().map(str::to_owned) {
+        v["releaseChannel"] = json!(channel);
+    }
     v["installed"] = json!(installed.is_some());
     v["installedVersion"] = json!(installed.map(|a| a.version.clone()));
     v["blocked"] = blocked_installed(&v, installed);
@@ -740,6 +743,15 @@ pub fn begin_update(state: &HostState, bytes: Vec<u8>, scope: Scope, source: &st
     begin_update_in_context(state, bytes, scope, source, auto, None)
 }
 
+fn release_channel<'a>(explicit: Option<&'a str>, category: &str) -> &'a str {
+    explicit.unwrap_or(if category == "labs" { "labs" } else { "stable" })
+}
+
+fn auto_channel_allowed(previous: &mini_contract::Manifest, next: &mini_contract::Manifest) -> bool {
+    let target = release_channel(next.release_channel.as_deref(), &next.category);
+    target == "stable" || target == release_channel(previous.release_channel.as_deref(), &previous.category)
+}
+
 fn begin_update_in_context(
     state: &HostState, bytes: Vec<u8>, scope: Scope, source: &str, auto: bool, context: Option<Context>,
 ) -> MiniResult<UpdateOutcome> {
@@ -764,6 +776,11 @@ fn begin_update_in_context(
     }
     if !apps::semver_gt(&pkg.manifest.version, &prev.version) && pkg.manifest.version != prev.version {
         return Err(MiniError::invalid(format!("{} {} is not newer than the {} you have.", pkg.manifest.name, pkg.manifest.version, prev.version)));
+    }
+    // Recheck the downloaded bytes even for a pinned version or a stale Portal listing.
+    if auto && !auto_channel_allowed(&prev.manifest, &pkg.manifest) {
+        return Err(MiniError::new(ErrorCode::Conflict, "Joining another experimental channel requires your approval.")
+            .with_detail(json!({ "reason": "needs_review" })));
     }
     let added = added_for(&prev, &serde_json::to_value(&pkg.manifest).unwrap_or(Value::Null));
     if added.is_empty() {
@@ -938,6 +955,13 @@ pub async fn auto_tick(state: &S, now: i64) -> Vec<String> {
             continue;
         }
         let version = o["version"].as_str().unwrap_or_default().to_string();
+        let channel = release_channel(app.manifest.release_channel.as_deref(), &app.manifest.category);
+        if entries.iter().any(|e| {
+            let target = release_channel(e["releaseChannel"].as_str(), e["category"].as_str().unwrap_or_default());
+            e["packageId"] == pid && e["version"] == version && e["source"] == o["source"] && target != "stable" && target != channel
+        }) {
+            continue;
+        }
         let got = fetch_update_from(state, &eff, &entries, &app, Some(&version)).await;
         let Ok((bytes, source, _)) = got else { continue };
         let s2 = state.clone();
@@ -1388,6 +1412,23 @@ pub fn app_extras(state: &HostState, ctx: &Context, app: &InstalledApp) -> Value
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn auto_safe_cannot_enrol_an_install_in_an_experiment() {
+        let mut stable: mini_contract::Manifest = serde_json::from_str(include_str!("../../../apps/browser/manifest.json")).unwrap();
+        stable.category = "browser".into();
+        stable.release_channel = None;
+        let mut labs = stable.clone();
+        labs.category = "labs".into();
+        let mut beta = stable.clone();
+        beta.release_channel = Some("beta".into());
+        assert!(!super::auto_channel_allowed(&stable, &labs));
+        assert!(!super::auto_channel_allowed(&stable, &beta));
+        assert!(!super::auto_channel_allowed(&beta, &labs));
+        assert!(super::auto_channel_allowed(&labs, &labs));
+        labs.release_channel = Some("stable".into());
+        assert!(super::auto_channel_allowed(&beta, &labs));
+    }
+
     use super::*;
     use std::sync::atomic::Ordering::Relaxed;
 

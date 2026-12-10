@@ -974,6 +974,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
                         expires_at: Some(now + lasting.ms),
                     };
                     state.store.grant_insert(&grant)?;
+                    state.emit(Event::new("grants.changed", json!({})));
                     trust::created(state, &format!("grant:{}", grant.id), &format!("cap:{cap}"), &r);
                 }
             }
@@ -1619,7 +1620,20 @@ pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode:
 
 /// Use the install already authorized for the caller, even when the target is in another known context.
 pub(crate) async fn invoke_from_app(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, app: &InstalledApp) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, actor, req, mode, false, None, Some(app)).await
+    invoke_inner(state, actor, req, mode, false, None, Some(AppCaller { app, extension: None })).await
+}
+
+#[derive(Clone, Copy)]
+struct AppCaller<'a> {
+    app: &'a InstalledApp,
+    extension: Option<(&'a InstalledApp, u64)>,
+}
+
+/// An extension call uses normal action routing and approvals. Bind the action
+/// owner *inside* dispatch so a concurrent reassignment cannot redirect input.
+pub(crate) async fn invoke_extension(state: &S, host: &InstalledApp, plugin: &InstalledApp, req: InvokeRequest, timeout_ms: u64) -> MiniResult<InvokeResponse> {
+    let actor = Actor::App { app_id: host.id.clone() };
+    invoke_inner(state, actor, req, None, false, None, Some(AppCaller { app: host, extension: Some((plugin, timeout_ms)) })).await
 }
 
 /// Like [`invoke_with_mode`], for a call that reached the host through `via` (`cli` or `mcp`, decided from
@@ -1636,7 +1650,8 @@ pub async fn invoke_for_intent(state: &S, sender: Actor, req: InvokeRequest) -> 
     invoke_inner(state, sender, req, None, true, None, None).await
 }
 
-async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>, caller: Option<&InstalledApp>) -> MiniResult<InvokeResponse> {
+async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>, binding: Option<AppCaller<'_>>) -> MiniResult<InvokeResponse> {
+    let caller = binding.map(|b| b.app);
     let actor = effective_actor(state, actor, req.task.as_deref(), caller)?;
     let ctx = match req.context.as_ref() {
         Some(ctx) if !matches!(actor, Actor::User | Actor::System) => {
@@ -1651,7 +1666,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             return Ok(InvokeResponse::Pending { request: r.id, expires_at: r.expires_at, invocation });
         }
     }
-    let (app, def) = find_action(state, &ctx, &req.action)?;
+    let (app, mut def) = find_action(state, &ctx, &req.action)?;
+    if let Some((plugin, limit)) = binding.and_then(|b| b.extension) {
+        if app.id != plugin.id || app.scope != plugin.scope || app.sha256 != plugin.sha256 || app.installed_at != plugin.installed_at {
+            return Err(MiniError::new(ErrorCode::Conflict, "The add-on changed. Refresh its contributions."));
+        }
+        def.timeout_ms = Some(def.timeout_ms.unwrap_or(limit).min(limit));
+    }
     let task = req.task.as_deref();
     if let Some(t) = task {
         claim_task(state, &actor, t);
@@ -1949,7 +1970,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     // binding as the swap set it, and then the held input asks again instead of running.
                     RequestStatus::Allowed if crate::trust::swapped(&decided) || state.store.request_input_hash(&decided.id)?.as_deref() != Some(hash.as_str()) => {
                         let again = InvokeRequest { input: decided.detail["input"].clone(), wait_ms: 0, ..req.clone() };
-                        return run_swapped(state, actor, again, mode, via_intent, via, caller).await;
+                        return run_swapped(state, actor, again, mode, via_intent, via, binding).await;
                     }
                     RequestStatus::Allowed => {
                         use_decided(state, &decided)?;
@@ -2027,7 +2048,7 @@ fn run_swapped<'a>(
     mode: Option<String>,
     via_intent: bool,
     via: Option<&'static str>,
-    caller: Option<&'a InstalledApp>,
+    caller: Option<AppCaller<'a>>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = MiniResult<InvokeResponse>> + Send + 'a>> {
     Box::pin(invoke_inner(state, actor, req, mode, via_intent, via, caller))
 }

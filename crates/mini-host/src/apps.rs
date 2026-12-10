@@ -571,6 +571,8 @@ mod slim {
         icon: Option<&'a String>,
         category: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
+        release_channel: Option<&'a String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         audience: Option<&'a String>,
         entry: &'a Entry,
         views: &'a [ViewDef],
@@ -650,6 +652,7 @@ mod slim {
                 description: &m.description,
                 icon: m.icon.as_ref(),
                 category: &m.category,
+                release_channel: m.release_channel.as_ref(),
                 audience: m.audience.as_ref(),
                 entry: &m.entry,
                 views: &m.views,
@@ -1236,6 +1239,7 @@ pub fn begin_install_with_options(
     check_manifest_fields(&raw, source)?;
     check_namespace_in(state, &pkg.manifest, source, false)?;
     check_action_ids(state, &pkg.manifest)?;
+    crate::extensions::check_install(state, &pkg.manifest, &scope)?;
     let replaces = takeover_of(state, &pkg.manifest, source)?;
     if let (Some(prev), false) = (&replaces, options.replace) {
         return Err(MiniError::new(
@@ -1407,6 +1411,7 @@ fn finish_authorized_install(
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
     check_previous(previous.as_ref())?;
+    crate::extensions::check_install(state, &pkg.manifest, &scope)?;
     // A version that reads an older shape of data than the installed one wrote cannot open it, and data too large to keep a copy
     // of cannot be moved: both are refused before anything changes.
     migrate::check_before(state, previous.as_ref(), &pkg.manifest)?;

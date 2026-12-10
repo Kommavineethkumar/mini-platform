@@ -227,6 +227,17 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                     ev = rx.recv() => match ev {
                         Ok(wire) => {
                             let ev = &wire.event;
+                            // Standalone app views use a direct socket. Mirror the shell bridge's
+                            // invalidation without forwarding another app's id, grants or policy.
+                            if matches!(caller.actor, Actor::App { .. })
+                                && matches!(ev.kind.as_str(), "apps.changed" | "grants.changed" | "policy.changed")
+                                && wants(&topics, "extensions.changed")
+                            {
+                                let notice = Event::new("extensions.changed", serde_json::Value::Null);
+                                if socket.send(Message::Text(serde_json::to_string(&notice).unwrap_or_default().into())).await.is_err() {
+                                    break;
+                                }
+                            }
                             if !wants(&topics, &ev.kind) || (ev.kind == "remote.state" && remote_reader.is_none()) || !visible(&caller, ev) {
                                 continue;
                             }

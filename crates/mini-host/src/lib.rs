@@ -33,6 +33,7 @@ pub mod engines;
 pub mod env;
 pub mod environments;
 pub mod error;
+mod extensions;
 mod grants; // per-app file grants: an app's files reach only its own frame
 pub mod hygiene;
 mod packet_presence;
@@ -352,6 +353,7 @@ impl HostBuilder {
             ended_tasks: Mutex::new(Default::default()),
             moving: Default::default(),
             app_sessions: Mutex::new(Default::default()),
+            extension_failures: Mutex::new(Default::default()),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
             stain_origins: Mutex::new(Default::default()),
