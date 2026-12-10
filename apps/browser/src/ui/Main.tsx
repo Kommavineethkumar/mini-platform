@@ -174,8 +174,8 @@ export function Main() {
   const rewriting = settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" && !internal ? rewriteFor(tab.id, rd.article) : undefined;
   const rewriteFront = !!rewriting?.front;
   const web = !!tab && isWebUrl(tab.url);
-  // Point it out to the Agent (Labs): never offered for a private tab or one an agent holds, whose pages are not the person's to hand over.
-  const canPointOut = settings.value.labsDesignPick === true && !!tab && !tab.private && !tab.agent;
+  // Point it out to the Agent (Labs): only for a website, and never for a private tab or one an agent holds, whose pages are not the person's to hand over.
+  const canPointOut = settings.value.labsDesignPick === true && web && !!tab && !tab.private && !tab.agent;
   const blockedInfo = activeBlocked.value;
   const covered = !!internal || !!rd;
   const engInfo = activeEngine.value;
@@ -917,7 +917,7 @@ export function Main() {
           {!standalone && <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>}
           <MenuItem icon="popout" onClick={() => { setMenu(null); if (tab && web) window.open(tab.url, "_blank", "noopener"); }}>Open in system browser</MenuItem>
           {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="popout" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
-          {web && tab && !standalone && canPointOut && <MenuItem icon="send" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of page to the Agent…</MenuItem>}
+          {tab && !standalone && canPointOut && <MenuItem icon="send" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of page to the Agent…</MenuItem>}
           <MenuItem icon="search" shortcut="⌘F" onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
           {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
           {inspectable && <>
