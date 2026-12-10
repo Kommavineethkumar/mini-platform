@@ -58,7 +58,7 @@ function QueuedRow({ c, q }: { c: Controller; q: QueuedTask }) {
       <Pill kind="neutral" icon="clock">Queued</Pill>
       {removable && (
         <div class="acts">
-          <Button size="sm" kind="ghost" aria-label={`Remove ${q.title} from the queue`} title="Take it out of the queue before it starts. Its message stays in its chat, unsent." onClick={() => void c.removeWaiting(q)}>Remove</Button>
+          <Button size="sm" kind="ghost" label={`Remove ${q.title} from the queue`} title="Take it out of the queue before it starts. Its message stays in its chat, unsent." onClick={() => void c.removeWaiting(q)}>Remove</Button>
         </div>
       )}
     </div>
@@ -74,8 +74,8 @@ function RemovedRow({ c, id, title }: { c: Controller; id: string; title: string
         <div class="s muted">Removed from the queue. It never started; its message waits in its chat, unsent.</div>
       </div>
       <div class="acts">
-        <Button size="sm" kind="primary" aria-label={`Undo removing ${title}`} title="Put it back in line for a free slot" onClick={() => c.undoRemoveWaiting(id)}>Undo</Button>
-        <Button size="sm" kind="ghost" aria-label={`Dismiss ${title}`} onClick={() => c.forgetRemovedWaiting(id)}>Dismiss</Button>
+        <Button size="sm" kind="primary" label={`Undo removing ${title}`} title="Put it back in line for a free slot" onClick={() => c.undoRemoveWaiting(id)}>Undo</Button>
+        <Button size="sm" kind="ghost" label={`Dismiss ${title}`} onClick={() => c.forgetRemovedWaiting(id)}>Dismiss</Button>
       </div>
     </div>
   );

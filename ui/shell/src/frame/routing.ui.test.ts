@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import * as bridge from "./bridge";
-import { apps, contexts, focusedId, layout, winW, openView } from "../state/store";
+import { apps, contexts, focusedId, layout, toasts, winW, openView } from "../state/store";
 import { sidebarEntries, entries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { EntryRow } from "./sidebar/rows";
@@ -230,6 +230,14 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     // Kin: a hand-off's source is the calling app's own row; the shell names the caller, whatever app the params claimed.
     await send({ instance: "b", params: { tabId: "kin", kinFrom: { id: "t7", appId: "dev.mini.agent" } } });
     expect(registrations[1].ctx.win.postMessage).toHaveBeenCalledWith(expect.objectContaining({ name: "view.params", args: expect.objectContaining({ tabId: "kin", kinFrom: { id: "t7", appId } }) }), "*");
+    // AGT-11: a named open of the app's own view says so, with an Undo that takes the new pane away again.
+    const three = layout.value;
+    await send({ slot: "pane", newInstance: true, params: { tabId: "named" }, undoName: "Tidy Downloads" });
+    expect(layout.value.items.some((i) => (i.params as { tabId?: string } | undefined)?.tabId === "named")).toBe(true);
+    const said = toasts.value[toasts.value.length - 1]!;
+    expect(said).toMatchObject({ text: "Opened “Tidy Downloads” in a pane", action: "Undo", from: "Browser" });
+    act(() => said.onAction!());
+    expect(layout.value).toEqual(three);
     const as = vi.spyOn(api, "openViewAs").mockResolvedValue({} as never);
     await send({ app: "dev.mini.editor", params: { path: "a.ts", kinFrom: "t7" } });
     await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", expect.objectContaining({ appId: "dev.mini.editor", params: { path: "a.ts", kinFrom: { id: "t7", appId } } })));
