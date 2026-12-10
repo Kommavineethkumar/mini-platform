@@ -5,13 +5,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import type { DashWriteHint } from "@mini/types";
+import type { DashWriteHint, DashWritePart } from "@mini/types";
 import { Store, type Kv } from "../src/store";
 import { DashWriter } from "../src/dashWriter";
 import { App } from "../src/ui/App";
 import { audience } from "../src/ui/Redacted";
 import { DOC_KEY } from "../src/core/doc";
-import { DW_KEY, SEEN_DAYS, UNDO_MS, addId, dayOf, removeId, type DwLedger } from "../src/core/dashWrite";
+import { DW_KEY, SEEN_DAYS, UNDO_MS, addId, dayLineId, dayOf, removeId, type DwLedger } from "../src/core/dashWrite";
 import { SETUP_DISMISSED_KEY } from "../src/core/setup";
 import type { HostApi } from "../src/client";
 import type { Doc, WidgetDecl } from "../src/core/types";
@@ -170,6 +170,148 @@ describe("Written for you", () => {
     await act(async () => { audience.value = {}; s.editing.value = true; });
     expect(row()).toBeNull();
   });
+});
+
+describe("toggle what you did this week", () => {
+  const opens: DashWritePart = {
+    signal: "opens", because: "You open Schedule most mornings", score: 40,
+    partial: { one: "You opened Schedule on 1 day that still counts", many: "You opened Schedule on {n} days that still count" },
+    lines: [{ id: "opens:s:1", text: "Opened yesterday at 9:04" }, { id: "opens:s:2", text: "Opened Monday at 8:58" }, { id: "opens:s:3", text: "Opened Sunday at 9:15" }],
+  };
+  const parted = () => hint({ evidence: opens.lines.map((l) => l.text), parts: [opens] });
+  const switches = () => [...root.querySelectorAll<HTMLButtonElement>('.dw-lines [role="switch"]')];
+  const sw = (name: string) => must(switches().find((b) => b.getAttribute("aria-label") === name), `switch ${name}`);
+  const toggle = async (name: string) => { const b = sw(name); await act(async () => { b.click(); }); await settle(); };
+  const because = () => root.querySelector(".dw-because")?.textContent;
+  const status = () => root.querySelector("#dw-status");
+
+  async function open() {
+    const m = await mount([]);
+    await act(async () => { m.w.fromShell({ on: true, hints: [parted()] }); });
+    await settle();
+    await click("Why?");
+    return m;
+  }
+
+  it("lists each line as a real switch named by its words, in a group with a heading", async () => {
+    await open();
+    expect(switches().map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-checked"), b.tagName, b.type])).toEqual(
+      opens.lines.map((l) => [l.text, "true", "BUTTON", "button"]));
+    const list = must(root.querySelector(".dw-lines"), "list of lines");
+    expect(document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent).toBe("What you did this week");
+    expect(document.getElementById(list.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/worked out again from the lines left on/);
+    // The words beside a switch are for the eye; the switch carries the name.
+    expect(list.querySelector(".dw-line label > span")?.getAttribute("aria-hidden")).toBe("true");
+    expect(btn("Count everything again")).toBeUndefined();
+  });
+
+  it("switching a line off reworks the suggestion in place and the status line says what changed", async () => {
+    const { s } = await open();
+    expect(status()?.getAttribute("role")).toBe("status");
+    await toggle("Opened Monday at 8:58");
+    expect(sw("Opened Monday at 8:58").getAttribute("aria-checked")).toBe("false");
+    expect(root.querySelector(".dw-line.off")?.textContent).toBe("Opened Monday at 8:58");
+    expect(because()).toBe("Because You opened Schedule on 2 days that still count");
+    expect(root.querySelector(".dw-because")?.classList.contains("dw-changed")).toBe(true);
+    expect(status()?.textContent).toBe("Not counting “Opened Monday at 8:58”. Up next now rests on 2 lines. Now: You opened Schedule on 2 days that still count.");
+    // Still open, still the same card: nothing was added, nothing moved.
+    expect(btn("Why?")?.getAttribute("aria-expanded")).toBe("true");
+    expect(tiles(s)).toEqual([]);
+    await toggle("Opened Monday at 8:58");
+    expect(because()).toBe("Because You open Schedule most mornings");
+    expect(status()?.textContent).toBe("Counting “Opened Monday at 8:58” again. Up next now rests on 3 lines. Now: You open Schedule most mornings.");
+  });
+
+  it("works from the keyboard: each switch is a native button in the tab order, and keeps focus when pressed", async () => {
+    await open();
+    const b = sw("Opened yesterday at 9:04");
+    // A native <button>: Tab reaches it, Space and Enter press it (the browser turns either key into this click).
+    expect(b.hasAttribute("tabindex")).toBe(false);
+    expect(b.disabled).toBe(false);
+    b.focus();
+    expect(document.activeElement).toBe(b);
+    await act(async () => { b.click(); });
+    await settle();
+    expect(sw("Opened yesterday at 9:04").getAttribute("aria-checked")).toBe("false");
+    expect(document.activeElement).toBe(sw("Opened yesterday at 9:04"));
+  });
+
+  it("remembers switched-off lines per line, on this device, across a reload", async () => {
+    const { w, kv } = await open();
+    await toggle("Opened Sunday at 9:15");
+    expect(Object.keys((kv.m.get(DW_KEY) as DwLedger).off ?? {})).toEqual(["opens:s:3"]);
+    // A new Dashboard reading the same tally keeps the line off.
+    const ledger = structuredClone(kv.m.get(DW_KEY) as DwLedger);
+    render(null, root);
+    w.dispose();
+    const again = await mount([], ledger);
+    await act(async () => { again.w.fromShell({ on: true, hints: [parted()] }); });
+    await settle();
+    expect(because()).toBe("Because You opened Schedule on 2 days that still count");
+    await click("Why?");
+    expect(sw("Opened Sunday at 9:15").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("Count everything again switches every line back on", async () => {
+    const { kv } = await open();
+    await toggle("Opened yesterday at 9:04");
+    await toggle("Opened Sunday at 9:15");
+    await click("Count everything again");
+    expect(switches().every((b) => b.getAttribute("aria-checked") === "true")).toBe(true);
+    expect(because()).toBe("Because You open Schedule most mornings");
+    expect((kv.m.get(DW_KEY) as DwLedger).off).toEqual({});
+    expect(btn("Count everything again")).toBeUndefined();
+  });
+
+  it("switching off every line withdraws the suggestion, keeps focus in the row, and Count everything again brings it back", async () => {
+    const { s } = await open();
+    for (const l of opens.lines) await toggle(l.text);
+    expect(root.querySelector(`[data-proposal="${addId(SCHED.appId, "next")}"]`)).toBeNull();
+    expect(status()?.textContent).toBe("Not counting “Opened Sunday at 9:15”. Nothing behind Up next counts any more, so it is set aside. Count everything again brings it back.");
+    expect(document.activeElement).toBe(status());
+    expect(root.querySelector(".dw-aside")?.textContent).toContain("1 suggestion is set aside because of lines you switched off.");
+    expect(tiles(s)).toEqual([]);
+    await click("Count everything again");
+    expect(root.querySelector(`[data-proposal="${addId(SCHED.appId, "next")}"]`)).not.toBeNull();
+    expect(root.querySelector(".dw-aside")).toBeNull();
+  });
+
+  it("a removal offer counts only the days left on, and goes away below five", async () => {
+    const now = new Date(2026, 11, 9, 10, 0).getTime();
+    const items: Doc["items"] = [{ id: "p", ref: { t: "app", app: NOTES.appId, widget: "pinned" }, size: "m", title: "My pins" }];
+    const dayList = Array.from({ length: SEEN_DAYS + 1 }, (_, i) => dayOf(now - i * DAY));
+    const { w } = await mount(items, { notNow: {}, dismissed: {}, tiles: { p: { since: now - 30 * DAY } }, days: [...dayList].reverse() });
+    await act(async () => { w.fromShell({ on: true, hints: [] }); });
+    await settle();
+    expect(root.querySelector(".dw-because")?.textContent).toContain(`on ${SEEN_DAYS + 1} days you had the Dashboard open`);
+    await click("Why?");
+    expect(switches()).toHaveLength(SEEN_DAYS + 1);
+    expect(root.querySelector(".dw-lines")?.classList.contains("dw-days")).toBe(true);
+    const first = must(switches()[0], "first day switch");
+    await act(async () => { first.click(); });
+    await settle();
+    expect(w.ledger.value.off).toHaveProperty([dayLineId(must(dayList[0], "today"))]);
+    expect(root.querySelector(".dw-because")?.textContent).toContain(`on ${SEEN_DAYS} days you had the Dashboard open`);
+    const second = must(switches()[1], "second day switch");
+    await act(async () => { second.click(); });
+    await settle();
+    expect(root.querySelector(`[data-proposal="${removeId("p")}"]`)).toBeNull();
+    expect(status()?.textContent).toMatch(/My pins is no longer offered for removal: too few days you had the Dashboard open still count\.$/);
+  });
+
+  it("does nothing with the lab off, and Forget drops the switched-off lines with the tally", async () => {
+    const { w, kv } = await open();
+    await toggle("Opened yesterday at 9:04");
+    await click("Forget what it noticed");
+    expect((kv.m.get(DW_KEY) as DwLedger).off).toEqual({});
+    await act(async () => { w.fromShell({ on: false, hints: [] }); });
+    await settle();
+    expect(row()).toBeNull();
+    w.setLine({ kind: "add", id: "x", app: "a", widget: "w", decl: SCHED, because: "b", evidence: [], signals: [], lines: [{ id: "opens:s:1", text: "t", on: true }] }, "opens:s:1", false);
+    await settle();
+    expect((kv.m.get(DW_KEY) as DwLedger).off).toEqual({});
+  });
+
 });
 
 describe("the bridge", () => {

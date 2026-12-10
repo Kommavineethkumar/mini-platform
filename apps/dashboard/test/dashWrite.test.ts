@@ -1,5 +1,6 @@
 // Dashboard that writes itself, the Dashboard's rules (core/dashWrite.ts): which widgets are proposed and why, when a tile is offered
 // for removal, Not now, and the tally. Nothing here changes a layout.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { DashWriteHint, DashWritePart } from "@mini/types";
 import {
@@ -186,6 +187,14 @@ describe("toggle what you did this week", () => {
     expect(setAside(input({ hints: [sched()], ledger: off(...all) }))).toBe(1);
     expect(setAside(input({ hints: [sched()], ledger: off("opens:s:1") }))).toBe(0);
     expect(setAside(input({ hints: [sched()] }))).toBe(0);
+  });
+
+  it("turns off movement on the switches and on the rewritten because line under reduced motion", () => {
+    const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+    expect(css).toContain(':root[data-motion="reduced"] .dw-because.dw-changed { animation: none; }');
+    expect(css).toContain(':root[data-motion="reduced"] .dw-line .mini-switch, :root[data-motion="reduced"] .dw-line .mini-switch > span { transition: none !important; }');
+    // The app-wide rule covers the system setting too.
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation-duration: 0\.01ms !important;[^}]*transition-duration: 0\.01ms !important;/);
   });
 
   describe("a widget's removal offer counts only the days left on", () => {

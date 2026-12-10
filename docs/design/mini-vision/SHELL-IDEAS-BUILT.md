@@ -907,10 +907,33 @@ ui/shell/src/state/labs.ts. Off by default.
   New `store.restore(inst, index, custom)` puts a removed tile back for Undo.
 - No network, no model: everything is counts and times on this device; the words carry app names, room names, days, times and
   counts, never an item of an app's data.
-- Not built: the hub's "toggle what you did this week" mock (the evidence list is read-only); org policy for this lab beyond
-  `dashboard.proactive`; folding the row into The next thing (CRITIQUE suggests it; the next thing stays one suggestion on the
-  start page and this stays on the Dashboard); "looked at" is measured by presses, not by time on screen, so a widget you only
-  glance at can be offered for removal (Not now twice stops that for the tile). Not yet looked at in a running Mini.
+- Toggle what you did this week (follow-up, same switch): under Why? every line a suggestion rests on is a real switch
+  (kit `Toggle`, `role="switch"`, named by the line's words, in a list headed "What you did this week"). Switch one off and
+  the card is worked out again in place: each rule behind the hint (opens, room, schedule, gravity, counted) stands while one
+  of its lines is on, its strength is cut to the share still on, and its because line says how many still count ("You opened
+  Schedule on 2 days that still count"); the strongest rule left gives the card's because line, and proposals are re-ranked.
+  With every line off the suggestion is set aside; the row keeps "1 suggestion is set aside because of lines you switched
+  off" with "Count everything again", and a card with a line off has its own "Count everything again". A status line in the
+  row (`role="status"`) says what changed ("Not counting “Opened Monday at 8:58”. Up next now rests on 2 lines. Now: ...");
+  when a card goes, focus moves to that line. The rewritten because line fades in once, not under reduced motion; the switches'
+  knobs do not slide then either. A widget's removal offer lists the days the Dashboard was on screen as switches and counts
+  only the days left on; below five it is withdrawn. Switched-off lines are kept per line in the Dashboard's tally
+  (`dashwrite.v1` `off`, line id to when, per workspace, on this device, 60 days, 300 at most); Forget clears them with the
+  tally, since each names a moment. Nothing new is read: the shell now sends each hint's rules as `parts` (because line, a
+  because line for "some still count", score, lines) with line ids that name the moment, not the words
+  (`opens:<app>:<time>`, `room:<room>:<time>` shared by every app in that room, `event:...`, `gravity:...`, `counted:<app>`,
+  and `day:<date>` for the Dashboard's own days), so a line switched off stays off as "yesterday" becomes "Tuesday". Code:
+  sdk/types/suggestions.ts `DashWritePart`, `DashWriteLine`; ui/shell state/dashWrite.ts `partsOf`; apps/dashboard
+  core/dashWrite.ts `rework`, `setLines`, `countAgain`, `setAside`, `dayLineId`; dashWriter.ts `setLine`, `countAgain`,
+  `status`; ui/WrittenForYou.tsx `Lines`; styles.css `.dw-lines`, `.dw-line`, `.dw-aside`, `.dw-status`. Tests: the same
+  test files, "the lines behind a hint" and "toggle what you did this week".
+- Not built: org policy for this lab beyond `dashboard.proactive`; folding the row into The next thing (CRITIQUE suggests
+  it; the next thing stays one suggestion on the start page and this stays on the Dashboard); "looked at" is measured by
+  presses, not by time on screen, so a widget you only glance at can be offered for removal (Not now twice stops that for the
+  tile). The switches sit under Why? on each card, not as one "This week you" chip row above the grid as in the mock: only
+  lines behind a card shown are listed (a line behind a hint that proposes nothing is not), and only the lines that fit in a
+  hint's six are switches (the opens rule's total, "N opens on M days", stays a plain fact in the shell's evidence and is not
+  shown as a switch). Switched-off lines are per workspace, like the rest of the tally. Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/dashWrite.ts, dashWriteStore.ts (wired in frame/Frame.tsx, posted from frame/AppFrame.tsx), usage.ts
   `openTaps`, bridgeMsg.ts `dashwrite.clear`, sdk/types/suggestions.ts `DashWriteHint`, sdk/types/index.ts bridge messages; Labs
   entry, signal and search words. apps/dashboard/src/core/dashWrite.ts, dashWriter.ts, ui/WrittenForYou.tsx, bridge.ts
