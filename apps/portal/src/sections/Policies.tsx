@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, Tabs, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
@@ -176,7 +177,21 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled }: {
       {f.options.map((o) => <Checkbox key={o.value} checked={((value as string[]) ?? []).includes(o.value)} label={o.label} disabled={disabled} onChange={(on) => { const cur = (value as string[]) ?? []; onChange(on ? [...cur, o.value] : cur.filter((x) => x !== o.value)); }} />)}
     </div>
   );
-  return <SettingRow first={first} title={f.title} sub={sub} control={control} />;
+  return <WrappingRow first={first} title={f.title} sub={sub} control={control} />;
+}
+
+/** A SettingRow whose control drops under the text when the pane is narrow, instead of squeezing the title and its
+ *  description to a word per line: the text asks for about 16 characters' room before it shares the row. */
+function WrappingRow({ title, sub, control, first }: { title: string; sub?: ComponentChildren; control?: ComponentChildren; first: boolean }) {
+  return (
+    <div data-policy-row style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2) var(--sp-4)", padding: "var(--sp-3) 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
+      <div style={{ flex: "1 1 16em", minWidth: 0 }}>
+        <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{title}</div>
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{sub}</div>}
+      </div>
+      <div style={{ maxWidth: "100%", minWidth: 0 }}>{control}</div>
+    </div>
+  );
 }
 
 /** Text from web pages: the decision, and for Admin approves who gets it and how fast, like an admin rule in the high-risk table. */
@@ -184,7 +199,7 @@ function StainControl({ title, value, onChange, error, disabled }: { title: stri
   const r = asStain(value);
   const upd = (patch: Partial<StainValue>) => onChange({ ...r, ...patch });
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
       <Select label="" ariaLabel={title} width={170} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd({ decision: v })} disabled={disabled} />
       {r.decision === "admin" && <>
         <Select label="" ariaLabel="Goes to" width={120} value={r.routeTo} options={ROUTES} onChange={(v) => upd({ routeTo: v })} disabled={disabled} />
