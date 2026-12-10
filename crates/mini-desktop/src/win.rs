@@ -23,32 +23,14 @@ use windows::Win32::System::Com::{CoTaskMemFree, IStream, STREAM_SEEK_SET};
 use windows::Win32::UI::Shell::{SHCreateMemStream, SHGetKnownFolderPath, ShellExecuteW, FOLDERID_Downloads, KF_FLAG_DEFAULT};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-/// What sits behind the window's content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Backdrop {
-    /// Opaque window (the default): the shell paints its own background.
-    None,
-    /// Windows 11 Mica: the sidebar shows the desktop's colour, like the macOS glass.
-    Mica,
-    /// Acrylic blur (Windows 10 1809 and later; it lags while the window is dragged or resized).
-    Acrylic,
-}
+/// What sits behind the window's content (the saved choice and its override live in `window_state`, which every
+/// platform builds and tests).
+pub use crate::window_state::Backdrop;
 
-impl Backdrop {
-    /// `MINI_WINDOWS_BACKDROP` = `none` (default), `mica` or `acrylic`. Anything else is `none`.
-    /// It is opt-in because a transparent window cannot be tried out on every machine in advance: turn it on
-    /// to get the glass sidebar, leave it off for a plain opaque window.
-    pub fn parse(value: Option<&str>) -> Backdrop {
-        match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
-            Some("mica") => Backdrop::Mica,
-            Some("acrylic") => Backdrop::Acrylic,
-            _ => Backdrop::None,
-        }
-    }
-
-    pub fn from_env() -> Backdrop {
-        Backdrop::parse(std::env::var("MINI_WINDOWS_BACKDROP").ok().as_deref())
-    }
+/// The backdrop this launch asks for: `MINI_WINDOWS_BACKDROP` when it names one, else the choice saved from Settings.
+/// It is opt-in because a transparent window cannot be tried out on every machine in advance.
+pub fn wanted_backdrop(profile: &std::path::Path) -> Backdrop {
+    Backdrop::env_override().unwrap_or_else(|| Backdrop::load(profile))
 }
 
 fn theme_of(a: Appearance) -> Option<Theme> {
@@ -320,17 +302,6 @@ fn add_cookie(manager: &ICoreWebView2CookieManager, c: &Cookie) -> windows::core
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_backdrop_is_opt_in() {
-        assert_eq!(Backdrop::parse(None), Backdrop::None);
-        assert_eq!(Backdrop::parse(Some("")), Backdrop::None);
-        assert_eq!(Backdrop::parse(Some("none")), Backdrop::None);
-        assert_eq!(Backdrop::parse(Some("sparkles")), Backdrop::None);
-        assert_eq!(Backdrop::parse(Some("mica")), Backdrop::Mica);
-        assert_eq!(Backdrop::parse(Some(" Mica ")), Backdrop::Mica);
-        assert_eq!(Backdrop::parse(Some("ACRYLIC")), Backdrop::Acrylic);
-    }
 
     #[test]
     fn appearance_maps_to_the_window_theme() {

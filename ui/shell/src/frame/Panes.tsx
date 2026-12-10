@@ -47,6 +47,8 @@ import { dividerSeams, dockNames, dockSeam, seamReach } from "../state/seamDivid
 import { seamDragFrom } from "../state/seamsCrossed";
 // Living seams (labs): what the Agent changes in or reads from the app of another pane is a crossing too (listens only with the lab on).
 import "../state/seamsAgent";
+// Living seams, the pop-out tether: a pane that moves to its own window and back keeps its crossings.
+import "../state/seamTether";
 import { SeamMark } from "./SeamMark";
 import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";

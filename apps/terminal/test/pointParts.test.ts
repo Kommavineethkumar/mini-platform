@@ -7,7 +7,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { cleanPartMap, partAt, partsIn } from "@mini/sdk";
-import { isPointPartId, parsePointPartDef } from "@mini/types/pointParts";
+import { isPointPartId, parsePointPartDef, POINT_PART_ROWS_MAX } from "@mini/types/pointParts";
 import { TERMINAL_POINT_PARTS, watchPointParts } from "../src/pointParts";
 import { readSettings } from "../src/settings";
 
@@ -24,6 +24,9 @@ describe("the Terminal's part map", () => {
       expect(app).toContain(`data-mini-region="${id}"`);
       expect(parsePointPartDef(def)).toEqual(def);
       expect(def.row && keys.has(def.row)).toBe(true);
+      // A part may name a few more rows; each is a real setting too, and the shared check keeps them all.
+      for (const r of def.rows ?? []) expect(keys.has(r), r).toBe(true);
+      expect(1 + (def.rows?.length ?? 0)).toBeLessThanOrEqual(POINT_PART_ROWS_MAX);
     }
   });
 

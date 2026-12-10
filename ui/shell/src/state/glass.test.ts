@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import {
-  batterySaver, effectiveLook, GLASS_DEFAULTS, glassFog, setGlassFog, glassClarity, glassFromSettings, glassReflection, glassSnapshot, glassTintStrength, lookPref, materialField, reduceTransparency, REFLECTION_PRESETS,
-  reflectionPreset, setGlassClarity, setGlassReflection, setGlassSupported, setGlassTintStrength, setGlassWallpaper, setLook, syncGlassPrefs,
+  batterySaver, effectiveLook, liquidBlocked, GLASS_DEFAULTS, glassFog, setGlassFog, glassClarity, glassFromSettings, glassReflection, glassSnapshot, glassTintStrength, lookPref, materialField, reduceTransparency, REFLECTION_PRESETS,
+  reflectionPreset, setGlassClarity, setGlassReflection, setGlassSupported, setGlassTintStrength, setGlassWallpaper, setLook, syncGlassPrefs, transparencyReduced,
 } from "./glass";
 import { transparencyPref } from "./appearance";
 import "./store";
@@ -124,6 +124,26 @@ describe("the look actually shown", () => {
     reduceTransparency.value = false;
     syncGlassPrefs({ "appearance.look": "classic" }, glassSnapshot());
     expect(effectiveLook.value).toBe("classic");
+  });
+
+  it("keeps Classic's glass, not Liquid Glass, under the OS's Reduce transparency when the person chose Off", () => {
+    syncGlassPrefs({ "appearance.look": "liquid" }, glassSnapshot());
+    setGlassSupported(true);
+    reduceTransparency.value = true;
+    expect(transparencyReduced.value).toBe(true);
+    transparencyPref.value = "full";
+    expect(transparencyReduced.value).toBe(false);
+    expect(liquidBlocked.value).toBe(true); // native Liquid Glass cannot be drawn under the system setting
+    expect(effectiveLook.value).toBe("classic");
+    reduceTransparency.value = false;
+    expect(effectiveLook.value).toBe("liquid");
+    reduceTransparency.value = true;
+    transparencyPref.value = "reduced";
+    expect(transparencyReduced.value).toBe(true);
+    reduceTransparency.value = false;
+    transparencyPref.value = "full";
+    expect(transparencyReduced.value).toBe(false);
+    transparencyPref.value = "system";
   });
 
   it("is Classic under Mini's own Reduce transparency and on battery saver, which the desktop is told too", () => {

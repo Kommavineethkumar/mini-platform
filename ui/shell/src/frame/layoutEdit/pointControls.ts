@@ -38,7 +38,7 @@ export const PART_CONTROLS: Readonly<Record<string, PartControl>> = {
   "appearance/text-size": { kind: "select", options: () => TEXT_SIZES.map((s) => ({ value: s.id, label: s.label })), get: () => textSizePref.value, set: (v) => setTextSize(v as TextSize) },
   "appearance/accent": { kind: "select", options: () => ACCENTS.map((a) => ({ value: a.id, label: a.label })), get: () => accentPref.value, set: (v) => setAccent(v as Accent) },
   "appearance/density": { kind: "segmented", options: () => DENSITIES.map((d) => ({ value: d.id, label: d.label })), get: () => densityPref.value, set: (v) => setDensity(v as Density) },
-  "appearance/transparency": { kind: "segmented", options: () => [{ value: "system", label: "System" }, { value: "reduced", label: "On" }], get: () => transparencyPref.value, set: (v) => setTransparency(v as Transparency) },
+  "appearance/transparency": { kind: "segmented", options: () => [{ value: "system", label: "System" }, { value: "reduced", label: "On" }, { value: "full", label: "Off" }], get: () => transparencyPref.value, set: (v) => setTransparency(v as Transparency) },
   "appearance/contrast": { kind: "segmented", options: () => [{ value: "system", label: "System" }, { value: "more", label: "On" }], get: () => contrastPref.value, set: (v) => setContrast(v as Contrast) },
   "appearance/sidebar-layout": {
     kind: "select",

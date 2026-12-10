@@ -216,6 +216,13 @@ mq?.addEventListener?.("change", (e) => { systemDark.value = e.matches; });
 /** The system's own mode now: what "System" shows. */
 export const systemTheme = (): "light" | "dark" => (systemDark.peek() ? "dark" : "light");
 export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value === "system" ? (systemDark.value ? "dark" : "light") : themePref.value));
+/**
+ * The appearance the desktop window is told (`{type:"window", op:"appearance"}`). On Linux "System" is sent as such: the
+ * host then follows the desktop's own light/dark preference, and WebKitGTK's `prefers-color-scheme` follows the GTK
+ * setting the host writes, so sending the resolved mode would pin the window to it and "System" could never change again.
+ */
+export const desktopAppearance = computed<ThemePref>(() =>
+  themePref.value === "system" && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux" ? "system" : resolvedTheme.value);
 
 export function setTheme(pref: ThemePref) {
   crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)
@@ -1146,9 +1153,22 @@ export function closeRuntimeWindow() {
 }
 
 /** Views left for another window: not closed (no recents), their frames end here, their handoff goes with them. */
+/**
+ * Views moving between this window and another, for whoever follows a pane across windows (state/seamTether.ts, Living
+ * seams' tether): `left` with the items that went (`letGo`), `came` with the items they arrived as (`absorbViews`, a
+ * pop-out's Move back in main.tsx). Called after the move; a listener must not change the layout.
+ */
+export const paneMoves: { left: ((items: readonly ViewItem[]) => void)[]; came: ((items: readonly ViewItem[]) => void)[] } = { left: [], came: [] };
+/** Tell `paneMoves.came` that the views now at `ids` came from another window. */
+export function viewsCameBack(ids: readonly string[]): void {
+  const items = ids.map((id) => findItem(layout.peek(), id)).filter((i): i is ViewItem => !!i);
+  if (items.length) for (const f of paneMoves.came) f(items);
+}
+
 function letGo(items: readonly ViewItem[]) {
   const still = items.filter((i) => findItem(layout.value, i.id));
   if (!still.length) return;
+  for (const f of paneMoves.left) f(still);
   hooks.framesClosed(still);
   batch(() => {
     const t = { ...titles.value };
@@ -1191,6 +1211,7 @@ export function absorbViews(m: AbsorbMsg): number[] {
     lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : first?.slot === "sidebar-panel" ? "side" : m.edge === "left" ? "left" : "right" };
     absorbCount.value++;
   });
+  viewsCameBack(r.ids);
   return r.accepted.map((a) => ok[a]!.k);
 }
 

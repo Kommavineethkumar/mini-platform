@@ -23,6 +23,7 @@ export * from "./tactile";
 export * from "./keys";
 export * from "./grid";
 export * from "./textScale";
+export * from "./textFont";
 export * from "./flip";
 export * from "./zoom";
 export * from "./collab";

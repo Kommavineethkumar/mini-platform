@@ -164,13 +164,13 @@ onTextSize((s) => { appTextSize.value = s; });
 
 /**
  * The additive `appearance` message for every app frame (CONTRACT § 5): Text size as a multiplier (null at the design size),
- * Compact density and Reduce transparency (null for comfortable and for following the system).
+ * Compact density and Reduce transparency (null for comfortable and for following the system; "full" is the person's Off).
  */
 export function appearanceMessage(
   size: TextSize = appTextSize.peek(), density: Density = densityPref.peek(), transparency: Transparency = transparencyPref.peek(),
-): { textScale: number | null; density: "compact" | null; transparency: "reduced" | null } {
+): { textScale: number | null; density: "compact" | null; transparency: "reduced" | "full" | null } {
   const scale = textScaleOf(size);
-  return { textScale: scale === 1 ? null : scale, density: density === "compact" ? "compact" : null, transparency: transparency === "reduced" ? "reduced" : null };
+  return { textScale: scale === 1 ? null : scale, density: density === "compact" ? "compact" : null, transparency: transparency === "system" ? null : transparency };
 }
 const APPEARANCE_BASELINE = JSON.stringify({ textScale: null, density: null, transparency: null });
 

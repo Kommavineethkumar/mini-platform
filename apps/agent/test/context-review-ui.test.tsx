@@ -403,6 +403,51 @@ describe("controller review steps (Prompt 35)", () => {
     expect(sent).toEqual([]);
   });
 
+  it("an older context restore does not replace a freshly opened review of the same chat", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    await reviews.openReview(h, "Saved earlier review");
+    h.set({ contextReview: undefined });
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const list = vi.spyOn(p, "listTools").mockImplementationOnce(async () => { await held; return p.actions; });
+    const restoring = reviews.restoreReview(h, "c1");
+    try {
+      await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+      await reviews.openReview(h, "New deliberate review");
+    } finally {
+      release();
+      await restoring;
+    }
+    expect(h.state.contextReview?.text).toBe("New deliberate review");
+    expect(sent).toEqual([]);
+    h.set({ contextReview: undefined });
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("New deliberate review");
+  });
+
+  it("a blocked run's delayed review does not replace a newer context review", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv, [brief]);
+    const blocked = { conversationId: conv.id, startedAt: 2, prompt: "Previously blocked request" } as Run;
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const tools = vi.spyOn(p, "listTools").mockImplementationOnce(async () => { await held; return p.actions; });
+    const retry = reviews.reviewRunAgain(h, blocked);
+    try {
+      await vi.waitFor(() => expect(tools).toHaveBeenCalledTimes(1));
+      await reviews.openReview(h, "New context request");
+    } finally {
+      release();
+      await retry;
+    }
+    expect(h.state.contextReview?.text).toBe("New context request");
+    h.set({ contextReview: undefined });
+    await reviews.restoreReview(h, conv.id);
+    expect(h.state.contextReview?.text).toBe("New context request");
+    expect(sent).toEqual([]);
+  });
+
   it("a reopened draft whose file changed is marked and cannot launch until reviewed again", async () => {
     const body = { current: "ALPHA-RULES" };
     const p = agentsHost(body);

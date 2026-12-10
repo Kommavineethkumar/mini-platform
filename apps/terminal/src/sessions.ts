@@ -5,6 +5,8 @@ export interface SessionView {
   id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null; startedAt?: number;
   /** Shell integration (host-tracked): the last command's exit code, whether one runs now, and the name a person gave. */
   lastExit?: number | null; running?: boolean; customName?: string;
+  /** The program the session runs, as the host reports it (`/bin/zsh`); used to quote dropped paths for that shell. */
+  shell?: string;
 }
 
 export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || "/";
@@ -12,7 +14,7 @@ export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() ||
 /** `~/mini`-style short folder name for titles. */
 export function shortCwd(cwd: string | undefined, home?: string): string {
   if (!cwd) return "";
-  if (home && (cwd === home || cwd.startsWith(home + "/"))) return "~" + cwd.slice(home.length);
+  if (home && (cwd === home || cwd.startsWith(`${home}/`))) return `~${cwd.slice(home.length)}`;
   return cwd;
 }
 
@@ -33,6 +35,7 @@ export function toView(s: PtySession): SessionView {
     ...(typeof s.lastExitCode === "number" ? { lastExit: s.lastExitCode } : {}),
     ...(s.commandRunning === true ? { running: true } : {}),
     ...(typeof s.customName === "string" && s.customName ? { customName: s.customName } : {}),
+    ...(typeof s.shell === "string" && s.shell ? { shell: s.shell } : {}),
   };
 }
 

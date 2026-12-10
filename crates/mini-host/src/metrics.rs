@@ -169,27 +169,7 @@ impl Hints {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Os {
-    Linux,
-    Mac,
-    Windows,
-    Other,
-}
-
-impl Os {
-    pub fn current() -> Os {
-        if cfg!(target_os = "linux") {
-            Os::Linux
-        } else if cfg!(target_os = "macos") {
-            Os::Mac
-        } else if cfg!(windows) {
-            Os::Windows
-        } else {
-            Os::Other
-        }
-    }
-}
+pub use crate::os::Os;
 
 /// A web-content process of any engine: WebKitGTK (WebKitWebProcess, WebKitNetworkProcess, WebKitGPUProcess), WKWebView
 /// (com.apple.WebKit.WebContent / .Networking / .GPU) and WebView2 (msedgewebview2.exe).

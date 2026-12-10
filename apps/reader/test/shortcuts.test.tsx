@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { PlatformKind } from "@mini/kit";
-import { BINDINGS, shownKeys, spokenKeys, type CommandId, type KeyBinding } from "../src/keys";
+import { BINDINGS, findBindings, shownKeys, spokenKeys, type CommandId, type KeyBinding } from "../src/keys";
 import { Shortcuts } from "../src/Shortcuts";
 
 const host = document.createElement("div");
@@ -126,5 +126,89 @@ describe("Keyboard shortcuts sheet", () => {
     await mount("mac");
     expect([...[...sheet().querySelectorAll("dl > div")].find((r) => r.querySelector("dt")!.textContent === "Next page")!.querySelectorAll("dd .sr-only")].map((s) => s.textContent))
       .toEqual(["N", "right bracket", "Right arrow"]);
+  });
+});
+
+describe("Find a shortcut (APP-READER-12)", () => {
+  const one = <T extends Element>(sel: string): T => {
+    const el = sheet().querySelector<T>(sel);
+    if (!el) throw new Error(`no ${sel} in the sheet`);
+    return el;
+  };
+  const field = () => one<HTMLInputElement>('input[aria-label="Find a shortcut"]');
+  const status = () => one<HTMLElement>('[role="status"]');
+  const type = async (text: string) => {
+    await act(async () => {
+      field().value = text;
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const labels = () => sections().flatMap((s) => s.rows.map((r) => r.label));
+
+  it("is a field at the top of the sheet, above the first group, and takes focus when the sheet opens", async () => {
+    await mount("mac");
+    expect(field()).toBeTruthy();
+    expect(field().placeholder).toBe("Find a shortcut");
+    const first = one("section");
+    expect(field().compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("keeps only the rows the query finds, under their own group headings", async () => {
+    await mount("mac");
+    await type("pres");
+    expect(sections()).toEqual([{ group: "View", rows: [{ label: "Present Page view", keys: ["⇧P"] }] }]);
+    await type("zoom");
+    expect(sections().map((s) => s.group)).toEqual(["View"]);
+    expect(labels()).toEqual(["Zoom in, or larger text", "Zoom out, or smaller text", "Reset zoom Page view"]);
+  });
+
+  it("finds a binding by its key as the platform writes it", async () => {
+    await mount("mac");
+    await type("⌘F");
+    expect(sections()).toEqual([{ group: "Find", rows: [{ label: "Find in PDF", keys: ["⌘F"] }] }]);
+    await mount("windows");
+    await type("ctrl+f");
+    expect(sections()).toEqual([{ group: "Find", rows: [{ label: "Find in PDF", keys: ["Ctrl+F"] }] }]);
+  });
+
+  it("shows exactly the rows findBindings keeps, group by group, for any query", async () => {
+    await mount("windows");
+    for (const q of ["", "page", "view", "tools", "arrow", "shift", "?", "p", "nothing-like-this"]) {
+      await type(q);
+      const found = findBindings(q, "windows");
+      const want = ["Navigate", "View", "Find", "Tools"].flatMap((g) => found.filter((b) => b.group === g));
+      expect(labels(), q).toEqual(want.map((b) => (b.view === "page" ? `${b.label} Page view` : b.label)));
+    }
+  });
+
+  it("says how many it found, and says so on screen when it found none", async () => {
+    await mount("mac");
+    expect(status().textContent).toBe("");
+    await type("zoom");
+    expect(status().textContent).toBe("3 shortcuts");
+    expect(status().classList.contains("sr-only")).toBe(true);
+    await type("pres");
+    expect(status().textContent).toBe("1 shortcut");
+    await type("  teleport ");
+    expect(sheet().querySelectorAll("section").length).toBe(0);
+    expect(status().textContent).toBe("No shortcut matches “teleport”.");
+    expect(status().classList.contains("sr-only")).toBe(false);
+  });
+
+  it("brings every row back when the field is emptied", async () => {
+    await mount("mac");
+    await type("pres");
+    await type("");
+    expect(sections().flatMap((s) => s.rows).length).toBe(BINDINGS.filter((b) => b.keys.length > 0).length);
+  });
+
+  it("closes on Escape from the field, the query with it", async () => {
+    const onClose = vi.fn();
+    await act(async () => { render(<Shortcuts onClose={onClose} platform="mac" />, host); });
+    await type("pres");
+    await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

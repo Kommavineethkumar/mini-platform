@@ -32,6 +32,7 @@ import {
 import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
 import { addSeen, changeIds, unseenCount } from "./core/lookAgainSeen";
 import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
+import { rewritePairs } from "./core/lookAgainBefore";
 import { extractFromHtml } from "./core/reader";
 import type { ReturnState } from "./core/lookAgainPlace";
 import type { Tab } from "./core/types";
@@ -160,6 +161,11 @@ export interface ChangeNote {
   seenIds?: string[];
   /** How many of `entries` are not seen yet; absent = all of them. */
   unseen?: number;
+  /**
+   * Added entries that rewrote a removed one, `{ [addedIndex]: removedIndex }` (core/lookAgainBefore.ts `rewritePairs`): what
+   * "Show what it said before" shows for them. Absent = none.
+   */
+  replaces?: Record<number, number>;
 }
 /** Change notes by tab id. Empty with the switch off. */
 export const changeNotes = signal<Record<string, ChangeNote>>({});
@@ -484,12 +490,14 @@ export async function readAndKeep(tabId: string, url: string, evaluate: Evaluate
 
 /** After a reading is kept: give the tab a change note when its page holds changes the person has not seen. */
 async function noteChanges(tabId: string, url: string, profile: string | undefined): Promise<void> {
-  const c = pendingChanges(await snapshots().read(url, profile));
+  const s = await snapshots().read(url, profile);
+  const c = pendingChanges(s);
   const tab = current(tabId);
-  if (!c || !tab || !lookAgainOn.peek() || normalisePageUrl(tab.url) !== url || (tab.profile ?? "") !== (profile ?? "")) return;
+  if (!c || !s?.prev || !tab || !lookAgainOn.peek() || normalisePageUrl(tab.url) !== url || (tab.profile ?? "") !== (profile ?? "")) return;
+  const replaces = c.removed && c.added ? rewritePairs(s.prev.text, s.latest.text, c.entries) : {};
   const note: ChangeNote = {
     url, ...(profile ? { profile } : {}), since: c.since, at: c.at, added: c.added, removed: c.removed, changed: c.changed, entries: c.entries, seen: false,
-    ...(c.seen.length ? { seenIds: c.seen } : {}), unseen: c.unseen,
+    ...(c.seen.length ? { seenIds: c.seen } : {}), unseen: c.unseen, ...(Object.keys(replaces).length ? { replaces } : {}),
   };
   changeNotes.value = { ...changeNotes.peek(), [tabId]: note };
 }

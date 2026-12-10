@@ -95,7 +95,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .lg > .lg-overlay { background: var(--lg-tint-strong); } }
 :root[data-transparency="reduced"] .lg > .lg-filter, :root[data-contrast="more"] .lg > .lg-filter { display: none; }
 :root[data-transparency="reduced"] .lg > .lg-overlay, :root[data-contrast="more"] .lg > .lg-overlay { background: var(--page-bg); }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .lg > .lg-filter { display: none; } .lg > .lg-overlay { background: var(--page-bg); } }
+/* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off" (data-transparency="full"). Keep them in step. */
+@media (prefers-reduced-transparency: reduce) { .lg > .lg-filter:where(:not(:root[data-transparency="full"] *)) { display: none; } .lg > .lg-overlay:where(:not(:root[data-transparency="full"] *)) { background: var(--page-bg); } }
+@media (prefers-contrast: more) { .lg > .lg-filter { display: none; } .lg > .lg-overlay { background: var(--page-bg); } }
 @media (forced-colors: active) { .lg > .lg-overlay, :root[data-transparency="reduced"] .lg > .lg-overlay, :root[data-contrast="more"] .lg > .lg-overlay { background: Canvas; } .lg > .lg-specular { box-shadow: inset 0 0 0 1px CanvasText; } }
 
 .reader > .lg:not(.pop):not(.findbar) { top: calc(10px + env(safe-area-inset-top)); left: 50%; width: min(calc(100% - 20px), 760px); transform: translateX(-50%); transition: transform 180ms ease, opacity 160ms ease; }
@@ -486,6 +488,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .shortcuts dt { min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
 .shortcuts dd { margin: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); max-width: 9em; }
 .shortcut-note { color: var(--muted); }
+/* The "Find a shortcut" field above the groups (APP-READER-12), and the line that says when it found nothing. */
+.shortcuts-find { margin: 0 0 var(--sp-3); }
+.shortcuts-none { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---- presentation (Task 18) ------------------------------------------------------------------------------------------
    One page on a backdrop that is black in every appearance mode (no kit surface token is theme-independent, so one custom

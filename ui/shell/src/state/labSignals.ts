@@ -154,3 +154,6 @@ export const labStreet = signal(false);
 
 /** The shell at phone widths (labs.phoneshell): under 520 px one pane at a time, Rooms and the sidebar as sheets, and a one-thumb fan of the focused pane's commands (state/phoneShell.ts). */
 export const labPhoneShell = signal(false);
+
+/** Blocked or yanked, in words (labs.libblocked): a Library card for a blocked or yanked app says who did it and when, and a plain line replaces Get (pages/library/blockLine.ts). */
+export const labLibBlocked = signal(false);

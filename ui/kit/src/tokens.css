@@ -746,7 +746,18 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
   --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none;
   --ns-glass: var(--sheet); --ns-glass-pill: var(--raised); --ns-composer-bg: var(--raised); --ns-glass-filter: none; --ns-stage-glow: none;
 }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+/* The system's Reduce Transparency is its own block so Mini's "Off" (html[data-transparency="full"]) can cancel it alone:
+   every selector carries the same zero-specificity :where() guard, which leaves the cascade exactly as without it.
+   Increase Contrast and forced colours below are never cancelled. */
+@media (prefers-reduced-transparency: reduce) {
+  :root:where(:not(:root[data-transparency="full"], :root[data-transparency="full"] *)),
+  .mini:where(:not(:root[data-transparency="full"], :root[data-transparency="full"] *)),
+  .dark:where(:not(:root[data-transparency="full"], :root[data-transparency="full"] *)),
+  .mini.dark:where(:not(:root[data-transparency="full"], :root[data-transparency="full"] *)) { --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000;
+    --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none;
+    --ns-glass: var(--sheet); --ns-glass-pill: var(--raised); --ns-composer-bg: var(--raised); --ns-glass-filter: none; --ns-stage-glow: none; }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
   :root, .mini, .dark, .mini.dark { --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000;
     --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none;
     --ns-glass: var(--sheet); --ns-glass-pill: var(--raised); --ns-composer-bg: var(--raised); --ns-glass-filter: none; --ns-stage-glow: none; }

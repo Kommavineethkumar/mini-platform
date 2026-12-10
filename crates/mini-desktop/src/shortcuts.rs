@@ -90,24 +90,8 @@ pub fn parse_accelerator(s: &str) -> Result<Accel, String> {
     Ok(a)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    Mac,
-    Windows,
-    Linux,
-}
-
-impl Platform {
-    pub const fn current() -> Platform {
-        if cfg!(target_os = "macos") {
-            Platform::Mac
-        } else if cfg!(windows) {
-            Platform::Windows
-        } else {
-            Platform::Linux
-        }
-    }
-}
+/// The operating system; the shared enum, under the name this module has always used.
+pub use mini_host::os::Os as Platform;
 
 /// Windows opens Microsoft 365 for Ctrl+Alt+Shift+Win plus one of these keys (docs/research/hyper-key.md).
 const OFFICE_KEYS: [&str; 10] = ["KeyW", "KeyT", "KeyY", "KeyO", "KeyP", "KeyD", "KeyL", "KeyX", "KeyN", "Space"];

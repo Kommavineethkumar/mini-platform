@@ -447,9 +447,14 @@ it("opens a delayed artifact once and never repaints it after the result is clos
   if (!open) throw new Error("Missing attached artifact button");
   await act(() => { open.click(); open.click(); });
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-open")).map(c => c[3])).toEqual([{ conversationId, messageId, resultDigest }]);
-  await click("Close result details");
+  const close = button("Close result details");
+  if (!close) throw new Error("Missing close result button");
+  await act(() => { close.focus(); close.click(); });
+  expect(document.activeElement).toBe(check);
   await act(async () => { release({ messageId, agreement, resultDigest, readOnly: true, resultAccepted: false, workStarted: false,
     artifact: { ...artifact, content: "<strong>Hidden fixture bytes</strong>" } }); });
+  expect(document.activeElement).toBe(check);
+  expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status"))).toHaveLength(1);
   expect(topic()).not.toContain("Hidden fixture bytes");
   expect(topic()).not.toContain("Checked fixture result");
   expect(topic()).toContain("The recipient accepted these terms.");

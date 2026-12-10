@@ -50,6 +50,7 @@ import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "..
 import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { installGlassBridge } from "../state/glassBridge";
+import { installWindowBackdrop } from "../state/windowBackdrop";
 import { effectiveLook } from "../state/glass";
 import { closeThisWindow } from "../state/popWindows";
 import { installMenus } from "../state/menus";
@@ -86,7 +87,7 @@ import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
-import { sidebarResizing, layout as layoutState, wireKindFixes } from "../state/store";
+import { desktopAppearance, sidebarResizing, layout as layoutState, wireKindFixes } from "../state/store";
 import { SkinExit } from "./SkinExit";
 import { MagnetOverlay } from "./MagnetOverlay";
 import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./RuntimeSwitcher";
@@ -159,9 +160,10 @@ effect(() => {
 // The kit places menus, dialogs and sheets outside the shell's tree: it learns from <html> that the window buttons are shown.
 effect(() => { document.documentElement.toggleAttribute("data-traffic-room", trafficRoom()); });
 // The window's glass and traffic lights follow the shell's theme (macOS appearance).
-effect(() => postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value }));
+effect(() => postDesktop({ type: "window", op: "appearance", value: desktopAppearance.value }));
 // Liquid Glass: settings and `data-glass` rects to the native layer; its `supported` answer enables the Look switch.
 installGlassBridge({ dark: () => resolvedTheme.value === "dark" });
+installWindowBackdrop();
 
 /** Ctrl+Alt+key on the focused pane. True when the key is one of ours (it is then consumed even if the action is refused, and the refusal is spoken). */
 function arrangeKey(e: KeyboardEvent): boolean {
