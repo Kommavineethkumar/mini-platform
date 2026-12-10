@@ -502,8 +502,8 @@ export function App() {
     <main class="schedule-app">
       <header class="bar">
         <div class="group">
-          <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => setAnchor(addDays(startOfDay(anchor), -step))} />
-          <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => setAnchor(addDays(startOfDay(anchor), step))} />
+          <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => setAnchor(current => addDays(startOfDay(current), -step))} />
+          <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => setAnchor(current => addDays(startOfDay(current), step))} />
           <Button size="sm" onClick={() => setAnchor(startOfDay(now))}>Today</Button>
         </div>
         <h1 class="range" aria-live="polite">{rangeTitle(days)}</h1>
