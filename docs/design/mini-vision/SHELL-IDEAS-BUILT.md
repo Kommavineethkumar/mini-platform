@@ -2893,3 +2893,36 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   rows equal to findBindings group by group, the live count and the empty line, Escape), test/app-keys.test.tsx (the whole App:
   ? opens with focus in the field, Escape closes and gives focus back to More, keys typed in the field do nothing in the Reader,
   ? in another field opens nothing, More → Keyboard shortcuts, the query empty again on reopening).
+
+## Flow ONB-22: First-run hints (`start.html#flow=ONB-22`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was right): no hint, coachmark or seen state. Rehearsal (labs.rehearse, off by
+  default) offers "the faster way next time" inside its own list, which is not this flow.
+- Built: the first time the person opens or closes the sidebar with the top bar's button, splits with the top bar's 2 or 3
+  pane buttons or a theme frame's split button, or opens search with the sidebar's search pill, the rail's search button or
+  a theme frame's search button, a one-line hint shows the faster key: "Show or hide the sidebar with ⌘\", "Split into two
+  panes with ⌘2", "Open search from anywhere with ⌘K". The key is read from the shortcuts model by command (`keyFor` on
+  `toggleSidebar`, `layoutColumns.2`, `togglePalette`), so a key moved in Settings › Shortcuts is the key shown, and a command
+  left with no key shows no hint. It stands beside its control and off pane bodies and an open palette (`placeHint` tries
+  below, right, above, left and takes the first side that covers nothing; when none is free it takes the side that covers
+  least and holds occlusion while it does). It goes when the person uses the key or gesture (⌘\, ⌘S on macOS, ⌘⌥\, ⌘K, ⇧⌘K,
+  ⌘2/⌘3, Ctrl+Alt+\, a moved key or Hyper chord through the shortcuts dispatch, or a Browser tab dropped on a pane edge),
+  presses its close button, or after 8 seconds (held while the pointer or focus is on it). One shows at a time; another
+  waits its turn. Each is marked seen once it is on screen, so it shows at most once on this device, and a key used before
+  any slow use retires its hint without it ever showing. Settings › General › Don't show tips turns them all off. It never
+  takes focus, is announced once through the shell's polite announcer ("Tip: show or hide the sidebar with Command
+  Backslash."), has a named close button, fades in without the slide under reduced motion, and shows nothing while Mini is
+  locked, presenting or shielded by Glance-safe (one on screen goes, and the ones waiting are dropped).
+- On by default: it fully works in the shell, needs nothing from the Rust host (memory is this device's localStorage,
+  `mini.firstHints`), sends nothing anywhere and gives the agent nothing.
+- Code: ui/shell/src/state/firstHintsModel.ts (pure: hints, memory, verdict, the line, `placeHint`), state/firstHints.ts
+  (signals, queue, timer, `slowUse`/`fastUse`, `wireFirstHints`), frame/FirstHint.tsx and firstHint.css (the chip), the hooks
+  in frame/TopBand.tsx, frame/Sidebar.tsx, frame/frames/actions.tsx (`useSplit`, `openPalette`), frame/frames/tint/TintFrame.tsx,
+  frame/Frame.tsx (keys, mount, wire), frame/Panes.tsx (tab drop), state/shortcuts.ts (`keyRunTaps`),
+  pages/settings/General.tsx and search.ts. Tests: state/firstHintsModel.test.ts, frame/firstHint.ui.test.ts,
+  pages/tests/firstHints.wiring.ui.test.ts, frame/popups.audit.test.ts (registered).
+- Not done: the mock's "shown up to 3 times, fading after 8 seconds" became shown once, as the brief asks; there is no "Show
+  tips again" button (the brief asks for the one switch). Splitting from the frame menu's pane items, "Open beside" and the
+  palette's commands is not counted as a slow use (no control stays on screen to stand by). The hint's occlusion reason is not
+  in `LIFTABLE_REASONS`, so in the rare case it must cover a native page the page is shown as a snapshot rather than lifted.
+  Not looked at in a running Mini window.

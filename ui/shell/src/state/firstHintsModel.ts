@@ -129,7 +129,8 @@ export interface Size { width: number; height: number }
 export type Side = "below" | "right" | "above" | "left";
 export interface Placement { left: number; top: number; side: Side }
 
-const area = (a: Rect, b: Rect): number => {
+/** How much of `a` lies on `b`, in square pixels. */
+export const overlapArea = (a: Rect, b: Rect): number => {
   const w = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
   const h = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
   return w > 0 && h > 0 ? w * h : 0;
@@ -157,7 +158,7 @@ export function placeHint(anchor: Rect, size: Size, view: Size, avoid: readonly 
   for (const t of tries) {
     if (!t.fits) continue;
     const box = { left: t.left, top: t.top, width: size.width, height: size.height };
-    const cover = avoid.reduce((s, r) => s + area(box, r), 0);
+    const cover = avoid.reduce((s, r) => s + overlapArea(box, r), 0);
     if (cover === 0) return { left: t.left, top: t.top, side: t.side };
     if (cover < bestCover) { bestCover = cover; best = { left: t.left, top: t.top, side: t.side }; }
   }

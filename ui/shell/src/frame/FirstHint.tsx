@@ -1,14 +1,16 @@
 // First-run hints (flow ONB-22; rules in state/firstHintsModel.ts, live state in state/firstHints.ts): the one-line chip by
 // the control the person just used the slow way, with the key that does it faster.
 //
-// It sits beside its control and off what the person is reading (pane bodies, an open palette): `placeHint` picks the side.
+// It sits beside its control and off what the person is reading (pane bodies, an open palette): `placeHint` picks the side;
+// only when no side is free does it cover part of a page, and then it holds occlusion so a native page steps aside.
 // It never takes focus. Screen readers hear it once through the shell's polite announcer, so the chip itself is a plain
 // note (no live region of its own, or it would be read twice). The close button is a real button with a name. The pointer
 // or focus on it holds it past its time. Reduced motion: it appears without the slide (firstHint.css).
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, Kbd } from "@mini/kit";
 import { dismissHint, hintLost, hintPlaced, holdHint, shownHint, type ShownHint } from "../state/firstHints";
-import { placeHint, type Placement, type Rect } from "../state/firstHintsModel";
+import { overlapArea, placeHint, type Placement, type Rect } from "../state/firstHintsModel";
+import { occlude } from "../state/occlusion";
 import "./firstHint.css";
 
 const rectOf = (el: Element): Rect => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
@@ -27,13 +29,21 @@ export function FirstHintMount() {
 function FirstHint({ hint }: { hint: ShownHint }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<Placement | null>(null);
+  // Placed off every page when there is room; when there was none, it covers part of one, and a native page must step
+  // aside for it (CONTRACT § 5, "Pop-ups over native pages") for as long as it does.
+  const [covers, setCovers] = useState(false);
+  useEffect(() => (covers ? occlude("first-hint") : undefined), [covers]);
   useLayoutEffect(() => {
     const place = () => {
       const el = ref.current;
       const anchor = hint.anchor();
       if (!el) return;
       if (!anchor) { hintLost(); return; } // its control left the screen: nothing to point at
-      setAt(placeHint(anchor, { width: el.offsetWidth, height: el.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, readingRects()));
+      const size = { width: el.offsetWidth, height: el.offsetHeight };
+      const reading = readingRects();
+      const p = placeHint(anchor, size, { width: window.innerWidth, height: window.innerHeight }, reading);
+      setAt(p);
+      setCovers(reading.some((r) => overlapArea({ left: p.left, top: p.top, ...size }, r) > 0));
       hintPlaced(hint.line.id);
     };
     place();

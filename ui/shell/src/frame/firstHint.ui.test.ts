@@ -15,6 +15,7 @@ import { keyFor, keyRunTaps, resetShortcutsForTest, shortcutOs, shortcutPrefs } 
 import { presenting } from "../state/audience";
 import { protection } from "../state/lock";
 import { politeText } from "../state/announce";
+import { occlusionReasons } from "../state/occlusion";
 
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
@@ -253,6 +254,31 @@ describe("placement", () => {
     expect(top + 30).toBeLessThanOrEqual(44);
     pane.remove();
     vi.restoreAllMocks();
+  });
+  it("holds occlusion only when no free side is left and it covers a page", async () => {
+    const pane = document.createElement("div");
+    pane.className = "pbody";
+    document.body.appendChild(pane);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(240);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(30);
+    const whole = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    vi.spyOn(pane, "getBoundingClientRect").mockReturnValue({ ...whole, right: whole.width, bottom: whole.height, x: 0, y: 0, toJSON: () => whole } as DOMRect);
+    mount();
+    act(() => { slowUse("palette", anchorOf(control)); });
+    await flush();
+    expect(occlusionReasons.value).toContain("first-hint");
+    act(() => { dismissHint(); });
+    await flush();
+    expect(occlusionReasons.value).not.toContain("first-hint");
+    pane.remove();
+    vi.restoreAllMocks();
+  });
+  it("holds no occlusion when it stands clear of every page", async () => {
+    mount();
+    act(() => { slowUse("palette", anchorOf(control)); });
+    await flush();
+    expect(need(chip())).toBeTruthy();
+    expect(occlusionReasons.value).not.toContain("first-hint");
   });
   it("is announced once only, however often it is placed again (a resize)", async () => {
     mount();
