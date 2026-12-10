@@ -1,6 +1,6 @@
 // Two people on one team board, for tests: a stand-in for the portal that every device's `mini.collab` goes through.
-// It is collab.ui.test.tsx's relay, lifted so tests of other features can open a second person's rooms beside the
-// app's. The rooms themselves are the SDK's real ones; only the transport is played here.
+// It is the relay collab.ui.test.tsx was written with, shared so tests of other features can open a second person's
+// rooms beside the app's. The rooms themselves are the SDK's real ones; only the transport is played here.
 import { vi } from "vitest";
 import { capabilitiesFor, collabScopeKey, type CollabDocArrangement, type CollabDocEntry, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 import { MiniApiError, createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
