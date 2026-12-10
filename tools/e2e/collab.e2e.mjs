@@ -1236,15 +1236,18 @@ async function canvasFeedback() {
     must(resolved?.resolved?.by?.id === bob, "the thread is not resolved by Bob", resolved);
     await a.page.screenshot({ path: join(out, "canvas-feedback-A-resolved.png") });
 
-    // Alice drags X; Bob's marker moves with it and stays on X.
+    // Alice drags X; Bob's marker moves with it and stays on X. A dropped shape snaps to the grid or to a neighbour's
+    // edge (apps/canvas/src/snap.ts: GRID 8, SNAP_PX 6), so the frame lands near the pointer rather than exactly under
+    // it: the frame must be within a grid step of the drag, and the marker must have moved exactly as far as the frame.
     const before = await pinBox(b, X);
     const [sx, sy] = at(80, 360);
     await a.page.mouse.move(sx, sy); await a.page.mouse.down(); await a.page.mouse.move(sx + 60, sy + 40, { steps: 10 }); await a.page.mouse.up();
-    const moved = await until("Bob's marker to follow X", async () => { const p = await pinBox(b, X); return p && Math.abs(p.x - before.x - 60) <= 3 && Math.abs(p.y - before.y - 40) <= 3 ? p : null; }, 10000, 50).catch(() => null);
-    m.pinFollow = { before: before && { x: r1(before.x), y: r1(before.y) }, after: moved && { x: r1(moved.x), y: r1(moved.y) } };
+    const xNow = await until("Alice's drop of X in the room", async () => { const v = (await getRoom(A, CANVAS_ROOM_NAME)).entries?.[X]?.value; return v && (v.x !== 0 || v.y !== 300) ? v : null; }, 10000, 50).catch(() => null);
+    must(xNow && Math.abs(xNow.x - 60) <= 8 && Math.abs(xNow.y - 340) <= 8 && xNow.parent?.id === "root", "frame X is not where the drag left it (within a grid step of 60, 340)", xNow);
+    const dx = xNow.x, dy = xNow.y - 300;
+    const moved = await until("Bob's marker to follow X", async () => { const p = await pinBox(b, X); return p && Math.abs(p.x - before.x - dx) <= 3 && Math.abs(p.y - before.y - dy) <= 3 ? p : null; }, 10000, 50).catch(() => null);
+    m.pinFollow = { before: before && { x: r1(before.x), y: r1(before.y) }, after: moved && { x: r1(moved.x), y: r1(moved.y) }, frame: { dx, dy } };
     must(moved, "Bob's marker on X did not move with the frame", { ...m.pinFollow, now: await pinBox(b, X) });
-    const xNow = (await getRoom(A, CANVAS_ROOM_NAME)).entries?.[X]?.value;
-    must(xNow?.x === 60 && xNow?.y === 340 && xNow?.parent?.id === "root", "frame X is not where the drag left it", xNow);
     await b.page.screenshot({ path: join(out, "canvas-feedback-B-moved.png") });
 
     // Vera (viewer) sees the marker and the thread, has no way to add, and the portal refuses her raw write.

@@ -51,8 +51,10 @@ export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMen
 
   return (
     <Dialog label="Command menu" width={520} onClose={onClose} class="canvas-cmd">
+      {/* No autofocus attribute: the kit's Dialog already focuses the field, and browsers refuse the attribute inside
+          the app's sandboxed frame with a console error each time the menu opens. */}
       <input
-        class="canvas-cmd-input" type="text" role="combobox" autofocus autocomplete="off" autocapitalize="off" spellcheck={false}
+        class="canvas-cmd-input" type="text" role="combobox" autocomplete="off" autocapitalize="off" spellcheck={false}
         aria-label="Search commands" aria-expanded="true" aria-controls="canvas-cmd-list" aria-autocomplete="list"
         aria-activedescendant={rows.length ? rowId(current) : undefined}
         placeholder="Search commands" value={query}
