@@ -822,8 +822,12 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-scroll-fade[data-more="below"] { -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to bottom, black calc(100% - var(--scroll-fade)), transparent); }
 .mini-scroll-fade[data-more="above"] { -webkit-mask-image: linear-gradient(to top, black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to top, black calc(100% - var(--scroll-fade)), transparent); }
 .mini-scroll-fade[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--scroll-fade)), transparent); }
-:root[data-contrast="more"] .mini-scroll-fade[data-more], :root[data-contrast="more"] .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; }
-@media (forced-colors: active) { .mini-scroll-fade[data-more], .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
+/* .mini-scroll-fade-top: a scroller that runs under a bar (the agent's thread under its top bar) fades only where content slides
+   beneath that bar. Scrolled to the top, or with content below only, nothing is masked, so the last line stays at full strength. */
+.mini-scroll-fade-top { --scroll-fade: 28px; scroll-padding-block-start: var(--scroll-fade); }
+.mini-scroll-fade-top[data-more="above"], .mini-scroll-fade-top[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade)); mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade)); }
+:root[data-contrast="more"] .mini-scroll-fade[data-more], :root[data-contrast="more"] .mini-scroll-fade-top[data-more], :root[data-contrast="more"] .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; }
+@media (forced-colors: active) { .mini-scroll-fade[data-more], .mini-scroll-fade-top[data-more], .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
 @media (forced-colors: active) { .mini-tabs { padding-bottom: 0; border-bottom: 1px solid ButtonText; } }
 
 /* ---------------------------------------------------------------- Windows high contrast and other forced colours
