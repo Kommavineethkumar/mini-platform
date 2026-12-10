@@ -723,7 +723,7 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
 const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, label, alert }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; alert?: boolean }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, label, alert, class: extra }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
@@ -733,7 +733,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   const body = useRef<HTMLDivElement>(null);
   useScrollEdges(body);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
-  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, "aria-label": label ?? (typeof title === "string" ? title : "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: "mini-dialog", style: { width } };
+  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, "aria-label": label ?? (typeof title === "string" ? title : "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
   const inner = (
     <>
       {title && (

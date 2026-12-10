@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The shell at phone widths (labs.phoneshell): one pane at a time with the strip, stepping by the arrows, the keys and a
-// swipe, Rooms and the sidebar as sheets, and the commands fan, which runs the focused pane's commands through the
+// swipe, Rooms (the home screen, more in phoneHome.ui.test.ts) and the sidebar sheet, and the commands fan, which runs the
+// focused pane's commands through the
 // palette's own path (a form first, a second press for what sends data out or deletes, the host's refusal said). And that
 // nothing changes with the lab off or in a window 520 px or wider.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +14,7 @@ import { __resetRoomsForTests, saveAsRoom } from "../state/roomsStore";
 import { folded, sidebarEntries } from "../state/sidebar";
 import { apps, focusedId, layout, paletteOpen, phoneMode, sidebarMode, sidebarSheet, toasts, winH, winW } from "../state/store";
 import { closeRoomsSheet, roomsSheetOpen } from "../state/tabletRoomsStore";
-import { fanOpen, phoneHand, stepPane, wirePhoneShell } from "../state/phoneShellStore";
+import { fanOpen, phoneHand, phoneHome, stepPane, wirePhoneShell } from "../state/phoneShellStore";
 import { PHONE_HAND_KEY } from "../state/phoneShell";
 import { Panes } from "./Panes";
 import { RoomsSheetMount } from "./TabletRooms";
@@ -145,8 +146,11 @@ describe("with the lab off, or 520 px and wider, nothing changes", () => {
   });
 });
 
+/** The mode opens on the home screen (phoneHome.ui.test.ts); these tests are about the panes past it. */
+const pastHome = () => act(() => { phoneHome.value = false; });
+
 describe("one pane at a time", () => {
-  beforeEach(() => { labPhoneShell.value = true; sizeWindow(390); });
+  beforeEach(() => { labPhoneShell.value = true; sizeWindow(390); pastHome(); });
 
   it("shows only the focused pane, full width, with a strip that says where it is", () => {
     draw();
@@ -177,7 +181,7 @@ describe("one pane at a time", () => {
     expect(focusedId.value).toBe("n");
   });
 
-  it("← → on the strip step too, and Escape there opens Rooms", () => {
+  it("← → on the strip step too, and Escape there goes back to the home screen", () => {
     act(() => { saveAsRoom(); });
     draw();
     key(selectedTab(), "ArrowRight");
@@ -188,9 +192,8 @@ describe("one pane at a time", () => {
     draw();
     key(selectedTab(), "Escape");
     draw();
-    expect(roomsSheetOpen.value).toBe(true);
-    expect(document.querySelector(".tr-sheet")).not.toBeNull();
-    expect(q(".tr-sheet #tr-sheet-sub").textContent).toMatch(/one at a time/);
+    expect(phoneHome.value).toBe(true);
+    expect(roomsSheetOpen.value).toBe(false);
   });
 
   it("the dock is the room's last pane, shown alone when it is the one in front", () => {
@@ -205,12 +208,15 @@ describe("one pane at a time", () => {
     expect(q(".panes", root).style.gridTemplateRows).toBe("minmax(0, 1fr)");
   });
 
-  it("Rooms and the sidebar open as sheets from the strip", () => {
+  it("Rooms goes back to the home screen and the sidebar opens as a sheet from the strip", () => {
     draw();
+    expect(q(".phone-strip .ph-rooms", root).getAttribute("aria-expanded")).toBe("false");
     click(q(".phone-strip .ph-rooms", root));
     draw();
-    expect(roomsSheetOpen.value).toBe(true);
-    closeRoomsSheet();
+    expect(phoneHome.value).toBe(true);
+    expect(roomsSheetOpen.value).toBe(false);
+    expect(q(".phone-strip .ph-rooms", root).getAttribute("aria-expanded")).toBe("true");
+    pastHome();
     click(q('.phone-strip [aria-label="Sidebar"]', root));
     expect(sidebarSheet.value).toBe(true);
   });
@@ -240,7 +246,7 @@ describe("one pane at a time", () => {
 });
 
 describe("the commands fan", () => {
-  beforeEach(() => { labPhoneShell.value = true; sizeWindow(390); focusedId.value = "n"; });
+  beforeEach(() => { labPhoneShell.value = true; sizeWindow(390); pastHome(); focusedId.value = "n"; });
   const button = () => q<HTMLButtonElement>(".pf-button");
   const openFan = async () => { click(button()); await settle(); };
 

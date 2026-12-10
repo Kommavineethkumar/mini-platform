@@ -23,6 +23,7 @@ import { RecdoMount } from "./Recdo";
 import { DeskTabMount } from "./DeskTab";
 import { RoomsSheetMount } from "./TabletRooms";
 import { PaneFanMount } from "./PhoneShell"; // The shell at phone widths: the commands fan (labs.phoneshell)
+import { PhoneHomeMount } from "./PhoneHome"; // The shell at phone widths: the home screen, the Rooms miniature (labs.phoneshell)
 import { CueSheetMount } from "./CueSheet";
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 
@@ -70,6 +71,7 @@ export function Overlays() {
       <RewindDeskMount />
       <ZoomDeskMount />
       <RoomsSheetMount />
+      <PhoneHomeMount />
       <PaneFanMount />
       <CueSheetMount />
       {confirmDlg.value && <ConfirmDialog />}
