@@ -333,7 +333,10 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let none = NSEventModifierFlags::empty();
     let sep = || NSMenuItem::separatorItem(mtm);
 
-    // Mini
+    // Mini. Services sits where every Mac app has it, above Hide; AppKit fills it (`setServicesMenu` below) with what
+    // other apps offer for the current selection, and it keeps its own item enabling.
+    let (services_top, services_menu) = submenu(mtm, "Services", &[]);
+    services_menu.setAutoenablesItems(true);
     let mini_items = [
         item(mtm, &format!("About {app_name}"), Some(sel!(orderFrontStandardAboutPanel:)), "", none, None),
         sep(),
@@ -342,6 +345,8 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         item(mtm, "Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
         sep(),
         item(mtm, &format!("Lock {app_name}"), Some(sel!(miniLock:)), "l", cmd | ctrl, Some(t)),
+        sep(),
+        services_top,
         sep(),
         item(mtm, &format!("Hide {app_name}"), Some(sel!(hide:)), "h", cmd, None),
         item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h", cmd | opt, None),
@@ -429,6 +434,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let app = NSApplication::sharedApplication(mtm);
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&window_menu));
+    app.setServicesMenu(Some(&services_menu));
     MenuController { target, app_menu_top, app_submenu }
 }
 
