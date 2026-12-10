@@ -36,3 +36,48 @@ it.each(["success", "refused", "throw", "focus moved"] as const)("cleans up the 
     other.remove();
   }
 });
+
+it("does not copy from Agent full output after its sheet is closed", async () => {
+  const { h, render } = await import("preact");
+  const { act } = await import("preact/test-utils");
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const pane = document.createElement("div");
+  document.body.append(pane);
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
+  let deny!: (error: Error) => void;
+  const held = new Promise<void>((_, reject) => { deny = reject; });
+  const write = vi.fn(async (_text: string) => {}).mockReturnValueOnce(held);
+  const fallback = vi.fn(() => true);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
+  Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+  const onClose = vi.fn();
+  const store = { get: async <T,>() => "fixture output" as T, set: vi.fn(async () => {}) };
+  const show = (ref: string) => act(() => render(h(OutputViewer, { store, outputRef: ref, title: "Fixture", onClose }), pane));
+  const copy = () => pane.querySelector<HTMLButtonElement>('button[aria-label="Copy output"]')!;
+  try {
+    await show("out:fixture:old");
+    await vi.waitFor(() => expect(copy()?.disabled).toBe(false));
+    await act(() => { copy().click(); });
+    expect(write).toHaveBeenCalledExactlyOnceWith("fixture output");
+    await act(async () => {
+      Array.from(pane.querySelectorAll("button")).find(b => b.textContent === "Close")!.click();
+      copy().click();
+      deny(new Error("fixture clipboard denied"));
+      await held.catch(() => {});
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(fallback).not.toHaveBeenCalled();
+    expect(write).toHaveBeenCalledTimes(1);
+    await show("out:fixture:new");
+    await vi.waitFor(() => expect(copy()?.disabled).toBe(false));
+    await act(() => { copy().click(); });
+    expect(write).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(pane.querySelector('button[aria-label="Copied"]')).not.toBeNull());
+  } finally {
+    await act(() => render(null, pane));
+    pane.remove();
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
+    if (exec) Object.defineProperty(document, "execCommand", exec); else Reflect.deleteProperty(document, "execCommand");
+  }
+});

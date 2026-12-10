@@ -140,7 +140,8 @@ function WorkshopPane(p: WorkshopProps) {
                 session={session} busy={busy} entries={state.entries} room={room} me={me}
                 request={p.roomRequest} onProblem={setProblem} isOpen={() => !closed.current}
                 onAdvance={() => {
-                  const entries = room?.entries() ?? [];
+                  if (closed.current || room.status !== "live") return;
+                  const entries = room.entries();
                   const current = readSession(entries);
                   if (!current || current.id !== session.id || current.stage !== session.stage) {
                     setProblem("This workshop changed. Review its current stage before moving on.");
@@ -248,7 +249,10 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
   };
   return (
     <div class="wk-facilitate">
-      {to === "vote" && <Button kind="primary" size="sm" disabled={p.busy} onClick={p.onAdvance}>Open review and vote</Button>}
+      {to === "vote" && <>
+        {p.room.status !== "live" && <p class="chat-note" role="status">Reconnect to open voting.</p>}
+        <Button kind="primary" size="sm" disabled={p.busy || p.room.status !== "live"} onClick={p.onAdvance}>Open review and vote</Button>
+      </>}
       {to === "decide" && <Button kind="primary" size="sm" disabled={p.busy || checking || (!verifyFirst && ideas.length === 0)}
         title={!verifyFirst && !ideas.length ? "No ideas were shared" : undefined}
         onClick={() => void close()}>{verifyFirst ? "Check voting close" : "Close voting"}</Button>}

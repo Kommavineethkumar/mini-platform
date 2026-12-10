@@ -744,6 +744,62 @@ it("keeps the latest search when an earlier output jump finishes late", async ()
   }
 });
 
+it("stops reading pages for a search jump when full output closes", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"x\n".repeat(10_000)}target on the next page\n`;
+  let release!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  const read = vi.fn(async (): Promise<string> => { throw new Error("unexpected extra read"); })
+    .mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (ref: string) => act(() => render(<OutputViewer store={store} outputRef={ref} title="Pending jump" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Pending jump")!;
+  try {
+    await show("out:fixture:old");
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+    await type(byLabel<HTMLInputElement>("Search the full output", sheet())!, "target");
+    await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("target on the next page"));
+    await click(sheet().querySelector(".out-match"));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await click(btn("Close", sheet()));
+    release(output);
+    await settle(10);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(sheet().querySelector(".out-focus")).toBeNull();
+
+    read.mockResolvedValueOnce("new output");
+    await show("out:fixture:new");
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("new output"));
+    expect(read).toHaveBeenCalledTimes(4);
+  } finally { release(output); }
+});
+
+it("keeps the latest match selected when an older jump finishes late", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `target nearby\n${"x\n".repeat(10_000)}target far away\n`;
+  let release!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  const read = vi.fn(async () => output).mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:matches" title="Two matches" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Two matches")!;
+  const matches = () => [...sheet().querySelectorAll(".out-match")];
+  const focus = () => sheet().querySelector(".out-focus")?.textContent;
+  try {
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+    await type(byLabel<HTMLInputElement>("Search the full output", sheet())!, "target");
+    await vi.waitFor(() => expect(matches()).toHaveLength(2));
+    await click(matches()[1]);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await click(matches()[0]);
+    await vi.waitFor(() => expect(focus()).toBe("target nearby"));
+    release(output);
+    await settle(10);
+    expect(focus()).toBe("target nearby");
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally { release(output); }
+});
+
 it("keeps saved-output matches and offers an exact retry when a jump cannot load its page", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = `${"x\n".repeat(10_000)}target on the next page\n`;
