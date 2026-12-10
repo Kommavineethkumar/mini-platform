@@ -1,6 +1,6 @@
 // Live checks for Tide ("Tide", on by default) and Missed notices ("Missed notices", tideline). Run:
 //   MINI_DEV_UI=$PWD/ui/shell/dist node tools/e2e/labs-core-2/tide.mjs
-import { assert, boot, labIsOn, openLabs, reload, run, setLab, shot } from "./lib.mjs";
+import { assert, boot, labIsOn, reload, run, setLab, shot } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
@@ -34,7 +34,6 @@ const toastBox = async () => { const b = await page.locator(".mini-toast").first
 
 await run("tide", s, [
   ["Tide is on in a fresh profile, Missed notices is off, and there is no line", async () => {
-    await openLabs(page);
     assert(await labIsOn(page, "Tide"), "Tide was off in a fresh profile");
     assert(!(await labIsOn(page, "Missed notices")), "Missed notices was on in a fresh profile");
     assert((await lineCount()) === 0, "a tide line was drawn with Missed notices off");
@@ -154,6 +153,7 @@ await run("tide", s, [
     assert((await lineCount()) === 0, "line with Tide off");
   }],
   ["Tide off: toggling it adds and removes the window/document listeners in balance", async () => {
+    assert(!(await labIsOn(page, "Tide")), "Tide on before listener check");
     await page.evaluate(() => {
       const log = { add: {}, rm: {} };
       window.__ev = log;
@@ -187,7 +187,6 @@ await run("tide", s, [
   ["Both flags on survive a reload, and Tide back on is the saved state", async () => {
     await setLab(page, "Missed notices", true);
     await reload(page);
-    await openLabs(page);
     assert(await labIsOn(page, "Tide"), "Tide off after reload");
     assert(await labIsOn(page, "Missed notices"), "Missed notices off after reload");
   }],
@@ -197,7 +196,6 @@ await run("tide", s, [
     await wait(300);
     assert((await lineCount()) === 0, "line left");
     await reload(page);
-    await openLabs(page);
     assert(!(await labIsOn(page, "Tide")), "Tide on after turning it off and reloading");
   }],
 ]);

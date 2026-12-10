@@ -19,6 +19,7 @@
 // From the repository root, after `scripts/build.sh --headless --debug`, `pnpm build:ui` and `pnpm build:apps`:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile MINI_SHOTS=/tmp/labs-shots \
 //     node tools/e2e/labs-pr132.e2e.mjs --binary target/debug/mini --packages-dir packages
+import { openFeature } from "./labs-settings.mjs";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -87,14 +88,12 @@ try {
   };
   const row = (id) => page.locator(`[data-setting="lab-${id}"]`);
   const sw = (id) => row(id).locator('button[role="switch"]');
-  const openLabs = async (id) => {
+  const openSetting = async (id) => {
     await openShell();
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await row(id).locator('button[role="switch"]:not([disabled])').waitFor();
+    await openFeature(page, id);
   };
   const isOn = async (id) => (await sw(id).getAttribute("aria-checked")) === "true";
-  /** Turn a lab on or off with its switch on the Labs page, which must be open. */
+  /** Use the switch in the open Settings section. */
   const setLab = async (id, on) => {
     if ((await isOn(id)) !== on) await sw(id).click();
     await until(`${id} reads ${on}`, async () => (await isOn(id)) === on);
@@ -117,9 +116,11 @@ try {
   if (wants("tidesnooze")) {
     let first = "";
     await check("tidesnooze off (as shipped): a request's notice can be closed, offers no Snooze and says nothing of waiting", async () => {
-      await openLabs("tidesnooze");
+      await openSetting("tidesnooze");
       assert.equal(await isOn("tidesnooze"), false, "off on a fresh profile");
+      await openFeature(page, "tide");
       assert.equal(await isOn("tide"), true, "Tide is on, so only this switch decides");
+      await openFeature(page, "tidesnooze");
       first = await raise();
       await asks.first().waitFor();
       assert.equal(await asks.count(), 1);
@@ -162,7 +163,7 @@ try {
 
     await check("tidesnooze over a reload: the switch stays on, and the unanswered request is raised again (a snooze lasts the session)", async () => {
       watch();
-      await openLabs("tidesnooze");
+      await openSetting("tidesnooze");
       assert.equal(await isOn("tidesnooze"), true, "on after a reload");
       await asks.first().waitFor();
       assert.equal(await asks.locator('button[aria-label="Dismiss"]').count(), 0);
@@ -183,7 +184,9 @@ try {
 
     await check("tidesnooze on with Tide off: the Labs page says it does nothing yet, and the notice can be closed again", async () => {
       watch();
+      await openFeature(page, "tide");
       await setLab("tide", false);
+      await openFeature(page, "tidesnooze");
       await row("tidesnooze").getByText("Needs Tide on too, which is off, so it does nothing yet.").waitFor();
       const id = await raise();
       await asks.first().waitFor();
@@ -192,7 +195,10 @@ try {
       await snap(page, "labs-pr132-tidesnooze-needs-tide");
       await deny(id);
       await until("the notice to leave", async () => (await asks.count()) === 0);
+      await row("tidesnooze").getByRole("button", { name: "Open Tide in Settings" }).click();
+      await sw("tide").waitFor();
       await setLab("tide", true);
+      await openFeature(page, "tidesnooze");
       quiet("tidesnooze without Tide");
     });
 
@@ -207,7 +213,7 @@ try {
       assert.equal(await asks.locator('button[aria-label="Dismiss"]').count(), 1, "the close button is back");
       await deny(id);
       await until("the notice to leave", async () => (await asks.count()) === 0);
-      await openLabs("tidesnooze");
+      await openSetting("tidesnooze");
       assert.equal(await isOn("tidesnooze"), false, "off after a reload");
     });
   }
@@ -265,7 +271,7 @@ try {
     });
 
     await check("premended off: the old panel, no three-part card; and on again after a reload", async () => {
-      await openLabs("premended");
+      await openSetting("premended");
       assert.equal(await isOn("premended"), true, "on as shipped, and over a reload");
       await setLab("premended", false);
       await openNotes();
@@ -273,7 +279,7 @@ try {
       await page.getByText("Notes stopped working").waitFor();
       assert.equal(await card.count(), 0, "no This app stopped card with the lab off");
       await snap(page, "labs-pr132-premended-off");
-      await openLabs("premended");
+      await openSetting("premended");
       assert.equal(await isOn("premended"), false, "off after a reload");
       await setLab("premended", true);
     });
@@ -293,7 +299,7 @@ try {
     const listed = async () => JSON.stringify(await api("POST", "actions/invoke", { action: "notes.list.v1", input: {}, waitMs: 20000 }));
 
     await check("copycall off (as shipped): a pasted mini call line is searched like any text", async () => {
-      await openLabs("copycall");
+      await openSetting("copycall");
       assert.equal(await isOn("copycall"), false, "off on a fresh profile");
       await page.keyboard.press("Escape");
       await openShell();
@@ -304,7 +310,7 @@ try {
 
     await check("copycall on: the line becomes one row that opens the form with its values and asks before it runs", async () => {
       watch();
-      await openLabs("copycall");
+      await openSetting("copycall");
       await setLab("copycall", true);
       await openShell();
       await type(LINE);
@@ -339,7 +345,7 @@ try {
     });
 
     await check("copycall over a reload and off again: the switch holds, then the row is gone", async () => {
-      await openLabs("copycall");
+      await openSetting("copycall");
       assert.equal(await isOn("copycall"), true, "on after a reload");
       await setLab("copycall", false);
       await openShell();
@@ -352,11 +358,12 @@ try {
   if (wants("registry")) {
     await check("Labs page: this round's switches sit beside the rounds merged since, each row once, in the registry's order", async () => {
       watch();
-      await openLabs("tidesnooze");
+      await openSetting("tidesnooze");
       const ids = await page.locator('[data-setting^="lab-"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-setting").slice(4)));
       assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], "no lab has two rows");
       const at = (id) => ids.indexOf(id);
-      assert.deepEqual([at("tidesnooze") - at("tide"), at("tideline") - at("tidesnooze")], [1, 1], `tidesnooze sits between Tide and Missed notices: ${ids.slice(at("tide"), at("tide") + 3)}`);
+      assert.equal(at("tide"), -1, "Tide belongs in Notifications");
+      assert.equal(at("tideline"), at("tidesnooze") + 1, "Missed notices follows Requests wait for an answer");
       // The switches main gained while this round was open; each is kept in the host's settings and needs no app beyond the three installed here.
       for (const id of ["tabletrooms", "sayland", "nightcrew", "chromeond", "remotehand"]) {
         assert.ok(at(id) > at("tidesnooze"), `${id} has a row, after this round's`);

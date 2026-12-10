@@ -25,7 +25,7 @@ import { McpServers } from "./McpServers";
 import { Labs } from "./Labs";
 import { Shortcuts } from "./Shortcuts";
 import { Handoff } from "./Handoff";
-import { labCairn } from "../../state/labs";
+import { labCairn, sectionForRow } from "../../state/labs";
 import { Notifications } from "./Notifications";
 import { Privacy } from "./Privacy";
 import { Running } from "./Running";
@@ -141,7 +141,8 @@ export function SettingsPage(props: PageProps) {
   useEffect(() => { wireSurfaces(); }, []);
   const raw = props.params?.section ?? props.params?.sub;
   // An app's settings page (a `settings-page` surface, CONTRACT § 3.14) is addressed as `page:<appId>/<surfaceId>`.
-  const fromRoute: Section | string = parsePageValue(raw) ? String(raw) : sectionOf(raw);
+  const requested = parsePageValue(raw) ? String(raw) : sectionOf(raw);
+  const fromRoute = requested === "labs" ? sectionForRow(props.params?.row) ?? requested : requested;
   const [section, setSection] = useState<string>(fromRoute);
   useEffect(() => setSection(fromRoute), [fromRoute]);
   // A search result can name a row: the page opens on its section, scrolls to the row and lights it up (once, however it was reached).

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
+import { FEATURE_SWITCHES, labRowId } from "../../state/labs";
 import { GROUPS, SettingsPage, sectionOf } from "./index";
 
 let root: HTMLElement;
@@ -79,6 +80,41 @@ it("groups the sections into eight, each section id still reachable", () => {
   expect(sectionOf("keyboard-shortcuts")).toBe("shortcuts");
   expect(sectionOf("hyper")).toBe("shortcuts");
   expect(sectionOf("nonsense")).toBe("general");
+});
+
+it("opens a saved Labs link on the regular preference with the existing opt-out", async () => {
+  const core = vi.spyOn(api, "coreSettings").mockResolvedValue({ "labs.kin": false });
+  try {
+    act(() => render(null, root));
+    act(() => render(h(SettingsPage, { params: { section: "labs", row: "lab-kin" }, navigate, toast: vi.fn() } as never), root));
+    await act(async () => { await Promise.resolve(); });
+    expect(root.querySelector('nav button[aria-current="page"]')?.textContent).toBe("General");
+    expect(root.querySelector('[data-setting="lab-kin"] [role="switch"]')?.getAttribute("aria-checked")).toBe("false");
+  } finally { core.mockRestore(); }
+});
+
+it("opens every promoted switch from Settings search", async () => {
+  const core = vi.spyOn(api, "coreSettings").mockResolvedValue({});
+  const status = vi.spyOn(api, "dpStatus").mockResolvedValue({
+    state: "ready", recoveryPending: false,
+    keystore: { available: true, backend: "test", level: "Standard" },
+    migration: { needed: false, unsealed: 0, running: false },
+  });
+  try {
+    act(() => render(null, root));
+    act(() => render(h(SettingsPage, { params: { section: "general" }, navigate, toast: vi.fn() } as never), root));
+    for (const feature of FEATURE_SWITCHES.filter((f) => f.section)) {
+      const row = labRowId(feature.id);
+      await type(feature.name);
+      key("Enter");
+      expect(navigate).toHaveBeenLastCalledWith("settings", { section: feature.section, row });
+      // Privacy reads protection status before it shows the preferences.
+      await act(async () => { await Promise.resolve(); });
+      await act(async () => { await Promise.resolve(); });
+      const toggle = root.querySelector(`[data-setting="${row}"] [role="switch"]`);
+      expect(toggle?.getAttribute("aria-label"), feature.id).toBe(feature.name);
+    }
+  } finally { core.mockRestore(); status.mockRestore(); }
 });
 
 it("jumps to the row a result names and lights it up", async () => {

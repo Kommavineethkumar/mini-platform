@@ -2,10 +2,11 @@
 //   paper      a pane dragged by its header onto another Room's row opens "Pass this pane" with that Room picked (labs.paper)
 //   copycall   a pasted line's confirm step names the control that sends the same call, and Mini rings it after the run (labs.copycall)
 //   pointlive  in-place Undo reads the saved value first; a Labs switch only opens its page (labs.pointlive, needs labs.point)
-// Each lab is switched from Settings > Labs as a person would. Not in gate-list.txt. Needs the built shell and the packed apps:
+// Each feature is switched from Settings > Labs as a person would. Not in gate-list.txt. Needs the built shell and the packed apps:
 //   pnpm build:ui && pnpm build:apps
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_SHOTS=$PWD/.labs-live/shots node tools/e2e/labs-round25-b.e2e.mjs --binary target/debug/mini
 // LABS=paper,copycall runs only those.
+import { featureControls } from "./labs-settings.mjs";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -55,19 +56,7 @@ try {
     if (await skip.count()) { await skip.click(); await settle(); }
   };
   const openApp = async (name) => { await page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click(); await settle(1500); };
-  const openLabs = async () => {
-    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-    await page.getByText("Labs", { exact: true }).first().click();
-    await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
-  };
-  const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
-  const setLab = async (id, on) => {
-    await openLabs();
-    await labSwitch(id).scrollIntoViewIfNeeded();
-    if ((await labSwitch(id).getAttribute("aria-checked")) !== String(on)) await labSwitch(id).click();
-    await page.waitForSelector(`[data-setting="lab-${id}"] [role=switch][aria-checked="${on}"]:not([disabled])`);
-    await settle(400);
-  };
+  const { setLab } = featureControls(page, boot);
   const palette = page.locator(".palette");
   const frameTitled = async (title) => {
     for (const f of page.frames()) if (f !== page.mainFrame() && await f.title().catch(() => "") === title) return f;

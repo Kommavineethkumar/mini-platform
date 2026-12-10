@@ -1,9 +1,5 @@
-// Labs: new ideas from the Mini design hub that are built but off until the person turns them on (Settings › Labs).
-// Each lab has one switch. Shell-side labs are core settings (`labs.<id>`); a lab that lives inside an app (the Agent,
-// the Browser) is that app's own manifest setting, so the app can read it without asking the shell. A switch is off
-// by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
-// Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
-// it off in Settings › Labs.
+// One registry for built-in switches and their original storage keys. Moving a setting to a regular section must
+// preserve both explicit opt-outs and live dependencies in Labs. The section controls visibility, never the default.
 import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
@@ -14,7 +10,11 @@ export type LabSwitch =
   | { kind: "core"; key: string }
   | { kind: "app"; app: LabApp; key: string };
 
+export type FeatureSection = "general" | "appearance" | "notifications" | "privacy";
+
 export interface Lab {
+  /** Built-in preferences belong to a normal settings section. Experiments omit this. */
+  section?: FeatureSection;
   id: LabId;
   /** The name the design hub uses. */
   name: string;
@@ -63,7 +63,7 @@ export function labNeeds(lab: Lab, installed: ReadonlySet<string> | null): strin
 }
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
-export const LABS: readonly Lab[] = [
+export const FEATURE_SWITCHES: readonly Lab[] = [
   {
     id: "stain",
     name: "Stain",
@@ -80,6 +80,7 @@ export const LABS: readonly Lab[] = [
   },
   {
     id: "kin",
+    section: "general",
     name: "Kin",
     sentence: "Tabs remember the tab that opened them, so you can pull the thread, see where a page came from and open a relative beside it.",
     where: "Sidebar, Rooms layout",
@@ -88,6 +89,7 @@ export const LABS: readonly Lab[] = [
   },
   {
     id: "point",
+    section: "appearance",
     name: "Change it by pointing",
     sentence: "Point at a part of Mini to see and change the settings that style it.",
     where: "Palette: \"Change it by pointing\"",
@@ -102,6 +104,7 @@ export const LABS: readonly Lab[] = [
     sentence: "When you point at a part inside an app, a plain on/off or list setting changes right in the panel, with Undo; without this, the panel opens the app's settings page. The Agent's settings always only open their page.",
     where: "The pointing panel on a part inside an app (needs \"Change it by pointing\")",
     switch: { kind: "core", key: "labs.pointlive" },
+    alsoNeeds: "point",
   },
   {
     id: "paper",
@@ -119,14 +122,16 @@ export const LABS: readonly Lab[] = [
   },
   {
     id: "touch",
+    section: "privacy",
     name: "What it can touch",
-    sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber. Settings, Privacy and data shows the same map for every app you have, with Revoke where it can be undone.",
+    sentence: "Show a permission map when installing an app and here for all installed apps. You can revoke individual permissions on the map.",
     where: "Installing an app, and Settings, Privacy and data",
     switch: { kind: "core", key: "labs.touch" },
     defaultOn: true,
   },
   {
     id: "bar",
+    section: "general",
     name: "The bar knows the pane",
     sentence: "The command bar opens over the pane you are working in and lists that app's own commands first.",
     where: "Command bar (⌘K)",
@@ -145,6 +150,7 @@ export const LABS: readonly Lab[] = [
   },
   {
     id: "premended",
+    section: "general",
     name: "Pre-mended",
     sentence: "When something goes wrong, Mini says what happened, what is still safe, and the one thing to do next.",
     where: "Error messages across Mini",
@@ -174,8 +180,9 @@ export const LABS: readonly Lab[] = [
   },
   {
     id: "gravity",
+    section: "general",
     name: "Gravity",
-    sentence: "Tabs you visit and stay on gain weight, and the Tabs list can sort by it.",
+    sentence: "Keep visit counts and time spent on this device to offer By weight in the Tabs list. Recent stays the default sort.",
     where: "Sidebar, Tabs list",
     switch: { kind: "core", key: "labs.gravity" },
     defaultOn: true,
@@ -196,6 +203,7 @@ export const LABS: readonly Lab[] = [
   },
   {
     id: "tide",
+    section: "notifications",
     name: "Tide",
     sentence: "Notices pause while you point at or focus them, show how long they will stay, and keep their undo open a little longer.",
     where: "Notices (toasts)",
@@ -218,6 +226,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Notices that run out while you are away collect in a thin line at the bottom of the window, so you can catch up on them.",
     where: "Bottom edge of the window",
     switch: { kind: "core", key: "labs.tideline" },
+    alsoNeeds: "tide",
   },
   {
     id: "copycall",
@@ -249,6 +258,7 @@ export const LABS: readonly Lab[] = [
   },
   {
     id: "receipt",
+    section: "privacy",
     name: "The data receipt",
     sentence: "A plain receipt of what Mini keeps on this device today, each line with how many, where, for how long and a Forget button.",
     where: "Settings › Privacy and data, and the palette: \"Show today's data receipt\"",
@@ -387,8 +397,9 @@ export const LABS: readonly Lab[] = [
   },
   {
     id: "a11ypreview",
+    section: "appearance",
     name: "Accessibility that previews",
-    sentence: "Text size, motion, transparency, contrast, bigger targets, greyscale and colour-blind checks first redraw the real Mini, with the numbers that changed beside them; Apply keeps a choice, and one step puts it back.",
+    sentence: "Preview accessibility changes before applying them. Unconfirmed changes revert after one minute.",
     where: "Settings › Appearance › Accessibility",
     switch: { kind: "core", key: "labs.a11ypreview" },
     defaultOn: true,
@@ -1068,7 +1079,14 @@ export const LABS: readonly Lab[] = [
   },
 ];
 
-export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
+export const LABS: readonly Lab[] = FEATURE_SWITCHES.filter((entry) => !entry.section);
+export const labById = (id: LabId): Lab | undefined => FEATURE_SWITCHES.find((l) => l.id === id);
+
+/** Keep saved links to individual switches working after a move. */
+export const labRowId = (id: LabId): string => `lab-${id}`;
+export function sectionForRow(row: unknown): FeatureSection | undefined {
+  return typeof row === "string" ? FEATURE_SWITCHES.find((entry) => entry.section && labRowId(entry.id) === row)?.section : undefined;
+}
 
 /** The lab this one builds on (`alsoNeeds`) when that one is off, so this one does nothing yet; null otherwise or before the switches are read. */
 export function labWaitsOn(lab: Lab, on: Partial<Record<LabId, boolean>> | undefined): Lab | null {
@@ -1084,10 +1102,19 @@ export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, la
 
 const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, islandcc: labIslandControls, runcard: labRunCard, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites };
 
+/** Prefer the live switch once the shell knows it. Unread settings are distinct from a saved false. */
+export function coreSwitchValue(feature: Lab, settings?: Record<string, unknown>): boolean | undefined {
+  if (feature.switch.kind !== "core") return undefined;
+  const signal = CORE_SIGNALS[feature.id];
+  if (signal && labsKnown.value) return signal.value;
+  if (!settings) return undefined;
+  return labOn(readSetting<unknown>(settings, feature.switch.key, undefined), feature.defaultOn === true);
+}
+
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {
   const out: Partial<Record<LabId, boolean>> = {};
-  for (const l of LABS) if (l.switch.kind === "core") out[l.id] = labOn(readSetting<unknown>(settings ?? {}, l.switch.key, undefined), l.defaultOn === true);
+  for (const l of FEATURE_SWITCHES) if (l.switch.kind === "core") out[l.id] = labOn(readSetting<unknown>(settings ?? {}, l.switch.key, undefined), l.defaultOn === true);
   return out;
 }
 

@@ -1,10 +1,11 @@
 // Labs round twenty-nine (PR #166), against the real host and the built shell: Kin's "N tabs from the … thread" line under
 // the loose tray (`kin`, on by default) and Half-remembered's "Open here" (`recall`, off by default). Each is switched from
-// Settings > Labs as a person would, shown doing what its sentence says, reloaded, and shown gone when it is off.
+// Settings as a person would, shown doing what its sentence says, reloaded, and shown gone when it is off.
 // Build the shell and the apps first, then:
 // MINI_DEV_UI=$PWD/ui/shell/dist CHROME=/path/to/chrome MINI_SHOTS=$PWD/.labs-live/shots/shell \
 // node tools/e2e/labs-pr166/shell.mjs --binary $HOME/.cache/mini-labs-verify-bin-pr166/mini --packages-dir packages
 // LABS=kin or LABS=recall runs only that one.
+import { featureControls, openFeature } from "../labs-settings.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
@@ -74,25 +75,7 @@ try {
     if (await skip.count()) { await skip.click(); await settle(); }
   };
   const openApp = async (name) => { await page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click(); await settle(1500); };
-  const openLabs = async () => {
-    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-    await page.getByText("Labs", { exact: true }).first().click();
-    await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
-  };
-  const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
-  /** Flip one lab from the Labs page and wait for the switch to say so. */
-  const setLab = async (id, on) => {
-    await openLabs();
-    await labSwitch(id).scrollIntoViewIfNeeded();
-    if ((await labSwitch(id).getAttribute("aria-checked")) !== String(on)) await labSwitch(id).click();
-    await page.waitForSelector(`[data-setting="lab-${id}"] [role=switch][aria-checked="${on}"]:not([disabled])`);
-    await settle(400);
-  };
-  /** Reload, then say what the lab's switch reads. */
-  const reloaded = async (id) => {
-    await page.reload(); await boot(); await openLabs();
-    return (await labSwitch(id).getAttribute("aria-checked")) === "true";
-  };
+  const { labSwitch, setLab, reloaded } = featureControls(page, boot);
   const palette = page.locator(".palette");
   const openPalette = async (query) => {
     // From the shell's own search button: an app that has taken the keyboard (the Agent's message box) may keep the shortcut.
@@ -129,9 +112,10 @@ try {
   await page.goto(host.url);
   await boot();
 
-  await check("Labs page: kin is on and recall is off, as the registry says", async () => {
-    await openLabs();
+  await check("Settings: kin is on and recall is off, as the registry says", async () => {
+    await openFeature(page, "kin");
     assert.equal(await labSwitch("kin").getAttribute("aria-checked"), "true", "kin default");
+    await openFeature(page, "recall");
     assert.equal(await labSwitch("recall").getAttribute("aria-checked"), "false", "recall default");
     await snap(page, "labs-pr166-page");
   });

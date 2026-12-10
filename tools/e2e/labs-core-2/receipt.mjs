@@ -1,5 +1,5 @@
 // Live check for the data receipt (labs.receipt, on by default).
-import { assert, boot, labIsOn, openLabs, reload, run, setLab, shot } from "./lib.mjs";
+import { assert, boot, labIsOn, reload, run, setLab, shot } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
@@ -31,7 +31,7 @@ const paletteHas = async (text) => {
 };
 
 await run("receipt", s, [
-  ["on by default in a fresh profile", async () => { await openLabs(page); assert(await labIsOn(page, "The data receipt"), "receipt was off in a fresh profile"); }],
+  ["on by default in a fresh profile", async () => { assert(await labIsOn(page, "The data receipt"), "receipt was off in a fresh profile"); }],
   ["palette lists Show today's data receipt", async () => { assert(await paletteHas("data receipt"), "palette command missing while on"); }],
   ["Settings > Privacy shows a receipt line per store with amount, where, for how long and Forget", async () => {
     await openPrivacy();
@@ -65,6 +65,6 @@ await run("receipt", s, [
     assert(!(await paletteHas("data receipt")), "palette command still listed while off");
     await shot(page, "receipt-off");
   }],
-  ["off stays off after reload", async () => { await reload(page); await openLabs(page); assert(!(await labIsOn(page, "The data receipt")), "receipt back on after reload"); }],
+  ["off stays off after reload", async () => { await reload(page); assert(!(await labIsOn(page, "The data receipt")), "receipt back on after reload"); }],
   ["turn it on again", async () => { await setLab(page, "The data receipt", true); await openPrivacy(); await page.locator("[data-line]").first().waitFor(); }],
 ]);

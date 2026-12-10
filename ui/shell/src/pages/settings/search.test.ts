@@ -83,8 +83,12 @@ const FILES: Record<string, string[]> = {
   privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance"],
 };
 const BUILT: Record<string, string[]> = {
+  // FeaturePreferences maps the registry's stable switches to these original deep-link ids.
+  general: ["lab-kin", "lab-bar", "lab-premended", "lab-gravity"],
+  appearance: ["lab-point", "lab-a11ypreview"],
+  notifications: ["lab-tide"],
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
-  privacy: ["release-cli", "release-mcp", "release-integration", "retention-transcripts", "retention-audit", "retention-history"],
+  privacy: ["lab-touch", "lab-receipt", "release-cli", "release-mcp", "release-integration", "retention-transcripts", "retention-audit", "retention-history"],
   accounts: ["account", "account-status", "org-rules", "org-apps", "org-activity"],
 };
 describe("the row index matches the section files", () => {

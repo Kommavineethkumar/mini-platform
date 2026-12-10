@@ -1,10 +1,11 @@
-// Live check of ten core Labs switches in a running Mini: moving, tape, wipe, leash, backdrop, a11ypreview, seasons, glance,
-// glide, agentids. Each is flipped on the real Labs page (Settings > Labs), seen off, seen on, seen after a reload, seen off again.
+// Live check of ten core switches in a running Mini: moving, tape, wipe, leash, backdrop, a11ypreview, seasons, glance,
+// glide, agentids. Each is flipped in Settings, seen off, seen on, seen after a reload, seen off again.
 //
 // Build the shell first (pnpm build:ui), then:
 //   MINI_DEV_UI=$PWD/ui/shell/dist CHROME=/path/to/chrome-headless-shell MINI_SHOTS=$PWD/.labs-live/shots \
 //   node tools/e2e/labs-core-3.e2e.mjs --binary /path/to/mini
 // Pass --only id,id to run some of the flags.
+import { openFeature } from "./labs-settings.mjs";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -62,9 +63,10 @@ const settings = async (tab) => {
 };
 const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role="switch"]`);
 const isOn = async (id) => (await labSwitch(id).getAttribute("aria-checked")) === "true";
-/** Flip a lab on the real Labs page, and wait for the switch to say so. */
+/** Flip a switch in Settings, and wait for the switch to say so. */
 const setLab = async (id, on) => {
-  await settings("Labs");
+  await closeOverlays();
+  await openFeature(page, id);
   const sw = labSwitch(id);
   await sw.waitFor({ timeout: 10000 });
   await sw.scrollIntoViewIfNeeded();
@@ -114,15 +116,17 @@ const paletteRun = async (title) => {
  */
 const lab = async (id, { present, act }) => {
   if (only.length && !only.includes(id)) return;
-  const was = await (async () => { await settings("Labs"); return isOn(id); })();
+  await closeOverlays();
+  await openFeature(page, id);
+  const was = await isOn(id);
   await check(`${id}: off, the feature is absent`, async () => { await setLab(id, false); expect(!(await present()), "it is there while the lab is off"); });
-  await check(`${id}: on from the Labs page, the feature is there`, async () => { await setLab(id, true); await until("the feature to show", present); });
+  await check(`${id}: on from Settings, the feature is there`, async () => { await setLab(id, true); await until("the feature to show", present); });
   if (act) await check(`${id}: does what its sentence says`, act);
   await closeOverlays();
   await snap(`labs-${id}-on`);
   await check(`${id}: still on after a reload`, async () => {
     await reload();
-    await settings("Labs");
+    await openFeature(page, id);
     expect(await isOn(id), "the switch reads off after the reload");
     const host = await saved(id);
     expect(host === undefined || host === true, `the host saved ${JSON.stringify(host)}`);

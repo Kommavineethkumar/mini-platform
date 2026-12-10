@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { chromium } from "playwright-core";
 import { chromePath } from "../../chrome-path.mjs";
 import { startRealHost } from "../lib.mjs";
+import { openFeature } from "../labs-settings.mjs";
 
 export const SHOTS = process.env.MINI_SHOTS ?? join(tmpdir(), "mini-labs-core-2-shots");
 mkdirSync(SHOTS, { recursive: true });
@@ -53,23 +54,24 @@ export async function skipOnboarding(page) {
   if (await skip.count()) { await skip.click(); await skip.waitFor({ state: "detached" }); }
 }
 
-export async function openLabs(page) {
-  if (!(await page.getByRole("switch", { name: "Stain", exact: true }).count())) {
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: /^Labs/ }).or(page.getByRole("tab", { name: /^Labs/ })).or(page.getByRole("link", { name: /^Labs/ })).first().click();
-  }
-  await page.getByRole("switch", { name: "Stain", exact: true }).waitFor();
-  // The switches are drawn off and disabled until the saved settings arrive; reading one sooner reads nothing.
-  await page.waitForFunction(() => { const s = document.querySelector('[role=switch][aria-label="Tide"]'); return !!s && !s.disabled; });
-}
+export const openLabs = (page) => openFeature(page, "paper");
 
 export const labSwitch = (page, name) => page.getByRole("switch", { name, exact: true });
-export const labIsOn = async (page, name) => (await labSwitch(page, name).getAttribute("aria-checked")) === "true";
+async function openSwitch(page, name) {
+  if (name === "Tide") await openFeature(page, "tide");
+  else if (name === "The data receipt") await openFeature(page, "receipt");
+  else await openLabs(page);
+  return labSwitch(page, name);
+}
 
-/** Turns a lab on or off through the real Labs page, and waits for the switch to say so. */
+export async function labIsOn(page, name) {
+  const sw = await openSwitch(page, name);
+  return (await sw.getAttribute("aria-checked")) === "true";
+}
+
+/** Change a switch in Settings, and wait for the switch to say so. */
 export async function setLab(page, name, on) {
-  await openLabs(page);
-  const sw = labSwitch(page, name);
+  const sw = await openSwitch(page, name);
   if ((await sw.getAttribute("aria-checked")) !== String(on)) await sw.click();
   await page.waitForFunction(([n, want]) => [...document.querySelectorAll("[role=switch]")].some((s) => s.getAttribute("aria-label") === n && s.getAttribute("aria-checked") === want), [name, String(on)]);
 }

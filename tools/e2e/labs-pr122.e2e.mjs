@@ -1,12 +1,13 @@
 // Labs round twenty-one (PR #122), against the real host and the built shell: Recent answers in the bar (the new
 // switch `baranswers`), Half-remembered's sketch (`recall`), Living seams' living source and Take the change (`seams`),
-// and What it can touch's map of every app in Privacy and data (`touch`). Each is switched from Settings > Labs as a
+// and What it can touch's map of every app in Privacy and data (`touch`). Each is switched from Settings as a
 // person would, shown doing what its sentence says, reloaded, and shown gone when it is off.
 // Not here: Replay's "Take back this step" and Customs' walled messages need an Agent run, so a model engine with a key.
 // Build the shell and the apps first, then:
 // MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome \
 // node tools/e2e/labs-pr122.e2e.mjs --binary target/debug/mini --packages-dir packages
 // LABS=seams,touch runs only those.
+import { featureControls, openFeature } from "./labs-settings.mjs";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -61,21 +62,7 @@ try {
     await page.getByText(section, { exact: true }).first().click();
     await settle(600);
   };
-  const openLabs = async () => {
-    await openSettings("Labs");
-    await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
-  };
-  const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
-  const setLab = async (id, on) => {
-    await openLabs();
-    if ((await labSwitch(id).getAttribute("aria-checked")) !== String(on)) await labSwitch(id).click();
-    await page.waitForSelector(`[data-setting="lab-${id}"] [role=switch][aria-checked="${on}"]:not([disabled])`);
-    await settle(300);
-  };
-  const reloaded = async (id) => {
-    await page.reload(); await boot(); await openLabs();
-    return (await labSwitch(id).getAttribute("aria-checked")) === "true";
-  };
+  const { labSwitch, setLab, reloaded } = featureControls(page, boot);
   const paletteOf = (p) => p.locator(".palette");
   const palette = paletteOf(page);
   const openPalette = async (query, p = page) => {
@@ -120,7 +107,7 @@ try {
     const barText = async (p = page) => { await openPalette("", p); const t = flat(await paletteOf(p).textContent()); return t; };
 
     await check("baranswers: off as shipped, and its row says it needs The bar knows the pane", async () => {
-      await openLabs();
+      await openFeature(page, "baranswers");
       assert.equal(await labSwitch("baranswers").getAttribute("aria-checked"), "false", "off by default");
       await snap(page, "labs-pr122-baranswers-row");
     });
@@ -336,7 +323,7 @@ try {
   if (wants("touch")) {
     const across = page.locator('[data-setting="touch-across"], #touch-across, [data-testid="touch-across-summary"]');
     await check("touch on (as shipped): Privacy and data shows every installed app on one map", async () => {
-      await openLabs();
+      await openFeature(page, "touch");
       assert.equal(await labSwitch("touch").getAttribute("aria-checked"), "true", "on by default");
       await openSettings("Privacy and data");
       await page.locator('[data-testid="touch-across-summary"]').waitFor();

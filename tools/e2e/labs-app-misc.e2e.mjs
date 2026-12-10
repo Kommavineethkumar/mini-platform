@@ -3,7 +3,7 @@
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome \
 //   node tools/e2e/labs-app-misc.e2e.mjs --binary target/debug/mini [--packages-dir packages] [--only page,apps,portal]
 //
-//   page    every registry row shows its name, state, where and sentence; default-on labs are on in a fresh profile; a lab
+//   page    every registry row shows its name, state, where and sentence; graduated switches keep their defaults and opt-outs; a lab
 //           whose app is missing says so and cannot be turned on; a core and an app switch persist over a reload; a refused
 //           write leaves the switch where it was and says why; keyboard use; Settings search; a narrow window; dark.
 //   apps    Co-pilot terminal, System Monitor as a pond, Capital in plain sentences, The day as a river: absent when off,
@@ -21,6 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { startRealHost } from "./lib.mjs";
+import { openFeature, PREFERENCE_SECTIONS } from "./labs-settings.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -35,11 +36,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const seen = async (locator) => ((await locator.textContent()) ?? "").replace(/\s+/g, " ").trim();
 
 /** The registry as the shell declares it: read from the source so a lab added later is checked without editing this file. */
-const LABS = readFileSync(join(root, "ui/shell/src/state/labs.ts"), "utf8").split(/\n {2}\{\n(?= {4}id: ")/).slice(1).map((row) => {
+const FEATURES = readFileSync(join(root, "ui/shell/src/state/labs.ts"), "utf8").split(/\n {2}\{\n(?= {4}id: ")/).slice(1).map((row) => {
   const text = (field) => JSON.parse(new RegExp(`(?:^|\\n)    ${field}:\\s*("(?:[^"\\\\]|\\\\.)*")`).exec(row)?.[1] ?? assert.fail(`labs.ts: no ${field} in the row starting ${row.slice(0, 40)}`));
   return { id: text("id"), name: text("name"), sentence: text("sentence"), where: text("where"), defaultOn: /\n {4}defaultOn: true,/.test(row), kind: /switch: \{ kind: "(core|app)"/.exec(row)?.[1] };
 });
-const lab = (id) => LABS.find((l) => l.id === id) ?? assert.fail(`no lab "${id}" in ui/shell/src/state/labs.ts`);
+const LABS = FEATURES.filter((l) => !PREFERENCE_SECTIONS.has(l.id));
+const lab = (id) => FEATURES.find((l) => l.id === id) ?? assert.fail(`no lab "${id}" in ui/shell/src/state/labs.ts`);
 
 let failed = 0;
 const problems = [];
@@ -86,10 +88,7 @@ async function session(browser, host, { quickStart = true } = {}) {
   /** Settings › Labs, loaded: every switch that can be read has been. */
   const openLabs = async ({ reload = true } = {}) => {
     if (reload) await home();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByText("Labs", { exact: true }).first().click();
-    await row("stain").waitFor();
-    await page.waitForFunction(() => !document.querySelector('[data-setting="lab-kin"] [role=switch]')?.disabled);
+    await openFeature(page, "paper");
   };
   /** Turn a lab on or off the way a person does, and wait for the switch to say so. */
   const flip = async (id, on) => {
@@ -142,13 +141,13 @@ async function labsPage(s) {
     }
   });
 
-  await check("a fresh profile: the default-on labs are on and every other lab is off", async () => {
+  await check("a fresh profile starts with only opt-in experiments in Labs", async () => {
     for (const l of LABS) {
       const missing = (await state(l.id)).startsWith("Needs ");
       assert.equal(await sw(l.id).getAttribute("aria-checked"), String(l.defaultOn && !missing), l.id);
       if (!missing) assert((await state(l.id)).startsWith(l.defaultOn ? "On by default." : "Off."), `${l.id}: ${await state(l.id)}`);
     }
-    assert(LABS.some((l) => l.defaultOn), "no default-on lab in the registry");
+    for (const id of PREFERENCE_SECTIONS.keys()) assert.equal(await row(id).count(), 0, `${id} is still in Labs`);
   });
 
   await check("a lab whose app is not installed says which app it needs, cannot be turned on, and asks the host nothing", async () => {
@@ -184,15 +183,19 @@ async function labsPage(s) {
     assert.equal(await sw("pond").getAttribute("aria-checked"), "false");
   });
 
-  await check("a default-on lab can be turned off, and stays off after a reload", async () => {
-    await sw("kin").click();
-    await page.waitForFunction(() => document.querySelector('[data-setting="lab-kin"] [role=switch]')?.getAttribute("aria-checked") === "false");
-    await openLabs();
-    assert.equal(await sw("kin").getAttribute("aria-checked"), "false");
-    assert((await state("kin")).startsWith("Off."));
-    await sw("kin").click();
-    await page.waitForFunction(() => document.querySelector('[data-setting="lab-kin"] [role=switch]')?.getAttribute("aria-checked") === "true");
+  await check("all nine preferences start on, retain opt-outs after reload, and can be turned back on", async () => {
+    for (const on of [false, true]) {
+      if (on) await s.home();
+      for (const id of PREFERENCE_SECTIONS.keys()) {
+        await openFeature(page, id);
+        assert.equal(await sw(id).getAttribute("aria-label"), lab(id).name, id);
+        assert.equal(await sw(id).getAttribute("aria-checked"), String(!on), id);
+        await sw(id).click();
+        await row(id).locator(`[role=switch][aria-checked="${on}"]:not([disabled])`).waitFor();
+      }
+    }
   });
+  await openLabs({ reload: false });
 
   await check("a write the host refuses leaves the switch off and says why on the row, for an app lab and a core lab", async () => {
     const refuse = (r) => (r.request().method() === "GET" ? r.continue() : r.abort());
@@ -230,14 +233,15 @@ async function labsPage(s) {
     assert.deepEqual(seen, [`switch:${LABS[0].name}`, `button:About ${LABS[1].name}`, `switch:${LABS[1].name}`]);
   });
 
-  await check("Settings search finds a lab by its name and lands on its row", async () => {
-    for (const id of ["pond", "river", "policyread"]) {
+  await check("Settings search finds preferences and labs in the correct sections", async () => {
+    for (const id of [...PREFERENCE_SECTIONS.keys(), "pond", "river", "policyread"]) {
       const search = page.getByRole("combobox", { name: "Search settings" });
       await search.fill(lab(id).name);
-      const hit = page.getByRole("option").filter({ hasText: lab(id).name }).first();
+      const hit = page.getByRole("option").getByText(lab(id).name, { exact: true });
       await hit.waitFor();
       await hit.click();
       await row(id).waitFor();
+      assert.equal(await seen(page.locator('.set-layout nav button[aria-current="page"]')), PREFERENCE_SECTIONS.get(id) ?? "Labs", id);
       await page.waitForFunction((i) => { const r = document.querySelector(`[data-setting="lab-${i}"]`)?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight; }, id);
     }
   });

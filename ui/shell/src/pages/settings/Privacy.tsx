@@ -1,6 +1,8 @@
 // Settings, Privacy and data (D7, D13): what protects your data and how well, the recovery key, passphrase,
 // lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
 // export and Delete Browsing Data, and today's data receipt (PrivacyReceipt.tsx).
+import { useCoreSettings } from "./core";
+import { FeaturePreferences } from "./FeaturePreferences";
 import { useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
@@ -45,7 +47,7 @@ export function Privacy(props: PageProps) {
         : !s ? <Loading rows={4} />
         : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
         : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
-        : <Ready s={s} reload={() => void st.reload()} navigate={props.navigate} />}
+        : <Ready toast={props.toast} s={s} reload={() => void st.reload()} navigate={props.navigate} />}
     </>
   );
 }
@@ -61,10 +63,12 @@ export function DataLocationLink({ navigate }: { navigate?: PageProps["navigate"
   );
 }
 
-function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () => void; navigate?: PageProps["navigate"] }) {
+function Ready({ s, reload, navigate, toast }: { toast: PageProps["toast"]; s: DataProtectionStatus; reload: () => void; navigate?: PageProps["navigate"] }) {
+  const cs = useCoreSettings();
   return (
     <>
       <Status s={s} />
+      <FeaturePreferences section="privacy" settings={cs} toast={toast} />
       <ReceiptSection />
       <RecoverySection s={s} reload={reload} />
       <PassphraseSection s={s} reload={reload} />

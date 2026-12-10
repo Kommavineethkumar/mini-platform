@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP } from "./labs";
-import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
-import { labRowId } from "../pages/settings/Labs";
+import { AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, FEATURE_SWITCHES, labById, labRowId, sectionForRow, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP } from "./labs";
+import { ROW_IDS, SECTION_KEYWORDS, searchSettings } from "../pages/settings/search";
 
 describe("labs", () => {
   it("a switch reads as the person's choice, or the lab's default when unset or malformed", () => {
@@ -18,8 +17,20 @@ describe("labs", () => {
     expect(coreLabsFrom({})).toEqual(dflt);
   });
 
-  it("only fully working labs are on by default, and each can be turned off", () => {
-    expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["kin", "point", "touch", "bar", "premended", "gravity", "tide", "receipt", "a11ypreview"]);
+  it("keeps the existing defaults and opt-outs without advertising regular preferences as experiments", () => {
+    const moved = FEATURE_SWITCHES.filter((l) => l.section);
+    expect(moved.map((l) => l.id)).toEqual(["kin", "point", "touch", "bar", "premended", "gravity", "tide", "receipt", "a11ypreview"]);
+    expect(moved.every((feature) => feature.defaultOn && feature.switch.kind === "core")).toBe(true);
+    expect(LABS.some((l) => l.section || l.defaultOn)).toBe(false);
+    const sections = Object.keys(SECTION_KEYWORDS).map((value) => ({ value, label: value, icon: "gear" }));
+    for (const feature of moved) {
+      const row = labRowId(feature.id);
+      expect(searchSettings(sections, feature.name)[0], feature.id).toMatchObject({ value: feature.section, row });
+      expect(Object.values(ROW_IDS.labs)).not.toContain(row);
+      expect(sectionForRow(row)).toBe(feature.section);
+      expect(coreLabsFrom({ [feature.switch.key]: false })[feature.id]).toBe(false);
+      expect(coreLabsFrom({ labs: { [feature.id]: false } })[feature.id]).toBe(false);
+    }
     expect(coreLabsFrom({ "labs.bar": false, labs: { touch: false } })).toMatchObject({ bar: false, touch: false, point: true });
   });
 
@@ -152,13 +163,17 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "exthole", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites"]);
-    const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
+    expect(FEATURE_SWITCHES.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "exthole", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites"]);
+    const keys = FEATURE_SWITCHES.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
 
   it("a lab that builds on another names a core lab that exists, and Fork the moment builds on Tape and is off by default", () => {
-    for (const l of LABS) if (l.alsoNeeds) expect(LABS.find((x) => x.id === l.alsoNeeds)?.switch.kind).toBe("core");
+    for (const l of LABS) if (l.alsoNeeds) expect(labById(l.alsoNeeds)?.switch.kind).toBe("core");
+    const inPlace = labById("pointlive");
+    if (!inPlace) throw new Error("no pointlive lab");
+    expect(labWaitsOn(inPlace, { point: false })?.section).toBe("appearance");
+    expect(labWaitsOn(inPlace, { point: true })).toBeNull();
     const fork = LABS.find((l) => l.id === "fork");
     if (!fork) throw new Error("no fork lab");
     expect(fork).toMatchObject({ name: "Fork the moment", switch: { kind: "core", key: "labs.fork" }, alsoNeeds: "tape" });

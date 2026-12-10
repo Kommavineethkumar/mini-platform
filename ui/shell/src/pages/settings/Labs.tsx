@@ -1,10 +1,9 @@
-// Settings › Labs: one switch per idea from the Mini design hub. The ones that already work fully start on; the rest start
-// off. The list and the switches live in state/labs.ts; this page only shows them.
+// Settings › Labs shows only experiments. The full registry still supplies their dependencies.
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { Section, Toggle } from "@mini/kit";
+import { Button, Section, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
-import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
+import { FEATURE_SWITCHES, LABS, labRowId, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
 import { apps, boot, readSetting } from "../../state/store";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
@@ -15,8 +14,7 @@ import { CablesNow } from "./LabCables";
 import { StainHealth } from "./LabStain";
 import { Setting, SettingGroup } from "./SettingsUi";
 
-/** Row id (`data-setting`) for a lab, used by Settings search. */
-export const labRowId = (id: LabId): string => `lab-${id}`;
+export { labRowId };
 
 type Switches = Partial<Record<LabId, boolean>>;
 
@@ -33,7 +31,7 @@ async function readSwitches(installed: ReadonlySet<string> | null): Promise<Swit
   ]);
   const byApp = new Map(appIds.map((id, i) => [id, perApp[i] ?? null]));
   const out: Switches = {};
-  for (const l of LABS) {
+  for (const l of FEATURE_SWITCHES) {
     const dflt = l.defaultOn === true;
     if (labNeeds(l, installed)) out[l.id] = false;
     else if (l.switch.kind === "core") { if (core) out[l.id] = labOn(readSetting<unknown>(core, l.switch.key, undefined), dflt); }
@@ -70,7 +68,7 @@ export function Labs(props: PageProps) {
   };
 
   return (
-    <Section title="Labs" sub="New ideas from the design hub. The ones that already work fully are on; the rest wait until you turn them on. You can turn any of them off at any time.">
+    <Section title="Labs" sub="Try experimental features. You can turn them off here at any time.">
       <SettingGroup id="labs">
         {LABS.map((lab) => {
           const value = load.data?.[lab.id];
@@ -78,6 +76,7 @@ export function Labs(props: PageProps) {
           const needs = labNeeds(lab, installed);
           // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
           const base = labWaitsOn(lab, load.data);
+          const home = base?.section;
           const unread = !needs && !!load.data && value === undefined;
           const state = needs ? `Needs ${needs}, which is not installed.`
             : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
@@ -85,6 +84,7 @@ export function Labs(props: PageProps) {
           const sub = (
             <>
               {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
+              {base && home && <Button kind="ghost" onClick={() => props.navigate("settings", { section: home, row: labRowId(base.id) })}>Open {base.name} in Settings</Button>}
               {failed?.id === lab.id && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed.text}</span>}
             </>
           );

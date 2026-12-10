@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
-import { LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
+import { FEATURE_SWITCHES, LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type FeatureSection, type LabId } from "../../state/labs";
 import { apps, boot } from "../../state/store";
 import { Labs, labRowId } from "./Labs";
+import { FeaturePreferences } from "./FeaturePreferences";
+import { useCoreSettings } from "./core";
 
 let root: HTMLElement;
 let core: Record<string, unknown>;
@@ -60,7 +62,7 @@ describe("Settings › Labs", () => {
     expect(root.querySelector('[role="note"]')?.textContent).toBe(pond.sentence);
   });
 
-  it("shows default-on labs on and the rest off when nothing has been saved, with one read per source", async () => {
+  it("shows the registered defaults with a single read per app", async () => {
     await mount();
     for (const lab of LABS.filter((l) => l.switch.kind === "core" || perApp[l.switch.app])) {
       expect(toggle(lab.id).getAttribute("aria-checked"), lab.id).toBe(lab.defaultOn ? "true" : "false");
@@ -87,7 +89,7 @@ describe("Settings › Labs", () => {
     await mount();
     expect(toggle("copilot").disabled).toBe(true);
     expect(row("copilot").querySelector(".su")?.textContent).toContain("Needs Terminal, which is not installed.");
-    expect(toggle("kin").disabled).toBe(false);
+    expect(toggle("paper").disabled).toBe(false);
   });
 
   it("turns a core lab on and off in core settings and says where to look", async () => {
@@ -113,14 +115,20 @@ describe("Settings › Labs", () => {
     expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
   });
 
-  it("lets a default-on lab be turned off and remembers it", async () => {
+  it("omits the nine regular preferences and links to a disabled prerequisite in its new home", async () => {
+    core = { labs: { bar: false, point: false, tide: false } };
     await mount();
-    expect(toggle("kin").getAttribute("aria-checked")).toBe("true");
-    await press("kin");
-    expect(toggle("kin").getAttribute("aria-checked")).toBe("false");
-    act(() => render(null, root));
-    await mount();
-    expect(toggle("kin").getAttribute("aria-checked")).toBe("false");
+    for (const feature of FEATURE_SWITCHES.filter((f) => f.section)) {
+      expect(root.querySelector(`[data-setting="${labRowId(feature.id)}"]`)).toBeNull();
+    }
+    for (const [id, section, parent] of [
+      ["baranswers", "general", "bar"], ["pointlive", "appearance", "point"],
+      ["tidesnooze", "notifications", "tide"], ["tideline", "notifications", "tide"],
+    ] as const) {
+      const link = must(row(id).querySelector<HTMLButtonElement>(".su button"), id);
+      act(() => link.click());
+      expect(props.navigate).toHaveBeenLastCalledWith("settings", { section, row: labRowId(parent) });
+    }
   });
 
   it("keeps the switch where it was and says why on the row when the save fails", async () => {
@@ -164,6 +172,42 @@ describe("Settings › Labs", () => {
     expect(row("pond").querySelector(".su")?.textContent).toContain("Mini could not read this switch.");
     expect(toggle("pond").disabled).toBe(true);
     expect(toggle("copilot").disabled).toBe(false);
-    expect(toggle("kin").disabled).toBe(false);
+    expect(toggle("paper").disabled).toBe(false);
+  });
+});
+
+function Preferences({ section }: { section: FeatureSection }) {
+  return h(FeaturePreferences, { section, settings: useCoreSettings(), toast: props.toast });
+}
+
+async function openPreferences(section: FeatureSection) {
+  act(() => render(null, root));
+  act(() => render(h(Preferences, { section }), root));
+  await settle();
+}
+
+describe("regular settings", () => {
+  it.each(["general", "appearance", "notifications", "privacy"] as const)("saves every %s switch and retains siblings", async (section) => {
+    core = { labs: { paper: true }, "labs.kin": false };
+    const features = FEATURE_SWITCHES.filter((feature) => feature.section === section);
+    await openPreferences(section);
+    expect(root.querySelectorAll('[role="switch"]')).toHaveLength(features.length);
+    for (const feature of features) {
+      expect(toggle(feature.id).getAttribute("aria-checked")).toBe(String(feature.id !== "kin"));
+      await press(feature.id);
+      await openPreferences(section);
+      expect(toggle(feature.id).getAttribute("aria-checked")).toBe(String(feature.id === "kin"));
+    }
+    expect(core.labs).toMatchObject({ paper: true });
+    expect(core["labs.kin"]).toBe(section === "general");
+  });
+
+  it("shows failed saves and keeps the previous value", async () => {
+    vi.spyOn(api, "saveCoreSettings").mockRejectedValue(new TypeError("Failed to fetch"));
+    await openPreferences("notifications");
+    await press("tide");
+    expect(row("tide").querySelector('[role="alert"]')).not.toBeNull();
+    expect(toggle("tide").getAttribute("aria-checked")).toBe("true");
+    expect(props.toast).not.toHaveBeenCalled();
   });
 });

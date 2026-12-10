@@ -12,6 +12,7 @@ import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sideba
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
+import { FeaturePreferences } from "./FeaturePreferences";
 import { backdropNote, backdropState } from "../../state/windowBackdrop";
 import { ACCENTS, DENSITIES, accentPref, colorFilterPref, contrastPref, densityPref, setAccent, setColorFilter, setContrast, setDensity, backdropPref, setTargets, setTransparency, setWindowBackdrop, targetsPref, transparencyPref, type WindowBackdrop, type Accent, type ColorFilter, type Contrast, type Density, type Targets, type Transparency } from "../../state/appearance";
 import { labA11yPreview } from "../../state/labs";
@@ -113,6 +114,7 @@ export function Appearance(props: PageProps) {
             control={<Segmented<ColorFilter> label="Colour filter" value={colorFilterPref.value} onChange={setColorFilter} items={[{ value: "none", label: "Off" }, { value: "greyscale", label: "Greyscale" }]} />} />}
         </>}
       </SettingGroup>
+      <FeaturePreferences section="appearance" settings={cs} toast={props.toast} />
       {a11yLab && <AccessibilityGroup />}
       <LiquidGlassGroup />
       <AutoLookSettings />

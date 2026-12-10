@@ -9,6 +9,7 @@
 //
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile MINI_SHOTS=/tmp/labs-shots \
 //     node tools/e2e/labs-round24.e2e.mjs --binary target/debug/mini --packages-dir packages
+import { openFeature } from "./labs-settings.mjs";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -76,14 +77,12 @@ try {
   };
   const row = (id) => page.locator(`[data-setting="lab-${id}"]`);
   const sw = (id) => row(id).locator('button[role="switch"]');
-  const openLabs = async (id) => {
+  const openSetting = async (id) => {
     await openShell();
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await row(id).locator('button[role="switch"]:not([disabled])').waitFor();
+    await openFeature(page, id);
   };
   const isOn = async (id) => (await sw(id).getAttribute("aria-checked")) === "true";
-  /** Turn a lab on or off with its switch on the Labs page, which must be open. */
+  /** Use the switch in the open Settings section. */
   const setLab = async (id, on) => {
     if ((await isOn(id)) !== on) await sw(id).click();
     await until(`${id} reads ${on}`, async () => (await isOn(id)) === on);
@@ -107,7 +106,7 @@ try {
 
   if (wants("tide")) {
     await check("tide off: a request's toast shows no cells, and answers as it did before the round", async () => {
-      await openLabs("tide");
+      await openSetting("tide");
       assert.equal(await isOn("tide"), true, "on by default");
       await setLab("tide", false);
       const id = await raise();
@@ -171,7 +170,7 @@ try {
       assert.equal(await statusOf(id), "pending", "nothing was answered by the switch");
       await deny(id);
       await setLab("tide", true);
-      await openLabs("tide");
+      await openSetting("tide");
       assert.equal(await isOn("tide"), true, "kept over a reload");
     });
   }
@@ -180,7 +179,7 @@ try {
     const cut = () => page.route("**/api/v1/**", (r) => r.abort());
     const card = page.locator('[data-testid="host-lost"]');
     await check("premended on (as shipped): a window that cannot reach the host draws the card, and comes back by itself", async () => {
-      await openLabs("premended");
+      await openSetting("premended");
       assert.equal(await isOn("premended"), true, "on by default");
       const mark = errors.length;
       await cut();
@@ -198,7 +197,7 @@ try {
       errors.length = mark; watch(); // the refused calls were this check's own doing
     });
     await check("premended off: the old line, no card; and the lab goes back on", async () => {
-      await openLabs("premended");
+      await openSetting("premended");
       await setLab("premended", false);
       const mark = errors.length;
       await cut();
@@ -210,7 +209,7 @@ try {
       await page.reload();
       await page.locator('.sb-foot button[aria-label="Settings"]').waitFor({ timeout: 30000 });
       errors.length = mark; watch();
-      await openLabs("premended");
+      await openSetting("premended");
       await setLab("premended", true);
     });
   }
@@ -235,13 +234,13 @@ try {
       await page.keyboard.press("Escape");
     });
     await check("touch off: the plain list, no map", async () => {
-      await openLabs("touch");
+      await openSetting("touch");
       await setLab("touch", false);
       await openNotes();
       assert.equal(await page.locator('[data-testid="listing-touch"]').count(), 0);
       assert.ok(await page.getByRole("dialog").first().getByText("What it can do", { exact: true }).count(), "the plain list");
       await page.keyboard.press("Escape");
-      await openLabs("touch");
+      await openSetting("touch");
       await setLab("touch", true);
     });
   }
@@ -251,14 +250,14 @@ try {
     const privacy = async () => { await page.getByRole("button", { name: "Privacy and data", exact: true }).first().click(); await settle(600); };
     const titles = page.locator('[data-setting="layout-history-titles"]');
     await check("recall off (as shipped): Privacy shows no layout history and no title switch", async () => {
-      await openLabs("recall");
+      await openSetting("recall");
       assert.equal(await isOn("recall"), false, "off on a fresh profile");
       await privacy();
       assert.equal(await titles.count(), 0);
       assert.equal(await stored(KEY), null);
     });
     await check("recall on: Keep titles too is off, kept only by a press, over a reload, and taken out again", async () => {
-      await openLabs("recall");
+      await openSetting("recall");
       await setLab("recall", true);
       await privacy();
       const sw2 = titles.locator('button[role="switch"]');
@@ -270,14 +269,14 @@ try {
       await until("the switch to read on", async () => (await sw2.getAttribute("aria-checked")) === "true");
       assert.equal(await stored(KEY), "1");
       await snap(page, "labs-round24-recall-titles");
-      await openLabs("recall");
+      await openSetting("recall");
       await privacy();
       assert.equal(await sw2.getAttribute("aria-checked"), "true", "kept over a reload");
       await sw2.click();
       await until("the switch to read off", async () => (await sw2.getAttribute("aria-checked")) === "false");
       assert.equal(await stored(KEY), null, "the key is gone");
       assert.doesNotMatch((await stored("mini.layoutRecall.v1")) ?? "", /"title"/, "no title left in the record");
-      await openLabs("recall");
+      await openSetting("recall");
       await setLab("recall", false);
     });
   }
@@ -342,14 +341,14 @@ try {
       assert.equal(await undoRows().count(), 0, "kept in memory only");
       await page.keyboard.press("Escape");
       assert.ok((await listed()).includes(TITLE), "the note stays");
-      await openLabs("bar");
+      await openSetting("bar");
       await setLab("bar", false);
       await openShell();
       await create().catch(() => {});
       await openBar();
       assert.equal(await undoRows().count(), 0, "no undo with the lab off");
       await page.keyboard.press("Escape");
-      await openLabs("bar");
+      await openSetting("bar");
       await setLab("bar", true);
     });
   }

@@ -1,9 +1,10 @@
 // Labs, group core-1, against the real host and the built shell: kin, point, paper, customs, touch, bar, premended,
-// recall, seams and gravity. Each lab is switched from Settings > Labs as a person would, shown doing what its sentence
+// recall, seams and gravity. Each feature is switched from Settings as a person would, shown doing what its sentence
 // says, shown gone when it is off, and shown to keep its switch over a reload. Build the shell and the apps first, then:
 // MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome \
 // node tools/e2e/labs-core-1.e2e.mjs --binary target/debug/mini --packages-dir packages
 // LABS=kin,bar runs only those labs. Kin also needs packages/dev.mini.engine.chromium.minipkg.
+import { featureControls, openFeature } from "./labs-settings.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
@@ -73,24 +74,7 @@ try {
     if (await skip.count()) { await skip.click(); await settle(); }
   };
   const openApp = async (name) => { await page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click(); await settle(1500); };
-  const openLabs = async () => {
-    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-    await page.getByText("Labs", { exact: true }).first().click();
-    await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
-  };
-  const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
-  /** Flip one lab from the Labs page and wait for the switch to say so. */
-  const setLab = async (id, on) => {
-    await openLabs();
-    if ((await labSwitch(id).getAttribute("aria-checked")) !== String(on)) await labSwitch(id).click();
-    await page.waitForSelector(`[data-setting="lab-${id}"] [role=switch][aria-checked="${on}"]:not([disabled])`);
-    await settle(300);
-  };
-  /** Reload, then say what the lab's switch reads. */
-  const reloaded = async (id) => {
-    await page.reload(); await boot(); await openLabs();
-    return (await labSwitch(id).getAttribute("aria-checked")) === "true";
-  };
+  const { labSwitch, setLab, reloaded } = featureControls(page, boot);
   const palette = page.locator(".palette");
   const openPalette = async (query) => {
     await page.keyboard.press(`${MOD}+k`);
@@ -119,9 +103,9 @@ try {
   await page.goto(host.url);
   await boot();
 
-  await check("Labs page: the ten switches exist, can be used, and start as the registry says", async () => {
-    await openLabs();
+  await check("Settings: the ten switches exist, can be used, and start as the registry says", async () => {
     for (const [id, on] of Object.entries(DEFAULTS)) {
+      await openFeature(page, id);
       assert.equal(await labSwitch(id).count(), 1, `one switch for ${id}`);
       assert.equal(await labSwitch(id).isDisabled(), false, `${id} can be switched`);
       assert.equal(await labSwitch(id).getAttribute("aria-checked"), String(on), `${id} default`);
@@ -609,7 +593,7 @@ try {
       await badge.click();
       assert.match(await page.locator(".seam-ledger").textContent() ?? "", /Notes → Editor: 1 piece of text/);
       await page.keyboard.press("Escape");
-      await openLabs();
+      await openFeature(page, "seams");
       assert.match(await page.locator("[data-seams-session]").textContent() ?? "", /Notes/, "Settings lists the crossing");
     });
     const dragAcross = async ({ notes, editor }, { drop }) => {
@@ -830,8 +814,10 @@ try {
   }
 
   await check("every lab of the group is back where a fresh profile starts", async () => {
-    await openLabs();
-    for (const [id, on] of Object.entries(DEFAULTS)) assert.equal(await labSwitch(id).getAttribute("aria-checked"), String(on), id);
+    for (const [id, on] of Object.entries(DEFAULTS)) {
+      await openFeature(page, id);
+      assert.equal(await labSwitch(id).getAttribute("aria-checked"), String(on), id);
+    }
   });
 } catch (e) {
   errors.push(`script stopped: ${String(e?.stack ?? e).split("\n").slice(0, 4).join(" | ")}`);

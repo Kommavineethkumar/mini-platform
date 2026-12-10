@@ -9,6 +9,7 @@ import { useAction } from "../common/hooks";
 import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
+import { FeaturePreferences } from "./FeaturePreferences";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { Background } from "./Background";
 import { QuicklinksEditor } from "./Quicklinks";
@@ -89,6 +90,7 @@ export function General(props: PageProps) {
           </div>
         </SettingGroup>
       )}
+      <FeaturePreferences section="general" settings={cs} toast={props.toast} />
       <Background toast={props.toast} />
       <ErrorNote error={act.error ?? cs.error} />
     </>

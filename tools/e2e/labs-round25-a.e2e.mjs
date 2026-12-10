@@ -2,7 +2,7 @@
 //   Kin (labs.kin): a page saved to Notes cites its tab, so the tab's mark reads "Cited in …" and its thread shows the note.
 //   Gravity (labs.gravity): unpinning or "Pin this page instead" keeps the place a minute, and a toast offers Undo.
 //   Stain (Agent setting labsStain): money amounts from pages are stained values, matched by number and currency.
-// Kin and Gravity are walked here: switched from Settings > Labs as a person would, seen working, seen over a reload,
+// Kin and Gravity are walked here: switched from Settings > General as a person would, seen working, seen over a reload,
 // switched off and seen gone. Stain's amounts need the Agent with a scripted model, which labs-app-agent.e2e.mjs
 // already sets up; this script runs its `stainamount` part (tools/e2e/labs-app-agent/stainamount.mjs) at the end.
 // What is not a person's press here: the saved note is pinned through the Notes action (the Notes editor is not driven).
@@ -11,6 +11,7 @@
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile MINI_SHOTS=$PWD/.labs-live/shots \
 //     node tools/e2e/labs-round25-a.e2e.mjs --binary target/debug/mini
 // LABS=kin,gravity,stain runs only those.
+import { featureControls } from "./labs-settings.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -91,23 +92,7 @@ if (wants("kin") || wants("gravity")) {
       if (await skip.count()) { await skip.click(); await settle(); }
     };
     const openApp = async (name) => { await page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click(); await settle(1500); };
-    const openLabs = async () => {
-      await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-      await page.getByText("Labs", { exact: true }).first().click();
-      await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
-    };
-    const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
-    const setLab = async (id, on) => {
-      await openLabs();
-      await labSwitch(id).scrollIntoViewIfNeeded();
-      if ((await labSwitch(id).getAttribute("aria-checked")) !== String(on)) await labSwitch(id).click();
-      await page.waitForSelector(`[data-setting="lab-${id}"] [role=switch][aria-checked="${on}"]:not([disabled])`);
-      await settle(400);
-    };
-    const reloaded = async (id) => {
-      await page.reload(); await boot(); await openLabs();
-      return (await labSwitch(id).getAttribute("aria-checked")) === "true";
-    };
+    const { setLab, reloaded } = featureControls(page, boot);
     const browserFrame = async () => {
       for (const f of page.frames()) if (f !== page.mainFrame() && await f.title().catch(() => "") === "Browser") return f;
       for (const f of page.frames()) if (await f.locator("form.start-search").count().catch(() => 0)) return f;

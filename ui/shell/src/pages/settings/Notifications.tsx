@@ -1,6 +1,8 @@
 // Settings > Notifications (lane P3d): native operating-system notifications for things that need you when no Mini window has your
 // attention (a request waiting, an app's alert, a long task that finished). Off by default; the first time it is turned on the
 // system may ask for permission. The words and decisions are in state/notificationsLogic.ts; the host decides what is true.
+import { useCoreSettings } from "./core";
+import { FeaturePreferences } from "./FeaturePreferences";
 import { useEffect } from "preact/hooks";
 import { Button, ErrorNote, Locked, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -15,6 +17,7 @@ import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 export function Notifications(props: PageProps) {
   const load = useLoad(async () => notificationsOf(await api.notifications()), []);
   const act = useAction();
+  const cs = useCoreSettings();
   // The desktop reports the system's answer after the permission prompt, and Do Not Disturb can change: refresh when either is said.
   useEffect(() => {
     const tap = (ev: { type: string; keys?: unknown }) => {
@@ -79,6 +82,7 @@ export function Notifications(props: PageProps) {
         </SettingGroup>
       )}
       </>}
+      <FeaturePreferences section="notifications" settings={cs} toast={props.toast} />
       <TopbarAlerts />
       <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
     </>
