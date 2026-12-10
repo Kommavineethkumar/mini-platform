@@ -403,6 +403,29 @@ describe("controller review steps (Prompt 35)", () => {
     expect(sent).toEqual([]);
   });
 
+  it("an older context restore does not replace a freshly opened review of the same chat", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    await reviews.openReview(h, "Saved earlier review");
+    h.set({ contextReview: undefined });
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const list = vi.spyOn(p, "listTools").mockImplementationOnce(async () => { await held; return p.actions; });
+    const restoring = reviews.restoreReview(h, "c1");
+    try {
+      await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+      await reviews.openReview(h, "New deliberate review");
+    } finally {
+      release();
+      await restoring;
+    }
+    expect(h.state.contextReview?.text).toBe("New deliberate review");
+    expect(sent).toEqual([]);
+    h.set({ contextReview: undefined });
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("New deliberate review");
+  });
+
   it("a reopened draft whose file changed is marked and cannot launch until reviewed again", async () => {
     const body = { current: "ALPHA-RULES" };
     const p = agentsHost(body);

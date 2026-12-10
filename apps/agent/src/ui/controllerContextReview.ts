@@ -122,8 +122,10 @@ export async function discardReview(h: ContextReviewHost, expected?: ContextRevi
  */
 export async function restoreReview(h: ContextReviewHost, convId: string | undefined, saved?: ContextDraft, live: () => boolean = () => true): Promise<void> {
   if (h.state.contextReview?.convId !== convId) h.set({ contextReview: undefined });
+  const displayed = h.state.contextReview;
+  const reviewRequest = opening.get(h.platform);
   const draft = saved ?? await loadContextDraft(h.platform, convId).catch(() => undefined);
-  const gone = () => !live() || openId(h) !== convId;
+  const gone = () => !live() || openId(h) !== convId || h.state.contextReview !== displayed || opening.get(h.platform) !== reviewRequest;
   if (!draft || gone()) return;
   const conv = h.state.conv?.id === convId ? h.state.conv : undefined;
   try {
