@@ -3,6 +3,7 @@
 //   - every catalog app appears with its name, id and current version, and links to its own description
 //   - every in-page link has a target, and every local file the page references exists
 //   - the hero offers Download and GitHub side by side, and any <video> is muted, inline, sized and has a poster
+//   - every demo clip in public/vendor/demo is within its weight budget and ships with a WebM and a poster
 //   - nothing the CSP would block: inline styles, inline scripts or on* handlers
 //   - the Binary size figure matches the performance record it cites and the budget the build enforces;
 //     `--binary <path>` also compares it with a freshly built release binary (see size-claims.mjs)
@@ -10,6 +11,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkClips, readClips } from "./demo-clip.mjs";
 import { checkBinaryClaim } from "./size-claims.mjs";
 import { checkStatusClaims } from "./status-claims.mjs";
 
@@ -53,6 +55,7 @@ const binaryFlag = process.argv.indexOf("--binary");
 const measured = binaryFlag === -1 ? null : statSync(process.argv[binaryFlag + 1]).size;
 problems.push(...checkBinaryClaim(html, sizeRecord, measured));
 problems.push(...checkStatusClaims(html));
+problems.push(...checkClips(readClips()));
 
 const external = [...new Set([...html.matchAll(/href="(https?:[^"]+)"/g)].map((m) => m[1]))];
 if (problems.length) { console.error(problems.map((p) => `✗ ${p}`).join("\n")); process.exit(1); }
