@@ -3,6 +3,7 @@
 // become a board of their own (`exportScene`), placed exactly where they are on the canvas and in the same paint order,
 // so the PNG (drawn by render.ts) and the SVG (written by exportSvg.ts) are made from one thing and cannot disagree
 // about what is in the picture. Pure, and it only reads: the document it is given is never changed.
+import { shownBounds, type Clip } from "./clip";
 import { attached, descendants, isConnector, withContents, type Doc, type End, type Rect, type Shape, type ShapeId, type Tree } from "./model";
 import { Layout } from "./spatial";
 import { FRAME_LABEL, type TextMeasure } from "./textLayout";
@@ -33,9 +34,17 @@ export function scopeIds(doc: Doc, tree: Tree, scope: ExportScope): ShapeId[] {
  * above the top-left corner (which can be wider than the frame).
  */
 export function drawnBounds(layout: Layout, id: ShapeId, text: TextMeasure): Rect | undefined {
-  const s = layout.doc.get(id), m = layout.transform(id), box = layout.bounds(id);
-  if (!s || !m || !box || s.kind !== "frame") return box;
+  const s = layout.doc.get(id), m = layout.transform(id), box = layout.visible(id);
+  if (!s || !m || !box || isConnector(s) || s.kind !== "frame") return box;
   const top = -(FRAME_LABEL.gap + FRAME_LABEL.size), right = Math.max(s.w, text.width(s.text || FRAME_LABEL.fallback, FRAME_LABEL.size));
+  const clips = layout.clipOf(id);
+  if (clips.length) {
+    // A frame inside a clipping frame: what shows of its box, and what shows of its name above it.
+    const name = shownBounds([{ x: 0, y: top }, { x: right, y: top }, { x: right, y: 0 }, { x: 0, y: 0 }].map((p) => apply(m, p)), clips);
+    if (!name) return box;
+    const x = Math.min(box.x, name.x), y = Math.min(box.y, name.y);
+    return { x, y, w: Math.max(box.x + box.w, name.x + name.w) - x, h: Math.max(box.y + box.h, name.y + name.h) - y };
+  }
   const pts = [{ x: 0, y: top }, { x: right, y: top }, { x: 0, y: s.h }, { x: right, y: s.h }, { x: s.w, y: s.h }].map((p) => apply(m, p));
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), x = Math.min(...xs), y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
@@ -49,19 +58,24 @@ export interface ExportScene {
 }
 
 /**
- * The picture's contents and bounds, or null when the scope holds nothing to draw. Frames do not clip on the canvas, so
- * a shape that reaches outside its frame is in the picture whole and the bounds grow to hold it, except for the scope
- * of one frame (`frameOnly` below), whose picture is the frame and its name with the padding around them.
+ * The picture's contents and bounds, or null when the scope holds nothing to draw. A frame clips only when it is set
+ * to (`BoxShape.clip`), so a shape that reaches outside any other frame is in the picture whole and the bounds grow to
+ * hold it, except for the scope of one frame (`frameOnly` below), whose picture is the frame and its name with the
+ * padding around them. What a clipping frame cuts away on the board is cut away here too and does not widen the
+ * picture, whether or not that frame is itself in the scope: the picture is of what the board shows.
  */
 export function exportScene(doc: Doc, scope: ExportScope, text: TextMeasure, pad = EXPORT_PAD): ExportScene | null {
   const whole = new Layout(doc);
   const ids = scopeIds(doc, whole.tree, scope), inScope = new Set(ids);
-  const sub = new Map<ShapeId, Shape>();
+  const sub = new Map<ShapeId, Shape>(), lifted = new Map<ShapeId, readonly Clip[]>();
   let top = 0;
   for (const id of ids) {
     const s = doc.get(id), parent = whole.tree.parents.get(id) ?? "root";
     if (!s) continue;
     if (parent !== "root" && inScope.has(parent)) { sub.set(id, s); continue; }
+    // Lifted out of a frame that is not in the picture: the clipping frames it was under there still cut it.
+    const under = whole.under(id, parent);
+    if (under.length) lifted.set(id, under);
     if (isConnector(s)) {
       // A connector whose frame is not in the picture keeps its line: its free ends are moved to canvas coordinates.
       // An end on a shape outside the picture leaves the connector undrawn (the scene's layout finds no line for it).
@@ -76,7 +90,7 @@ export function exportScene(doc: Doc, scope: ExportScope, text: TextMeasure, pad
     const pos = `${String(top++).padStart(9, "0")}5`;
     sub.set(id, s.parent.id === "root" ? { ...s, parent: { id: "root", pos } } : { ...s, parent: { id: "root", pos }, ...placementOf(m, s.w, s.h) });
   }
-  const layout = new Layout(sub);
+  const layout = new Layout(sub, undefined, lifted);
   // One frame exported is a slide, and presenting (PresentMode, wired in navigation.tsx) fits the stage to the frame's
   // world bounds over the live canvas, which does not clip: what hangs out of the frame shows in the margin around it
   // and is cut where the stage ends. The picture matches that, and not a clip at the frame's edge: it is the frame
@@ -88,7 +102,7 @@ export function exportScene(doc: Doc, scope: ExportScope, text: TextMeasure, pad
   for (const id of sub.keys()) {
     if (layout.hidden.has(id)) continue; // a folded mind map branch is not in the picture
     if (frameOnly !== null && id !== frameOnly) continue;
-    const b = drawnBounds(layout, id, text);
+    const b = drawnBounds(layout, id, text); // nothing for a shape a clipping frame hides altogether
     if (!b || ![b.x, b.y, b.w, b.h].every(Number.isFinite)) continue;
     x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
   }

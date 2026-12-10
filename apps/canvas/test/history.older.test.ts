@@ -78,6 +78,19 @@ describe("the older build's validator", () => {
     expect(olderValidMoment(line, r.held.get(line)?.value)).toMatch(/a connector has no line/);
     expect(validMoment(line, r.held.get(line)?.value)).toBeNull();
   });
+  it("keeps a frame that clips, as it keeps any box field it does not know, so that moment stays readable", () => {
+    // olderValidShape checks a box shape's known fields and stops at `return null`; only a connector's keys are listed.
+    const clipping = box({ kind: "frame", fill: "none", clip: true });
+    expect(olderValidShape("a:1", clipping)).toBeNull();
+    // A connector has no clip in either build: the older one refuses any key it does not list.
+    const { line: _line, ...bare } = dashed;
+    expect(olderValidShape("a:3", { ...bare, clip: true })).toBe("a connector has no clip");
+    const r = room();
+    const held = r.record(docOf([["a:1", clipping], ["a:2", box({ x: 300 })]]), 1_000);
+    expect(olderValidMoment(held, r.held.get(held)?.value)).toBeNull();
+    expect(validMoment(held, r.held.get(held)?.value)).toBeNull();
+    expect(readTimeline(r.raw(), olderValidMoment).moments).toHaveLength(1);
+  });
 });
 
 describe("history a build cannot read", () => {

@@ -10,6 +10,7 @@
 //
 // ADDING A SHAPE KIND: write one `ShapeWriter` and add it to `SHAPE_WRITERS` under the kind's name. That is all for a
 // shape drawn inside its box. A kind with no entry is left out of the picture; it never throws.
+import { NO_CLIP, type Clip } from "./clip";
 import { arrowhead } from "./connector";
 import { isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
 import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render";
@@ -237,7 +238,34 @@ export function sceneSvg(scene: ExportScene, opts: SvgOptions): string {
   const cx: SvgContext = { layout, palette: opts.palette, text: opts.text, uid: (prefix) => `${prefix.replace(/[^a-z]/gi, "") || "id"}${++n}` };
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${num(b.w)}" height="${num(b.h)}" viewBox="${num(b.x)} ${num(b.y)} ${num(b.w)} ${num(b.h)}">`];
   if (opts.background && shown(opts.palette.ground)) out.push(`<rect ${boxAttrs(b)} ${paint("fill", opts.palette.ground)}/>`);
-  for (const id of layout.tree.order) { if (layout.hidden.has(id)) continue; const el = shapeSvg(id, cx); if (el) out.push(el); }
+  // What a clipping frame holds is written inside a group cut to the frame's box, one group inside another for a
+  // clipping frame inside a clipping frame, as the canvas cuts it. Shapes under the same frames share the groups.
+  const refs = new Map<Clip, string>(), open: Clip[] = [];
+  const under = (want: readonly Clip[]) => {
+    let keep = 0;
+    while (keep < open.length && keep < want.length && open[keep] === want[keep]) keep++;
+    while (open.length > keep) { open.pop(); out.push("</g>"); }
+    for (const c of want.slice(keep)) {
+      let ref = refs.get(c);
+      if (!ref) {
+        ref = cx.uid("frame");
+        refs.set(c, ref);
+        const { m } = c;
+        out.push(`<clipPath id="${ref}"><rect width="${num(c.w)}" height="${num(c.h)}" transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})"/></clipPath>`);
+      }
+      out.push(`<g clip-path="url(#${ref})">`);
+      open.push(c);
+    }
+  };
+  for (const id of layout.tree.order) {
+    // Not in the picture: a folded mind map branch, and a shape a clipping frame hides altogether.
+    if (layout.hidden.has(id) || !layout.visible(id)) continue;
+    const el = shapeSvg(id, cx);
+    if (!el) continue;
+    under(layout.clipOf(id));
+    out.push(el);
+  }
+  under(NO_CLIP);
   out.push("</svg>");
   return `${out.join("\n")}\n`;
 }

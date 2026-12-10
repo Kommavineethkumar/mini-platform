@@ -5,6 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
+import { clipChoice, clipOps } from "./clip";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type ThreadView } from "./feedback";
 import { FILLS, isBox, isConnector, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
@@ -38,6 +39,9 @@ export interface ReviewPanelProps {
   children?: ComponentChildren;
 }
 
+/** What a frame shows of what it holds (clip.ts): `on` is `BoxShape.clip`. */
+const CLIP_CHOICES: { value: "off" | "on"; label: string }[] = [{ value: "off", label: "Show all" }, { value: "on", label: "Clip to frame" }];
+
 type CommentDraft = { text: string; pending: boolean; problem?: string };
 const emptyComment: CommentDraft = { text: "", pending: false };
 
@@ -54,6 +58,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
   useEffect(() => setProblem(null), [p.selection.join(",")]);
   const boxes = shapes.filter(isBox);
   const write = (patch: ShapePatch) => { setProblem(null); p.onWrite(patchOps(p.doc, p.selection, patch)); };
+  const clips = clipChoice(p.doc, p.selection);
   const title = one ? shapeName(one) : shapes.length ? `${shapes.length} shapes` : "Inspect";
 
   return (
@@ -82,6 +87,13 @@ export function ReviewPanel(p: ReviewPanelProps) {
               ))}
             </div>
             {one.kind !== "frame" && <p class="review-hint">X and Y are measured from the top-left corner of {p.frame ? p.frameName(p.frame) : "the canvas"}.</p>}
+          </Section>
+        )}
+        {clips !== undefined && !p.readOnly && (
+          <Section title="Frame">
+            <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
+              onChange={(choice) => { if (choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
+            <p class="review-hint">Clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.</p>
           </Section>
         )}
         {shapes.length > 0 && (

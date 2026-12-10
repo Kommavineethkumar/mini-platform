@@ -2,6 +2,7 @@
 // rules for changing it. Creating and deleting are explicit ops: an update to an id that is not there does nothing, so
 // a late edit can never bring back a shape someone deleted. Undo keeps a deleted shape's props, so only the person who
 // deleted it can bring it back. A shape's x, y are relative to its parent frame, so moving a frame is one write.
+import { inClips, type Clip } from "./clip";
 import { between, validPos } from "./fractional";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
@@ -37,6 +38,13 @@ export interface BoxShape {
    * update merges into the stored shape) and presents every frame.
    */
   skip?: boolean;
+  /**
+   * Set on a frame that shows what it holds only inside its own box (clip.ts): the rest is not drawn, not hit and not
+   * exported. `false` and absent mean the same, and it means nothing on any other kind. It is the board's, so everyone
+   * sees the same picture. A build that does not know the field keeps it (an update merges into the stored shape) and
+   * draws the frame's contents whole.
+   */
+  clip?: boolean;
 }
 
 export const MIND_DIRS = ["both", "right", "left", "down", "up"] as const;
@@ -116,7 +124,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -151,6 +159,7 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.text !== undefined && (typeof s.text !== "string" || s.text.length > MAX_TEXT)) return "the text is too long";
   if (s.mind !== undefined && !validMind(s.mind)) return "the mind map mark is {dir?, folded?}";
   if (s.skip !== undefined && typeof s.skip !== "boolean") return "skip is true or false";
+  if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   return null;
 }
 
@@ -357,6 +366,8 @@ export interface World {
   readonly tree: Tree;
   /** From a shape's own box to canvas coordinates: the transforms up its parent chain. */
   transform(id: ShapeId): Mat | undefined;
+  /** The clipping frames a shape is drawn inside (clip.ts), outermost first. */
+  clipOf(id: ShapeId): readonly Clip[];
 }
 /** The space the children of `parent` are placed in. */
 export const frameMatrix = (w: World, parent: ParentId): Mat => (parent === "root" ? IDENTITY : w.transform(parent) ?? IDENTITY);
@@ -369,14 +380,14 @@ export function placeIn(space: Mat, world: Mat, s: BoxShape): Pick<BoxShape, "x"
   return { x: Math.round(at.x), y: Math.round(at.y), ...(Math.abs(at.rot - s.rot) > 1e-9 ? { rot: at.rot } : {}) };
 }
 
-/** The topmost frame under a canvas point, leaving out `skip` (what is being moved). */
+/** The topmost frame under a canvas point, leaving out `skip` (what is being moved) and any frame a clipping frame hides there: nothing is dropped into what cannot be seen. */
 export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set()): ParentId {
   const { doc, tree } = w;
   for (let i = tree.order.length - 1; i >= 0; i--) {
     const id = tree.order[i]!, s = doc.get(id)!;
     if (s.kind !== "frame" || skip.has(id)) continue;
     const q = apply(invert(w.transform(id)!), p);
-    if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h) return id;
+    if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h && inClips(w.clipOf(id), p)) return id;
   }
   return "root";
 }

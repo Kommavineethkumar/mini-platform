@@ -169,14 +169,22 @@ describe("snapping a resize", () => {
   });
 });
 
-// A turned shape's resize writes its width and height from the pointer's offset (tools.ts `resizeRect`), so what snaps is the
-// size, on the grid; there are no axis-aligned edges to line up with a neighbour, and so no guide to draw.
+// A turned shape's resize reads the pointer's offset along the shape's own sides (tools.ts `resizeTurned`), so what snaps is
+// the size, on the grid; there are no axis-aligned edges to line up with a neighbour, and so no guide to draw. The offsets
+// here are given, and read back, along the shape's own sides: `own` turns them to the canvas and back.
 describe("snapping a resize of a rotated shape", () => {
   const ROTATIONS = [Math.PI / 6, Math.PI / 2, Math.PI, -2.1];
   // B's left edge (203) is off the grid: a size that followed B would read 103 for the case below, not 100.
   const rotated = (rot: number, o: Partial<BoxShape> = {}) => board({ "a:1": { rot, ...o }, "a:2": { x: 203, y: 37, h: 60, parent: { id: "root", pos: "W" } } });
+  const turn = (rot: number, x: number, y: number) => ({ x: Math.cos(rot) * x - Math.sin(rot) * y, y: Math.sin(rot) * x + Math.cos(rot) * y });
+  const tidy = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
+  /** Snap a resize whose pointer moved (ox, oy) along the sides of a shape turned by `rot` on the canvas; the answer along those sides too. */
+  const own = (rot: number, s: Parameters<typeof snapResize>[0], handle: Parameters<typeof snapResize>[1], ox: number, oy: number, zoom = 1, mode?: Parameters<typeof snapResize>[5]) => {
+    const d = turn(rot, ox, oy), r = snapResize(s, handle, d.x, d.y, zoom, mode), back = turn(-rot, r.dx, r.dy);
+    return { dx: tidy(back.x), dy: tidy(back.y), guides: r.guides };
+  };
   const resized = (rot: number, handle: Parameters<typeof snapResize>[1], dx: number, dy: number, mode?: Parameters<typeof snapResize>[5]) =>
-    snapResize(need(beginResize(rotated(rot), "a:1")), handle, dx, dy, 1, mode);
+    own(rot, need(beginResize(rotated(rot), "a:1")), handle, dx, dy, 1, mode);
   const asRect = (handle: Parameters<typeof snapResize>[1], by: { dx: number; dy: number }) => resizeRect({ x: 0, y: 0, w: 100, h: 100 }, handle, by.dx, by.dy);
 
   it.each(ROTATIONS)("snaps the width an edge handle sets to the grid, at rotation %d", (rot) => {
@@ -197,8 +205,8 @@ describe("snapping a resize of a rotated shape", () => {
 
   it("measures from the size the shape has, not from the box's position", () => {
     const s = need(beginResize(rotated(0.5, { x: 3, y: 5, w: 30, h: 45 }), "a:1"));
-    expect(snapResize(s, "e", 8.5, 0, 1).dx).toBe(10); // 38.5 → 40
-    expect(snapResize(s, "s", 0, 2, 1).dy).toBe(3); // 47 → 48
+    expect(own(0.5, s, "e", 8.5, 0).dx).toBe(10); // 38.5 → 40
+    expect(own(0.5, s, "s", 0, 2).dy).toBe(3); // 47 → 48
   });
 
   it("leaves a size that is already on the step as the pointer has it", () => {
@@ -219,39 +227,48 @@ describe("snapping a resize of a rotated shape", () => {
 
   it("never draws a guide and ignores neighbours, whatever the zoom", () => {
     for (const zoom of [0.05, 1, 40]) {
-      const r = snapResize(need(beginResize(rotated(0.5), "a:1")), "se", 99, 35, zoom);
+      const r = own(0.5, need(beginResize(rotated(0.5), "a:1")), "se", 99, 35, zoom);
       expect([r.dx, r.dy, r.guides]).toEqual([100, 36, []]);
     }
   });
 
   it("uses the grid the snapper was given, and none when it is zero", () => {
-    expect(snapResize(need(beginResize(rotated(0.5), "a:1", 10)), "e", 6, 0, 1).dx).toBe(10);
-    expect(snapResize(need(beginResize(rotated(0.5), "a:1", 0)), "e", 6, 0, 1).dx).toBe(6);
+    expect(own(0.5, need(beginResize(rotated(0.5), "a:1", 10)), "e", 6, 0).dx).toBe(10);
+    expect(own(0.5, need(beginResize(rotated(0.5), "a:1", 0)), "e", 6, 0).dx).toBe(6);
   });
 
   it("snaps the width the tool will write for a rotated shape in a rotated frame", () => {
     const l = board({ "f:1": { kind: "frame", w: 200, h: 200, rot: Math.PI / 2 }, "c:1": { x: 0, y: 0, w: 40, h: 40, rot: 0.3, parent: { id: "f:1", pos: "V" } } });
-    expect(snapResize(need(beginResize(l, "c:1")), "e", 13, 0, 1)).toEqual({ dx: 16, dy: 0, guides: [] }); // 53 → 56
+    // Its sides run the way the frame's turn and its own add up to.
+    expect(own(Math.PI / 2 + 0.3, need(beginResize(l, "c:1")), "e", 13, 0)).toEqual({ dx: 16, dy: 0, guides: [] }); // 53 → 56
   });
 
   it("through the gesture's snapper, with no guides left to draw", () => {
     const snapper = createSnapper();
-    expect(snapper.bind(rotated(0.5), 1, "all").resize("a:1", "e", 99, 0)).toEqual({ dx: 100, dy: 0 });
+    const by = turn(0.5, 99, 0), to = turn(0.5, 100, 0);
+    const snapped = snapper.bind(rotated(0.5), 1, "all").resize("a:1", "e", by.x, by.y);
+    expect([snapped.dx, snapped.dy]).toEqual([expect.closeTo(to.x, 9), expect.closeTo(to.y, 9)]);
     expect(snapper.guides()).toHaveLength(0);
     snapper.end();
-    expect(snapper.bind(rotated(0.5), 1, "off").resize("a:1", "e", 99, 0)).toEqual({ dx: 99, dy: 0 });
+    expect(snapper.bind(rotated(0.5), 1, "off").resize("a:1", "e", by.x, by.y)).toEqual({ dx: by.x, dy: by.y });
   });
 
-  it("the tool machine writes the same fields an unrotated resize writes", () => {
+  it("the tool machine writes the snapped size along the shape's own sides, the opposite side where it was", () => {
     const snapper = createSnapper();
     const c: Ctx = {
       tool: "select", selection: ["a:1"], viewport: { x: 0, y: 0, zoom: 1 }, now: 0, readOnly: false,
-      rectOf: () => ({ x: 0, y: 0, w: 100, h: 100 }), within: () => [], snap: snapper.bind(rotated(0.5), 1, "all"),
+      rectOf: () => ({ x: 0, y: 0, w: 100, h: 100, rot: 0.5 }), within: () => [], snap: snapper.bind(rotated(0.5), 1, "all"),
     };
+    // The east handle is half a width from the centre along the shape's own x; the pointer pulls it 99 further that way.
+    const east = turn(0.5, 50, 0), pulled = turn(0.5, 149, 0), at = { x: 50 + east.x, y: 50 + east.y }, to = { x: 50 + pulled.x, y: 50 + pulled.y };
     let mode: Mode = { kind: "idle" };
-    mode = step(mode, { type: "down", at: { x: 100, y: 50 }, screen: { x: 100, y: 50 }, hit: "a:1", handle: "e", shift: false, pan: false }, c).mode;
-    mode = step(mode, { type: "move", at: { x: 199, y: 50 }, screen: { x: 199, y: 50 } }, c).mode;
-    expect(step(mode, { type: "up" }, c).effects).toEqual([{ type: "resize", id: "a:1", rect: { x: 0, y: 0, w: 200, h: 100 }, final: true }]);
+    mode = step(mode, { type: "down", at, screen: at, hit: "a:1", handle: "e", shift: false, pan: false }, c).mode;
+    mode = step(mode, { type: "move", at: to, screen: to }, c).mode;
+    // 199 → 200 wide: the centre is 50 further along the shape's own x, so its west side has not moved.
+    const centre = turn(0.5, 50, 0);
+    expect(step(mode, { type: "up" }, c).effects).toEqual([
+      { type: "resize", id: "a:1", rect: { x: expect.closeTo(50 + centre.x - 100, 9), y: expect.closeTo(50 + centre.y - 50, 9), w: 200, h: 100 }, final: true },
+    ]);
   });
 });
 

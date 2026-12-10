@@ -1,5 +1,6 @@
 // The one place the Canvas's own commands are put in the registry (commands.ts). A new feature adds a line to
 // `boardCommands`, or calls `commands.register(...)` from its own file: both end up in the same menu.
+import { clipChoice } from "./clip";
 import { needsEditable, needsEditableSelection, needsSelection, type Command, type CommandContext, type Registry } from "./commands";
 import type { ShapeId } from "./model";
 import type { Tool } from "./tools";
@@ -28,6 +29,8 @@ export interface BoardActions {
   copyLink(ids: readonly ShapeId[], what: "frame" | "selection"): void;
   /** Pan and zoom to these shapes and select them. */
   goTo(ids: readonly ShapeId[]): void;
+  /** Make the frames among these clip what they hold to their own box, or stop: one undo step. */
+  clipFrames(ids: readonly ShapeId[], on: boolean): void;
 }
 
 const oneFrame = (ctx: CommandContext): ShapeId | null => {
@@ -35,6 +38,12 @@ const oneFrame = (ctx: CommandContext): ShapeId | null => {
   return id && ctx.selection.length === 1 && ctx.doc.get(id)?.kind === "frame" ? id : null;
 };
 const idle = (ctx: CommandContext): boolean => !ctx.presenting;
+/** Whether the selection has a frame that could be made to clip (`on`) or to stop, on a board that can be changed. */
+const canClip = (ctx: CommandContext, on: boolean): boolean => {
+  if (!idle(ctx) || !needsEditableSelection(ctx)) return false;
+  const now = clipChoice(ctx.doc, ctx.selection);
+  return now === "mixed" || now === (on ? "off" : "on");
+};
 
 /** The Canvas's standing commands. `act()` is read when a command runs or is asked whether it applies. */
 export function boardCommands(act: () => BoardActions): Command[] {
@@ -60,6 +69,8 @@ export function boardCommands(act: () => BoardActions): Command[] {
       run: () => act().panels.find((x) => x.id === p.id)?.show(),
     })),
     { id: "present.start", label: "Present frames as slides", keywords: ["slideshow", "presentation", "play", "deck"], enabled: (ctx) => idle(ctx) && act().hasSlides, run: (ctx) => act().present(oneFrame(ctx)) },
+    { id: "frame.clip", label: "Clip frame contents", keywords: ["crop", "mask", "hide", "overflow", "cut"], enabled: (ctx) => canClip(ctx, true), run: (ctx) => act().clipFrames(ctx.selection, true) },
+    { id: "frame.unclip", label: "Show all frame contents", keywords: ["clip", "crop", "mask", "overflow", "uncut"], enabled: (ctx) => canClip(ctx, false), run: (ctx) => act().clipFrames(ctx.selection, false) },
     { id: "link.frame", label: "Copy link to this frame", keywords: ["share", "url"], enabled: (ctx) => oneFrame(ctx) !== null, run: (ctx) => { const id = oneFrame(ctx); if (id) act().copyLink([id], "frame"); } },
     { id: "link.selection", label: "Copy link to selection", keywords: ["share", "url"], enabled: needsSelection, run: (ctx) => act().copyLink(ctx.selection, "selection") },
   ];
