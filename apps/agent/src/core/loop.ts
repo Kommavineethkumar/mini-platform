@@ -963,6 +963,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     grantsUsed: [],
     sources: [],
     origin: opts.origin ?? "ui",
+    ...(opts.handoffTrust && opts.handoffTrust.results !== "free" ? { resultsHeld: true as const } : {}),
     context: opts.context,
     ...(parent ? { parentRunId: parent.runId, parentStepId: parent.stepId } : {}),
     ...(parent?.conversationId ? { rootConversationId: parent.conversationId } : {}),

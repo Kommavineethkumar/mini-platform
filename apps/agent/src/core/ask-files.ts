@@ -48,15 +48,25 @@ export function parseAskRunId(v: unknown): string {
   return v;
 }
 
-/** A file name as a label: no control characters, no folders, at most `ASK_FILE_LIMITS.name` characters. */
+/**
+ * Characters that draw nothing or reorder what is drawn: bidirectional controls, zero-width and other format characters,
+ * fillers that render as blank. The same set the host takes out of a sender's name (`invisible` in channels/text.rs).
+ */
+const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u3164\uffa0\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\ufe00-\ufe0f\ufeff\ufff9-\ufffb\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu;
+
+/**
+ * A file name as a label: no control characters, nothing invisible, no folders, at most `ASK_FILE_LIMITS.name` characters.
+ * Quotes and angle brackets go too: the name is shown to the model inside quotes (`label="…"` on its context block, and
+ * `the attached file '…'` in the untrusted notice), and a name must not be able to end either. Other punctuation stays.
+ */
 function labelOf(name: unknown, fallback: string): string {
   if (typeof name !== "string") return fallback;
   let clean = "";
-  for (const ch of name) {
+  for (const ch of name.replace(INVISIBLE, "")) {
     const c = ch.codePointAt(0) ?? 0;
     clean += c < 0x20 || (c >= 0x7f && c <= 0x9f) ? " " : ch;
   }
-  const base = clean.split(/[\\/]/).pop()?.replace(/\s+/g, " ").trim() ?? "";
+  const base = clean.split(/[\\/]/).pop()?.replace(/["'`<>]/g, "").replace(/\s+/g, " ").trim() ?? "";
   return base.slice(0, ASK_FILE_LIMITS.name) || fallback;
 }
 
@@ -136,13 +146,16 @@ export function parseAskAttachments(v: unknown): ContextAttachment[] {
     if (type === "application/pdf") throw invalid(`${what}: a PDF is not supported. The agent takes images (PNG, JPEG, WebP, GIF) and plain text.`);
     if (!imageType && !isText) throw invalid(`${what}: ${type} is not supported. The agent takes images (PNG, JPEG, WebP, GIF) and plain text.`);
     const data = raw.data;
-    if (typeof data !== "string" || data.length % 4 !== 0 || !B64.test(data)) throw invalid(`${what}: data must be the file's bytes as padded base64, with no data: prefix`);
+    const notBase64 = () => invalid(`${what}: data must be the file's bytes as padded base64, with no data: prefix`);
+    if (typeof data !== "string" || data.length % 4 !== 0) throw notBase64();
+    // Weighed by its length first: data over a cap is refused without being read.
     const bytes = (data.length / 4) * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
-    if (bytes <= 0) throw invalid(`${what} is empty`);
     const most = imageType ? L.imageBytes : L.textBytes;
     if (bytes > most) throw invalid(`${what} is larger than ${size(most)}`);
     total += bytes;
     if (total > L.totalBytes) throw invalid(`attachments may weigh ${size(L.totalBytes)} in all`);
+    if (!B64.test(data)) throw notBase64();
+    if (bytes <= 0) throw invalid(`${what} is empty`);
     if (imageType) {
       if (!isImageOf(imageType, decodeBase64(data, 12))) throw invalid(`${what} is not ${imageType} data`);
       return { kind: "image", label, text: "", mediaType: imageType, data, untrusted: true };

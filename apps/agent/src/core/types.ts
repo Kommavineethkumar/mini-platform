@@ -317,6 +317,8 @@ export interface Run {
   error?: string;
   /** Who started it: "ui" or "worker" (CLI / external agents through agent.ask.v1). */
   origin: "ui" | "worker";
+  /** Someone else's work whose results the bot's rules hold for the owner (`HandoffTrust`): only the owner reads its answer and files. */
+  resultsHeld?: true;
   context?: unknown;
   /** The Browser tab this run works in, once it has one (take over opens it). */
   tabId?: string;

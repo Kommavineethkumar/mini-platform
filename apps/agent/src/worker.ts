@@ -83,7 +83,7 @@ import {
   type Thinking,
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
-import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
+import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
@@ -242,6 +242,11 @@ function notOwner(ctx: WorkerCtx): string | undefined {
  * gate and before anything is read or run, so a refusal costs nothing. Anyone else (another app, Voice, an agent's run, an
  * external agent) is refused outright rather than gated: the work gate quotes a caller's words, and bytes cannot be quoted
  * that way, and a run id is a name in the owner's storage. Absent, an ask is exactly what it was.
+ *
+ * A run id is taken with one compare-and-swap on `K.askRun` before the run's record is looked for, so of two asks made at
+ * once with the same id one is refused. It has to be in storage: every call of this worker runs in a context of its own
+ * (crates/mini-runtime), so nothing in memory is shared between them. The ask gives the claim back when it is over
+ * (`releaseAskRun`); by then the run's own record refuses the id.
  */
 async function ownerExtras(input: AskInput, ctx: WorkerCtx): Promise<Pick<AskInternal, "attachments" | "runId">> {
   const files = input?.attachments !== undefined, named = input?.runId !== undefined;
@@ -251,10 +256,23 @@ async function ownerExtras(input: AskInput, ctx: WorkerCtx): Promise<Pick<AskInt
   const attachments = files ? parseAskAttachments(input.attachments) : undefined;
   if (!named) return { attachments };
   const runId = parseAskRunId(input.runId);
-  if (await new AgentStore(createWorkerPlatform(ctx).store).getRun(runId)) {
-    throw Object.assign(new Error(`There is already a run ${runId}.`), { code: "conflict", detail: { reason: "run_exists", runId } });
+  const kv = createWorkerPlatform(ctx).store;
+  const taken = () => Object.assign(new Error(`There is already a run ${runId}.`), { code: "conflict", detail: { reason: "run_exists", runId } });
+  if (!await swapOrSet(kv, K.askRun(runId), undefined, { at: Date.now() })) throw taken();
+  const exists = await new AgentStore(kv).getRun(runId).catch(async (e) => {
+    await releaseAskRun(ctx, runId);
+    throw e;
+  });
+  if (exists) {
+    await releaseAskRun(ctx, runId);
+    throw taken();
   }
   return { attachments, runId };
+}
+
+/** Give back the claim `ownerExtras` took on a run id. Best effort: a claim left behind only keeps that id refused. */
+async function releaseAskRun(ctx: WorkerCtx, runId: string | undefined): Promise<void> {
+  if (runId) await createWorkerPlatform(ctx).store.delete?.(K.askRun(runId))?.catch(() => undefined);
 }
 
 /** Someone else's words into a bot's chat: the bot's own instruction first, theirs quoted after it as data. */
@@ -2457,13 +2475,19 @@ export default {
 
   async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx): Promise<AskOutput> {
     const own = await ownerExtras(input, ctx);
-    const gate = await askGate(input, ctx);
+    const gate = await askGate(input, ctx).catch(async (e) => {
+      await releaseAskRun(ctx, own.runId);
+      throw e;
+    });
     // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
-    if ("answer" in gate) return { ...gate.answer, runId: "", steps: 0 };
+    if ("answer" in gate) {
+      await releaseAskRun(ctx, own.runId);
+      return { ...gate.answer, runId: "", steps: 0 };
+    }
     const outcome = await executeAsk(ctx, gate.run, { trust: gate.trust, scheduled: gate.scheduled, ...own }).catch((e) => {
       if (errCode(e) === "window_duplicate") return undefined;
       throw e;
-    });
+    }).finally(() => releaseAskRun(ctx, own.runId));
     if (!outcome) return { ...duplicateAsk(gate.run.conversationId ?? ""), runId: "", steps: 0 };
     const { turn: r, timedOut, handoffs, healthWarning } = outcome;
     if (r.run.status === "error") {
@@ -2605,16 +2629,20 @@ export default {
     const run = id ? await store.getRun(id) : undefined;
     if (!run) throw notFound(`There is no run ${id || "(none given)"}.`);
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n").trim();
+    // Held results stay with the owner here as they did in the ask's own answer: the run's id is no way round the rule.
+    const held = run.resultsHeld === true && notOwner(ctx) !== undefined;
+    const over = run.status !== "running" && run.status !== "waiting";
     return {
       runId: run.id,
       conversationId: run.conversationId,
       status: run.status,
       ...(run.paused ? { paused: true } : {}),
-      ...(run.status !== "running" && run.status !== "waiting" && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
+      ...(held ? { resultsHeld: true as const } : {}),
+      ...(over && !held && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       ...(run.error ? { error: run.error } : {}),
       steps: run.steps.filter((x) => x.kind === "tool").length,
       // What it wrote, once it has finished: with its text, not before (D63).
-      ...(run.status !== "running" && run.status !== "waiting" ? askFiles(run.files) : {}),
+      ...(over && !held ? askFiles(run.files) : {}),
       // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
       ...(input?.card === true ? { card: runCard(run) } : {}),
     };
