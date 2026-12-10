@@ -1802,9 +1802,20 @@ the open note; the person's first keystroke takes the pen back.
   pointer out, Shift+Esc); never text, keys or a password field's caret; touch and synthetic events ignored
   (docs/CONTRACT.md "Pointer tail"). No Rust change, no host op. Nothing leaves the device; nothing widens what an app or the
   Agent may do.
+- Follow-up (same lab): Open, in the unfurled tail, lands where the island card's Open does: in the pane that owns the entry
+  (the focused pane when it is the app's, else the app's first pane) or, with none open, split beside the focused pane, and
+  only then opens the entry or the run's chat there (`openItem` → `landThen`, `state/islandControlsStore.ts`); Review (an
+  approval) and Mini's own entries open as before. The tail names the app pane the top entry belongs to ("in Browser";
+  `whereOf` in `state/pointerTail.ts`), also while parked, and each menu row names it too; not when the label already says
+  it (an app's own line, "Agent run" from the Agent), nor for an approval. The name is inside the pill, which keeps its size
+  limit (the line gives way first), and the measured size still keeps the tail off the caret's line.
+- Shift+Esc no longer leaks: frames are asked (`tail.watch`) only while the tail can show here (`tailWatched`: the lab on,
+  not a coarse pointer, not tablet mode), and told to stop when that ends, so in tablet mode or on touch a frame neither
+  reports positions nor takes Shift+Esc. An unfocused window does not stop the watch (a frame there gets no keys).
 - Missing: not yet tried against a running Mini window; the folded tail sits under a page the Browser draws natively (the menu and the Steer box make
   it step aside), and the caret in native fields would need the host's accessibility API (Rust, out of scope); frames on an SDK that predates `tail.watch` give no pointer or
-  caret, so the tail parks over them; Stop has no Undo; Steer is for Agent runs only (other runs have Stop and Open).
+  caret, so the tail parks over them; Stop has no Undo; Steer is for Agent runs only (other runs have Stop and Open). The tail
+  names the app, not which of two panes of the same app.
 - Code: sdk/types/tail.ts (messages, parser), sdk/types/index.ts, sdk/js/src/tail.ts and mini.ts, sdk/js/package.json;
   ui/shell/src/state/pointerTail.ts (pure model: items, braid, follow, caret, park, reaching), state/pointerTailStore.ts
   (signals, hold, Stop, Steer, listeners, `wirePointerTail`), state/islandPresented.ts (shared with the island),
@@ -1955,10 +1966,20 @@ the open note; the person's first keystroke takes the pen back.
   `frame/IslandControls.tsx` + `frame/islandControls.css` (view), `frame/Island.tsx` (press and hold, hint, card footer,
   Open), `frame/islandControlsCommands.ts` (palette), `frame/voice/IslandHost.tsx` (the app pill steps aside).
   Tests: `state/islandControls.test.ts`, `frame/IslandControls.ui.test.ts`.
-- Not built: a press and hold on the Island app's own pill (it is drawn in the app's frame, so the shell cannot see the
-  press; it would need a new `island.*` bridge message and an SDK change), so with the Island app presenting, the control
-  centre opens from the command bar only. Per-platform
-  surfaces (the notch, the Windows/Linux float, the tray) are the host's and were not touched.
+- The Island app's own pill (follow-up): while the lab is on, the shell's `island.state` says `hold: true`, and the Island
+  app's pill (`apps/island/src/model/hold.ts`, `ui/Dock.tsx`) times a press and hold, or a held Enter, by the shell's own rule
+  (`ISLAND_HOLD` in `@mini/sdk/island`, which `CC_HOLD_MS`/`CC_SLOP` now come from) and says only how the press goes:
+  `island.hold {phase: start | held | end}`, a gesture with no position, key or entry (`mini.island.hold()`, sdk/types,
+  CONTRACT § 5 "Island takeover"). The shell acts on it only from the presenting `bar` frame and only with the lab on
+  (`appHold` in `state/islandControlsStore.ts`, via `frame/voice/IslandHost.tsx`): `start` keeps the pill in place while
+  pressed (it does not step aside for the Pointer tail mid-press), `held` opens the control centre, `end` lets go; a press
+  whose end never comes is let go after 2 s. The click that ends a hold (or a drag) does not also open the app's card; with
+  the lab off the pill is a click as before. The idle "Mini" pill becomes a button whose only press is the hold. When the
+  controls fold, focus returns to the Island app's frame (its pill keeps its own focus inside).
+  Tests: `apps/island/test/hold.test.ts`, `sdk/js/test/island.test.ts`, `state/bridgeMsg.test.ts`, `frame/IslandControls.ui.test.ts`.
+- Not built: per-platform surfaces (the notch, the Windows/Linux float, the tray) are the host's and were not touched. The
+  Island app's pill press is tested through its model and handlers (the app has no DOM test environment); its browser test
+  (`apps/island/test/ui.browser.mjs`, needs Chrome) was not extended.
 
 ## The run on the phone (`mobile.html#live-run`, "The run as a Live Activity"; core Labs `runcard`, off by default)
 - Built as the Companion's web version only. The native iOS Live Activity, the island and the Android ongoing notification need a

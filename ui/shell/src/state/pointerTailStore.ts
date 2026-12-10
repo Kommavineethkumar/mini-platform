@@ -9,7 +9,8 @@
 //           what the sidebar's Stop run does
 //   Steer   one line to an Agent run through the Agent's own `agent.run.steer.v1`, run as the person like any action the
 //           command bar runs, so the usual rules and approvals apply; nothing new is let in
-//   Open    an entry, and the actions an entry declared, routed exactly as the island routes them (state/islandActivities.ts)
+//   Open    an entry lands in the pane that owns it, or splits beside the focused pane (the island card's rule, `landThen`), and
+//           is opened there; the actions an entry declared are routed exactly as the island routes them (state/islandActivities.ts)
 //   Review  an approval is only a mark: it opens the shell's approval card (or Requests); the tail never answers one
 // While the window is not focused, and on touch, the tail is not shown and the island is the status, as before.
 import { computed, signal } from "@preact/signals";
@@ -23,6 +24,7 @@ import { sidebarCommand } from "../frame/sidebar/commands";
 import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext } from "./audience";
 import { activityNow, activityState, routeAct } from "./islandActivities";
+import { landThen } from "./islandControlsStore";
 import { presented } from "./islandPresented";
 import { labPointerTail } from "./labSignals";
 import {
@@ -53,6 +55,8 @@ export interface TailDeps {
   route: (op: "open" | "action", key: string, action?: string) => void;
   /** Open a run's chat (its row's own activate). */
   openRun: (row: SbEntry) => Promise<unknown>;
+  /** Land in `appId`'s pane (the focused one when it is the app's, else its first), or split beside the focused pane, then `then`. */
+  land: (appId: string, then: () => unknown) => Promise<void>;
 }
 
 export const tailDeps: TailDeps = {
@@ -75,6 +79,7 @@ export const tailDeps: TailDeps = {
   steer: (runId, text, id) => api.invoke({ action: STEER_ACTION, input: { task: runId, text, id } }),
   route: (op, key, action) => { routeAct(routeEnv, op, key, action, activityState.peek(), islandEntries.peek(), audienceContext.peek()); },
   openRun: (row) => sidebarCommand(row, "activate"),
+  land: (appId, then) => landThen(appId, then),
 };
 let deps: TailDeps = tailDeps;
 /** Test hook: swap the geometry and what the actions call. */
@@ -97,8 +102,14 @@ export const tailSteer = signal<string | null>(null);
 /** The folded tail's size, measured by the view. */
 export const tailSize = signal<Size>({ w: 150, h: 28 });
 
-/** The tail takes the island's place: the lab is on, the window is focused, and the main pointer is not a finger. */
-export const tailShown = computed(() => labPointerTail.value && tailFocused.value && !coarsePointer.value && !tabletMode.value);
+/**
+ * The tail can be the status in this window: the lab is on, the main pointer is a mouse or pen (not a finger) and the window is
+ * not in tablet mode. Only then are app frames asked to say where the pointer is and to pass Shift+Esc on (`tail.watch`); on
+ * touch, with a coarse pointer or in tablet mode the island is the status, and Shift+Esc stays the app's.
+ */
+export const tailWatched = computed(() => labPointerTail.value && !coarsePointer.value && !tabletMode.value);
+/** The tail takes the island's place: it can be the status here (`tailWatched`) and the window is focused. */
+export const tailShown = computed(() => tailWatched.value && tailFocused.value);
 /** What it shows: the island's own list, the Agent's runs named. */
 export const tailList = computed<TailItem[]>(() => tailItems(presented(), runsFrom(entries.value), activityNow.value));
 
@@ -280,11 +291,22 @@ export async function steerItem(item: TailItem, text: string): Promise<boolean> 
   }
 }
 
-/** Open an entry where it lives; an approval opens the shell's approval card (or Requests). Never answers anything. */
+/**
+ * Open an entry where it lives: it lands in the pane that owns it (the focused pane when it is the app's, else the app's first
+ * pane) or, with none open, splits beside the focused pane, and only then is it opened there, the rule the island card's Open
+ * uses (state/islandControlsStore.ts `landThen`). An approval opens the shell's approval card (or Requests) as before, and Mini's
+ * own entries have no pane to land in. Never answers anything.
+ */
 export function openItem(item: TailItem): void {
   closeTail();
-  if (item.activity) deps.route("open", item.activity);
-  else if (item.run) void deps.openRun(item.run.entry).catch(failToast);
+  const key = item.activity, run = item.run;
+  const go = key ? () => deps.route("open", key) : run ? () => deps.openRun(run.entry) : null;
+  if (!go) return;
+  if (item.kind === "approval" || item.appId.startsWith("core")) {
+    try { void Promise.resolve(go()).catch(failToast); } catch (e) { failToast(e); }
+    return;
+  }
+  void deps.land(item.appId, go).catch(failToast);
 }
 
 /** One of the actions an entry declared, routed exactly as the island routes it. */
@@ -348,18 +370,22 @@ function listen(win: Window): () => void {
 
 let stopWire: (() => void) | null = null;
 /**
- * Follow the lab: while it is on, every app frame is told to say where the pointer and the caret are (`tail.watch`), the shell's
- * own window is listened to, and the tail parks until the pointer moves. Off, frames are told to stop, the listeners go, and
- * everything is forgotten. With the lab never on nothing is sent and nothing listens. Idempotent; called once at start.
+ * Follow the lab: while it is on and the tail can show here (`tailWatched`), every app frame is told to say where the pointer
+ * and the caret are (`tail.watch`); while it is on, the shell's own window is listened to, and the tail parks until the pointer
+ * moves. Off (or in tablet mode, or on touch), frames are told to stop; off, the listeners go and everything is forgotten. With the lab never on nothing is sent and nothing listens. Idempotent; called once at start.
  */
 export function wirePointerTail(): void {
   if (stopWire) return;
   handleCentrally("tail.at", (ctx, msg) => tailFromFrame(ctx.itemId, msg));
+  // Frames are asked only where the tail can show: with the lab on in tablet mode or on touch they are told to stop, so they
+  // neither report positions nor take Shift+Esc (the app keeps it).
   let was = false;
-  let unlisten: (() => void) | null = null;
-  const unsub = labPointerTail.subscribe((on) => {
+  const unsubWatch = tailWatched.subscribe((on) => {
     if (on || was) broadcast({ type: "tail.watch", on });
     was = on;
+  });
+  let unlisten: (() => void) | null = null;
+  const unsub = labPointerTail.subscribe((on) => {
     unlisten?.(); unlisten = null;
     resetState();
     if (on) {
@@ -368,7 +394,7 @@ export function wirePointerTail(): void {
       place();
     }
   });
-  stopWire = () => { unsub(); unlisten?.(); unlisten = null; };
+  stopWire = () => { unsubWatch(); unsub(); unlisten?.(); unlisten = null; };
 }
 
 /** Test hook: stop following and forget everything. */

@@ -117,6 +117,14 @@ describe("island and link messages (one dispatcher for the shell, PL-22)", () =>
     expect(ok({ mini: 1, type: "island.act", op: "tap", key: "k", action: "pause" })).toEqual({ type: "island.act", op: "tap", key: "k", action: "pause" });
     expect(ok({ mini: 1, type: "island.start" })).toEqual({ type: "island.start" });
   });
+
+  it("validates island.hold: a gesture phase and nothing else", () => {
+    for (const phase of ["start", "held", "end"]) expect(ok({ mini: 1, type: "island.hold", phase })).toEqual({ type: "island.hold", phase });
+    expect(ok({ mini: 1, type: "island.hold" })).toBeNull();
+    expect(ok({ mini: 1, type: "island.hold", phase: "open" })).toBeNull();
+    // Whatever else is sent along (a position, a key, an entry) is dropped.
+    expect(ok({ mini: 1, type: "island.hold", phase: "held", x: 4, key: "a/b", action: "approve" })).toEqual({ type: "island.hold", phase: "held" });
+  });
   it("hands link.* to the link parser and drops malformed ones", () => {
     expect(ok({ mini: 1, type: "link.hello", link: "island.activities", role: "provider", version: "1.0.0", features: ["compact"] }))
       .toMatchObject({ type: "link.hello", role: "provider" });
