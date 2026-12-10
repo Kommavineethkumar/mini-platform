@@ -781,10 +781,10 @@ this build puts the value in words and in one safe write.
   Mini is locked or shared. With the lab off the widget is Up next, unchanged.
 - Safety: nothing new is written except the layout choice on this device; no new source is read; the widget reads the
   same local keys as before.
-- Not built: Due dates as flags on the river (the sketch's second marker row; tasks stay in the side list); calling
+- Not built here (flags and the gallery preview came in the next follow-up): calling
   events check-ins by anything but their length (a 15-minute standup is an island); a check-in from the Check-in app's
-  own recurring checks (that would be a new source for Schedule); the compact form at another width than 560px; the
-  widget's gallery preview still shows Up next. packages/catalog.json is not repacked here.
+  own recurring checks (that would be a new source for Schedule); the compact form at another width than 560px.
+  packages/catalog.json is not repacked here.
 - Code: apps/schedule/src/river.ts (`isBuoy`, `buoysOf`, `buoyLabel`, `parseLayout`, `layoutFor`, `LAYOUT_KEY`,
   `nextIslands`, `islandsWords`), RiverView.tsx (buoys, the across geometry, `NextIslands`), App.tsx (the remembered
   direction, today's occurrences), widgets.ts (`islandsWidget`), worker.ts, manifest.json (setting and widget wording),
@@ -793,6 +793,43 @@ this build puts the value in words and in one safe write.
   (buoys, layout, islands, motion across), river.ui.test.tsx (buoy name and dialog, across with Plan here and Undo, the
   remembered direction, the narrow pane, keyboard direction, drop across), widgets.test.ts (the islands widget and the
   worker's switch).
+
+### Follow-up: due dates as flags and the widget's gallery preview (same lab, still off by default)
+
+- Due dates as flags (the sketch's second marker row): the Team board tasks Schedule already reads for "Tasks due" (the
+  same `teamboard.tasks.list.v1` answer; nothing new is read) that are due on the day the river shows (today, on today's
+  river) stand on the bank as flags: on the left bank down the pane, on the top bank across, at the time they are due.
+  A due date that also says a time (`2024-02-05T15:00`, with a space, seconds or a zone) keeps it (`dueMinuteOf` in
+  overlays.ts; a zone is turned into local time and kept only while it stays on the same local day; midnight reads as a
+  date alone, since many tools write a bare date that way); a date alone stands at the end of the river. Like a buoy, a
+  flag is a point: it never breaks open water or narrows the river and is not an island; a flag with a time widens the
+  window to its hour, one at the end of the day never does. Finished tasks (the board's last column) are not flags.
+- A flag is a button named "Due: Ship the docs at 3 PM" or "Due: Write the release notes by the end of the day". It is
+  read-only on the river: pressing it (click, Enter or Space) only picks that task for Plan here, the same pick as the
+  side list's (both show it pressed; pressing again lets it go). On a day that has passed it stays reachable and named
+  but marked unavailable (`aria-disabled`) and picks nothing. The side list now says "Due at 3 PM" for a task with a time.
+  Nothing about a flag moves, so there is nothing for reduced motion to stop (a test holds every `.river-flag` rule to
+  no animation or transition).
+- The widget's gallery preview: while the lab is on, the Widget Gallery (and an app's Library page) previews Schedule's
+  Up next card as "Next two islands", with the worker's own words ("45 minutes free before the next island", "30 minutes
+  free between them") and the private row still marked private. The card keeps the widget's own name; only its preview
+  follows the lab. The shell reads Schedule's `labsRiver` the way Settings › Labs does (`readLab`), only when Schedule is
+  installed; a Library card for a Schedule that is not installed shows Up next as declared. The preview is static: no
+  action is run to draw it.
+- Safety: unchanged. No new source, no new write: a flag picks, it never changes a task or an event; the gallery reads
+  one app setting on this device.
+- Not built: dragging a flag itself into open water (drag the task from the list, or pick the flag and choose Plan here);
+  flags for overdue tasks or for tasks due later in the week (they stay in the side list); flags in the narrow pane's
+  compact form (they are in the whole day behind "Show the whole day"); the gallery does not follow the lab live while it
+  is open (it reads it again each time it loads). Not seen in a running Mini.
+- Code: apps/schedule/src/overlays.ts (`dueMinuteOf`, `dueMinute`), river.ts (`RiverTask.at`, `flagsOf`, `flagLabel`,
+  `flagReach`), RiverView.tsx (flags, the due time in the list), the `.river-flag` rules in styles.css, manifest.json
+  (setting wording); ui/shell/src/state/widgetsModel.ts (`withLabPreviews`, `ISLANDS_PREVIEW`, `previewTitle`),
+  pages/widgets/Gallery.tsx (reads the lab, draws `previewTitle`); the Labs sentence in state/labs.ts and search words in
+  pages/settings/search.ts. Tests: apps/schedule/test/overlays.test.ts (due times), river.test.ts (flags, their names,
+  the window, no motion), river.ui.test.tsx (flags down and across, their names, focus, picking for Plan here and
+  planning, the passed day); ui/shell/src/state/widgetsModel.test.ts and pages/tests/widgets.ui.test.ts (the preview
+  with the lab on and off).
 
 ## Memory as a notebook (`agent.html`; CRITIQUE row: ChatGPT/Claude memory manager. Injection hold is a good detail, not a new idea.)
 

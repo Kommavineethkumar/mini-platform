@@ -52,7 +52,7 @@ describe("boardOverlays", () => {
     // A zone is turned into local time, and kept only while it stays on the same local day as the date written.
     const local = new Date(2024, 1, 5, 14, 45);
     expect(dueMinuteOf(local.toISOString())).toBe(14 * 60 + 45);
-    const out = boardOverlays({ tasks: [{ id: "a", title: "Docs", due: "2024-02-05T15:30" }, { id: "b", title: "Bare", due: "2024-02-05" }] })!;
+    const out = boardOverlays({ tasks: [{ id: "a", title: "Docs", due: "2024-02-05T15:30" }, { id: "b", title: "Bare", due: "2024-02-05" }] }) ?? [];
     expect(out[0]).toMatchObject({ day: "2024-02-05", dueMinute: 15 * 60 + 30 });
     expect(out[1]).not.toHaveProperty("dueMinute");
     // Still a date, not a timed item.

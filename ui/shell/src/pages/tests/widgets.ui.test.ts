@@ -199,7 +199,7 @@ describe("the Widget Gallery", () => {
     const preview = { kind: "timeline", title: "Up next", items: [{ id: "r", title: "Design review", subtitle: "Review", time: 1700000000000, icon: "eye" }] };
     const SCHEDULE = app("dev.mini.schedule", "Schedule", [def("next", "Up next", { placements: ["sidebar", "dashboard"], preview })]);
     apps.value = [NOTES, SCHEDULE];
-    vi.spyOn(api, "widgets").mockResolvedValue([info(NOTES, NOTES.manifest.widgets![0] as never, metric("12", "notes this week")), info(SCHEDULE, SCHEDULE.manifest.widgets![0] as never, preview)]);
+    vi.spyOn(api, "widgets").mockResolvedValue([info(NOTES, NOTES.manifest.widgets?.[0] as never, metric("12", "notes this week")), info(SCHEDULE, SCHEDULE.manifest.widgets?.[0] as never, preview)]);
     let lab: Record<string, unknown> = {};
     const settings = vi.spyOn(api, "settings").mockImplementation(async () => lab);
     const chip = () => card("dev.mini.schedule/next").querySelector(".wg-chip-t")?.textContent;
@@ -207,7 +207,8 @@ describe("the Widget Gallery", () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
     expect(chip()).toBe("Up next");
-    await act(async () => { card("dev.mini.schedule/next").querySelector<HTMLButtonElement>('[aria-label="Medium"]')!.click(); });
+    const medium = () => card("dev.mini.schedule/next").querySelector<HTMLButtonElement>('[aria-label="Medium"]')?.click();
+    await act(async () => { medium(); });
     expect(card("dev.mini.schedule/next").textContent).toContain("Review");
     expect(card("dev.mini.schedule/next").textContent).not.toContain("free before the next island");
     expect(settings).toHaveBeenCalledWith("dev.mini.schedule");
@@ -218,7 +219,7 @@ describe("the Widget Gallery", () => {
     await settle();
     expect(chip()).toBe("Next two islands");
     // At the medium size the rows show their words.
-    await act(async () => { card("dev.mini.schedule/next").querySelector<HTMLButtonElement>('[aria-label="Medium"]')!.click(); });
+    await act(async () => { medium(); });
     expect(card("dev.mini.schedule/next").textContent).toContain("45 minutes free before the next island");
     // The card keeps the widget's own name; only its preview follows the lab. Nothing is run to draw it.
     expect(card("dev.mini.schedule/next").querySelector(".wg-head .tt")?.textContent).toBe("Up next");
