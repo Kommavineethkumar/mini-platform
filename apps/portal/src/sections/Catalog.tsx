@@ -202,6 +202,12 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
   const [mode, setMode] = useState<"file" | "path">("file");
   const [file, setFile] = useState<File | null>(null);
   const [path, setPath] = useState("");
+  const latestPath = useRef(path);
+  const editPath = (value: string) => {
+    if (phase.current !== "open") return;
+    latestPath.current = value;
+    setPath(value);
+  };
   type Audience = { kind: "user" | "project" | "workspace" | "org"; target: string; availability: "available" | "required" };
   const [audience, setAudience] = useState<Audience>({ kind: "user", target: "", availability: "available" });
   const latestAudience = useRef(audience);
@@ -241,7 +247,7 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
         if (!/\.minipkg$/i.test(file.name)) { setErr("The file must end in .minipkg. Build one with “mini app pack”."); return; }
         r = await uploadPackage(s.account, file, { scopeKind: kind, scopeId, availability: avail });
       } else {
-        const p = path.trim();
+        const p = latestPath.current.trim();
         if (!/^(\/|[a-zA-Z]:[\\/])/.test(p)) { setErr("Enter the full path of the file, starting with / (or a drive letter on Windows)."); return; }
         if (!/\.minipkg$/i.test(p)) { setErr("The file must end in .minipkg."); return; }
         r = await publishPackage({ path: p, account: s.account, scope: { kind, id: scopeId }, availability: avail });
@@ -269,7 +275,7 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
           <div class="hint">A .minipkg built with “mini app pack”.</div>
         </div>
       ) : (
-        <Field label="File path on this computer" mono value={path} placeholder="/path/to/app.minipkg" onInput={setPath} onEnter={submit} hint="Mini reads the file on this computer and uploads it to the portal." />
+        <Field label="File path on this computer" mono value={path} disabled={busy} placeholder="/path/to/app.minipkg" onInput={editPath} onEnter={submit} hint="Mini reads the file on this computer and uploads it to the portal." />
       )}
       <div style={{ display: "grid", gridTemplateColumns: kind === "workspace" || kind === "project" ? "1fr 1fr" : "1fr", gap: "var(--sp-35)" }}>
         <Select label="Who gets it" value={kind} disabled={busy} onChange={(kind) => changeAudience({ kind, target: "", availability: "available" })} options={[{ value: "user", label: "Only me (private)" }, { value: "project", label: "A project" }, { value: "workspace", label: "A workspace" }, { value: "org", label: `Everyone in ${s.org.name}` }]} />
