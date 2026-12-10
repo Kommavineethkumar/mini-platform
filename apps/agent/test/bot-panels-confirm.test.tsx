@@ -27,6 +27,11 @@ const S = { sessions: {}, runs: {} } as unknown as UiState;
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const mount = (node: preact.VNode) => { const root = document.createElement("div"); document.body.appendChild(root); act(() => render(node, root)); return root; };
 const byText = (t: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
+const buttonText = (t: string): HTMLButtonElement => {
+  const b = byText(t);
+  if (!b) throw new Error(`No button "${t}"`);
+  return b;
+};
 const byLabel = (t: string) => document.querySelector<HTMLElement>(`[aria-label="${t}"]`);
 const field = (text: string) => [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith(text))?.querySelector("input") as HTMLInputElement;
 const dialog = () => document.querySelector('[role="alertdialog"]');
@@ -139,7 +144,7 @@ it("claims Run all once and stops the entire batch after the Stop button", async
   const held = new Promise<BotTestOutput>(resolve => { done = resolve; });
   mocked.runSandbox.mockReturnValue(held);
   mount(<TestBench c={C} s={S} conv={conv(cases)} />);
-  const all = byText("Run all cases")!;
+  const all = buttonText("Run all cases");
   await act(() => { all.click(); all.click(); byLabel("Run test case: Second fixture")!.click(); });
   try {
     expect(mocked.runSandbox).toHaveBeenCalledExactlyOnceWith(C, expect.objectContaining({ id: "b1" }), { testCaseId: "a" }, expect.any(AbortSignal));
@@ -163,8 +168,8 @@ it("starts a confirmed Bot action once and allows an explicit retry after refusa
   const confirm = vi.fn<() => Promise<void>>().mockReturnValueOnce(held).mockResolvedValue(undefined);
   const cancel = vi.fn();
   mount(<Confirm title="Remove test fixture?" confirmLabel="Remove fixture" onConfirm={confirm} onCancel={cancel} />);
-  const button = byText("Remove fixture") as HTMLElement;
-  const cancelButton = byText("Cancel") as HTMLElement;
+  const button = buttonText("Remove fixture");
+  const cancelButton = buttonText("Cancel");
   await act(() => {
     button.click();
     button.click();
@@ -182,9 +187,9 @@ it("does not start a Bot action after Cancel even before the review rerenders", 
   const confirm = vi.fn();
   const cancel = vi.fn();
   mount(<Confirm title="Remove test fixture?" confirmLabel="Remove fixture" onConfirm={confirm} onCancel={cancel} />);
-  const button = byText("Remove fixture") as HTMLElement;
+  const button = buttonText("Remove fixture");
   await act(() => {
-    (byText("Cancel") as HTMLElement).click();
+    buttonText("Cancel").click();
     button.click();
   });
   expect(cancel).toHaveBeenCalledTimes(1);

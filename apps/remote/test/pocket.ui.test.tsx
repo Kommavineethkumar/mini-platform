@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { RemoteCommand, RemoteSnapshot } from "../src/protocol";
 import type { RemoteSource, SourceListener } from "../src/client";
-import { POCKET_PREFS_KEY } from "../src/pocket";
+import { POCKET_PREFS_KEY, POCKET_USE_KEY } from "../src/pocket";
 import { RemoteApp } from "../src/ui/App";
 // The phone view is loaded on demand in the app; loading it here first keeps that wait short and steady.
 import "../src/ui/Mobile";
@@ -28,8 +28,8 @@ const stops = () => [...host.querySelectorAll<HTMLButtonElement>(".pocket-stop")
 const kk = () => must($<HTMLButtonElement>(".pocket-k"), "Pocket button");
 const stop = (i: number) => must(stops()[i], `stop ${i}`);
 
-function snap(on: boolean, shell: Partial<RemoteSnapshot["shell"]> = {}): RemoteSnapshot {
-  const base = fixtureSnapshot({}, shell);
+function snap(on: boolean, shell: Partial<RemoteSnapshot["shell"]> = {}, over: Partial<RemoteSnapshot> = {}): RemoteSnapshot {
+  const base = fixtureSnapshot(over, shell);
   const remote = { ...REMOTE, settingsValues: { ...REMOTE.settingsValues, labsPocket: on } };
   return { ...base, contextBoundActions: true, apps: base.apps.map((a) => (a.id === REMOTE.id ? remote : a)) } as RemoteSnapshot;
 }
@@ -195,5 +195,117 @@ describe("Pocket Mini on the phone remote", () => {
     await mountWith(snap(true));
     expect($(".m-strip")?.className).toContain("pocket-docked hand-left");
     expect($(".pocket")?.className).toContain("hand-left");
+  });
+
+  const labels = () => stops().map((s) => s.querySelector(".pocket-label")?.textContent);
+  const invokes = () => sent.filter((c) => c.op === "invoke_action") as unknown as { action: string; input: Record<string, unknown> }[];
+  const saved = () => JSON.parse(localStorage.getItem(POCKET_USE_KEY) ?? "null");
+
+  it("orders the fan by what this person pressed from the fan or the bar, counted on this device only", async () => {
+    await mountWith(snap(true));
+    await click(kk());
+    expect(labels()).toEqual(["New note", "Sync notes", "Empty trash", "Search Notes"]);
+    // From the search sheet (the fan's last stop): Search notes needs details, so the bar's form opens and nothing is sent.
+    await click(stop(3));
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>(".pocket-row")];
+    await click(must(rows().find((r) => r.textContent?.includes("Search notes")), "Search notes row"));
+    expect(document.querySelector('[role="dialog"][aria-label="Search notes"]')).not.toBeNull();
+    expect(invokes()).toEqual([]);
+    await click(must(document.querySelector(".modal-wrap .scrim"), "the form's scrim"));
+    expect(document.querySelector('[role="dialog"][aria-label="Search notes"]')).toBeNull();
+    // And twice from the bar itself.
+    const barSync = () => must([...host.querySelectorAll<HTMLButtonElement>(".tb-scrub .tb-btn.act")].find((b) => b.textContent?.includes("Sync notes")), "bar's Sync notes");
+    await click(barSync());
+    await click(barSync());
+    expect(saved()).toEqual({ "dev.mini.notes": { "act:notes.search.v1": 1, "act:notes.sync.v1": 2 } });
+    await click(kk());
+    expect(labels()).toEqual(["Sync notes", "Search notes", "New note", "Search Notes"]);
+    // A press on the fan counts too, by the bar's own key only: no input is kept.
+    await click(stop(2));
+    expect(saved()["dev.mini.notes"]).toEqual({ "act:notes.search.v1": 1, "act:notes.sync.v1": 2, "tb:new": 1 });
+    expect(JSON.stringify(saved())).not.toContain("text");
+  });
+
+  it("counts nothing from the bar while the switch is off", async () => {
+    await mountWith(snap(false));
+    const barSync = must([...host.querySelectorAll<HTMLButtonElement>(".tb-scrub .tb-btn.act")].find((b) => b.textContent?.includes("Sync notes")), "bar's Sync notes");
+    await click(barSync);
+    expect(invokes().map((c) => c.action)).toEqual(["notes.sync.v1"]);
+    expect(localStorage.getItem(POCKET_USE_KEY)).toBeNull();
+  });
+
+  it("never puts a destructive action first because of use, and it still asks before it runs", async () => {
+    localStorage.setItem(POCKET_USE_KEY, JSON.stringify({ "dev.mini.notes": { "act:notes.purge.v1": 40, "act:notes.sync.v1": 3 } }));
+    await mountWith(snap(true));
+    await click(kk());
+    expect(labels()).toEqual(["Sync notes", "Empty trash", "New note", "Search Notes"]);
+    expect(document.getElementById(must(stop(1).getAttribute("aria-describedby")))?.textContent).toBe("Asks once before it runs");
+    await click(stop(1));
+    expect(invokes()).toEqual([]);
+    expect(document.querySelector('[role="dialog"][aria-label="Empty trash"]')).not.toBeNull();
+  });
+
+  it("forgets what this person used from the search sheet, and the fan goes back to its usual order", async () => {
+    localStorage.setItem(POCKET_USE_KEY, JSON.stringify({ "dev.mini.notes": { "act:notes.sync.v1": 3 }, "dev.mini.terminal": { "tb:clear": 2 } }));
+    await mountWith(snap(true));
+    await click(kk());
+    expect(labels()[0]).toBe("Sync notes");
+    await click(stop(3));
+    const dialog = must(document.querySelector('[role="dialog"][aria-label="Search Notes"]'), "search sheet");
+    expect([...dialog.querySelectorAll(".pocket-row-t")].map((x) => x.textContent)[0]).toBe("Sync notes");
+    expect(dialog.querySelector(".pocket-use")?.textContent).toContain("what you use most on this device comes first");
+    const forget = must([...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Forget what I use"), "Forget what I use");
+    await click(forget);
+    expect(localStorage.getItem(POCKET_USE_KEY)).toBeNull();
+    expect($(".pocket .sr-only[aria-live]")?.textContent).toContain("Forgot what you use on this device");
+    expect([...dialog.querySelectorAll(".pocket-row-t")].map((x) => x.textContent)[0]).toBe("New note");
+    expect(dialog.querySelector(".pocket-use")?.textContent).toContain("Nothing kept");
+    await key(must(dialog.querySelector("input"), "search field"), "Escape");
+    await click(kk());
+    expect(labels()).toEqual(["New note", "Sync notes", "Empty trash", "Search Notes"]);
+  });
+
+  const agentRun = (status: string, extra: Record<string, unknown> = {}) =>
+    snap(true, { activeAppId: "dev.mini.agent" }, { agentRuns: [{ id: "run1", title: "Fix the tests", status, steps: 3, ...extra }] });
+
+  it("while a run is live, leads with the strip's own Pause and Stop, by keyboard too, and the strip keeps its own", async () => {
+    await mountWith(agentRun("running"));
+    // The strip's own controls are still there.
+    const strip = [...host.querySelectorAll<HTMLButtonElement>(".tb-scrub .live .tb-btn.sm")].map((b) => b.textContent);
+    expect(strip).toEqual(["Pause", "Stop"]);
+    await click(kk());
+    expect(labels()).toEqual(["Pause run", "Stop run", "New chat", "Ask the Agent", "Search Agent"]);
+    expect(document.getElementById(must(stop(0).getAttribute("aria-describedby")))?.textContent).toBe("Pauses the agent's run. Runs at once; Resume stays on the bar");
+    expect(document.activeElement).toBe(stops()[0]);
+    await key(stop(0), "ArrowUp");
+    expect(document.activeElement).toBe(stops()[1]);
+    await key(stop(1), "End");
+    expect(document.activeElement).toBe(stops()[4]);
+    // Pause: exactly the strip's call, and never a resume.
+    stop(0).focus();
+    await click(stop(0));
+    expect($(".pocket-arc")).toBeNull();
+    expect(document.activeElement).toBe(kk());
+    expect(invokes()).toEqual([expect.objectContaining({ action: "agent.run.pause.v1", input: { task: "run1" } })]);
+    // Stop: the strip's call too, at one press, as on the strip.
+    await click(kk());
+    await click(stop(1));
+    expect(invokes().at(-1)).toEqual(expect.objectContaining({ action: "agent.run.cancel.v1", input: { task: "run1" } }));
+    expect(invokes()).toHaveLength(2);
+    // Run stops are not counted towards the order.
+    expect(localStorage.getItem(POCKET_USE_KEY)).toBeNull();
+  });
+
+  it("offers no Resume on the fan once the run is paused, and drops the run stops when it ends", async () => {
+    await mountWith(agentRun("paused", { paused: true }));
+    await click(kk());
+    // One run stop, so three of the app's own commands (as on the bar) fit beside it.
+    expect(labels()).toEqual(["Stop run", "New chat", "Ask the Agent", "Pause a run", "Search Agent"]);
+    expect(stops().some((s) => /resume/i.test(s.textContent ?? ""))).toBe(false);
+    // The run ends while the fan is open: its stop goes, and the keyboard stays on a stop.
+    await push(snap(true, { activeAppId: "dev.mini.agent" }, { agentRuns: [{ id: "run1", title: "Fix the tests", status: "done" }] }));
+    expect(labels()).toEqual(["New chat", "Ask the Agent", "Pause a run", "Search Agent"]);
+    expect(stops().filter((s) => s.tabIndex === 0)).toHaveLength(1);
+    expect(invokes()).toEqual([]);
   });
 });

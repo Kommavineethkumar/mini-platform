@@ -6,10 +6,13 @@
 // (inputs and confirmations included).
 import type { ActionLayout } from "./model";
 import { isObj, isZeroInput, needsConfirm, requiredKeys } from "./model";
-import type { RemoteActionSchema } from "./protocol";
+import type { RemoteActionSchema, RemoteAgentRun } from "./protocol";
 
 /** Stops on the arc, the search stop included. */
 export const POCKET_STOPS = 4;
+/** Stops on the arc while a run is live for the followed app: the run's own stops lead, then commands, then search. One
+ *  more than usual, so a command still shows beside Pause and Stop; any more and the arc's first pill leaves a 390 px screen. */
+export const POCKET_STOPS_LIVE = 5;
 /** The arc's radius, in px from the button's centre. */
 export const ARC_RADIUS = 190;
 /** The arc runs from near the horizontal (first stop) up to near the vertical (the search stop), in degrees, for a
@@ -49,7 +52,12 @@ export interface PocketCommand {
   asks: boolean;
 }
 
-export type PocketStop = { kind: "command"; command: PocketCommand } | { kind: "search"; more: number };
+/** The live run's own controls on the fan: the strip's Pause and Stop, exactly (same call, same feedback key). */
+export type RunOp = "pause" | "stop";
+export type PocketStop =
+  | { kind: "command"; command: PocketCommand }
+  | { kind: "run"; op: RunOp; run: RemoteAgentRun }
+  | { kind: "search"; more: number };
 
 const ICON: Record<PocketKind, string> = { pin: "star", topbar: "zap", quick: "zap", input: "edit" };
 
@@ -95,20 +103,124 @@ export function pocketCommands(layout: ActionLayout): PocketCommand[] {
   return out;
 }
 
-/** The fan: up to three of the likeliest commands, then the search stop, always last. */
-export function pocketFan(commands: readonly PocketCommand[], stops = POCKET_STOPS): PocketStop[] {
-  const n = Math.max(0, stops - 1);
+/**
+ * The fan: the live run's stops first (when there are any), then up to three of the likeliest commands (two while a run
+ * is live), then the search stop, always last.
+ */
+export function pocketFan(commands: readonly PocketCommand[], stops = POCKET_STOPS, run: readonly PocketStop[] = []): PocketStop[] {
+  const total = run.length ? Math.max(stops, POCKET_STOPS_LIVE) : stops;
+  const n = Math.max(0, total - 1 - run.length);
   const shown = commands.slice(0, n);
-  return [...shown.map((command): PocketStop => ({ kind: "command", command })), { kind: "search", more: commands.length - shown.length }];
+  return [...run, ...shown.map((command): PocketStop => ({ kind: "command", command })), { kind: "search", more: commands.length - shown.length }];
+}
+
+const isPausedRun = (r: RemoteAgentRun) => !!r.paused || r.status === "paused";
+
+/**
+ * The live run's stops on the fan: Pause and Stop, as on the strip. They only narrow what the agent is doing, so a run
+ * that is already paused offers Stop alone: its Resume stays on the strip, and nothing here resumes or approves.
+ */
+export function runStops(run: RemoteAgentRun | null | undefined): PocketStop[] {
+  if (!run) return [];
+  const stop: PocketStop = { kind: "run", op: "stop", run };
+  return isPausedRun(run) ? [stop] : [{ kind: "run", op: "pause", run }, stop];
+}
+
+/** The strip's own feedback key for a run stop (`run:<id>:pause`, `run:<id>:stop`), so the spinner and check are shared. */
+export const runStopKey = (s: { op: RunOp; run: RemoteAgentRun }) => `run:${s.run.id}:${s.op}`;
+
+// ---------------------------------------------------------------- ranking by use (this device only)
+
+/** Where the press counts are kept on this device: counts per app and per bar key, nothing else (no inputs, no times). */
+export const POCKET_USE_KEY = "mini.remote.pocket.use";
+/** Caps, so the counts stay small: apps kept, commands kept per app, and the most one count may reach. */
+export const USE_MAX_APPS = 24;
+export const USE_MAX_KEYS = 48;
+export const USE_MAX_COUNT = 500;
+
+/** appId -> the bar's feedback key (`tb:<id>`, `act:<id>`) -> how many times this person pressed it on this device. */
+export type PocketUse = Record<string, Record<string, number>>;
+
+const KEY_RE = /^(tb|act):[^\s]{1,160}$/;
+const total = (m: Record<string, number>) => Object.values(m).reduce((a, b) => a + b, 0);
+
+/** Whatever was stored, as counts: only bar keys with whole positive counts, within the caps. */
+export function normalizePocketUse(v: unknown): PocketUse {
+  const out: PocketUse = {};
+  if (!isObj(v)) return out;
+  for (const [appId, m] of Object.entries(v)) {
+    if (!appId || appId.length > 160 || !isObj(m)) continue;
+    const counts: Record<string, number> = {};
+    for (const [k, n] of Object.entries(m)) {
+      if (!KEY_RE.test(k) || typeof n !== "number" || !Number.isFinite(n) || n < 1) continue;
+      counts[k] = Math.min(USE_MAX_COUNT, Math.floor(n));
+    }
+    const kept = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, USE_MAX_KEYS);
+    if (kept.length) out[appId] = Object.fromEntries(kept);
+  }
+  const apps = Object.entries(out).sort((a, b) => total(b[1]) - total(a[1])).slice(0, USE_MAX_APPS);
+  return Object.fromEntries(apps);
+}
+
+/**
+ * One press of `key` for `appId`. Counts stay capped: at the top count every count for that app halves (the order holds,
+ * old habits fade); past the key cap the least-pressed other key goes; past the app cap the least-used other app goes.
+ */
+export function recordPocketUse(use: PocketUse, appId: string, key: string): PocketUse {
+  if (!appId || appId.length > 160 || !KEY_RE.test(key)) return use;
+  let counts: Record<string, number> = { ...(use[appId] ?? {}) };
+  counts[key] = (counts[key] ?? 0) + 1;
+  if ((counts[key] ?? 0) >= USE_MAX_COUNT) {
+    counts = Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, Math.floor(n / 2)] as const).filter(([, n]) => n > 0));
+  }
+  const others = Object.entries(counts).filter(([k]) => k !== key).sort((a, b) => a[1] - b[1]);
+  for (const [k] of others.slice(0, Math.max(0, Object.keys(counts).length - USE_MAX_KEYS))) delete counts[k];
+  const next: PocketUse = { ...use, [appId]: counts };
+  const apps = Object.keys(next).filter((id) => id !== appId).sort((a, b) => total(next[a] ?? {}) - total(next[b] ?? {}));
+  for (const id of apps.slice(0, Math.max(0, Object.keys(next).length - USE_MAX_APPS))) delete next[id];
+  return next;
+}
+
+/** Whether pressing it reaches past this device or can't be undone (or its side effect is unknown): never put first by use. */
+const heldBack = (c: PocketCommand) => !c.action || c.action.sideEffect === "destructive" || c.action.sideEffect === "external" || c.asks;
+
+/**
+ * The commands in the order the fan offers them, ranked by what this person pressed on this device. Pins always lead, in
+ * the person's own order. The rest go by how often they were pressed, most first; ties, and everything with no count,
+ * keep today's order, so with no counts nothing moves. Use never promotes an action that asks first (destructive,
+ * external, or the app says so) into the first place: if use alone would put one there, the most used of the others
+ * (or the one that was first anyway) takes it. Every command still keeps its own ask, wherever it lands.
+ */
+export function rankCommands(commands: readonly PocketCommand[], counts: Readonly<Record<string, number>> | undefined): PocketCommand[] {
+  const pins = commands.filter((c) => c.kind === "pin");
+  const rest = commands.filter((c) => c.kind !== "pin");
+  const n = (c: PocketCommand) => counts?.[c.key] ?? 0;
+  if (!rest.some((c) => n(c) > 0)) return [...commands];
+  const ranked = rest.map((c, i) => ({ c, i })).sort((a, b) => n(b.c) - n(a.c) || a.i - b.i).map((x) => x.c);
+  const first = ranked[0];
+  if (!pins.length && first && first !== rest[0] && heldBack(first)) {
+    const j = ranked.findIndex((c) => c === rest[0] || !heldBack(c));
+    if (j > 0) ranked.unshift(...ranked.splice(j, 1));
+  }
+  return [...pins, ...ranked];
 }
 
 export interface ArcPoint { dx: number; dy: number }
 
 /**
+ * The arc's radius for `n` stops: the usual radius, or wider when more stops need it so each still rises a pill's
+ * height above the one before (a live run's fan has five).
+ */
+export function arcRadius(n: number): number {
+  const span = Math.sin((ARC_TO * Math.PI) / 180) - Math.sin((ARC_FROM * Math.PI) / 180);
+  return Math.max(ARC_RADIUS, Math.ceil(((Math.max(1, n) - 1) * ARC_RISE) / span));
+}
+
+/**
  * Where each of `n` stops sits, in px from the button's centre (dy is negative: up). The first stop is nearest the
  * horizontal, the last (search) nearest the vertical. A left thumb mirrors the arc.
  */
-export function arcPoints(n: number, hand: Hand, radius = ARC_RADIUS): ArcPoint[] {
+export function arcPoints(n: number, hand: Hand, radius = arcRadius(n)): ArcPoint[] {
   const out: ArcPoint[] = [];
   const from = Math.sin((ARC_FROM * Math.PI) / 180), to = Math.sin((ARC_TO * Math.PI) / 180);
   for (let i = 0; i < n; i++) {
@@ -154,6 +266,9 @@ export function matchCommands(commands: readonly PocketCommand[], query: string)
 
 /** What a stop says to a screen reader and in its tooltip. */
 export function stopHint(stop: PocketStop, appName: string): string {
+  if (stop.kind === "run") {
+    return stop.op === "pause" ? "Pauses the agent's run. Runs at once; Resume stays on the bar" : "Stops the agent's run. Runs at once, as on the bar";
+  }
   if (stop.kind === "search") return stop.more > 0 ? `Every command for ${appName}, ${stop.more} more` : `Every command for ${appName}`;
   const c = stop.command;
   const tail = c.needsInput ? "Asks for details first" : c.asks ? "Asks once before it runs" : "Runs at once";

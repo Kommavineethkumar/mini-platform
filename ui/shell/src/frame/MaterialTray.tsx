@@ -3,7 +3,8 @@
 // Undo. While a swatch is dragged over the window it previews; letting go there keeps it, anywhere else (or Escape) does not.
 // Theme from a photo opens below: drop or choose a photo, read on this device only (frame/readPhoto.ts), and see every
 // text pair the derived palette was checked on, with what was nudged. Apply stays off, saying why, until every pair passes.
-// The model is state/materials.ts, the live state state/materialsStore.ts; drawn inside the Look panel (frame/QuickStyle.tsx).
+// The model is state/materials.ts, the live state state/materialsStore.ts. One tray, drawn in two places: inside the Look panel
+// (frame/QuickStyle.tsx, `MaterialSection`) and in Settings › Appearance, next to Look (pages/settings/Appearance.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Segmented } from "@mini/kit";
 import "./materialTray.css";
@@ -28,18 +29,39 @@ function Face({ id, photo }: { id: MaterialChoice; photo: ChromePalette | null }
   return <span class="mt-face" data-m={id} style={style} aria-hidden="true"><span class="mt-aa">Aa</span></span>;
 }
 
+/** Where a tray is drawn. Each place has its own element ids, so both can be on screen at once; they share one live state. */
+export type TrayPlace = "quickstyle" | "settings";
+/** The element that holds a tray: over it a dragged swatch does not preview (the Look panel, or the tray's own box in Settings). */
+const HOLDER = '.qs, [data-material-tray="settings"]';
+
+/** Quick Style's Material section: a heading over the shared tray. */
 export function MaterialSection() {
+  return (
+    <section class="qs-sec mt" aria-labelledby="qs-h-material">
+      <h3 class="qs-h" id="qs-h-material">Material</h3>
+      <MaterialTray place="quickstyle" />
+    </section>
+  );
+}
+
+/**
+ * The Material tray, the same in Quick Style and in Settings › Appearance: one radio group with one tab stop, a press or the
+ * arrow keys put a material on the window at once, a swatch dragged onto the window previews and a drop keeps it, and every
+ * change has the same Undo for ten seconds (state/materialsStore.ts). Glass's note shows while Glass draws the window.
+ */
+export function MaterialTray({ place }: { place: TrayPlace }) {
   const ref = useRef<HTMLDivElement>(null);
   const [photoOpen, setPhotoOpen] = useState(false);
   const s = materialState.value;
   const undo = materialUndo.value;
   const items: MaterialChoice[] = ["none", ...MATERIALS.map((m) => m.id), ...(s.photo ? ["photo" as const] : [])];
   const mode: Mode = resolvedTheme.value;
+  const ids = trayIds(place);
 
-  // A swatch dragged over the window previews it; over the panel it does not; a drop on the window keeps it.
+  // A swatch dragged over the window previews it; over a tray's own panel it does not; a drop on the window keeps it.
   useEffect(() => {
     const root = document.documentElement;
-    const inPanel = (t: EventTarget | null) => t instanceof Node && !!ref.current?.closest(".qs")?.contains(t);
+    const inPanel = (t: EventTarget | null) => t instanceof Element ? !!t.closest(HOLDER) : t instanceof Node && !!t.parentElement?.closest(HOLDER);
     const mark = (on: boolean) => { if (on) root.setAttribute(DROP_ATTR, ""); else root.removeAttribute(DROP_ATTR); };
     const over = (e: DragEvent) => {
       if (!dragging) return;
@@ -94,16 +116,16 @@ export function MaterialSection() {
   };
 
   // Undo takes its own row away. Focus goes to the tray first: left on a removed button it falls to the page, which
-  // the panel reads as the person leaving and closes.
+  // the Look panel reads as the person leaving and closes (and Settings would lose the person's place).
   const putBack = () => {
     ref.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')?.focus({ preventScroll: true });
     undoMaterial();
   };
 
+  const settings = place === "settings";
   return (
-    <section ref={ref} class="qs-sec mt" aria-labelledby="qs-h-material">
-      <h3 class="qs-h" id="qs-h-material">Material</h3>
-      <div class="mt-tray" role="radiogroup" aria-label="Material" aria-describedby="mt-how" onKeyDown={move}>
+    <div ref={ref} class="mt-host" data-material-tray={place}>
+      <div class="mt-tray" role="radiogroup" aria-label="Material" aria-describedby={ids.how} onKeyDown={move}>
         {items.map((id) => {
           const on = s.choice === id;
           const name = materialName(id);
@@ -119,27 +141,34 @@ export function MaterialSection() {
           );
         })}
       </div>
-      <div class="qs-note" id="mt-how">
+      <div class="qs-note mt-note" id={ids.how}>
         {glassCoversMaterial.value
-          ? "Glass is drawing the window now. A material shows once Glass is off, in Settings › Appearance › Look."
-          : <>Drag onto the window, or press a swatch. Glass is a look, not a material: it lives under <b>Look</b> in Settings › Appearance.</>}
+          ? (settings ? "Glass is drawing the window now. A material shows once Look is Classic again." : "Glass is drawing the window now. A material shows once Glass is off, in Settings › Appearance › Look.")
+          : settings
+            ? <>Drag onto the window, or press a swatch. Glass is a look, not a material: it is the <b>Look</b> above.</>
+            : <>Drag onto the window, or press a swatch. Glass is a look, not a material: it lives under <b>Look</b> in Settings › Appearance.</>}
       </div>
       {undo && (
         <div class="mt-undo" role="status">
           <span class="mt-undo-t">{undo.label}</span>
-          <button type="button" class="qs-btn" onClick={putBack}>Undo</button>
+          <button type="button" class="qs-btn mt-btn" onClick={putBack}>Undo</button>
         </div>
       )}
-      <button type="button" class="qs-btn mt-photo-b" aria-expanded={photoOpen} aria-controls="mt-photo" onClick={() => setPhotoOpen(!photoOpen)}>Theme from a photo…</button>
-      {photoOpen && <PhotoPanel mode={mode} />}
-    </section>
+      <button type="button" class="qs-btn mt-btn mt-photo-b" aria-expanded={photoOpen} aria-controls={ids.photo} onClick={() => setPhotoOpen(!photoOpen)}>Theme from a photo…</button>
+      {photoOpen && <PhotoPanel mode={mode} place={place} />}
+    </div>
   );
+}
+
+/** The ids one tray uses: Quick Style keeps the first ones; Settings gets its own, so both can be open at once. */
+export function trayIds(place: TrayPlace): { how: string; photo: string; why: string } {
+  return place === "settings" ? { how: "mt-set-how", photo: "mt-set-photo", why: "mt-set-why" } : { how: "mt-how", photo: "mt-photo", why: "mt-why" };
 }
 
 type Reading = { state: "idle" } | { state: "reading" } | { state: "failed"; reason: string } | { state: "done"; d: Derivation };
 
 /** Theme from a photo: drop or choose, see each pair, apply only when all pass. */
-export function PhotoPanel({ mode }: { mode: Mode }) {
+export function PhotoPanel({ mode, place = "quickstyle" }: { mode: Mode; place?: TrayPlace }) {
   const [reading, setReading] = useState<Reading>({ state: "idle" });
   const [shown, setShown] = useState<Mode>(mode);
   const [hot, setHot] = useState(false);
@@ -161,16 +190,17 @@ export function PhotoPanel({ mode }: { mode: Mode }) {
   const nudges = d ? (d.light?.nudges.length ?? 0) + (d.dark?.nudges.length ?? 0) : 0;
   const why = reading.state === "idle" ? "Pick a photo." : reading.state === "reading" ? "Reading the photo…" : reading.state === "failed" ? reading.reason : d && !d.ok ? d.reason : "";
   const canApply = !!d?.ok;
+  const ids = trayIds(place);
 
   return (
-    <div class="mt-photo" id="mt-photo">
+    <div class="mt-photo" id={ids.photo}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop target for a photo file; the keyboard path is the Choose a photo button inside it */}
       <div class={`mt-drop${hot ? " hot" : ""}`}
         onDragOver={(e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setHot(true); } }}
         onDragLeave={() => setHot(false)}
         onDrop={(e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); e.stopPropagation(); setHot(false); void take(e.dataTransfer.files[0]); }}>
         <p class="mt-drop-t">Drop your own photo, or choose one. It is read on this device and never uploaded; only the colours taken from it are kept.</p>
-        <label class="qs-btn mt-pick">
+        <label class="qs-btn mt-btn mt-pick">
           <input type="file" accept="image/*" class="sr-only" aria-label="Choose a photo" onChange={(e) => { const f = (e.currentTarget as HTMLInputElement).files?.[0]; void take(f); (e.currentTarget as HTMLInputElement).value = ""; }} />
           Choose a photo…
         </label>
@@ -203,16 +233,16 @@ export function PhotoPanel({ mode }: { mode: Mode }) {
               })}
             </tbody>
           </table>
-          <p class="qs-note">{nudges ? `Checked in Light and Dark. Mini nudged ${nudges} ${nudges === 1 ? "pair" : "pairs"} so text stays readable, which can mute the photo's colour.` : "Checked in Light and Dark. Every pair passed as it was."}</p>
+          <p class="qs-note mt-note">{nudges ? `Checked in Light and Dark. Mini nudged ${nudges} ${nudges === 1 ? "pair" : "pairs"} so text stays readable, which can mute the photo's colour.` : "Checked in Light and Dark. Every pair passed as it was."}</p>
         </>
       )}
 
       <div class="mt-apply">
-        <button type="button" class="qs-btn primary" disabled={!canApply} aria-describedby={why ? "mt-why" : undefined}
+        <button type="button" class="qs-btn mt-btn primary" disabled={!canApply} aria-describedby={why ? ids.why : undefined}
           onClick={() => { if (d?.ok && checkPalette(d.material.light).every((r) => r.pass) && checkPalette(d.material.dark).every((r) => r.pass)) applyPhotoMaterial(d.material); }}>
           Apply theme
         </button>
-        {why && <span class="mt-why" id="mt-why" role={reading.state === "failed" || (d && !d.ok) ? "alert" : undefined}>{why}</span>}
+        {why && <span class="mt-why" id={ids.why} role={reading.state === "failed" || (d && !d.ok) ? "alert" : undefined}>{why}</span>}
       </div>
     </div>
   );
