@@ -127,8 +127,14 @@ export function App() {
     setPasteAsk(null);
   };
   const [neverAsk, setNeverAsk] = useState(false);
-  const [histOpen, setHistOpen] = useState(false);
-  type SnippetReview = { pane: string; target: LiveSession | undefined; epoch: number; draft?: string };
+  type PickerTarget = { pane: string; target: LiveSession | undefined; epoch: number };
+  const [histOpen, paintHistory] = useState<PickerTarget | null>(null);
+  const historyTarget = useRef<PickerTarget | null>(null);
+  const setHistOpen = useCallback((next: PickerTarget | null) => {
+    historyTarget.current = next;
+    paintHistory(next);
+  }, []);
+  type SnippetReview = PickerTarget & { draft?: string };
   const [snipOpen, paintSnippet] = useState<SnippetReview | null>(null);
   const snippetReview = useRef<SnippetReview | null>(null);
   const setSnipOpen = useCallback((next: SnippetReview | null) => {
@@ -272,7 +278,7 @@ export function App() {
     const where = t ? rects(t.layout) : new Map();
     const focus = t?.focus ?? null;
     if (activeRef.current !== focus) {
-      setSnipOpen(null);
+      setHistOpen(null); setSnipOpen(null);
       pasteScope.current++;
       cancelPaste();
       findSeq.current++;
@@ -297,7 +303,7 @@ export function App() {
     }
     if (focus) setBells((b) => { if (!b.has(focus)) return b; const n = new Set(b); n.delete(focus); return n; });
     updateSelection("");
-  }, [attach, updateSelection, setSnipOpen]);
+  }, [attach, updateSelection, setHistOpen, setSnipOpen]);
   useEffect(() => { arrange(); }, [tabs, activeTab, arrange]);
   // The selected tab is always in view: scroll the strip (only the strip) to it when it changes or the strip resizes.
   useEffect(() => {
@@ -499,7 +505,7 @@ export function App() {
       return next;
     });
     setFindTick((n) => n + 1);
-    setHistOpen(false); setSnipOpen(null);
+    setHistOpen(null); setSnipOpen(null);
   };
   const stepFind = (dir: 1 | -1) => {
     if (!findRef.current.open) { openFind(); return; }
@@ -520,27 +526,40 @@ export function App() {
   };
 
   // ---- command history (Ctrl+Alt+R) and snippets: insert a line
+  const focusedPaneNow = () => tabsRef.current.find(tab => tab.key === activeTabRef.current)?.focus;
+  const capturePickerTarget = () => {
+    const pane = activeRef.current;
+    return pane && pane === focusedPaneNow() ? { pane, target: activeLive(), epoch: pasteScope.current } : null;
+  };
+  const currentPickerTarget = (review: PickerTarget) => {
+    if (review.pane !== focusedPaneNow() || review.pane !== activeRef.current || review.target !== activeLive()
+      || review.epoch !== pasteScope.current || !lookingRef.current || endedRef.current.has(review.pane)) return;
+    return review.target;
+  };
   const openHistory = () => {
-    if (!activeRef.current) return;
+    const target = capturePickerTarget();
+    if (!target) return;
     if (findRef.current.open) { activeLive()?.clearFind(); setFind((f) => ({ ...f, open: false, index: -1, count: 0 })); }
     setSnipOpen(null);
-    setHistOpen(true);
+    setHistOpen(target);
   };
-  const closeHistory = () => { setHistOpen(false); activeLive()?.focus(); };
-  const pickHistory = (command: string) => { setHistOpen(false); activeLive()?.insert(command); };
-  const focusedPaneNow = () => tabsRef.current.find(tab => tab.key === activeTabRef.current)?.focus;
+  const closeHistory = () => { setHistOpen(null); activeLive()?.focus(); };
+  const pickHistory = (review: PickerTarget, command: string) => {
+    const s = historyTarget.current === review ? currentPickerTarget(review) : undefined;
+    if (!s) return;
+    setHistOpen(null);
+    s.insert(command);
+  };
   const openSnippets = (draft?: string) => {
-    const pane = activeRef.current, target = activeLive();
-    if (!pane || pane !== focusedPaneNow()) return;
-    setHistOpen(false);
-    setSnipOpen({ pane, target, epoch: pasteScope.current, draft });
+    const target = capturePickerTarget();
+    if (!target) return;
+    setHistOpen(null);
+    setSnipOpen({ ...target, draft });
   };
   const pickSnippet = (review: SnippetReview, text: string, run: boolean) => {
-    if (!review.target || snippetReview.current !== review || review.pane !== focusedPaneNow() || review.pane !== activeRef.current
-      || review.target !== activeLive() || review.epoch !== pasteScope.current || !lookingRef.current
-      || endedRef.current.has(review.pane)) return;
+    const s = snippetReview.current === review ? currentPickerTarget(review) : undefined;
+    if (!s) return;
     setSnipOpen(null);
-    const s = review.target;
     // A multi-line or running snippet goes in as typed input; a single line to edit first goes in like a paste.
     if (!run && !text.includes("\n")) s.insert(text); else { s.type(snippetInput(text, run)); s.focus(); }
   };
@@ -998,7 +1017,7 @@ export function App() {
                 onPointerDown={startDrag(d)} onDblClick={() => setTabs(tabsRef.current.map((x) => (x.key === tab.key ? { ...x, layout: equalize(x.layout) } : x)))} />
             ))}
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
-            {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={pickHistory} onClose={closeHistory} />}
+            {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
             {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
