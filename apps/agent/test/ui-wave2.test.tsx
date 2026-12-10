@@ -266,6 +266,25 @@ describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while 
     expect(discard).toHaveBeenCalledExactlyOnceWith(old.id);
   });
 
+  it("keeps the last loaded Tasks when reading runs fails and safely retries", async () => {
+    const { c } = await setup();
+    const saved = run("saved-task", { title: "Previously loaded work", startedAt: Date.now() - 100 });
+    const read = vi.spyOn(c.store, "listRuns").mockResolvedValue([runSummary(saved)]);
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain(saved.title));
+    read.mockRejectedValueOnce(new Error("Storage unavailable"));
+    await act(async () => { await c.loadTasks(); });
+    expect(root.textContent).toContain("Couldn’t load tasks");
+    expect(root.textContent).toContain("Showing the last loaded list");
+    expect(root.textContent).toContain(saved.title);
+    const next = run("new-task", { title: "Current work", startedAt: Date.now() });
+    read.mockResolvedValue([runSummary(next)]);
+    await act(() => { need(btn("Retry"), "retry Tasks read").click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain(next.title));
+    expect(root.textContent).not.toContain(saved.title);
+    expect(root.textContent).not.toContain("Couldn’t load tasks");
+  });
+
   it("refreshes once per burst of run events and leaves no timer behind; closed, it does nothing", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const interval = vi.spyOn(globalThis, "setInterval");
