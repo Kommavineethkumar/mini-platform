@@ -19,6 +19,7 @@ export interface DoorConnect {
   f: ConnectForm;
   go: () => void | Promise<void>;
   busy: boolean;
+  editVersion?: { current: number };
   error?: string;
   /** Counts the joins the person stopped while they were still waiting (Cancel, or Escape). */
   stopped?: number;
@@ -27,7 +28,7 @@ export interface DoorConnect {
 export type DoorStage =
   | { stage: "form" }
   | { stage: "reading" }
-  | { stage: "door"; model: DoorModel; preview?: InvitePreview; portalUrl: string; accepted: boolean };
+  | { stage: "door"; model: DoorModel; preview?: InvitePreview; portalUrl: string; accepted: boolean; editVersion?: number };
 
 /** Whether the main button opens the door instead of joining at once: the lab is on and the form is an invite. */
 export const doorApplies = (f: ConnectForm): boolean => labDoor.value && f.mode === "invite";
@@ -54,20 +55,27 @@ export function useDoorGate(c: DoorConnect, opts: { fetcher?: typeof fetch } = {
     abort.current?.abort();
     const ctl = typeof AbortController === "undefined" ? undefined : new AbortController();
     abort.current = ctl;
+    const editVersion = c.editVersion?.current;
     setS({ stage: "reading" });
     const r = await fetchInvitePreview(portalUrl, inv.token, opts.fetcher ?? fetch, ctl?.signal);
     if (!live.current || abort.current !== ctl) return;
+    if (c.editVersion?.current !== editVersion) { notNow(); return; }
     const model = doorModel({ portalUrl, ...(r.ok ? { preview: r.preview } : { previewProblem: r.reason }) });
-    setS({ stage: "door", model, preview: r.ok ? r.preview : undefined, portalUrl, accepted: false });
+    setS({ stage: "door", model, preview: r.ok ? r.preview : undefined, portalUrl, accepted: false, editVersion });
   };
   /** Back to the form. Nothing was joined or saved. */
   const notNow = () => { accepted.current = false; abort.current?.abort(); abort.current = undefined; setS({ stage: "form" }); };
   /** The person's own press: the existing join, exactly as the old button ran it. */
   const accept = async () => {
     if (s.stage !== "door" || c.busy) return;
+    if (c.editVersion?.current !== s.editVersion) {
+      if (!accepted.current) notNow();
+      return;
+    }
     accepted.current = true;
-    setS({ ...s, accepted: true });
-    await c.go();
+    const joining = c.go();
+    setS({ ...s, accepted: true, editVersion: c.editVersion?.current });
+    await joining;
   };
   // A join that fails goes back to the form, where the existing error and the field it names are shown.
   useEffect(() => {
