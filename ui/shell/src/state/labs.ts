@@ -654,12 +654,13 @@ export const LABS: readonly Lab[] = [
   // Settings hub: Materials, not themes (settings.html#materials). Quick Style gets a tray of swatches (Paper, Slate, Linen) that
   // colour the shell's chrome (sidebar, top band, pane heads) as a second axis beside Light and Dark, by press or by dragging
   // a swatch onto the window, with Undo; and Theme from a photo, read on this device only, every text pair checked for
-  // contrast before it can apply (state/materials.ts, materialsStore.ts, frame/MaterialTray.tsx).
+  // contrast before it can apply (state/materials.ts, materialsStore.ts, frame/MaterialTray.tsx). The same tray sits next to Look in
+  // Settings › Appearance, and runtime and pop-out windows wear the material on their bar (frame/PopWindow.tsx).
   {
     id: "materials",
     name: "Materials, not themes",
-    sentence: "Quick Style gets a tray of materials, Paper, Slate and Linen, that colour Mini's sidebar, top band and pane heads while apps keep their own colours. Press one or drag it onto the window, with Undo. Or pick a photo: it is read on this device and never uploaded, and Mini only applies the colours it takes from it once every text on them passes a contrast check.",
-    where: "Quick Style (⌘⇧L, Ctrl+Shift+L elsewhere) › Material",
+    sentence: "Quick Style and Settings › Appearance get a tray of materials, Paper, Slate and Linen, that colour Mini's sidebar, top band, pane heads and the bar of every window of its own, while apps keep their own colours. Press one or drag it onto the window, with Undo. Or pick a photo: it is read on this device and never uploaded, and Mini only applies the colours it takes from it once every text on them passes a contrast check.",
+    where: "Quick Style (⌘⇧L, Ctrl+Shift+L elsewhere) › Material, or Settings › Appearance › Material",
     switch: { kind: "core", key: "labs.materials" },
   },
   // Apps hub: Focus dims the world (apps.html#focus-dim; CRITIQUE: it owns the notification hold, Quiet focus is its "one pane lit"
@@ -1065,6 +1066,33 @@ export function wireLabs(): void {
   });
 }
 
+const followed = new Set<LabId>();
+/**
+ * A window that does not follow every lab (a runtime or pop-out window, which never calls `wireLabs`) follows just this one
+ * core lab: read now, and again whenever the host says the labs changed. Every other lab stays as it was in that window.
+ * Idempotent per lab; nothing to do where `wireLabs` already follows them all.
+ */
+export function followCoreLab(id: LabId): void {
+  const sig = CORE_SIGNALS[id];
+  if (!sig || wired || followed.has(id)) return;
+  followed.add(id);
+  let seq = 0;
+  const pull = async () => {
+    const mine = ++seq;
+    try {
+      const on = coreLabsFrom((await api.coreSettings()) as Record<string, unknown>)[id] === true;
+      if (mine === seq) sig.value = on; // a newer read started meanwhile: its answer is the fresh one
+    }
+    catch { /* offline or an older host: the switch stays as it is (off at start) */ }
+  };
+  void pull();
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => typeof k === "string" && (k === "labs" || k.startsWith("labs.")))) void pull();
+  });
+}
+
 /** Read a lab's switch from the host. */
 export async function readLab(lab: Lab): Promise<boolean> {
   const dflt = lab.defaultOn === true;
@@ -1086,6 +1114,7 @@ export async function setLab(lab: Lab, on: boolean, saveCore: (key: string, valu
 /** Test hook: forget wiring and turn every shell lab off. */
 export function resetLabsForTest(): void {
   wired = false;
+  followed.clear();
   for (const sig of Object.values(CORE_SIGNALS)) if (sig) sig.value = false;
   labsKnown.value = false;
 }

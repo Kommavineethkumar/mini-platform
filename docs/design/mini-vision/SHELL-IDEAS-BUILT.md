@@ -972,16 +972,33 @@ ui/shell/src/state/labs.ts. Off by default.
 - Reduced motion: the plane changes at once (no transition). Increase contrast (Mini's or the system's): no texture, and the
   quiet inks become the label ink. Forced colours: system colours, no texture. Materials are opaque, so Reduce transparency
   changes nothing.
-- Not built: the material in pop-out runtime windows' bar and in Settings › Appearance (only Quick Style has the tray); a
-  material per Look or per Auto rule; before-first-paint apply (the lab switch is read from core settings, so a kept material
+- Runtime and pop-out windows (follow-up): their bar wears the chosen material too, with its light and dark faces as in the
+  main window, over the same plane, gutter and pane heads (`.shell .pop-bar` joins the ink rules in frame/materials.css, Increase
+  contrast included). Such a window does not follow every lab: it reads `labs.materials` alone from the core settings, again on
+  each `settings.changed` for labs (state/labs.ts `followCoreLab`), and the choice from this device's storage, following the
+  main window through the `storage` event (state/materialsStore.ts `wireMaterialsInWindow`, called by `RuntimeWindow` and
+  `PopWindow`). Liquid Glass still wins where it draws the window (`data-material="liquid"` reaches every window). With the lab
+  off the window carries no material, exactly as before.
+- Settings › Appearance › Material (follow-up): the same tray, next to Look (after Glass on this machine) in the Look group,
+  only while the lab is on. One shared component (frame/MaterialTray.tsx `MaterialTray`, which Quick Style's `MaterialSection`
+  now wraps) and one live state: one radio group with one tab stop, arrows, Home and End, drag onto the window (over the tray
+  itself nothing previews), Theme from a photo, and the same ten-second Undo, in whichever tray is open and on the toast. Glass's
+  note shows while Glass draws the window ("… once Look is Classic again"). Each place has its own element ids, so both trays
+  can be on screen at once; the Settings tray carries its own button and note styles (materialTray.css `.mt-set`), tokens only,
+  because the Look panel's stylesheet loads only with that panel. Settings search: "Material", "Chrome material", "Slate",
+  "Linen" find the row.
+- Not built: a material per Look or per Auto rule; before-first-paint apply (the lab switch is read from core settings, so a kept material
   appears a moment after start); a drag over an app's frame or a native page does not preview (those surfaces do not pass drag
   events to the shell), the drop must land on shell chrome; dropping a photo file depends on the desktop letting file drops reach
   the webview (Choose a photo… always works). Not yet looked at in a running Mini, so the textures' paint cost is unmeasured.
 - Code: ui/shell/src/state/materials.ts (pure: pairs, checks, OKLCH, photo reading, derivation and nudging, storage, apply),
-  state/materialsStore.ts (choice, preview, Undo, wire), frame/MaterialTray.tsx + materialTray.css (tray and photo panel),
-  frame/readPhoto.ts (canvas read), frame/materials.css (the chrome rules); tokens in ui/kit/src/tokens.css; wired in
-  frame/QuickStyle.tsx, frame/Frame.tsx (`wireMaterials`) and main.tsx (CSS). Tests: state/materials.test.ts,
-  state/materialsStore.ui.test.ts, frame/materialTray.ui.test.ts, frame/quickStyle.ui.test.ts, state/labs.ui.test.ts.
+  state/materialsStore.ts (choice, preview, Undo, wire, `wireMaterialsInWindow`), frame/MaterialTray.tsx + materialTray.css
+  (the shared tray and photo panel), frame/readPhoto.ts (canvas read), frame/materials.css (the chrome rules, the windows' bar
+  included); tokens in ui/kit/src/tokens.css; wired in frame/QuickStyle.tsx, pages/settings/Appearance.tsx (`MaterialSetting`),
+  frame/Frame.tsx (`wireMaterials`), frame/PopWindow.tsx (`wireMaterialsInWindow`), state/labs.ts (`followCoreLab`) and
+  main.tsx (CSS). Tests: state/materials.test.ts, state/materialsStore.ui.test.ts, frame/materialTray.ui.test.ts,
+  frame/quickStyle.ui.test.ts, frame/runtimeWindow.materials.ui.test.ts, pages/settings/materialSetting.ui.test.ts,
+  pages/settings/search.test.ts, state/labs.ui.test.ts.
 
 ## Focus dims the world (`apps.html#focus-dim`)
 - Switch: Settings › Labs › Focus dims the world (`labs.focusdim`), off by default. The receiving half only (CRITIQUE.md: it owns

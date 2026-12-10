@@ -1,4 +1,4 @@
-// Appearance: theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar's island.
+// Appearance: look (and, with the Materials lab, the Material tray), theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar's island.
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
 import { useEffect, useState } from "preact/hooks";
 import { Button, ErrorNote, formatShortcut, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextSize, TEXT_SIZES, type MotionPref, type TextSize, Range } from "@mini/kit";
@@ -23,6 +23,21 @@ import { AutoLookSettings } from "../../frame/AutoLookSettings";
 import { AppLooksSettings } from "./AppLooks";
 import { frameHasTopBar, frameOptionNote, frameSupports, NO_TOP_BAR_NOTE, type SidebarOption } from "../../frame/frames/capabilities";
 import { packById, themePackPref } from "../../state/themePack";
+import { labMaterials } from "../../state/labSignals";
+import { MaterialTray } from "../../frame/MaterialTray";
+
+/**
+ * Materials, not themes (lab `labs.materials`), next to Look: the same Material tray as Quick Style, one shared component and
+ * one live state, so a choice, its Undo and Glass's note read the same in both. Nothing here while the lab is off.
+ */
+export function MaterialSetting() {
+  if (!labMaterials.value) return null;
+  return (
+    <Setting id="material" title="Material" sub="Paper, slate or linen for Mini's sidebar, top band and pane heads, in every window. Apps keep their own colours."
+      help={`Each material has a light and a dark face, and Theme picks which. Theme from a photo is read on this device and never uploaded; only the colours taken from it are kept, once every text on them passes a contrast check. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
+      control={<div class="mt-set"><MaterialTray place="settings" /></div>} />
+  );
+}
 
 export function Appearance(props: PageProps) {
   const cs = useCoreSettings();
@@ -63,6 +78,7 @@ export function Appearance(props: PageProps) {
       <SettingGroup title="Look">
         <LookSetting />
         <GlassHereSetting />
+        <MaterialSetting />
         <Setting id="theme" title="Theme" sub="Light, dark, or follow your Mac."
           control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={switchTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
         {!a11yLab && <>
