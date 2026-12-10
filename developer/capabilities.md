@@ -147,6 +147,26 @@ const res = await fetch(`${mini.hostUrl}${started.service.proxy}/health`, { head
 console.log(res.status);
 ```
 
+### A pane for a helper
+
+To show a helper in a pane (a local dashboard, a simulator, a language server's status), use `createHelper` from `@mini/sdk/helper`. It runs the start, the wait for the port and the failure, and it keeps the last lines the program printed, so your view can say why it did not start and offer **Restart**. Reach the helper only through `helper.fetch` and `helper.wsUrl`: they go through Mini's loopback proxy, which checks your app's token and sandboxes the helper's pages. Do not hand a webview a raw `http://127.0.0.1:{port}` address: any page on the machine can open it, and nothing checks who is asking.
+
+```ts file=examples/hello-panel/src/panel.tsx region=helper-panel
+// Start the helper when the view opens, show each state it goes through, stop listening when the view closes.
+export function usePanelState(host: HelperHost, options: HelperOptions): { helper: Helper; state: HelperState } {
+  const helper = useMemo(() => createHelper(host, options), [host, options]);
+  const [state, setState] = useState<HelperState>(helper.state());
+  useEffect(() => {
+    const off = helper.subscribe(setState);
+    void helper.start();
+    return () => { off(); helper.dispose(); };
+  }, [helper]);
+  return { helper, state };
+}
+```
+
+`examples/hello-panel` is the whole pane: a manifest with one `host.service` command, the three screens (starting, failed with the program's output and Restart, ready), and a test for each.
+
 ## vault
 
 Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, unless the person set an "always allow" rule. Show a waiting state, because the call can take up to two minutes.
