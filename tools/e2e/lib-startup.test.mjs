@@ -41,3 +41,55 @@ setTimeout(() => server.close(), 3000);
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("fixture app installation waits for confirmation and can retry after refusal", { skip: process.platform === "win32", timeout: 8000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "mini-runner-app-test-"));
+  const originalTmp = process.env.TMPDIR;
+  const originalShots = process.env.MINI_SHOTS;
+  let host;
+  try {
+    process.env.TMPDIR = root;
+    process.env.MINI_SHOTS = join(root, "shots");
+    const { startRealHost } = await import("./lib.mjs");
+    const fixture = join(root, "install-review.mjs");
+    await writeFile(fixture, `#!/usr/bin/env node
+import { createServer } from "node:http";
+const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
+let installs = 0;
+let confirms = 0;
+const server = createServer((req, res) => {
+  const reply = (value) => res.end(JSON.stringify(value));
+  res.setHeader("content-type", "application/json");
+  if (req.url === "/api/v1/dev/shell-token") return reply({ token: "fake-test-token" });
+  if (req.url === "/api/v1/local/workspaces") return reply({ id: "fixture" });
+  if (req.url === "/api/v1/contexts/active") return reply({});
+  if (req.url === "/api/v1/apps/install") {
+    installs++;
+    return reply({ status: "review", review: { id: "fixture-review", capabilities: [] } });
+  }
+  if (req.url === "/api/v1/apps/install/confirm") {
+    if (++confirms === 1) res.statusCode = 503;
+    return reply({});
+  }
+  if (req.url === "/fixture-counts") return reply({ installs, confirms });
+  res.statusCode = 404;
+  reply({});
+});
+server.listen(port, "127.0.0.1", () => console.log("Mini host running"));
+`, { mode: 0o700 });
+    host = await startRealHost(fixture, root);
+    const app = "dev.mini.test";
+    const counts = async () => (await fetch(host.url + "/fixture-counts")).json();
+    const refused = await Promise.allSettled([host.install(app), host.install(app)]);
+    assert.deepEqual(refused.map(result => result.status), ["rejected", "rejected"]);
+    assert.deepEqual(await counts(), { installs: 1, confirms: 1 });
+    await Promise.all([host.install(app), host.install(app)]);
+    await host.install(app);
+    assert.deepEqual(await counts(), { installs: 2, confirms: 2 });
+  } finally {
+    if (host) { await host.stop(); await host.close(); }
+    if (originalTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = originalTmp;
+    if (originalShots === undefined) delete process.env.MINI_SHOTS; else process.env.MINI_SHOTS = originalShots;
+    await rm(root, { recursive: true, force: true });
+  }
+});

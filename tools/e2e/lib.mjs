@@ -82,11 +82,19 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
     rmSync(dir, { recursive: true, force: true });
     throw error;
   }
-  const installed = new Set();
-  const install = async (appId) => {
-    if (installed.has(appId)) return; installed.add(appId);
-    const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(packageDir, `${appId}.minipkg`) } });
-    if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+  const installed = new Map();
+  const install = (appId) => {
+    const existing = installed.get(appId);
+    if (existing) return existing;
+    const request = (async () => {
+      const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(packageDir, `${appId}.minipkg`) } });
+      if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+    })().catch((error) => {
+      installed.delete(appId);
+      throw error;
+    });
+    installed.set(appId, request);
+    return request;
   };
   const host = {
     url, shellToken: token, workspace, workspaceId: ws.id, install, binary, log: () => out,
