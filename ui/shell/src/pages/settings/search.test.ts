@@ -42,6 +42,7 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "dark at night")[0]).toMatchObject({ value: "appearance", row: "auto-look" });
     expect(searchSettings(SECTIONS, "sundown")[0]).toMatchObject({ value: "appearance", row: "auto-look" });
     expect(searchSettings(SECTIONS, "start page")[0]).toMatchObject({ value: "general", row: "start-page" });
+    expect(searchSettings(SECTIONS, "new tab start page")[0]).toMatchObject({ value: "general", row: "start-page" });
     expect(searchSettings(SECTIONS, "replay tour")[0]).toMatchObject({ value: "general", row: "welcome-tour" });
     expect(searchSettings(SECTIONS, "start in the strip")[0]).toMatchObject({ value: "general", row: "start-in-strip" });
     expect(searchSettings(SECTIONS, "launcher strip")[0]).toMatchObject({ value: "general", row: "start-in-strip" });

@@ -2,6 +2,10 @@
 // (an older host answers 404; a dev host or a test double may answer with something that is not a bootstrap).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The New tab start page asks the Browser's frame for a blank tab, as ⌘T does (flow ACC-22).
+const notifyView = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../frame/appCommand", () => ({ notifyView, appCommand: vi.fn(async () => null) }));
+
 type Answer = { status: number; body: unknown };
 const calls: string[] = [];
 let responses: Record<string, unknown> = {};
@@ -154,5 +158,25 @@ describe("restored panes", () => {
     const { s } = await boot();
     expect(s.layout.value.items.map((i) => `${i.appId}/${i.viewId}`)).toEqual(["core/settings", "dev.mini.notes/main"]);
     expect(s.resumeInfo.value?.paneNames).toEqual(["Settings", "dev.mini.notes"]);
+  });
+});
+
+describe("the start page", () => {
+  it("New tab opens the Browser and asks it for a blank tab (flow ACC-22)", async () => {
+    notifyView.mockClear();
+    const settings = { ...BOOTSTRAP.settings, "general.startPage": "newtab" };
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, settings, apps: [appEntry("dev.mini.notes"), appEntry("dev.mini.browser")] };
+    const { s } = await boot();
+    const browser = s.layout.value.items.find((i) => i.appId === "dev.mini.browser");
+    expect(browser?.viewId).toBe("main");
+    expect(notifyView).toHaveBeenCalledWith(browser?.id, "browser.newTab");
+  });
+
+  it("New tab with no Browser opens nothing extra", async () => {
+    notifyView.mockClear();
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, settings: { ...BOOTSTRAP.settings, "general.startPage": "newtab" } };
+    const r = await boot();
+    expect(loaded(r).panes).toEqual(["dev.mini.notes/main"]);
+    expect(notifyView).not.toHaveBeenCalled();
   });
 });

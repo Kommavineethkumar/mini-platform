@@ -3425,3 +3425,42 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   menu bar popover and the app menu (⌘Q) is the host's and does not ask. The clipboard scope's own "Clear clipboard
   history" buttons still clear on the press. BUILD.md's two rows still say Partial (that file is generated). Not looked at
   in a running Mini window.
+
+## Flows ACC-10 and ACC-22: say which workspace you switched to, and a New tab start page (`start.html#flow=ACC-10`, `#flow=ACC-22`; on by default, no Labs entry)
+
+- Found on main: Next and Previous workspace were already palette commands with default keys (Ctrl+Shift+] and
+  Ctrl+Shift+[ on every platform, plus Alt+Shift+Arrow outside text fields and a two-finger swipe on the sidebar), and
+  the keys were in Settings › Shortcuts. Missing: anything after the switch said where you landed; the ⌘/ sheet named the
+  keys only as fixed words; the switcher menu had no Next or Previous. Settings › General › Start page had no New tab, and
+  the organisation-locked row read "Your organization decides…".
+- Built, ACC-10: every step (key, palette, switcher menu, swipe) goes through `stepWorkspace`, which, once the switch has
+  landed, raises one toast that names the workspace now open, which way the step went and the key that goes back, as the
+  mock writes it: "Atlas · Next workspace. Press Ctrl+Shift+[ to go back." (⌃⇧[ on a Mac). The key is the person's own
+  binding now, and the sentence is left out when they removed it. Quick steps replace the toast rather than stack one per
+  workspace; a failed switch says only why (the existing failure toast). Toasts sit in a polite live region, so a screen
+  reader hears it without being cut off. The switcher menu gains Next workspace and Previous workspace (with their keys,
+  only when there is more than one workspace), and the ⌘/ sheet lists both by their keys as they are now. The mock's
+  ⌃⌥←/→ is kept as Ctrl+Shift+[/]: Ctrl+Alt+Arrow is already pane arrangement.
+- Built, ACC-22: the start page choice gains New tab (after the Dashboard, only when the Browser is installed). At start it
+  opens the Browser and asks it for a blank tab, as ⌘T does (the frame's `browser.newTab` command). Choosing any start page
+  says "Saved. Mini opens there next time." Locked by an organisation, the row reads as the mock has it: "Set by your
+  organisation", "Your admin chose this. You can still open a new tab any time.", and beside it a lock with the
+  organisation and its choice ("Fieldwork Studio · Dashboard").
+- On by default: a core flow that fully works in the shell, needs nothing from the Rust host (the host already stores any
+  start page string, and keeps refusing a change while the organisation locks it), sends nothing off the device and gives
+  the agent nothing new.
+- Code: ui/shell/src/state/workspaceStepModel.ts (`switchedWords`, `backCommand`), state/workspaceStep.ts (the toast),
+  frame/sidebar/WorkspaceMenu.tsx (Next and Previous), frame/Overlays.tsx (sheet rows), state/startPage.ts (`NEW_TAB_START`,
+  `startLabel`, `lockedStartLine`, the `newtab` target), state/store.ts (`openNewTabStart` at boot),
+  pages/settings/General.tsx (the option, the Saved toast, the locked copy), pages/settings/search.ts ("New tab start page").
+- Tests: state/workspaceStep.test.ts and state/startPage.test.ts (the words, the option order, the target, the locked
+  line); frame/workspaceSwitch.ui.test.ts (palette Next and Previous with the toast, an organisation's workspace, the polite
+  region, replacing, a moved and a removed key, a failed switch, one workspace, the switcher menu, the ⌘/ sheet);
+  pages/tests/settings.live.test.ts (New tab offered and saved with the toast, none without the Browser, the locked copy);
+  state/storeBootstrap.test.ts (New tab opens the Browser and asks for a blank tab; nothing without the Browser);
+  frame/palette.keyboard.ui.test.ts now expects the two workspace keys on the ⌘/ sheet; search.test.ts the new words.
+- Left: the native menu bar (Rust host) has no Next or Previous workspace item; the menu here is the sidebar's switcher.
+  The host's `home` (a fresh profile with no Dashboard, or an organisation's `newtab` over a Dashboard choice) still opens
+  nothing extra and reads as New tab; making it open a blank tab too would change a fresh profile's first start, so it is
+  left. The mock's New tab line ("A search field and the next few things you might do") belongs to ACC-23's start page,
+  not built here. Not looked at in a running Mini window.
