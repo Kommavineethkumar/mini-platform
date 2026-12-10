@@ -106,3 +106,35 @@ it("does not resend unchanged milestone fields over a teammate's newer edits", a
     root.remove();
   }
 });
+
+it("keeps the milestone draft when a teammate already changed the same field", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let latest: Milestone = { id: "one", title: "Original title", description: "Original notes", dueDate: null, status: "open" };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async (_id, patch) => { latest = { ...latest, ...patch }; return latest; });
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const show = () => act(() => render(<MilestoneManager milestones={[latest]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+    onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+  const edit = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value; field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const submit = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!.click();
+  try {
+    await show();
+    const title = root.querySelector<HTMLInputElement>("#ms-title")!;
+    const notes = root.querySelector<HTMLTextAreaElement>("#ms-desc")!;
+    await act(() => { edit(title, "My draft"); edit(notes, "My new notes"); });
+    latest = { ...latest, title: "Teammate’s title" };
+    await show();
+    await act(async () => { submit(); });
+    expect(save).not.toHaveBeenCalled();
+    expect(title.value).toBe("My draft");
+    expect(notes.value).toBe("My new notes");
+    expect(root.textContent).toContain("Milestone changed since you opened it: title.");
+    await act(() => { edit(title, "Original title"); submit(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { description: "My new notes" });
+    expect(latest.title).toBe("Teammate’s title");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

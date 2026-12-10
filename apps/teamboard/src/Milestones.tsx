@@ -92,16 +92,34 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
       ...(status !== initial.status ? { status } : {}),
     };
   };
+  const conflicts = (patch: MilestonePatch) => {
+    if (!milestone) return [];
+    const initial = initialDraft.current;
+    const changed = <T,>(submitted: T | undefined, original: T, latest: T) =>
+      submitted !== undefined && original !== latest && submitted !== latest;
+    return [
+      changed(patch.title, initial.title.trim(), milestone.title) ? "title" : null,
+      changed(patch.description, initial.description, milestone.description ?? "") ? "description" : null,
+      changed(patch.dueDate, initial.due || null, milestone.dueDate ?? null) ? "target date" : null,
+      changed(patch.status, initial.status, milestone.status) ? "status" : null,
+    ].filter(Boolean);
+  };
   const canSave = (value: typeof draft) => !!value.title.trim() && (!milestone || Object.keys(changes(value)).length > 0);
   const ready = canSave(draft) && !saving;
 
   const save = async () => {
     const submitted = currentDraft.current;
     if (!canWrite || !canSave(submitted) || operation.current) return;
+    const patch = changes(submitted);
+    const conflicting = conflicts(patch);
+    if (conflicting.length) {
+      setError(`Milestone changed since you opened it: ${conflicting.join(", ")}. Your draft is still here. Review the latest milestone before replacing those fields.`);
+      return;
+    }
     const { title, description, due } = submitted;
     begin();
     try {
-      if (milestone) await api.updateMilestone(milestone.id, changes(submitted));
+      if (milestone) await api.updateMilestone(milestone.id, patch);
       else await api.createMilestone({ title: title.trim(), ...(description.trim() ? { description } : {}), ...(due ? { dueDate: due } : {}) });
       onChanged();
       onBack();
