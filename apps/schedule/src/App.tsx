@@ -423,15 +423,25 @@ export function App() {
     const generation = openGen.current;
     const source = roomFor(o.private);
     const workspace = mini.context?.workspace, account = mini.context?.account;
-    const current = () => !!source && generation === openGen.current && source === roomFor(o.private) &&
+    const inScope = () => !!source && generation === openGen.current && source === roomFor(o.private) &&
       workspace === mini.context?.workspace && account === mini.context?.account;
-    if (joinFlight.current === generation || !current()) return;
+    if (joinFlight.current === generation || !inScope()) return;
+    const reviewed = source?.get(o.eventId);
+    const current = () => {
+      if (!inScope() || !reviewed?.value.live || reviewed.pending) return false;
+      const entry = source?.get(o.eventId);
+      return !!entry?.value.live && !entry.pending && entry.seq === reviewed.seq;
+    };
+    if (!current()) {
+      setNotice("This event changed. Review it before joining.");
+      return;
+    }
     joinFlight.current = generation;
     setJoiningAt(generation);
     setNotice(null);
     try {
       const result = await joinInMini(o.eventId, o.repeating, o.value, undefined, current);
-      if (current() && !result.ok) setNotice(result.message);
+      if (inScope() && !result.ok) setNotice(current() ? result.message : "This event changed. Review it before joining.");
     } finally {
       if (joinFlight.current === generation) {
         joinFlight.current = undefined;
