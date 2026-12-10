@@ -1,5 +1,5 @@
-//! WhatsApp Business Cloud API (Meta's Graph API): `GET /{phoneNumberId}`, `POST /{phoneNumberId}/messages`,
-//! and inbound messages by way of a webhook inbox on the portal.
+//! WhatsApp Business Cloud API (Meta's Graph API): `GET /{phoneNumberId}`, `POST /{phoneNumberId}/messages`
+//! (a reply, or a read receipt), and inbound messages by way of a webhook inbox on the portal.
 //!
 //! WhatsApp delivers inbound messages only by calling a public HTTPS address, and a desktop has none. So the
 //! channel keeps one webhook inbox on the portal this Mini is signed in to (docs/PORTAL_API.md § Webhook
@@ -10,7 +10,8 @@
 //! The access token travels only in the `Authorization` header, never in a URL. Every error built here is
 //! made of fixed words, a status and a code; what Meta said is added only with the secrets taken out.
 use super::adapter::{
-    credential, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender, Webhook, MAX_RETRY_AFTER,
+    credential, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender, Webhook,
+    MAX_RETRY_AFTER,
 };
 use super::host::Host;
 use crate::{
@@ -162,13 +163,15 @@ pub struct WhatsApp {
     deadline: Duration,
 }
 
-/// The two things asked of the Graph API.
+/// The three things asked of the Graph API.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ask {
     /// `GET /{phoneNumberId}`
     Number,
-    /// `POST /{phoneNumberId}/messages`
+    /// `POST /{phoneNumberId}/messages`, with a message
     Send,
+    /// `POST /{phoneNumberId}/messages`, with a read receipt
+    Read,
 }
 
 impl Ask {
@@ -176,6 +179,7 @@ impl Ask {
         match self {
             Ask::Number => "phone number lookup",
             Ask::Send => "send",
+            Ask::Read => "mark as read",
         }
     }
 }
@@ -223,7 +227,7 @@ impl WhatsApp {
         }
     }
 
-    /// One Graph call on the phone number; `body` is what a [`Ask::Send`] posts.
+    /// One Graph call on the phone number; `body` is what a [`Ask::Send`] or [`Ask::Read`] posts.
     async fn graph(&self, creds: &Creds, ask: Ask, body: Option<Value>) -> Result<Value, ChannelError> {
         let what = ask.name();
         let http = self.http.as_ref().ok_or_else(|| transient("HTTP client unavailable"))?;
@@ -232,7 +236,7 @@ impl WhatsApp {
             // Pushed as path segments so an id with `/`, `?` or `#` in it cannot reshape the URL.
             let mut segments = url.path_segments_mut().map_err(|()| transient("bad Graph base URL"))?;
             segments.pop_if_empty().push(&creds.phone_number_id);
-            if ask == Ask::Send {
+            if ask != Ask::Number {
                 segments.push("messages");
             }
         }
@@ -520,8 +524,8 @@ fn list(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 
-/// The text messages to `phone_number_id` in one webhook payload. Statuses, other kinds of message and
-/// other numbers of the same app are passed over.
+/// The text and media messages to `phone_number_id` in one webhook payload. Statuses, other kinds of
+/// message and other numbers of the same app are passed over.
 fn inbound(payload: &Value, phone_number_id: &str) -> Vec<Inbound> {
     let mut messages = Vec::new();
     for change in list(&payload["entry"]).iter().flat_map(|entry| list(&entry["changes"])) {
@@ -530,12 +534,24 @@ fn inbound(payload: &Value, phone_number_id: &str) -> Vec<Inbound> {
             continue;
         }
         for message in list(&value["messages"]) {
-            let (Some(id), Some(from), Some(text)) = (message["id"].as_str(), message["from"].as_str(), message["text"]["body"].as_str()) else {
+            let (Some(id), Some(from), Some(kind)) = (message["id"].as_str(), message["from"].as_str(), message["type"].as_str()) else {
                 continue;
             };
-            if message["type"] != "text" || id.is_empty() || from.is_empty() {
+            if id.is_empty() || from.is_empty() {
                 continue;
             }
+            // A text message is its body. A media message is one file, whose caption (if it has one) is the text.
+            let (text, attachments) = if kind == "text" {
+                let Some(body) = message["text"]["body"].as_str() else {
+                    continue;
+                };
+                (body, Vec::new())
+            } else {
+                let Some(file) = media(kind, &message[kind]) else {
+                    continue;
+                };
+                (message[kind]["caption"].as_str().unwrap_or_default(), vec![file])
+            };
             let name = list(&value["contacts"]).iter().find(|contact| contact["wa_id"] == from).and_then(|contact| contact["profile"]["name"].as_str());
             let seconds = message["timestamp"].as_str().and_then(|at| at.parse::<i64>().ok()).or_else(|| message["timestamp"].as_i64());
             messages.push(Inbound {
@@ -546,11 +562,29 @@ fn inbound(payload: &Value, phone_number_id: &str) -> Vec<Inbound> {
                 sender: Sender { id: from.to_owned(), name: name.filter(|name| !name.is_empty()).map(str::to_owned), ..Sender::default() },
                 text: text.to_owned(),
                 sent_at_ms: seconds.and_then(|seconds| seconds.checked_mul(1000)),
-                ..Default::default()
+                attachments,
             });
         }
     }
     messages
+}
+
+/// The file of a media message of `kind` (`image`, `audio`, `video`, `document`, `sticker`), or `None` for
+/// any other kind of message and for a file without an id that can be asked for.
+///
+/// What is kept is the media id, never the address beside it: `GET /{media id}` with the access token
+/// gives a short-lived address, which is fetched with the same token in the `Authorization` header. The
+/// webhook does not say how large the file is; that lookup does (`file_size`).
+fn media(kind: &str, file: &Value) -> Option<Attachment> {
+    let kind = match kind {
+        "image" | "sticker" => AttachmentKind::Image,
+        "audio" => AttachmentKind::Audio,
+        "video" => AttachmentKind::Video,
+        "document" => AttachmentKind::File,
+        _ => return None,
+    };
+    let text = |key: &str| file[key].as_str().filter(|value| !value.is_empty()).map(str::to_owned);
+    Some(Attachment { kind, name: text("filename"), mime: text("mime_type"), size: None, id: text("id").filter(|id| plain(id))? })
 }
 
 /// How long to leave WhatsApp alone after rate-limit error `code`, when it does not say.
@@ -664,6 +698,19 @@ impl ChannelAdapter for WhatsApp {
                 "text": { "body": text, "preview_url": false },
             });
             self.graph(&creds, Ask::Send, Some(body)).await.map(drop)
+        })
+    }
+
+    /// A read receipt: the sender's two ticks turn blue. WhatsApp also marks as read everything earlier in
+    /// the conversation.
+    fn received<'a>(&'a self, token: &'a str, _chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let creds = Creds::read(token)?;
+            if message_id.is_empty() {
+                return Err(transient("not a WhatsApp message id"));
+            }
+            let body = json!({ "messaging_product": "whatsapp", "status": "read", "message_id": message_id });
+            self.graph(&creds, Ask::Read, Some(body)).await.map(drop)
         })
     }
 
@@ -1074,6 +1121,52 @@ mod tests {
         assert_eq!((got[0].sender.name.clone(), got[0].sent_at_ms), (None, None));
     }
 
+    /// [`text_event`] with its one message replaced by a media message of `kind`.
+    fn media_event(id: &str, kind: &str, media: Value) -> Value {
+        let mut event = text_event(PHONE, id, "16505551234", "");
+        event["entry"][0]["changes"][0]["value"]["messages"] =
+            json!([{ "from": "16505551234", "id": id, "timestamp": "1796895005", "type": kind, kind: media }]);
+        event
+    }
+
+    #[test]
+    fn a_media_message_becomes_one_inbound_with_its_file_and_its_caption() {
+        let lookaside = "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1&ext=1&hash=ATtSECRET";
+        let file = |kind, name: Option<&str>, mime: &str, id: &str| Attachment {
+            kind,
+            name: name.map(str::to_owned),
+            mime: Some(mime.into()),
+            size: None,
+            id: id.into(),
+        };
+        for (kind, media, caption, attachment) in [
+            (
+                "image",
+                json!({ "caption": "what is this?", "mime_type": "image/jpeg", "sha256": "abc=", "id": "1003383421387256", "url": lookaside }),
+                "what is this?",
+                file(AttachmentKind::Image, None, "image/jpeg", "1003383421387256"),
+            ),
+            (
+                "document",
+                json!({ "caption": "the contract", "filename": "contract.pdf", "mime_type": "application/pdf", "sha256": "abc=", "id": "2", "url": lookaside }),
+                "the contract",
+                file(AttachmentKind::File, Some("contract.pdf"), "application/pdf", "2"),
+            ),
+            ("audio", json!({ "mime_type": "audio/ogg; codecs=opus", "sha256": "abc=", "id": "3", "url": lookaside, "voice": true }), "", file(AttachmentKind::Audio, None, "audio/ogg; codecs=opus", "3")),
+            ("video", json!({ "mime_type": "video/mp4", "sha256": "abc=", "id": "4" }), "", file(AttachmentKind::Video, None, "video/mp4", "4")),
+            ("sticker", json!({ "mime_type": "image/webp", "sha256": "abc=", "id": "5", "animated": false }), "", file(AttachmentKind::Image, None, "image/webp", "5")),
+        ] {
+            let got = inbound(&media_event("wamid.MEDIA", kind, media), PHONE);
+            assert_eq!(got.len(), 1, "{kind}");
+            assert_eq!((got[0].message_id.as_str(), got[0].chat_id.as_str(), got[0].private), ("wamid.MEDIA", "16505551234", true), "{kind}");
+            assert_eq!(got[0].sender.name.as_deref(), Some("Sheena Nelson"));
+            assert_eq!(got[0].text, caption, "{kind}");
+            assert_eq!(got[0].attachments, [attachment], "{kind}");
+            // The address Meta serves the file from is kept nowhere: only the media id is.
+            assert!(!format!("{got:?}").contains("lookaside"), "{kind}");
+        }
+    }
+
     #[test]
     fn a_message_that_names_a_group_is_not_private() {
         let mut event = text_event(PHONE, "wamid.G", "16505551234", "hello all");
@@ -1097,9 +1190,11 @@ mod tests {
         let mut field = text_event(PHONE, "wamid.C", "16505551234", "hello");
         field["entry"][0]["changes"][0]["field"] = json!("message_template_status_update");
         assert!(inbound(&field, PHONE).is_empty());
-        // An image, a reaction, and a thing that says it is text and has none.
+        // A reaction, a thing that says it is text and has none, and files that cannot be named.
         for message in [
-            json!({ "from": "16505551234", "id": "wamid.D", "timestamp": "1796895005", "type": "image", "image": { "id": "1", "mime_type": "image/jpeg" } }),
+            json!({ "from": "16505551234", "id": "wamid.D", "timestamp": "1796895005", "type": "image", "image": { "mime_type": "image/jpeg" } }),
+            json!({ "from": "16505551234", "id": "wamid.I", "timestamp": "1796895005", "type": "image", "image": { "id": "../1", "mime_type": "image/jpeg" } }),
+            json!({ "from": "16505551234", "id": "wamid.J", "timestamp": "1796895005", "type": "location", "location": { "id": "1", "latitude": 1.0 } }),
             json!({ "from": "16505551234", "id": "wamid.E", "timestamp": "1796895005", "type": "reaction", "reaction": { "message_id": "wamid.out", "emoji": "👍" } }),
             json!({ "from": "16505551234", "id": "wamid.F", "timestamp": "1796895005", "type": "text" }),
             json!({ "from": "16505551234", "id": "wamid.H", "type": "image", "text": { "body": "not really text" } }),
@@ -1514,6 +1609,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn received_marks_the_message_as_read() {
+        let rig = rig().await;
+        rig.graph.reply(&format!("POST /{PHONE}/messages"), 200, json!({ "success": true }));
+        rig.whatsapp.received(&creds(), "16505551234", "wamid.HBgLMTY1MDM4Nzk0MzkVAgASGBQzQTRBNjU5OUFFRTAzODEwMTQ0RgA=").await.unwrap();
+        let calls = rig.graph.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!((calls[0].method.as_str(), calls[0].path.as_str()), ("POST", format!("/{PHONE}/messages").as_str()));
+        assert_eq!(calls[0].authorization, format!("Bearer {ACCESS}"));
+        assert_eq!(calls[0].query, "");
+        assert_eq!(
+            calls[0].body,
+            json!({ "messaging_product": "whatsapp", "status": "read", "message_id": "wamid.HBgLMTY1MDM4Nzk0MzkVAgASGBQzQTRBNjU5OUFFRTAzODEwMTQ0RgA=" })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_read_receipt_is_an_error_with_no_secret_in_it() {
+        let rig = rig().await;
+        let echo = format!("Bad token {ACCESS} for app secret {APP_SECRET}");
+        rig.graph.reply(&format!("POST /{PHONE}/messages"), 400, graph_error(131009, &echo));
+        let error = rig.whatsapp.received(&creds(), "16505551234", "wamid.ONE").await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("WhatsApp mark as read failed (HTTP 400, code 131009): Bad token [token] for app secret [secret]".into()));
+        // No message to name: nothing is asked.
+        let asked = rig.graph.calls();
+        assert!(rig.whatsapp.received(&creds(), "16505551234", "").await.is_err());
+        assert_eq!(rig.graph.calls(), asked);
+    }
+
+    #[tokio::test]
     async fn typing_calls_nothing() {
         let rig = rig().await;
         rig.whatsapp.typing(&creds(), "16505551234").await.unwrap();
@@ -1602,10 +1726,12 @@ mod tests {
         }
         keep(rig.whatsapp.identify(&creds()).await.map(drop));
         keep(rig.whatsapp.send(&creds(), "16505551234", "hi").await);
+        keep(rig.whatsapp.received(&creds(), "16505551234", "wamid.ONE").await);
         // Nobody listening: a request that fails before any answer.
         let nowhere = WhatsApp::with("http://127.0.0.1:9", rig.home.clone(), 150, NEVER);
         keep(nowhere.identify(&creds()).await.map(drop));
         keep(nowhere.send(&creds(), "16505551234", "hi").await);
+        keep(nowhere.received(&creds(), "16505551234", "wamid.ONE").await);
         // Deliveries that are dropped, with words in them that must not be repeated.
         rig.portal.deliver(&url, b"unsigned", None).await;
         rig.poll(None).await;
