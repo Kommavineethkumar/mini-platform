@@ -57,7 +57,7 @@ import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
@@ -73,6 +73,8 @@ import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
+import { settledToast } from "./attention";
+import { toast, toastError } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
@@ -6331,6 +6333,7 @@ export class Controller {
   private onEvent(ev: AgentEvent) {
     switch (ev.type) {
       case "run": {
+        this.toastSettled(ev.run, this.state.runs[ev.run.id]?.status);
         this.set({ runs: { ...this.state.runs, [ev.run.id]: ev.run } });
         this.noteStainSent(ev.run);
         // The loop saves the run as paused when it really holds at a checkpoint: that is when "pausing" becomes "paused".
@@ -6391,6 +6394,15 @@ export class Controller {
       case "island":
         break;
     }
+  }
+
+  /** A run settled while the Agent view is out of sight: tell the person in the shell (src/ui/attention.ts). */
+  private toastSettled(run: Run, was: RunStatus | undefined): void {
+    const chat = this.state.conv?.id === run.conversationId ? this.state.conv : this.state.convs.find((c) => c.id === run.conversationId);
+    const t = settledToast(run, { was, visible: viewVisible(this.shellVisible), bot: !!chat?.bot });
+    if (!t) return;
+    if (t.error) toastError(this, t.text);
+    else toast(this, t.text);
   }
 
   /** A chat was made or removed outside this view's own steps (Passing paper's Copy, src/duplicate.ts): list again here and tell the other Agent panes. */
