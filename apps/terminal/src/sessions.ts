@@ -151,11 +151,9 @@ export function sidebarEntries(list: SessionView[], activeId: string | null, uns
 
 /** The same list with one session's agent replaced (the host's `pty.agent` event), or the list itself when nothing changes. */
 export function applyAgent(list: SessionView[], id: string, agent: AgentInfo | null): SessionView[] {
-  const at = list.findIndex((v) => v.id === id);
-  if (at < 0) return list;
-  const was = list[at]!;
-  if (!agent && !was.agent) return list;
-  return list.map((v, i) => (i === at ? withAgent(v, agent) : v));
+  const was = list.find((v) => v.id === id);
+  if (!was || (!agent && !was.agent)) return list;
+  return list.map((v) => (v === was ? withAgent(v, agent) : v));
 }
 
 /**

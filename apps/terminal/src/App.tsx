@@ -1022,7 +1022,7 @@ export function App() {
         const views = ids.map((id) => sessions?.find((s) => s.id === id));
         const state = views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
         const bell = ids.some((id) => bells.has(id));
-        const ta = tabAgent(views.map((v, k) => ({ agent: v?.agent, unseen: unseen.has(ids[k]!) })));
+        const ta = tabAgent(ids.map((id, k) => ({ agent: views[k]?.agent, unseen: unseen.has(id) })));
         return (
           <div key={t.key} role="tab" tabIndex={0} aria-selected={t.key === activeTab} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
             draggable onDragStart={() => { dragTab.current = i; }} onDragOver={(e) => e.preventDefault()}

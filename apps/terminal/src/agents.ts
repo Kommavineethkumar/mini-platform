@@ -29,7 +29,7 @@ export type AgentId = keyof typeof AGENTS;
 /** The agents a person can map a pattern to (everything but the catch-all). */
 export const KNOWN_AGENT_IDS = (Object.keys(AGENTS) as AgentId[]).filter((id) => id !== "unknown");
 
-const isAgentId = (v: unknown): v is AgentId => typeof v === "string" && Object.prototype.hasOwnProperty.call(AGENTS, v);
+const isAgentId = (v: unknown): v is AgentId => typeof v === "string" && Object.hasOwn(AGENTS, v);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const oneOf = <T extends string>(v: unknown, ok: readonly T[]): T | null => (typeof v === "string" && (ok as readonly string[]).includes(v) ? (v as T) : null);
 /** One line of text from the host: control characters out, runs of space folded, trimmed, capped; nothing left is `null`. */

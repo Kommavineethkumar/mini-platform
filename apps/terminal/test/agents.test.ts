@@ -279,9 +279,13 @@ describe("the manifest's agent alerts", () => {
   });
   it("an alert the watcher raises starts its own activity and no other, named for the agent and the session", () => {
     const { alerts } = watchAgents(NO_WATCH, [{ id: "p1", name: "zsh · work", agent: agent({ status: "waiting", reason: "permission", tool: "Bash" }), viewed: false, front: false }], { waiting: true, done: true });
-    const ev = { source: "app" as const, name: alerts[0]!.name, data: alerts[0]!.data };
+    const [alert] = alerts;
+    const [waiting] = acts;
+    const [trigger] = waiting?.triggers ?? [];
+    if (!alert || !waiting || !trigger) throw new Error("No alert, or no activity for it");
+    const ev = { source: "app" as const, name: alert.name, data: alert.data };
     expect(acts.filter((a) => a.triggers.some((x) => ta.matches(x, ev))).map((a) => a.id)).toEqual(["agent-waiting"]);
-    const card = ta.render(acts[0]!, acts[0]!.triggers[0]!, ev.data, 10_000, "high");
+    const card = ta.render(waiting, trigger, ev.data, 10_000, "high");
     expect(card.title).toBe("Claude Code needs you");
     expect(card.subtitle).toBe("zsh · work");
     expect(card.proactive).toMatchObject({ privacy: "private" });

@@ -12,12 +12,17 @@ const button = (label: string) => {
   if (!el) throw new Error(`Missing control: ${label}`);
   return el;
 };
+const field = <T extends Element>(selector: string): T => {
+  const el = document.querySelector<T>(selector);
+  if (!el) throw new Error(`Missing control: ${selector}`);
+  return el;
+};
 const type = async (text: string) => {
-  const input = document.querySelector<HTMLInputElement>('input[placeholder="^my-agent( |$)"]')!;
+  const input = field<HTMLInputElement>('input[placeholder="^my-agent( |$)"]');
   await act(() => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 const pick = async (value: string) => {
-  const select = document.querySelector<HTMLSelectElement>("select")!;
+  const select = field<HTMLSelectElement>("select");
   await act(() => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
 };
 

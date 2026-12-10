@@ -43,7 +43,6 @@ vi.mock("../src/live", async (actual) => {
     accepting = true;
     ended = false;
     integrated = false;
-    constructor(_: HTMLElement, _o: unknown) {}
     bind(id: string) { this.id = id; fixture.panes.add(id); }
     term = { getSelection: () => "", cols: 80, rows: 24 };
     fullText() { return ""; }
@@ -90,10 +89,16 @@ async function start(sessions: Record<string, unknown>[]) {
   await vi.waitFor(() => expect(root.querySelectorAll('[role="tab"]').length).toBe(sessions.length));
   await act(async () => {});
 }
+const must = <T,>(value: T | null | undefined, what: string): T => { if (value == null) throw new Error(`Missing: ${what}`); return value; };
 const tabs = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
 const tabOf = (text: string) => { const t = tabs().find((el) => el.textContent?.includes(text)); if (!t) throw new Error(`No tab reads ${text}: ${tabs().map((el) => el.textContent).join(" | ")}`); return t; };
-const labelled = (label: string) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((el) => (el.getAttribute("aria-label") ?? el.title) === label || el.textContent?.trim() === label);
+const labelled = (label: string) => must([...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((el) => (el.getAttribute("aria-label") ?? el.title) === label || el.textContent?.trim() === label), label);
 const newTab = () => { const b = [...root.querySelectorAll("button")].find((el) => /^New tab \(/.test(el.getAttribute("aria-label") ?? el.title)); if (!b) throw new Error(`No New tab button: ${[...root.querySelectorAll("button")].map((el) => el.getAttribute("aria-label") ?? el.title).join(" | ")}`); return b; };
+const frontTab = () => must(tabs().find((el) => el.getAttribute("aria-selected") === "true"), "the tab in front");
+/** A tab that is not in front, with the id of its session. */
+const backTab = (ids: string[]) => { const tab = must(tabs().find((el) => el !== frontTab()), "a tab that is not in front"); return { tab, id: must(ids.find((id) => tab.textContent?.includes(id)), "its session") }; };
+const row = (id: string) => must(lastSidebar().find((e) => e.id === id), `sidebar row ${id}`);
+const spawned = () => must(fixture.spawn.mock.calls[0], "a spawn")[0];
 const say = async (id: string, value: unknown) => { await act(async () => { (fixture.on.get("pty.agent") as Handler | undefined)?.({ id, agent: value }); }); };
 interface Row { id: string; title: string; state: Record<string, unknown>; badge?: unknown }
 const lastSidebar = (): Row[] => (fixture.sidebar.mock.calls.at(-1)?.[0] ?? []).map((e) => e as Row);
@@ -107,7 +112,7 @@ it("a tab shows the agent's mark and name, its latest prompt as the title, and t
   expect(tab.querySelector(".tstat")?.className).toContain("working");
   expect(tab.querySelector(".dot")).toBeNull();
   // The other tab is an ordinary shell: no mark, the usual dot.
-  const plain = tabs().find((el) => el !== tab)!;
+  const plain = must(tabs().find((el) => el !== tab), "the other tab");
   expect(plain.querySelector(".tagent, .tstat")).toBeNull();
   expect(plain.querySelector(".dot")).not.toBeNull();
   expect(fixture.trigger).not.toHaveBeenCalled();
@@ -121,44 +126,41 @@ it("a name the person gave the tab still wins over the agent's title", async () 
 
 it("the host's event is applied at once: waiting in a tab that is not in front alerts and marks the sidebar row", async () => {
   await start([shell("one"), shell("two")]);
-  const front = tabs().find((el) => el.getAttribute("aria-selected") === "true")!;
-  const back = tabs().find((el) => el !== front)!;
-  const backId = back.textContent!.includes("one") ? "one" : "two";
+  const { tab: back, id: backId } = backTab(["one", "two"]);
   const calls = fixture.list.mock.calls.length;
   await say(backId, agent({ status: "waiting", reason: "permission", tool: "Bash", detail: "rm -rf build", since: 9_000 }));
   expect(fixture.list.mock.calls.length).toBe(calls);
-  const stat = back.querySelector(".tstat")!;
+  const stat = must(back.querySelector(".tstat"), "the status mark");
   expect(stat.className).toContain("waiting");
   expect(stat.getAttribute("aria-label")).toBe("Claude Code is waiting for permission: Bash");
   expect(back.getAttribute("title")).toContain("Claude Code is waiting for permission: Bash · rm -rf build");
   expect(fixture.trigger).toHaveBeenCalledTimes(1);
-  expect(fixture.trigger.mock.calls[0]!.slice(0, 2)).toEqual(["agent.waiting", { agent: "Claude Code", session: `zsh · ${backId}`, what: "Permission needed: Bash" }]);
-  expect(lastSidebar().find((e) => e.id === backId)!.state).toMatchObject({ agent: true, unread: true });
-  expect(lastSidebar().find((e) => e.id === backId)!.badge).toBeUndefined();
+  expect(must(fixture.trigger.mock.calls[0], "an alert").slice(0, 2)).toEqual(["agent.waiting", { agent: "Claude Code", session: `zsh · ${backId}`, what: "Permission needed: Bash" }]);
+  expect(row(backId).state).toMatchObject({ agent: true, unread: true });
+  expect(row(backId).badge).toBeUndefined();
   // The same state again (the poll catching up) is not a second alert.
   await say(backId, agent({ status: "waiting", reason: "permission", tool: "Bash", detail: "rm -rf build", since: 9_000 }));
   expect(fixture.trigger).toHaveBeenCalledTimes(1);
   // Looking at the tab clears "unread"; the agent leaving removes the marks.
   await act(async () => { back.click(); });
   await say(backId, agent({ status: "done", since: 12_000 }));
-  expect(lastSidebar().find((e) => e.id === backId)!.state.unread).toBeUndefined();
+  expect(row(backId).state.unread).toBeUndefined();
   await say(backId, null);
   expect(back.querySelector(".tagent, .tstat")).toBeNull();
-  expect(lastSidebar().find((e) => e.id === backId)!.state.agent).toBeUndefined();
+  expect(row(backId).state.agent).toBeUndefined();
 });
 
 it("in the tab in front, an agent that needs the person is shown and nothing is sent", async () => {
   await start([shell("one")]);
   await say("one", agent({ status: "waiting", reason: "question", detail: "Which branch?" }));
-  expect(tabs()[0]!.querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is waiting for your answer");
+  expect(frontTab().querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is waiting for your answer");
   expect(fixture.trigger).not.toHaveBeenCalled();
 });
 
 it("with notifications turned off the tab still shows the state and nothing is sent", async () => {
   fixture.settings = { agentNotifyWaiting: false, agentNotifyDone: false };
   await start([shell("one"), shell("two")]);
-  const back = tabs().find((el) => el.getAttribute("aria-selected") !== "true")!;
-  const backId = back.textContent!.includes("one") ? "one" : "two";
+  const { tab: back, id: backId } = backTab(["one", "two"]);
   await say(backId, agent({ status: "waiting", reason: "input" }));
   await say(backId, agent({ status: "failed", error: "Out of credit", since: 9_000 }));
   expect(back.querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code failed: Out of credit");
@@ -180,8 +182,7 @@ it("what the host sends is never trusted: a value that is not an agent is ignore
   await say("one", "working");
   await say("missing", agent({ status: "waiting" }));
   expect(root.querySelector(".tagent, .tstat")).toBeNull();
-  const back = tabs().find((el) => el.getAttribute("aria-selected") !== "true")!;
-  const backId = ["one", "two", "three"].find((id) => back.textContent!.includes(id))!;
+  const { tab: back, id: backId } = backTab(["one", "two", "three"]);
   await say(backId, { status: "exploded", since: "soon" });
   expect(back.querySelector(".tagent")?.getAttribute("aria-label")).toBe("Agent");
   expect(back.querySelector(".tstat")).toBeNull();
@@ -194,7 +195,7 @@ it("a new session is started with shell integration as set and the person's own 
   await start([shell("one")]);
   await act(async () => { newTab().click(); });
   await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalled());
-  expect(fixture.spawn.mock.calls[0]![0]).toMatchObject({ shellIntegration: true, agentPatterns: [{ pattern: "^bot\\b", agent: "codex" }] });
+  expect(spawned()).toMatchObject({ shellIntegration: true, agentPatterns: [{ pattern: "^bot\\b", agent: "codex" }] });
 });
 
 it("with shell integration off a new session says so, and sends no agent commands when there are none", async () => {
@@ -203,19 +204,19 @@ it("with shell integration off a new session says so, and sends no agent command
   await start([shell("one")]);
   await act(async () => { newTab().click(); });
   await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalled());
-  expect(fixture.spawn.mock.calls[0]![0]).toMatchObject({ shellIntegration: false });
-  expect(fixture.spawn.mock.calls[0]![0]).not.toHaveProperty("agentPatterns");
+  expect(spawned()).toMatchObject({ shellIntegration: false });
+  expect(spawned()).not.toHaveProperty("agentPatterns");
 });
 
 it("agent commands saved from the menu are kept and sent to the sessions that are open", async () => {
   await start([shell("one"), shell("gone", { status: "exited", exitCode: 0 })]);
-  await act(async () => { labelled("New tab from a profile")!.click(); });
-  await act(async () => { labelled("Agent commands…")!.click(); });
+  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("Agent commands…").click(); });
   await vi.waitFor(() => expect(document.querySelector('input[placeholder="^my-agent( |$)"]')).not.toBeNull());
-  const input = document.querySelector<HTMLInputElement>('input[placeholder="^my-agent( |$)"]')!;
+  const input = must(document.querySelector<HTMLInputElement>('input[placeholder="^my-agent( |$)"]'), "the pattern field");
   await act(async () => { input.value = "^bot$"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(async () => { labelled("Add")!.click(); });
-  await act(async () => { labelled("Save")!.click(); });
+  await act(async () => { labelled("Add").click(); });
+  await act(async () => { labelled("Save").click(); });
   expect(fixture.update.mock.calls).toEqual([["one", { agentPatterns: [{ pattern: "^bot$", agent: null }] }]]);
 });
 
