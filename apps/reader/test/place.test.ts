@@ -3,8 +3,9 @@
 // to the page that still holds the kept page's words, else the same page number.
 import { describe, expect, it } from "vitest";
 import {
-  docChanged, foldWords, isSpot, loadPlaces, MAX_PINS, pinnable, placeActions, placesKey, placeStateOf, readPlaces, resolveSpot,
-  savePlaces, sidebarEntries, spotAt, spotNote, SPOT_WORDS, withoutPin, withoutSpot, withPin, type PdfSpot, type Places,
+  addMorePlace, canUndoPin, docChanged, foldWords, forgetMorePlace, isSpot, loadPlaces, MAX_MORE_PLACES, MAX_PINS, morePlaceStates, pinnable,
+  placeActions, PLACE_UNDO_MS, placesKey, placeStateOf, readPlaces, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt,
+  spotNote, SPOT_WORDS, undoPin, withoutPin, withoutSpot, withPin, type PdfSpot, type Places,
 } from "../src/place";
 import { jumpOffsets, layoutPages, viewPointAt, type LayoutInput } from "../src/view/layout";
 
@@ -107,7 +108,7 @@ describe("the sidebar row", () => {
     expect(placeStateOf(spot(), { size: 1, mtime: DOC.mtime })).toBe("moved");
     expect(placeStateOf(spot(), null)).toBe("kept");
     expect(placeStateOf(undefined, { size: 1, mtime: 1 })).toBeNull();
-    expect(placeActions("kept").map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
+    expect(placeActions("kept").map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
     expect(placeActions("moved").map((a) => a.id)).toEqual(["place", "unpin", "spot", "forgetSpot"]);
     expect(placeActions(null).map((a) => a.id)).toEqual(["unpin", "spot"]);
   });
@@ -123,6 +124,79 @@ describe("the sidebar row", () => {
     ]);
     expect(must(rows[0]).actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
     expect(JSON.stringify(rows)).not.toMatch(/Durable|"page"|0\.4/);
+  });
+});
+
+describe("more places in one PDF", () => {
+  const A = { path: "papers/spec.pdf", title: "Spec" };
+  const at = (page: number, y = 0.1): PdfSpot => spot({ page, y, x: undefined });
+  const pinned = (): Places => withPin(empty, A, at(3), 1);
+
+  it("keeps up to three more, never one where a place already is, and only once the first spot is kept", () => {
+    expect(addMorePlace(withPin(empty, A, null, 1), A.path, "a", at(5))).toBeNull(); // no first spot yet
+    expect(addMorePlace(pinned(), "other.pdf", "a", at(5))).toBeNull(); // not pinned
+    expect(addMorePlace(pinned(), A.path, "a", at(3, 0.12))).toBeNull(); // the first spot is there
+    expect(addMorePlace(pinned(), A.path, "bad id!", at(5))).toBeNull();
+    let p = must(addMorePlace(pinned(), A.path, "a", at(5)));
+    expect(addMorePlace(p, A.path, "a", at(7))).toBeNull(); // the id is taken
+    expect(addMorePlace(p, A.path, "b", at(5, 0.11))).toBeNull(); // that place is kept
+    p = must(addMorePlace(p, A.path, "b", at(5, 0.8))); // same page, another point: another place
+    p = must(addMorePlace(p, A.path, "c", at(9)));
+    expect(must(p.pins[0]).more?.map((m) => m.id)).toEqual(["a", "b", "c"]);
+    expect(addMorePlace(p, A.path, "d", at(10))).toBeNull(); // four places in all
+    expect(MAX_MORE_PLACES).toBe(3);
+    expect(sameSpot(at(2, 0.5), { ...at(2, 0.5), view: "reflow" })).toBe(false);
+  });
+
+  it("names each by the PDF and its page, where on the page when two share one, and never its words", () => {
+    let p = must(addMorePlace(pinned(), A.path, "a", at(3, 0.9)));
+    p = must(addMorePlace(p, A.path, "b", at(12, 0.4)));
+    const pin = must(p.pins[0]);
+    expect(morePlaceStates(pin, null)).toEqual([
+      { id: "a", name: "Spec, page 3, near the bottom", moved: false },
+      { id: "b", name: "Spec, page 12", moved: false },
+    ]);
+    // The file changed since: each says so, and still offers its way back (its page is found again, as the first spot's is).
+    const states = morePlaceStates(pin, { size: 1, mtime: DOC.mtime });
+    expect(states.every((m) => m.moved)).toBe(true);
+    expect(placeActions("moved", states).map((a) => a.id)).toEqual(["place", "unpin", "spot", "forgetSpot", "place:a", "movedPlace:a", "place:b", "movedPlace:b"]);
+    const rows = sidebarEntries(p, () => "kept");
+    expect(must(rows[0]).actions.map((a) => [a.id, a.label])).toEqual([
+      ["place", "Back to where you were"], ["unpin", "Unpin"], ["spot", "Remember this spot"], ["addPlace", "Keep another place in this PDF"],
+      ["place:a", "Back to Spec, page 3, near the bottom"], ["place:b", "Back to Spec, page 12"],
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/Durable|0\.9|"y"/);
+    // A PDF no longer in the folder offers none of them.
+    expect(must(sidebarEntries(p, () => "missing")[0]).actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
+  });
+
+  it("forgets one with Undo for a minute, while there is room", () => {
+    let p = must(addMorePlace(pinned(), A.path, "a", at(5)));
+    p = must(forgetMorePlace(p, A.path, "a", 100));
+    expect(must(p.pins[0]).more).toBeUndefined();
+    expect(forgetMorePlace(p, A.path, "a", 100)).toBeNull();
+    expect(restoreMorePlace(p, A.path, "a", 100 + PLACE_UNDO_MS + 1)).toBeNull();
+    expect(restoreMorePlace(p, A.path, "zz", 101)).toBeNull();
+    const back = must(restoreMorePlace(p, A.path, "a", 101));
+    expect(must(back.pins[0]).more?.map((m) => m.id)).toEqual(["a"]);
+    expect(must(back.pins[0]).gone).toBeUndefined();
+  });
+
+  it("unpinning keeps what it gave up for a minute, so Undo pins it again with its spots; pinning again by hand ends that", () => {
+    const p = must(addMorePlace(pinned(), A.path, "a", at(5)));
+    const off = withoutPin(p, A.path, 1000);
+    expect(off.pins).toEqual([]);
+    expect(canUndoPin(off, A.path, 1000 + PLACE_UNDO_MS)).toBe(true);
+    expect(undoPin(off, A.path, 1001 + PLACE_UNDO_MS)).toBeNull();
+    const back = must(undoPin(off, A.path, 2000));
+    expect(back.pins).toEqual(p.pins);
+    expect(back.given).toBeUndefined();
+    expect(undoPin(withPin(off, A, null, 1500), A.path, 2000)).toBeNull();
+    // It survives a trip through storage, and a malformed more place or given pin is left out.
+    expect(readPlaces(JSON.parse(JSON.stringify(off)))).toEqual(off);
+    const junk = readPlaces({ v: 1, pins: [{ ...must(p.pins[0]), more: [{ id: "x y", spot: at(2) }, { id: "a", spot: { v: 2 } }] }], given: { pin: { path: "" }, at: 1 } });
+    expect(must(junk.pins[0]).more).toBeUndefined();
+    expect(junk.given).toBeUndefined();
   });
 });
 
