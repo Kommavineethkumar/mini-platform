@@ -3025,3 +3025,159 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   apps/sysmon/test/addOns.test.tsx (the hand-off read strictly, rows marked, the note and closing it, Numbers with the pond on).
 - Left: AK21 itself; an Add-ons order and pause reasons in the settings section (app-kinds.md § 5.1) wait for plugin pausing
   (§ 4.2); a pop-out window counts its own frames, and the Library in the main window does not see them.
+
+## Flow TAB-08: Snooze a tab, pick your own time (`sidebar.html#flow=TAB-08`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): a row's snooze menu (its moon button, or the row menu's
+  Snooze…) with Tonight, Tomorrow Morning, This Weekend and Next Week (`snoozeChoices`), each sending
+  `sidebar.snooze {id, until}` to the Browser, which keeps any time from a second to 366 days ahead (`validSnoozeUntil`),
+  wakes the tab and toasts "… snoozed until …". No way to pick a time of one's own.
+- Built: a fifth choice, "Pick a time…", after a separator. It opens a small panel in the menu's place: the kit's DateField
+  and TimeField (the browser's own inputs, so their keyboard, picker and the person's 12- or 24-hour clock come with them),
+  starting at tomorrow 9:00; the chosen moment said back in the person's clock and zone ("Friday, December 11, 9:00 AM
+  GMT+5:30, in 17 hours", from `Intl`) and "Your time zone: …"; Snooze, Cancel and Back (to the four choices). Snooze with a
+  time that has passed (or this very minute) shows "That time has already passed. Pick a later one." as an alert under the
+  fields, marks them invalid and keeps the panel open; an empty field says "Choose a date and a time." and a time more than a
+  year away "Pick a time within a year." (the Browser would drop it). Editing a field takes the line away; nothing flashes
+  while a time is typed digit by digit. A good time closes the panel and goes through the very `sidebar.snooze {until}`
+  command the four choices use (optimistic snooze, Browser toast, wake). Escape or a press outside closes it without
+  snoozing. The snoozed row now says a picked time's clock in Later and in the Inbox: "Tonight 18:30", "Tomorrow 14:15",
+  "Nov 7 16:00" (the bare "Tonight", "Tomorrow" and "Nov 7" stay for the menu's own 8 PM / 10 PM and 9:00 mornings).
+- The panel is a kit `Popover` with the new `role="dialog"` (ui/kit): labelled "Snooze <title> until", the first field takes
+  focus, arrow keys and letters stay with the fields (a menu would take them), Tab stays inside (`modal`). The peeked
+  sidebar treats focus in it as focus in a menu, so it does not slide away while a time is picked.
+- On by default: it fully works in the shell and the Browser's existing snooze path, needs nothing from the Rust host, sends
+  nothing off the device and gives the agent nothing.
+- Code: ui/shell/src/state/snoozePick.ts (pure: field values, `defaultPick`, `parsePick`, `checkPick`, `pickWords`,
+  `pickAhead`, `zoneName`), frame/sidebar/SnoozePicker.tsx + snoozePick.css, frame/sidebar/rows.tsx (`SnoozeMenu` `onPick`,
+  `MenuAt.pick`), frame/Sidebar.tsx (menu → picker, peek focus), state/sidebarModel.ts (`snoozeLabel`), ui/kit/src/components.tsx
+  (`Popover` `role="dialog"`).
+- Tests: ui/shell/src/state/snoozePick.test.ts (values, default across a year's end, February 30, past, this minute, a
+  year, empty, words and zone, how far ahead), state/sidebarModel.test.ts (a picked time's clock; the 9:00 morning case now
+  built in local time so it holds in any zone), frame/sidebar/snoozePick.ui.test.ts (from a Day row's moon through the menu
+  to the picker and the snooze command, the passed line and recovering from it, empty and too far, Cancel and Back, the
+  fifth item only with a picker, the row's "Snoozed until Tomorrow 14:15"), ui/kit/src/popover.test.tsx (a dialog popover:
+  label, first field focused, arrows and letters left to the field).
+- Left: the mock's Agent-suggested time from the calendar ("after your 5:30 call") and the Undo on the snooze toast are not
+  part of this flow (the toast is the Browser's). The Browser's own snooze menu (apps/browser `SNOOZE_PRESETS`) still has
+  three presets and no picker. Not looked at in a running Mini window: whether WebKit's native date pop-up blurs the window
+  (which would close the panel) is untested; typing in the fields works either way. BUILD.md's TAB-08 row still says
+  "Partial".
+
+## Flow TAB-14: Tabs lens, filter by typing (`sidebar.html#flow=TAB-14`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was stale): a "Filter tabs" search field at the top of the Tabs lens that hid
+  rows whose title did not contain the text (case-folded, not accent-folded), kept the order, listed sunk tabs that matched
+  (Gravity) and showed "N of M tabs match" in a status line drawn only while typing. Not there: matching by site, accents,
+  rows folded into Earlier (they stayed in the fold, unfiltered and uncounted), a "No tabs match" line, the mock's clear
+  button, Escape, arrow keys and Enter.
+- Built: a row matches when every word typed is in its title or its site (the `example.com` the row shows, no `www`, not the
+  path), ignoring case and accents ("cafe" finds "Café", "GITHUB" finds github.com). A row the shell redacted is found only by
+  its placeholder title. Matches keep their order (recency, or weight with Gravity on); rows folded into Earlier that match
+  list after the others, dimmed, and the Earlier fold steps aside while filtering; sunk tabs that match still come last. The
+  line under the field reads "3 of 12 tabs match" or "No tabs match"; it is one polite, atomic live region that is always in
+  the list (empty and visually hidden with no query), so a screen reader hears each new count. Escape clears the field, a
+  second Escape leaves it for the row in front (else the first row); ↓ moves into the matches, ↑/↓ step through the rows of
+  the Tabs lens, ↑ on the first row or Escape on a row while filtering goes back to the field, Enter in the field opens the
+  first match and Enter on a row opens that row. A small "Clear filter" button shows while there is text (the platform's
+  own search cancel mark is hidden so there is one). Alt+↑/↓ still move a row, and a kin thread keeps its own keys. Typing
+  anywhere else, the search pill and ⌘K are unchanged (TAB-28): the field takes no global keys.
+- On by default: it fully works in the shell, needs nothing from the Rust host, keeps nothing (the query lives in the list's
+  own state and clears when the person leaves the Tabs lens), sends nothing anywhere and gives the agent nothing.
+- Code: ui/shell/src/state/tabFilter.ts (pure: `foldText`, `queryWords`, `haystackOf`, `tabMatches`, `filterLens`,
+  `filterLine`), frame/sidebar/Thread.tsx (`tabsView`: the field, the count line, Earlier hits; `listKey`, `filterKey`,
+  `openFirst`, `clearFilter`), frame/sidebar/thread.css (`.sb-filter-x`, `.sb-filter-n`).
+- Tests: state/tabFilter.test.ts (folding, words, site and redacted rows, groups kept in order, the line),
+  frame/sidebar/thread.ui.test.ts ("the Tabs lens filter (TAB-14)": title and site with accents, Earlier searched, the polite
+  count and "No tabs match", Escape twice, the clear button, arrow keys in and out, Enter in the field and on a row, the field
+  only in the Tabs lens and the pill and palette left alone). frame/sidebar/gravity.ui.test.ts now counts the Earlier row in
+  "2 of 4 tabs match" and tells the Gravity announcement apart from the count line.
+- Left: the Day and Stacks lenses have no filter (the flow is the Tabs lens only); snoozed rows under Later are not
+  searched; BUILD.md's TAB-14 row still says Partial. Not looked at in a running Mini window.
+
+## Flow TAB-30: Notes and Recipes put items in the sidebar (`sidebar.html#flow=TAB-30`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Notes and Recipes publish nothing" was stale for Notes): the shell side (rows under
+  their app, subtitles, sparks, `sidebar.activate` to the app) and the Terminal, Team board and Agent publishers. Notes
+  already published its pinned notes (with Pins as places and Kin), but only those, and only after a change to a pinned
+  note. Recipes declared no `shell.sidebar` and published nothing.
+- Built, Notes: besides the pinned notes, the worker publishes a handful (5) of recently edited notes that are not pinned,
+  titles only (no preview, no menu, no kin): of the 10 most recently edited live notes, the unpinned ones, newest first, so
+  the indexed window read gives the same rows as the whole library. It republishes after every create, edit, pin, trash,
+  restore and delete, so the rows follow the list; one note never has two rows (a pinned note is only in the pinned rows).
+  Picking a row opens the note through the existing `sidebar.activate` handler. Its rows stay private (the app declares
+  `privacy: "private"`), so the lock screen and Presenting show placeholders.
+- Built, Recipes: the manifest declares `shell.sidebar` with private rows (auto-granted, no review). The worker publishes one
+  row per recipe (`recipe:<id>`, kind `item`): recipes running now first (`state.loading`, "Running"), then up to 5 run
+  lately, from manual runs and recipe routines' runs, with a fixed word for how it went ("Ran", "Partly done", "Did not
+  finish", "Handed to the Agent"); never inputs, outputs, prompts or summaries. A skipped run, a heartbeat routine and a
+  deleted or hidden recipe have no row. A run is marked under `running:<runId>` from the start of its steps and the mark is
+  dropped at its end whatever happens; it publishes at the start and after the run is remembered, and after a recipe is
+  saved (a new title) or deleted, or a recipe routine deleted. A mark older than 30 minutes is not shown and is dropped, and
+  a view that opens settles a row the host still keeps as Running from such a run. Picking a row opens the recipe in the
+  main view's detail (the sidebar panel hands it to the main view).
+- On by default: it fully works end to end with the existing `sidebar.set` call and contract (no sdk or CONTRACT change),
+  needs nothing from the Rust host (`shell.sidebar` is auto-granted once declared; the bundled refresh picks up the changed
+  manifest), sends nothing off the device and gives the agent nothing new (no new action).
+- Clearing: like Terminal, Team board and Agent, the rows are not cleared when a view closes. The host keeps each app's rows
+  per workspace by design (CONTRACT § 3.4, so they show before the app loads) and purges them on uninstall; what must not
+  outlive its moment, a running recipe, is cleared when its run ends.
+- Code: apps/notes/src/core.ts (`recentEntries`, `RECENT_IN_SIDEBAR`, `RECENT_WINDOW`), src/worker.ts (`publishSidebar`),
+  manifest.json (the reason); apps/recipes/src/sidebar.ts (pure: `recipeEntries`, `rowId`, `recipeOfRow`, `isLive`,
+  `outcomeWord`), src/worker.ts (`execute` with the running mark, `publishSidebar`), src/core.ts (`KEY.running`),
+  src/ui/sidebarRows.ts (`useSidebarRows`, `settledRows`), src/ui/App.tsx, src/ui/Sidebar.tsx, manifest.json.
+- Tests: apps/notes/test/sidebar.test.ts (recent rows: titles only, a handful, the window, ties; the worker keeps them in
+  step through edit, pin, trash, restore and delete), test/places.ui.test.tsx (a recent row opens its note), and the
+  sidebar expectations in test/indexed-list.test.ts and test/large-library.test.ts (pinned then recent rows, same as a
+  full read); apps/recipes/test/sidebar.test.ts (rows, order, one per recipe, stale marks, no run text; the worker shows
+  Running during the steps and the outcome after, clears the mark on a throw, routines, deletes, a missing sidebar never
+  fails a run, private rows), test/sidebar-rows.ui.test.tsx (main view and panel open the recipe, stale Running settled).
+- Left: the mock's "edited 2 min ago" and Recipes' "25 min · 2 ingredients missing" subtitles are not shown (a relative time
+  goes stale in a stored row; the shell's Day layout places rows by `lastActiveAt`). packages/catalog.json keeps the old
+  Notes and Recipes manifests until the next app pack. A routine deleted from the Recipes view (which deletes its history
+  itself) leaves its recipe's row until the next publish. Not looked at in a running Mini window.
+
+## Flows ENG-07 and ENG-08: Engine per site in Settings, and the old-engine warning (`browse.html#flow=ENG-07`, `#flow=ENG-08`; ENG-08 on by default, ENG-07 list behind labs.enginesites, off)
+
+- What was there on main: ENG-07's rule store, menu items ("Always open {host} in …", "Stop opening {host} in …") and lookup
+  order (tab choice → site rule → default) in the Browser (apps/browser/src/engines/model.ts, registry.ts; the rules live in
+  the Browser's own storage.kv under `browser.siteEngines`, per workspace). Nothing in Settings read them, so a rule could only be
+  removed while on that site. ENG-08's host half: the engine row carries `stale` (`ok`/`warn`/`refused`), `staleDays` and
+  `warning` (past 21 days behind upstream Chrome), and past 42 days `available: false` with the refusal in `reason`
+  (crates/mini-host/src/engines/er1.rs, engines/mod.rs). The shell never read `stale`, `staleDays` or `warning`; a refused pack
+  showed only as a grey "Not available" row.
+- Built, ENG-07: Settings › Browser engine › Engine per site lists every rule by site ("harbourline.example · Opens in
+  Chromium"), with Remove for each, and one plain line when there are none (how to add one from the site menu). A rule whose
+  engine is no longer listed keeps its id and says the engine is not on this computer any more, so it can still be removed.
+  Settings reaches the same store the menus write: it mints a Browser token (`POST /apps/dev.mini.browser/token`, the route
+  frames already use) and calls `storage.kv` as the Browser (`api.capAs`). Remove is a compare-and-swap against the value just
+  read, so a rule the Browser saved at the same moment is kept (three tries, then a plain error, never an overwrite; a plain set
+  on a host without compareExchange). The Browser now re-reads its rules on `storage.changed` for that key in its workspace, so
+  open tabs follow at once. Search finds "engine per site", "site engine rules" and "always open this site in".
+- Built, ENG-08: the engine row shows the host's own count as a chip ("23 days behind"; "Refused · 44 days behind") and the
+  host's sentence in a warning banner with one plain line of what to do (past 21 days: it still starts, Mini stops starting an
+  engine more than 42 days behind, look in Library › Updates; past 42: look for an update, or make Built-in the default) and See
+  updates (Library › Updates). A refused row shows the host's reason once, in that banner, instead of the grey line. The default
+  engine reads "Update soon" or "Refused", and a refused default gets a card with See updates and Use Built-in. The switch dialog
+  repeats the warning for a stale pack. No age is worked out in the shell: without the host's `staleDays` the chip has no
+  number, and without the host's words nothing shows.
+- On by default: it uses only routes the host already has, sends nothing off the device (the rules and the engine list are read
+  from the local host), and gives the agent nothing: the list is person-only Settings UI, no action or capability was added.
+- Lab: the ENG-07 list sits behind Labs › "Engine per site, in Settings" (`labs.enginesites`, off). To share one store with the
+  Browser's site menu, Settings takes a Browser token and reads and edits the Browser's own storage as the Browser. The data stays
+  on the device, but the shell acting inside an app's private storage is a new pattern, so it waits for a look before it ships on.
+  With the lab off nothing is read. The ENG-08 warning is on for everyone.
+- Code: ui/shell/src/pages/settings/engineSites.ts (`readSiteRules`, `siteRuleRows`, `browserRulesIo`, `removeSiteRule`),
+  engineLogic.ts (`stalenessOf`, `stalePill`, `staleAdvice`), engine.tsx (`SiteRulesGroup`, the row banner and chip, the default
+  card, the dialog note), api/client.ts (the stale fields on `EngineInfo`, `capAs`), search.ts; apps/browser/src/engines/registry.ts
+  (`rulesChangedElsewhere` and the `storage.changed` listener).
+- Tests: ui/shell/src/pages/settings/engineSites.test.ts (17: reading and listing rules, removal with and without
+  compare-and-swap and under a concurrent save, the Browser token and kv calls, the stale words and chips, no invented age),
+  engineSites.ui.test.ts (11: the list, Remove, the empty line, a gone engine, read and remove errors, the warn and refused rows,
+  the refused default and Use Built-in, the dialog), search.test.ts (the new anchors), pages/tests/engines.ui.test.ts (fixtures
+  now answer the rules read); apps/browser/src/engines/registry.test.ts (re-read on the store's change, and only for its own key,
+  app and workspace).
+- Left: no in-place "Update Chromium" (the shell has no engine-update route; See updates opens Library › Updates); no Undo after
+  Remove (re-add from the site menu); the list shows the current workspace's rules (the store is per workspace) and refreshes
+  when Settings opens, not while a Browser adds a rule; over Relay `capAs` is not relayed, so the list says it could not read
+  the rules; screen 74's "this call needs Chromium" banner is not part of these flows.

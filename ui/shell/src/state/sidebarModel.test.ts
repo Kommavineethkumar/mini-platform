@@ -57,7 +57,13 @@ describe("snooze", () => {
     expect(snoozeLabel(t(16, 30), NOW)).toBe("Today 16:30");
     expect(snoozeLabel(t(9, 0, 25), NOW)).toBe("Tomorrow");
     expect(snoozeLabel(t(9, 0, 26), NOW)).toBe("Mon 9:00");
-    expect(snoozeLabel(t(9, 0, 31) + 7 * 864e5, NOW)).toBe("Nov 7");
+    expect(snoozeLabel(new Date(2026, 10, 7, 9, 0).getTime(), NOW)).toBe("Nov 7"); // a morning at 9:00, in any zone (a clock change falls between)
+  });
+  it("says the clock of a time picked with Pick a time… (flow TAB-08)", () => {
+    expect(snoozeLabel(t(22), NOW)).toBe("Tonight"); // the menu's late Tonight
+    expect(snoozeLabel(t(18, 30), NOW)).toBe("Tonight 18:30");
+    expect(snoozeLabel(t(14, 15, 25), NOW)).toBe("Tomorrow 14:15");
+    expect(snoozeLabel(new Date(2026, 10, 7, 16, 0).getTime(), NOW)).toBe("Nov 7 16:00");
   });
   it("hides snoozed entries everywhere but Day's Later, soonest first", () => {
     const a = tab("Materials — HIG", { snoozedUntil: t(20) });
