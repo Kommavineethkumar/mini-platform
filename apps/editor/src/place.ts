@@ -78,6 +78,21 @@ export interface ForkedFile { path: string; from: string; /** When the copy was 
 /** Copies remembered per workspace (the oldest goes first). */
 export const MAX_FORKS = 100;
 
+/**
+ * Kin `made`: a file an Agent run created through `editor.write.v1`, and the run's chat (`id`, the entry id the Agent's guard
+ * put in `kinFrom`) in the app the host stamped as the caller (`appId`). Written by the worker only (`makerOf` in worker.ts),
+ * in a key of its own beside the places (`madeKey`), so a write never lands over a press in the view or the other way round.
+ * The view reads it when it publishes, and drops a file's maker once the file is gone (`withoutMade`).
+ */
+export interface MadeFile { path: string; appId: string; id: string; /** When the run created it (ms). */ at: number }
+export const MADE_PREFIX = "mini.editor.made.v1:";
+export const madeKey = (workspace: string): string => `${MADE_PREFIX}${encodeURIComponent(workspace)}`;
+/** Files whose maker is remembered per workspace (the oldest goes first). */
+export const MAX_MADE = 200;
+/** The host's limit on a Kin id or app id (crates/mini-host/src/sidebar.rs). */
+const MAX_KIN_ID_BYTES = 200;
+const kinIdOk = (s: unknown): s is string => typeof s === "string" && !!s && s === s.trim() && bytes(s) <= MAX_KIN_ID_BYTES && !/\p{Cc}/u.test(s);
+
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1;
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
@@ -190,6 +205,29 @@ export function withoutFork(places: Places, path: string): Places {
   const { forks: _old, ...rest } = places;
   return forks.length ? { ...rest, forks } : rest;
 }
+
+/** Kept makers read back defensively: a path a row could carry and ids the host could take, the newest per file. */
+export function readMade(raw: unknown): MadeFile[] {
+  const v = raw as { v?: unknown; made?: unknown } | null | undefined;
+  if (!v || typeof v !== "object" || v.v !== 1 || !Array.isArray(v.made)) return [];
+  const out: MadeFile[] = [];
+  for (const m of v.made as Partial<MadeFile>[]) {
+    if (!m || typeof m.path !== "string" || !pinnable(m.path) || !kinIdOk(m.appId) || !kinIdOk(m.id) || typeof m.at !== "number") continue;
+    const at = out.findIndex((x) => x.path === m.path);
+    if (at >= 0) out.splice(at, 1);
+    out.push({ path: m.path, appId: m.appId, id: m.id, at: m.at });
+  }
+  return out.slice(-MAX_MADE);
+}
+
+/** The makers remembering that an Agent run's chat `maker` created `path`; a path or id that could not be a link is left out. */
+export function withMade(made: readonly MadeFile[], path: string, maker: { appId: string; id: string }, now = Date.now()): MadeFile[] {
+  if (!pinnable(path) || !kinIdOk(maker.appId) || !kinIdOk(maker.id)) return [...made];
+  return [...made.filter((m) => m.path !== path), { path, appId: maker.appId, id: maker.id, at: now }].slice(-MAX_MADE);
+}
+
+/** The makers forgetting the files in `paths` (they are gone from the folder). */
+export const withoutMade = (made: readonly MadeFile[], paths: ReadonlySet<string>): MadeFile[] => made.filter((m) => !paths.has(m.path));
 
 /** `places` with its pins replaced (at most MAX_PINS), keeping the pin given up last (for Undo) unless `given` says otherwise (null: none). */
 const withPins = (places: Places, pins: PinnedFile[], given: Places["given"] | null = places.given): Places =>
@@ -396,10 +434,10 @@ export function placeActions(place: PlaceState, more: readonly MorePlaceState[] 
 /** A pinned file as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). Structural type: no imports from the sdk. */
 export interface FileEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: FileKin[] }
 /**
- * Kin (CONTRACT § 3.4 `from`): where a pinned file was opened from this session, another app's row (`opened`), or the pinned
- * file a copy was made from (`forked`, same app). Ids only.
+ * Kin (CONTRACT § 3.4 `from`): where a pinned file was opened from this session, another app's row (`opened`), the pinned
+ * file a copy was made from (`forked`, same app), or the Agent chat whose run created it (`made`, that app). Ids only.
  */
-export interface FileKin { rel: "opened" | "forked"; id: string; appId?: string }
+export interface FileKin { rel: "opened" | "forked" | "made"; id: string; appId?: string }
 
 /** How a pinned file stands now: its place state, or `missing` when the file is no longer in the folder. */
 export type PinStatus = PlaceState | "missing";
@@ -409,13 +447,15 @@ export type PinStatus = PlaceState | "missing";
  * pins share a name); the subtitle its folder, led by "Your spot here moved" when the file lost the kept spot. Never the spot.
  * `kinOf` gives the rows another app opened the file from (Kin), carried as the row's `from`. A copy Passing paper made names
  * the file it was copied from first (`forked`), only while both are in the folder and that file is pinned too: a file unpinned,
- * deleted or moved has no row the sidebar could name, so the link goes.
+ * deleted or moved has no row the sidebar could name, so the link goes. A file an Agent run created names that run's chat next
+ * (`made`, from `madeOf`), while the file is in the folder, as a pinned note Notes keeps does. At most 3 links in all.
  */
 export function sidebarEntries(
   places: Places,
   statusOf: (p: PinnedFile) => PinStatus = () => null,
   kinOf: (path: string) => readonly FileKin[] | undefined = () => undefined,
   moreOf: (p: PinnedFile) => readonly MorePlaceState[] = (p) => morePlaceStates(p, null),
+  madeOf: (path: string) => Pick<MadeFile, "appId" | "id"> | undefined = () => undefined,
 ): FileEntry[] {
   const pins = [...places.pins].reverse();
   const names = new Map<string, number>();
@@ -429,7 +469,9 @@ export function sidebarEntries(
     const sub = status === "missing" ? `Not in the folder now · ${where}` : status === "moved" ? `Your spot here moved · ${where}` : where;
     const original = forkOf.get(p.path);
     const forked: FileKin[] = original && original !== p.path && status !== "missing" && statuses.has(original) && statuses.get(original) !== "missing" ? [{ rel: "forked", id: original }] : [];
-    const from = [...forked, ...(kinOf(p.path) ?? [])].slice(0, 3);
+    const maker = status === "missing" ? undefined : madeOf(p.path);
+    const made: FileKin[] = maker && kinIdOk(maker.appId) && kinIdOk(maker.id) ? [{ rel: "made", id: maker.id, appId: maker.appId }] : [];
+    const from = [...forked, ...made, ...(kinOf(p.path) ?? [])].slice(0, 3);
     return {
       id: p.path, kind: "item" as const,
       title: (names.get(name) ?? 0) > 1 && dir ? `${name} · ${dir}` : name,
