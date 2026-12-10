@@ -62,13 +62,15 @@ function WorkshopPane(p: WorkshopProps) {
   const starting = useRef(false);
   const [waitingForStart, setWaitingForStart] = useState(false);
 
+  const savingSession = useRef(false);
   /** Write my own workshop entry: a refusal is said, never swallowed. */
   const save = async (next: Session, what: string): Promise<boolean> => {
-    if (!room) return false;
+    if (!room || savingSession.current) return false;
+    savingSession.current = true;
     setProblem(null); setBusy(true);
     try { await room.update(sessionId(me.id), next); return true; }
     catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
-    finally { setBusy(false); }
+    finally { savingSession.current = false; setBusy(false); }
   };
   const start = async () => {
     if (starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
