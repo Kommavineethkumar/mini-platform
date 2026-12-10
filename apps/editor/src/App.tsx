@@ -17,7 +17,7 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
-import { type FileSpot, OpenedFrom, type Places, type PinStatus, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withFork, withPin, withoutFork, withoutPin, withoutSpot } from "./place";
+import { type FileSpot, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, morePlaceStates, pinnable, placeStateOf, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorSeamRefusal, FileRefs, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
@@ -834,18 +834,20 @@ export function App() {
     const sb = mini.sidebar;
     if (!sb) return;
     const status = new Map<string, PinStatus>();
+    const more = new Map<string, MorePlaceState[]>();
     await Promise.all(places.pins.map(async (p) => {
+      const known = (text: string | null) => { status.set(p.path, placeStateOf(text, p.spot)); more.set(p.path, morePlaceStates(p, text)); };
       const open = stateOf(p.path);
-      if (open) { status.set(p.path, placeStateOf(open.doc.toString(), p.spot)); return; }
+      if (open) { known(open.doc.toString()); return; }
       try {
         const st = await fsx.stat(p.path);
         if (st.exists === false || st.kind === "dir") { status.set(p.path, "missing"); return; }
-        const text = p.spot && st.size <= MAX_OPEN_BYTES ? await fsx.read(p.path).catch(() => null) : null;
-        status.set(p.path, placeStateOf(text, p.spot));
-      } catch (e) { status.set(p.path, (e as { code?: unknown })?.code === "not_found" ? "missing" : placeStateOf(null, p.spot)); }
+        const text = (p.spot || p.more?.length) && st.size <= MAX_OPEN_BYTES ? await fsx.read(p.path).catch(() => null) : null;
+        known(text);
+      } catch (e) { if ((e as { code?: unknown })?.code === "not_found") status.set(p.path, "missing"); else known(null); }
     }));
     if (!live(seq) || mine !== publishSeq.current) return;
-    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of)); } catch { /* the next change publishes again */ }
+    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of, (p) => more.get(p.path) ?? morePlaceStates(p, null))); } catch { /* the next change publishes again */ }
   };
 
   /** Read this workspace's places, show which files are pinned, and publish them (only once something was ever pinned here). */
@@ -862,7 +864,7 @@ export function App() {
     });
   };
 
-  /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. */
+  /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. `change` may throw to refuse. */
   const changePlaces = (change: (p: Places) => Places) => {
     const seq = contextSeq.current, ws = wsRef.current, kv = mini.kv;
     return inTurn(async () => {
@@ -909,22 +911,69 @@ export function App() {
     try { await openFile(id); return true; } catch { return false; }
   };
 
+  /** Refuse a press with `conflict` (the shell says why); the kept places are left as they are. */
+  const refuse = (message: string): never => { throw Object.assign(new Error(message), { code: "conflict" }); };
+
   /** The place actions on a pinned file's row (CONTRACT § 3.4), each the person's press in the sidebar. */
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     const seq = contextSeq.current, ws = wsRef.current, name = basename(id);
-    if (action === "place") {
+    // Another place in the file (place.ts, "more places"): its own spot, kept with the pin.
+    const moreId = /^place:[a-z0-9]{1,40}$/i.test(action) ? action.slice("place:".length) : null;
+    if (action === "place" || moreId) {
       if (activeRef.current !== id && !await openPlace(id)) return { done: false };
       const kv = mini.kv;
       let spot: FileSpot | undefined;
-      try { spot = kv ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.path === id)?.spot : undefined; } catch { spot = undefined; }
+      try {
+        const pin = kv ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.path === id) : undefined;
+        spot = moreId ? pin?.more?.find((m) => m.id === moreId)?.spot : pin?.spot;
+      } catch { spot = undefined; }
       if (!live(seq) || activeRef.current !== id || !view.current) return { done: false };
-      if (!spot) return { done: true, found: "none" };
+      if (!spot) {
+        if (moreId) mini.ui.toast("This place is no longer kept in this file.");
+        return { done: true, found: "none" };
+      }
       const r = resolveSpot(view.current.state.doc.toString(), spot);
       showSpot(id, r.pos, r.end);
       const note = spotNote(r);
       if (note) mini.ui.toast(note);
       if (r.found === "moved") void refreshPlaces();
       return { done: true, found: r.found };
+    }
+    if (action === "addPlace") {
+      if (activeRef.current !== id || !view.current) throw new Error("Open this file first, then keep another place in it.");
+      if (!pinsRef.current.has(id)) throw new Error("Pin this file first: a pin is a place.");
+      const spot = spotHere(id);
+      if (!spot) throw new Error("Couldn't keep a place in this file. Try again.");
+      const placeId = Math.random().toString(36).slice(2, 10) || "p";
+      const text = view.current.state.doc.toString();
+      const next = await changePlaces((p) => {
+        const pin = p.pins.find((x) => x.path === id);
+        if (!pin) return refuse("Pin this file first: a pin is a place.");
+        if (!pin.spot) return refuse("Remember a spot in this file first, then keep another place.");
+        if ((pin.more?.length ?? 0) >= MAX_MORE_PLACES) return refuse(`This file already keeps ${MAX_MORE_PLACES + 1} places. Forget one to keep another.`);
+        if (sameSpot(pin.spot, spot) || pin.more?.some((m) => sameSpot(m.spot, spot))) return refuse("This file already keeps a place here.");
+        return addMorePlace(p, id, placeId, spot) ?? refuse("Couldn't keep another place in this file. Try again.");
+      });
+      const pin = next.pins.find((x) => x.path === id);
+      const named = pin ? morePlaceStates(pin, text).find((m) => m.id === placeId)?.name : undefined;
+      mini.ui.toast(`Mini will bring you back here too, as ${named ?? name}`);
+      return { done: true, placeId };
+    }
+    const forgetId = /^(movedPlace|forgetPlace):([a-z0-9]{1,40})$/i.exec(action)?.[2];
+    if (forgetId) {
+      const placeId = forgetId;
+      await changePlaces((p) => forgetMorePlace(p, id, placeId) ?? refuse("This place is no longer kept in this file."));
+      return { done: true };
+    }
+    const restoreId = /^restorePlace:([a-z0-9]{1,40})$/i.exec(action)?.[1];
+    if (restoreId) {
+      await changePlaces((p) => restoreMorePlace(p, id, restoreId) ?? refuse("That place can't be brought back now."));
+      return { done: true };
+    }
+    if (action === UNDO_PLACE) {
+      await changePlaces((p) => undoPin(p, id) ?? refuse("That place can't be brought back now."));
+      mini.ui.toast(`Pinned ${name} to the sidebar again`);
+      return { done: true };
     }
     if (action === "spot") {
       if (activeRef.current !== id || !view.current) throw new Error("Open this file first, then remember a spot in it.");
@@ -936,7 +985,12 @@ export function App() {
       return { done: true };
     }
     if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }
-    if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
+    if (action === "unpin") {
+      // A pin is a place: unpinning gives it up, with its spot and more places, kept a minute so Mini's Undo can bring it back.
+      let had = false;
+      await changePlaces((p) => { had = p.pins.some((x) => x.path === id); return withoutPin(p, id); });
+      return had ? { done: true, undo: UNDO_PLACE } : { done: true };
+    }
     return { done: false };
   };
 

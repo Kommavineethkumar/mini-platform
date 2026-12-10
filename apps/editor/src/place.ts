@@ -9,6 +9,9 @@
 // only by the view on the person's press (pinning, "Remember this spot", "Forget the moved spot", Unpin). No action reads or
 // writes that key (the worker reads only the open-tabs session), so the Agent never sees or moves a spot, and nothing of the
 // spot is in the published entry. Pure: no DOM, no host.
+//
+// More places (below): a pinned file keeps up to three more spots, each its own way back, forgotten with Undo. Unpinning keeps
+// what it gave up for a minute (`given`), so Mini's Undo can pin the file again with its spots (`undoPin`).
 import { basename, dirname } from "./paths";
 
 export const PLACES_PREFIX = "mini.editor.places.v1:";
@@ -39,14 +42,39 @@ export interface FileSpot {
   at: number;
 }
 
-export interface PinnedFile { path: string; /** When it was pinned (ms). */ at: number; spot?: FileSpot }
+export interface PinnedFile {
+  path: string;
+  /** When it was pinned (ms). */
+  at: number;
+  spot?: FileSpot;
+  /** More places in the file ("Two pins on one page are two different places"), each its own way back. At most MAX_MORE_PLACES. */
+  more?: MorePlace[];
+  /** The more place forgotten last, kept for PLACE_UNDO_MS so Undo can bring it back. */
+  gone?: { place: MorePlace; at: number };
+}
+export interface Places {
+  v: 1;
+  pins: PinnedFile[];
+  /** The pin given up last by Unpin (with its spot and more places), kept for PLACE_UNDO_MS so Undo can pin it again. */
+  given?: { pin: PinnedFile; at: number };
+  /** Copies Passing paper made (Kin `forked`, `ForkedFile`). */
+  forks?: ForkedFile[];
+}
+/** Another place kept in a pinned file, by an id of the Editor's own (letters and digits). */
+export interface MorePlace { id: string; spot: FileSpot }
+
+/** At most this many more places in one file (four in all with the first), as the Browser keeps on one page and Notes in one note. */
+export const MAX_MORE_PLACES = 3;
+/** How long a forgotten place, or a pin given up by Unpin, can be brought back (Mini's toast offers Undo for less). */
+export const PLACE_UNDO_MS = 60_000;
+/** The action Mini's Undo sends after Unpin gave a place up (CONTRACT § 3.4, "Giving a place back"). */
+export const UNDO_PLACE = "undoPlace";
 /**
  * Kin `forked`: a file Passing paper's Copy made (`view.duplicate`, duplicate.ts) and the file it was copied from, both workspace
  * paths the Editor chose itself when the person pressed Copy, never from the request. Kept with the places so the copy names its
  * original for as long as it lives; the published link needs both to be pinned rows (`sidebarEntries`).
  */
 export interface ForkedFile { path: string; from: string; /** When the copy was made (ms). */ at: number }
-export interface Places { v: 1; pins: PinnedFile[]; forks?: ForkedFile[] }
 /** Copies remembered per workspace (the oldest goes first). */
 export const MAX_FORKS = 100;
 
@@ -100,19 +128,37 @@ export function isSpot(v: unknown): v is FileSpot {
     && s.sel >= 0 && s.sel <= SPOT_MAX_SELECTION && typeof s.at === "number";
 }
 
+const placeIdOk = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{1,40}$/i.test(v);
+const isMorePlace = (v: unknown): v is MorePlace =>
+  !!v && typeof v === "object" && !Array.isArray(v) && placeIdOk((v as MorePlace).id) && isSpot((v as MorePlace).spot);
+const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+/** One stored pin read back defensively, or null when it is malformed. A malformed spot or more place is left out. */
+function readPin(p: Partial<PinnedFile> | null | undefined): PinnedFile | null {
+  if (!p || typeof p !== "object" || typeof p.path !== "string" || !pinnable(p.path) || typeof p.at !== "number") return null;
+  const ids = new Set<string>();
+  const more = Array.isArray(p.more) ? p.more.filter((m): m is MorePlace => isMorePlace(m) && !ids.has(m.id) && !!ids.add(m.id)).slice(0, MAX_MORE_PLACES) : [];
+  const gone = p.gone && typeof p.gone === "object" && isMorePlace(p.gone.place) && isTime(p.gone.at) && !ids.has(p.gone.place.id) ? p.gone : undefined;
+  return { path: p.path, at: p.at, ...(isSpot(p.spot) ? { spot: p.spot } : {}), ...(more.length ? { more } : {}), ...(gone ? { gone: { place: gone.place, at: gone.at } } : {}) };
+}
+
 /** A stored value read back defensively: a malformed pin is dropped, a malformed spot leaves the pin without one. */
 export function readPlaces(raw: unknown): Places {
-  const v = raw as { v?: unknown; pins?: unknown } | null | undefined;
+  const v = raw as { v?: unknown; pins?: unknown; given?: unknown } | null | undefined;
   if (!v || typeof v !== "object" || v.v !== 1 || !Array.isArray(v.pins)) return { v: 1, pins: [] };
   const forks = readForks((v as { forks?: unknown }).forks);
   const seen = new Set<string>();
   const pins: PinnedFile[] = [];
-  for (const p of v.pins as Partial<PinnedFile>[]) {
-    if (!p || typeof p.path !== "string" || !pinnable(p.path) || seen.has(p.path) || typeof p.at !== "number") continue;
+  for (const raw of v.pins as Partial<PinnedFile>[]) {
+    const p = readPin(raw);
+    if (!p || seen.has(p.path)) continue;
     seen.add(p.path);
-    pins.push({ path: p.path, at: p.at, ...(isSpot(p.spot) ? { spot: p.spot } : {}) });
+    pins.push(p);
   }
-  return { v: 1, pins: pins.slice(-MAX_PINS), ...(forks.length ? { forks } : {}) };
+  const g = v.given as { pin?: Partial<PinnedFile>; at?: unknown } | null | undefined;
+  const at = g && typeof g === "object" && isTime(g.at) ? g.at : null;
+  const given = at !== null ? readPin(g?.pin) : null;
+  return { v: 1, pins: pins.slice(-MAX_PINS), ...(given && at !== null ? { given: { pin: given, at } } : {}), ...(forks.length ? { forks } : {}) };
 }
 
 /** Kept copies read back defensively: both paths ones a row could carry, never a file copied from itself, the newest per copy. */
@@ -145,21 +191,130 @@ export function withoutFork(places: Places, path: string): Places {
   return forks.length ? { ...rest, forks } : rest;
 }
 
-/** The places with `path` pinned (its spot replaced when one is given), newest pin last, at most MAX_PINS. */
+/** `places` with its pins replaced (at most MAX_PINS), keeping the pin given up last (for Undo) unless `given` says otherwise (null: none). */
+const withPins = (places: Places, pins: PinnedFile[], given: Places["given"] | null = places.given): Places =>
+  ({ v: 1, pins: pins.slice(-MAX_PINS), ...(given ? { given } : {}), ...keepForks(places) });
+
+/** The places with `path` pinned (its spot replaced when one is given), newest pin last, at most MAX_PINS. Its more places stay. */
 export function withPin(places: Places, path: string, spot: FileSpot | null, now = Date.now()): Places {
   if (!pinnable(path)) return places;
   const old = places.pins.find((p) => p.path === path);
   const rest = places.pins.filter((p) => p.path !== path);
-  const pin: PinnedFile = { path, at: old?.at ?? now, ...(spot ? { spot } : old?.spot ? { spot: old.spot } : {}) };
-  return { v: 1, pins: [...rest, pin].slice(-MAX_PINS), ...keepForks(places) };
+  const kept = spot ?? old?.spot;
+  const pin: PinnedFile = { path, at: old?.at ?? now, ...(kept ? { spot: kept } : {}), ...(old?.more?.length ? { more: old.more } : {}), ...(old?.gone ? { gone: old.gone } : {}) };
+  // Pinned again by hand: the place given up earlier is not this one any more, so its Undo has nothing to bring back.
+  return withPins(places, [...rest, pin], places.given?.pin.path === path ? null : places.given);
 }
 
-/** The places without `path` (a pin is a place: unpinning ends it, and the spot goes with it). */
-export const withoutPin = (places: Places, path: string): Places => ({ v: 1, pins: places.pins.filter((p) => p.path !== path), ...keepForks(places) });
+/**
+ * The places without `path` (a pin is a place: unpinning ends it, and its spot and more places go with it). What was given up
+ * is kept as `given` until PLACE_UNDO_MS after `now`, so Mini's Undo can pin it again (`undoPin`).
+ */
+export function withoutPin(places: Places, path: string, now = Date.now()): Places {
+  const pin = places.pins.find((p) => p.path === path);
+  const rest = places.pins.filter((p) => p.path !== path);
+  return withPins(places, rest, pin ? { pin, at: now } : places.given);
+}
 
-/** The places with `path`'s spot dropped, the pin kept. */
+/** Was a place given up by Unpin that `undoPin` can still bring back for `path`. */
+export function canUndoPin(places: Places, path: string, now = Date.now()): boolean {
+  const g = places.given;
+  if (!g || g.pin.path !== path || places.pins.some((p) => p.path === path)) return false;
+  const age = now - g.at;
+  return age >= 0 && age <= PLACE_UNDO_MS;
+}
+
+/** Undo Unpin: `path` pinned again with the spot and more places it had, only within PLACE_UNDO_MS and while nothing pinned it since. Null otherwise. */
+export function undoPin(places: Places, path: string, now = Date.now()): Places | null {
+  if (!canUndoPin(places, path, now) || !places.given) return null;
+  return withPins(places, [...places.pins, places.given.pin], null);
+}
+
+/** The places with `path`'s spot dropped, the pin and its more places kept. */
 export const withoutSpot = (places: Places, path: string): Places =>
-  ({ v: 1, pins: places.pins.map((p) => (p.path === path ? { path: p.path, at: p.at } : p)), ...keepForks(places) });
+  withPins(places, places.pins.map((p) => {
+    if (p.path !== path) return p;
+    const { spot: _spot, ...rest } = p;
+    return rest;
+  }));
+
+// ---------------------------------------------------------------- more places in one file
+//
+// "Two pins on one page are two different places" (design hub sidebar.html#places), for a file, as Notes does for a note
+// (apps/notes/src/place.ts): once its first spot is kept, a pinned file keeps up to MAX_MORE_PLACES more, each its own way back
+// ("Back to queue.ts, line 120"). They are kept with the pin in the Editor's own storage on this device, written only by the
+// view on the person's press ("Keep another place in this file"); no action reads or writes them, so the Agent never sees or
+// moves one. Forgetting one keeps it as `gone` for PLACE_UNDO_MS, so Undo can bring it back.
+
+/** Do two spots name the same place (the same words around it): a second press there keeps nothing new. */
+export const sameSpot = (a: FileSpot, b: FileSpot): boolean => a.before === b.before && a.after === b.after;
+
+const updatePin = (places: Places, path: string, fn: (p: PinnedFile) => PinnedFile | null): Places | null => {
+  const i = places.pins.findIndex((p) => p.path === path);
+  const cur = i < 0 ? undefined : places.pins[i];
+  const pin = cur ? fn(cur) : null;
+  if (!pin) return null;
+  const pins = places.pins.slice();
+  pins[i] = pin;
+  return withPins(places, pins);
+};
+
+/**
+ * Keep another place `id` at `spot` in the pinned file `path`. Null when the file is not pinned, has no first spot, already
+ * keeps MAX_MORE_PLACES more, or already keeps a place there (the first spot included), or when `id` is taken.
+ */
+export function addMorePlace(places: Places, path: string, id: string, spot: FileSpot): Places | null {
+  return updatePin(places, path, (p) => {
+    const more = p.more ?? [];
+    if (!placeIdOk(id) || !p.spot || more.length >= MAX_MORE_PLACES || more.some((m) => m.id === id) || p.gone?.place.id === id) return null;
+    if (sameSpot(p.spot, spot) || more.some((m) => sameSpot(m.spot, spot))) return null;
+    return { ...p, more: [...more, { id, spot }] };
+  });
+}
+
+/** Forget the more place `id` in `path`; it is kept as `gone` until PLACE_UNDO_MS after `now`. Null when there is no such place. */
+export function forgetMorePlace(places: Places, path: string, id: string, now = Date.now()): Places | null {
+  return updatePin(places, path, (p) => {
+    const m = p.more?.find((x) => x.id === id);
+    if (!m) return null;
+    const more = (p.more ?? []).filter((x) => x.id !== id);
+    const { more: _more, ...rest } = p;
+    return { ...rest, ...(more.length ? { more } : {}), gone: { place: m, at: now } };
+  });
+}
+
+/** Undo `forgetMorePlace`: only the place just forgotten, within PLACE_UNDO_MS, while there is room. Null otherwise. */
+export function restoreMorePlace(places: Places, path: string, id: string, now = Date.now()): Places | null {
+  return updatePin(places, path, (p) => {
+    const g = p.gone;
+    const more = p.more ?? [];
+    if (!g || g.place.id !== id || now - g.at < 0 || now - g.at > PLACE_UNDO_MS || more.length >= MAX_MORE_PLACES) return null;
+    const { gone: _gone, ...rest } = p;
+    return { ...rest, more: [...more, g.place] };
+  });
+}
+
+/** What the sidebar says of one more place: its name ("queue.ts, line 120") and whether the file lost it. */
+export interface MorePlaceState { id: string; name: string; moved: boolean }
+
+/**
+ * Each more place's name and state, in order, from the file's text as it is now (null when it was not read: the kept line
+ * names it, and nothing is said to have moved). Two that would read the same get a number, so each can be told apart.
+ */
+export function morePlaceStates(pin: PinnedFile, text: string | null): MorePlaceState[] {
+  const name = basename(pin.path);
+  const t = text === null ? null : text.replace(/\r\n?/g, "\n");
+  const used = new Map<string, number>();
+  return (pin.more ?? []).map((m) => {
+    const r = t === null ? null : resolveSpot(t, m.spot);
+    const moved = r?.found === "moved";
+    const line = r && !moved && t !== null ? lineColOf(t, r.pos).line : m.spot.line;
+    const base = `${name}, line ${line}`;
+    const n = (used.get(base) ?? 0) + 1;
+    used.set(base, n);
+    return { id: m.id, name: n === 1 ? base : `${base} ${n}`, moved };
+  });
+}
 
 /**
  * Where a kept spot is in the file as it is now. `exact`: its words were found (both sides, or the words after it), so a kept
@@ -223,14 +378,18 @@ export function placeStateOf(text: string | null, spot: unknown): PlaceState {
 /**
  * A pinned file's menu, with the same ids as a pinned note or tab so Mini's Places section reads them alike: `place` goes
  * back to the kept spot, `spot` keeps where the person is in the open file, `forgetSpot` drops a spot the file lost, `unpin`
- * ends the place. Each acts only on the person's press.
+ * ends the place. More places in one file: `addPlace` keeps another where the person is, once the first spot is kept; each one
+ * kept is `place:<id>` ("Back to queue.ts, line 120"), or `movedPlace:<id>` when the file lost it. Each acts only on the
+ * person's press.
  */
-export function placeActions(place: PlaceState): { id: string; label: string }[] {
+export function placeActions(place: PlaceState, more: readonly MorePlaceState[] = []): { id: string; label: string }[] {
   return [
     ...(place === "kept" ? [{ id: "place", label: "Back to where you were" }] : []),
     { id: "unpin", label: "Unpin" },
     { id: "spot", label: "Remember this spot" },
+    ...(place === "kept" && more.length < MAX_MORE_PLACES ? [{ id: "addPlace", label: "Keep another place in this file" }] : []),
     ...(place === "moved" ? [{ id: "forgetSpot", label: "Forget the moved spot" }] : []),
+    ...more.map((p) => (p.moved ? { id: `movedPlace:${p.id}`, label: `Forget the moved place ${p.name}` } : { id: `place:${p.id}`, label: `Back to ${p.name}` })),
   ];
 }
 
@@ -252,7 +411,12 @@ export type PinStatus = PlaceState | "missing";
  * the file it was copied from first (`forked`), only while both are in the folder and that file is pinned too: a file unpinned,
  * deleted or moved has no row the sidebar could name, so the link goes.
  */
-export function sidebarEntries(places: Places, statusOf: (p: PinnedFile) => PinStatus = () => null, kinOf: (path: string) => readonly FileKin[] | undefined = () => undefined): FileEntry[] {
+export function sidebarEntries(
+  places: Places,
+  statusOf: (p: PinnedFile) => PinStatus = () => null,
+  kinOf: (path: string) => readonly FileKin[] | undefined = () => undefined,
+  moreOf: (p: PinnedFile) => readonly MorePlaceState[] = (p) => morePlaceStates(p, null),
+): FileEntry[] {
   const pins = [...places.pins].reverse();
   const names = new Map<string, number>();
   for (const p of pins) names.set(basename(p.path), (names.get(basename(p.path)) ?? 0) + 1);
@@ -270,8 +434,8 @@ export function sidebarEntries(places: Places, statusOf: (p: PinnedFile) => PinS
       id: p.path, kind: "item" as const,
       title: (names.get(name) ?? 0) > 1 && dir ? `${name} · ${dir}` : name,
       subtitle: sub, lastActiveAt: p.at,
-      actions: placeActions(status === "missing" ? null : status),
-      ...(from.length ? { from } : {}),
+      actions: status === "missing" ? placeActions(null) : placeActions(status, moreOf(p)),
+      ...(from?.length ? { from: [...from] } : {}),
     };
   });
 }

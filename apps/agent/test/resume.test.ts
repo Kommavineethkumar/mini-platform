@@ -140,8 +140,8 @@ describe("resuming interrupted runs", () => {
     await waiting.promise;
     const disk = cloneStore(p.store);
     const before = await new AgentStore(disk).getRun(runId);
-    if (!before) throw new Error("the run was not saved before the restart");
     expect(before?.status).toBe("waiting");
+    if (!before?.resume) throw new Error("Expected the waiting run with its resume record");
     expect(before?.steps.find((step) => step.toolUseId === "call-1")).toMatchObject({ status: "waiting", request: "req_original" });
     release.resolve();
     await original;
@@ -162,7 +162,7 @@ describe("resuming interrupted runs", () => {
       expect(recent).toHaveLength(newer);
       expect(recent.some(run => run.id === runId)).toBe(false);
     }
-    const now = before.resume!.heartbeatAt + 30_001;
+    const now = before.resume.heartbeatAt + 30_001;
     expect((await findInterruptedRuns(reopened, now)).map((run) => run.id)).toEqual([runId]);
     expect(await findInterruptedRuns(new AgentStore(disk), now)).toEqual([]);
     if (newer) expect(await reopened.listRuns()).toHaveLength(newer);
@@ -743,7 +743,7 @@ it.skipIf(!process.env.MINI_P774_HOST)("reopens older Agent history and lets onl
     let contenders = 0;
     const scriptedClient = async () => {
       const adapter = (await openStore(next, workspace)).kv;
-      if (!adapter.compareExchange) throw new Error("the store has no compare-and-swap");
+      if (!adapter.compareExchange) throw new Error("Expected a store with compare-and-swap");
       const cas = adapter.compareExchange.bind(adapter);
       const scripted = Object.assign(new FakePlatform({
         actions: [action("files.change.v1", "local")],

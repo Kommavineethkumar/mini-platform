@@ -133,7 +133,7 @@ describe("the sidebar rows", () => {
   it("lists the newest pin first, as items with the place actions Notes uses", () => {
     expect(rows.map((r) => r.id)).toEqual(["gone.ts", "README.md", "lib/index.ts", "src/index.ts"]);
     expect(rows.every((r) => r.kind === "item")).toBe(true);
-    expect(rows.find((r) => r.id === "src/index.ts")?.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
+    expect(rows.find((r) => r.id === "src/index.ts")?.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
     expect(rows.find((r) => r.id === "README.md")?.actions.map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
     expect(rows.find((r) => r.id === "gone.ts")?.actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
     expect(placeActions("kept")[0]).toEqual({ id: "place", label: "Back to where you were" });

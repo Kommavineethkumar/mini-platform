@@ -165,6 +165,17 @@ export async function previewReplay(h: ReplayHost, itemId: string): Promise<Repl
 }
 
 /**
+ * The scrubber's light check: which steps of the turns a rewind to just before `itemId` sets aside their own apps can
+ * take back (ready, newest first) and which the check refused. Reads the kept answers and the action list only; the file
+ * plan is left to the scrubber's own preview. Empty when no step there named a way back.
+ */
+export async function checkRewindApps(h: ReplayHost, itemId: string): Promise<AppTakeBackCheck> {
+  const conv = h.state.conv;
+  if (!conv || !replayOn(h)) return { ready: [], refused: [] };
+  return checkTurnApps(h.platform, conv, h.state.runs, itemId);
+}
+
+/**
  * Rewind the open chat to just before the person's message `itemId`: the message and every later turn become a kept
  * branch, and the files their runs changed are put back (a file changed since is left alone, and so is any file in
  * `choice.keep`, which the person chose to keep as it is). Refused while a run goes.

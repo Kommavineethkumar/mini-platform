@@ -60,6 +60,7 @@ import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPerm
 import { askWhereOn } from "../askWhere";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { FailedNote, PageNote, StartingNote } from "./PageNotes";
+import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
@@ -828,9 +829,9 @@ export function Main() {
             </PageNote>
           )}
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
-          {info?.failed && !blockedInfo && web && !covered && (
-            <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined}
-              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => void retryPage(tab!.id)} onBuiltIn={() => void useBuiltIn(tab!.id)} />
+          {info?.failed && !blockedInfo && web && !covered && tab && (
+            <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined} url={tab.url} crashedAgain={crashedAgain(tab.id)}
+              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => void retryPage(tab.id)} onBuiltIn={() => void useBuiltIn(tab.id)} />
           )}
           {info?.askEngine && web && !covered && tab && (
             <PageNote icon="cpu" title={`${info.askEngine.host} is set to open in ${shortName(engineById(info.askEngine.engine))}`}

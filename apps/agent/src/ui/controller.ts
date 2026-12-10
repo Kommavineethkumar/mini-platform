@@ -83,7 +83,7 @@ import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackC
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
-import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
+import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
@@ -827,8 +827,10 @@ export class Controller {
     if (this.disposed || this.selWorkspace !== old) return;
     this.selWorkspace = next;
     this.enterNewChat(false);
-    this.set({ conv: undefined, runs: {}, convs: [], error: undefined });
+    this.set({ conv: undefined, runs: {}, convs: [], error: undefined,
+      tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
     await this.refreshList().catch(() => undefined);
+    this.tasksChanged();
     const id = await this.restoredConv(this.state.convs);
     if (id && !this.disposed && this.selWorkspace === next) await this.open(id);
   }
@@ -4609,6 +4611,11 @@ export class Controller {
     return previewReplay(this.replayHost(), itemId);
   }
 
+  /** The scrubber's check of which set-aside steps their own apps can take back (reads only). */
+  checkRewindApps(itemId: string): Promise<AppTakeBackCheck> {
+    return checkRewindApps(this.replayHost(), itemId);
+  }
+
   /**
    * Rewind to just before message `itemId`: later turns are set aside as a branch and their files put back, except the
    * ones the person chose to keep as they are (`choice.keep`).
@@ -5849,7 +5856,14 @@ export class Controller {
 
   /** The Tasks view: every run (running ones first), those waiting for a slot, and the last seven days' usage. */
   async loadTasks() {
-    const [runs, queuedRaw] = await Promise.all([this.store.listRuns().catch((): RunSummary[] => []), this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined)]);
+    const workspace = this.selWorkspace;
+    const active = () => !this.disposed && this.selWorkspace === workspace;
+    const [runs, queuedRaw] = await Promise.all([this.store.listRuns().catch(() => undefined), this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined)]);
+    if (!active()) return;
+    if (!runs) {
+      this.set({ tasks: { ...this.state.tasks, readError: true } });
+      return;
+    }
     const now = Date.now();
     const queued = (Array.isArray(queuedRaw) ? queuedRaw : []).filter((q) => now - q.at < QUEUED_FRESH_MS);
     const top = runs.filter((r) => !r.parentRunId);
@@ -5858,11 +5872,15 @@ export class Controller {
     // Recoverable work in a retained chat stays actionable even when it is no longer in recent activity.
     const older = await Promise.all(this.state.convs.filter(c => c.lastStatus === "interrupted" && c.lastRunId && !listed.has(c.lastRunId))
       .slice(0, 100).map(async chat => {
-        const runId = chat.lastRunId;
-        if (!runId) return undefined;
-        const run = await this.store.getRun(runId).catch(() => undefined);
+        if (!chat.lastRunId) return undefined;
+        const run = await this.store.getRun(chat.lastRunId);
         return run?.status === "interrupted" && run.resume && run.conversationId === chat.id && !run.parentRunId ? runSummary(run) : undefined;
-      }));
+      })).catch(() => undefined);
+    if (!active()) return;
+    if (!older) {
+      this.set({ tasks: { ...this.state.tasks, readError: true } });
+      return;
+    }
     const order = (r: RunSummary) => r.status === "running" || r.status === "waiting" ? 0 : r.status === "interrupted" ? 1 : 2;
     const sorted = [...top, ...older.filter(r => r !== undefined)].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
     // A pause that was asked for stays "pausing" until the run's record says it holds; a run that ended is no longer pausing.
@@ -5905,7 +5923,7 @@ export class Controller {
   }
 
   /** One load at a time; a change that arrives meanwhile loads once more. */
-  private refreshTasks(): Promise<void> {
+  refreshTasks(): Promise<void> {
     if (this.tasksLoading) {
       this.tasksAgain = true;
       return this.tasksLoading;
