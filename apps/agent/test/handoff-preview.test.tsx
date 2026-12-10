@@ -326,3 +326,23 @@ it("keeps unsaved instructions when checking an unconfirmed preparation finds no
   expect(request.mock.calls.map((c) => c[1])).toEqual(["GET", "POST", "GET"]);
   expect(complete).not.toHaveBeenCalled();
 });
+
+it("does not reload or lose the selected model when the same handoff reference is refreshed", async () => {
+  const request = vi.fn(async () => ({ ...receipt, preparation }));
+  const catalog = vi.fn(async () => ({ textOnlyOnce: true, models: [{ id: "text", provider: "scripted", kind: "ollama" }] }));
+  const complete = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog, complete } };
+  const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+  const show = (params: typeof id) => act(async () => { render(<HandoffPreview mini={mini as never} params={params} />, root); });
+  await show(id);
+  await vi.waitFor(() => expect(button("Choose model for this step")).toBeDefined());
+  await act(async () => { button("Choose model for this step")?.click(); });
+  const picker = need(root.querySelector("select"), "picker");
+  await act(() => { picker.value = "0"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(button("Start text-only step")?.disabled).toBe(false);
+  await show({ ...id });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(catalog).toHaveBeenCalledTimes(1);
+  expect(button("Start text-only step")?.disabled).toBe(false);
+  expect(complete).not.toHaveBeenCalled();
+});
