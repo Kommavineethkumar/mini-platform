@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { botLook } from "@mini/kit";
-import { AgentStore, K, convSummary } from "../src/core/store";
+import { AgentStore, K, convSummary, runSummary } from "../src/core/store";
 import { ExecutionCheckpoint } from "../src/core/resume";
 import type { Queued } from "../src/core/loop";
 import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
@@ -218,6 +218,25 @@ describe("interrupted runs in the chat", () => {
 // ===========================================================================================================================
 
 describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while idle", () => {
+  it("shows an interrupted run outside recent activity under Needs attention", async () => {
+    const { c } = await setup();
+    const old = run("older-interrupted", { status: "interrupted", title: "Older work to resume", endedAt: undefined });
+    const conv = chat([user("what", "Earlier work"), runItem("answer", old.id)], [], { lastStatus: "interrupted", lastRunId: old.id });
+    old.resume = ExecutionCheckpoint.initial(old, conv, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, conv, [old]);
+    const recent = Array.from({ length: 25 }, (_, i) => runSummary(run(`recent-${i}`, { title: `Recent work ${i}`, startedAt: i + 10 })));
+    await c.store.kv.set(K.runIndex, recent);
+    const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    const attention = () => root.querySelector('[aria-labelledby="tasks-needs-attention"]');
+    await vi.waitFor(() => expect(attention()?.textContent ?? "").toContain("Older work to resume"));
+    expect(root.querySelector('[aria-labelledby="tasks-recent"]')?.querySelectorAll(".trow")).toHaveLength(20);
+    expect(root.querySelector('[aria-labelledby="tasks-recent"]')?.textContent).not.toContain("Older work to resume");
+    await act(() => { need([...need(attention(), "needs attention group").querySelectorAll("button")].find(button => button.textContent === "Resume"), "resume action").click(); });
+    expect(resume).toHaveBeenCalledExactlyOnceWith(old.id);
+    expect(await c.store.listRuns()).toHaveLength(25);
+  });
+
   it("refreshes once per burst of run events and leaves no timer behind; closed, it does nothing", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const interval = vi.spyOn(globalThis, "setInterval");
