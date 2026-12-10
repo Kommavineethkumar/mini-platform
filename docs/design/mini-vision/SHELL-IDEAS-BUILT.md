@@ -3657,6 +3657,5 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   workspace; Add back and Open; a taken name and a gone folder; Forget with Undo; the receipt line and its Forget);
   state/receiptSources.ui.test.ts now lists the new source.
 - Left: deleting the files in the folder (moving it to the Trash) needs a host call that does not exist. A workspace added
-  back gets a new id, so what other stores keep under the old id (its journal, desk tape, agent memory and the like) does
-  not follow it, and apps that were installed only for it are not reinstalled. The kept copies live in this window's
+  back gets a new id, so what other stores keep under the old id (its journal, for one) does not follow it, and apps that were installed only for it are not reinstalled. The kept copies live in this window's
   storage, so a Relay browser or another device does not see them. Not looked at in a running Mini window.
