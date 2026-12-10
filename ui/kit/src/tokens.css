@@ -1056,6 +1056,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .mini-bot *, :root:not([data-motion="full"]) .mini-bot *::after { animation: none; }
 }
+/* A hidden frame draws nothing, so any loop in it, kit or app, only costs CPU. Pause (not cancel) so each resumes where it was. !important because an app's own `animation:` shorthand would otherwise reset the play state. */
+:root[data-frame-hidden] *, :root[data-frame-hidden] *::before, :root[data-frame-hidden] *::after, :root[data-frame="hidden"] *, :root[data-frame="hidden"] *::before, :root[data-frame="hidden"] *::after { animation-play-state: paused !important; }
 @media (forced-colors: active) {
   .mini-bot-art { outline: 1px solid CanvasText; outline-offset: -1px; }
 }
