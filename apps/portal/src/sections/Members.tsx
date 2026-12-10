@@ -293,12 +293,15 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const [bad, setBad] = useState<string[]>([]);
   const [role, paintRole] = useState<OrgRole>("member");
   const currentRole = useRef<OrgRole>("member");
-  const [wsIds, setWsIds] = useState<string[]>([]);
-  const [projectIds, setProjectIds] = useState<string[]>([]);
+  type InviteAccess = { wsIds: string[]; projectIds: string[] };
+  const [access, paintAccess] = useState<InviteAccess>({ wsIds: [], projectIds: [] });
+  const currentAccess = useRef(access);
+  const { wsIds, projectIds } = access;
   const [days, setDays] = useState("7");
-  // Projects of the chosen workspaces; one left behind by unticking its workspace is dropped.
-  const offered = checkOnly ? [] : s.org.workspaces.filter((w) => wsIds.includes(bare(w.id))).flatMap((w) => w.projects.map((p) => ({ id: bare(p.id), name: p.name, ws: w.name })));
-  const chosen = projectIds.filter((id) => offered.some((p) => p.id === id));
+  const projectOptions = (ids: string[]) => checkOnly ? [] : s.org.workspaces
+    .filter(w => ids.includes(bare(w.id))).flatMap(w => w.projects.map(p => ({ id: bare(p.id), name: p.name, ws: w.name })));
+  const offered = projectOptions(wsIds);
+  const chosen = projectIds.filter(id => offered.some(p => p.id === id));
   const [message, setMessage] = useState("");
   const hostWorkspace = mini.context?.workspace ?? "";
   const issuer = bare(s.me.user.id);
@@ -327,6 +330,16 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const batch = useRef<InviteBatch>();
   const isCurrent = () => !disposed.current && !moved.current && liveScope.current === originalScope.current
     && sameContext();
+  const selectAccess = (kind: keyof InviteAccess, id: string, on: boolean) => {
+    if (!isCurrent() || running.current) return;
+    const previous = currentAccess.current;
+    const ids = previous[kind].filter(value => value !== id);
+    const next = { ...previous, [kind]: on ? [...ids, id] : ids };
+    const offered = new Set(projectOptions(next.wsIds).map(project => project.id));
+    next.projectIds = next.projectIds.filter(project => offered.has(project));
+    currentAccess.current = next;
+    paintAccess(next);
+  };
   const checkActor = async () => {
     if (!isCurrent()) return false;
     const me = await api.me(s.account);
@@ -374,8 +387,11 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     setSendError(null);
     const next: InviteAttempt[] = [];
     try {
+      const access = currentAccess.current;
+      const offered = new Set(projectOptions(access.wsIds).map(project => project.id));
+      const projects = access.projectIds.filter(project => offered.has(project));
       const reviewed = all.map((email) => ({
-        email, role: currentRole.current, workspaceIds: [...wsIds], ...(chosen.length ? { projectIds: [...chosen] } : {}),
+        email, role: currentRole.current, workspaceIds: [...access.wsIds], ...(projects.length ? { projectIds: [...projects] } : {}),
         expiresInDays: Number(days), message: message.trim() || undefined, operationId: globalThis.crypto.randomUUID(),
       }));
       if (!await checkActor()) {
@@ -646,13 +662,13 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       <div>
         <div class="lbl">Workspaces</div>
         {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: 12.5 }}>Loading workspaces…</div> : wsRes.error ? <div class="hint" style={{ color: "var(--danger-ink)" }}>{plainReason(wsRes.error)}</div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No workspaces yet. They join the organisation only.</div> : (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => setWsIds(on ? [...wsIds, bare(w.id)] : wsIds.filter((x) => x !== bare(w.id)))} />)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
         )}
       </div>
       {offered.length > 0 && (
         <div>
           <div class="lbl">Projects</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{offered.map((p) => <Checkbox key={p.id} disabled={busy} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? p.ws : undefined} onChange={(on) => setProjectIds(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{offered.map((p) => <Checkbox key={p.id} disabled={busy} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? p.ws : undefined} onChange={(on) => selectAccess("projectIds", p.id, on)} />)}</div>
           <div class="hint">They join the projects you tick as a member when they accept.</div>
         </div>
       )}
