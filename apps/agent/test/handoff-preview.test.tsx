@@ -212,3 +212,36 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it("keeps an unconfirmed handoff open when Keep checking beats a stale Close", async () => {
+  const closedAttempt = { successorId: "successor", state: "closed_unconfirmed", startedAt: 1, closedAt: 2 };
+  let isClosed = false;
+  const request = vi.fn(async (_account: string, method: string, path: string, _body?: object) => {
+    if (method === "GET") return { ...receipt, supportsCloseUnconfirmed: true,
+      preparation: isClosed ? null : { ...preparation, state: "unconfirmed" }, closedAttempt: isClosed ? closedAttempt : null,
+    };
+    if (!path.endsWith("/close")) throw new Error("Unexpected action");
+    isClosed = true;
+    return { closedAttempt };
+  });
+  const mini = { context, on: () => () => {}, portal: { request } };
+  const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Review closing this attempt"));
+  await act(() => button("Review closing this attempt").click());
+  await act(() => {
+    const stale = button("Close attempt without a result");
+    button("Keep checking").click();
+    stale.click();
+  });
+  const writes = () => request.mock.calls.filter(([, method]) => method === "POST");
+  expect(writes()).toEqual([]);
+  expect(root.textContent).toContain("Check for saved result");
+  await act(() => button("Review closing this attempt").click());
+  await act(() => {
+    const close = button("Close attempt without a result");
+    close.click(); close.click();
+  });
+  await vi.waitFor(() => expect(root.textContent).toContain("Previous attempt closed without a saved result"));
+  expect(writes()).toEqual([["recipient", "POST", "/orgs/org/handoffs/accepted/continuation/close", { version: 2, successorId: "successor" }]]);
+});
