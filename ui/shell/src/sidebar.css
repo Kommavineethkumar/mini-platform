@@ -541,3 +541,13 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 .app-wrap[data-grow-stage="wilted"] > .app-btn { filter: grayscale(1); opacity: var(--op-soft); }
 .app-wrap[data-grow-stage="wilted"]::before { background: transparent; border: var(--bw) dashed var(--muted); height: 0; }
 @media (forced-colors: active) { .app-wrap[data-grow]::before { background: CanvasText; } }
+
+/* The window is not key (macOS; state/windowKey.ts puts `mini-inactive` on <html>): the selection loses its accent and its
+   weight, as in a native sidebar. Tokens (kit tokens.css --inactive-*), so every theme gets it. */
+/* Only the selection's accent goes grey: unread dots, badges and focus rings keep theirs. */
+html.mini-inactive .sidebar :is(.sb-gly.acc, .sb-lay.sel .sb-lay-go .lp-glyph, .sb-lay-ic.sel, .sb-lay-ic[aria-current="true"]) { color: var(--sb-label3); }
+html.mini-inactive .sidebar :is(.sb-item.sel, .sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"], .app-btn[aria-pressed="true"], .sb-lay.sel, .sb-lay-ic.sel, .sb-lay-ic[aria-current="true"], .app-btn[aria-current="true"]) {
+  background: color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent);
+}
+html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--inactive-chrome-text, .7); }
+@media (forced-colors: active) { html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: 1; } }

@@ -970,6 +970,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             native.push_windows(Some(&win));
                             // A shell that has just loaded (or reloaded in full screen) learns the window's state too.
                             native.push_full_screen(&win, true);
+                            // ...and whether it is key: it may have loaded in a window shown without focus.
+                            native.push_window_key_now(&win);
                         }
                         // System-wide shortcuts belong to the main window's shell (the voice island lives there).
                         ShellIpc::Shortcut(_) if win != MAIN_WINDOW => tracing::debug!("a pop-out asked for a system-wide shortcut"),
@@ -1328,6 +1330,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             Event::WindowEvent { window_id, event: WindowEvent::Focused(false), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, false);
+                    native.push_window_key(&id, false);
                     native.window_blurred(&id);
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
@@ -1339,6 +1342,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 // The window that had the keyboard last answers a host `view.open`: the shells learn when that changes.
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, true);
+                    native.push_window_key(&id, true);
                     if !native.is_aux(&id) {
                         // The OS may nudge a window while it activates: that is not a drag towards another window.
                         magnet_state.note_focused(&id, Instant::now());
