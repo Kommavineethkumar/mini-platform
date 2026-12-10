@@ -11,6 +11,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBinaryClaim } from "./size-claims.mjs";
+import { checkStatusClaims } from "./status-claims.mjs";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pub = join(site, "public");
@@ -51,6 +52,7 @@ const sizeRecord = JSON.parse(readFileSync(join(site, "..", "..", "docs", "perfo
 const binaryFlag = process.argv.indexOf("--binary");
 const measured = binaryFlag === -1 ? null : statSync(process.argv[binaryFlag + 1]).size;
 problems.push(...checkBinaryClaim(html, sizeRecord, measured));
+problems.push(...checkStatusClaims(html));
 
 const external = [...new Set([...html.matchAll(/href="(https?:[^"]+)"/g)].map((m) => m[1]))];
 if (problems.length) { console.error(problems.map((p) => `✗ ${p}`).join("\n")); process.exit(1); }
