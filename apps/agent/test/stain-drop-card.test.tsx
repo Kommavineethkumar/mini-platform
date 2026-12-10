@@ -281,8 +281,8 @@ describe("Wash by drop on the request card (Labs: Stain)", () => {
   it("no drop when the host holds no stain for the request (no origin is a site), so it is never asked to swap", async () => {
     // Text from a tool (not a site): the call asked the ordinary way and the host would answer "not_stained" to a swap.
     const tool = "mcp__harbourdesk__read_notice";
-    const base = stained();
-    const step = stained({ stain: { ...base.stain!, from: [tool], items: base.stain!.items!.map((i) => ({ ...i, origin: tool })) } });
+    const flag = must(stained().stain, "stain");
+    const step = stained({ stain: { ...flag, from: [tool], items: must(flag.items, "items").map((i) => ({ ...i, origin: tool })) } });
     const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step]));
     const calls: unknown[][] = [];
     record(c, calls);

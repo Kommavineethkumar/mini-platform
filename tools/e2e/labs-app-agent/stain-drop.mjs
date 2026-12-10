@@ -48,8 +48,6 @@ export default async function stainDrop(t) {
   });
 
   const review = () => agent.getByRole("button", { name: "Review", exact: true });
-  const chip = () => agent.locator("button.stain-chip").filter({ has: agent.locator(".stain-chip-addr", { hasText: CLEAN }) }).first();
-  const drops = () => agent.locator("button.stain-drop");
   /** A new chat whose run reads the notice and then waits on the send to the page's address. */
   const waitingSend = async () => {
     await openAgent();
