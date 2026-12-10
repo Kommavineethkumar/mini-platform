@@ -367,6 +367,22 @@ describe("Controller: worktree setup file", () => {
     expect(await c.worktreeSetupStatus("no-such-chat")).toEqual({ state: "gone" });
   });
 
+  it("deleting one of two chats on a worktree leaves its script running; deleting the last one stops it", async () => {
+    const { c, order } = await start({ files: both });
+    const id = await thread(c);
+    // A fork shares the worktree and the script that sets it up.
+    const source = await c.store.getConversation(id);
+    if (!source) throw new Error("The thread was not stored");
+    await c.store.saveConversation({ ...source, id: "fork-1", title: "Fix login (fork)" });
+    await c.load();
+    expect(c.state.convs.filter((x) => x.worktree?.path === WT).map((x) => x.id).sort()).toEqual([id, "fork-1"].sort());
+    await c.remove("fork-1");
+    expect(order).toEqual(["worktreeAdd", "start task-1"]);
+    expect(await c.worktreeSetupStatus(id)).toEqual({ state: "running" });
+    await c.remove(id);
+    expect(order).toEqual(["worktreeAdd", "start task-1", "kill task-1"]);
+  });
+
   it("stops the script on request", async () => {
     const { c, order } = await start({ files: both });
     const id = await thread(c);

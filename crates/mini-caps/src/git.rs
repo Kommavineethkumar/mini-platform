@@ -668,9 +668,12 @@ fn exclude_worktree_dir(repo: &Repo) {
     exclude_lines(repo, "Mini agent worktrees", &[format!("/{WORKTREE_DIR}/")]);
 }
 
-/// Keep the links `worktreeAdd` made out of every worktree's status. A `.gitignore` line such as `node_modules/` matches
-/// folders only and git sees a link as a file, so without this the link would show as untracked in the new worktree. The
-/// line changes nothing in the main checkout, where the path is already ignored.
+/// Keep what `worktreeAdd` linked or copied out of every worktree's status. A `.gitignore` line such as `node_modules/`
+/// matches folders only and git sees a link as a file, so without this the link would show as untracked in the new
+/// worktree. A copy was only checked against the main checkout's ignore rules, and the new worktree may not have them
+/// (a `.gitignore` line that is not committed yet, or a base branch without it): there `.env.local` would be an
+/// untracked file that the next "stage all" commits. The line changes nothing in the main checkout, where the path is
+/// already ignored.
 fn exclude_seeded(repo: &Repo, rels: &[String]) {
     let lines: Vec<String> = rels.iter().map(|rel| format!("/{rel}")).collect();
     exclude_lines(repo, "Mini shared worktree folders", &lines);
@@ -846,8 +849,8 @@ fn op_worktree_add(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
     let mut added = json!({ "path": path.to_string_lossy(), "branch": branch, "head": head, "base": base, "repo": repo.top.to_string_lossy(), "workspaceFolder": workspace_folder });
     if !share.is_empty() || !copy.is_empty() {
         let seeded = seed_worktree(&repo.top, &path, &share, &copy);
-        let linked: Vec<String> = seeded.iter().filter(|e| e["kind"] == "share" && e["done"] == true).filter_map(|e| e["path"].as_str().map(str::to_string)).collect();
-        exclude_seeded(repo, &linked);
+        let placed: Vec<String> = seeded.iter().filter(|e| e["done"] == true).filter_map(|e| e["path"].as_str().map(str::to_string)).collect();
+        exclude_seeded(repo, &placed);
         added["seeded"] = Value::Array(seeded);
     }
     Ok(added)
@@ -1322,6 +1325,26 @@ mod tests {
         std::fs::write(path.join(".env.local"), "KEY=2").unwrap();
         assert_eq!(std::fs::read(dir.join(".env.local")).unwrap(), b"KEY=1\n\x00\xff");
         assert_eq!(git(&env, "status", json!({"repo": path.to_string_lossy()})).await.unwrap()["clean"], true);
+    }
+
+    #[tokio::test]
+    async fn a_copied_file_stays_out_of_status_where_the_branch_does_not_ignore_it() {
+        let (env, dir, _t) = repo();
+        // Ignored here by a line that is not committed, so the new worktree's own `.gitignore` does not have it.
+        std::fs::write(dir.join(".gitignore"), ".env.local\n").unwrap();
+        std::fs::write(dir.join(".env.local"), "TOKEN=secret\n").unwrap();
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed", "copy": [".env.local"]})).await.unwrap();
+        assert_eq!(seeded(&w), vec![(".env.local".to_string(), true, None)]);
+        let path = PathBuf::from(w["path"].as_str().unwrap());
+        assert!(!path.join(".gitignore").exists(), "the branch has no ignore file");
+        assert_eq!(std::fs::read_to_string(path.join(".env.local")).unwrap(), "TOKEN=secret\n");
+        // Not untracked there, so the thread's Changes pane and a "stage all" never see it.
+        let st = git(&env, "status", json!({"repo": path.to_string_lossy()})).await.unwrap();
+        assert_eq!(st["clean"], true, "{st}");
+        let out = Command::new("git").arg("-C").arg(&path).args(["status", "--porcelain", "--untracked-files=all"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+        let exclude = std::fs::read_to_string(dir.join(".git/info/exclude")).unwrap();
+        assert_eq!(exclude.lines().filter(|l| *l == "/.env.local").count(), 1, "{exclude}");
     }
 
     #[tokio::test]
