@@ -160,7 +160,8 @@
 :root, .mini, .dark { --ground-solid:var(--ground); --cover:var(--ground); }
 :root { color-scheme: light dark; }
 /* The layers a covering overlay sits on, lowest first. A scrim names its layer here instead of a bare number, so a new
-   overlay is placed against the others in one place. Scrims over native webviews also call occlude() (shell state/occlusion). */
+   overlay is placed against the others in one place. Only the scrims are on this scale so far: toasts (60/80), menus (69/70) and the
+   kit's own sheets keep literal numbers, so check them when placing something between layers. Scrims over native webviews also call occlude() (shell state/occlusion). */
 :root { --z-sheet-scrim: 44; --z-picker-scrim: 60; --z-lightbox: 3000; --z-modal-scrim: 10050; }
 /* The lowest an overlay's top edge may be where it reaches the corner under macOS's window buttons (the shell sets data-traffic-room
    on <html> while they are shown, and --traffic-w/--traffic-h in styles.css; trafficZone.ts is the same rule for placed menus). */

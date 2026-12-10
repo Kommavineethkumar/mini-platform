@@ -31,6 +31,10 @@ describe("overlay scrims use the kit's tokens", () => {
     expect(r).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|color-mix/i);
   });
 
+  it("the panes dimmed under the palette bar take the palette scrim's shade", () => {
+    expect(rule(css("frame/palette/bar.css"), ".pal-dim")).toContain("background: var(--scrim-picker)");
+  });
+
   it("the palette's skin does not re-tint its scrim", () => {
     expect(css("frame/native.css")).not.toMatch(/\.pal-scrim \{[^}]*background/);
   });
