@@ -357,6 +357,19 @@ export function makerOf(kinFrom: unknown, actor: unknown): NoteSource | undefine
   return link?.appId ? { appId: link.appId, id: link.id } : undefined;
 }
 
+/**
+ * The note a new note is a copy of (Kin `forked`): only when Notes itself made the call (its own view answering Passing paper's
+ * Copy, `actor` the app the host stamped as Notes) and `forkOf` names a note of this workspace that is not in Trash. A person,
+ * another app or an agent names none (an agent may not even pass the key: the manifest does not declare it), and a note that
+ * is not there is dropped, so a create never fails over it.
+ */
+export async function forkedFromOf(ctx: WorkerCtx, forkOf: unknown, expectedWorkspace?: string): Promise<string | undefined> {
+  const a = ctx.actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  if (a?.kind !== "app" || a.appId !== APP_ID || typeof forkOf !== "string" || !/^n_[a-z0-9]{1,40}$/.test(forkOf)) return undefined;
+  const original = await kv.get(ctx, forkOf, expectedWorkspace).catch(() => null);
+  return original && original.id === forkOf && !isTrashed(original) ? forkOf : undefined;
+}
+
 const IN_TRASH = "That note is in Trash. Restore it to change it.";
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
@@ -396,7 +409,9 @@ export default defineWorker<NotesActions>({
     const source = captureSource(input?.kinFrom, ctx.actor);
     // Kin: a note an agent run created keeps the chat that made it (ids only), when the run's guard named one.
     const madeBy = makerOf(input?.kinFrom, ctx.actor);
-    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}) };
+    // Kin: a copy Notes made for Passing paper keeps the note it was copied from (Notes' own id, only from Notes itself).
+    const forkedFrom = await forkedFromOf(ctx, input?.forkOf, input.expectedWorkspace);
+    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) };
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
     if (note.pinned) await publishPinned(ctx);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
 import { buildEntries, CommandError, diffEntries, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ENTRIES } from "./sidebar";
-import { emptyTabs, tabsReducer as r } from "./tabs";
+import { emptyTabs, restoreTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
 import type { TabsState } from "./types";
 
@@ -314,5 +314,32 @@ describe("kin: the opener as `from` (CONTRACT § 3.4, ROOMS-SPEC.md 3.8)", () =>
     expect(first.upsert.find((x) => x.id === "b")!.from).toEqual([{ rel: "opened", id: "a" }]);
     expect(diffEntries(first.json, buildEntries(s, { now: 1 })).upsert).toEqual([]); // stable: no re-send
     expect(wakeEntries(s, [], ["b"], 1)[0]!.from).toEqual([{ rel: "opened", id: "a" }]);
+  });
+});
+
+describe("kin: a tab copy Passing paper opened is `forked` from the tab it copied (CONTRACT § 3.4, § 5)", () => {
+  it("publishes forked to the original while it is open, ids only, and the host keeps it unchanged", () => {
+    const s = open(open(emptyTabs(), "a", {}, 1000), "b", { forkedFrom: "a", after: "a", activate: false }, 2000);
+    const b = buildEntries(s, { now: 3000 }).find((x) => x.id === "b");
+    expect(b?.from).toEqual([{ rel: "forked", id: "a" }]);
+    expect(checkEntryKin(JSON.parse(JSON.stringify(b)))).toEqual({ ok: true, from: [{ rel: "forked", id: "a" }] });
+    expect(buildEntries(s, { now: 3000 }).find((x) => x.id === "a")?.from).toBeUndefined();
+    expect(wakeEntries(s, [], ["b"], 1)[0]?.from).toEqual([{ rel: "forked", id: "a" }]);
+  });
+
+  it("keeps it through a reload from storage, and drops it once the original is closed", () => {
+    let s = open(open(emptyTabs(), "a"), "b", { forkedFrom: "a" });
+    s = restoreTabs(JSON.parse(JSON.stringify(s)), "shared");
+    expect(s.tabs.find((t) => t.id === "b")?.forkedFrom).toBe("a");
+    s = r(s, { type: "close", id: "a" } as TabAction);
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")?.from).toBeUndefined();
+  });
+
+  it("never on a private or agent tab, never towards a private one, never to itself", () => {
+    expect(open(open(emptyTabs(), "a"), "p", { forkedFrom: "a", private: true }).tabs.find((t) => t.id === "p")).not.toHaveProperty("forkedFrom");
+    expect(open(open(emptyTabs(), "a"), "g", { forkedFrom: "a", agent: true }).tabs.find((t) => t.id === "g")).not.toHaveProperty("forkedFrom");
+    expect(open(emptyTabs(), "c", { forkedFrom: "c" }).tabs[0]).not.toHaveProperty("forkedFrom");
+    const s = open(open(emptyTabs(), "q", { private: true }), "b", { forkedFrom: "q" });
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")?.from).toBeUndefined();
   });
 });

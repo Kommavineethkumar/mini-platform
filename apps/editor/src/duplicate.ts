@@ -8,6 +8,11 @@
 // Undo of that Copy takes the pane away; only the person's second press then asks to delete the copy (`view.duplicate.discard`).
 // The Editor removes a file only if it made it here by `view.duplicate` and only while it still holds exactly the text it was
 // made with, with no unsaved edits waiting for it. Nothing here sends anything, and a duplicate never deletes anything.
+//
+// Kin: the copy is remembered as forked from the file in front (`forked`, kept with the places, place.ts `withFork`): the path
+// of the open tab when the person pressed Copy, which the Editor reads itself, never from the request. A snippet that was never
+// saved has no row, so its copy names none. Once the copy and its original are both pinned, the copy's row reads "Copied from
+// notes.md"; a copy taken back again is forgotten.
 import { basename, dirname, extname, join, relPath, type Lang } from "./paths";
 import type { DiscardAnswer, DuplicateAnswer, DuplicateRequest } from "@mini/sdk";
 
@@ -61,6 +66,8 @@ export interface DuplicateDeps {
   remove(path: string): Promise<void>;
   /** The folder changed: list it again. */
   changed(): void;
+  /** Remember that `copy` was made from the file `original` (Kin `forked`), or with null forget it. Never fails the Copy. */
+  forked(copy: string, original: string | null): Promise<void>;
 }
 
 /** `deps` is read on each request, so a view can hand its latest state. */
@@ -87,6 +94,7 @@ export function makeEditorDuplicate(depsNow: () => DuplicateDeps) {
         made.delete(path);
         made.set(path, open.text);
         while (made.size > MAX_MADE) made.delete(made.keys().next().value as string);
+        if (open.path) await deps.forked(path, open.path).catch(() => undefined);
         deps.changed();
         return { params: { path }, title: basename(path) };
       }
@@ -106,6 +114,7 @@ export function makeEditorDuplicate(depsNow: () => DuplicateDeps) {
       if (no) return { deleted: false, reason: no };
       await deps.remove(path);
       made.delete(path);
+      await deps.forked(path, null).catch(() => undefined);
       deps.changed();
       return { deleted: true };
     },

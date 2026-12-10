@@ -34,6 +34,12 @@ export interface Tab {
    * file, handed over as `open.url` with the host-stamped sender; core/kinOpened.ts). Never on a private or agent tab.
    */
   openedBy?: { appId: string; id: string };
+  /**
+   * Kin: the tab this one is a copy of, when Passing paper's Copy opened it (`view.duplicate`, core/duplicate.ts): the id of the
+   * tab in front of the view when the person pressed Copy, set by the Browser itself, never from the request. Published as a
+   * `forked` link while that tab is open, so the copy reads "Copied from …". Never on a private or agent tab.
+   */
+  forkedFrom?: string;
   /** Hidden from every list until this time (ms); the tab then comes back. */
   snoozedUntil?: number | null;
   /**
