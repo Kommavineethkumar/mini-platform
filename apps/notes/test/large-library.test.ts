@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import worker from "../src/worker";
-import { KEY_PREFIX, liveNotes, pinnedWidget, recentWidget, searchNotes, sidebarEntries, sortNotes, trashedNotes, view } from "../src/core";
+import { KEY_PREFIX, liveNotes, pinnedWidget, recentEntries, recentWidget, searchNotes, sidebarEntries, sortNotes, trashedNotes, view } from "../src/core";
 import type { Note } from "../src/core";
 
 /**
@@ -175,9 +175,10 @@ describe("a library larger than one getPrefix page", () => {
     // A pin through the real action republishes the sidebar from the whole library.
     const created = await w["notes.create.v1"]({ text: "Fresh pin\nnew", pinned: true }, h.ctx);
     const now = [...h.store.values()] as Note[];
-    expect(h.sidebar.at(-1)).toEqual({ entries: sidebarEntries(liveNotes(now)) });
+    expect(h.sidebar.at(-1)).toEqual({ entries: published(liveNotes(now)) });
     const entries = h.sidebar.at(-1)?.entries as { id: string }[] | undefined;
-    expect(entries?.map((e) => e.id)).toEqual([created.id, "n_zz_pinned"]);
+    expect(entries?.slice(0, 2).map((e) => e.id)).toEqual([created.id, "n_zz_pinned"]);
+    expect(entries?.slice(2)).toEqual(recentEntries(liveNotes(now)));
 
     // Bounded: small getMany batches, never a per-key fan-out, never a burst of parallel calls.
     expect(h.ops("getMany").length).toBeGreaterThan(0);
@@ -453,6 +454,9 @@ async function expectWidgets(h: ReturnType<typeof hostCtx>, limits = [1, 5, 20])
   }
 }
 
+/** What the worker publishes from a whole library: the pinned rows, then the recent ones (flow TAB-30). */
+const published = (notes: Note[]) => [...sidebarEntries(notes), ...recentEntries(notes)];
+
 /** Pin one more note through the real action, and return what the sidebar was then told. */
 async function sidebarAfterPin(h: ReturnType<typeof hostCtx>, id: string) {
   await w["notes.update.v1"]({ id, pinned: true }, h.ctx);
@@ -478,8 +482,9 @@ describe("widgets and the sidebar while the index cannot answer", () => {
     expect(recent.footer?.text).toBe("1008 more");
 
     const sent = await sidebarAfterPin(h, "n_00001");
-    expect(sent).toEqual({ entries: sidebarEntries(inKeyOrder(h.store)) });
-    expect(sent?.entries).toHaveLength(50);
+    expect(sent).toEqual({ entries: published(inKeyOrder(h.store)) });
+    expect(sent?.entries.filter((e) => (e as { actions?: unknown }).actions)).toHaveLength(50); // the pinned rows
+    expect(sent?.entries.slice(50)).toEqual(recentEntries(inKeyOrder(h.store)));
     expect(sent?.entries[0]).toMatchObject({ id: "n_00001" }); // just edited, so it is the newest
   });
 
@@ -507,7 +512,7 @@ describe("widgets and the sidebar while the index cannot answer", () => {
     await w["notes.widget.pinned.v1"](undefined, small.ctx);
     expect(small.calls.map((c) => [c.op, c.args.limit])).toEqual([["getPrefix", WINDOW]]);
     await expectWidgets(small);
-    expect(await sidebarAfterPin(small, "n_00001")).toEqual({ entries: sidebarEntries(inKeyOrder(small.store)) });
+    expect(await sidebarAfterPin(small, "n_00001")).toEqual({ entries: published(inKeyOrder(small.store)) });
 
     const full = hostCtx();
     mixed(full.store, WINDOW);
@@ -539,7 +544,7 @@ describe("widgets and the sidebar while the index cannot answer", () => {
     await expectWidgets(noMany, [5]);
     expect(noMany.ops("get").length).toBeGreaterThan(0);
     expect(noMany.maxInFlight()).toBeLessThanOrEqual(8);
-    expect(await sidebarAfterPin(noMany, "n_00001")).toEqual({ entries: sidebarEntries(inKeyOrder(noMany.store)) });
+    expect(await sidebarAfterPin(noMany, "n_00001")).toEqual({ entries: published(inKeyOrder(noMany.store)) });
 
     const neither = hostCtx({ getPrefix: false, getMany: false });
     mixed(neither.store, 300);
@@ -552,7 +557,7 @@ describe("widgets and the sidebar while the index cannot answer", () => {
     await expectWidgets(all, [5]);
     expect(all.ops("getMany")).toHaveLength(0);
     expect(all.ops("get")).toHaveLength(0);
-    expect(await sidebarAfterPin(all, "n_00001")).toEqual({ entries: sidebarEntries(inKeyOrder(all.store)) });
+    expect(await sidebarAfterPin(all, "n_00001")).toEqual({ entries: published(inKeyOrder(all.store)) });
   });
 
   it("a batch that fails ends the read: the widget rejects with the real error and no later window is asked for", async () => {

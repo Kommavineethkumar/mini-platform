@@ -29,7 +29,8 @@ describe("worker publishes pinned notes", () => {
     }) as any;
     const w = worker as any;
     const { id } = await w["notes.create.v1"]({ text: "Plain" }, f.ctx);
-    expect(published).toHaveLength(0);
+    // Unpinned, it is a recent row (flow TAB-30): its title only, no preview and no menu.
+    expect(published).toEqual([{ op: "set", args: { entries: [{ id, kind: "item", title: "Plain", lastActiveAt: expect.any(Number) }] } }]);
     await w["notes.update.v1"]({ id, pinned: true }, f.ctx);
     expect(published.at(-1)).toEqual({ op: "set", args: { entries: [expect.objectContaining({ id, kind: "item", title: "Plain" })] } });
     await w["notes.delete.v1"]({ id }, f.ctx);
@@ -134,7 +135,8 @@ describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `
     f.ctx.actor = { kind: "app", appId: "dev.mini.browser" };
     const { id, note } = await w["notes.create.v1"]({ text: "Ring buffers\nhttps://example.test/rb\n\nquote", kinFrom: "t7" }, f.ctx);
     expect(note.source).toEqual({ appId: "dev.mini.browser", id: "t7" });
-    expect(published).toEqual([]);
+    // Unpinned, it is only a recent row, which cites nothing.
+    expect(published).toEqual([[{ id, kind: "item", title: "Ring buffers", lastActiveAt: expect.any(Number) }]]);
     f.ctx.actor = { kind: "user" };
     await w["notes.update.v1"]({ id, pinned: true }, f.ctx);
     expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }]);
@@ -143,5 +145,81 @@ describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `
     expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }]);
     const own = await w["notes.create.v1"]({ text: "Mine", kinFrom: "t7", pinned: true }, f.ctx);
     expect(own.note).not.toHaveProperty("source");
+  });
+});
+
+describe("recently edited notes in the sidebar (flow TAB-30)", () => {
+  it("lists a handful of the newest unpinned live notes, titles only, newest first", async () => {
+    const { recentEntries, RECENT_IN_SIDEBAR } = await import("../src/core");
+    const notes = [
+      n("a", "# Standup Dec 3\nsecret body", { updatedAt: 30 }),
+      n("b", "Pinned plan", { pinned: true, updatedAt: 40 }),
+      n("c", "Gone", { updatedAt: 50, trashedAt: 51 }),
+      n("d", "", { updatedAt: 20 }),
+      ...["e", "f", "g", "h"].map((id, i) => n(id, `Note ${id}`, { updatedAt: 10 - i })),
+    ];
+    const e = recentEntries(notes);
+    expect(e).toEqual([
+      { id: "a", kind: "item", title: "Standup Dec 3", lastActiveAt: 30 },
+      { id: "d", kind: "item", title: "Untitled", lastActiveAt: 20 },
+      { id: "e", kind: "item", title: "Note e", lastActiveAt: 10 },
+      { id: "f", kind: "item", title: "Note f", lastActiveAt: 9 },
+      { id: "g", kind: "item", title: "Note g", lastActiveAt: 8 },
+    ]);
+    expect(e).toHaveLength(RECENT_IN_SIDEBAR);
+    // Nothing of a note's text but its title leaves Notes: no subtitle, no menu, no kin.
+    expect(JSON.stringify(e)).not.toContain("secret");
+    for (const row of e) expect(Object.keys(row).sort()).toEqual(["id", "kind", "lastActiveAt", "title"]);
+  });
+
+  it("picks from the newest few edits, so a window read gives the same rows as the whole library; ties keep the order given", async () => {
+    const { recentEntries, RECENT_WINDOW } = await import("../src/core");
+    // Ten pinned notes edited last fill the window: the older unpinned ones are not recent any more.
+    const pins = Array.from({ length: RECENT_WINDOW }, (_, i) => n(`p${i}`, `Pin ${i}`, { pinned: true, updatedAt: 100 + i }));
+    const old = [n("o1", "Old one", { updatedAt: 5 })];
+    expect(recentEntries([...pins, ...old])).toEqual([]);
+    const lib = [...pins.slice(3), n("t2", "Tie two", { updatedAt: 99 }), n("t1", "Tie one", { updatedAt: 99 }), ...old];
+    const newest = [...lib].sort((x, y) => y.updatedAt - x.updatedAt).slice(0, RECENT_WINDOW);
+    expect(recentEntries(lib).map((x) => x.id)).toEqual(["t2", "t1", "o1"]);
+    expect(recentEntries(newest)).toEqual(recentEntries(lib));
+    expect(recentEntries(lib, 1).map((x) => x.id)).toEqual(["t2"]);
+  });
+
+  it("the worker keeps the rows in step: an edit moves a note up, a pin moves it to the pinned rows, Trash takes it out", async () => {
+    const f = fakeCtx();
+    const published: SidebarEntry[][] = [];
+    const base = f.ctx.cap.bind(f.ctx);
+    f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
+      return base(capability, op, args);
+    }) as WorkerCtx["cap"];
+    const w = worker;
+    const ids = (e?: SidebarEntry[]) => (e ?? []).map((x) => x.id);
+    let t = 1_000;
+    const now = Date.now;
+    Date.now = () => t;
+    try {
+      const { id: a } = await w["notes.create.v1"]({ text: "Alpha" }, f.ctx);
+      t += 10;
+      const { id: b } = await w["notes.create.v1"]({ text: "Beta" }, f.ctx);
+      expect(ids(published.at(-1))).toEqual([b, a]);
+      t += 10;
+      await w["notes.update.v1"]({ id: a, text: "Alpha, renamed\nbody" }, f.ctx);
+      expect(published.at(-1)?.map((x) => [x.id, x.title])).toEqual([[a, "Alpha, renamed"], [b, "Beta"]]);
+      t += 10;
+      await w["notes.update.v1"]({ id: b, pinned: true }, f.ctx);
+      // One row per note: the pinned row (with its menu) first, the recent ones after it.
+      expect(ids(published.at(-1))).toEqual([b, a]);
+      expect(published.at(-1)?.[0]).toHaveProperty("actions");
+      expect(published.at(-1)?.[1]).not.toHaveProperty("actions");
+      t += 10;
+      await w["notes.delete.v1"]({ id: a }, f.ctx);
+      expect(ids(published.at(-1))).toEqual([b]);
+      t += 10;
+      await w["notes.restore.v1"]({ id: a }, f.ctx);
+      expect(ids(published.at(-1))).toEqual([b, a]);
+      await w["notes.delete.v1"]({ id: a, permanent: true }, f.ctx);
+      expect(ids(published.at(-1))).toEqual([b]);
+    } finally { Date.now = now; }
   });
 });

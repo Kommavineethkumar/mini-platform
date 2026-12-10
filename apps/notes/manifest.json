@@ -718,7 +718,7 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show your pinned notes in Mini's sidebar",
+      "reason": "Show your pinned and recently edited notes in Mini's sidebar",
       "privacy": "private"
     }
   ],
