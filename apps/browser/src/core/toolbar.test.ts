@@ -223,3 +223,8 @@ describe("Return in the address field", () => {
     expect(resolveCommit("   ", undefined, {}, "duckduckgo", "t1")).toBeNull();
   });
 });
+
+it.each(["tab-one", null] as const)("preserves the optional address scope %s through the toolbar wire format", (tabId) => {
+  expect(parseToolbarState(JSON.parse(JSON.stringify(toolbarState({ ...base, tabId }))))?.tabId).toBe(tabId);
+  expect(parseToolbarState(toolbarState(base))?.tabId).toBeUndefined();
+});

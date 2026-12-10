@@ -600,6 +600,7 @@ export function Main() {
   // Back at a place (Look again on the way back): the band's chip says it in the place's words.
   const placeBack = hosted.on ? placeReturnFor(tab) : undefined;
   const toolbarInput: ToolbarInput = {
+    tabId: tab?.id ?? null,
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: tabs.value.tabs.filter((t) => !t.snoozedUntil && (!t.private || t.id === tab?.id)).length,
@@ -652,6 +653,7 @@ export function Main() {
       if (!c) return;
       // Read again here rather than trusting a note on the row: what opens at the change is what Mini holds now.
       const at = !!pick && c.kind !== "ask" && opensAtChange((await bandRowChanges([pick], tab)).get(0), { alt, meta });
+      if (activeTab.peek()?.id !== tab?.id) return;
       if (c.kind === "ask") ask(text.trim());
       else if (c.kind === "switch") void activate(c.tabId).then(() => { if (at) showTabChanges(c.tabId); });
       else if (c.beside) beside(c.url); else go(c.url, at);
