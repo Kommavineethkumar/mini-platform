@@ -997,12 +997,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && !empty && view === "table" && (
         <TableView tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
-          filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
+          filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
           addSlot={adding !== null ? <div class="tv-add"><QuickAdd column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
       {data && !empty && view === "timeline" && (
-        <TimelineView doneColumn={doneColumn} tasks={shown} milestones={timelineMs} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length}
+        <TimelineView doneColumn={doneColumn} tasks={shown} milestones={timelineMs} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn}
           onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onReschedule={can.write ? (t, due) => void reschedule(t, due) : undefined} />
       )}
 

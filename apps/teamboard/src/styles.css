@@ -461,3 +461,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tb-surface-pick legend { padding: 0; margin-bottom: var(--sp-15); color: var(--ink2); font-size: var(--fs-sm); }
 .tb-surface-pick label { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .tb-surface-say { margin: var(--sp-3) 0 0; }
+/* One surface (labs): a linked card says where else it lives in the Table and Timeline views too, as on the board's cards. */
+.tv-also { margin-top: var(--sp-05); }
+.tl-also { flex: 0 1 auto; max-width: 40%; }
+.tl-pill, .tl-chip { gap: var(--sp-1); }
+.tl-pill > svg, .tl-chip > svg { flex: none; color: var(--muted); }

@@ -1,0 +1,59 @@
+// @vitest-environment happy-dom
+// One surface in the Team board's Table and Timeline views (labs `surface`): a linked card says where else it lives there too,
+// as the Board view's cards do; an unlinked card, or the lab off (alsoOn gives ""), shows nothing new.
+import { afterEach, describe, expect, it } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { Task } from "../src/core";
+import { TableView } from "../src/TableView";
+import { TimelineView } from "../src/TimelineView";
+
+const host = document.createElement("div");
+document.body.append(host);
+const columns = [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }];
+const today = "2026-12-10";
+const mk = (id: string, title: string, p: Partial<Task> = {}): Task => ({
+  id, boardId: "b", workspaceId: "local:ws", projectId: null, title, notes: "", column: "todo", order: 0, assignee: null, assigneeLabel: null,
+  due: null, labels: [], fields: {}, createdBy: { id: "me", name: "You" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, ...p,
+});
+const tasks = [mk("a", "Plan", { due: "2026-12-11" }), mk("b", "Other", { due: "2026-12-12", order: 1 }), mk("c", "Loose", { order: 2 })];
+const alsoOn = (id: string) => (id === "a" ? "Also on: Notes, Launch canvas" : id === "c" ? "Also on: Notes" : "");
+
+describe("One surface in the Table and Timeline views", () => {
+  afterEach(() => { render(null, host); });
+
+  it("Table: a linked row shows the line, an unlinked one does not, and without alsoOn nothing shows", async () => {
+    const base = { tasks, columns, defs: [], people: [], today, sort: null, canWrite: true, selected: null, filtered: false, total: 3, onSort: () => {}, onOpen: () => {}, onStatus: () => {} };
+    await act(async () => { render(h(TableView, { ...base, alsoOn }), host); });
+    const rows = [...host.querySelectorAll("tbody tr")];
+    const lineOf = (title: string) => rows.find((r) => r.querySelector(".tv-open")?.textContent === title)?.querySelector(".tv-also")?.textContent?.trim();
+    expect(lineOf("Plan")).toBe("Also on: Notes, Launch canvas");
+    expect(lineOf("Loose")).toBe("Also on: Notes");
+    expect(lineOf("Other")).toBeUndefined();
+    await act(async () => { render(h(TableView, base), host); });
+    expect(host.querySelector(".tv-also")).toBeNull();
+  });
+
+  it("Timeline, narrow: the dated list shows the line under a linked task", async () => {
+    await act(async () => { render(h(TimelineView, { tasks, milestones: [], columns, today, selected: null, narrow: true, alsoOn, onOpen: () => {}, onOpenMilestone: () => {} }), host); });
+    const item = (id: string) => host.querySelector(`[data-agenda-task="${id}"]`);
+    expect(item("a")?.querySelector(".tl-also")?.textContent?.trim()).toBe("Also on: Notes, Launch canvas");
+    expect(item("b")?.querySelector(".tl-also")).toBeNull();
+    expect(host.querySelector('[data-unscheduled="c"]')?.getAttribute("aria-label")).toBe("Loose. Also on: Notes");
+  });
+
+  it("Timeline, wide: a linked bar carries the link mark and says where else it lives; an unlinked one is as before", async () => {
+    await act(async () => { render(h(TimelineView, { tasks, milestones: [], columns, today, selected: null, narrow: false, alsoOn, onOpen: () => {}, onOpenMilestone: () => {} }), host); });
+    const bar = (id: string) => host.querySelector(`.tl-pill[data-task="${id}"]`);
+    expect(bar("a")?.getAttribute("aria-label")).toMatch(/^Plan, .+\. Also on: Notes, Launch canvas$/);
+    expect(bar("a")?.querySelector("svg")).not.toBeNull();
+    expect(bar("b")?.getAttribute("aria-label")).not.toContain("Also on");
+    expect(bar("b")?.querySelector("svg")).toBeNull();
+  });
+
+  it("Timeline without alsoOn (the lab off) shows nothing new", async () => {
+    await act(async () => { render(h(TimelineView, { tasks, milestones: [], columns, today, selected: null, narrow: true, onOpen: () => {}, onOpenMilestone: () => {} }), host); });
+    expect(host.querySelector(".tl-also")).toBeNull();
+    expect(host.querySelector('[data-unscheduled="c"]')?.getAttribute("aria-label")).toBeNull();
+  });
+});

@@ -139,6 +139,31 @@ describe("One surface on the Team board", () => {
     expect(sent("surface.open")).toEqual([{ id: "obj_abcd1", app: "dev.mini.notes" }, { id: "obj_abcd1", app: "dev.mini.canvas" }]);
   });
 
+  it("the Table view shows where else a linked card lives, as the Board view's cards do", async () => {
+    sdk.kv.set("teamboard.view.workspace", { view: "table", sort: null });
+    await open();
+    await vi.waitFor(() => expect(host.querySelector("table.tv")).not.toBeNull(), { timeout: 4000 });
+    await state({ on: false, objects: [] });
+    expect(host.querySelector(".tv-also")).toBeNull();
+    await state(linked("Plan\nfirst line"));
+    expect(host.querySelector(".tv-also")?.textContent?.trim()).toBe("Also on: Notes, Launch canvas");
+  });
+
+  it("the Timeline view shows it too: on a scheduled bar, an unscheduled chip and the narrow list", async () => {
+    const day = new Date(); const due = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+    sdk.kv.set(KEY, { v: 1, seq: 2, createdAt: 1, tasks: [card(), card({ id: "tsk_ship", title: "Ship", notes: "", order: 1, due })], comments: [] } satisfies PersonalState);
+    sdk.kv.set("teamboard.view.workspace", { view: "timeline", sort: null });
+    await open();
+    await vi.waitFor(() => expect(host.querySelector(".tl")).not.toBeNull(), { timeout: 4000 });
+    const both: SurfaceState = { on: true, objects: [...linked("Plan\nfirst line").objects, { id: "obj_ship1", text: "Ship", rev: 1, here: [{ scope: KEY, item: "tsk_ship", rev: 1 }], elsewhere: [{ app: "dev.mini.notes", appName: "Notes", where: "Notes" }] }] };
+    await state({ on: false, objects: [] });
+    expect(host.querySelector('[data-unscheduled="tsk_plan"]')?.getAttribute("aria-label")).toBeNull();
+    await state(both);
+    expect(host.querySelector('[data-unscheduled="tsk_plan"]')?.getAttribute("aria-label")).toBe("Plan. Also on: Notes, Launch canvas");
+    expect(host.querySelector('.tl-pill[data-task="tsk_ship"]')?.getAttribute("aria-label")).toMatch(/^Ship, .+\. Also on: Notes$/);
+    expect(host.querySelector('.tl-pill[data-task="tsk_ship"] svg')).not.toBeNull();
+  });
+
   it("follows an edit made in Notes or on the canvas, and says it has seen it", async () => {
     await open();
     await state(linked("Plan\nfirst line"));
