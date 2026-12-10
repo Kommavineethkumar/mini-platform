@@ -1,5 +1,6 @@
 //! Persisted per-channel state: accounts, conversation map, poll cursor and the de-dup window.
 use super::adapter::Sender;
+use super::text;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -7,6 +8,8 @@ use std::collections::{BTreeMap, VecDeque};
 pub const MAX_ACCOUNTS: usize = 5;
 /// De-dup window: the last this-many message ids per channel.
 pub const SEEN_WINDOW: usize = 512;
+/// Longest sender name or handle kept, in characters.
+const MAX_LABEL_CHARS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,11 +63,16 @@ impl ChannelState {
 
     /// List `sender` as pending. `Err("full")` at `MAX_ACCOUNTS`. A sender already pending is refreshed
     /// in place; one already connected is left exactly as it is.
+    ///
+    /// The name and handle are whatever the sender chose, and the owner reads them to decide whether to
+    /// connect: they are kept as plain one-line labels (`text::label`). The id is the platform's own.
     pub fn add_pending(&mut self, sender: &Sender, chat_id: &str, now_ms: i64) -> Result<(), &'static str> {
+        let label = |text: &Option<String>| text.as_deref().and_then(|text| text::label(text, MAX_LABEL_CHARS));
+        let (handle, name) = (label(&sender.handle), label(&sender.name));
         if let Some(account) = self.accounts.iter_mut().find(|account| account.id == sender.id) {
             if account.state == AccountState::Pending {
-                account.handle.clone_from(&sender.handle);
-                account.name.clone_from(&sender.name);
+                account.handle = handle;
+                account.name = name;
                 chat_id.clone_into(&mut account.chat_id);
                 account.since_ms = now_ms;
             }
@@ -75,13 +83,25 @@ impl ChannelState {
         }
         self.accounts.push(Account {
             id: sender.id.clone(),
-            handle: sender.handle.clone(),
-            name: sender.name.clone(),
+            handle,
+            name,
             chat_id: chat_id.to_owned(),
             state: AccountState::Pending,
             since_ms: now_ms,
         });
         Ok(())
+    }
+
+    /// True for a pending account the owner did not connect within `ttl_ms` of its code being accepted.
+    pub fn lapsed(account: &Account, now_ms: i64, ttl_ms: i64) -> bool {
+        account.state == AccountState::Pending && now_ms.saturating_sub(account.since_ms) >= ttl_ms
+    }
+
+    /// Drop the pending accounts that have lapsed; true if any went.
+    pub fn expire_pending(&mut self, now_ms: i64, ttl_ms: i64) -> bool {
+        let before = self.accounts.len();
+        self.accounts.retain(|account| !Self::lapsed(account, now_ms, ttl_ms));
+        self.accounts.len() != before
     }
 
     /// Mark the account connected; false if there is no such account.
@@ -162,6 +182,34 @@ mod tests {
         // Sending a code again never downgrades a connected account.
         state.add_pending(&sender("u1"), "c1", 8).unwrap();
         assert!(state.connected("u1").is_some());
+    }
+
+    #[test]
+    fn only_pending_accounts_lapse_and_only_after_the_ttl() {
+        let mut state = ChannelState::default();
+        state.add_pending(&sender("u1"), "c1", 1_000).unwrap();
+        state.add_pending(&sender("u2"), "c2", 1_000).unwrap();
+        state.add_pending(&sender("u3"), "c3", 1_500).unwrap();
+        state.connect("u1");
+        assert!(!state.expire_pending(1_099, 100));
+        assert_eq!(state.accounts.len(), 3);
+        assert!(state.expire_pending(1_100, 100));
+        assert_eq!(state.accounts.iter().map(|account| account.id.as_str()).collect::<Vec<_>>(), vec!["u1", "u3"]);
+        assert!(!state.expire_pending(1_100, 100));
+        assert!(state.expire_pending(i64::MAX, 100));
+        assert_eq!(state.accounts.len(), 1, "a connected account never lapses");
+    }
+
+    #[test]
+    fn a_senders_labels_are_kept_plain_and_empty_ones_are_dropped() {
+        let mut state = ChannelState::default();
+        let disguised = Sender { id: "u1".into(), handle: Some("\u{200b}\u{202e}".into()), name: Some("Ada\u{202e}\nByron".into()) };
+        state.add_pending(&disguised, "c1", 7).unwrap();
+        assert_eq!((state.accounts[0].handle.as_deref(), state.accounts[0].name.as_deref()), (None, Some("Ada Byron")));
+        // And again when a pending sender is refreshed.
+        let again = Sender { id: "u1".into(), handle: Some("a\u{feff}da".into()), name: None };
+        state.add_pending(&again, "c1", 8).unwrap();
+        assert_eq!((state.accounts[0].handle.as_deref(), state.accounts[0].name.as_deref()), (Some("ada"), None));
     }
 
     #[test]

@@ -12,7 +12,7 @@ use super::adapter::{Batch, ChannelAdapter, ChannelError, Inbound};
 use super::pairing::Redeem;
 use super::state::MAX_ACCOUNTS;
 use super::text::{self, MAX_INBOUND_CHARS};
-use super::{lock, rejected, Core, Inner, RunState, Slot};
+use super::{lock, rejected, Core, Inner, RunState, Slot, PENDING_TTL_MS};
 use crate::dispatch;
 use crate::state::S;
 use mini_contract::{now_ms, Actor, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, Risk};
@@ -24,7 +24,6 @@ use tokio::sync::watch;
 pub const MAX_QUEUE: usize = 5;
 
 const PRIVATE: &str = "This bot is private. Its owner can connect you from Mini's Settings.";
-const CODE_ACCEPTED: &str = "Almost there. Open Mini and press Connect to finish.";
 const LOCKED_OUT: &str = "Too many wrong codes. Try again in an hour.";
 const QUEUE_FULL: &str = "Still working on your earlier messages. Send this again in a moment.";
 const TOO_LONG: &str = "That message is too long for me to take in one go.";
@@ -54,6 +53,12 @@ const ASK_ACTION: &str = "agent.ask.v1";
 const VIA: &str = "channel";
 /// `ApprovalRequest::routed_to` of a request the person decides themselves.
 const DECIDER: &str = "user";
+
+/// What a sender is told when their code is accepted. It names their own account id, which is the one thing
+/// about them that they did not choose: the owner checks it against the id Mini shows before pressing Connect.
+fn code_accepted(platform: &str, sender_id: &str) -> String {
+    format!("Almost there. Open Mini and press Connect to finish. Your {platform} ID is {sender_id}: check it matches what Mini shows.")
+}
 
 pub type RunFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -407,12 +412,18 @@ fn stranger(inner: &mut Inner, message: &Inbound, now: i64) -> Step {
 /// The ids are saved as seen *before* anything is done with the messages, and the cursor after. So a
 /// crash in between re-delivers the batch and the de-dup window drops it: a message is never run twice.
 pub(crate) async fn accept(link: &Link, batch: Batch) {
-    let fresh: Vec<Inbound> = {
+    let (fresh, lapsed): (Vec<Inbound>, bool) = {
         let mut inner = lock(&link.slot.inner);
-        batch.messages.into_iter().filter(|message| inner.state.first_sight(&message.message_id)).collect()
+        // Every poll that comes back, with news or without, is also the tick that drops pending accounts the
+        // owner did not connect in time.
+        let lapsed = inner.state.expire_pending(link.core.now(), PENDING_TTL_MS);
+        (batch.messages.into_iter().filter(|message| inner.state.first_sight(&message.message_id)).collect(), lapsed)
     };
-    if !fresh.is_empty() {
+    if lapsed || !fresh.is_empty() {
         link.core.persist(&link.slot).await;
+    }
+    if lapsed {
+        link.core.note(&link.slot);
     }
     for message in fresh {
         inbound(link, message).await;
@@ -433,15 +444,15 @@ pub(crate) async fn accept(link: &Link, batch: Batch) {
 }
 
 async fn inbound(link: &Link, message: Inbound) {
-    let chat_id = message.chat_id.clone();
-    let step = route(&mut lock(&link.slot.inner), message, now_ms());
+    let (chat_id, sender_id) = (message.chat_id.clone(), message.sender.id.clone());
+    let step = route(&mut lock(&link.slot.inner), message, link.core.now());
     match step {
         Step::Ignore => {}
         Step::Reply(text) => link.reply(&chat_id, text).await,
         Step::Paired => {
             link.core.persist(&link.slot).await;
             link.core.note(&link.slot);
-            link.reply(&chat_id, CODE_ACCEPTED).await;
+            link.reply(&chat_id, &code_accepted(link.slot.adapter.name(), &sender_id)).await;
         }
         Step::Saved(text) => {
             link.core.persist(&link.slot).await;
@@ -898,13 +909,13 @@ mod tests {
         let accounts = rig.channels.snapshot()[0].accounts.clone();
         assert_eq!(accounts.len(), 1);
         assert_eq!((accounts[0].id.as_str(), accounts[0].state), ("owner", AccountState::Pending));
-        assert_eq!(rig.adapter.sent(), vec![CODE_ACCEPTED.to_owned()]);
+        assert_eq!(rig.adapter.sent(), vec![code_accepted("Fake", "owner")]);
         assert_eq!(rig.channels.snapshot()[0].pairing_expires_ms, None, "the code is spent");
 
         accept(&rig.link, batch([message("2", "owner", "what is on my calendar?")])).await;
         idle(&rig).await;
         assert!(rig.runner.asked().is_empty(), "a pending sender reached the agent");
-        assert_eq!(rig.adapter.sent(), vec![CODE_ACCEPTED.to_owned(), PRIVATE.to_owned()]);
+        assert_eq!(rig.adapter.sent(), vec![code_accepted("Fake", "owner"), PRIVATE.to_owned()]);
 
         rig.channels.connect_account("fake", "owner").unwrap();
         accept(&rig.link, batch([message("3", "owner", "what is on my calendar?")])).await;
@@ -920,13 +931,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_code_accepted_reply_names_the_senders_own_id() {
+        let rig = rig().await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("1", "777000111", &code)])).await;
+        assert_eq!(
+            rig.adapter.sent(),
+            vec!["Almost there. Open Mini and press Connect to finish. Your Fake ID is 777000111: check it matches what Mini shows.".to_owned()]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pending_account_expires_with_the_code_window() {
+        let rig = rig().await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("1", "owner", &code)])).await;
+        rig.channels.advance(super::super::pairing::CODE_TTL - Duration::from_secs(1));
+        accept(&rig.link, batch([])).await;
+        assert_eq!(rig.channels.snapshot()[0].accounts.len(), 1, "still inside the window");
+
+        rig.channels.advance(Duration::from_secs(2));
+        // Before any poll comes back, Settings no longer lists it and Connect no longer works.
+        assert!(rig.channels.snapshot()[0].accounts.is_empty(), "an expired pending account is still shown");
+        let mut changes = rig.channels.changes();
+        accept(&rig.link, batch([])).await;
+        assert_eq!(changes.try_recv().ok().as_deref(), Some("fake"), "dropping it is a change");
+        assert_eq!(rig.store.setting_get("channels.fake.state").unwrap().unwrap()["accounts"], json!([]));
+        assert_eq!(rig.channels.connect_account("fake", "owner").unwrap_err().code, ErrorCode::NotFound);
+        assert!(rig.channels.snapshot()[0].accounts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn connect_refuses_an_expired_pending_account_even_before_the_next_poll() {
+        let rig = rig().await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("1", "owner", &code)])).await;
+        rig.channels.advance(super::super::pairing::CODE_TTL + Duration::from_secs(1));
+        assert_eq!(rig.channels.connect_account("fake", "owner").unwrap_err().code, ErrorCode::NotFound);
+        accept(&rig.link, batch([message("2", "owner", "hello")])).await;
+        idle(&rig).await;
+        assert!(rig.runner.asked().is_empty());
+        // A connected account does not expire.
+        pair(&rig, "friend").await;
+        rig.channels.advance(super::super::pairing::CODE_TTL * 3);
+        accept(&rig.link, batch([])).await;
+        assert_eq!(rig.channels.snapshot()[0].accounts.iter().map(|account| account.id.as_str()).collect::<Vec<_>>(), vec!["friend"]);
+    }
+
+    #[tokio::test]
+    async fn a_senders_name_and_handle_enter_state_without_invisible_or_control_characters() {
+        let rig = rig().await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        let mut disguised = message("1", "eve", &code);
+        // Right-to-left override, zero-width space and joiner, a line break, a NUL.
+        disguised.sender.name = Some("Vin\u{202e}ny\u{200b}\n  the\0 owner\u{2066}".into());
+        disguised.sender.handle = Some("vin\u{200d}ny\u{feff}".into());
+        accept(&rig.link, batch([disguised])).await;
+        let account = rig.channels.snapshot()[0].accounts[0].clone();
+        assert_eq!((account.name.as_deref(), account.handle.as_deref()), (Some("Vinny the owner"), Some("vinny")));
+    }
+
+    #[tokio::test]
     async fn a_second_sender_cannot_reuse_a_spent_code() {
         let rig = rig().await;
         let code = rig.channels.mint_code("fake").unwrap().display;
         accept(&rig.link, batch([message("1", "owner", &code), message("2", "eve", &code)])).await;
         let accounts = rig.channels.snapshot()[0].accounts.clone();
         assert_eq!(accounts.iter().map(|account| account.id.as_str()).collect::<Vec<_>>(), vec!["owner"]);
-        assert_eq!(rig.adapter.sent(), vec![CODE_ACCEPTED.to_owned(), PRIVATE.to_owned()]);
+        assert_eq!(rig.adapter.sent(), vec![code_accepted("Fake", "owner"), PRIVATE.to_owned()]);
     }
 
     #[tokio::test]

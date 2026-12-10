@@ -28,13 +28,19 @@ use state::{Account, AccountState, ChannelState, MAX_ACCOUNTS};
 use std::{
     collections::HashMap,
     path::Path,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicI64, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
 };
 use tokio::sync::{broadcast, watch};
 use zeroize::Zeroizing;
 
 /// Emitted after every change to a channel, with `{ id }` and nothing else.
 pub const CHANGED_EVENT: &str = "channels.changed";
+/// A pending account the owner has not connected this long after its code was accepted is dropped: the same
+/// window the code itself had.
+pub(crate) const PENDING_TTL_MS: i64 = pairing::CODE_TTL.as_millis() as i64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,6 +85,8 @@ pub(crate) struct Core {
     secrets: Arc<Secrets>,
     /// Ids of changed channels; [`spawn`] turns each into a `channels.changed` event.
     changed: broadcast::Sender<String>,
+    /// Milliseconds the engine's clock runs ahead of the host's. Zero; tests move it to make things expire.
+    ahead: AtomicI64,
 }
 
 /// One channel: its adapter and everything the host knows about it.
@@ -120,6 +128,11 @@ pub(crate) fn rejected(name: &str) -> String {
 }
 
 impl Core {
+    /// The time, for everything in the engine that expires.
+    pub(crate) fn now(&self) -> i64 {
+        now_ms().saturating_add(self.ahead.load(Ordering::Relaxed))
+    }
+
     /// Write the channel's state. Blocking.
     fn save(&self, slot: &Slot) -> MiniResult<()> {
         let _order = lock(&slot.saving);
@@ -222,7 +235,7 @@ impl Channels {
                 saving: Mutex::new(()),
             }));
         }
-        let core = Arc::new(Core { store: store.clone(), secrets, changed: broadcast::channel(64).0 });
+        let core = Arc::new(Core { store: store.clone(), secrets, changed: broadcast::channel(64).0, ahead: AtomicI64::new(0) });
         Ok(Self { core, slots, operation: tokio::sync::Mutex::new(()) })
     }
 
@@ -230,7 +243,8 @@ impl Channels {
         self.slots.iter().find(|slot| slot.adapter.id() == id).ok_or_else(|| MiniError::not_found("There is no such channel."))
     }
 
-    fn snapshot_of(slot: &Slot) -> Snapshot {
+    fn snapshot_of(&self, slot: &Slot) -> Snapshot {
+        let now = self.core.now();
         let inner = lock(&slot.inner);
         Snapshot {
             id: slot.adapter.id().to_owned(),
@@ -240,13 +254,14 @@ impl Channels {
             has_token: inner.has_token,
             enabled: inner.state.enabled,
             bot: inner.bot.clone(),
-            accounts: inner.state.accounts.clone(),
-            pairing_expires_ms: inner.pairing.live_expiry(now_ms()),
+            // A lapsed pending account is gone as far as anyone can see; the next poll drops it for good.
+            accounts: inner.state.accounts.iter().filter(|account| !ChannelState::lapsed(account, now, PENDING_TTL_MS)).cloned().collect(),
+            pairing_expires_ms: inner.pairing.live_expiry(now),
         }
     }
 
     pub fn snapshot(&self) -> Vec<Snapshot> {
-        self.slots.iter().map(|slot| Self::snapshot_of(slot)).collect()
+        self.slots.iter().map(|slot| self.snapshot_of(slot)).collect()
     }
 
     /// Save a new bot token and/or turn the channel on or off, then restart its poll loop.
@@ -300,7 +315,7 @@ impl Channels {
         self.core.persist(slot).await;
         slot.reload.send_modify(|generation| *generation += 1);
         self.core.note(slot);
-        Ok(Self::snapshot_of(slot))
+        Ok(self.snapshot_of(slot))
     }
 
     /// Remove the channel's token, accounts and conversations, and stop its poll loop.
@@ -341,13 +356,16 @@ impl Channels {
             if !(inner.state.enabled && inner.has_token) {
                 return Err(MiniError::invalid(format!("Turn on {} before pairing an account.", slot.adapter.name())));
             }
+            let now = self.core.now();
+            // Lapsed pending accounts hold no place.
+            inner.state.expire_pending(now, PENDING_TTL_MS);
             if inner.state.accounts.len() >= MAX_ACCOUNTS {
                 return Err(MiniError::new(
                     ErrorCode::Conflict,
                     format!("A channel has at most {MAX_ACCOUNTS} accounts. Disconnect one first."),
                 ));
             }
-            inner.pairing.mint(now_ms())
+            inner.pairing.mint(now)
         };
         self.core.note(slot);
         Ok(minted)
@@ -356,7 +374,14 @@ impl Channels {
     /// The owner pressed Connect: a pending account becomes connected.
     pub fn connect_account(&self, id: &str, account_id: &str) -> MiniResult<()> {
         let slot = self.slot(id)?;
-        if !lock(&slot.inner).state.connect(account_id) {
+        let connected = {
+            let mut inner = lock(&slot.inner);
+            // Connect is for an account whose code was accepted within the window, whether or not a poll has
+            // come back since to drop the ones that lapsed.
+            inner.state.expire_pending(self.core.now(), PENDING_TTL_MS);
+            inner.state.connect(account_id)
+        };
+        if !connected {
             return Err(MiniError::not_found("There is no such account."));
         }
         self.core.save(slot)?;
@@ -450,5 +475,10 @@ impl Channels {
 
     pub(crate) fn changes(&self) -> broadcast::Receiver<String> {
         self.core.changed.subscribe()
+    }
+
+    /// Move the engine's clock forward.
+    pub(crate) fn advance(&self, by: std::time::Duration) {
+        self.core.ahead.fetch_add(by.as_millis() as i64, Ordering::Relaxed);
     }
 }
