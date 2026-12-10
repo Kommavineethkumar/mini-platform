@@ -145,7 +145,12 @@ describe("weeks from now", () => {
   const tile = (appId: string, size: GrowTile["size"], stage: GrowTile["stage"], sentence: string, nudge = false): GrowTile =>
     ({ appId, size, stage, weeks: stage === "wilted" ? 7 : 0, sentence, nudge });
   const slider = () => root.querySelector<HTMLInputElement>('input[type="range"]');
-  const slide = (to: number) => act(() => { const r = slider()!; r.value = String(to); r.dispatchEvent(new Event("input", { bubbles: true })); });
+  const slide = (to: number) => act(() => {
+    const r = slider();
+    if (!r) throw new Error("missing the Weeks from now slider");
+    r.value = String(to);
+    r.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 
   it("previews the garden ahead, says plainly that it is a preview, keeps tiles in place and offers no removal", () => {
     const a = installed("a", "Alpha"); const b = installed("b", "Beta");

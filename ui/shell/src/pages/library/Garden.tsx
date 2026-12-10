@@ -40,7 +40,7 @@ export function Garden({ list, tiles, preview, counting, onOpen, onRemove, onNot
   const ahead = preview && weeks > 0 ? weeks : 0;
   // The live order, also while previewing: tiles change size in place rather than jump about under the slider.
   const ordered = gardenOrder(list, tiles);
-  const shown = ahead ? preview!(ahead) : tiles;
+  const shown = preview && ahead ? preview(ahead) : tiles;
   return (
     <div class="grow-wrap">
       <div class="grow-note muted">

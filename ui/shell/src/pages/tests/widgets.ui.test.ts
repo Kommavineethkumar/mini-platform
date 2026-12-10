@@ -303,14 +303,14 @@ describe("the sidebar widget block", () => {
     widgetTaps.add(tap);
     try {
       await mountBlock(st({}));
-      const toggle = root.querySelector<HTMLButtonElement>(".sw-title")!;
-      await act(async () => { toggle.click(); });
+      const toggle = root.querySelector<HTMLButtonElement>(".sw-title");
+      await act(async () => { toggle?.click(); });
       expect(usedBy).toEqual([NOTES.id]);
       // Folding it again is not a use.
-      await act(async () => { toggle.click(); });
+      await act(async () => { toggle?.click(); });
       expect(usedBy).toEqual([NOTES.id]);
-      await act(async () => { toggle.click(); });
-      await act(async () => { button(root, "Details")!.click(); });
+      await act(async () => { toggle?.click(); });
+      await act(async () => { button(root, "Details")?.click(); });
       expect(usedBy).toEqual([NOTES.id, NOTES.id, NOTES.id]);
       await runWidgetButton(NOTES.id, { id: "recent.read", label: "Go" } as never, () => undefined);
       expect(usedBy).toHaveLength(4);
