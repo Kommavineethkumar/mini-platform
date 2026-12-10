@@ -297,6 +297,36 @@ fn the_pilot_switch_the_snapshot_and_the_peer_policy_each_stop_future_opens() {
 }
 
 #[test]
+fn re_enabling_partner_review_restores_only_the_share_that_was_not_revoked() {
+    let mut x = pair();
+    pilot(&x.p1, &x.a, true);
+    let (revoked_id, revoked_reference) = share_and_deliver(&x);
+    let live_content = "Only the second snapshot may reopen";
+    x.snapshot = x.p1.ok(x.p1.post(
+        &format!("/orgs/{}/snapshots", x.a.id),
+        &x.a.token,
+        json!({"title": "Second review", "kind": "report", "content": live_content, "projectId": x.project}),
+    ))["snapshot"]["id"].as_str().unwrap().to_string();
+    let (live_id, live_reference) = share_and_deliver(&x);
+    assert_ne!(revoked_reference, live_reference);
+    x.p2.ok(open(&x.p2, &x.b.token, &revoked_reference));
+    x.p2.ok(open(&x.p2, &x.b.token, &live_reference));
+
+    x.p1.ok(x.p1.delete(&format!("{}/{revoked_id}", shares(&x.a)), &x.a.token));
+    pilot(&x.p1, &x.a, false);
+    for reference in [&revoked_reference, &live_reference] {
+        assert_eq!(code(&open(&x.p2, &x.b.token, reference)), (403, Some("share_revoked")));
+    }
+
+    pilot(&x.p1, &x.a, true);
+    let reopened = x.p2.ok(open(&x.p2, &x.b.token, &live_reference));
+    assert_eq!(reopened["share"]["id"], live_id);
+    assert_eq!(reopened["share"]["content"], live_content);
+    assert_eq!(reopened["share"]["readOnly"], true);
+    assert_eq!(code(&open(&x.p2, &x.b.token, &revoked_reference)), (403, Some("share_revoked")));
+}
+
+#[test]
 fn an_offline_origin_or_peer_fails_plainly() {
     let mut x = pair();
     pilot(&x.p1, &x.a, true);
