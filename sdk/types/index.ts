@@ -1037,6 +1037,31 @@ export interface MetricsSnapshot {
 }
 export interface MetricsHistory { intervalMs: number; capacity: number; samples: { t: number; cpu: number; rssBytes: number; g: Record<string, [number, number]> }[] }
 
+// ---------------------------------------------------------------- host.desktop
+// Reading a window of another program and pressing a control in it, through the system's accessibility interface.
+// macOS only, off until the person turns on its Labs switch, only for the programs the app declared, asked before each use.
+export interface DesktopStatus { platform: string; accessibility: "granted" | "notGranted"; locked: boolean }
+export interface DesktopApp { name: string; bundleId: string; pid: number }
+export interface DesktopWindow { app: DesktopApp; index: number; title: string; minimized: boolean }
+export interface DesktopSnapshot {
+  /** Names this reading in `describe`, `press` and `setValue`. Good for two minutes, or until it is used to press or type. */
+  id: string;
+  app: DesktopApp;
+  window: { index: number; title: string; width: number; height: number };
+  /** One element per line: tabs for depth, then `<index> <role> "<label>"` and what applies of `value="…"`, `disabled`, `focused`, `[press]`, `[setValue]`. */
+  tree: string;
+  elementCount: number;
+  focusedElement: number | null;
+  /** True when the window had more than the snapshot holds. */
+  truncated: boolean;
+}
+export interface DesktopElement { app: { name: string; bundleId: string }; window: string; role: string; label: string; actions: ("press" | "setValue")[] }
+export interface DesktopActionResult {
+  ok: true; path: "accessibility";
+  /** `setValue` only: whether the element reported the new value when read back. */
+  verified?: boolean;
+}
+
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
 import type { ActionPreview } from "./actionPreview";
 export { PREVIEW_MAX_KEYS, PREVIEW_TEMPLATE_MAX, PREVIEW_VALUE_MAX, actionPreviewOf, checkActionPreview, fillPreview, previewValue, type ActionPreview, type ActionPreviewCheck, type ActionPreviewText, type FilledPreview, type PreviewPart } from "./actionPreview"; // an action's preview hint (LABS-BUILT.md "The bar knows the pane")

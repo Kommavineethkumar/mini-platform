@@ -25,7 +25,7 @@ describe("touchAreas", () => {
   it("covers every capability capabilityInfo knows, each on exactly one tile", () => {
     const ids = TOUCH_AREAS.flatMap((a) => a.tiles.map((t) => t.id));
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(expect.arrayContaining(["host.fs", "host.git", "host.pty", "host.process", "net.fetch", "vault", "collab.messages", "device.microphone", "system.read", "browser.data"]));
+    expect(ids).toEqual(expect.arrayContaining(["host.fs", "host.git", "host.pty", "host.process", "net.fetch", "vault", "collab.messages", "device.microphone", "system.read", "browser.data", "host.desktop"]));
   });
   it("lights what is asked, dims the rest, and goes amber only for sensitive lit tiles", () => {
     const all = touchAreas(LINES).flatMap((a) => a.tiles);

@@ -462,6 +462,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let core = Core::new(registry.clone(), Arc::new(LoopExecutor { proxy: Mutex::new(proxy.clone()) }), Timeouts::default());
     let cap = Arc::new(WebviewCap::new(core.clone()));
     let builder = builder.role("desktop").capability(cap.clone());
+    // Reading and pressing in other programs. The host keeps it off until its Labs switch is on, and asks before each use.
+    #[cfg(target_os = "macos")]
+    let builder = builder.capability(Arc::new(crate::desktop::DesktopCap::new(Arc::new(crate::desktop_mac::MacBackend::new()))));
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 8);
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(threads).thread_name("mini-host").enable_all().build().context("starting the runtime")?;
     // What the OS can do for background Mini (the login item's status asks SMAppService / launchd, the tray host may ask

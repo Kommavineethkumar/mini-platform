@@ -52,6 +52,7 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("devices.requireEncryption", "none"),
     ("devices.approval", "portal"),
     ("devices.allowDeveloperMode", "host"),
+    ("devices.allowDesktopControl", "host"),
     ("background.allow", "host"),
     ("topbar.proactive", "host"),
     ("services.allowThirdParty", "host"),
@@ -93,6 +94,12 @@ impl Effective {
 /// A key the org has not published allows it; only an explicit `false` locks developer mode off.
 pub fn developer_mode_allowed(eff: &Effective) -> bool {
     eff.flag("devices", "allowDeveloperMode") != Some(false)
+}
+
+/// `devices.allowDesktopControl` (default true): may apps read and press controls in other programs (`host.desktop`)?
+/// A key the org has not published allows it; only an explicit `false` turns it off.
+pub fn desktop_control_allowed(eff: &Effective) -> bool {
+    eff.flag("devices", "allowDesktopControl") != Some(false)
 }
 
 /// `apps.autoUpdate` (AK6): how apps in this org update. `person` (or no key) leaves it to each person; `click`, `auto-safe` and
@@ -678,6 +685,21 @@ mod tests {
         // only a real boolean locks it: a mistyped value never silently locks people out
         assert!(developer_mode_allowed(&devices(json!({"allowDeveloperMode": "no"}))));
         assert!(ENFORCEMENT.contains(&("devices.allowDeveloperMode", "host")));
+    }
+
+    #[test]
+    fn desktop_control_defaults_to_allowed_and_only_false_locks() {
+        let devices = |v: Value| {
+            let mut areas = Map::new();
+            areas.insert("devices".into(), v);
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert!(desktop_control_allowed(&Effective::default()), "outside an org nothing is enforced");
+        assert!(desktop_control_allowed(&devices(json!({}))), "an unpublished key is not enforced");
+        assert!(desktop_control_allowed(&devices(json!({"allowDesktopControl": true}))));
+        assert!(!desktop_control_allowed(&devices(json!({"allowDesktopControl": false}))));
+        assert!(desktop_control_allowed(&devices(json!({"allowDesktopControl": "no"}))), "a mistyped value never locks people out");
+        assert!(ENFORCEMENT.contains(&("devices.allowDesktopControl", "host")));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use crate::dispatch::{self, Verdict};
 use crate::state::S;
-use crate::{apps, portal};
+use crate::{apps, desktop_gate, portal};
 use mini_contract::{
     now_ms, Actor, CapCall, CapOutput, Context, ErrorCode, Event, InstalledApp, InvokeRequest, MiniError, MiniResult, RequestKind,
     RequestStatus, Scope, SideEffect,
@@ -150,6 +150,18 @@ pub(crate) async fn call_in(
     if per_use_vault {
         vault_check(state, &actor, &app, op, &args, &ctx).await?;
     }
+    // `host.desktop` reaches other programs: off until its Labs switch is on, off where the organisation says so, and
+    // asked per use for every caller, not only the agent. A host without the provider answers below as for any other.
+    let per_use_desktop = cap == desktop_gate::CAPABILITY && state.caps.contains_key(cap);
+    if per_use_desktop {
+        let allowed_by_org = crate::policy::desktop_control_allowed(&crate::policy::effective(state, &ctx));
+        if let Some(e) = desktop_gate::refusal(op, desktop_gate::lab_on(state), allowed_by_org) {
+            return Err(e);
+        }
+        if desktop_gate::asks(op) && !matches!(actor, Actor::User | Actor::System) {
+            desktop_check(state, &actor, &app, op, &args, &constraints, &ctx).await?;
+        }
+    }
 
     #[cfg(feature = "agent-progress-checkpoints")]
     if cap == "portal.api" && portal::agent_progress::is_operation(op) && (view.is_none() || relay_session.is_some()
@@ -166,7 +178,7 @@ pub(crate) async fn call_in(
     // action the dispatcher already decided (PAR5: the Agent's `agent.memory.remember.v1` writes its kv);
     // asking again for that nested write would double every approval, so it is not gated here.
     let own_storage = matches!(cap, "storage.kv" | "storage.docs");
-    let gated = !per_use_vault && !own_storage && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
+    let gated = !per_use_vault && !per_use_desktop && !own_storage && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
     if gated {
         let target = dispatch::where_target(&args);
         match dispatch::evaluate(state, &actor, &rule_id, side, target.as_deref(), &ctx)? {
@@ -320,6 +332,98 @@ async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp
         return Ok(());
     }
     ask_for_capability(state, actor, app, "vault", op, args, RequestKind::Credential).await
+}
+
+/// Per-use approval for `host.desktop`. A deny rule blocks. Listing and reading windows may be covered by an allow rule or
+/// by a yes for this task; pressing and typing are covered only by a yes for exactly this call. Unlike the vault, an
+/// "always allow" grant made from an earlier request never silences this: the grant says which programs, not when.
+async fn desktop_check(state: &S, actor: &Actor, app: &InstalledApp, op: &str, args: &Value, constraints: &Value, ctx: &Context) -> MiniResult<()> {
+    let cap = desktop_gate::CAPABILITY;
+    let rule_id = format!("cap:{cap}.{op}");
+    let acts = desktop_gate::acts(op);
+    // Text the provider would refuse is refused here, before the person is shown a card for it.
+    if op == "setValue" {
+        desktop_gate::typed_text(args)?;
+    }
+    if actor.is_agentic() {
+        // An agent's call is judged as any other capability call of its is: read-only mode and the organisation's ceiling
+        // refuse it, and a line written for one guest agent counts for that agent only. Only a rule lets reading through
+        // unasked; Full mode on its own never does.
+        match dispatch::evaluate_detailed(state, actor, &rule_id, side_effect_of(state, cap, op), None, ctx, None)? {
+            (Verdict::Deny(e), _) => {
+                state.log(actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(actor), Some(ctx));
+                return Err(e);
+            }
+            (Verdict::Allow, Some(_)) if !acts => return Ok(()),
+            _ => {}
+        }
+    } else {
+        let rules = dispatch::live_rules(state)?;
+        if let Some(r) = dispatch::matching_rule(&rules, &["app", "any"], &rule_id, None, ctx) {
+            match r.decision {
+                mini_contract::RuleDecision::Deny => {
+                    return Err(MiniError::new(ErrorCode::DeniedByRule, format!("A rule blocks {rule_id}.")).with_detail(json!({ "rule": r.id })));
+                }
+                mini_contract::RuleDecision::Allow if !acts => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+    let hash = dispatch::input_hash(args);
+    let covered = if acts {
+        dispatch::has_once_allowance(state, actor, &rule_id, task_of(actor), &hash)?
+    } else {
+        dispatch::has_allowance(state, actor, &rule_id, task_of(actor), Some(&hash))?
+    };
+    if covered {
+        return Ok(());
+    }
+    // The card names the control as the other program shows it now. A snapshot that is gone, or was taken by someone
+    // else, is refused here, before the person is asked about something that could not happen.
+    let target = if acts {
+        let provider = state.caps.get(cap).ok_or_else(|| MiniError::new(ErrorCode::UnsupportedRole, format!("The {cap} capability is not available in this host.")))?;
+        let describe = CapCall {
+            actor: actor.clone(),
+            app_id: Some(app.id.clone()),
+            context: ctx.clone(),
+            op: "describe".into(),
+            args: json!({ "snapshot": args.get("snapshot"), "element": args.get("element") }),
+            constraints: constraints.clone(),
+            env: crate::env::host_env(state),
+        };
+        match provider.call(describe).await? {
+            CapOutput::Json(described) => Some(desktop_gate::Target::of(&described)),
+            CapOutput::Stream(_) => return Err(MiniError::internal("host.desktop described a control as a stream.")),
+        }
+    } else {
+        None
+    };
+    let who = if actor.is_agentic() { actor.label() } else { app.manifest.name.clone() };
+    let mut req = dispatch::new_request(
+        RequestKind::Capability,
+        actor,
+        Some(&app.id),
+        Some(&rule_id),
+        Some(cap),
+        desktop_gate::summary(&who, op, args, target.as_ref()),
+        // `constraints` rides along so a grant written from an Always answer keeps the programs the install review named.
+        json!({ "op": op, "args": args, "appName": app.manifest.name, "constraints": constraints }),
+        dispatch::risk_for(side_effect_of(state, cap, op)),
+        task_of(actor),
+    );
+    req.capability = Some(cap.to_string());
+    crate::card::attach(&mut req, &crate::card::CardInputs::default());
+    if let Some(mut card) = crate::card::of(&req) {
+        desktop_gate::shape_card(&mut card, &req);
+        req.detail["card"] = serde_json::to_value(card).map_err(|e| MiniError::internal(e.to_string()))?;
+    }
+    let req = dispatch::create_request_bound(state, req, Some(&hash))?;
+    let decided = dispatch::wait_request(state, &req.id, CAP_WAIT_MS).await?;
+    match decided.status {
+        RequestStatus::Allowed => dispatch::use_decided(state, &decided),
+        RequestStatus::Denied => Err(MiniError::new(ErrorCode::RequestDenied, "The request was denied.").with_detail(json!({ "request": decided.id }))),
+        _ => Err(MiniError::new(ErrorCode::RequestExpired, "Nobody answered the request in time.").with_detail(json!({ "request": decided.id }))),
+    }
 }
 
 fn task_of(actor: &Actor) -> Option<&str> {

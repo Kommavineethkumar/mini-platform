@@ -1050,6 +1050,10 @@ fn place_or_parent(where_: &str, is_site: bool, value: &str) -> Option<String> {
 /// decision, which makes nothing lasting (T7).
 fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&Value>, by: &str) -> MiniResult<Option<Lasting>> {
     let is_mcp_consent = r.kind == RequestKind::Capability && r.capability.as_deref() == Some("mcp");
+    // Pressing or typing in another program (`host.desktop`): a yes covers that one call, whoever is asked and wherever.
+    if crate::desktop_gate::once_only(r) && !matches!(decision, Decision::AllowOnce | Decision::Deny) {
+        return Err(trust_refusal("Pressing or typing in another program can only be allowed once.", "once_only_here"));
+    }
     if is_harness_ask(r) {
         // The harness keeps its own lasting choice (spec step 10): "Allow for this conversation" is the card's task offer,
         // and a lasting choice the card did not offer (high risk, or nothing the agent keeps) is refused. An ask from before
@@ -1219,6 +1223,11 @@ fn allowance_for_opts(
         }
     }
     state.store.request_take_allowance_opts(actor, id, task, input_hash, place, action_scope, once_only)
+}
+
+/// [`has_allowance`] for a call that is asked every time: only an unconsumed `allow_once` for exactly this input covers it.
+pub fn has_once_allowance(state: &HostState, actor: &Actor, id: &str, task: Option<&str>, input_hash: &str) -> MiniResult<bool> {
+    Ok(allowance_for_opts(state, actor, id, task, Some(input_hash), None, None, true)?.is_some())
 }
 
 /// After a waiting call's request was allowed: use it. An `allow_once` approval is consumed

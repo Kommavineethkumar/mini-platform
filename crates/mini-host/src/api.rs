@@ -257,7 +257,7 @@ fn status_json(s: &S, c: &Caller) -> Result<Value, ApiError> {
 
 fn capability_availability(s: &S) -> Value {
     let mut ids: std::collections::BTreeSet<String> = s.caps.keys().cloned().collect();
-    ids.extend(["host.webview", "host.pty", "host.process", "engine.chromium"].into_iter().map(str::to_string));
+    ids.extend(["host.webview", "host.pty", "host.process", "host.desktop", "engine.chromium"].into_iter().map(str::to_string));
     let mobile = s.role == "mobile";
     let mut availability = serde_json::Map::new();
     for id in ids {

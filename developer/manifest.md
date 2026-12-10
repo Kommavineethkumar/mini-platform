@@ -288,6 +288,7 @@ the installed copy stays and the history says why.
 | `device.microphone` | none | Install review |
 | `portal.api` | none | First-party Portal and Team board apps, or by admin rule |
 | `browser.data` | none | First-party Browser app |
+| `host.desktop` | `apps`: 1 to 20 bundle ids of the programs it may read and press in (`"com.apple.Notes"`); no wildcard, and terminals, password managers and system sign-in windows are refused | Install review, the Labs switch "Hands on the desk", then a request on every use (macOS only) |
 
 Details and examples for each are in the [Capabilities guide](capabilities.md).
 

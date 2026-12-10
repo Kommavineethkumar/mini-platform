@@ -28,6 +28,8 @@ async fn status_describes_runtime_capability_availability() {
     let (desktop, _desktop_dir) = host("desktop").await;
     let status = read_status(&desktop).await;
     assert_eq!(status["capabilityAvailability"]["host.webview"]["available"], true);
+    // No provider in this host (it is registered by the macOS desktop shell), so an app can tell before it calls.
+    assert_eq!(status["capabilityAvailability"]["host.desktop"], serde_json::json!({"available":false,"reason":"not_registered"}));
     desktop.shutdown.shutdown();
 
     let (mobile, _mobile_dir) = host("mobile").await;

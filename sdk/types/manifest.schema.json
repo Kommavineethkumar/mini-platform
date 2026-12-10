@@ -198,8 +198,39 @@
     },
     "capabilities": {
       "items": {
-        "description": "Other keys are constraints of the capability, for example hosts, roots, mode, commands.",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "id": {
+                  "const": "host.desktop"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            },
+            "then": {
+              "required": [
+                "apps"
+              ]
+            }
+          }
+        ],
+        "description": "Other keys are constraints of the capability, for example hosts, roots, mode, commands, apps.",
         "properties": {
+          "apps": {
+            "description": "For host.desktop: the bundle ids of the programs the app may read and press in, like com.apple.Notes. Every program is named; there is no wildcard.",
+            "items": {
+              "maxLength": 155,
+              "pattern": "^[A-Za-z0-9._-]+$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
           "id": {
             "enum": [
               "storage.kv",
@@ -227,7 +258,8 @@
               "host.service",
               "host.metrics",
               "system.read",
-              "collab.messages"
+              "collab.messages",
+              "host.desktop"
             ]
           },
           "reason": {

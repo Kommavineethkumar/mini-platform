@@ -17,6 +17,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+# Snapshot ids of `host.desktop`: 128 random bits. Already in Cargo.lock through mini-host.
+rand = { workspace = true }
 tempfile = { workspace = true, optional = true }
 wry = { workspace = true }
 tao = { workspace = true }
