@@ -184,3 +184,26 @@ it("searches Files only after the input method commits the text", async () => {
   await act(async () => { pending[0]?.ok(hit("資料.md")); await vi.advanceTimersByTimeAsync(0); });
   expect(names()).toEqual(["資料.md"]);
 });
+
+it.each(["quick filter", "Escape"])("retires old Files search rows when clearing with %s", async action => {
+  await type("retired");
+  await wait(300);
+  await act(async () => { pending[0]?.ok(hit("retired.md")); });
+  const old = host.querySelector<HTMLButtonElement>('[role="option"]')!;
+  const filter = [...host.querySelectorAll<HTMLButtonElement>(".quick-filters button")].find(b => b.textContent === "Files")!;
+  expect(old.textContent).toContain("retired.md");
+  apiMocks.read.mockClear();
+  await act(() => {
+    if (action === "quick filter") filter.click();
+    else input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    old.click();
+  });
+  expect(apiMocks.read).not.toHaveBeenCalled();
+  expect(input().value).toBe("");
+  expect(names()).toEqual(["README.md"]);
+  await type("current");
+  await wait(300);
+  await act(async () => { pending[1]?.ok(hit("current.md")); });
+  await act(() => host.querySelector<HTMLButtonElement>('[role="option"]')!.click());
+  expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("current.md");
+});
