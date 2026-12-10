@@ -200,3 +200,24 @@ it("cannot copy a citation from a dismissed More menu and copies once after reop
     else Reflect.deleteProperty(navigator, "clipboard");
   }
 });
+
+it.each([
+  ["Ask the Agent", "ask.agent"],
+  ["to Notes", "create.note"],
+])("sends nothing from a dismissed Reader handoff (%s)", async (label, intent) => {
+  await open(`${WORKSPACE}/papers/paper.pdf`);
+  await more();
+  const old = must(item(label));
+  await act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    old.click();
+  });
+  expect(fx.sent).toHaveLength(0);
+
+  await more();
+  const current = must(item(label));
+  await act(() => { old.click(); current.click(); current.click(); });
+  expect(fx.sent).toHaveLength(1);
+  expect(fx.sent[0]?.intent).toBe(intent);
+  expect(JSON.stringify(fx.sent[0]?.data)).toContain("paper");
+});

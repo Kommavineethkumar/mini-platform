@@ -549,8 +549,9 @@ export function App() {
   };
   const openByPath = async (path: string) => { setNotice(""); try { await session.openPath(path); } catch (e) { setNotice(explain(e)); } };
 
+  const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
   const sendToAgent = async () => {
-    if (!model || agentPending.current || s.generation !== session.state.generation) return;
+    if (!model || agentPending.current || !currentMenuPage()) return;
     const page = model.pages[s.page - 1];
     const sel = selectionText().trim();
     const text = sel || page?.text || "";
@@ -573,7 +574,7 @@ export function App() {
     }
   };
   const sendToNotes = async () => {
-    if (!model || notesPending.current || s.generation !== session.state.generation) return;
+    if (!model || notesPending.current || !currentMenuPage()) return;
     const sel = selectionText().trim();
     const c = citation(s.title, model, s.page, sel || undefined);
     const body = sel ? `${c.text}` : `${c.text}\n\n${(model.pages[s.page - 1]?.text ?? "").slice(0, 1500)}`;
@@ -598,7 +599,7 @@ export function App() {
   };
   const citationRequest = useRef(0);
   const copyCitation = async () => {
-    if (menuVisit.current !== reviewedMenuVisit || !model || s.generation !== session.state.generation || s.page !== session.state.page) return;
+    if (!model || !currentMenuPage()) return;
     const c = citation(s.title, model, s.page, selectionText().trim() || undefined);
     const request = ++citationRequest.current;
     const current = () => request === citationRequest.current && s.generation === session.state.generation && s.page === session.state.page;
