@@ -7,6 +7,7 @@
 // the window (or pressing Escape) leaves things as they were. With the lab off the root carries no material, whatever is kept.
 import { computed, effect, signal } from "@preact/signals";
 import { labMaterials } from "./labSignals";
+import { followCoreLab } from "./labs";
 import { effectiveLook } from "./glass";
 import { dismissToast, toast } from "./store";
 import { announce } from "./announce";
@@ -118,4 +119,14 @@ export function wireMaterials(): void {
   });
   // Another window of Mini changed it: follow, so every window wears the same material.
   globalThis.addEventListener?.("storage", (e: StorageEvent) => { if (e.key === MATERIAL_LS) materialState.value = readLs(); });
+}
+
+/**
+ * A runtime or pop-out window: it follows the Materials lab alone (not every lab, which only the main window follows) and wears
+ * what the main window wears, the same choice from this device's storage, so its bar, gutter and pane heads match. With the lab
+ * off it carries no material, exactly as before. Idempotent.
+ */
+export function wireMaterialsInWindow(): void {
+  followCoreLab("materials");
+  wireMaterials();
 }

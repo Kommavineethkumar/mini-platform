@@ -11,7 +11,11 @@
 //   schedule  Schedule's "Up next" rows (times only, never titles): 2 or more events in the coming week.
 //   gravity   Gravity's weights: an app with sidebar tabs you keep going back to.
 // Words carry app names, room names, days, times and counts; never a title, a page or any item of an app's data.
-import { DASHWRITE_LIMITS, cleanReason, type DashWriteHint, type DashWriteSignal } from "@mini/types";
+//
+// Each rule also says which lines it rests on (one line per moment: an open, a room entry, an event, a return to a tab), with an
+// id that names the moment rather than the words, and a because line for when only some of them still count. The Dashboard
+// shows those lines as switches and works the hint out again from the ones left on (apps/dashboard/src/core/dashWrite.ts).
+import { DASHWRITE_LIMITS, cleanReason, type DashWriteHint, type DashWriteLine, type DashWritePart, type DashWriteSignal } from "@mini/types";
 
 export const DASHWRITE_KEY = "mini.dashWrite.v1";
 const DAY = 86_400_000;
@@ -115,7 +119,14 @@ function firstOfDays(ts: readonly number[]): number[] {
   return [...byDay.values()].sort((a, b) => b - a);
 }
 
-interface Part { signal: DashWriteSignal; because: string; evidence: string[]; score: number }
+interface Part {
+  signal: DashWriteSignal; because: string; evidence: string[]; score: number;
+  /** The moments the rule rests on, newest first, as lines the person can switch off. */
+  lines: DashWriteLine[];
+  /** The because line while only some lines count; `{n}` is how many. */
+  partial: { one: string; many: string };
+}
+const line = (id: string, text: string): DashWriteLine => ({ id, text });
 
 // ---------------------------------------------------------------- the rules
 
@@ -139,15 +150,18 @@ export function opensPart(app: DwApp, opens: readonly OpenRec[], now: number, ti
   else because = `You opened ${app.name} on ${days.length} days in the last two weeks`;
   // The evidence: the moments of the days in the winning part when there is one, else each day's first open.
   const shown = habit ? firstOfDays(mine.filter((t) => partOf(t) === habit)) : days;
-  const evidence = shown.slice(0, 4).map((t) => `Opened ${when(t, now, time)}`);
+  const lines = shown.slice(0, 4).map((t) => line(`opens:${app.id}:${t}`, `Opened ${when(t, now, time)}`));
+  const evidence = lines.map((l) => l.text);
   evidence.push(`${mine.length} ${mine.length === 1 ? "open" : "opens"} on ${days.length} days, noticed on this device`);
-  return { signal: "opens", because, evidence, score };
+  const partial = { one: `You opened ${app.name} on 1 day that still counts`, many: `You opened ${app.name} on {n} days that still count` };
+  return { signal: "opens", because, evidence, score, lines, partial };
 }
 
 /** The host's counters, for an app the record has not caught yet. */
 export function countedPart(app: DwApp, opens: number): Part | null {
   if (opens < COUNTED_OPENS) return null;
-  return { signal: "counted", because: `You opened ${app.name} ${opens} times this week`, evidence: [`${opens} opens counted on this computer in the last 7 days`], score: Math.min(60, 5 * opens) };
+  const because = `You opened ${app.name} ${opens} times this week`, text = `${opens} opens counted on this computer in the last 7 days`;
+  return { signal: "counted", because, evidence: [text], score: Math.min(60, 5 * opens), lines: [line(`counted:${app.id}`, text)], partial: { one: because, many: because } };
 }
 
 /** An app in a room you keep entering. */
@@ -159,7 +173,10 @@ export function roomPart(app: DwApp, rooms: readonly DwRoom[], now: number, time
     if (days.length < MIN_DAYS) continue;
     const week = days.filter((t) => t > now - 7 * DAY).length;
     const because = week >= 5 ? `${app.name} is in ${r.name}, a room you enter most days` : `${app.name} is in ${r.name}, a room you entered on ${days.length} days`;
-    const part: Part = { signal: "room", because, evidence: days.slice(0, 3).map((t) => `Entered the room ${r.name} ${when(t, now, time)}`), score: 6 * days.length };
+    // A room entry is the same moment for every app in the room: switched off once, it counts for none of them.
+    const lines = days.slice(0, 3).map((t) => line(`room:${r.id}:${t}`, `Entered the room ${r.name} ${when(t, now, time)}`));
+    const partial = { one: `${app.name} is in ${r.name}, a room you entered on 1 day that still counts`, many: `${app.name} is in ${r.name}, a room you entered on {n} days that still count` };
+    const part: Part = { signal: "room", because, evidence: lines.map((l) => l.text), score: 6 * days.length, lines, partial };
     if (!best || part.score > best.score) best = part;
   }
   return best;
@@ -171,7 +188,9 @@ export function schedulePart(app: DwApp, events: readonly number[], now: number,
   if (soon.length < MIN_EVENTS) return null;
   const today = soon.filter((t) => startOfDay(t) === startOfDay(now)).length;
   const because = today >= MIN_EVENTS ? `You have ${today} events on ${app.name} today` : `You have ${soon.length} events on ${app.name} this week`;
-  return { signal: "schedule", because, evidence: soon.slice(0, 3).map((t) => `An event ${when(t, now, time)}`), score: 8 * Math.min(soon.length, 6) };
+  const lines = soon.slice(0, 3).map((t) => line(`event:${app.id}:${t}`, `An event ${when(t, now, time)}`));
+  const partial = { one: `You have 1 event on ${app.name} that still counts`, many: `You have {n} events on ${app.name} that still count` };
+  return { signal: "schedule", because, evidence: lines.map((l) => l.text), score: 8 * Math.min(soon.length, 6), lines, partial };
 }
 
 /** Sidebar tabs of the app that Gravity says you keep going back to. Never a tab's title. */
@@ -180,12 +199,42 @@ export function gravityPart(app: DwApp, tabs: readonly DwTab[], now: number, tim
   if (mine.length < 2) return null;
   const total = mine.reduce((n, t) => n + t.weight, 0);
   const recent = mine.filter((t) => t.lastVisit > 0 && t.lastVisit <= now).sort((a, b) => b.lastVisit - a.lastVisit);
+  const lines = recent.slice(0, 3).map((t) => line(`gravity:${app.id}:${t.lastVisit}`, `Went back to one of them ${when(t.lastVisit, now, time)}`));
   return {
     signal: "gravity",
     because: `You keep going back to ${mine.length} ${app.name} tabs`,
-    evidence: recent.slice(0, 3).map((t) => `Went back to one of them ${when(t.lastVisit, now, time)}`),
+    evidence: lines.map((l) => l.text),
     score: Math.min(50, 4 * total),
+    lines,
+    partial: { one: `You went back to a ${app.name} tab once, at a time that still counts`, many: `You went back to ${app.name} tabs {n} times that still count` },
   };
+}
+
+/**
+ * The parts as the Dashboard gets them: strongest first, every part with at least one line while the budget allows, at most
+ * `DASHWRITE_LIMITS.evidence` lines in all, ids unique within the hint. A part left with no line is not sent (nothing to switch).
+ */
+export function partsOf(parts: readonly Part[]): DashWritePart[] {
+  const out: DashWritePart[] = [];
+  const seen = new Set<string>();
+  let budget: number = DASHWRITE_LIMITS.evidence;
+  parts.forEach((p, i) => {
+    const after = Math.min(parts.length - i - 1, Math.max(0, budget - 1));
+    const take = Math.min(p.lines.length, budget - after);
+    if (take <= 0) return;
+    const lines: DashWriteLine[] = [];
+    for (const l of p.lines.slice(0, take)) {
+      let id = l.id.slice(0, DASHWRITE_LIMITS.lineId), k = 2;
+      while (seen.has(id)) id = `${l.id.slice(0, DASHWRITE_LIMITS.lineId - 4)}#${k++}`;
+      seen.add(id);
+      const text = cleanReason(cap(l.text));
+      if (text) lines.push({ id, text });
+    }
+    if (!lines.length) return;
+    budget -= lines.length;
+    out.push({ signal: p.signal, because: cleanReason(cap(p.because)), partial: { one: cleanReason(cap(p.partial.one)), many: cleanReason(cap(p.partial.many)) }, score: p.score, lines });
+  });
+  return out;
 }
 
 /**
@@ -216,6 +265,7 @@ export function dashHints(i: DashWriteInput): DashWriteHint[] {
       evidence: parts.flatMap((p) => p.evidence).map((e) => cleanReason(cap(e))).filter(Boolean).slice(0, DASHWRITE_LIMITS.evidence),
       signals: parts.map((p) => p.signal),
       score: parts.reduce((n, p) => n + p.score, 0),
+      parts: partsOf(parts),
     });
   }
   return out.sort((a, b) => b.score - a.score || a.appName.localeCompare(b.appName)).slice(0, DASHWRITE_LIMITS.hints);

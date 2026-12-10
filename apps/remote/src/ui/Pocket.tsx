@@ -3,16 +3,20 @@
 // pane: the top view of a stack, the focused pane of a split), on an arc the thumb already sweeps. The last stop opens a
 // search sheet of every command the bar offers. It mirrors for a left hand and can dock into the command bar so it
 // covers nothing. Back (the browser's or the system's) closes the fan or the sheet first; there are no edge swipes.
-// Every press goes through the bar's own launcher, so inputs and confirmations work exactly as on the bar.
+// Every press goes through the bar's own launcher, so inputs and confirmations work exactly as on the bar. After the pins,
+// the fan's stops go by what this person pressed most for that app on this device (src/ui/pocketUse.ts), and while a run
+// is live for the followed app its Pause and Stop lead the fan, as the strip's own controls.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
+import { liveStatus } from "../model";
 import {
-  arcPoints, arcStep, matchCommands, normalizePocketPrefs, optionsPoint, pocketCommands, pocketFan, stopHint,
-  POCKET_PREFS_KEY, type PocketCommand, type PocketPrefs, type PocketStop,
+  arcPoints, arcRadius, arcStep, matchCommands, normalizePocketPrefs, optionsPoint, pocketCommands, pocketFan, rankCommands,
+  runStopKey, runStops, stopHint, POCKET_PREFS_KEY, POCKET_STOPS, type PocketCommand, type PocketPrefs, type PocketStop, type PocketUse,
 } from "../pocket";
 import { FeedbackIcon } from "./bits";
+import { forgetPocketUse, notePocketUse, readPocketUse } from "./pocketUse";
 import type { RemoteCtl } from "./state";
-import { launch } from "./TouchBar";
+import { launch, pauseRun, stopRun } from "./TouchBar";
 
 function readPrefs(): PocketPrefs {
   try { const v = globalThis.localStorage?.getItem(POCKET_PREFS_KEY); return normalizePocketPrefs(v ? JSON.parse(v) : undefined); } catch { return normalizePocketPrefs(undefined); }
@@ -61,11 +65,22 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
   const [said, setSaid] = useState("");
   const kk = useRef<HTMLButtonElement>(null);
   const arc = useRef<HTMLFieldSetElement>(null);
-  const commands = useMemo(() => pocketCommands(ctl.layout), [ctl.layout]);
-  const stops = useMemo(() => pocketFan(commands), [commands]);
-  const points = useMemo(() => arcPoints(stops.length, prefs.hand), [stops.length, prefs.hand]);
-  const opts = optionsPoint(prefs.hand);
+  // What this person pressed, on this device. Read again each time the fan or the sheet opens, so presses on the bar count.
+  const [use, setUse] = useState<PocketUse>(readPocketUse);
+  const counts = app ? use[app.id] : undefined;
+  const commands = useMemo(() => rankCommands(pocketCommands(ctl.layout), counts), [ctl.layout, counts]);
+  // The live run of the followed app, as the strip finds it: its Pause and Stop lead the fan.
+  const run = liveStatus(ctl.snapshot, app, ctl.target.source)?.run ?? null;
+  const runKey = run ? `${run.id}|${run.paused || run.status === "paused" ? "p" : "r"}` : "";
+  // Keyed on the run's id and paused state, not on each snapshot's new object.
+  const live = useMemo(() => runStops(run), [runKey]);
+  const stops = useMemo(() => pocketFan(commands, POCKET_STOPS, live), [commands, live]);
+  const radius = arcRadius(stops.length);
+  const points = useMemo(() => arcPoints(stops.length, prefs.hand, radius), [stops.length, prefs.hand, radius]);
+  const opts = optionsPoint(prefs.hand, radius);
   const name = app?.name ?? "this app";
+  // A stop that went (the run ended) leaves the keyboard on the last one rather than on nothing.
+  const cur = Math.min(active, Math.max(0, stops.length - 1));
 
   const close = (why?: string) => { setLayer(null); if (why) setSaid(why); };
   useBackCloses(layer !== null, () => { setLayer(null); setSaid(layer === "sheet" ? "Back closed the search." : "Back closed the fan."); kk.current?.focus(); });
@@ -82,13 +97,14 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
   // Opening puts the keyboard on the first stop, so arrow keys work at once.
   useLayoutEffect(() => {
     if (layer !== "fan") return;
-    arc.current?.querySelector<HTMLButtonElement>(`[data-stop="${active}"]`)?.focus();
-  }, [layer, active]);
+    arc.current?.querySelector<HTMLButtonElement>(`[data-stop="${cur}"]`)?.focus();
+  }, [layer, cur]);
 
   if (!app) return null;
 
   const openFan = () => {
     ctl.haptic();
+    setUse(readPocketUse());
     setActive(0);
     setLayer("fan");
     setSaid(`Commands for ${name}: ${stops.length} stops. Arrow keys move round the arc; Escape closes.`);
@@ -98,14 +114,28 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
     close("Closed.");
     kk.current?.focus();
   };
-  const run = (c: PocketCommand) => {
+  const runCommand = (c: PocketCommand) => {
     setLayer(null);
     kk.current?.focus();
+    notePocketUse(app.id, c.key);
     launch(ctl, app, c.actionId, { ...(c.action ? { action: c.action } : {}), ...(c.preset ? { preset: c.preset } : {}), ...(c.confirm ? { confirm: c.confirm } : {}), title: c.title, key: c.key });
   };
   const press = (s: PocketStop) => {
-    if (s.kind === "search") { ctl.haptic(); setLayer("sheet"); setSaid(""); return; }
-    run(s.command);
+    if (s.kind === "search") { ctl.haptic(); setUse(readPocketUse()); setLayer("sheet"); setSaid(""); return; }
+    if (s.kind === "run") {
+      // Exactly the strip's control: the same call and feedback key. Pause is only offered while the run is going, so this
+      // never resumes it.
+      setLayer(null);
+      kk.current?.focus();
+      void (s.op === "pause" ? pauseRun(ctl, s.run) : stopRun(ctl, s.run));
+      return;
+    }
+    runCommand(s.command);
+  };
+  const forget = () => {
+    forgetPocketUse();
+    setUse({});
+    setSaid(`Forgot what you use on this device. ${name}'s fan is back in its usual order.`);
   };
   const onArcKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close("Closed."); kk.current?.focus(); return; }
@@ -134,13 +164,16 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
         <fieldset class="pocket-arc" id={arcId} ref={arc} aria-label={`Commands for ${name}`} onKeyDown={onArcKey}>
           {stops.map((s, i) => {
             const p = points[i] ?? { dx: 0, dy: 0 };
-            const title = s.kind === "search" ? `Search ${name}` : s.command.title;
+            const title = s.kind === "search" ? `Search ${name}` : s.kind === "run" ? (s.op === "pause" ? "Pause run" : "Stop run") : s.command.title;
             const hint = stopHint(s, name);
+            const cls = s.kind === "search" ? " search" : s.kind === "run" ? ` run${s.op === "stop" ? " danger" : ""}` : "";
             return (
-              <button type="button" class={`pocket-stop${s.kind === "search" ? " search" : ""}`} data-stop={i} tabIndex={i === active ? 0 : -1}
+              <button type="button" class={`pocket-stop${cls}`} data-stop={i} tabIndex={i === cur ? 0 : -1}
                 style={{ "--dx": `${p.dx}px`, "--dy": `${p.dy}px` } as never} title={hint} aria-describedby={`pocket-d-${i}`}
                 onFocus={() => setActive(i)} onClick={() => press(s)}>
-                {s.kind === "search" ? <Icon name="search" size={14} /> : <FeedbackIcon state={ctl.feedback[s.command.key]} icon={s.command.icon} size={14} />}
+                {s.kind === "search" ? <Icon name="search" size={14} />
+                  : s.kind === "run" ? <FeedbackIcon state={ctl.feedback[runStopKey(s)]} icon={s.op} size={14} />
+                  : <FeedbackIcon state={ctl.feedback[s.command.key]} icon={s.command.icon} size={14} />}
                 <span class="pocket-label">{title}</span>
                 {s.kind === "command" && s.command.needsInput && <span class="pocket-more" aria-hidden="true">…</span>}
               </button>
@@ -157,15 +190,22 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
           </div>
         </fieldset>
       )}
-      {layer === "sheet" && <PocketSheet appName={name} commands={commands} feedback={ctl.feedback} onRun={run} onClose={() => { close("Closed the search."); kk.current?.focus(); }} />}
+      {layer === "sheet" && (
+        <PocketSheet appName={name} commands={commands} feedback={ctl.feedback} onRun={runCommand} ranked={!!counts && Object.keys(counts).length > 0} onForget={forget}
+          onClose={() => { close("Closed the search."); kk.current?.focus(); }} />
+      )}
       <p class="sr-only" aria-live="polite">{said}</p>
     </div>
   );
 }
 
 /** The last stop: every command the bar offers for this app, with a search field that has the keyboard. */
-export function PocketSheet({ appName, commands, feedback, onRun, onClose }: {
+export function PocketSheet({ appName, commands, feedback, onRun, onClose, ranked = false, onForget }: {
   appName: string; commands: readonly PocketCommand[]; feedback: RemoteCtl["feedback"]; onRun: (c: PocketCommand) => void; onClose: () => void;
+  /** Some presses are counted on this device, so the order follows them. */
+  ranked?: boolean;
+  /** "Forget what I use": clear every count on this device. */
+  onForget?: () => void;
 }) {
   const [q, setQ] = useState("");
   const field = useRef<HTMLInputElement>(null);
@@ -192,6 +232,12 @@ export function PocketSheet({ appName, commands, feedback, onRun, onClose }: {
           ))}
           {!found.length && <p class="muted">{commands.length ? `Nothing in ${appName}'s bar matches.` : `${appName} has no commands in the bar.`}</p>}
         </div>
+        {onForget && (
+          <div class="pocket-use">
+            <span class="muted" id="pocket-use-line">{ranked ? "After your pins, what you use most on this device comes first. Only counts are kept, here." : "Nothing kept: the usual order."}</span>
+            <button type="button" class="tb-btn sm" aria-describedby="pocket-use-line" onClick={onForget}><Icon name="trash" size={12} />Forget what I use</button>
+          </div>
+        )}
       </div>
     </div>
   );

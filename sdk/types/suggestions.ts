@@ -119,11 +119,32 @@ export interface DashWriteHint {
   signals: DashWriteSignal[];
   /** Higher is stronger. */
   score: number;
+  /**
+   * The rules behind the hint, strongest first, each with the lines it rests on. The Dashboard shows these lines as switches
+   * ("toggle what you did this week") and works the hint out again from the lines left on. Absent from an older shell.
+   */
+  parts?: DashWritePart[];
+}
+
+/** One thing Mini noticed. `id` names the moment, not the words ("opens:<app>:<time>"), so a line switched off stays off as days pass. */
+export interface DashWriteLine { id: string; text: string }
+
+/** One rule behind a hint. */
+export interface DashWritePart {
+  signal: DashWriteSignal;
+  /** The rule's because line while every one of its lines counts. */
+  because: string;
+  /** Its because line while only some of its lines count; `{n}` is how many still do. */
+  partial: { one: string; many: string };
+  score: number;
+  lines: DashWriteLine[];
 }
 
 export const DASHWRITE_LIMITS = {
   /** Hints sent at most. */
   hints: 8,
-  /** Evidence lines per hint. */
+  /** Evidence lines per hint, and lines across a hint's parts. */
   evidence: 6,
+  /** A line's id, in characters. */
+  lineId: 200,
 } as const;

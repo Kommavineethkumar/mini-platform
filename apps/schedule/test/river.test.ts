@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { eventProblem, type ScheduleEvent } from "../src/model";
 import type { OverlayItem } from "../src/overlays";
 import {
-  BUOY_MINUTES, DEFAULT_WINDOW, LAYOUT_KEY, NARROW_PX, PLANNED_NOTE, aheadOf, buoyLabel, buoysOf, durationWords, freeLabel, isBuoy, islandsWords,
+  BUOY_MINUTES, DEFAULT_WINDOW, LAYOUT_KEY, NARROW_PX, PLANNED_NOTE, aheadOf, buoyLabel, buoysOf, durationWords, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords,
   layoutFor, listWords, narrowLabel, nextIslands, nowOnDay, parseLayout, planSpan, planTarget, plannedFor,
   reachesOf, riverLab, riverTasks, riverWindow, stonesOf, taskBlock, type Stone,
 } from "../src/river";
@@ -315,5 +315,55 @@ describe("motion across", () => {
     expect(css).toMatch(/:root\[data-motion="reduced"\] \.schedule-app \.river-view\.across \.river-water/);
     expect(css).toMatch(/:root\[data-frame="hidden"\] \.schedule-app \.river-view\.across \.river-water/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{ :root:not\(\[data-motion="reduced"\]\) \.schedule-app \.river-now \{ transition: top [^}]*left /);
+  });
+});
+
+describe("due dates as flags", () => {
+  const board = (id: string, title: string, day: string, dueMinute?: number): OverlayItem => ({
+    id: `board:${id}`, source: "board", title, day, ...(dueMinute !== undefined ? { dueMinute } : {}), open: { app: "dev.mini.teamboard", view: "main", params: { task: id } },
+  });
+
+  it("carries a task's due time into the task list, and leaves it out for a date alone", () => {
+    const list = riverTasks([board("1", "Docs", "2024-02-05", h(15)), board("2", "Notes", "2024-02-05")], midnight(5));
+    expect(list.find((t) => t.title === "Docs")?.at).toBe(h(15));
+    expect(list.find((t) => t.title === "Notes")).not.toHaveProperty("at");
+  });
+
+  it("flags only the tasks due on the river's day, those with a time first by time, a date alone at the end", () => {
+    const list = riverTasks([
+      board("1", "Release notes", "2024-02-05"),
+      board("2", "Docs", "2024-02-05", h(15)),
+      board("3", "Budget", "2024-02-05", h(11, 30)),
+      board("4", "Overdue", "2024-02-01", h(9)),
+      board("5", "Next week", "2024-02-08", h(9)),
+      board("6", "Agenda", "2024-02-05"),
+    ], midnight(5));
+    expect(flagsOf(list)).toEqual([
+      { id: "board:3", title: "Budget", at: h(11, 30) },
+      { id: "board:2", title: "Docs", at: h(15) },
+      { id: "board:6", title: "Agenda", at: null },
+      { id: "board:1", title: "Release notes", at: null },
+    ]);
+    // Measured from the river's day: on the 8th, only that day's task is a flag.
+    expect(flagsOf(riverTasks([board("5", "Next week", "2024-02-08", h(9)), board("2", "Docs", "2024-02-05", h(15))], midnight(8))).map((f) => f.title)).toEqual(["Next week"]);
+  });
+
+  it("gives each flag its own name", () => {
+    expect(flagLabel({ id: "a", title: "Docs", at: h(15) }, "3 PM")).toBe("Due: Docs at 3 PM");
+    expect(flagLabel({ id: "a", title: "Docs", at: null }, null)).toBe("Due: Docs by the end of the day");
+  });
+
+  it("widens the window for a flag with a time, and never for one at the end of the day", () => {
+    expect(flagReach({ id: "a", title: "Late", at: h(21, 15) })).toEqual({ from: h(21, 15), to: h(21, 16) });
+    expect(flagReach({ id: "a", title: "Bare", at: null })).toBeNull();
+    expect(riverWindow([{ from: h(21, 15), to: h(21, 16) }], null)).toEqual({ from: DEFAULT_WINDOW.from, to: h(22) });
+  });
+
+  it("never moves: no flag rule animates or transitions, so reduced motion has nothing to stop", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+    const rules = css.split("}").filter((r) => r.includes(".river-flag"));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const r of rules) expect(r).not.toMatch(/animation|transition/);
   });
 });
