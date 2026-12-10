@@ -666,9 +666,9 @@ fn inbound(message: Value, me: Option<&str>) -> Option<Inbound> {
         sent_at_ms: sent_at(message.timestamp.as_deref(), &message.id),
         message_id: message.id,
         chat_id: message.channel_id,
-        // No server, and not a group DM. Discord may leave the channel type out; a server's message always
-        // names its server.
-        private: message.guild_id.is_none() && message.channel_type.is_none_or(|kind| kind == CHANNEL_DM),
+        // No server, and a channel known to be between two people. `channel_type` is optional in Discord's
+        // MESSAGE_CREATE, and a group DM names no server either: one that comes without it is not private.
+        private: message.guild_id.is_none() && message.channel_type == Some(CHANNEL_DM),
         sender: Sender {
             id: author.id,
             handle: author.username.filter(|username| !username.is_empty()),
@@ -1097,19 +1097,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_message_outside_a_server_is_private() {
+    async fn only_a_message_in_a_one_to_one_dm_is_private() {
         let Fake { mut sockets, discord, .. } = Fake::start().await;
         assert_eq!(discord.poll(TOKEN, None).await, Ok(Batch::default()));
         let socket = sockets.opened().await;
         socket.send(message(2, "901", json!({ "guild_id": "31337", "channel_type": 0 })));
         // A group DM has no server either, but is not a private chat.
         socket.send(message(3, "902", json!({ "channel_type": 3 })));
-        // Discord may leave the channel type out.
+        // Discord may leave the channel type out (the field is optional). A group DM would look the same, so
+        // a chat that is not known to be between two people is not taken for one.
         socket.send(message(4, "903", json!({ "channel_type": null, "author": { "id": "78", "username": "bob", "global_name": null } })));
+        // Known to be a DM: private.
+        socket.send(message(5, "904", json!({ "channel_type": 1 })));
+        // A server is never private, whatever type comes with it.
+        socket.send(message(6, "905", json!({ "guild_id": "31337", "channel_type": 1 })));
         socket.settled().await;
         let batch = discord.poll(TOKEN, None).await.unwrap();
-        assert_eq!(ids(&batch), ["901", "902", "903"]);
-        assert_eq!(batch.messages.iter().map(|m| m.private).collect::<Vec<_>>(), [false, false, true]);
+        assert_eq!(ids(&batch), ["901", "902", "903", "904", "905"]);
+        assert_eq!(batch.messages.iter().map(|m| m.private).collect::<Vec<_>>(), [false, false, false, true, false]);
         assert_eq!(batch.messages[2].sender, Sender { id: "78".into(), handle: Some("bob".into()), name: None });
     }
 
