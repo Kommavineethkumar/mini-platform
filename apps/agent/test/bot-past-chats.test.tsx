@@ -310,3 +310,27 @@ describe("Past chats on the bot's profile", () => {
     expect(past()?.querySelector(".bot-past-title")?.textContent).toBe(QUESTION);
   });
 });
+
+it("retries a failed archived Bot chat read once even with two rapid clicks", async () => {
+  const { c, id } = await setup();
+  await chatted(c, id);
+  const archived = await c.startBotFresh(id);
+  const data = await c.readBotPastChat(id, archived.id);
+  expect(data?.runs.r1?.id).toBe("r1");
+  let finish = () => {};
+  const pending = new Promise<typeof data>(resolve => { finish = () => resolve(data); });
+  const read = vi.spyOn(c, "readBotPastChat").mockRejectedValueOnce(new Error("storage offline")).mockReturnValue(pending);
+
+  await profile(c, id);
+  await click(labelled(`Read ${QUESTION}`));
+  const reader = () => document.querySelector<HTMLElement>(`[role="dialog"][aria-label="Past chat: ${QUESTION}"]`);
+  await vi.waitFor(() => expect(reader()?.querySelector('[role="alert"]')?.textContent).toContain("storage offline"));
+  const retry = button("Retry", reader() ?? undefined)!;
+  await act(() => { retry.click(); retry.click(); });
+  expect(reader()?.textContent).toContain("Loading…");
+  await act(async () => { finish(); await pending; });
+
+  expect(read.mock.calls).toEqual([[id, archived.id], [id, archived.id]]);
+  expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER);
+  expect(reader()?.querySelector('[role="alert"]')).toBeNull();
+});
