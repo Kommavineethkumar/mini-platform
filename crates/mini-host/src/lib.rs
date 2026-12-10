@@ -69,6 +69,7 @@ pub mod portal_gateway; // the org model gateway summary cached per org, lent to
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod protect;
 pub mod release;
+pub mod channels;
 pub mod relay;
 pub mod remote;
 pub mod retention;
