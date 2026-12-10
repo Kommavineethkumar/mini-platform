@@ -58,8 +58,8 @@
 }
 @keyframes lamp-tip-in { from { opacity: 0; translate: -4px -50%; } }
 /* The rail's and the strip's icon buttons (the mock's .rb and .ib): the button is the hit box, its ::after the drawn square. */
-:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib) { --hit: var(--lamp-rb); --draw: var(--lamp-rb-draw); color: var(--x-dim); transition: color .2s; }
-:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib)::after { border-radius: 9px; background: none; transition: background .2s; }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib) { --hit: var(--lamp-rb); --draw: var(--lamp-rb-draw); color: var(--x-dim); transition: color var(--t-swap); }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib)::after { border-radius: 9px; background: none; transition: background var(--t-swap); }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--ink); }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):is(:hover, :focus-visible, [aria-expanded="true"])::after { background: var(--field); }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):focus-visible { outline: none; }
@@ -89,7 +89,7 @@
 :root[data-frame="lamp"] .lamp-tb { position: relative; display: flex; align-items: center; flex: none; }
 :root[data-frame="lamp"] .lamp-hit {
   display: flex; align-items: center; height: var(--lamp-hit); padding: 0 var(--sp-1) 0 var(--sp-3); border: 0; background: none;
-  font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); letter-spacing: normal; color: var(--x-dim); cursor: default; transition: color .2s;
+  font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); letter-spacing: normal; color: var(--x-dim); cursor: default; transition: color var(--t-swap);
 }
 :root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
 :root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"], .lamp-lone) { color: var(--ink); }
@@ -107,7 +107,7 @@
 :root[data-frame="lamp"] .lamp-x {
   --hit: var(--lamp-x); --draw: var(--lamp-x-draw);
   margin-right: max(0px, calc(4px - (var(--lamp-x) - var(--lamp-x-draw)) / 2));
-  color: var(--x-dim); opacity: 0; transition: opacity .15s, color .15s;
+  color: var(--x-dim); opacity: 0; transition: opacity .15s, color var(--t-swap);
 }
 :root[data-frame="lamp"] .lamp-x::after { border-radius: var(--r-sm); background: none; }
 /* A finger cannot hover, so the close button always shows under one. */
@@ -149,7 +149,7 @@
 :root[data-frame="lamp"] .pane[data-focus]::before { opacity: 1; transform: none; }
 :root[data-frame="lamp"] .lamp-tag {
   flex: none; align-self: flex-start; display: flex; gap: var(--sp-2); max-width: 100%; height: 28px; align-items: center; padding: 0 var(--sp-4);
-  font-size: var(--fs-sm); color: var(--x-dim); cursor: grab; letter-spacing: normal; transition: color .2s; touch-action: none;
+  font-size: var(--fs-sm); color: var(--x-dim); cursor: grab; letter-spacing: normal; transition: color var(--t-swap); touch-action: none;
 }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="lamp"] .lamp-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

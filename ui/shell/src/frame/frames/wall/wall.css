@@ -39,7 +39,7 @@
 /* ───────────── the shapes ───────────── */
 :root[data-frame="wall"] .wall-sh {
   fill: none; stroke: currentColor; stroke-width: 1.8; overflow: visible;
-  transition: transform .45s var(--wall-spring), fill .2s, stroke .2s, opacity .2s;
+  transition: transform .45s var(--wall-spring), fill var(--t-swap), stroke var(--t-swap), opacity .2s;
 }
 @keyframes wall-spin { to { rotate: 1turn; } }
 
@@ -80,7 +80,7 @@
 :root[data-frame="wall"] .wall-app > * { grid-area: 1 / 1; }
 :root[data-frame="wall"] .wall-app .wall-sh { width: 38px; height: 38px; stroke-width: 1.3; opacity: .5; }
 /* position: the hovered shape turns (a transform), which paints it above static siblings; the icon must stay on top */
-:root[data-frame="wall"] .wall-ic { position: relative; display: grid; place-items: center; width: 15px; height: 15px; transition: color .2s; }
+:root[data-frame="wall"] .wall-ic { position: relative; display: grid; place-items: center; width: 15px; height: 15px; transition: color var(--t-swap); }
 :root[data-frame="wall"] .wall-app:is(:hover, :focus-visible) .wall-sh { transform: rotate(14deg) scale(1.08); opacity: 1; }
 :root[data-frame="wall"] .wall-app:active { transform: scale(.96); }
 :root[data-frame="wall"] .wall-app[data-open] .wall-sh { fill: rgba(255, 255, 255, .22); opacity: 1; }
@@ -106,11 +106,11 @@
 }
 :root[data-frame="wall"] .wall-add { --hit: 28px; --draw: 28px; color: #fff; }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-add { --hit: 44px; }
-:root[data-frame="wall"] .wall-add::after { border-radius: var(--r-round); transition: background .15s; }
+:root[data-frame="wall"] .wall-add::after { border-radius: var(--r-round); transition: background var(--t-swap); }
 :root[data-frame="wall"] .wall-add:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .16); }
 :root[data-frame="wall"] .wall-sec ul { display: grid; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
 
-:root[data-frame="wall"] .wall-row { display: flex; align-items: center; min-width: 0; border-radius: var(--r-pill); transition: background .15s; }
+:root[data-frame="wall"] .wall-row { display: flex; align-items: center; min-width: 0; border-radius: var(--r-pill); transition: background var(--t-swap); }
 :root[data-frame="wall"] .wall-row:hover { background: rgba(255, 255, 255, .11); }
 :root[data-frame="wall"] .wall-hit {
   flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; height: var(--wall-row); padding: 0 var(--sp-35) 0 var(--sp-3);
@@ -126,7 +126,7 @@
 :root[data-frame="wall"] .wall-row:not(:hover, :focus-within, :has(.wall-hit[aria-current="true"])) .wall-x { position: absolute; opacity: 0; pointer-events: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="wall"][data-pointer="coarse"] .wall-x { --hit: 44px; margin-right: 0; }
-:root[data-frame="wall"] .wall-x::after { border-radius: var(--r-round); transition: background .15s; }
+:root[data-frame="wall"] .wall-x::after { border-radius: var(--r-round); transition: background var(--t-swap); }
 :root[data-frame="wall"] .wall-x:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .16); }
 /* where you are: the row turns to paper and its shape fills */
 :root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) { background: #fff; color: var(--wall-navy); }
@@ -142,7 +142,7 @@
 :root[data-frame="wall"] .wall-foot { display: flex; align-items: center; gap: var(--sp-2); flex: none; padding: var(--sp-2) var(--sp-35) var(--sp-35); }
 :root[data-frame="wall"] .wall-me {
   flex: 1; display: flex; align-items: center; gap: var(--sp-25); width: auto; min-width: 0; height: 44px; padding: 0 var(--sp-3) 0 var(--sp-15);
-  border-radius: var(--r-pill); color: #fff; text-align: left; transition: background .15s;
+  border-radius: var(--r-pill); color: #fff; text-align: left; transition: background var(--t-swap);
 }
 :root[data-frame="wall"] .wall-me:is(:hover, :focus-visible) { background: rgba(255, 255, 255, .11); }
 :root[data-frame="wall"] .wall-av {
@@ -161,12 +161,12 @@
   width: auto; width: round(up, calc(1.65em + 22px + var(--hit) - var(--draw)), 1px); justify-content: center;
 }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-key { --hit: 44px; }
-:root[data-frame="wall"] .wall-key::after { border-radius: var(--r-pill); background: var(--wall-key-bg); transition: background .15s; }
+:root[data-frame="wall"] .wall-key::after { border-radius: var(--r-pill); background: var(--wall-key-bg); transition: background var(--t-swap); }
 :root[data-frame="wall"] .wall-key:is(:hover, :focus-visible)::after { background: var(--wall-key-bg-hover); }
 /* The inbox bell (Wall has no top bar): a round 30px key beside "⌘ K" that shares the key's white-on-wall treatment. */
 :root[data-frame="wall"] .wall-bell { --hit: 30px; --draw: 30px; flex: none; color: var(--wall-key-ink); }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-bell { --hit: 44px; }
-:root[data-frame="wall"] .wall-bell::after { border-radius: var(--r-round); background: var(--wall-key-bg); transition: background .15s; }
+:root[data-frame="wall"] .wall-bell::after { border-radius: var(--r-round); background: var(--wall-key-bg); transition: background var(--t-swap); }
 :root[data-frame="wall"] .wall-bell:is(:hover, :focus-visible)::after { background: var(--wall-key-bg-hover); }
 :root[data-frame="wall"] .wall-bell .tb-inbox-badge { background: var(--wall-butter); color: var(--wall-navy); }
 :root[data-frame="wall"] .wall-key kbd { font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
@@ -216,14 +216,14 @@
 /* the one place you type: the band's address pill drawn as the mock's well */
 :root[data-frame="wall"] .wall-field .bb-pill {
   box-sizing: border-box; height: 44px; max-width: 560px; padding: 0 var(--sp-15) 0 var(--sp-4); border: 0; border-radius: var(--r-pill);
-  background: var(--field); color: var(--ink); box-shadow: none; transition: background .15s, box-shadow .15s;
+  background: var(--field); color: var(--ink); box-shadow: none; transition: background var(--t-swap), box-shadow .15s;
 }
 :root[data-frame="wall"] .wall-field .bb-pill:is(.open, :has(.bb-text:focus-visible)) { background: var(--raised); box-shadow: 0 0 0 2px var(--sys-accent); }
 
 :root[data-frame="wall"] .wall-tools { flex: none; display: flex; align-items: center; gap: var(--sp-05); margin-left: auto; }
-:root[data-frame="wall"] .wall-ib { --hit: 40px; --draw: 40px; color: var(--muted); transition: color .15s; }
+:root[data-frame="wall"] .wall-ib { --hit: 40px; --draw: 40px; color: var(--muted); transition: color var(--t-swap); }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-ib { --hit: 44px; }
-:root[data-frame="wall"] .wall-ib::after { border-radius: var(--r-round); transition: background .15s; }
+:root[data-frame="wall"] .wall-ib::after { border-radius: var(--r-round); transition: background var(--t-swap); }
 :root[data-frame="wall"] .wall-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
 :root[data-frame="wall"] .wall-ib:is(:hover, :focus-visible):not(:disabled)::after { background: var(--field); }
 :root[data-frame="wall"] .wall-ib[aria-pressed="true"] { color: var(--sys-accent); }

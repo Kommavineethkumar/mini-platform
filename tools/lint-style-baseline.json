@@ -54,7 +54,8 @@
       "radius": 11,
       "spacing": 74,
       "shadow": 28,
-      "zIndex": 16
+      "zIndex": 16,
+      "duration": 10
     },
     "apps/agent/src/ui/bots/bot-studio.css": {
       "fontSize": 1,
@@ -65,6 +66,13 @@
     },
     "apps/agent/src/ui/imageCodec.ts": {
       "color": 2
+    },
+    "apps/agent/src/ui/look.css": {
+      "color": 16,
+      "radius": 1,
+      "spacing": 1,
+      "shadow": 1,
+      "zIndex": 2
     },
     "apps/agent/src/ui/markdown.tsx": {
       "spacing": 3
@@ -93,7 +101,8 @@
       "radius": 2,
       "spacing": 1,
       "shadow": 1,
-      "zIndex": 1
+      "zIndex": 1,
+      "duration": 1
     },
     "apps/browser/src/core/types.ts": {
       "color": 6
@@ -102,7 +111,8 @@
       "color": 4,
       "radius": 2,
       "spacing": 1,
-      "zIndex": 3
+      "zIndex": 3,
+      "duration": 1
     },
     "apps/browser/src/thumbs.ts": {
       "color": 2
@@ -129,7 +139,8 @@
       "radius": 15,
       "spacing": 28,
       "shadow": 11,
-      "zIndex": 6
+      "zIndex": 6,
+      "duration": 9
     },
     "apps/builder/src/core/visual.ts": {
       "color": 2,
@@ -181,7 +192,8 @@
       "radius": 20,
       "spacing": 21,
       "shadow": 15,
-      "zIndex": 11
+      "zIndex": 11,
+      "duration": 3
     },
     "apps/editor/src/cm.ts": {
       "color": 1,
@@ -200,20 +212,23 @@
       "fontSize": 10,
       "radius": 3,
       "spacing": 14,
-      "shadow": 2
+      "shadow": 2,
+      "duration": 1
     },
     "apps/focus/src/styles.css": {
       "fontSize": 10,
       "radius": 1,
       "spacing": 10,
-      "shadow": 1
+      "shadow": 1,
+      "duration": 3
     },
     "apps/island/src/styles.css": {
       "color": 42,
       "fontSize": 24,
       "radius": 9,
       "spacing": 32,
-      "shadow": 5
+      "shadow": 5,
+      "duration": 13
     },
     "apps/island/src/ui/draw.ts": {
       "color": 1
@@ -264,7 +279,8 @@
       "radius": 4,
       "spacing": 19,
       "shadow": 10,
-      "zIndex": 5
+      "zIndex": 5,
+      "duration": 5
     },
     "apps/portal/src/sections/AccessSettings.tsx": {
       "fontSize": 1,
@@ -400,6 +416,9 @@
       "fontSize": 2,
       "spacing": 3
     },
+    "apps/portal/src/sections/floor.css": {
+      "duration": 1
+    },
     "apps/portal/src/sections/messages.css": {
       "spacing": 3,
       "zIndex": 1
@@ -410,7 +429,8 @@
       "radius": 7,
       "spacing": 30,
       "shadow": 7,
-      "zIndex": 15
+      "zIndex": 15,
+      "duration": 6
     },
     "apps/recipes/src/ui/styles.css": {
       "fontSize": 12,
@@ -425,7 +445,8 @@
       "radius": 3,
       "spacing": 11,
       "shadow": 6,
-      "zIndex": 4
+      "zIndex": 4,
+      "duration": 2
     },
     "apps/remote/src/ui/PairingModal.tsx": {
       "color": 2
@@ -457,7 +478,8 @@
       "radius": 9,
       "spacing": 42,
       "shadow": 15,
-      "zIndex": 8
+      "zIndex": 8,
+      "duration": 6
     },
     "apps/terminal/src/App.tsx": {
       "fontSize": 1,
@@ -479,7 +501,8 @@
       "radius": 4,
       "spacing": 8,
       "shadow": 2,
-      "zIndex": 3
+      "zIndex": 3,
+      "duration": 3
     },
     "apps/terminal/src/theme.ts": {
       "color": 71
@@ -495,7 +518,8 @@
       "fontSize": 12,
       "radius": 1,
       "spacing": 1,
-      "shadow": 2
+      "shadow": 2,
+      "duration": 1
     },
     "ui/kit/src/components.tsx": {
       "color": 15,
@@ -503,8 +527,15 @@
       "spacing": 7,
       "shadow": 5
     },
+    "ui/kit/src/doorway.css": {
+      "duration": 5
+    },
     "ui/kit/src/flow.css": {
-      "shadow": 2
+      "shadow": 2,
+      "duration": 1
+    },
+    "ui/kit/src/motion.css": {
+      "duration": 2
     },
     "ui/kit/src/tactile.css": {
       "radius": 2,
@@ -521,14 +552,19 @@
       "radius": 4,
       "spacing": 20,
       "shadow": 5,
-      "zIndex": 2
+      "zIndex": 2,
+      "duration": 1
+    },
+    "ui/kit/src/zoom.css": {
+      "duration": 1
     },
     "ui/shell/src/frame/AutoLook.css": {
       "radius": 2,
       "spacing": 2
     },
     "ui/shell/src/frame/Island.tsx": {
-      "color": 1
+      "color": 1,
+      "duration": 1
     },
     "ui/shell/src/frame/KitDialogs.tsx": {
       "spacing": 4
@@ -561,47 +597,58 @@
       "radius": 1,
       "spacing": 2,
       "shadow": 2,
-      "zIndex": 1
+      "zIndex": 1,
+      "duration": 1
+    },
+    "ui/shell/src/frame/deskHour.css": {
+      "duration": 2
     },
     "ui/shell/src/frame/frames/dial/dial.css": {
       "fontSize": 5,
       "radius": 2,
       "spacing": 2,
-      "zIndex": 3
+      "zIndex": 3,
+      "duration": 9
     },
     "ui/shell/src/frame/frames/frames.css": {
-      "zIndex": 2
+      "zIndex": 2,
+      "duration": 1
     },
     "ui/shell/src/frame/frames/island/island.css": {
       "fontSize": 8,
       "radius": 5,
       "spacing": 7,
       "shadow": 4,
-      "zIndex": 2
+      "zIndex": 2,
+      "duration": 7
     },
     "ui/shell/src/frame/frames/lamp/lamp.css": {
       "fontSize": 1,
       "radius": 1,
       "spacing": 5,
       "shadow": 1,
-      "zIndex": 3
+      "zIndex": 3,
+      "duration": 8
     },
     "ui/shell/src/frame/frames/leaf/leaf.css": {
       "fontSize": 6,
       "spacing": 1,
-      "zIndex": 4
+      "zIndex": 4,
+      "duration": 8
     },
     "ui/shell/src/frame/frames/poster/poster.css": {
       "fontSize": 10,
       "spacing": 4,
-      "zIndex": 2
+      "zIndex": 2,
+      "duration": 7
     },
     "ui/shell/src/frame/frames/ruler/ruler.css": {
       "fontSize": 7,
       "radius": 1,
       "spacing": 2,
       "shadow": 3,
-      "zIndex": 3
+      "zIndex": 3,
+      "duration": 9
     },
     "ui/shell/src/frame/frames/sheet/sheet.css": {
       "color": 38,
@@ -609,7 +656,8 @@
       "radius": 6,
       "spacing": 5,
       "shadow": 3,
-      "zIndex": 7
+      "zIndex": 7,
+      "duration": 11
     },
     "ui/shell/src/frame/frames/tint/tint.css": {
       "color": 66,
@@ -617,13 +665,18 @@
       "radius": 1,
       "spacing": 9,
       "shadow": 4,
-      "zIndex": 4
+      "zIndex": 4,
+      "duration": 9
     },
     "ui/shell/src/frame/frames/wall/wall.css": {
       "color": 23,
       "spacing": 3,
       "shadow": 1,
-      "zIndex": 1
+      "zIndex": 1,
+      "duration": 4
+    },
+    "ui/shell/src/frame/glide.css": {
+      "duration": 1
     },
     "ui/shell/src/frame/inbox.css": {
       "fontSize": 5,
@@ -648,7 +701,10 @@
       "fontSize": 2,
       "radius": 3,
       "spacing": 3,
-      "zIndex": 4
+      "zIndex": 3
+    },
+    "ui/shell/src/frame/layer/layer.css": {
+      "duration": 1
     },
     "ui/shell/src/frame/layoutEdit/layoutEdit.css": {
       "color": 19,
@@ -675,7 +731,8 @@
       "radius": 6,
       "spacing": 5,
       "shadow": 9,
-      "zIndex": 11
+      "zIndex": 11,
+      "duration": 4
     },
     "ui/shell/src/frame/native.css": {
       "zIndex": 1
@@ -683,6 +740,12 @@
     "ui/shell/src/frame/palette.css": {
       "radius": 1,
       "spacing": 1
+    },
+    "ui/shell/src/frame/palette/reel.css": {
+      "duration": 7
+    },
+    "ui/shell/src/frame/pastedHand.css": {
+      "duration": 1
     },
     "ui/shell/src/frame/pop.css": {
       "fontSize": 1,
@@ -695,12 +758,17 @@
       "shadow": 6,
       "zIndex": 1
     },
+    "ui/shell/src/frame/rehearse.css": {
+      "duration": 4
+    },
+    "ui/shell/src/frame/seam.css": {
+      "duration": 4
+    },
     "ui/shell/src/frame/shareLayout.css": {
-      "color": 2,
+      "color": 1,
       "radius": 2,
       "spacing": 1,
-      "shadow": 1,
-      "zIndex": 1
+      "shadow": 1
     },
     "ui/shell/src/frame/sidebar/Arc.tsx": {
       "color": 12
@@ -720,7 +788,8 @@
       "fontSize": 8,
       "radius": 1,
       "spacing": 8,
-      "shadow": 6
+      "shadow": 6,
+      "duration": 1
     },
     "ui/shell/src/frame/sidebarStatus.css": {
       "radius": 1,
@@ -760,7 +829,8 @@
     "ui/shell/src/pages/island/island.css": {
       "color": 11,
       "radius": 8,
-      "spacing": 6
+      "spacing": 6,
+      "duration": 1
     },
     "ui/shell/src/pages/library/AppDetail.tsx": {
       "spacing": 1
@@ -770,6 +840,9 @@
     },
     "ui/shell/src/pages/library/InstallFlow.tsx": {
       "spacing": 3
+    },
+    "ui/shell/src/pages/library/library.css": {
+      "duration": 1
     },
     "ui/shell/src/pages/map/index.tsx": {
       "radius": 1,
@@ -792,7 +865,8 @@
       "fontSize": 6,
       "radius": 1,
       "spacing": 5,
-      "shadow": 4
+      "shadow": 4,
+      "duration": 1
     },
     "ui/shell/src/pages/onboarding/recovery.css": {
       "spacing": 1,
@@ -800,6 +874,9 @@
     },
     "ui/shell/src/pages/relay/PairQr.tsx": {
       "color": 2
+    },
+    "ui/shell/src/pages/relay/index.tsx": {
+      "duration": 1
     },
     "ui/shell/src/pages/requests/index.tsx": {
       "spacing": 3,
@@ -832,20 +909,25 @@
     "ui/shell/src/pages/settings/Vault.tsx": {
       "spacing": 1
     },
+    "ui/shell/src/pages/settings/agentIds.css": {
+      "duration": 2
+    },
     "ui/shell/src/pages/settings/engine.tsx": {
       "radius": 2,
       "spacing": 5
     },
     "ui/shell/src/pages/settings/settingsUi.css": {
       "spacing": 1,
-      "shadow": 2
+      "shadow": 2,
+      "duration": 1
     },
     "ui/shell/src/pages/themes/themes.css": {
       "color": 13,
       "fontSize": 7,
       "spacing": 3,
       "shadow": 1,
-      "zIndex": 1
+      "zIndex": 1,
+      "duration": 5
     },
     "ui/shell/src/pages/widgets/suggested.css": {
       "fontSize": 2,
@@ -857,7 +939,8 @@
       "radius": 15,
       "spacing": 29,
       "shadow": 10,
-      "zIndex": 10
+      "zIndex": 9,
+      "duration": 6
     },
     "ui/shell/src/state/appearance.ts": {
       "color": 15
@@ -872,9 +955,10 @@
       "color": 42,
       "fontSize": 12,
       "radius": 4,
-      "spacing": 19,
+      "spacing": 18,
       "shadow": 10,
-      "zIndex": 18
+      "zIndex": 16,
+      "duration": 2
     }
   },
   "raises": [
@@ -931,6 +1015,66 @@
         "ui/shell/src/pages/themes/themes.css spacing: 0 -> 3",
         "ui/shell/src/pages/themes/themes.css shadow: 0 -> 1",
         "ui/shell/src/pages/themes/themes.css zIndex: 0 -> 1"
+      ]
+    },
+    {
+      "reason": "new duration rule: baseline of existing time literals, ratcheted from here",
+      "changes": [
+        "apps/agent/src/ui/agent.css duration: 0 -> 10",
+        "apps/agent/src/ui/look.css color: 0 -> 16",
+        "apps/agent/src/ui/look.css radius: 0 -> 1",
+        "apps/agent/src/ui/look.css spacing: 0 -> 1",
+        "apps/agent/src/ui/look.css shadow: 0 -> 1",
+        "apps/agent/src/ui/look.css zIndex: 0 -> 2",
+        "apps/browser/src/core/scripts.ts duration: 0 -> 1",
+        "apps/browser/src/elementPop.ts duration: 0 -> 1",
+        "apps/browser/src/ui/styles.css duration: 0 -> 9",
+        "apps/dashboard/src/styles.css duration: 0 -> 3",
+        "apps/files/src/styles.css duration: 0 -> 1",
+        "apps/focus/src/styles.css duration: 0 -> 3",
+        "apps/island/src/styles.css duration: 0 -> 13",
+        "apps/portal/src/portal.css duration: 0 -> 5",
+        "apps/portal/src/sections/floor.css duration: 0 -> 1",
+        "apps/reader/src/styles.css duration: 0 -> 6",
+        "apps/remote/src/styles.css duration: 0 -> 2",
+        "apps/teamboard/src/styles.css duration: 0 -> 6",
+        "apps/terminal/src/styles.css duration: 0 -> 3",
+        "apps/voice/src/styles.css duration: 0 -> 1",
+        "ui/kit/src/doorway.css duration: 0 -> 5",
+        "ui/kit/src/flow.css duration: 0 -> 1",
+        "ui/kit/src/motion.css duration: 0 -> 2",
+        "ui/kit/src/widgets.css duration: 0 -> 1",
+        "ui/kit/src/zoom.css duration: 0 -> 1",
+        "ui/shell/src/frame/Island.tsx duration: 0 -> 1",
+        "ui/shell/src/frame/browserBand.css duration: 0 -> 1",
+        "ui/shell/src/frame/deskHour.css duration: 0 -> 2",
+        "ui/shell/src/frame/frames/dial/dial.css duration: 0 -> 9",
+        "ui/shell/src/frame/frames/frames.css duration: 0 -> 1",
+        "ui/shell/src/frame/frames/island/island.css duration: 0 -> 7",
+        "ui/shell/src/frame/frames/lamp/lamp.css duration: 0 -> 8",
+        "ui/shell/src/frame/frames/leaf/leaf.css duration: 0 -> 8",
+        "ui/shell/src/frame/frames/poster/poster.css duration: 0 -> 7",
+        "ui/shell/src/frame/frames/ruler/ruler.css duration: 0 -> 9",
+        "ui/shell/src/frame/frames/sheet/sheet.css duration: 0 -> 11",
+        "ui/shell/src/frame/frames/tint/tint.css duration: 0 -> 9",
+        "ui/shell/src/frame/frames/wall/wall.css duration: 0 -> 4",
+        "ui/shell/src/frame/glide.css duration: 0 -> 1",
+        "ui/shell/src/frame/layer/layer.css duration: 0 -> 1",
+        "ui/shell/src/frame/magnet.css duration: 0 -> 4",
+        "ui/shell/src/frame/palette/reel.css duration: 0 -> 7",
+        "ui/shell/src/frame/pastedHand.css duration: 0 -> 1",
+        "ui/shell/src/frame/rehearse.css duration: 0 -> 4",
+        "ui/shell/src/frame/seam.css duration: 0 -> 4",
+        "ui/shell/src/frame/sidebar/thread.css duration: 0 -> 1",
+        "ui/shell/src/pages/island/island.css duration: 0 -> 1",
+        "ui/shell/src/pages/library/library.css duration: 0 -> 1",
+        "ui/shell/src/pages/onboarding/onboarding.css duration: 0 -> 1",
+        "ui/shell/src/pages/relay/index.tsx duration: 0 -> 1",
+        "ui/shell/src/pages/settings/agentIds.css duration: 0 -> 2",
+        "ui/shell/src/pages/settings/settingsUi.css duration: 0 -> 1",
+        "ui/shell/src/pages/themes/themes.css duration: 0 -> 5",
+        "ui/shell/src/sidebar.css duration: 0 -> 6",
+        "ui/shell/src/styles.css duration: 0 -> 2"
       ]
     }
   ]

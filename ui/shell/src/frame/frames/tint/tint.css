@@ -98,14 +98,14 @@
   :root[data-frame="tint"] .pane:is([data-pos="first"], [data-pos="mid"]) { padding-right: 5px; }
 }
 /* the handle shows on hover or focus */
-:root[data-frame="tint"] .grip:is(:hover, :focus-visible, .on)::after { content: ""; position: absolute; left: 50%; top: calc(50% + var(--tint-bar) / 2); width: 4px; height: 36px; margin: -18px 0 0 -2px; border-radius: var(--r-2xs); background: var(--muted); opacity: .5; transition: opacity .14s, height .22s var(--tint-spring), margin .22s var(--tint-spring), background .14s; }
+:root[data-frame="tint"] .grip:is(:hover, :focus-visible, .on)::after { content: ""; position: absolute; left: 50%; top: calc(50% + var(--tint-bar) / 2); width: 4px; height: 36px; margin: -18px 0 0 -2px; border-radius: var(--r-2xs); background: var(--muted); opacity: .5; transition: opacity .14s, height .22s var(--tint-spring), margin .22s var(--tint-spring), background var(--t-swap); }
 :root[data-frame="tint"] .grip.on::after { opacity: 1; background: var(--sys-accent); height: 56px; margin-top: -28px; }
 
 /* ───────────── the hit box: a control is a box of --hit with a shape of --draw ───────────── */
-:root[data-frame="tint"] .tint-ib, :root[data-frame="tint"] .tint-x, :root[data-frame="tint"] .tint-add { color: var(--muted); transition: color .14s; }
+:root[data-frame="tint"] .tint-ib, :root[data-frame="tint"] .tint-x, :root[data-frame="tint"] .tint-add { color: var(--muted); transition: color var(--t-swap); }
 :root[data-frame="tint"] .tint-ib { --hit: 30px; --draw: 30px; }
 :root[data-frame="tint"][data-pointer="coarse"] .tint-ib { --hit: 44px; }
-:root[data-frame="tint"] .tint-ib::after { border-radius: var(--tint-r-md); transition: background .14s; }
+:root[data-frame="tint"] .tint-ib::after { border-radius: var(--tint-r-md); transition: background var(--t-swap); }
 :root[data-frame="tint"] .tint-ib:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="tint"] .tint-ib:is(:hover, :focus-visible)::after { background: var(--tint-hover); }
 :root[data-frame="tint"] .tint-ib:active::after { background: var(--tint-press); }
@@ -129,7 +129,7 @@
 :root[data-frame="tint"] .tint-add:is(:hover, :focus-visible)::after { background: var(--tint-hover); }
 :root[data-frame="tint"] .tint-tile { --hit: var(--tint-tap); --draw: var(--tint-tap); color: var(--muted); }
 :root[data-frame="tint"][data-pointer="coarse"] .tint-tile { --hit: 44px; }
-:root[data-frame="tint"] .tint-tile::after { border-radius: var(--tint-r-md); transition: background .14s; }
+:root[data-frame="tint"] .tint-tile::after { border-radius: var(--tint-r-md); transition: background var(--t-swap); }
 :root[data-frame="tint"] .tint-tile:is(:hover, :focus-visible)::after { background: var(--tint-hover); }
 :root[data-frame="tint"] .tint-tile:active::after, :root[data-frame="tint"] .tint-add:active::after { background: var(--tint-press); }
 :root[data-frame="tint"] .tint-tile[aria-current="true"]::after { background: var(--tint-strip-on); box-shadow: inset 0 0 0 1px var(--tint-strip-edge), 0 1px 2px rgba(44, 34, 100, .07); }
@@ -170,7 +170,7 @@
   display: flex; align-items: center; gap: var(--sp-25); flex: none; width: 100%; min-width: 0; box-sizing: border-box;
   height: var(--tint-row); padding: 0 var(--sp-25); border: 0; border-radius: var(--tint-r-md); background: transparent; color: var(--ink2);
   font: inherit; font-size: var(--tint-fs-body); font-weight: var(--fw-regular); text-align: left; cursor: default;
-  transition: background .14s, color .14s, transform .14s var(--tint-ease);
+  transition: background var(--t-swap), color var(--t-swap), transform .14s var(--tint-ease);
 }
 :root[data-frame="tint"] .tint-hit { flex: 1 1 0; }
 :root[data-frame="tint"] .tint-row { display: flex; align-items: center; min-width: 0; border-radius: var(--tint-r-md); }
@@ -225,14 +225,14 @@
 :root[data-frame="tint"] .tint-lead {
   display: inline-flex; align-items: center; flex: none; height: var(--tint-btn); padding: 0 5px 0 var(--sp-1); border: 0; border-radius: var(--tint-r-md); background: transparent;
   color: var(--ink); font: inherit; font-size: var(--tint-fs-sm); font-weight: var(--fw-semibold); white-space: nowrap;
-  transition: background .14s, transform .14s var(--tint-ease);
+  transition: background var(--t-swap), transform .14s var(--tint-ease);
 }
 :root[data-frame="tint"] button.tint-lead { cursor: default; }
 :root[data-frame="tint"] .tint-lead:is(:hover, [aria-expanded="true"]) { background: var(--tint-hover); }
 :root[data-frame="tint"] .tint-lead:active { transform: scale(.96); }
 :root[data-frame="tint"] .tint-glyph {
   display: grid; place-items: center; flex: none; width: 22px; height: 22px; padding: var(--sp-1); box-sizing: border-box; border-radius: var(--tint-r-glyph);
-  background: var(--sys-accent); color: var(--on-accent); box-shadow: var(--tint-glow); stroke-width: 1.7; transition: background .22s, box-shadow .22s;
+  background: var(--sys-accent); color: var(--on-accent); box-shadow: var(--tint-glow); stroke-width: 1.7; transition: background var(--t-swap), box-shadow .22s;
 }
 :root[data-frame="tint"] .tint-glyph > * { width: 14px; height: 14px; }
 :root[data-frame="tint"] .tint-lead[data-aside] .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
@@ -301,7 +301,7 @@
   :root[data-frame="tint"] .tint-nav { width: var(--tint-nav-w); }
   :root[data-frame="tint"] .tint-tools { flex: 1 1 0; min-width: 0; padding-left: calc(var(--tint-nav-w) + 4px); }
 }
-:root[data-frame="tint"] .tint-tools .tint-ib { transition: color .14s, opacity .22s; }
+:root[data-frame="tint"] .tint-tools .tint-ib { transition: color var(--t-swap), opacity .22s; }
 /* state and per-area overrides sit after the base rules they refine (specificity ascends down the file) */
 :root[data-frame="tint"] .tint-ws { flex: none; }
 :root[data-frame="tint"] .tint-chev { flex: none; display: inline-flex; margin-left: auto; color: var(--muted); }

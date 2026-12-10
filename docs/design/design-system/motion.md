@@ -204,6 +204,13 @@ Looked at and left alone: a springier arrival for Pearl and Matte, whose mocks u
 shipped durations the overshoot of `--ease-pop` on a `.97` scale is under a pixel, so it would only show with longer
 durations, and that is the open duration question (§ 3), not a frame's to settle on its own.
 
+**Colour changes are instant in every frame.** A frame's hover, press and selected colours (`color`, `background`,
+`border-color`, `fill`, `stroke`) use `--t-swap`, which is `0ms`, so a control answers the pointer on the frame it
+arrives. Fading them over .14 to .2 s made the frames feel a beat behind. Entrance, spring and layout motion, and the
+slower whole-shell swaps at .3 s and up, keep their time. `frames/frameHover.test.ts` fails on a quick colour fade.
+`pnpm lint:style` counts every other time literal in a `transition` or `animation` (its `duration` rule) against a
+baseline, so the count only falls; the way down is a `--dur-*` or `--t-*` token.
+
 A theme file (`theme.json`) carries colours and a radius only; it cannot carry motion. A pack someone writes gets
 Mini's motion as it is.
 

@@ -57,7 +57,7 @@
   display: flex; align-items: center; justify-content: space-between; height: 28px; margin: var(--sp-2) 0 0; padding: 0 var(--sp-2) 0 var(--ruler-w);
   font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); letter-spacing: normal; color: var(--faint); opacity: 0; transition: opacity .2s;
 }
-:root[data-frame="ruler"] .ruler-add { --hit: 28px; --draw: 28px; flex: none; color: var(--faint); transition: color .15s; }
+:root[data-frame="ruler"] .ruler-add { --hit: 28px; --draw: 28px; flex: none; color: var(--faint); transition: color var(--t-swap); }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-add { --hit: 44px; }
 
 /* A row: a mark and its name. --w is the mark's length, --m how near the pointer is (0 to 1, written by the lens). */
@@ -70,12 +70,12 @@
 :root[data-frame="ruler"] .ruler-mark { position: relative; flex: none; align-self: stretch; width: var(--ruler-w); }
 :root[data-frame="ruler"] .ruler-mark::before {
   content: ""; position: absolute; left: 18px; top: calc(50% - 1px); width: calc(var(--w) + 12px * var(--m, 0)); height: 2px;
-  border-radius: 1px; background: var(--ruler-tick); transition: background .2s;
+  border-radius: 1px; background: var(--ruler-tick); transition: background var(--t-swap);
 }
 :root[data-frame="ruler"] .ruler-lb {
   flex: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: calc((13px + 4px * var(--m, 0)) * var(--text-scale, 1)); font-weight: calc(400 + 200 * var(--m, 0)); letter-spacing: -.01em; color: var(--muted);
-  opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s, color .15s;
+  opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s, color var(--t-swap);
 }
 :root[data-frame="ruler"] .ruler-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; }
 :root[data-frame="ruler"] .ruler-x { --hit: 28px; --draw: 28px; display: none; flex: none; margin-right: var(--sp-2); color: var(--faint); }
@@ -93,7 +93,7 @@
 :root[data-frame="ruler"] .ruler-me .ruler-lb { font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); letter-spacing: inherit; color: var(--ink); }
 :root[data-frame="ruler"] .ruler:not([data-open]) .ruler-me { max-width: var(--ruler-w); overflow: hidden; } /* the closed button is the rail wide, not as wide as its hidden name: its ring sat inside 56px of a 79px box */
 :root[data-frame="ruler"] .ruler-me:focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; border-radius: var(--r-round); }
-:root[data-frame="ruler"] .ruler-key { --hit: 32px; display: flex; align-items: center; gap: var(--sp-15); width: auto; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--faint); transition: color .15s; }
+:root[data-frame="ruler"] .ruler-key { --hit: 32px; display: flex; align-items: center; gap: var(--sp-15); width: auto; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--faint); transition: color var(--t-swap); }
 :root[data-frame="ruler"] .ruler-key > svg { display: none; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-key { --hit: 44px; min-width: var(--hit); justify-content: center; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
@@ -102,7 +102,7 @@
 
 /* ───────────── open: the names show ───────────── */
 :root[data-frame="ruler"] .ruler[data-open] .ruler-h { opacity: 1; }
-:root[data-frame="ruler"] .ruler[data-open] .ruler-lb { opacity: 1; visibility: visible; transition: opacity .2s, visibility 0s, color .15s; }
+:root[data-frame="ruler"] .ruler[data-open] .ruler-lb { opacity: 1; visibility: visible; transition: opacity .2s, visibility 0s, color var(--t-swap); }
 
 /* ───────────── what a row says ───────────── */
 :root[data-frame="ruler"] .ruler-add:is(:hover, :focus-visible), :root[data-frame="ruler"] .ruler-x:is(:hover, :focus-visible),
@@ -141,13 +141,13 @@
 /* The one place you type: a line, not a box, at most 420px beside a title and 620px in the Browser. */
 :root[data-frame="ruler"] .ruler-field {
   box-sizing: border-box; flex: 0 1 420px; display: flex; font-size: var(--ruler-field-fs); align-items: center; gap: var(--sp-05); min-width: 0; height: 36px;
-  border-bottom: 1px solid var(--hair, var(--line)); transition: border-color .15s, box-shadow .15s;
+  border-bottom: 1px solid var(--hair, var(--line)); transition: border-color var(--t-swap), box-shadow .15s;
 }
 :root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-field { flex: 1 1 0; max-width: 620px; margin-left: var(--sp-3); }
 :root[data-frame="ruler"] .ruler-field:hover { border-color: var(--ruler-pale); }
 :root[data-frame="ruler"] .ruler-field:has(.bb-text:focus-visible, .bb-pill.open) { border-color: var(--sys-accent); box-shadow: 0 1px 0 var(--sys-accent); }
 :root[data-frame="ruler"] .ruler-tools { flex: none; display: flex; align-items: center; height: 56px; margin-left: auto; margin-right: var(--sp-3); }
-:root[data-frame="ruler"] .ruler-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color .15s; }
+:root[data-frame="ruler"] .ruler-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color var(--t-swap); }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-ib { --hit: 44px; }
 :root[data-frame="ruler"] .ruler-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
 :root[data-frame="ruler"] .ruler-ib[aria-pressed="true"] { color: var(--ink); }
