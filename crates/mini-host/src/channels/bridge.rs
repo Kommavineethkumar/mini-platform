@@ -13,6 +13,10 @@
 //! is how `/stop` cancels that run and no other, and how a long run's progress is read for the status message
 //! of a platform that can edit one ([`ChannelAdapter::edits`]).
 //!
+//! Approvals in chat: a request the bridge's own `agent.ask.v1` call was handed back, and a request the run
+//! of that call raises while the chat waits for it ([`Runner::raised`]: its `task` is the run id made here,
+//! matched exactly). The older note follows; it holds for the first kind.
+//!
 //! Approvals in chat: only a request the bridge's own `agent.ask.v1` call was handed back
 //! (`InvokeResponse::Pending`) is offered, because only that one is tied to the chat's message by the host
 //! itself. See [`HostRunner`] for why requests raised inside a run are not.
@@ -24,10 +28,10 @@ use super::{lock, rejected, Core, Inner, RunState, Slot, PENDING_TTL_MS};
 use crate::dispatch;
 use crate::state::S;
 use base64::Engine as _;
-use mini_contract::{now_ms, Actor, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, Risk};
+use mini_contract::{now_ms, Actor, ApprovalRequest, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, RequestStatus, Risk};
 use serde_json::{json, Value};
 use std::{collections::VecDeque, future::Future, pin::Pin, sync::Arc, time::Duration};
-use tokio::sync::watch;
+use tokio::sync::{broadcast, mpsc, watch};
 
 /// At most this many messages of one chat are outstanding (the one being answered included).
 pub const MAX_QUEUE: usize = 5;
@@ -48,6 +52,7 @@ const NEW_CONVERSATION: &str = "Starting a fresh conversation.";
 const NOT_ALLOWED: &str = "Okay. Not allowed.";
 const NOTHING_RUNNING: &str = "Nothing is running.";
 const STOP_WAITING: &str = "Dropped the messages that were waiting.";
+const ALLOWED: &str = "Okay. Allowed once.";
 const STOPPED: &str = "Stopped.";
 const STOPPED_DROPPED: &str = "Stopped. Dropped the messages that were waiting.";
 // Said when the agent could not carry out the cancel.
@@ -84,6 +89,10 @@ const AVAILABLE_AGAIN_EVERY: Duration = if cfg!(test) { Duration::from_millis(50
 /// Longest wait before the one retry of a rate-limited send.
 const MAX_SEND_WAIT: Duration = Duration::from_secs(30);
 
+/// The event a new approval request is announced with (`dispatch::create_request`).
+const REQUEST_CREATED: &str = "request.created";
+/// How many requests of one run may wait to be said in its chat. One more than that is decided in Mini.
+const RAISED_BUFFER: usize = 8;
 const CANCEL_ACTION: &str = "agent.run.cancel.v1";
 const PROGRESS_ACTION: &str = "agent.run.get.v1";
 /// The longest `/stop` waits for the agent to take the cancel: the poll loop does not move meanwhile.
@@ -224,12 +233,26 @@ pub enum AskResult {
     Failed { reason: String },
 }
 
+/// A request the run of an `ask` raised while the ask was in flight (one of the agent's own tool calls).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Raised {
+    pub request: String,
+    pub summary: String,
+    /// A YES or NO in the chat may decide it, by the rule of [`AskResult::Pending`].
+    pub offer: bool,
+    /// When the request expires (zero or less when the runner cannot say).
+    pub expires_at_ms: i64,
+}
+
 /// The agent, as the bridge sees it. Tests use a fake; the host's is [`HostRunner`].
 pub trait Runner: Send + Sync {
     /// Run the agent on `ask` for channel `channel`.
     fn ask<'a>(&'a self, ask: Ask, channel: &'a str) -> RunFut<'a, AskResult>;
     /// Decide a request an `ask` returned as `Pending { offer: true }`: allow once, or deny.
     fn decide(&self, request: &str, allow: bool) -> Result<(), String>;
+    /// The requests run `run_id` raises from now on, and no other run's. Called before the `ask` that
+    /// starts the run, so none is missed; dropping the receiver ends it.
+    fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised>;
     /// Stop the run an `ask` in flight was given as [`Ask::run_id`]. `false`: it was not stopped.
     fn cancel<'a>(&'a self, run_id: &'a str) -> RunFut<'a, bool>;
     /// How far the run of an `ask` in flight has come; `None` when that cannot be said.
@@ -239,11 +262,11 @@ pub trait Runner: Send + Sync {
 /// The real runner: `agent.ask.v1` through the dispatcher as the owner, the way Remote's `invoke_action`
 /// does it (remote.rs).
 ///
-/// Requests raised *inside* a run (the agent's own tool calls) are not offered in chat. They carry the
-/// run id (`ApprovalRequest::task`, `Actor::Agent::run_id`), but that id is made in the agent's worker and
-/// comes back only in the finished call's output, and `triggerSource` is caller-supplied input, so the
-/// host cannot tie such a request to a chat's run with certainty while it is pending. The person decides
-/// those in Mini; the run waits for them as any headless run does.
+/// Requests raised *inside* a run (the agent's own tool calls) carry the run id (`ApprovalRequest::task`).
+/// The bridge makes that id itself and hands it to the agent ([`Ask::run_id`]), so a pending request whose
+/// `task` is exactly that id is the chat's run's, with certainty, and [`raised`](Runner::raised) passes it on.
+/// Nothing else ties a request to a chat: not the app that raised it, not `triggerSource` (caller-supplied
+/// input), not when it came.
 pub(crate) struct HostRunner {
     state: S,
 }
@@ -277,18 +300,39 @@ impl HostRunner {
         }
     }
 
-    /// The request the call was handed back, and whether a chat reply may decide it: low risk, the
-    /// person's own to decide, and not a question (a chat line is not an answer form).
+    /// The request the call was handed back, and whether a chat reply may decide it ([`offerable`]).
     fn pending(&self, request: String, expires_at_ms: i64) -> AskResult {
         match dispatch::get_request(&self.state, &request) {
-            Ok(r) => {
-                let risk = crate::card::of(&r).map_or(r.risk, |card| card.risk.max(r.risk));
-                let offer = risk == Risk::Low && r.routed_to == DECIDER && r.kind != RequestKind::Question;
-                AskResult::Pending { request, summary: short(&r.summary), offer, expires_at_ms }
-            }
+            Ok(r) => AskResult::Pending { request, summary: short(&r.summary), offer: offerable(&r), expires_at_ms },
             Err(_) => AskResult::Pending { request, summary: String::new(), offer: false, expires_at_ms },
         }
     }
+}
+
+/// Whether a chat reply may decide a request: low risk, the person's own to decide (not routed to an org
+/// admin), and not a question (a chat line is not an answer form).
+fn offerable(request: &ApprovalRequest) -> bool {
+    let risk = crate::card::of(request).map_or(request.risk, |card| card.risk.max(request.risk));
+    risk == Risk::Low && request.routed_to == DECIDER && request.kind != RequestKind::Question
+}
+
+/// The request a `request.created` event announces, if run `run_id` raised it and it is pending.
+///
+/// The event says which request; the request itself is read from the store, and its `task` must be exactly
+/// the run's id. A request of another run, of no run, or one already decided is nothing to this chat.
+fn raised_by(state: &S, event: &Event, run_id: &str) -> Option<Raised> {
+    if event.kind != REQUEST_CREATED {
+        return None;
+    }
+    let announced = event.payload.get("request")?;
+    if announced.get("task").and_then(Value::as_str) != Some(run_id) {
+        return None;
+    }
+    let request = dispatch::get_request(state, announced.get("id")?.as_str()?).ok()?;
+    if request.task.as_deref() != Some(run_id) || request.status != RequestStatus::Pending {
+        return None;
+    }
+    Some(Raised { summary: short(&request.summary), offer: offerable(&request), expires_at_ms: request.expires_at, request: request.id })
 }
 
 impl Runner for HostRunner {
@@ -329,6 +373,34 @@ impl Runner for HostRunner {
             .map_err(|e| short(&e.message))
     }
 
+    fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised> {
+        // Subscribed here, before the run exists, so its first request is not missed.
+        let mut events = self.state.events.subscribe();
+        let (raises, raised) = mpsc::channel(RAISED_BUFFER);
+        let (state, run_id) = (self.state.clone(), run_id.to_owned());
+        tokio::spawn(async move {
+            loop {
+                let event = tokio::select! {
+                    // The ask is over: nobody is listening.
+                    () = raises.closed() => return,
+                    event = events.recv() => event,
+                };
+                match event {
+                    Ok(event) => {
+                        // A full buffer drops the request from the chat; it waits in Mini like any other.
+                        if let Some(raised) = raised_by(&state, &event, &run_id) {
+                            let _ = raises.try_send(raised);
+                        }
+                    }
+                    // Events were missed: a request among them waits in Mini like any other.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return,
+                }
+            }
+        });
+        raised
+    }
+
     fn cancel<'a>(&'a self, run_id: &'a str) -> RunFut<'a, bool> {
         Box::pin(async move {
             let output = self.call(CANCEL_ACTION, json!({ "task": run_id })).await;
@@ -342,7 +414,7 @@ impl Runner for HostRunner {
 }
 
 /// What the chat is told when a run hit the dispatcher's 10 minute limit. In `ask` mode that is how a run ends
-/// that waited for an approval nobody gave: the agent's own requests are decided in Mini, not in the chat.
+/// that waited for an approval nobody gave, in the chat or in Mini.
 const RAN_TOO_LONG: &str = "it ran for 10 minutes, the longest Mini lets a run take, and was stopped. \
     If it was waiting for your approval, open Mini to approve it, then send your message again.";
 
@@ -552,14 +624,17 @@ struct Job {
     conversation: Option<Option<String>>,
 }
 
-/// An offer made to a chat. It is the account's that sent `message`, and it is good until `expires_at_ms` or
+/// An offer made to a chat. It is the account's that sent the message, and it is good until `expires_at_ms` or
 /// until anything but a YES or NO is said in the chat, whichever is first: a later "yes" is then an answer to
-/// whatever the conversation has moved on to, not to this.
+/// whatever the conversation has moved on to, not to this. A chat has at most one.
 struct Awaiting {
     request: String,
-    message: Inbound,
-    conversation: Option<String>,
+    /// The id of the account it was offered to: the sender of the message that was asked.
+    sender: String,
     expires_at_ms: i64,
+    /// For a call that itself waits: the message and its conversation, to ask again after a YES. `None`
+    /// for a request raised by a run in flight, which goes on by itself once decided and ends with it.
+    again: Option<(Inbound, Option<String>)>,
 }
 
 /// Withdraw the offer made to a chat, if there is one.
@@ -662,6 +737,35 @@ impl Link {
                 Err(not_fetched(adapter.name()))
             }
         }
+    }
+
+    /// Say in the chat that its run raised a request, and offer the decision there if a chat may make it
+    /// and no other offer is outstanding; otherwise say where it is decided. Said only to the account whose
+    /// message started the run (`sender`), while it is connected and the channel on.
+    async fn offer(&self, chat_id: &str, sender: &str, raised: Raised) {
+        let Raised { request, summary, offer, expires_at_ms } = raised;
+        let line = {
+            let mut inner = lock(&self.slot.inner);
+            if !inner.state.enabled || inner.state.connected(sender).is_none() {
+                return;
+            }
+            let now = self.core.now();
+            let Some(chat) = inner.chats.get_mut(chat_id) else {
+                return;
+            };
+            if chat.awaiting.as_ref().is_some_and(|awaiting| now >= awaiting.expires_at_ms) {
+                chat.awaiting = None;
+            }
+            if offer && chat.awaiting.is_none() {
+                // The offer ends when the request does, so a late YES is never spent on a request that is gone.
+                let expires_at_ms = if expires_at_ms > 0 { expires_at_ms } else { now.saturating_add(OFFER_TTL_MS) };
+                chat.awaiting = Some(Awaiting { request, sender: sender.to_owned(), expires_at_ms, again: None });
+                OFFER
+            } else {
+                OPEN_MINI
+            }
+        };
+        self.reply(chat_id, &if summary.is_empty() { line.to_owned() } else { format!("{summary}\n\n{line}") }).await;
     }
 
     /// Tell the chat how far run `run_id` has come: send the status message the first time, edit it after
@@ -853,7 +957,7 @@ fn route(inner: &mut Inner, message: Inbound, now: i64, quiet: bool) -> Step {
         if chat.awaiting.as_ref().is_some_and(|awaiting| now >= awaiting.expires_at_ms) {
             chat.awaiting = None;
         }
-        if chat.awaiting.as_ref().is_some_and(|awaiting| awaiting.message.sender.id == message.sender.id) {
+        if chat.awaiting.as_ref().is_some_and(|awaiting| awaiting.sender == message.sender.id) {
             if let Some(awaiting) = chat.awaiting.take() {
                 return Step::Decide { awaiting: Box::new(awaiting), allow };
             }
@@ -986,10 +1090,14 @@ async fn inbound(link: &Link, generation: u64, message: Inbound) {
         }
         Step::Decide { awaiting, allow } => match link.runner.decide(&awaiting.request, allow) {
             Ok(()) if allow => {
+                // A request raised by a run in flight: the run goes on, and there is nothing to ask again.
+                let Some((message, conversation)) = awaiting.again else {
+                    link.reply(&chat_id, ALLOWED).await;
+                    return;
+                };
                 let start = {
                     let mut inner = lock(&link.slot.inner);
                     let chat = inner.chats.entry(chat_id.clone()).or_default();
-                    let Awaiting { message, conversation, .. } = *awaiting;
                     chat.queue.push_front(Job { message, conversation: Some(conversation) });
                     !std::mem::replace(&mut chat.working, true)
                 };
@@ -1096,6 +1204,9 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
         chat.run = Some(run_id.clone());
     }
     let result = {
+        // Before the ask, so the run's first request is not missed.
+        let mut raises = link.runner.raised(&run_id);
+        let mut raising = true;
         let asking = link.runner.ask(Ask { prompt, conversation_id: conversation.clone(), files, run_id: run_id.clone() }, link.slot.adapter.id());
         tokio::pin!(asking);
         let mut typing = tokio::time::interval(TYPING_EVERY);
@@ -1109,6 +1220,10 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
                 biased;
                 _ = stop.changed() => return None,
                 result = &mut asking => break result,
+                raised = raises.recv(), if raising => match raised {
+                    Some(raised) => link.offer(chat_id, &message.sender.id, raised).await,
+                    None => raising = false,
+                },
                 _ = progress.tick(), if edits => {
                     if still_connected(link, &message) {
                         link.report(chat_id, &run_id, &mut status).await;
@@ -1125,6 +1240,10 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
         // The run is over, and `/stop` may have ended it: the chat was told so then.
         let cancelled = inner.chats.get_mut(chat_id).is_some_and(|chat| {
             chat.run = None;
+            // An offer of a request the run raised ends with the run.
+            if chat.awaiting.as_ref().is_some_and(|awaiting| awaiting.again.is_none()) {
+                chat.awaiting = None;
+            }
             std::mem::take(&mut chat.cancelled)
         });
         // Disconnected while the agent ran: the answer is not theirs to have.
@@ -1150,7 +1269,8 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
                 if offer {
                     // The offer ends when the request does, so a late YES is never spent on a request that is gone.
                     let expires_at_ms = if expires_at_ms > 0 { expires_at_ms } else { link.core.now().saturating_add(OFFER_TTL_MS) };
-                    inner.chats.entry(chat_id.to_owned()).or_default().awaiting = Some(Awaiting { request, message, conversation, expires_at_ms });
+                    let sender = message.sender.id.clone();
+                    inner.chats.entry(chat_id.to_owned()).or_default().awaiting = Some(Awaiting { request, sender, expires_at_ms, again: Some((message, conversation)) });
                 }
                 let line = if offer { OFFER } else { OPEN_MINI };
                 (if summary.is_empty() { line.to_owned() } else { format!("{summary}\n\n{line}") }, false)
@@ -1564,6 +1684,8 @@ mod tests {
         cannot_cancel: bool,
         /// Wakes an `ask` waiting at the gate when its run is cancelled.
         stopped: tokio::sync::Notify,
+        /// Where a request raised by a run in flight goes, by the run's id.
+        raises: Mutex<std::collections::HashMap<String, mpsc::Sender<Raised>>>,
         /// What `progress` says of a run in flight, and the run ids it was asked about.
         progress: Mutex<Option<Progress>>,
         progress_asked: Mutex<Vec<String>>,
@@ -1602,6 +1724,12 @@ mod tests {
         fn decide(&self, request: &str, allow: bool) -> Result<(), String> {
             lock(&self.decisions).push((request.to_owned(), allow));
             Ok(())
+        }
+
+        fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised> {
+            let (raises, raised) = mpsc::channel(8);
+            lock(&self.raises).insert(run_id.to_owned(), raises);
+            raised
         }
 
         fn cancel<'a>(&'a self, run_id: &'a str) -> RunFut<'a, bool> {
@@ -2415,6 +2543,175 @@ mod tests {
         assert!(runs.iter().all(|id| run_id_ok(id)), "{runs:?}");
         assert_ne!(runs[0], runs[1]);
         assert!((0..200).all(|_| run_id_ok(&new_run_id())));
+    }
+
+    /// A connected owner whose message "one" is with the agent, which will not answer until the gate opens.
+    async fn running() -> (Rig, Arc<Semaphore>) {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        until("the ask", || rig.runner.asked().len() == 1).await;
+        (rig, gate)
+    }
+
+    /// The owner's run in flight (the first there was) raises `request`: low risk and theirs to decide when `offer`.
+    async fn raise(rig: &Rig, request: &str, offer: bool, expires_in: Option<Duration>) {
+        let run = lock(&rig.runner.runs).first().cloned().unwrap();
+        let raises = lock(&rig.runner.raises).get(&run).cloned().unwrap();
+        let expires_at_ms = expires_in.map_or(0, |after| rig.link.core.now() + after.as_millis() as i64);
+        let sent = rig.adapter.sent().len();
+        raises.send(Raised { request: request.into(), summary: format!("Send {request}"), offer, expires_at_ms }).await.unwrap();
+        if lock(&rig.link.slot.inner).state.connected("owner").is_some() {
+            until("the request to be said in the chat", || rig.adapter.sent().len() > sent).await;
+        }
+    }
+
+    /// A request the run raises while the chat waits is offered there, and YES decides it: it is not queued
+    /// as a message, and the run goes on to its answer.
+    #[tokio::test]
+    async fn a_request_raised_by_the_chats_run_is_offered_there_and_yes_allows_it_once() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", true, None).await;
+        assert_eq!(rig.adapter.sent().last().cloned(), Some(format!("Send req_7\n\n{OFFER}")));
+        accept(&rig.link, batch([message("2", "owner", " Yes ")])).await;
+        assert_eq!(*lock(&rig.runner.decisions), vec![("req_7".to_owned(), true)]);
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(ALLOWED));
+        // Spent: a second YES is a message like any other.
+        accept(&rig.link, batch([message("3", "owner", "yes")])).await;
+        assert_eq!(lock(&rig.runner.decisions).len(), 1);
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["one", "yes"], "the YES that decided was also asked");
+        assert_eq!(marked(&rig).len(), 2, "a decision is not marked as a message taken for the agent");
+    }
+
+    #[tokio::test]
+    async fn no_to_a_request_raised_by_the_run_denies_it() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", true, None).await;
+        accept(&rig.link, batch([message("2", "owner", "NO")])).await;
+        assert_eq!(*lock(&rig.runner.decisions), vec![("req_7".to_owned(), false)]);
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(NOT_ALLOWED));
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["one"]);
+    }
+
+    /// Above low risk, a question, or an org admin's to decide: the chat is told where to decide it, and a
+    /// YES decides nothing. With no offer outstanding it is an ordinary message.
+    #[tokio::test]
+    async fn a_raised_request_a_chat_may_not_decide_is_sent_to_mini_and_yes_is_an_ordinary_message() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", false, None).await;
+        assert_eq!(rig.adapter.sent().last().cloned(), Some(format!("Send req_7\n\n{OPEN_MINI}")));
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a chat decided a request it was not offered");
+        assert_eq!(prompts(&rig), vec!["one", "yes"]);
+    }
+
+    /// Anything else said in the chat withdraws the offer, as it does the offer of a call that waits.
+    #[tokio::test]
+    async fn another_message_withdraws_the_offer_of_a_raised_request() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", true, None).await;
+        accept(&rig.link, batch([message("2", "owner", "what is it for?")])).await;
+        accept(&rig.link, batch([message("3", "owner", "yes")])).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a late yes allowed the old request");
+        assert_eq!(prompts(&rig), vec!["one", "what is it for?", "yes"]);
+    }
+
+    #[tokio::test]
+    async fn the_offer_of_a_raised_request_expires_with_the_request_and_ends_with_the_run() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", true, Some(Duration::from_secs(60))).await;
+        rig.channels.advance(Duration::from_secs(61));
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a yes after the request expired decided it");
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["one", "yes"]);
+
+        // The run answers with its offer still open: the offer is gone with it.
+        let (rig, gate) = running().await;
+        raise(&rig, "req_8", true, None).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a yes after the run ended decided its request");
+        assert_eq!(prompts(&rig), vec!["one", "yes"]);
+    }
+
+    /// One offer to a chat at a time: a second request is decided in Mini, and YES decides the first.
+    #[tokio::test]
+    async fn a_second_raised_request_is_not_offered_while_the_first_is() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", true, None).await;
+        raise(&rig, "req_8", true, None).await;
+        assert_eq!(rig.adapter.sent().last().cloned(), Some(format!("Send req_8\n\n{OPEN_MINI}")));
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        assert_eq!(*lock(&rig.runner.decisions), vec![("req_7".to_owned(), true)]);
+        // The first is decided, so the next is offered.
+        raise(&rig, "req_9", true, None).await;
+        assert_eq!(rig.adapter.sent().last().cloned(), Some(format!("Send req_9\n\n{OFFER}")));
+        gate.add_permits(10);
+        idle(&rig).await;
+    }
+
+    /// Only the account whose message started the run is offered its requests, and only while connected.
+    #[tokio::test]
+    async fn a_raised_request_is_not_said_to_an_account_that_was_removed_nor_decided_by_another() {
+        let (rig, gate) = running().await;
+        pair(&rig, "friend").await;
+        raise(&rig, "req_7", true, None).await;
+        accept(&rig.link, batch([message("2", "friend", "yes")])).await;
+        until("the friend's own ask", || rig.runner.asked().len() == 2).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "another account decided the request");
+        rig.channels.remove_account("fake", "owner").unwrap();
+        let sent = rig.adapter.sent().len();
+        raise(&rig, "req_8", true, None).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(rig.adapter.sent().len(), sent, "a request was said to an account that is no longer connected");
+        gate.add_permits(10);
+        idle(&rig).await;
+    }
+
+    /// The real runner: only a pending request whose `task` is exactly the run's id is passed on.
+    #[tokio::test]
+    async fn the_host_runner_passes_on_only_requests_raised_by_that_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let runner = HostRunner::new(host.state.clone());
+        let run = new_run_id();
+        let mut raised = runner.raised(&run);
+        let create = |risk, task: Option<&str>| {
+            let request = dispatch::new_request(RequestKind::Action, &Actor::User, None, Some("mail.send.v1"), None, "Send the invoice".into(), json!({}), risk, task);
+            dispatch::create_request(&host.state, request).unwrap().id
+        };
+        // Another run's, one longer by a character, one with no task: never this chat's.
+        let other = new_run_id();
+        create(Risk::Low, Some(&other));
+        create(Risk::Low, Some(&format!("{run}0")));
+        create(Risk::Low, Some(&run[..run.len() - 1]));
+        create(Risk::Low, None);
+        let low = create(Risk::Low, Some(&run));
+        let next = tokio::time::timeout(Duration::from_secs(5), raised.recv()).await.unwrap().unwrap();
+        assert_eq!((next.request.as_str(), next.summary.as_str(), next.offer), (low.as_str(), "Send the invoice", true));
+        assert!(next.expires_at_ms > 0);
+        let medium = create(Risk::Medium, Some(&run));
+        let next = tokio::time::timeout(Duration::from_secs(5), raised.recv()).await.unwrap().unwrap();
+        assert_eq!((next.request.as_str(), next.offer), (medium.as_str(), false));
+        assert!(raised.try_recv().is_err(), "a request of another run was passed on");
+
+        // A YES in the chat is a decision made through `channel`, at low risk only.
+        runner.decide(&low, true).unwrap();
+        assert_eq!(dispatch::get_request(&host.state, &low).unwrap().detail["decidedVia"], json!("channel"));
+        assert!(runner.decide(&medium, true).is_err());
     }
 
     /// The status messages a chat was sent: everything that is not an answer or a pairing line.
