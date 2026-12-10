@@ -114,7 +114,15 @@ export function FeedbackPanel(p: FeedbackProps) {
     if (!p.frameExists(focus)) { setProblem("This frame was removed. The comment was not submitted."); return false; }
     return write((r) => r.update(noteId("t"), newThread(focus, me, text, Date.now())));
   };
-  const addReply = (thread: ThreadId, text: string) => write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
+  const addReply = async (thread: ThreadId, text: string) => {
+    if (!room) return false;
+    const current = room.get(thread)?.value;
+    if (current?.kind !== "thread" || current.resolved) {
+      setProblem("This thread is no longer open for replies.");
+      return false;
+    }
+    return write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
+  };
   const revisions = new Map(state.entries.map(entry => [entry.id, {
     seq: entry.seq, pending: "pending" in entry && entry.pending === true,
   }]));
