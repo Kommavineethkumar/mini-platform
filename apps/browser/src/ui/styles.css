@@ -578,6 +578,35 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .reader.typeset .ts-zoom { margin: 0 0 var(--ts-lh); font-family: var(--sans); line-height: normal; }
 /* Too narrow to justify without rivers: ragged right. */
 @container (max-width: 26em) { .reader.typeset .ts-justify p, .reader.typeset .ts-justify li { text-align: start; } }
+/* Typeset Reader, pages (Reader settings › Layout › Pages). ui/Typeset.tsx sizes the pages from the pane (core/typesetPages.ts
+   `pageGeom`) and sets --ts-page-w, --ts-page-h (a whole number of lines), --ts-view-w, --ts-gap, --ts-cols (1, or 2 for a book
+   spread) and --ts-shift. The article flows through CSS columns, one column a page; turning a page moves the columns by
+   --ts-shift. The pages are clipped, never scrolled, so focus or a find can't leave them half-turned. */
+.reader.typeset.paged { overflow: hidden; display: flex; flex-direction: column; }
+.reader.typeset.paged:focus { outline: none; }
+.reader.typeset.paged:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.reader.typeset .ts-page.ts-pages { flex: 1 1 auto; min-height: 0; overflow: clip; display: flex; justify-content: center; padding: var(--ts-lh) var(--sp-6); box-sizing: border-box; }
+.reader.typeset .ts-pages .ts-view { flex: none; width: var(--ts-view-w); height: var(--ts-page-h); overflow: clip; }
+.reader.typeset .ts-pages .ts-in { box-sizing: border-box; max-width: none; width: var(--ts-view-w); height: var(--ts-page-h); margin: 0; padding: 0;
+  column-count: var(--ts-cols); column-gap: var(--ts-gap); column-fill: auto; transform: translateX(var(--ts-shift)); }
+.reader.typeset .ts-pages .ts-in[data-turn="move"] { transition: transform var(--dur-slow) var(--ease); }
+:root[data-motion="reduced"] .reader.typeset .ts-pages .ts-in { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .reader.typeset .ts-pages .ts-in { transition: none; } }
+.reader.typeset .ts-pages .ts-head, .reader.typeset .ts-pages .ts-fig, .reader.typeset .ts-pages pre { break-inside: avoid; }
+.reader.typeset .ts-pages .ts-in h2, .reader.typeset .ts-pages .ts-in h3, .reader.typeset .ts-pages .ts-in h4 { break-after: avoid; }
+.reader.typeset .ts-pages .ts-fig img { width: auto; max-height: calc(var(--ts-page-h) - var(--ts-lh) * 3); }
+/* A page wide enough keeps its own margin for the notes: every piece of text leaves the margin free, and notes float into it. */
+.reader.typeset .ts-page.ts-pmargin .ts-in > * { margin-right: calc(var(--ts-margin) + var(--ts-gutter)); }
+.reader.typeset .ts-page.ts-pmargin .ts-blk { display: block; }
+.reader.typeset .ts-page.ts-pmargin .ts-side { float: right; clear: right; width: var(--ts-margin); margin: 0 calc(-1 * (var(--ts-margin) + var(--ts-gutter))) 0 0; padding-left: 0; border-left: 0; }
+.reader.typeset .ts-page.ts-pmargin .ts-fig.wide { width: calc(100% + var(--ts-margin) + var(--ts-gutter)); }
+.reader.typeset .ts-pager { flex: none; height: var(--sp-10); display: flex; align-items: center; justify-content: center; gap: var(--sp-2); padding: 0 var(--sp-3);
+  font-family: var(--sans); font-size: var(--fs-meta); border-top: 1px solid var(--ts-rule); }
+.reader.typeset .ts-pager .ts-zoom { margin: 0 auto 0 0; }
+.reader.typeset .ts-pager .ts-count { min-width: calc(var(--sp-12) * 3); text-align: center; font-variant-numeric: tabular-nums lining-nums; }
+.reader.typeset .ts-pager .ts-jump { width: var(--sp-12); text-align: center; }
+/* Find in page, while the typeset article is shown (typesetFind.ts): the match, drawn without touching the text. */
+.reader.typeset ::highlight(ts-find) { background-color: color-mix(in srgb, var(--accent) 38%, transparent); color: inherit; }
 /* Look again (Labs) in place of Reload: the dot says the reload button looks again; the status stands where the chip would be. */
 .la-rl { position: relative; display: inline-flex; flex: none; }
 .la-rl-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--ground); pointer-events: none; } /* style-ok: the same ring as .tb-dot, which keeps the dot apart from the icon */
