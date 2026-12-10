@@ -49,7 +49,13 @@ export function parseMatches(text: string): Match[] {
   return out;
 }
 
-export function OutputViewer({ store, outputRef, title, totalChars, onClose }: { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }) {
+interface OutputViewerProps { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }
+
+export function OutputViewer(props: OutputViewerProps) {
+  return <StepOutput key={props.outputRef} {...props} />;
+}
+
+function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputViewerProps) {
   const [text, setText] = useState("");
   const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
   const [pageReadFailed, setPageReadFailed] = useState(false);
@@ -67,7 +73,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   const loaded = useRef({ text: "", remaining: 0 });
   const moreInFlight = useRef<Promise<number> | null>(null);
   const body = useRef<HTMLDivElement>(null);
-  useEffect(() => () => { alive.current = false; }, []);
+  useLayoutEffect(() => () => { alive.current = false; }, []);
 
   /** Read the next page and add it to what is shown. Resolves to how much is left, or -1 when the output is gone. */
   const more = (): Promise<number> => {
