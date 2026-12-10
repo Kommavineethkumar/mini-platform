@@ -213,3 +213,35 @@ it("does not send or close twice from a dismissed Canvas chat", async () => {
   expect(close).toHaveBeenCalledTimes(1);
   expect(send).not.toHaveBeenCalled();
 });
+
+
+it("keeps Canvas room chat open when Escape repeats after dismissing mentions", async () => {
+  const send = vi.fn(async () => undefined);
+  const close = vi.fn();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: { "user:usr_tester": "Tester" }, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!field) throw new Error("Missing chat composer");
+  await act(() => {
+    field.value = "Need @Tes";
+    field.setSelectionRange(field.value.length, field.value.length);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(root.querySelector('[role="option"]')?.textContent).toBe("Tester");
+  const escape = (repeat = false) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+  await act(() => { escape(); });
+  expect(root.querySelector('[role="option"]')).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  await act(() => { escape(true); escape(true); });
+  expect(close).not.toHaveBeenCalled();
+  expect(field.value).toBe("Need @Tes");
+  expect(send).not.toHaveBeenCalled();
+  await act(() => { escape(); });
+  expect(close).toHaveBeenCalledTimes(1);
+});

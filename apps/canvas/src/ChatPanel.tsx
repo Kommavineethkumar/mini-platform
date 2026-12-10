@@ -261,6 +261,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const onKey = (e: KeyboardEvent) => {
     if (composing.current || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter" && !e.shiftKey && e.repeat) { e.preventDefault(); return; }
+    if (e.key === "Escape" && e.repeat) { e.preventDefault(); e.stopPropagation(); return; }
     const reviewed = currentQuery.current;
     const choices = reviewed ? suggest(people, reviewed.query) : [];
     if (choices.length) {
