@@ -117,8 +117,9 @@ fn shipped(host: &Arc<host::Host>) -> Vec<Arc<dyn ChannelAdapter>> {
 pub struct Channels {
     core: Arc<Core>,
     slots: Vec<Arc<Slot>>,
-    /// One `configure` or `forget` at a time.
-    operation: tokio::sync::Mutex<()>,
+    /// One `configure` or `forget` at a time. Owned by the task that does the work ([`finish`]), so a caller
+    /// that goes away does not give the turn up early.
+    operation: Arc<tokio::sync::Mutex<()>>,
     /// What the shipped adapters were built with, to be attached to the host's state by [`spawn`].
     host: Option<Arc<host::Host>>,
 }
@@ -160,6 +161,12 @@ pub(crate) struct Inner {
     pub(crate) chats: HashMap<String, bridge::Chat>,
     /// When each sender was last sent each kind of refusal.
     pub(crate) refused: HashMap<(String, bridge::Refusal), i64>,
+}
+
+/// Run `work` as a task of its own and wait for it. It reaches its end even when the caller is dropped
+/// part-way (a request that went away), so steps that belong together are never left half done.
+async fn finish<T: Send + 'static>(work: impl std::future::Future<Output = MiniResult<T>> + Send + 'static) -> MiniResult<T> {
+    tokio::spawn(work).await.unwrap_or_else(|_| Err(MiniError::internal("The channel change did not finish.")))
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -328,7 +335,7 @@ impl Channels {
             #[cfg(test)]
             fail_saves: Default::default(),
         });
-        Ok(Self { core, slots, operation: tokio::sync::Mutex::new(()), host: None })
+        Ok(Self { core, slots, operation: Arc::default(), host: None })
     }
 
     fn slot(&self, id: &str) -> MiniResult<&Arc<Slot>> {
@@ -380,7 +387,7 @@ impl Channels {
     pub async fn configure(&self, id: &str, token: Option<String>, enabled: Option<bool>) -> MiniResult<Snapshot> {
         let slot = self.slot(id)?;
         let token = token.map(Zeroizing::new);
-        let _operation = self.operation.lock().await;
+        let operation = self.operation.clone().lock_owned().await;
         let (was_enabled, had_token) = {
             let inner = lock(&slot.inner);
             (inner.state.enabled, inner.has_token)
@@ -419,35 +426,45 @@ impl Channels {
                     _ => MiniError::new(ErrorCode::UpstreamError, format!("Could not reach {name} to check the {what}. Try again.")),
                 })?);
             }
-            let (core, secret, channel) = (self.core.clone(), token.clone(), slot.adapter.id());
-            tokio::task::spawn_blocking(move || core.secrets.save(&core.store, channel, Some(secret.as_str())))
-                .await
-                .map_err(|_| MiniError::internal(format!("Cannot save the {what}.")))?
-                .map_err(|e| MiniError::internal(e.to_string()))?;
         }
-        {
-            let mut inner = lock(&slot.inner);
-            if let Some(token) = token {
-                inner.token = Some(Arc::new(token));
-                inner.has_token = true;
-                inner.bot = bot;
-                if fresh {
-                    // Another bot (any field of the credential changed) is another trust relationship. Nobody paired with this one, so nobody is
-                    // connected to it; its updates are numbered on their own, so the old cursor and the ids
-                    // already seen mean nothing; and a code minted for the old bot is not one for this.
-                    inner.state = ChannelState::default();
-                    inner.pairing = Pairing::default();
-                    inner.refused.clear();
-                    bridge::drop_chats(&mut inner);
-                }
+        // The save and what follows from it are one step: a credential saved by a call that was then dropped
+        // must not be left over the accounts, cursor and pairing code of the bot it replaced.
+        let (core, held) = (self.core.clone(), slot.clone());
+        finish(async move {
+            let (_operation, slot) = (operation, &held);
+            if let Some(token) = &token {
+                let (core, secret, channel) = (core.clone(), token.clone(), slot.adapter.id());
+                tokio::task::spawn_blocking(move || core.secrets.save(&core.store, channel, Some(secret.as_str())))
+                    .await
+                    .map_err(|_| MiniError::internal(format!("Cannot save the {what}.")))?
+                    .map_err(|e| MiniError::internal(e.to_string()))?;
             }
-            inner.state.enabled = on;
-            inner.error = None;
-            inner.run = if on { RunState::Connecting } else { RunState::Off };
-        }
-        self.core.persist(slot).await;
-        slot.reload.send_modify(|generation| *generation += 1);
-        self.core.note(slot);
+            {
+                let mut inner = lock(&slot.inner);
+                if let Some(token) = token {
+                    inner.token = Some(Arc::new(token));
+                    inner.has_token = true;
+                    inner.bot = bot;
+                    if fresh {
+                        // Another bot (any field of the credential changed) is another trust relationship. Nobody paired with this one, so nobody is
+                        // connected to it; its updates are numbered on their own, so the old cursor and the ids
+                        // already seen mean nothing; and a code minted for the old bot is not one for this.
+                        inner.state = ChannelState::default();
+                        inner.pairing = Pairing::default();
+                        inner.refused.clear();
+                        bridge::drop_chats(&mut inner);
+                    }
+                }
+                inner.state.enabled = on;
+                inner.error = None;
+                inner.run = if on { RunState::Connecting } else { RunState::Off };
+            }
+            core.persist(slot).await;
+            slot.reload.send_modify(|generation| *generation += 1);
+            core.note(slot);
+            Ok(())
+        })
+        .await?;
         Ok(self.snapshot_of(slot))
     }
 
@@ -458,35 +475,43 @@ impl Channels {
     /// tried whatever became of the other, and a failure of either is the result: `forget` never says a
     /// token is gone that is still in the keystore. Forgetting again finishes what failed.
     /// Last the adapter gives up what it keeps elsewhere for the channel ([`ChannelAdapter::forget`]).
+    ///
+    /// All of it runs to the end once begun, whether or not the caller waits ([`finish`]): a channel stopped
+    /// in memory with its accounts still saved would come back with them at the next start.
     pub async fn forget(&self, id: &str) -> MiniResult<()> {
-        let slot = self.slot(id)?;
-        let _operation = self.operation.lock().await;
-        {
-            let mut inner = lock(&slot.inner);
-            inner.state = ChannelState::default();
-            inner.pairing = Pairing::default();
-            (inner.run, inner.error, inner.bot) = (RunState::Off, None, None);
-            (inner.has_token, inner.token) = nothing_saved(slot.adapter.as_ref());
-            inner.refused.clear();
-            bridge::drop_chats(&mut inner);
-        }
-        slot.reload.send_modify(|generation| *generation += 1);
-        self.core.note(slot);
-        let (core, channel) = (self.core.clone(), slot.adapter.id());
-        let token = tokio::task::spawn_blocking(move || core.secrets.save(&core.store, channel, None))
-            .await
-            .map_err(|_| MiniError::internal(format!("Cannot remove the {}.", secret_name(slot.adapter.as_ref()))))
-            .and_then(|removed| removed.map_err(|e| MiniError::internal(e.to_string())));
-        let (core, saved) = (self.core.clone(), slot.clone());
-        let state = tokio::task::spawn_blocking(move || core.erase(&saved))
-            .await
-            .map_err(|_| MiniError::internal("Cannot remove the channel's saved state."))
-            .and_then(|erased| erased);
-        // Last, and whatever became of the rest: what the adapter keeps outside this computer.
-        let released = slot.adapter.forget().await.map_err(|_| {
-            MiniError::new(ErrorCode::UpstreamError, format!("Could not finish forgetting {}. Try again.", slot.adapter.name()))
-        });
-        token.and(state).and(released)
+        let slot = self.slot(id)?.clone();
+        let operation = self.operation.clone().lock_owned().await;
+        let core = self.core.clone();
+        finish(async move {
+            let _operation = operation;
+            {
+                let mut inner = lock(&slot.inner);
+                inner.state = ChannelState::default();
+                inner.pairing = Pairing::default();
+                (inner.run, inner.error, inner.bot) = (RunState::Off, None, None);
+                (inner.has_token, inner.token) = nothing_saved(slot.adapter.as_ref());
+                inner.refused.clear();
+                bridge::drop_chats(&mut inner);
+            }
+            slot.reload.send_modify(|generation| *generation += 1);
+            core.note(&slot);
+            let (keys, channel) = (core.clone(), slot.adapter.id());
+            let token = tokio::task::spawn_blocking(move || keys.secrets.save(&keys.store, channel, None))
+                .await
+                .map_err(|_| MiniError::internal(format!("Cannot remove the {}.", secret_name(slot.adapter.as_ref()))))
+                .and_then(|removed| removed.map_err(|e| MiniError::internal(e.to_string())));
+            let (core, saved) = (core.clone(), slot.clone());
+            let state = tokio::task::spawn_blocking(move || core.erase(&saved))
+                .await
+                .map_err(|_| MiniError::internal("Cannot remove the channel's saved state."))
+                .and_then(|erased| erased);
+            // Last, and whatever became of the rest: what the adapter keeps outside this computer.
+            let released = slot.adapter.forget().await.map_err(|_| {
+                MiniError::new(ErrorCode::UpstreamError, format!("Could not finish forgetting {}. Try again.", slot.adapter.name()))
+            });
+            token.and(state).and(released)
+        })
+        .await
     }
 
     /// Mint the channel's one live pairing code, replacing any earlier one. Its text exists only in the result.

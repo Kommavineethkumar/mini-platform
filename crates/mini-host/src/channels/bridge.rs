@@ -819,7 +819,7 @@ mod tests {
     use super::super::state::AccountState;
     use super::super::Channels;
     use super::*;
-    use mini_seal::osstore::MemoryKeyStore;
+    use mini_seal::osstore::{Availability, MemoryKeyStore, OsKeyStore, OsStoreError, ProtectionLevel};
     use mini_store::Store;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
@@ -979,11 +979,16 @@ mod tests {
 
     /// The fake platform as `adapter` describes it, with nothing saved and the channel off.
     fn rig_of(adapter: Fake, runner: FakeRunner) -> Rig {
+        let keys = MemoryKeyStore::new();
+        rig_on(adapter, runner, keys.clone(), Arc::new(keys))
+    }
+
+    /// [`rig_of`], with `keystore` standing in front of `keys`.
+    fn rig_on(adapter: Fake, runner: FakeRunner, keys: MemoryKeyStore, keystore: Arc<dyn OsKeyStore>) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open_in_memory().unwrap());
-        let keys = MemoryKeyStore::new();
         let adapter = Arc::new(adapter);
-        let channels = Channels::with_adapters(dir.path(), &store, Arc::new(keys.clone()), vec![adapter.clone()]).unwrap();
+        let channels = Channels::with_adapters(dir.path(), &store, keystore, vec![adapter.clone()]).unwrap();
         let runner = Arc::new(runner);
         let (stop, stopped) = watch::channel(false);
         let link = channels.link("fake", runner.clone(), stopped);
@@ -992,6 +997,93 @@ mod tests {
 
     async fn rig() -> Rig {
         rig_with(FakeRunner::default()).await
+    }
+
+    /// A keystore whose writes and removals, from `hold` until `release`, wait: a save a test can stop in
+    /// the middle of. One never released gives up waiting, so a failing test ends.
+    #[derive(Clone)]
+    struct SlowKeys {
+        keys: MemoryKeyStore,
+        held: Arc<std::sync::atomic::AtomicBool>,
+        waiting: Arc<AtomicUsize>,
+    }
+
+    impl SlowKeys {
+        fn hold(&self) {
+            self.held.store(true, Ordering::SeqCst);
+        }
+
+        fn release(&self) {
+            self.held.store(false, Ordering::SeqCst);
+        }
+
+        fn waiting(&self) -> usize {
+            self.waiting.load(Ordering::SeqCst)
+        }
+
+        fn wait(&self) {
+            if self.held.load(Ordering::SeqCst) {
+                self.waiting.fetch_add(1, Ordering::SeqCst);
+                for _ in 0..1000 {
+                    if !self.held.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        }
+    }
+
+    impl OsKeyStore for SlowKeys {
+        fn backend(&self) -> &'static str {
+            OsKeyStore::backend(&self.keys)
+        }
+
+        fn level(&self) -> ProtectionLevel {
+            OsKeyStore::level(&self.keys)
+        }
+
+        fn availability(&self) -> Availability {
+            OsKeyStore::availability(&self.keys)
+        }
+
+        fn create(&self, account: &str, secret: &[u8]) -> Result<(), OsStoreError> {
+            self.wait();
+            OsKeyStore::create(&self.keys, account, secret)
+        }
+
+        fn read(&self, account: &str) -> Result<zeroize::Zeroizing<Vec<u8>>, OsStoreError> {
+            OsKeyStore::read(&self.keys, account)
+        }
+
+        fn delete(&self, account: &str) -> Result<(), OsStoreError> {
+            self.wait();
+            OsKeyStore::delete(&self.keys, account)
+        }
+    }
+
+    /// [`rig`] with "owner" connected, on a keystore that can be held.
+    async fn slow_rig() -> (Rig, SlowKeys) {
+        let keys = SlowKeys {
+            keys: MemoryKeyStore::new(),
+            held: Arc::default(),
+            waiting: Arc::default(),
+        };
+        let rig = rig_on(Fake::default(), FakeRunner::default(), keys.keys.clone(), Arc::new(keys.clone()));
+        rig.channels.configure("fake", Some(TOKEN.into()), Some(true)).await.unwrap();
+        pair(&rig, "owner").await;
+        (rig, keys)
+    }
+
+    /// Start `work`, and drop it once the keystore has it waiting.
+    async fn dropped_mid_save<T>(keys: &SlowKeys, work: impl Future<Output = T>) {
+        keys.hold();
+        tokio::pin!(work);
+        tokio::select! {
+            biased;
+            _ = &mut work => panic!("the keystore did not hold it"),
+            () = until("the keystore to be asked", || keys.waiting() == 1) => {}
+        }
     }
 
     fn gated() -> (FakeRunner, Arc<Semaphore>) {
@@ -1602,6 +1694,45 @@ mod tests {
         let snapshot = rig.channels.snapshot().remove(0);
         assert_eq!((snapshot.state, snapshot.has_token, snapshot.enabled, snapshot.accounts.len()), (RunState::Off, false, false, 0));
         assert!(rig.keys.is_empty(), "the token is removed even so");
+    }
+
+    #[tokio::test]
+    async fn a_configure_dropped_while_the_token_is_saved_leaves_nobody_paired_to_the_new_bot() {
+        let (rig, keys) = slow_rig().await;
+        dropped_mid_save(&keys, rig.channels.configure("fake", Some("987:another_token".into()), None)).await;
+        keys.release();
+        until("the new bot to have nobody connected", || rig.channels.snapshot()[0].accounts.is_empty()).await;
+        until("the saved state to follow", || {
+            rig.store.setting_get("channels.fake.state").unwrap().is_some_and(|state| state["accounts"] == json!([]))
+        })
+        .await;
+        let saved = rig.channels.core.secrets.load(&rig.store, "fake").unwrap();
+        assert_eq!(saved.as_deref().map(String::as_str), Some("987:another_token"));
+        accept(&rig.link, batch([message("2", "owner", "hello")])).await;
+        idle(&rig).await;
+        assert!(rig.runner.asked().is_empty(), "an account paired with the old bot reached the agent under the new one");
+    }
+
+    #[tokio::test]
+    async fn a_configure_dropped_while_the_token_is_saved_keeps_its_turn() {
+        let (rig, keys) = slow_rig().await;
+        dropped_mid_save(&keys, rig.channels.configure("fake", Some("987:another_token".into()), None)).await;
+        let next = tokio::time::timeout(Duration::from_millis(50), rig.channels.configure("fake", None, Some(false)));
+        assert!(next.await.is_err(), "a second configure ran while the first was still saving");
+        keys.release();
+        let snapshot = rig.channels.configure("fake", None, Some(false)).await.unwrap();
+        assert_eq!((snapshot.enabled, snapshot.has_token, snapshot.accounts.len()), (false, true, 0));
+    }
+
+    #[tokio::test]
+    async fn a_forget_dropped_while_the_token_is_removed_still_removes_the_saved_state() {
+        let (rig, keys) = slow_rig().await;
+        assert!(rig.store.setting_get("channels.fake.state").unwrap().is_some());
+        dropped_mid_save(&keys, rig.channels.forget("fake")).await;
+        keys.release();
+        until("the saved state to go", || rig.store.setting_get("channels.fake.state").unwrap().is_none()).await;
+        until("the token to go", || rig.keys.is_empty()).await;
+        assert_eq!(rig.store.setting_get("channels.fake.credential").unwrap(), None);
     }
 
     #[tokio::test]
