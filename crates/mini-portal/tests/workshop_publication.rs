@@ -96,16 +96,22 @@ fn competing_decisions_cannot_mix_follow_ups_and_text() {
 #[test]
 #[ignore = "requires Corepack and Canvas JS dependencies"]
 fn rendered_workshop_publication() {
-    run_rendered_workshop_publication(false);
+    run_rendered_workshop_publication(false, false);
 }
 
 #[test]
 #[ignore = "requires Corepack and Canvas JS dependencies"]
 fn rendered_workshop_cancelled_retry() {
-    run_rendered_workshop_publication(true);
+    run_rendered_workshop_publication(true, false);
 }
 
-fn run_rendered_workshop_publication(cancel_retry: bool) {
+#[test]
+#[ignore = "requires Corepack and Canvas JS dependencies"]
+fn rendered_workshop_stopped_receipt_check() {
+    run_rendered_workshop_publication(true, true);
+}
+
+fn run_rendered_workshop_publication(cancel_retry: bool, stop_receipt_check: bool) {
     let p = start();
     let c = crew(&p);
     let status = std::process::Command::new("corepack")
@@ -116,6 +122,7 @@ fn run_rendered_workshop_publication(cancel_retry: bool) {
         .env("MINI_P44_REVIEWER", &c.rahul)
         .env("MINI_P44_WORKSPACE", &c.w.eng)
         .env("MINI_P499_CANCEL_RETRY", if cancel_retry { "1" } else { "0" })
+        .env("MINI_P712_STOP_RECEIPT_CHECK", if stop_receipt_check { "1" } else { "0" })
         .status().unwrap();
     assert!(status.success());
 }

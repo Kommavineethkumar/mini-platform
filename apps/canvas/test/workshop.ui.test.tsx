@@ -1527,6 +1527,9 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   let upstream = url;
   const editDuringCheck = process.env.MINI_P375_EDIT_DURING_CHECK === "1";
   const cancelRetry = process.env.MINI_P499_CANCEL_RETRY === "1";
+  const stopReceiptCheck = process.env.MINI_P712_STOP_RECEIPT_CHECK === "1";
+  let receiptHeld = false, resumeReceipt!: () => void;
+  const heldReceipt = new Promise<void>((resolve) => { resumeReceipt = resolve; });
   let reached = false;
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -1580,7 +1583,11 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     if (method === "GET" && path.startsWith(`/workspaces/${workspace}/workshop-publication/`)) {
       expect(body).toBeUndefined();
       checks.push(path);
-      return call<T>(facilitator, method, path, body, upstream);
+      const firstHeldCheck = stopReceiptCheck && checks.length === 1;
+      try { return await call<T>(facilitator, method, path, body, upstream); }
+      finally {
+        if (firstHeldCheck) { receiptHeld = true; await heldReceipt; }
+      }
     }
     expect(method).toBe("POST");
     expect(path).toBe(`/workspaces/${workspace}/workshop-publication`);
@@ -1623,6 +1630,21 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   if (cancelRetry) {
     await vi.waitFor(() => expect(a.text()).toContain("Fixture withheld the first publication"));
     await a.click("Check publication");
+    if (stopReceiptCheck) {
+      try {
+        await vi.waitFor(() => expect(receiptHeld).toBe(true));
+        await a.click("Stop checking");
+        expect(a.button("Review retry")).toBeNull();
+        expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+        await a.click("Check publication");
+        await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+        expect(checks).toEqual([checks[0], checks[0]]);
+        expect(sent).toHaveLength(1);
+      } finally {
+        resumeReceipt();
+        await tick(40);
+      }
+    }
     await a.click("Review retry");
     const obsolete = must(a.button("Confirm retry"), "review confirm");
     await act(() => { must(a.button("Cancel retry"), "review cancel").click(); obsolete.click(); });
