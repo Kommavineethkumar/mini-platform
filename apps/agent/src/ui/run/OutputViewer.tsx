@@ -160,7 +160,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
     setFailedJump(undefined);
     setBusy(true);
     try {
-      while (queryRevision.current === revision && loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
+      while (alive.current && queryRevision.current === revision && loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
     } catch {
       if (alive.current && queryRevision.current === revision) setFailedJump(line);
       return;
