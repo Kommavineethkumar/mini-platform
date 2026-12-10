@@ -13,11 +13,13 @@ pub use mini_seal as seal;
 
 mod api;
 mod blob;
+pub mod app_update; // Mini's own update check: a notice and a link, never an install
 pub mod apps;
 mod assets;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
 pub mod auth;
 pub mod background;
+pub mod biometric; // Touch ID as an extra confirmation (macOS); the desktop installs the gate
 pub mod bgwork; // AK11: services and background tasks
 pub mod botwork; // bot work: claim a bot's queued tasks and run them headless in the Agent
 pub mod backends;
@@ -581,6 +583,8 @@ impl Host {
         scheduler.spawn(stop_rx.clone());
         // Auto-safe app updates (updates.rs): a pass 1 minute after start, then every 30 minutes.
         updates::spawn(state.clone(), stop_rx.clone());
+        // Mini's own new-version check (app_update.rs): a notice, off by a setting, quiet offline.
+        app_update::spawn(state.clone(), stop_rx.clone());
         // Widgets (AK19): the watched ones refresh, within their budgets.
         widgetrt::spawn(state.clone(), stop_rx.clone());
         // Proactive top-bar activities (AK18): triggers on the event stream start ordinary island activities.

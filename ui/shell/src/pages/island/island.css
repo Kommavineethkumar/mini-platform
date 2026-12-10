@@ -28,7 +28,7 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 
 .isl-card { display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 12px; min-height: 0; }
 .isl-act { display: flex; flex-direction: column; gap: 6px; }
-.isl-head { display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.isl-head { display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: default; min-width: 0; }
 .isl-title { font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .isl-sub { color: rgba(255, 255, 255, 0.62); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .isl-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
@@ -37,7 +37,7 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl-acts { display: flex; gap: 6px; }
 .isl-btn {
   flex: 0 0 auto; padding: 4px 12px; border-radius: 999px; border: 0;
-  background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+  background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-weight: 600; cursor: default;
 }
 .isl-btn:hover { background: rgba(255, 255, 255, 0.26); }
 .isl-btn.primary { background: #fff; color: #000; }
@@ -54,7 +54,7 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl-req-glyph[data-undo="partly"], .isl-req-glyph[data-undo="no"] { color: var(--warn); }
 /* Agent IDs (Labs): who the MCP call signs in as, at the end of line 2; it ellipsizes with the line. */
 .isl-req-agent[data-outside] { color: var(--warn); }
-.isl-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.62); font: inherit; cursor: pointer; text-decoration: underline; }
+.isl-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.62); font: inherit; cursor: default; text-decoration: underline; }
 .isl-err { color: var(--warn); }
 @media (prefers-reduced-motion: no-preference) {
   .isl-card { animation: isl-in 140ms ease-out; }

@@ -16,6 +16,7 @@ pub mod binding;
 pub mod cap;
 pub mod clipboard;
 pub mod cookies;
+pub mod deeplink;
 pub mod drive;
 pub mod edge;
 mod engine_warmup;
@@ -52,6 +53,8 @@ mod auto_mac_ui;
 mod lift;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod touch_id;
 #[cfg(target_os = "linux")]
 mod auto_gtk;
 #[cfg(target_os = "linux")]
