@@ -223,3 +223,30 @@ it("refreshes the Weekly Check audience before offering another approval", async
   expect(mocks.call).toHaveBeenCalledWith("checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48", reviewedScopeHash: "new-scope" });
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Published to the project.");
 });
+
+it("keeps the weekly check on Cancel and removes it only after one fresh confirmation", async () => {
+  let removed = false;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") return removed ? { checks: [] } : listed;
+    if (action === "checkin.check.remove.v1") { removed = true; return { removed: true }; }
+    throw new Error(`Unexpected call: ${action}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  const removals = () => mocks.call.mock.calls.filter(([action]) => action === "checkin.check.remove.v1");
+  await act(() => button("Remove").click());
+  expect(removals()).toEqual([]);
+  expect(host.textContent).toContain("deletes its run history");
+  await act(() => {
+    const confirm = button("Remove check");
+    button("Keep check").click();
+    confirm.click();
+  });
+  expect(removals()).toEqual([]);
+  expect(host.textContent).toContain("Every Monday at 09:00");
+  await act(() => button("Remove").click());
+  await act(() => { const confirm = button("Remove check"); confirm.click(); confirm.click(); });
+  await flush();
+  expect(removals()).toEqual([["checkin.check.remove.v1", { checkId: "chk1" }]]);
+  expect(host.textContent).toContain("Check removed.");
+});

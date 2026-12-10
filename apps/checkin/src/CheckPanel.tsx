@@ -78,9 +78,16 @@ function ScopedCheckPanel({ project }: { project: string }) {
   }, []);
   useEffect(() => { void reload(); }, [reload]);
   const inFlight = useRef(false);
+  const [removal, setRemoval] = useState<{ checkId: string } | null>(null);
+  const removalRef = useRef(removal);
+  const reviewRemoval = (review: typeof removal) => {
+    removalRef.current = review;
+    setRemoval(review);
+  };
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     if (!active.current || inFlight.current || readingSchedules.current || schedules.state !== "ready") return;
     inFlight.current = true;
+    reviewRemoval(null);
     setBusy(true); setError(null); setNotice("");
     try {
       const said = await fn();
@@ -103,8 +110,23 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <div class="actions">
         <Button disabled={busy} onClick={() => void run(() => call("checkin.check.pause.v1", { checkId: c.id, paused: c.status === "active" }), c.status === "active" ? "Check paused." : "Check resumed.")}>{c.status === "active" ? "Pause" : "Resume"}</Button>
         <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" })))}>Run this week now</Button>
-        <Button disabled={busy} onClick={() => void run(() => call("checkin.check.remove.v1", { checkId: c.id }), "Check removed.")}>Remove</Button>
+        <Button disabled={busy} onClick={() => {
+          if (active.current && !inFlight.current) reviewRemoval({ checkId: c.id });
+        }}>Remove</Button>
       </div>
+      {removal?.checkId === c.id && <section class="stack" aria-label="Confirm check removal">
+        <p>Remove “{c.title}”? This stops its schedule and deletes its run history.</p>
+        <div class="actions">
+          <Button onClick={() => { if (removalRef.current === removal) reviewRemoval(null); }}>Keep check</Button>
+          <Button disabled={busy} onClick={() => {
+            if (removalRef.current !== removal) return;
+            void run(async () => {
+              const result = await call<{ removed: boolean }>("checkin.check.remove.v1", { checkId: removal.checkId });
+              if (result?.removed !== true) throw new Error("Could not confirm check removal.");
+            }, "Check removed.");
+          }}>Remove check</Button>
+        </div>
+      </section>}
       <h3>Runs</h3>{!runs.length && <p class="muted">No runs yet.</p>}
       {runs.map(r => { const [label, kind] = STATUS[r.status]; const s = seen[r.period]; return <details class="entry" key={r.period} open={r.status === "awaiting_approval" || r.status === "held_scope"}>
         <summary><span class="num">{r.period}</span> · {new Date(r.scheduledFor).toLocaleString()} · <Pill kind={kind}>{label}</Pill>
