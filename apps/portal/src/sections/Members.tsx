@@ -288,8 +288,12 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
 }) {
   const org = bare(s.org.id);
   const wsRes = useResource(() => api.workspaces(org, s.account), [org, s.account], checkOnly);
-  const [emails, setEmails] = useState<string[]>([]);
-  const [draft, setDraft] = useState("");
+  const [emails, paintEmails] = useState<string[]>([]);
+  const [draft, paintDraft] = useState("");
+  const currentEmails = useRef<string[]>([]);
+  const currentDraft = useRef("");
+  const setEmails = (next: string[]) => { currentEmails.current = next; paintEmails(next); };
+  const setDraft = (next: string) => { currentDraft.current = next; paintDraft(next); };
   const [bad, setBad] = useState<string[]>([]);
   const [role, paintRole] = useState<OrgRole>("member");
   const currentRole = useRef<OrgRole>("member");
@@ -371,17 +375,18 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     && bare(row.createdBy.id) === bare(s.me.user.id) && row.email.toLowerCase() === reviewed.email.toLowerCase()
     && row.role === reviewed.role && sameIds(row.workspaceIds, reviewed.workspaceIds) && sameIds(row.projectIds, reviewed.projectIds);
 
-  const commit = (text = draft) => {
-    if (running.current) return;
-    const r = parseEmails(text, emails);
-    if (r.emails.length) setEmails((e) => [...e, ...r.emails]);
+  const commit = (text = currentDraft.current) => {
+    if (running.current || !isCurrent()) return;
+    const r = parseEmails(text, currentEmails.current);
+    if (r.emails.length) setEmails([...currentEmails.current, ...r.emails]);
     setBad(r.invalid);
     setDraft(r.invalid.join(" "));
   };
 
   const send = async () => {
-    const r = parseEmails(draft, emails);
-    const all = [...emails, ...r.emails];
+    const picked = currentEmails.current;
+    const r = parseEmails(currentDraft.current, picked);
+    const all = [...picked, ...r.emails];
     if (r.invalid.length) { setBad(r.invalid); return; }
     if (!all.length || !begin()) return;
     setSendError(null);
@@ -631,12 +636,12 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
-          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => setEmails(emails.filter((x) => x !== e))}>×</button></span>)}
+          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => { if (isCurrent() && !running.current) setEmails(currentEmails.current.filter(x => x !== e)); }}>×</button></span>)}
           <input id="invite-emails" disabled={busy} style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
-            onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (/[\s,;]$/.test(v) || v.includes("\n")) commit(v); else setDraft(v); }}
-            onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (/[\s,;]/.test(t.trim())) { e.preventDefault(); commit(`${draft} ${t}`); } }}
-            onBlur={() => draft.trim() && commit()}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } else if (e.key === "Backspace" && !draft && emails.length) setEmails(emails.slice(0, -1)); }} />
+            onInput={(e) => { if (running.current || !isCurrent()) return; const v = (e.target as HTMLInputElement).value; if (/[\s,;]$/.test(v) || v.includes("\n")) commit(v); else setDraft(v); }}
+            onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (/[\s,;]/.test(t.trim())) { e.preventDefault(); commit(`${currentDraft.current} ${t}`); } }}
+            onBlur={() => currentDraft.current.trim() && commit()}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } else if (e.key === "Backspace" && isCurrent() && !running.current && !currentDraft.current && currentEmails.current.length) setEmails(currentEmails.current.slice(0, -1)); }} />
         </div>
         {sendError && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{sendError}</div>}
         {bad.length > 0 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{bad.join(", ")} {bad.length === 1 ? "is not a valid email address" : "are not valid email addresses"}.</div>}

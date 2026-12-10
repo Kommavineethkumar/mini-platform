@@ -167,6 +167,24 @@ it("excludes an unticked workspace and its project if Create is clicked before r
   expect(posts()[0]?.[3]).not.toHaveProperty("projectIds");
 });
 
+it("uses the latest Portal invitation recipients if they change before Create repaints", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
+    method === "POST" ? { invite: invite("fixture", body?.email ?? "") } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("old@acme.test ");
+  const removed = need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove old@acme.test"]'), "old recipient");
+  const input = need(root.querySelector<HTMLInputElement>("#invite-emails"), "invite emails");
+  const send = need(button("Create invite"), "Create invite");
+  await act(() => {
+    removed.click();
+    input.value = "new@acme.test";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    send.click();
+  });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "new@acme.test" });
+});
+
 it("locks the reviewed invitation fields while creation is pending", async () => {
   let reply!: (value: unknown) => void;
   fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
