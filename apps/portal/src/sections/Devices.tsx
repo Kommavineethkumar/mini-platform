@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
@@ -12,6 +12,8 @@ export function Devices() {
   const org = bare(s.org.id);
   const res = useResource(() => api.devices(org), [org]);
   const [f, setF] = useState<"all" | "pending" | "revoked">("all");
+  const approvalLock = useRef(new Set<string>());
+  const [approving, setApproving] = useState<string[]>([]);
   const manage = can(s.role, "members.manage");
   const all = res.data ?? [];
   const waiting = all.filter((d) => d.status === "pending");
@@ -19,8 +21,15 @@ export function Devices() {
   const refresh = async () => { await res.reload(); await s.refreshBadges(); };
   const owner = (d: Device) => d.ownerName || s.nameOf(d.userId);
 
-  const approve = (d: Device) => run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), refresh);
+  const approve = async (d: Device) => {
+    if (!manage || approvalLock.current.has(d.id)) return;
+    approvalLock.current.add(d.id);
+    setApproving([...approvalLock.current]);
+    try { await run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), refresh); }
+    finally { approvalLock.current.delete(d.id); setApproving([...approvalLock.current]); }
+  };
   const revoke = async (d: Device) => {
+    if (approvalLock.current.has(d.id)) return;
     if (!(await confirmDialog({ title: `Revoke ${d.name}?`, body: `${owner(d)} is signed out of ${s.org.name} on this device. Their other devices are not affected.`, confirmLabel: "Revoke device" }))) return;
     await run({ done: `${d.name} revoked` }, () => api.revokeDevice(org, d.id), refresh);
   };
@@ -41,7 +50,7 @@ export function Devices() {
                 { key: "v", title: "Mini", width: 80, render: (d) => <span class="mono">{d.miniVersion}</span> },
                 { key: "s", title: "Status", width: 120, render: (d) => <StatusPill status={d.status} /> },
                 { key: "seen", title: "Seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
-                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" onClick={() => revoke(d)}>Deny</Button><Button size="sm" kind="primary" onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" onClick={() => revoke(d)}>Revoke</Button> : <Button size="sm" onClick={() => approve(d)}>Approve again</Button> }] : []),
+                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={approving.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" kind="primary" disabled={approving.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" onClick={() => revoke(d)}>Revoke</Button> : <Button size="sm" disabled={approving.includes(d.id)} onClick={() => approve(d)}>Approve again</Button> }] : []),
               ]} />
             )}
           </Async>
@@ -55,7 +64,7 @@ export function Devices() {
                   <Card key={d.id} style={{ padding: "var(--sp-3)", display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
                     <Icon name="laptop" size={16} color="var(--muted)" />
                     <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{d.name}</div><div class="muted" style={{ fontSize: 11.5 }}>{owner(d)} · {d.os}</div></div>
-                    {manage && <Button size="sm" kind="primary" onClick={() => approve(d)}>Approve</Button>}
+                    {manage && <Button size="sm" kind="primary" disabled={approving.includes(d.id)} onClick={() => approve(d)}>Approve</Button>}
                   </Card>
                 ))}
               </div>
