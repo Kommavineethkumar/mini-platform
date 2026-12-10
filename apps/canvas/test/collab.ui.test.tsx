@@ -481,6 +481,83 @@ describe("Canvas in a team workspace", () => {
     expect(host.querySelector(".toast-wrap")?.textContent).toContain("Asha changed this shape at the same time. Their change was kept.");
   });
 
+  it("a stale delete keeps a teammate's newer edit and creates no undo step", async () => {
+    const asha = await teammate();
+    await asha.update("asha1:1", rect());
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointerup", 20, 20);
+    net.hold("usr_me");
+    await asha.update("asha1:1", rect({ x: 300 }));
+    await key("Delete");
+    net.release("usr_me");
+    await tick();
+    expect(asha.get("asha1:1")?.value.x).toBe(300);
+    expect(button("Undo")?.disabled).toBe(true);
+    expect(host.querySelector(".toast-wrap")?.textContent).toContain("Their change was kept");
+  });
+
+  it("undo of a delete cannot overwrite a new version already restored by someone else", async () => {
+    const asha = await teammate();
+    await asha.update("asha1:1", rect());
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointerup", 20, 20);
+    await key("Delete");
+    net.hold("usr_me");
+    await asha.update("asha1:1", rect({ x: 300 }), { ifSeq: 0 });
+    await key("z", { metaKey: true });
+    net.release("usr_me");
+    await tick();
+    expect(asha.get("asha1:1")?.value.x).toBe(300);
+    expect(button("Redo")?.disabled).toBe(true);
+  });
+
+  it("undo preserves another field and redo refuses a later edit to the same field", async () => {
+    const asha = await teammate();
+    await asha.update("asha1:1", rect());
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointerup", 20, 20);
+    await key("ArrowRight", { shiftKey: true });
+    await asha.update("asha1:1", rect({ x: 10, w: 202 }));
+    await click(button("Undo"));
+    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 0, w: 202 });
+    await asha.update("asha1:1", rect({ x: 44, w: 202 }));
+    await click(button("Redo"));
+    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 44, w: 202 });
+    expect(host.querySelector(".toast-wrap")?.textContent).toContain("The newer change was kept");
+  });
+
+  it.each([49, 50, 51, 300])("shows a partial frame deletion and undoes only confirmed changes (%i shapes)", async (count) => {
+    const asha = await teammate();
+    await asha.batch([
+      { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+      { op: "set", id: "asha1:1", value: rect({ kind: "frame", w: 500, h: 500 }), ifSeq: 0 },
+      ...Array.from({ length: count - 1 }, (_, i) => ({
+        op: "set" as const, id: `asha1:${i + 2}`,
+        value: rect({ x: 100, y: 100, parent: { id: "asha1:1", pos: "V" } }), ifSeq: 0,
+      })),
+    ]);
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 300, 300);
+    await pointer("pointerup", 300, 300);
+    net.refuseAfter(1);
+    await key("Delete");
+    const confirmed = Math.min(50, count - 1);
+    expect(asha.entries()).toHaveLength(count - confirmed);
+    expect(asha.get("asha1:1")?.value.kind).toBe("frame");
+    const report = host.querySelector('[data-mini-region="save-note"]');
+    expect(report?.textContent).toContain(`Confirmed ${confirmed} of ${count}`);
+    expect(report?.querySelector("details")?.textContent).toContain("asha1:1");
+    net.refuseAfter(Infinity);
+    const sent = net.log.length;
+    await click(button("Undo"));
+    expect(net.log.length - sent).toBe(confirmed);
+    expect(asha.entries()).toHaveLength(count);
+    expect(asha.entries().filter((e) => e.value.parent.id === "asha1:1")).toHaveLength(count - 1);
+  });
+
   it("deletes with the keyboard, and undo brings the shape back with its props", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect({ fill: "ok", x: 7 }), ifSeq: 0 }]);

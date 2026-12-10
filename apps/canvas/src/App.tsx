@@ -14,11 +14,12 @@ import { frameOf, pinTally, shapeName, threadsAt } from "./review";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
-import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
+import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
-  DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
-  topLevel, transact, validShape, type DocOp, type Rect, type Shape, type ShapeId, type ShapeKind, type Tree,
+  DEFAULT_FILL, center, edgePos, frameAt, moveOps, newClientId, removeOps, reorder, toLocal,
+  topLevel, validShape, type DocOp, type Rect, type Shape, type ShapeId, type ShapeKind, type Tree,
 } from "./model";
+import { boardEdits, type IncompleteEdit } from "./edits";
 import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
 import { Layout, handleAt, hitTest, within, type Placed } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
@@ -142,6 +143,7 @@ export function App() {
     surfaceShow.current(args);
     void seamActs.current(args);
   }), []);
+  const [incomplete, setIncomplete] = useState<IncompleteEdit | null>(null);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -168,7 +170,7 @@ export function App() {
   const vpRef = useRef<Viewport>(HOME);
   const toolRef = useRef<Tool>("select");
   const selRef = useRef<ShapeId[]>([]);
-  const history = useRef(emptyHistory());
+  const edits = useRef<ReturnType<typeof boardEdits> | null>(null);
   const client = useRef({ id: newClientId(), n: 0 });
   /** A drag or resize already wrote part of itself: the rest folds into the same undo step. */
   const gesture = useRef(false);
@@ -380,10 +382,6 @@ export function App() {
 
   // Every change goes through `transact`, so it is undoable and is written as the room ops of its diff.
   const failed = (e: unknown) => { if (!(e instanceof CollabConflictError)) setToast(explain(e)); };
-  const write = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[], restore = false) => {
-    const r = roomRef.current;
-    if (r && ops.length) r.batch(roomOps(before, after, ops.map((o) => o.id), restore)).catch(failed);
-  };
   /** The room's entries, every x, y in its parent frame's space whatever coordinates it was written in. */
   const reread = (r: CanvasRoom) => {
     const v = readRoom(r);
@@ -398,28 +396,9 @@ export function App() {
     for (const id of ids) converting.current.add(id);
     r.batch(ops).catch(() => { /* kept stale: the next writer to open converts it */ }).finally(() => { for (const id of ids) converting.current.delete(id); });
   };
-  const syncHistory = () => setHistoryLen({ undo: history.current.undo.length, redo: history.current.redo.length });
-  const commit = (ops: DocOp[], extend = false): boolean => {
-    const r = roomRef.current;
-    if (!r || r.readOnly || !ops.length) return false;
-    const before = store.current.doc;
-    const t = transact(before, ops);
-    if (!t.applied.length) return false;
-    history.current = record(history.current, t.inverse, extend);
-    write(before, t.doc, t.applied);
-    syncHistory();
-    return true;
-  };
+  const commit = (ops: DocOp[], extend = false): boolean => edits.current?.commit(ops, extend) ?? false;
   const travel = (dir: "undo" | "redo") => {
-    const r = roomRef.current;
-    if (!r || r.readOnly || mode.current.kind !== "idle") return;
-    const before = store.current.doc;
-    const s = stepHistory(history.current, before, dir);
-    if (!s) return;
-    history.current = s.history;
-    write(before, s.doc, s.applied, true);
-    setSelection(selRef.current.filter((id) => s.doc.has(id)));
-    syncHistory();
+    if (mode.current.kind === "idle") edits.current?.travel(dir);
   };
 
   const create = (kind: ShapeKind, rect: Rect) => {
@@ -612,7 +591,14 @@ export function App() {
         // Before reading: the conversion shows at once, and nothing listens yet to hear it.
         convert(r);
         store.current = new Layout(reread(r));
-        history.current = emptyHistory(); syncHistory();
+        setHistoryLen({ undo: 0, redo: 0 });
+        setIncomplete(null);
+        edits.current = boardEdits(r, {
+          doc: () => store.current.doc,
+          current: () => openGen.current === gen && roomRef.current === r && r.status !== "closed",
+          changed: (undo, redo) => setHistoryLen({ undo, redo }),
+          failed, incomplete: setIncomplete,
+        });
         mode.current = { kind: "idle" }; gesture.current = false;
         selRef.current = []; setSelectionState([]); setEditing(null);
         setError(null);
@@ -1125,6 +1111,16 @@ export function App() {
         {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} />}
       </header>
       <ErrorNote error={error} />
+      {incomplete && (
+        <div class="cap-note" role="alert" data-mini-region="save-note" data-mini-region-label="Incomplete edit">
+          <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes. Only confirmed changes are in the undo history. Check the board before continuing.</span>
+          <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
+          <details>
+            <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
+            <div style={{ maxHeight: "6rem", overflow: "auto" }}>{incomplete.missing.join(", ")}</div>
+          </details>
+        </div>
+      )}
       {surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending) && (
         <fieldset class="surface-strip" aria-label="Where else this sticky lives" data-mini-region="surface" data-mini-region-label="Also on">
           <span>{alsoOnLine(selectedLink) || (selectedLink.pending ? `On its way to ${selectedLink.pending.appName}…` : "")}</span>

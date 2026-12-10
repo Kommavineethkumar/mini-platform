@@ -1,0 +1,152 @@
+// The room owns the optimistic document. History only owns inverses of confirmed writes.
+import { matchesShape, roomOps, type CanvasWrite, type CanvasRoom } from "./collab";
+import { buildTree, emptyHistory, record, transact, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
+
+type Direction = "undo" | "redo";
+export interface IncompleteEdit { confirmed: number; missing: ShapeId[] }
+interface Board {
+  doc(): Doc;
+  current(): boolean;
+  changed(undo: number, redo: number): void;
+  failed(error: unknown): void;
+  incomplete(edit: IncompleteEdit): void;
+}
+
+/** Children must be confirmed gone before removing their frame. Restore parents before children.
+ * Independent shapes at the same depth still share a batch and the normal SDK request limit. */
+function stages(writes: CanvasWrite[], before: Doc, after: Doc): CanvasWrite[][] {
+  const deleting = writes.every((op) => op.op === "del");
+  if (writes.length < 2 || (!deleting && !writes.every((op) => op.op === "set" && op.ifSeq === 0))) return [writes];
+  const tree = buildTree(deleting ? before : after);
+  const ids = new Set<string>(writes.map((op) => op.id));
+  const depth = new Map<string, number>();
+  for (const id of tree.order) {
+    const parent = tree.parents.get(id)!;
+    depth.set(id, ids.has(parent) ? depth.get(parent)! + 1 : 0);
+  }
+  const groups: CanvasWrite[][] = [];
+  for (const op of writes) (groups[depth.get(op.id)!] ??= []).push(op);
+  return deleting ? groups.reverse() : groups;
+}
+
+export function boardEdits(room: CanvasRoom, board: Board) {
+  let history = emptyHistory(), pending = 0, staged = false, extendable = false;
+  const requested: Direction[] = [];
+  // A recreated shape may have identical values. Undo a creation only at our last confirmed revision.
+  const acknowledged = new Map<ShapeId, number>();
+  // Keep only the shapes touched by this step. A later edit to an unrelated property may survive undo.
+  const expected = new WeakMap<DocOp[], Map<ShapeId, Shape>>();
+  const changed = () => board.changed(history.undo.length, history.redo.length);
+  const writable = () => board.current() && !room.readOnly;
+
+  function remember(inverse: DocOp[], after: Doc, dir: Direction | undefined, extend: boolean, confirmed: Set<ShapeId>) {
+    const previous = extend ? history.undo.at(-1) : undefined;
+    const values = new Map<ShapeId, Shape>(previous && expected.get(previous));
+    for (const { id } of inverse) {
+      const shape = after.get(id);
+      if (shape) values.set(id, shape);
+      else values.delete(id);
+    }
+    if (dir) {
+      const source = history[dir].pop()!;
+      const remaining = source.filter((op) => !confirmed.has(op.id));
+      if (remaining.length) {
+        // A partially successful undo can be retried for the original edits that remain.
+        history[dir].push(remaining);
+        expected.set(remaining, expected.get(source)!);
+      }
+      history[dir === "undo" ? "redo" : "undo"].push(inverse);
+      expected.set(inverse, values);
+    } else {
+      history = record(history, inverse, extend);
+      expected.set(history.undo.at(-1)!, values);
+    }
+    changed();
+  }
+
+  function start(ops: DocOp[], extend: boolean, dir?: Direction): boolean {
+    const before = board.doc(), t = transact(before, ops);
+    let writes: CanvasWrite[];
+    try {
+      writes = roomOps(before, t.doc, t.applied.map((op) => op.id), room);
+    } catch (e) {
+      board.failed(e);
+      return false;
+    }
+    if (!writes.length) return false;
+    const parts = stages(writes, before, t.doc);
+    pending++;
+    if (parts.length > 1) staged = true;
+
+    async function save() {
+      const confirmed = new Set<ShapeId>();
+      let error: unknown;
+      try {
+        for (const part of parts) {
+          if (!writable()) break;
+          // The room may have received another child while we were waiting for a previous stage.
+          if (part.some((op) => op.op === "del" && before.get(op.id)?.kind === "frame")) {
+            const tree = buildTree(board.doc());
+            if (part.some((op) => tree.children.get(op.id)?.length)) throw new Error("The frame contents changed. Review them before deleting it.");
+          }
+          await room.batch(part, { onApplied: (i, seq) => {
+            const op = part[i]!;
+            confirmed.add(op.id);
+            if (op.op === "del") acknowledged.delete(op.id);
+            else acknowledged.set(op.id, seq);
+          } });
+          if (part.some((op) => !confirmed.has(op.id))) break;
+        }
+      } catch (e) { error = e; }
+      if (!board.current()) return;
+      pending--;
+      if (parts.length > 1) staged = false;
+      const complete = confirmed.size === writes.length;
+      if (confirmed.size) remember(t.inverse.filter((op) => confirmed.has(op.id)), t.doc, dir, extend && extendable && complete, confirmed);
+      extendable = complete && !dir;
+      if (!complete) {
+        // A queued undo must never fall through to an unrelated earlier gesture after a failure.
+        requested.length = 0;
+        if (error && !confirmed.size) board.failed(error);
+        if (confirmed.size || !error || writes.length > 1) {
+          const missing = writes.map((op) => op.id).filter((id) => !confirmed.has(id));
+          board.incomplete({ confirmed: confirmed.size, missing });
+        }
+        return;
+      }
+      if (!pending && requested.length) travel(requested.shift()!);
+    }
+    void save();
+    return true;
+  }
+
+  function travel(dir: Direction) {
+    if (!writable()) return;
+    // A restore can safely use ifSeq: 0 only after the preceding delete has been acknowledged.
+    if (pending) { requested.push(dir); return; }
+    const step = history[dir].at(-1);
+    if (!step) { requested.length = 0; return; }
+    const doc = board.doc(), values = expected.get(step)!;
+    for (const op of step) {
+      const current = doc.get(op.id), was = values.get(op.id);
+      const replaced = op.op === "delete" && was && acknowledged.get(op.id) !== room.get(op.id)?.seq;
+      const matches = was ? current && matchesShape(current, was, op.op === "update" ? op.patch : undefined) : !current;
+      if (replaced || !matches) {
+        requested.length = 0;
+        history[dir].pop();
+        changed();
+        board.failed(new Error("This shape changed since your edit. The newer change was kept."));
+        return;
+      }
+    }
+    if (!start(step, false, dir)) requested.length = 0;
+  }
+
+  function commit(ops: DocOp[], extend = false) {
+    if (!writable() || !ops.length) return false;
+    if (staged) { board.failed(new Error("The frame is still saving. Try again in a moment.")); return false; }
+    requested.length = 0;
+    return start(ops, extend);
+  }
+  return { commit, travel };
+}
