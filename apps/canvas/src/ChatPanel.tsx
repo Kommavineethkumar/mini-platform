@@ -60,6 +60,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const list = useRef<HTMLOListElement>(null);
   const [saved, setSaved] = useState<SavedDraft>();
   const [held, setHeld] = useState<HeldSend>();
+  const [confirmedAttempt, setConfirmedAttempt] = useState<string>();
+  const deliveryConfirmed = !!held && confirmedAttempt === held.attemptId;
   const [restored, setRestored] = useState(false);
   const savedHint = useId();
   const [loaded, setLoaded] = useState(!draftStorage);
@@ -233,8 +235,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   };
   const checkSend = () => write(async () => {
     if (!held) return;
+    if (deliveryConfirmed) { await settle(held, "confirmed"); return; }
     const receipt = await chat.readSendReceipt(held.attemptId, held.conversation, held.author);
     if (receipt?.clientId === held.attemptId && receipt.conversationId === held.conversation && receipt.from === held.author) {
+      if (live.current) setConfirmedAttempt(held.attemptId);
       await settle(held, "confirmed");
     } else if (live.current) {
       setProblem("Portal has not confirmed this send. The text is still on this device.");
@@ -294,9 +298,11 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
         <Button type="button" size="sm" onClick={() => { setReadFailed(false); setReadAttempt(n => n + 1); }}>Retry reading draft</Button>
       </div>}
       {held && !chat.refusals.some(row => row.clientId === held.attemptId) && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
-        <p>This send is not confirmed. Copy your text or check Portal without sending again.</p>
-        <textarea class="inp" aria-label="Unconfirmed chat send" rows={2} readOnly value={held.submitted.text} />
-        <Button type="button" size="sm" disabled={!editable || chat.status !== "ready"} onClick={() => void checkSend()}>Check send</Button>
+        <p>{deliveryConfirmed ? "Portal confirmed delivery. Retry to clear the saved copy on this device without sending again."
+          : "This send is not confirmed. Copy your text or check Portal without sending again."}</p>
+        <textarea class="inp" aria-label={deliveryConfirmed ? "Confirmed chat send" : "Unconfirmed chat send"} rows={2} readOnly value={held.submitted.text} />
+        <Button type="button" size="sm" disabled={!editable || (!deliveryConfirmed && chat.status !== "ready")}
+          onClick={() => void checkSend()}>{deliveryConfirmed ? "Retry cleanup" : "Check send"}</Button>
       </div>}
       {availableDraft && <p role="status" class="chat-note">{(!chat.canWrite || matchesDraft(availableDraft)) ? (restored ? "Saved draft restored to the message box. Not sent." : "Draft saved on this device") : "Draft has unsaved changes"}</p>}
       {chat.status === "loading" && <p class="chat-note"><Spinner /> Opening the chat</p>}
