@@ -18,6 +18,12 @@ const AGENT = "agent";
 const ANA = "usr_ana";
 
 /** One board with the room's bookkeeping beside it: who wrote each shape last, and at which sequence number. */
+/** The value, or a failed test when it is missing. */
+function need<T>(v: T | null | undefined, what = "value"): T {
+  if (v === null || v === undefined) throw new Error(`missing ${what}`);
+  return v;
+}
+
 class Board {
   doc: Doc = new Map();
   entries = new Map<string, TaskEntry>();
@@ -54,7 +60,7 @@ class Board {
 
   /** A look at the board for people's edits to one task; the entry keeps what was found. */
   look(task = "run_1"): BoardEdit[] {
-    const d = detect(this.entries.get(task)!, {
+    const d = detect(this.entry(task), {
       board: this.doc, info: this.info, gone: (id) => this.removed.get(id), now: this.now,
       name: (id) => (id === ANA ? "Ana" : id), last: this.docs.get(task),
     });
@@ -62,8 +68,8 @@ class Board {
     return d.fresh;
   }
 
-  entry(task = "run_1"): TaskEntry { return this.entries.get(task)!; }
-  shape(id: ShapeId): Shape { return this.doc.get(id)!; }
+  entry(task = "run_1"): TaskEntry { return need(this.entries.get(task), `entry for ${task}`); }
+  shape(id: ShapeId): Shape { return need(this.doc.get(id), `shape ${id}`); }
   step(step: string, task = "run_1"): BoxShape { return this.shape(this.entry(task).steps[step][0]) as BoxShape; }
   boxes(): BoxShape[] { return [...this.doc.values()].filter(isBox); }
   lines(): Connector[] { return [...this.doc.values()].filter(isConnector); }
@@ -318,7 +324,7 @@ describe("applying again", () => {
     const second = b.apply(doc([step("x", "Follow up")], { task: "run_2", title: "Follow-up", links: [{ from: "x", toTask: "run_1", toStep: "c", label: "continues" }] })).frame;
     const link = b.lines().find((c) => attached(c.from) && attached(c.to) && c.from.shape === b.entry("run_2").steps.x[0] && c.to.shape === b.entry().steps.c[0]);
     expect(link).toBeDefined();
-    expect(link!.text).toBe("continues");
+    expect(link?.text).toBe("continues");
     const a = b.shape(first) as BoxShape, z = b.shape(second) as BoxShape;
     expect(overlap(a, z)).toBe(false);
     expect(Math.abs(z.y - a.y)).toBeLessThan(a.h);
@@ -390,7 +396,7 @@ describe("people's edits", () => {
       { op: "create", id: "p:2" as ShapeId, shape: { kind: "connector", parent: { id: frame, pos: "a6" }, from: { shape: b.entry().steps.a[0], side: "auto" }, to: { shape: "p:1" as ShapeId, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: "neutral" } as Connector },
     ], ANA);
     const edits = b.look();
-    const add = edits.find((e) => e.kind === "add")!;
+    const add = need(edits.find((e) => e.kind === "add"), "add edit");
     expect(add).toMatchObject({ shape: "p:1", after: "Ask finance first", near: ["a"] });
     expect(edits.filter((e) => e.kind === "add")).toHaveLength(1);
   });
@@ -400,7 +406,7 @@ describe("people's edits", () => {
     const { a, c } = b.entry().steps;
     b.write([{ op: "create", id: "p:5" as ShapeId, shape: { kind: "connector", parent: { id: b.entry().frame[0], pos: "a7" }, from: { shape: a[0], side: "auto" }, to: { shape: c[0], side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: "neutral" } as Connector }], ANA);
     expect(b.look()).toEqual([expect.objectContaining({ kind: "connect", near: ["a", "c"] })]);
-    b.write([{ op: "delete", id: b.entry().lines!["b>c"][0] }], ANA);
+    b.write([{ op: "delete", id: need(b.entry().lines)["b>c"][0] }], ANA);
     expect(b.look()).toEqual([expect.objectContaining({ kind: "disconnect", near: ["b", "c"] })]);
   });
 
@@ -452,7 +458,7 @@ describe("verdicts", () => {
     expect(b.entry().edits?.[e.id].mark).toBe("seen");
     expect(b.step("b").text).toBe("Draft it with charts");
     expect(marks(b)).toEqual([`m:${e.id}`]);
-    expect((b.shape(b.entry().extra![`m:${e.id}`][0]) as BoxShape).text).toBe("Seen");
+    expect((b.shape(need(b.entry().extra)[`m:${e.id}`][0]) as BoxShape).text).toBe("Seen");
     expect(b.look()).toEqual([]);
   });
 
@@ -460,7 +466,7 @@ describe("verdicts", () => {
     const { b, e } = edited();
     b.apply(doc(three()), [{ edit: e.id, verdict: "owner" }]);
     expect(b.entry().edits?.[e.id].mark).toBe("owner");
-    expect((b.shape(b.entry().extra![`m:${e.id}`][0]) as BoxShape).text).toBe("Waiting for the owner");
+    expect((b.shape(need(b.entry().extra)[`m:${e.id}`][0]) as BoxShape).text).toBe("Waiting for the owner");
     expect(b.step("b").text).toBe("Draft it with charts");
   });
 
@@ -479,7 +485,7 @@ describe("verdicts", () => {
     b.apply(doc(three()), [{ edit: e.id, verdict: "decline", note: "Charts would double the run time" }]);
     expect(b.step("b").text).toBe(stepLabel(step("b", "Draft")));
     expect(b.entry().edits).toBeUndefined();
-    const pin = b.entry().extra![`d:${e.id}`];
+    const pin = need(b.entry().extra)[`d:${e.id}`];
     expect((b.shape(pin[0]) as BoxShape).text).toContain("Charts would double the run time");
     expect(b.entry().pins?.[e.id]).toMatchObject({ step: "b", text: "Charts would double the run time" });
     b.apply(doc([...three(), step("d", "Archive")]));
@@ -491,7 +497,7 @@ describe("verdicts", () => {
     const b = new Board();
     b.apply(doc(three()));
     b.write([{ op: "delete", id: b.entry().steps.b[0] }], ANA);
-    const e = b.look().find((x) => x.kind === "remove")!;
+    const e = need(b.look().find((x) => x.kind === "remove"), "remove edit");
     b.apply(doc(three()), [{ edit: e.id, verdict: "decline", note: "Still needed" }]);
     expect(b.step("b").text).toBe(stepLabel(step("b", "Draft")));
     expect(b.joined("a", "b")).toBe(true);
@@ -506,13 +512,13 @@ describe("verdicts", () => {
       sticky("p:1" as ShapeId, frame, "Ask finance first"),
       { op: "create", id: "p:2" as ShapeId, shape: { kind: "connector", parent: { id: frame, pos: "a6" }, from: { shape: b.entry().steps.a[0], side: "auto" }, to: { shape: "p:1" as ShapeId, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: "neutral" } as Connector },
     ], ANA);
-    const e = b.look().find((x) => x.kind === "add")!;
+    const e = need(b.look().find((x) => x.kind === "add"), "add edit");
     const was = b.shape("p:1" as ShapeId);
     b.apply(doc(three()), [{ edit: e.id, verdict: "decline", note: "Finance already signed off" }]);
     expect(b.shape("p:1" as ShapeId)).toEqual(was);
     expect(b.doc.has("p:2" as ShapeId)).toBe(false);
     expect(b.entry().pins?.[e.id]).toMatchObject({ shape: "p:1" });
-    expect((b.shape(b.entry().extra![`d:${e.id}`][0]) as BoxShape).text).toContain("Finance already signed off");
+    expect((b.shape(need(b.entry().extra)[`d:${e.id}`][0]) as BoxShape).text).toContain("Finance already signed off");
     expect(b.look()).toEqual([]);
   });
 
@@ -530,6 +536,14 @@ describe("verdicts", () => {
 });
 
 describe("reading a frame back", () => {
+  it("says who edited one of the Agent's steps while the edit is unanswered", () => {
+    const b = new Board();
+    b.apply(doc(three()));
+    b.write([{ op: "update", id: b.entry().steps.b[0], patch: { text: "Draft it with charts" } }], ANA);
+    expect(b.look()).toHaveLength(1);
+    expect(outline(b.entry(), b.doc, () => "Ana")).toContain("Draft it with charts (Agent, edited by Ana)");
+  });
+
   it("is indented text in the flow's order, saying who wrote each line", () => {
     const b = new Board();
     const frame = b.apply(doc(three(), { ideas: [{ id: "i1", text: "Cache the totals", from: "a" }] })).frame;

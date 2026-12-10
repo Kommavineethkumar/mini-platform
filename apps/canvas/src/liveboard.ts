@@ -416,7 +416,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     node(`s:${s.id}`, id, { label: stepLabel(s), ...STATUS_LOOK[s.status] });
   }
   doc.steps.forEach((s, i) => {
-    const before = s.after ?? (i > 0 ? [doc.steps[i - 1]!.id] : []);
+    const before = s.after ?? doc.steps.slice(Math.max(0, i - 1), i).map((p) => p.id);
     for (const a of new Set(before)) {
       if (a === s.id || !drawn.has(a) || !drawn.has(s.id)) continue;
       edges.push({ from: `s:${a}`, to: `s:${s.id}` });
@@ -463,7 +463,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const lineIds: ShapeId[] = [];
   const graphEdges: GraphEdge[] = [];
   edges.forEach((e, i) => {
-    const key = edgeKeys[i]!, was = old?.lines?.[key];
+    const key = edgeKeys[i] ?? "", was = old?.lines?.[key];
     let id = kept(was);
     if (id && !board.has(id)) return;
     if (!id) {
@@ -499,7 +499,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   if (!isBox(frameWant)) return { ok: false, message: "The task's frame could not be laid out." };
 
   // People's shapes in the frame, and the steps that stay where a person put them, are inside it after the change too.
-  const pinned = (key: string) => old?.steps[key]?.[3] === 1 && old.steps[key]![0] === drawn.get(key);
+  const pinned = (key: string) => old?.steps[key]?.[3] === 1 && old.steps[key]?.[0] === drawn.get(key);
   const stays = new Set<ShapeId>(adopted);
   for (const [key, id] of drawn) if (pinned(key)) stays.add(id);
   let w = frameWant.w, h = frameWant.h;
@@ -515,10 +515,10 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const boxAt = (id: ShapeId): BoxShape | undefined => { const s = want.get(id) ?? board.get(id); return isBox(s) ? s : undefined; };
   const stacked = new Map<ShapeId, number>();
   for (const a of beside) {
-    const t = boxAt(a.shape!);
-    if (!t) continue;
-    const id = extraId(a.key), size = nodeSize(a.text, "sticky", ctx.measure), n = stacked.get(a.shape!) ?? 0;
-    stacked.set(a.shape!, n + size.h + NOTE_GAP);
+    const at = a.shape, t = at && boxAt(at);
+    if (!at || !t) continue;
+    const id = extraId(a.key), size = nodeSize(a.text, "sticky", ctx.measure), n = stacked.get(at) ?? 0;
+    stacked.set(at, n + size.h + NOTE_GAP);
     const cur = board.get(id);
     want.set(id, { kind: "sticky", parent: isBox(cur) ? cur.parent : { id: t.parent.id, pos: front(t.parent.id) }, x: Math.round(t.x + t.w + NOTE_GAP), y: Math.round(t.y + n), w: Math.round(size.w), h: Math.round(size.h), rot: 0, fill: a.color, stroke: "none", text: clip(a.text, MAX_TEXT) });
   }
@@ -595,7 +595,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   }
   // A step the doc dropped while an edit on it is unsettled keeps its place in the books, so it is still the Agent's.
   for (const [key, was] of Object.entries(old?.steps ?? {})) if (!(key in steps) && held.has(was[0]) && board.has(was[0])) steps[key] = was;
-  for (const key of Object.keys(lines)) lines[key] = wrote(lines[key]![0], old?.lines?.[key]);
+  for (const [key, w] of Object.entries(lines)) lines[key] = wrote(w[0], old?.lines?.[key]);
   for (const [key, was] of Object.entries(old?.lines ?? {})) if (!(key in lines) && held.has(was[0])) lines[key] = was;
   const extra: Record<string, Wrote> = {};
   for (const [key, id] of extraIds) if (want.has(id)) extra[key] = wrote(id, old?.extra?.[key]);
@@ -671,6 +671,7 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
   let changed = false;
   const who = (by: string | undefined, at: number | undefined) => ({ by: { id: by ?? "", name: by ? ctx.name(by) : "Someone" }, at: at ?? ctx.now });
   const stepOfShape = new Map(Object.entries(entry.steps).map(([k, w]) => [w[0], k]));
+  const stepsAt = (id: ShapeId): string[] => { const k = stepOfShape.get(id); return k === undefined ? [] : [k]; };
   const lastStep = new Map((ctx.last?.steps ?? []).map((s) => [s.id, s]));
   const add = (e: BoardEdit) => {
     if (edits[e.id] || Object.keys(edits).length >= MAX_PENDING) return;
@@ -697,7 +698,7 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
     if (sumOf(s) === sum) return keep(!about.line || w[3] === 1);
     if (!about.quiet) {
       const step = about.step ? lastStep.get(about.step) : undefined;
-      const near = about.line && isConnector(s) ? [s.from, s.to].flatMap((e) => (attached(e) && stepOfShape.has(e.shape) ? [stepOfShape.get(e.shape)!] : [])) : about.near;
+      const near = about.line && isConnector(s) ? [s.from, s.to].flatMap((e) => (attached(e) ? stepsAt(e.shape) : [])) : about.near;
       add({ id: `${about.line ? "connect" : "change"}-${id}-${now.seq}`, ...who(now.by, now.at), kind: about.line ? "connect" : "change", shape: id,
         ...(about.step ? { step: about.step } : {}), ...(step ? { before: text(step.text) } : {}), ...(isBox(s) ? { after: text(ownText(s.text ?? "", step)) } : {}),
         ...(near?.length ? { near } : {}) });
@@ -737,8 +738,8 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
       if (isConnector(s)) {
         const ends = [s.from, s.to].flatMap((e) => (attached(e) ? [e.shape] : []));
         if (!ends.some((e) => mine.has(e)) && !(inside.has(id) && ends.some(member))) continue;
-        const near = ends.flatMap((e) => (stepOfShape.has(e) ? [stepOfShape.get(e)!] : []));
-        add({ id: `connect-${id}`, ...who(now?.by, now?.at), kind: "connect", shape: id, ...(s.text ? { after: text(s.text) } : {}), ...(near.length ? { near } : {}), ...(near.length ? { step: near[near.length - 1]! } : {}) });
+        const near = ends.flatMap(stepsAt);
+        add({ id: `connect-${id}`, ...who(now?.by, now?.at), kind: "connect", shape: id, ...(s.text ? { after: text(s.text) } : {}), ...(near.length ? { near } : {}), ...near.slice(-1).map((step) => ({ step }))[0] });
       } else if (inside.has(id)) {
         const near = nearOf(id);
         add({ id: `add-${id}`, ...who(now?.by, now?.at), kind: "add", shape: id, after: text(s.text ?? ""), ...(near.length ? { near } : {}) });
@@ -784,12 +785,17 @@ export function outline(entry: TaskEntry, board: Doc, name: (id: ShapeId) => str
     nextOf.set(s.from.shape, [...(nextOf.get(s.from.shape) ?? []), s.to.shape]);
     led.add(s.to.shape);
   }
+  // A shape of the Agent's that a person has changed, and the Agent has not yet answered, says so.
+  const edited = new Map<ShapeId, string>();
+  for (const p of Object.values(entry.edits ?? {})) if (p.edit.shape && p.edit.kind === "change") edited.set(p.edit.shape as ShapeId, p.edit.by.name);
   const out: string[] = [], said = new Set<ShapeId>();
   const say = (id: ShapeId, depth: number) => {
     const s = board.get(id);
     if (said.has(id) || !isBox(s)) return;
     said.add(id);
-    out.push(`${"  ".repeat(Math.min(depth, 12))}- ${oneLine(s.text, "(no text)")} (${mine.has(id) ? "Agent" : name(id)})`);
+    const editor = edited.get(id);
+    const who = mine.has(id) ? (editor ? `Agent, edited by ${editor}` : "Agent") : name(id);
+    out.push(`${"  ".repeat(Math.min(depth, 12))}- ${oneLine(s.text, "(no text)")} (${who})`);
     for (const n of nextOf.get(id) ?? []) say(n, depth + 1);
   };
   for (const id of order) if (!led.has(id)) say(id, 0);
