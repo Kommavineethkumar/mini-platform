@@ -290,14 +290,20 @@ Every route in this section, `GET` and `send` included, also refuses a relay ses
 ```jsonc
 {
   "id": "telegram", "name": "Telegram",
-  "state": "off" | "connecting" | "on" | "error",   // off: turned off, no credential saved, or not available; error: stopped until reconfigured
+  "state": "off" | "connecting" | "on" | "error",   // off: turned off, no credential saved, or not available now; error: stopped until reconfigured
   "error": "Telegram rejected the bot token. Paste a new one in Settings.",   // only with state "error"
   "hasToken": true,                                 // nothing more has to be saved before it can be turned on: every field of
                                                     // `credentials` is stored, or there are none (then it is always true)
-  "enabled": true,
+  "enabled": true,                                  // what the owner chose. Kept, and still true, while the platform is
+                                                    // not available: `state` says whether it is running
   "credentials": [{ "key": "token", "label": "Bot token", "help": "" }],   // the fields to ask for, in order; [] when the
                                                     // platform needs none. Never a value. `help`: one plain line, may be ""
-  "available": true,                                // false: the platform cannot run on this computer; it stays off
+  "available": true,                                // false: the platform cannot run on this computer now. `state` is "off",
+                                                    // nothing is polled, paired or sent, and it cannot be turned on (it can
+                                                    // be turned off or removed). A channel that was running stops at its next
+                                                    // poll, within a minute. `enabled` and the accounts are kept: the host
+                                                    // looks again every 30 seconds and at launch, and a channel that is
+                                                    // enabled starts by itself once the platform is available
   "unavailableReason": "Needs macOS",               // only with available: false
   "setupHelp": "Create a bot with @BotFather in Telegram and paste its token here.",   // plain text, one step per line; may be ""
   "accountLabel": "Telegram ID",                    // what the platform calls an account's `id`
