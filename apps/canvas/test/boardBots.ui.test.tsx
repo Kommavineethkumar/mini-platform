@@ -83,6 +83,21 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.textContent).not.toContain("Waiting for Canvas to confirm this thread.");
   });
 
+  it("does not resolve a Canvas thread from a closed Comments panel", async () => {
+    const room = fakeRoom([{ id: T, value: newThread(FRAME, ME, "First pass", 1), seq: 1 }]);
+    const el = mount(undefined, [], room);
+    const close = need(el.querySelector<HTMLButtonElement>('[aria-label="Close comments"]'), "close comments");
+    const resolve = need([...el.querySelectorAll("button")].find(button => button.textContent === "Resolve"), "resolve thread");
+    await act(() => { close.click(); resolve.click(); });
+    expect(room.update).not.toHaveBeenCalled();
+    await act(() => render(null, el));
+    el.remove();
+    const reopened = mount(undefined, [], room);
+    const fresh = need([...reopened.querySelectorAll("button")].find(button => button.textContent === "Resolve"), "resolve after reopen");
+    await act(async () => { fresh.click(); });
+    expect(room.update).toHaveBeenCalledExactlyOnceWith(T, expect.objectContaining({ resolved: expect.objectContaining({ by: ME }) }), { ifSeq: 1 });
+  });
+
   it("shows nothing new with the switch off", async () => {
     const el = mount();
     expect(el.querySelector("[aria-label='Bots on this board']")).toBeNull();

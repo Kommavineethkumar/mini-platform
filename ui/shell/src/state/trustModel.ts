@@ -23,7 +23,7 @@ export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained"];
  */
 export interface CardStain { from: string[]; to?: string; values?: CardStainValue[]; more?: number }
 /** One value a host-found stain names (`detail.stain.values`): the token as kept, where in the input, and its sites. */
-export interface CardStainValue { kind: "address" | "link" | "amount" | "iban" | "phone"; value: string; at: string; from: string[] }
+export interface CardStainValue { kind: "address" | "link" | "amount" | "iban" | "phone" | "card"; value: string; at: string; from: string[] }
 
 /**
  * A guest's card (TRUST-HOST.md Part 5, `card.guest`): the external agent entering a pane over MCP, the pane, the rule an Always
@@ -427,7 +427,8 @@ export function stainOf(r: Pick<ApprovalRequest, "detail">): CardStain | undefin
   return { from: [...st.from], ...(isHost(st.to) ? { to: st.to } : {}), ...(values ? { values } : {}), ...(more ? { more } : {}) };
 }
 
-const STAIN_VALUE_KINDS = new Set(["address", "link", "amount", "iban", "phone"]);
+/** The kinds the host lists; a card number comes as its last four digits only (`•••• 4242`), never its digits. */
+const STAIN_VALUE_KINDS = new Set(["address", "link", "amount", "iban", "phone", "card"]);
 /** The most values a stain lists, and the longest value or path the host keeps (its `MAX_STAIN_LISTED`, `MAX_STAIN_VALUE_CHARS`). */
 const STAIN_LISTED_MAX = 8;
 const STAIN_VALUE_CHARS = 120;
