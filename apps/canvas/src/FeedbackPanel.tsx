@@ -69,7 +69,12 @@ export function FeedbackPanel(p: FeedbackProps) {
       return { room, frames };
     });
   };
-  const [replying, setReplying] = useState<ThreadId | null>(null);
+  const [replying, paintReply] = useState<{ thread: ThreadId } | null>(null);
+  const liveReply = useRef<typeof replying>(null);
+  const setReplying = (thread: ThreadId | null) => {
+    liveReply.current = thread === null ? null : { thread };
+    paintReply(liveReply.current);
+  };
   const composer = useRef<HTMLTextAreaElement>(null);
   const roomFull = !roomHas(state.entries.length);
   const draftStorage = room && p.draftStorage && (room.scope.kind === "personal" || room.scope.self?.id === me.id)
@@ -194,13 +199,15 @@ export function FeedbackPanel(p: FeedbackProps) {
           {!shown.length && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
           <ol aria-label="Threads">
             {ordered.map((v) => (
-              <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying === v.id}
+              <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying?.thread === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
                 resolutionPending={revisions.get(v.id)?.pending === true || (!!room && resolving.current.get(room)?.has(v.id) === true)}
                 {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
-                canSend={canSend} onReplying={(on) => setReplying(current => on ? v.id : current === v.id ? null : current)} onReply={(t) => addReply(v.id, t)}
+                canSend={() => canSend() && replying?.thread === v.id && liveReply.current === replying}
+                onReplying={(on) => { if (on || liveReply.current === replying) setReplying(on ? v.id : null); }}
+                onReply={(t) => replying?.thread === v.id && liveReply.current === replying ? addReply(v.id, t) : Promise.resolve(false)}
                 onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={() => p.onShow(v.value.frame)} />
             ))}
           </ol>
@@ -300,7 +307,7 @@ function SavedFeedbackComposer(p: {
           const target = p.target;
           const id = noteId(target.kind === "reply" ? "r" : "t");
           const verify = () => {
-            if (!p.canSend()) throw new Error("The comments panel closed or changed. Your draft was kept.");
+            if (!p.canSend()) throw new Error("The comment editor closed or changed. Your draft was kept.");
             if (feedbackDraftKey(p.room, p.room.scope.self?.id ?? p.me.id, target.id, target.kind) !== p.storageKey || p.room.readOnly) {
               throw new Error("The comment was not submitted because the canvas or your access changed.");
             }
