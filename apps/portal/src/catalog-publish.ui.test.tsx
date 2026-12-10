@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { Catalog } from "./sections/Catalog";
 
 const fixture = vi.hoisted(() => ({ publish: vi.fn(), upload: vi.fn(), refreshBadges: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: "fixture", org: { id: "fixture-org", name: "Fixture", workspaces: [] }, nav: { params: {} },
+  account: "fixture", org: { id: "fixture-org", name: "Fixture", workspaces: [{ id: "w", name: "Test team", projects: [{ id: "p1", name: "First" }, { id: "p2", name: "Second" }] }] }, nav: { params: {} },
   role: "owner", isAdmin: false, refreshBadges: fixture.refreshBadges,
 }) }));
 vi.mock("./host", async original => ({
@@ -14,6 +14,8 @@ vi.mock("./host", async original => ({
   mini: { context: { workspace: "fixture-workspace" }, portal: { request: async () => ({}) } },
   publishPackage: fixture.publish, uploadPackage: fixture.upload,
 }));
+
+beforeEach(() => { fixture.publish.mockReset(); fixture.upload.mockReset(); });
 
 it("cancels the old Catalog publish action and only submits a fresh review once", async () => {
   const root = document.createElement("div");
@@ -51,6 +53,50 @@ it("cancels the old Catalog publish action and only submits a fresh review once"
       path: "/fixture/mock.minipkg", account: "fixture", scope: { kind: "user", id: undefined }, availability: undefined,
     });
     expect(fixture.upload).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("does not publish to the old audience or pick a project implicitly", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const button = (label: string) => {
+    const node = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!node) throw new Error(`Missing ${label} button`);
+    return node;
+  };
+  const field = (label: string) => {
+    const id = [...document.querySelectorAll("label")].find(node => node.textContent === label)?.htmlFor;
+    const select = id ? document.getElementById(id) : null;
+    if (!(select instanceof HTMLSelectElement)) throw new Error(`Missing ${label} field`);
+    return select;
+  };
+  const change = (select: HTMLSelectElement, value: string) => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  try {
+    await act(async () => render(<Catalog />, root));
+    await act(() => button("Publish…").click());
+    await act(() => button("Use a file path").click());
+    const path = document.querySelector<HTMLInputElement>("input[placeholder='/path/to/app.minipkg']");
+    if (!path) throw new Error("Missing package path");
+    await act(() => {
+      path.value = "/fixture/mock.minipkg";
+      path.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { change(field("Who gets it"), "project"); button("Publish").click(); });
+    expect(fixture.publish).not.toHaveBeenCalled();
+    expect(field("Project").value).toBe("");
+    await act(async () => button("Publish").click());
+    expect(fixture.publish).not.toHaveBeenCalled();
+    await act(() => change(field("Project"), "p2"));
+    await act(async () => button("Publish").click());
+    expect(fixture.publish).toHaveBeenCalledExactlyOnceWith({
+      path: "/fixture/mock.minipkg", account: "fixture", scope: { kind: "project", id: "p2" }, availability: undefined,
+    });
   } finally {
     await act(() => render(null, root));
     root.remove();
