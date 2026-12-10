@@ -1,0 +1,127 @@
+// AGT-23 · The ⋯ menu on a message or an answer: Copy, and Fork from here behind a small card that says what the new
+// chat keeps. Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent
+// does not run. There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
+import { Button, Icon, IconButton } from "@mini/kit";
+import { createPortal } from "preact/compat";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { forkPreview, type ForkPreview } from "../core/branch";
+import type { Controller } from "./controller";
+import { copyText } from "./copy";
+
+const MODE_WORD: Record<string, string> = { plan: "Plan mode", review: "Review mode" };
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The confirm card's sentences, from what the fork would copy. */
+export function forkCardLines(p: ForkPreview): { lead: string; keeps: string[]; stays: string } | { error: string } {
+  if (!p.ok) {
+    return { error: p.reason === "compacted" ? "That part of the chat was summarised when its context filled up; fork from a later message." : "That message is no longer in this chat." };
+  }
+  const parts = [plural(p.messages, "message"), plural(p.answers, "answer"), ...(p.notes ? [plural(p.notes, "note")] : [])];
+  const lead = `A new chat takes the history up to ${p.at === "message" ? "this message and its reply" : "this answer"}: ${parts.join(", ")}.`;
+  const keeps: string[] = [];
+  if (p.project) keeps.push(`the project “${p.project}”`);
+  if (p.pinned) keeps.push(plural(p.pinned, "pinned item"));
+  if (p.mode) keeps.push(MODE_WORD[p.mode] ?? p.mode);
+  if (p.memoryOff) keeps.push("memory off");
+  const out = keeps.length ? [`It keeps ${keeps.length > 1 ? `${keeps.slice(0, -1).join(", ")} and ${keeps[keeps.length - 1]}` : keeps[0]}.`] : [];
+  if (p.worktree) out.push(`It works in the same worktree (${p.worktree}), so file changes there show in both.`);
+  if (p.onlyOpenBranch) out.push("Only the branch you are on is copied; the others stay here.");
+  return { lead, keeps: out, stays: "This chat stays as it is. Nothing is sent and the agent does not run." };
+}
+
+/** The confirm card for "Fork from here". */
+function ForkCard({ c, itemId, onClose }: { c: Controller; itemId: string; onClose: () => void }) {
+  // Read when the card opens: the chat as it is now, not as it was when the thread last drew this message.
+  const [lines] = useState(() => {
+    const conv = c.state.conv;
+    return conv ? forkCardLines(forkPreview(conv, itemId)) : { error: "This chat is no longer open." };
+  });
+  const [busy, setBusy] = useState(false);
+  const fork = async () => {
+    setBusy(true);
+    await c.forkChat(itemId);
+    onClose();
+  };
+  return (
+    <div class="ag-fork-card" role="group" aria-label="Fork from here">
+      <b>Fork from here</b>
+      {"error" in lines ? <p role="alert">{lines.error}</p> : (
+        <>
+          <p>{lines.lead}</p>
+          {lines.keeps.map((l) => <p key={l} class="muted">{l}</p>)}
+          <p class="muted">{lines.stays}</p>
+        </>
+      )}
+      <div class="ag-fork-card-acts">
+        <Button size="sm" kind="ghost" onClick={onClose}>Cancel</Button>
+        <Button size="sm" kind="primary" icon="split" disabled={busy || "error" in lines} onClick={() => void fork()}>{busy ? "Forking…" : "Fork"}</Button>
+      </div>
+    </div>
+  );
+}
+
+export interface MessageMenuProps {
+  c: Controller;
+  itemId: string;
+  /** What Copy puts on the clipboard; Copy is left out when there is none. */
+  text: string;
+  /** "message" for yours, "answer" for the agent's. */
+  what: "message" | "answer";
+  /** Why Fork is not offered right now (a run is going), or undefined when it is. */
+  forkBlocked?: string;
+}
+
+/** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
+export function MessageMenu({ c, itemId, text, what, forkBlocked }: MessageMenuProps) {
+  const [open, setOpen] = useState<{ anchor: HTMLElement; kind: "menu" | "fork" } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = () => {
+    const back = open?.anchor;
+    setOpen(null);
+    if (back?.isConnected) back.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !open) return;
+    const a = open.anchor.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, a.right - box.width))}px`;
+    el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, a.bottom))}px`;
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    (ref.current?.querySelector("button:not([disabled])") as HTMLElement | null)?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [open?.kind, !!open]);
+  const copy = async () => {
+    const ok = await copyText(text);
+    close();
+    c.mini.ui.toast(ok ? (what === "answer" ? "Answer copied" : "Message copied") : "Could not copy");
+  };
+  const label = `More actions for this ${what}`;
+  return (
+    <>
+      <IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu" }); }} />
+      {open && createPortal(
+        <>
+          <div class="ag-msg-scrim" onClick={close} />
+          <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
+            {open.kind === "menu" ? (
+              <>
+                {text && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
+                <button type="button" role="menuitem" class="mrow" disabled={!!forkBlocked} title={forkBlocked} onClick={() => setOpen({ anchor: open.anchor, kind: "fork" })}>
+                  <span class="l"><Icon name="split" size={13} />Fork from here</span>
+                  <span class="s">{forkBlocked ?? `New chat with the history up to this ${what}`}</span>
+                </button>
+              </>
+            ) : (
+              <ForkCard c={c} itemId={itemId} onClose={close} />
+            )}
+          </div>
+        </>, document.body,
+      )}
+    </>
+  );
+}

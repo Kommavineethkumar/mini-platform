@@ -692,7 +692,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1")]);
     await show(c);
-    await click(byLabel("Fork into a new chat from this message", root));
+    await click(byLabel("More actions for this message", root));
+    await click(btn("Fork from hereNew chat with the history up to this message"));
+    await click(btn("Fork"));
     await settle(40);
     const fork = c.state.conv!;
     expect(fork.id).not.toBe("conv_1");
@@ -705,9 +707,11 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await settle(30);
     expect(c.state.conv?.id).toBe("conv_1");
     expect(root.querySelector(".ag-branch-bar")).toBeNull();
-    // A finished run offers the same from its footer.
+    // A finished run offers the same from the ⋯ menu in its footer.
     const forkChat = vi.spyOn(c, "forkChat").mockResolvedValue(undefined);
-    await click(btn("Fork from here", root));
+    await click(byLabel("More actions for this answer", root));
+    await click(btn("Fork from hereNew chat with the history up to this answer"));
+    await click(btn("Fork"));
     expect(forkChat).toHaveBeenCalledWith("i1");
   });
 });

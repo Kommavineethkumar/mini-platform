@@ -1,0 +1,86 @@
+// AGT-23 · Compare branches: the open thread and another one side by side from where they split, read-only, with the way
+// back to the chat. It only reads (ui/run/compare.ts): nothing here runs the agent, sends, switches or changes a branch.
+import { Button, Icon, Select } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import type { Conversation, ConvItem, Run } from "../core/types";
+import type { Controller } from "./controller";
+import { replyText } from "./copy";
+import type { BranchCompare as Compare, CompareChoice } from "./run/compare";
+
+const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+const RUN_STATUS: Record<string, string> = { error: "The run failed.", stopped: "Stopped.", interrupted: "Interrupted.", waiting: "Waiting for you.", running: "Still running." };
+
+/** One item of a side, as text only: your message, the agent's answer, or a note. */
+function CompareItem({ it, runs }: { it: ConvItem; runs: Record<string, Run> }) {
+  if (it.kind === "user") return <li class="ag-cmp-item you"><span class="who">You</span><p>{it.text}</p></li>;
+  if (it.kind === "note") return <li class="ag-cmp-item note"><p class="muted">{it.text}</p></li>;
+  const run = runs[it.runId];
+  const reply = run ? replyText(run) : "";
+  const status = run ? RUN_STATUS[run.status] : "This answer is no longer kept.";
+  return (
+    <li class="ag-cmp-item bot">
+      <span class="who"><Icon name="agent" size={11} />Agent</span>
+      {reply && <p>{clip(reply, 1200)}</p>}
+      {status && <p class="muted">{status}</p>}
+      {!reply && !status && <p class="muted">No text in this answer.</p>}
+    </li>
+  );
+}
+
+function Side({ title, tag, items, runs, accent }: { title: string; tag: string; items: ConvItem[]; runs: Record<string, Run>; accent?: boolean }) {
+  return (
+    <section class={`ag-cmp-col${accent ? " accent" : ""}`} aria-label={title}>
+      <header><b>{title}</b><span class="muted">{tag}</span></header>
+      {items.length ? <ol>{items.map((it) => <CompareItem key={it.id} it={it} runs={runs} />)}</ol> : <p class="muted">Nothing after the split yet.</p>}
+    </section>
+  );
+}
+
+/** The line above the two sides: where they split. */
+export function splitLine(d: Pick<Compare, "split">): string {
+  const f = d.split.forkItem;
+  if (!f) return "These threads share nothing: each is shown from its start.";
+  const where = f.kind === "user" ? `your message “${clip(f.text.replace(/\s+/g, " "), 60)}”` : f.kind === "run" ? "an answer" : "a note";
+  return `Both share the first ${d.split.shared === 1 ? "item" : `${d.split.shared} items`}, up to ${where}. Each side shows what came after.`;
+}
+
+export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Controller; conv: Conversation; choices: CompareChoice[]; initial?: string; onBack: () => void }) {
+  const [key, setKey] = useState(() => (initial && choices.some((x) => x.key === initial) ? initial : choices[0]?.key ?? ""));
+  const [data, setData] = useState<Compare | { error: string } | undefined>(undefined);
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    setData(undefined);
+    void c.loadBranchCompare(key).then((r) => { if (live) setData(r); });
+    return () => { live = false; };
+  }, [key, conv.id, conv.activeBranchId]);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onBack(); } };
+    document.addEventListener("keydown", on);
+    return () => document.removeEventListener("keydown", on);
+  }, [onBack]);
+  const choice = choices.find((x) => x.key === key);
+  return (
+    <div class="ag-compare" role="region" aria-label="Compare branches" data-mini-region="branch-compare" data-mini-region-label="Compare branches">
+      <div class="ag-compare-head">
+        <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Back to chat</Button>
+        <b>Compare branches</b>
+        <span style={{ flex: 1 }} />
+        {choices.length > 1 && <Select ariaLabel="Compare with" value={key} options={choices.map((x) => ({ value: x.key, label: x.label }))} onChange={setKey} />}
+      </div>
+      {!choices.length ? <p class="muted">This chat has no other branch or fork to compare with.</p>
+        : !data ? <p class="muted" role="status">Reading both threads…</p>
+        : "error" in data ? <p role="alert">{data.error}</p>
+        : (
+          <>
+            <p class="muted ag-compare-split">{splitLine(data)}</p>
+            <div class="ag-compare-cols">
+              <Side title={data.left.label} tag="The thread you are on" items={data.split.left} runs={data.runs} />
+              <Side title={data.right.label} tag={choice?.detail ?? ""} items={data.split.right} runs={data.runs} accent />
+            </div>
+            <p class="muted ag-compare-note">Read-only: nothing here runs the agent or sends anything.</p>
+          </>
+        )}
+    </div>
+  );
+}

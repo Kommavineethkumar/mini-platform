@@ -651,11 +651,12 @@ export interface RunHooks {
   onApprovePlan?: (run: Run, mode?: Mode) => void;
   onRevisePlan?: (run: Run, feedback: string) => void;
   onApplyFix?: (run: Run, prompt: string) => void;
-  onForkFromRun?: (run: Run) => void;
+  /** The ⋯ menu under a finished run (Copy, Fork from here), given the run and its reply as text. */
+  menu?: (run: Run, reply: string) => ComponentChildren;
 }
 
 /** The line under a finished run: how long it took, what it cost, which model, and the way to its trace. */
-function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkFromRun?: (run: Run) => void }) {
+function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
   const meta = [
@@ -670,7 +671,7 @@ function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkF
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
       <LinkButton onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
-      {onForkFromRun && <LinkButton onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
+      {menu}
     </div>
   );
 }
@@ -691,7 +692,7 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
   return run ? <RunBody run={run} c={c} {...rest} /> : null;
 }
 
-export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -762,7 +763,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
         </div>
       )}
-      {!compact && !live && <RunFooter run={run} c={c} onForkFromRun={onForkFromRun} />}
+      {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
       {!compact && <Sources sources={run.sources} />}
     </>
   );
