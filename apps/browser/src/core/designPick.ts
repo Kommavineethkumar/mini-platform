@@ -93,6 +93,7 @@ const RAW_MAX = 8000;
 /** Attributes read from one answer before the allow-list is applied. */
 const RAW_ATTRS = 40;
 const STYLE_MAX = 120;
+// style-ok: computed values read from a page and compared, to leave defaults out of a draft; nothing here styles Mini
 const DULL_STYLES: readonly string[] = ["", "none", "normal", "auto", "0px", "static", "rgba(0, 0, 0, 0)"];
 const SECRET = /(access_token|auth_token|api[_-]?key|client_secret|session_?id|csrf|passw(or)?d|bearer\s)/i;
 const UNSAFE_URL = /^\s*(data|javascript|blob):/i;
