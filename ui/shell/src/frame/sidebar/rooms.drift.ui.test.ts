@@ -2,6 +2,7 @@
 // Rooms that drift (labs.drift) in the Rooms sidebar: the Recency or Pull choice, the "why here" line on rows that moved up,
 // the order held still while the pointer or the focus is on the list, placed rooms staying put, keyboard order following the
 // drawn order, and the palette's two commands.
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -15,6 +16,7 @@ import { folded, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import { apps, focusedId, layout, pendingRequests, winW } from "../../state/store";
 import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS } from "../roomsCommands";
 import { RoomsList } from "./Rooms";
+import { sbDrag } from "./dnd";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 const v = (id: string, appId = id, slot: ViewItem["slot"] = "pane"): ViewItem => ({ id, appId, viewId: "main", slot });
@@ -151,6 +153,79 @@ describe("Rooms that drift", () => {
     act(() => render(null, root));
     draw();
     expect(names()[0]).toBe("Mail triage");
+  });
+
+  const fakeAll = () => { vi.useRealTimers(); vi.useFakeTimers(); vi.setSystemTime(NOW); };
+  const RECENCY = ["Docs and review", "Run and watch", "Mail triage", "Planning"];
+
+  it("with the lab off (or Recency chosen) nothing is listened to and no timer runs", () => {
+    fakeAll();
+    const types: string[] = [];
+    const add = vi.spyOn(EventTarget.prototype, "addEventListener").mockImplementation((t: string) => { types.push(t); });
+    driftSortPref.value = "pull";
+    draw();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(types.filter((t) => t === "pointerenter" || t === "focusin" || t === "visibilitychange")).toEqual([]);
+    add.mockRestore();
+    labDrift.value = true;
+    driftSortPref.value = "recent";
+    act(() => render(null, root));
+    draw();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("turning the lab off mid-hold restores the old order at once and clears the timer", () => {
+    fakeAll();
+    labDrift.value = true;
+    driftSortPref.value = "pull";
+    draw();
+    act(() => { list().dispatchEvent(new Event("pointerenter")); });
+    act(() => { pendingRequests.value = [ask("q1")]; });
+    act(() => { list().dispatchEvent(new Event("pointerleave")); });
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    act(() => { labDrift.value = false; });
+    expect(names()).toEqual(RECENCY);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(root.querySelector('[aria-label="Order rooms by"]')).toBeNull();
+  });
+
+  it("a drag of a sidebar row over the list counts as the pointer being on it: no row moves under it", () => {
+    fakeAll();
+    labDrift.value = true;
+    driftSortPref.value = "pull";
+    draw();
+    act(() => { vi.advanceTimersByTime(AWAY_MS * 2); });
+    act(() => { sbDrag.value = { appId: "term", id: "t1", kind: "tab", title: "t" } as never; });
+    act(() => { pendingRequests.value = [ask("q1")]; });
+    act(() => { vi.advanceTimersByTime(AWAY_MS * 2); });
+    expect(names()).toEqual(RECENCY);
+    act(() => { sbDrag.value = null; });
+    act(() => { vi.advanceTimersByTime(AWAY_MS + 1_000); });
+    expect(names()[0]).toBe("Mail triage");
+  });
+
+  it("a hidden window settles the order even with the pointer or focus left on the list", () => {
+    fakeAll();
+    labDrift.value = true;
+    driftSortPref.value = "pull";
+    draw();
+    act(() => { list().dispatchEvent(new Event("pointerenter")); });
+    act(() => { pendingRequests.value = [ask("q1")]; });
+    expect(names()).toEqual(RECENCY);
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    try {
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(names()[0]).toBe("Mail triage");
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+  });
+
+  it("in forced colours the pressed choice and its focus ring are drawn in system colours", () => {
+    const css = readFileSync("src/frame/sidebar/rooms.css", "utf8");
+    const forced = css.slice(css.indexOf("@media (forced-colors: active)"));
+    expect(forced).toContain('.rm-order-b[aria-pressed="true"]');
+    expect(forced).toContain(".rm-order-b:focus-visible");
   });
 
   it("placed rooms stay where they are", () => {

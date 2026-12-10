@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { AWAY_MS, holdOrder, pullOrder, recencyPlan, type DriftSort, type PullPlan } from "../../state/drift";
 import { driftClock, driftFacts, driftShown, driftSort, setDriftSort } from "../../state/driftStore";
 import type { Room } from "../../state/rooms";
+import { sbDrag } from "./dnd";
 
 const LABEL: Record<DriftSort, string> = { recent: "Recency", pull: "Pull" };
 
@@ -39,23 +40,36 @@ export interface DriftOrder {
   resettle: () => void;
 }
 
-/** The drawn order of `recency` (the other rooms, in Recency order). */
+interface Ctl {
+  leave: () => void;
+  come: () => void;
+  ref: (el: HTMLElement | null) => void;
+  setOn: (on: boolean) => void;
+}
+
+/** The drawn order of `recency` (the other rooms, in Recency order). Nothing is listened to or timed unless the list is in Pull order. */
 export function useDriftOrder(recency: Room[]): DriftOrder {
   const sort = driftSort.value;
   const facts = driftFacts.value;
   const now = driftClock.value;
+  // A sidebar row is being dragged (to a Room row, or the hallway): the browser sends no pointer events during a drag, so
+  // this is what says "the pointer is on the list" while the person aims at a row.
+  const dragging = sbDrag.value !== null;
+  const pulling = sort === "pull";
   const held = useRef<PullPlan | null>(null);
   const pointer = useRef(false);
   const focus = useRef(false);
+  const drag = useRef(false);
+  drag.current = dragging;
   // Away from the list long enough: the order follows Pull again until the person comes back to it.
   const [away, setAway] = useState(false);
   const [, bump] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Made once, so the ref below keeps its identity across renders (Preact would detach and attach it on every render).
-  const ctl = useRef<{ leave: () => void; ref: (el: HTMLElement | null) => void; onVis: () => void; dispose: () => void } | null>(null);
+  const ctl = useRef<Ctl | null>(null);
   if (!ctl.current) {
-    const engaged = () => pointer.current || focus.current;
+    const engaged = () => pointer.current || focus.current || drag.current;
     const leave = () => {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => { if (!engaged()) setAway(true); }, AWAY_MS);
@@ -63,13 +77,14 @@ export function useDriftOrder(recency: Room[]): DriftOrder {
     const come = () => { clearTimeout(timer.current); setAway(false); };
     let box: HTMLElement | null = null;
     let off: (() => void) | null = null;
-    // Native listeners (focusin and focusout bubble; Preact's names for them differ by DOM), on whichever element holds the rows.
-    const ref = (el: HTMLElement | null) => {
-      if (el === box) return;
+    let on = false;
+    // Native listeners (focusin and focusout bubble; Preact's names for them differ by DOM), on whichever element holds the
+    // rows, and only while the list is in Pull order: with the lab off (or Recency chosen) nothing is attached.
+    const attach = () => {
       off?.();
       off = null;
-      box = el;
-      if (!el) return;
+      const el = box;
+      if (!on || !el) return;
       pointer.current = false;
       focus.current = el.contains(document.activeElement);
       const enter = () => { pointer.current = true; come(); };
@@ -92,18 +107,39 @@ export function useDriftOrder(recency: Room[]): DriftOrder {
         el.removeEventListener("focusout", fout);
       };
     };
-    const onVis = () => { if (document.visibilityState === "visible" && !engaged()) setAway(true); };
-    ctl.current = { leave, ref, onVis, dispose: () => { clearTimeout(timer.current); off?.(); off = null; box = null; } };
+    // A hidden window settles the order at once (even with the pointer or focus left on the list); coming back holds it again.
+    const onVis = () => setAway(document.visibilityState === "hidden" || !engaged());
+    const ref = (el: HTMLElement | null) => {
+      if (el === box) return;
+      box = el;
+      attach();
+    };
+    const setOn = (next: boolean) => {
+      if (next === on) return;
+      on = next;
+      if (next) {
+        document.addEventListener("visibilitychange", onVis);
+        attach();
+        // Opening the list is not being at it: until the pointer or focus comes, it is "away" once AWAY_MS has passed.
+        leave();
+      } else {
+        document.removeEventListener("visibilitychange", onVis);
+        clearTimeout(timer.current);
+        attach();
+        pointer.current = false;
+        focus.current = false;
+      }
+    };
+    ctl.current = { leave, come, ref, setOn };
   }
   const { ref } = ctl.current;
+  useEffect(() => { ctl.current?.setOn(pulling); }, [pulling]);
+  useEffect(() => () => ctl.current?.setOn(false), []);
   useEffect(() => {
-    // Opening the list is not being at it: until the pointer or focus comes, it is "away" once AWAY_MS has passed.
-    const c = ctl.current;
-    if (!c) return;
-    c.leave();
-    document.addEventListener("visibilitychange", c.onVis);
-    return () => { document.removeEventListener("visibilitychange", c.onVis); c.dispose(); };
-  }, []);
+    if (!pulling) return;
+    if (dragging) ctl.current?.come();
+    else ctl.current?.leave();
+  }, [dragging, pulling]);
 
   let plan: PullPlan;
   if (sort !== "pull" || !facts) {
