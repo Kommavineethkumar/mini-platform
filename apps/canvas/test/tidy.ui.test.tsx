@@ -1,0 +1,203 @@
+// @vitest-environment happy-dom
+// The tidy tools on screen: a drag snaps to a neighbour (and shows a guide), Cmd/Ctrl keeps the grid only, backtick turns
+// snapping off; align and distribute are one undo step each. The room is the SDK's real personal one over a fake kv.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { personalCollabScope, type CollabScope } from "@mini/types";
+
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+vi.mock("@mini/sdk", async (actual) => {
+  const real = await actual<typeof import("@mini/sdk")>();
+  const handle = () => () => {};
+  return {
+    ...real,
+    mini: {
+      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
+      view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      ui: { setTitle: () => {}, toast: vi.fn() },
+      activeInterval: () => () => {},
+    },
+  };
+});
+import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { App } from "../src/App";
+import type { CanvasRoom } from "../src/collab";
+import { validShape, type Shape } from "../src/model";
+
+const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
+function fakeKv() {
+  const store = new Map<string, unknown>();
+  return {
+    async get(key: string) { const v = store.get(key); return v === undefined ? undefined : copy(v); },
+    async set(key: string, value: unknown) { store.set(key, copy(value)); },
+    async delete(key: string) { store.delete(key); },
+    async compareExchange(key: string, expected: unknown, replacement: unknown) {
+      if (JSON.stringify(store.get(key)) !== JSON.stringify(expected)) return false;
+      if (replacement === undefined) store.delete(key); else store.set(key, copy(replacement));
+      return true;
+    },
+    async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+}
+const rect = (o: Partial<Shape> = {}): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
+
+for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
+  Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
+}
+const drawn: unknown[][] = [];
+HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, {
+  get: (_t, k) => (k === "measureText" ? () => ({ width: 7 }) : (...args: unknown[]) => { drawn.push([k, ...args]); }),
+  set: () => true,
+})) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+const scope: CollabScope = personalCollabScope("local:ws_1", { workspace: "My space" });
+let host: CollabHost;
+const el = document.createElement("div");
+document.body.append(el);
+const tick = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const canvas = () => { const c = el.querySelector("canvas"); if (!c) throw new Error("no canvas"); return c; };
+/** The view starts at world (-40, -40), zoom 1, and the canvas sits at the page origin: client = world + 40. */
+const pointer = async (type: string, wx: number, wy: number, o: PointerEventInit = {}) => {
+  await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: wx + 40, clientY: wy + 40, bubbles: true, button: 0, pointerId: 1, ...o })); });
+};
+const keyboard = async (type: "keydown" | "keyup", o: KeyboardEventInit) => { await act(async () => { canvas().dispatchEvent(new KeyboardEvent(type, { bubbles: true, ...o })); }); await tick(); };
+const press = async (from: [number, number], o: PointerEventInit = {}) => { await pointer("pointerdown", ...from, o); await pointer("pointerup", ...from, o); await tick(); };
+const button = (label: string) => {
+  const b = el.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? [...el.querySelectorAll("button")].find((x) => x.textContent?.trim() === label);
+  if (!b) throw new Error(`no button "${label}"`);
+  return b;
+};
+const click = async (label: string) => { await act(async () => { button(label).click(); }); await tick(); };
+/** What the room holds now, read through a second handle on the same store. */
+const saved = async () => {
+  const room = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" })) as unknown as CanvasRoom;
+  const at = (id: string) => { const s = room.get(id)?.value; if (!s) throw new Error(`no ${id}`); return { x: s.x, y: s.y, w: s.w, h: s.h }; };
+  const out = { a: at("me1:1"), b: at("me1:2"), c: at("me1:3") };
+  room.close();
+  return out;
+};
+/** The straight lines stroked since `drawn` was last cleared: the guides (shapes are rects and ellipses). */
+const lines = () => {
+  const out: number[][] = [];
+  drawn.forEach((d, i) => { if (d[0] === "lineTo" && drawn[i - 1]?.[0] === "moveTo") out.push([...(drawn[i - 1].slice(1) as number[]), ...(d.slice(1) as number[])]); });
+  return out;
+};
+
+// A at the origin; B's edges are off the grid (203, 37), so snapping to B and snapping to the grid give different answers.
+beforeEach(async () => {
+  const kv = fakeKv();
+  host = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
+  const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, opts)) as MiniCollab["room"], setMode: vi.fn() };
+  mocks.collab = collab;
+  const room = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" })) as unknown as CanvasRoom;
+  await room.batch([
+    { op: "set", id: "me1:1", value: rect() },
+    { op: "set", id: "me1:2", value: rect({ x: 203, y: 37, h: 60, parent: { id: "root", pos: "W" } }) },
+    { op: "set", id: "me1:3", value: rect({ x: 500, y: 300, w: 50, h: 50, parent: { id: "root", pos: "X" } }) },
+  ]);
+  room.close();
+  await act(async () => { render(<App />, el); });
+  await tick(40);
+  drawn.length = 0;
+});
+afterEach(async () => {
+  await keyboard("keyup", { key: "`", code: "Backquote" });
+  render(null, el);
+});
+
+describe("snapping a drag on the canvas", () => {
+  it("snaps to a neighbour's edges, drawing a guide while it holds, and lands there", async () => {
+    await pointer("pointerdown", 50, 50);
+    await pointer("pointermove", 100, 70);
+    drawn.length = 0;
+    await pointer("pointermove", 149, 85); // 99 right, 35 down: right edge 4 from B's left, top 2 from B's top
+    await tick();
+    expect(lines()).toEqual([[203, 37, 203, 137], [103, 37, 303, 37]]);
+    await pointer("pointerup", 149, 85);
+    await tick();
+    expect((await saved()).a).toMatchObject({ x: 103, y: 37 });
+    // The guides go with the gesture.
+    drawn.length = 0;
+    await press([600, 500]);
+    expect(lines()).toEqual([]);
+    // One undo step puts it back.
+    await click("Undo");
+    expect((await saved()).a).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it("with Cmd/Ctrl held snaps to the grid only, with no guide", async () => {
+    await pointer("pointerdown", 50, 50, { ctrlKey: true });
+    drawn.length = 0;
+    await pointer("pointermove", 149, 85, { ctrlKey: true });
+    await tick();
+    expect(lines()).toEqual([]);
+    await pointer("pointerup", 149, 85, { ctrlKey: true });
+    await tick();
+    expect((await saved()).a).toMatchObject({ x: 96, y: 32 });
+  });
+
+  it("with backtick held follows the pointer exactly, and snaps again once it is let go", async () => {
+    await keyboard("keydown", { key: "`", code: "Backquote" });
+    await pointer("pointerdown", 50, 50);
+    await pointer("pointermove", 149, 85);
+    await pointer("pointerup", 149, 85);
+    await tick();
+    expect((await saved()).a).toMatchObject({ x: 99, y: 35 });
+    await keyboard("keyup", { key: "`", code: "Backquote" });
+    await pointer("pointerdown", 149, 85);
+    await pointer("pointermove", 153, 87); // 4 right, 2 down: onto B's left and top
+    await pointer("pointerup", 153, 87);
+    await tick();
+    expect((await saved()).a).toMatchObject({ x: 103, y: 37 });
+  });
+
+  it("snaps a resize by a handle to a neighbour's edge", async () => {
+    await press([50, 50]); // select A: its handles show
+    await pointer("pointerdown", 100, 50); // the east handle
+    await pointer("pointermove", 199, 50);
+    await pointer("pointerup", 199, 50);
+    await tick();
+    expect((await saved()).a).toEqual({ x: 0, y: 0, w: 203, h: 100 });
+  });
+});
+
+describe("align and distribute", () => {
+  it("offers nothing for one shape, align for two, distribute for three", async () => {
+    expect(el.querySelector('[data-tidy]')).toBeNull();
+    await press([50, 50]);
+    expect(el.querySelector('[data-tidy]')).toBeNull();
+    await press([250, 60], { shiftKey: true });
+    expect(button("Align top").disabled).toBe(false);
+    expect(button("Distribute horizontally").disabled).toBe(true);
+    await press([520, 320], { shiftKey: true });
+    expect(button("Distribute horizontally").disabled).toBe(false);
+  });
+
+  it("aligns the selection in one step that Undo takes back and Redo replays", async () => {
+    await press([50, 50]);
+    await press([250, 60], { shiftKey: true });
+    await press([520, 320], { shiftKey: true });
+    await click("Align top");
+    expect(await saved()).toMatchObject({ a: { x: 0, y: 0 }, b: { x: 203, y: 0 }, c: { x: 500, y: 0 } });
+    await click("Undo");
+    expect(await saved()).toMatchObject({ a: { x: 0, y: 0 }, b: { x: 203, y: 37 }, c: { x: 500, y: 300 } });
+    await click("Redo");
+    expect(await saved()).toMatchObject({ b: { y: 0 }, c: { y: 0 } });
+  });
+
+  it("distributes three shapes evenly, and answers the keyboard shortcuts", async () => {
+    await press([50, 50]);
+    await press([250, 60], { shiftKey: true });
+    await press([520, 320], { shiftKey: true });
+    await click("Distribute horizontally"); // 550 wide, 250 of it shapes: gaps of 150
+    expect((await saved()).b).toMatchObject({ x: 250, y: 37 });
+    await click("Undo");
+    expect((await saved()).b).toMatchObject({ x: 203, y: 37 });
+    await keyboard("keydown", { key: "å", code: "KeyA", altKey: true }); // Option+A on a Mac types å: the physical key counts
+    expect(await saved()).toMatchObject({ a: { x: 0 }, b: { x: 0 }, c: { x: 0 } });
+    await keyboard("keydown", { key: "V", code: "KeyV", altKey: true, shiftKey: true });
+    expect(await saved()).toMatchObject({ a: { y: 0 }, b: { y: 170 }, c: { y: 300 } }); // 350 tall, 210 of it shapes: gaps of 70
+  });
+});

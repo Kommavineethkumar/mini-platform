@@ -1,6 +1,7 @@
 // Canvas 2D drawing of one frame: only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
 import { FILLS, type Fill, type Rect, type Shape, type ShapeId, type ShapeKind } from "./model";
+import type { Guide } from "./snap";
 import { handlePoints, intersects, type Layout, type Placed } from "./spatial";
 import type { Viewport } from "./tools";
 import { boxBounds, isTranslation, type Mat } from "./transform";
@@ -42,6 +43,8 @@ export interface Scene {
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
+  /** Snap guides for the drag or resize in progress (snap.ts), in canvas coordinates. */
+  guides?: readonly Guide[];
 }
 
 export const TEXT_SIZE = 16;
@@ -176,6 +179,14 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
         g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(x - r, y - r, r * 2, r * 2);
       }
     }
+  }
+  if (scene.guides?.length) {
+    g.save();
+    g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent;
+    g.beginPath();
+    for (const l of scene.guides) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
+    g.stroke();
+    g.restore();
   }
   if (scene.draft) {
     g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
