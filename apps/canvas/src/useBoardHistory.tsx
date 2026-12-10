@@ -15,7 +15,7 @@ import type { CanvasRoom } from "./collab";
 import { commands } from "./commands";
 import { COPY_PREFIX } from "./duplicate";
 import {
-  HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, thinStep, validMoment,
+  HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, thinStep, twinOf, validMoment,
   type HistoryLimits, type Moment, type MomentId, type MomentNote,
 } from "./history";
 import { HistoryMode } from "./HistoryMode";
@@ -127,8 +127,13 @@ export async function recordNow(
     if (!fits()) return "full";
   }
   await send(room, entries.map((e) => ({ op: "set", id: e.id, value: e.value, ifSeq: 0 })));
+  // Someone else recorded this board at the same moment and the room took theirs first: ours comes off the timeline.
+  // (A moment with a note is kept: it is there to be found by its note.)
+  const t = readTimeline(room.entries()), mine = t.entries.get(entries[entries.length - 1]?.id ?? "");
+  const twin = mine && !o.note ? twinOf(t, mine.id) : null;
+  if (mine && twin) await room.update(mine.id, { ...mine.value, hidden: now() }, { ifSeq: mine.seq });
   await thin(room, o.limits, id, now);
-  return "recorded";
+  return twin ? "same" : "recorded";
 }
 
 export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
