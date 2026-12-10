@@ -54,10 +54,18 @@ async function digest(file) {
   return hash.digest("hex");
 }
 
+// These tests use only local fixtures. Block requests to any external site,
+// including background loads from a future change to the shell.
+function localEndpoint(url) {
+  const { protocol, hostname } = new URL(url);
+  return (protocol === "http:" || protocol === "ws:") && hostname === "127.0.0.1";
+}
+
 async function request(base, token, method, path, body, expected = 200) {
+  assert.ok(localEndpoint(base + path), "This test only uses its loopback services");
   const upload = body instanceof FormData;
   const response = await fetch(base + path, {
-    method, signal: AbortSignal.timeout(45000),
+    method, redirect: "error", signal: AbortSignal.timeout(45000),
     headers: { ...(token && { authorization: `Bearer ${token}` }), ...(!upload && { "content-type": "application/json" }) },
     body: upload ? body : JSON.stringify(body),
   });
@@ -268,8 +276,13 @@ async function openApp(page, name) {
 }
 
 async function inShell(check) {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, serviceWorkers: "block" });
   try {
+    await page.context().route("**/*", (route) => localEndpoint(route.request().url()) ? route.continue() : route.abort());
+    await page.context().routeWebSocket("**/*", (socket) => {
+      if (localEndpoint(socket.url())) socket.connectToServer();
+      else void socket.close();
+    });
     await page.goto(host.url);
     await page.getByRole("complementary", { name: "Sidebar" }).waitFor();
     await page.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
@@ -397,7 +410,10 @@ async function main() {
   const store = await localPortal();
   const releases = {};
   for (const experiment of experiments) releases[experiment.id] = { first: await release(store, experiment, false) };
-  browser = await chromium.launch({ executablePath: chromePath() });
+  browser = await chromium.launch({
+    executablePath: chromePath(),
+    args: ["--disable-background-networking", "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+  });
   if (reader) await checkLabs(false);
   for (const { id } of experiments) await install(store, id, releases[id].first);
   if (reader) await checkLabs(true);
