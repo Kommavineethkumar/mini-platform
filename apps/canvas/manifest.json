@@ -53,10 +53,10 @@
               "links": { "type": "array", "items": { "type": "object", "properties": { "from": { "type": "string" }, "toTask": { "type": "string" }, "toStep": { "type": "string" }, "label": { "type": "string" } }, "required": ["from", "toTask"] } },
               "focus": { "type": "string" }
             },
-            "required": ["v", "task", "title", "owner", "status", "steps"]
+            "required": ["v", "task", "title", "status", "steps"]
           },
           "resolve": { "type": "array", "items": { "type": "object", "properties": { "edit": { "type": "string" }, "verdict": { "type": "string", "enum": ["seen", "follow", "decline", "owner"] }, "note": { "type": "string" } }, "required": ["edit", "verdict"] } },
-          "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" } }, "required": ["ws"] }
+          "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" } } }
         },
         "required": ["doc"]
       },
@@ -68,7 +68,7 @@
       "id": "canvas.liveboard.read.v1",
       "title": "Read the tasks on the board",
       "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Answers no frames when no team board is open. Needs the Canvas view to be open.",
-      "input": { "type": "object", "properties": { "task": { "type": "string" }, "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" } }, "required": ["ws"] } } },
+      "input": { "type": "object", "properties": { "task": { "type": "string" }, "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" } } } } },
       "output": { "type": "object", "properties": { "frames": { "type": "array", "items": { "type": "object", "properties": { "task": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "string" }, "outline": { "type": "string" } }, "required": ["task", "title", "status", "outline"] } } }, "required": ["frames"] },
       "sideEffect": "none",
       "handler": "ui"

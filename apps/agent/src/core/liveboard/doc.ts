@@ -3,7 +3,8 @@ import type { PlanArtifact, TodoItem } from "../types";
 import { MAX_DETAIL_LINES, MAX_NOTES, MAX_SIDE_ITEMS, MAX_STEPS, MAX_TEXT, type LiveBoardDoc, type LiveBoardState, type LiveBoardStep, type StepStatus } from "./types";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const ID = /^[A-Za-z0-9._:-]{1,80}$/;
+/** Ids are 1 to 64 of these characters: what Canvas takes as a key (spec 10.3). */
+const ID = /^[A-Za-z0-9._:-]{1,64}$/;
 const clip = (v: unknown, max = MAX_TEXT): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const validId = (v: unknown): v is string => typeof v === "string" && ID.test(v);
 
@@ -170,8 +171,8 @@ export function applyDraw(state: LiveBoardState, raw: unknown, newId: (prefix: s
     if (!Array.isArray(raw.links)) return { error: "links must be a list." };
     const links = [...(doc.links ?? [])];
     for (const item of raw.links) {
-      if (!isRecord(item) || !validId(item.from) || typeof item.toTask !== "string" || !item.toTask.trim()) return { error: "Every link needs from (a step id) and toTask (a task id)." };
-      const link = { from: item.from, toTask: item.toTask.trim().slice(0, 200), ...(validId(item.toStep) ? { toStep: item.toStep } : {}), ...(clip(item.label, 80) ? { label: clip(item.label, 80) } : {}) };
+      if (!isRecord(item) || !validId(item.from) || !validId(item.toTask)) return { error: "Every link needs from (a step id) and toTask (a task id)." };
+      const link = { from: item.from, toTask: item.toTask, ...(validId(item.toStep) ? { toStep: item.toStep } : {}), ...(clip(item.label, 80) ? { label: clip(item.label, 80) } : {}) };
       const at = links.findIndex((l) => l.from === link.from && l.toTask === link.toTask && l.toStep === link.toStep);
       if (at >= 0) links[at] = link;
       else links.push(link);

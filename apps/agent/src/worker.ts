@@ -2551,7 +2551,7 @@ export default {
   /**
    * Live board (Labs): what people changed on a run's board, sent by Canvas. The run takes the edits at its next tool
    * boundary, as untrusted content. `seen` lists the edit ids taken (an id sent twice is taken once and still listed);
-   * a run that has ended takes none.
+   * a run that has ended keeps none and still lists them, so Canvas stops sending what no longer steers anything.
    */
   async "agent.run.board.v1"(input: { task?: string; link?: string; edits?: unknown }, ctx: WorkerCtx): Promise<{ seen: string[] }> {
     const task = trimmed(input?.task, 200);
@@ -2566,7 +2566,7 @@ export default {
       edits.push(edit);
     }
     const found = await findRun(ctx, task);
-    if ("result" in found) return { seen: [] };
+    if ("result" in found) return { seen: [...new Set(edits.map((e) => e.id))] };
     return { seen: await deliverEdits(createWorkerPlatform(ctx).store, found.run.id, edits, input.link) };
   },
 
