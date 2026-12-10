@@ -409,9 +409,10 @@ export function appLabelFromId(id: string, known?: string): string {
 /** "Terminal and Canvas aren’t installed here, so they were skipped." for the apps a bundle could not open (empty: ""). */
 export function skippedSentence(names: readonly string[]): string {
   const list = [...new Set(names.filter(Boolean))];
-  if (!list.length) return "";
-  const joined = list.length === 1 ? list[0]! : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
-  return list.length === 1 ? `${joined} isn’t installed here, so it was skipped.` : `${joined} aren’t installed here, so they were skipped.`;
+  const lastName = list.pop();
+  if (lastName === undefined) return "";
+  if (!list.length) return `${lastName} isn’t installed here, so it was skipped.`;
+  return `${list.join(", ")} and ${lastName} aren’t installed here, so they were skipped.`;
 }
 
 // ------------------------------------------------------------------ validation (everything read from storage)

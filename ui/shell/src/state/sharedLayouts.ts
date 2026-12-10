@@ -389,7 +389,7 @@ export async function applyBundle(d: Decoded<Arrangement>, from?: string): Promi
   if (b.parts.shell) await applyLook(b.name, b.parts.shell);
   if (b.parts.dashboard) await applyDashboard(b.name, b.parts.dashboard);
   const rest = panes ? d.dropped.filter((x) => !PANES_SKIPPED.test(x)) : d.dropped;
-  if (rest.length) toast(rest.join(". ") + ".", { icon: "warn" });
+  if (rest.length) toast(`${rest.join(". ")}.`, { icon: "warn" });
   return true;
 }
 

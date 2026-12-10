@@ -16,8 +16,10 @@ import { apps, layout, layoutHistory, moveItem, toasts, winW } from "./store";
 const v = (id: string, appId = id): ViewItem => ({ id, appId, viewId: "main", slot: "pane" });
 const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
 const saved = (id: string, name: string): SavedLayout => ({ id, name, kind: "structure", pinned: false, mode: 1, weights: [1], createdAt: 1, updatedAt: 1 });
-const last = () => toasts.value.at(-1)!;
-const press = () => { const t = last(); expect(t.action).toBe("Undo"); t.onAction!(); };
+const must = <T,>(x: T | null | undefined): T => { if (x === null || x === undefined) throw new Error("expected it to be there"); return x; };
+const last = () => must(toasts.value.at(-1));
+const stored = () => JSON.parse(must(localStorage.getItem(SAVED_LAYOUTS_KEY)));
+const press = () => { const t = last(); expect(t.action).toBe("Undo"); t.onAction?.(); };
 
 describe("rename: what is refused, in plain words", () => {
   const list = [saved("a", "Writing desk"), saved("b", "Review bench")];
@@ -73,12 +75,12 @@ describe("the store: rename, delete with Undo, apply with Undo", () => {
     const s = saveCurrentLayout({ name: "Writing desk" });
     saveCurrentLayout({ name: "Review bench" });
     expect(renameSavedLayoutChecked(s.id, "  Launch   desk ")).toEqual({ ok: true, name: "Launch desk" });
-    expect(JSON.parse(localStorage.getItem(SAVED_LAYOUTS_KEY)!).find((x: SavedLayout) => x.id === s.id).name).toBe("Launch desk");
+    expect(stored().find((x: SavedLayout) => x.id === s.id).name).toBe("Launch desk");
     expect(renameSavedLayoutChecked(s.id, "")).toEqual({ ok: false, message: "A layout needs a name. Type one, or press Escape to keep the old one." });
     expect(renameSavedLayoutChecked(s.id, "review bench")).toMatchObject({ ok: false, message: expect.stringContaining("already called “Review bench”") });
     expect(renameSavedLayout(s.id, "Review bench")).toBe(false);
     expect(renameSavedLayoutChecked("gone", "X")).toEqual({ ok: false, message: "That layout is no longer saved." });
-    expect(savedLayouts.value.find((x) => x.id === s.id)!.name).toBe("Launch desk");
+    expect(must(savedLayouts.value.find((x) => x.id === s.id)).name).toBe("Launch desk");
   });
 
   it("deletes at once and Undo brings it back as it was: same id, name, pin, contents and place", () => {
@@ -97,7 +99,7 @@ describe("the store: rename, delete with Undo, apply with Undo", () => {
 
     press();
     expect(savedLayouts.value).toEqual(before);
-    expect(JSON.parse(localStorage.getItem(SAVED_LAYOUTS_KEY)!)).toEqual(before); // and survives a reload
+    expect(stored()).toEqual(before); // and survives a reload
     expect(last().text).toBe("“Middle” is back in your layouts.");
     expect(restoreSavedLayout(mid, 1)).toBe(false); // already back: not twice
     expect(deleteSavedLayoutUndoable("gone")).toBe(false);
@@ -105,11 +107,11 @@ describe("the store: rename, delete with Undo, apply with Undo", () => {
 
   it("Undo of a delete never evicts a layout when the list has filled up since", () => {
     savedLayouts.value = [saved("x", "Keep me")];
-    const gone = savedLayouts.value[0]!;
+    const gone = must(savedLayouts.value[0]);
     deleteSavedLayoutUndoable("x");
     const undo = last();
     savedLayouts.value = Array.from({ length: MAX_SAVED_LAYOUTS }, (_, k) => saved(`l${k}`, `L${k}`));
-    undo.onAction!();
+    undo.onAction?.();
     expect(savedLayouts.value).toHaveLength(MAX_SAVED_LAYOUTS);
     expect(savedLayouts.value.some((s) => s.id === gone.id)).toBe(false);
     expect(last().text).toMatch(/Delete one to bring “Keep me” back/);
@@ -135,10 +137,10 @@ describe("the store: rename, delete with Undo, apply with Undo", () => {
     applySavedLayout(s.id);
     const undo = last();
     // Another arrangement change after the apply: a pane moved into the dock.
-    moveItem(columns(layout.value)[1]!.id, { slot: "dock" });
+    moveItem(must(columns(layout.value)[1]).id, { slot: "dock" });
     expect(columns(layout.value)).toHaveLength(1);
     const now = structuredClone(layout.value);
-    undo.onAction!();
+    undo.onAction?.();
     expect(layout.value).toEqual(now);
     expect(last().text).toBe(PANES_CHANGED);
   });
@@ -151,7 +153,7 @@ describe("the store: rename, delete with Undo, apply with Undo", () => {
     const undo = last();
     layout.value = { ...layout.value, items: layout.value.items.slice(0, 1) };
     const now = structuredClone(layout.value);
-    undo.onAction!();
+    undo.onAction?.();
     expect(layout.value).toEqual(now);
     expect(last().text).toBe(PANES_CHANGED);
   });

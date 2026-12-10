@@ -33,13 +33,16 @@ const portal = {
 
 let root: HTMLElement;
 const click = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
-const picker = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Arrange and saved layouts"]');
+const must = <T,>(x: T | null | undefined): T => { if (x === null || x === undefined) throw new Error("expected it to be there"); return x; };
+const pickerOrNull = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Arrange and saved layouts"]');
+const picker = () => must(pickerOrNull());
 const openPicker = () => click(document.querySelector('.tb-layouts [aria-label="Arrange and saved layouts"]'));
-const names = () => [...picker()!.querySelectorAll<HTMLElement>(".lp-row .lp-name")].map((n) => n.textContent);
-const field = () => picker()!.querySelector<HTMLInputElement>(".lp-rename input")!;
+const names = () => [...picker().querySelectorAll<HTMLElement>(".lp-row .lp-name")].map((n) => n.textContent);
+const field = () => must(picker().querySelector<HTMLInputElement>(".lp-rename input"));
 const type = (text: string) => act(() => { const el = field(); el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
 const key = (k: string) => act(() => { field().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
-const lastToast = () => toasts.value.at(-1)!;
+const lastToast = () => must(toasts.value.at(-1));
+const stored = () => JSON.parse(must(localStorage.getItem(SAVED_LAYOUTS_KEY)));
 
 const mount = (ctx: never = local) => {
   contexts.value = ctx;
@@ -67,36 +70,37 @@ describe("Rename in the layout picker (SHL-15)", () => {
     act(() => { layout.value = { mode: 2, items: [term, notes] }; });
     act(() => { saveCurrentLayout({ name: "Writing desk" }); });
     openPicker();
-    click(picker()!.querySelector('[aria-label="Rename Writing desk"]'));
+    click(picker().querySelector('[aria-label="Rename Writing desk"]'));
     expect(field().value).toBe("Writing desk");
     expect(document.activeElement).toBe(field());
     expect(field().hasAttribute("data-own-escape")).toBe(true);
     type("Launch desk");
     key("Enter");
-    expect(savedLayouts.value[0]!.name).toBe("Launch desk");
-    expect(JSON.parse(localStorage.getItem(SAVED_LAYOUTS_KEY)!)[0].name).toBe("Launch desk");
-    expect(picker()!.querySelector(".lp-rename")).toBeNull();
+    expect(must(savedLayouts.value[0]).name).toBe("Launch desk");
+    expect(stored()[0].name).toBe("Launch desk");
+    expect(picker().querySelector(".lp-rename")).toBeNull();
     expect(names()).toEqual(["Launch desk"]);
     act(() => { vi.runOnlyPendingTimers(); });
-    expect(document.activeElement).toBe(picker()!.querySelector('[aria-label="Rename Launch desk"]'));
+    expect(document.activeElement).toBe(picker().querySelector('[aria-label="Rename Launch desk"]'));
   });
 
   it("refuses an empty name or one already taken, in words under the field, and changes nothing", () => {
     mount();
     act(() => { saveCurrentLayout({ name: "Writing desk", includeApps: false }); saveCurrentLayout({ name: "Review bench", includeApps: false }); });
     openPicker();
-    click(picker()!.querySelector('[aria-label="Rename Writing desk"]'));
+    click(picker().querySelector('[aria-label="Rename Writing desk"]'));
     type("   ");
     key("Enter");
-    const err = () => picker()!.querySelector<HTMLElement>(".lp-rename-err");
-    expect(err()!.getAttribute("role")).toBe("alert");
-    expect(err()!.textContent).toBe("A layout needs a name. Type one, or press Escape to keep the old one.");
+    const errOrNull = () => picker().querySelector<HTMLElement>(".lp-rename-err");
+    const err = () => must(errOrNull());
+    expect(err().getAttribute("role")).toBe("alert");
+    expect(err().textContent).toBe("A layout needs a name. Type one, or press Escape to keep the old one.");
     expect(field().getAttribute("aria-invalid")).toBe("true");
-    expect(field().getAttribute("aria-describedby")).toBe(err()!.id);
+    expect(field().getAttribute("aria-describedby")).toBe(err().id);
     type("REVIEW bench");
-    expect(err()).toBeNull(); // typing clears the reason
-    click(picker()!.querySelector(".lp-rename .lp-savebtn"));
-    expect(err()!.textContent).toBe("Another saved layout is already called “Review bench”. Pick a different name.");
+    expect(errOrNull()).toBeNull(); // typing clears the reason
+    click(picker().querySelector(".lp-rename .lp-savebtn"));
+    expect(err().textContent).toBe("Another saved layout is already called “Review bench”. Pick a different name.");
     expect(savedLayouts.value.map((s) => s.name)).toEqual(["Review bench", "Writing desk"]);
   });
 
@@ -104,15 +108,15 @@ describe("Rename in the layout picker (SHL-15)", () => {
     mount();
     act(() => { saveCurrentLayout({ name: "Writing desk", includeApps: false }); });
     openPicker();
-    click(picker()!.querySelector('[aria-label="Rename Writing desk"]'));
+    click(picker().querySelector('[aria-label="Rename Writing desk"]'));
     type("Something else");
     key("Escape");
-    expect(picker()).not.toBeNull();
-    expect(picker()!.querySelector(".lp-rename")).toBeNull();
+    expect(pickerOrNull()).not.toBeNull();
+    expect(picker().querySelector(".lp-rename")).toBeNull();
     expect(names()).toEqual(["Writing desk"]);
-    expect(savedLayouts.value[0]!.name).toBe("Writing desk");
+    expect(must(savedLayouts.value[0]).name).toBe("Writing desk");
     act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
-    expect(picker()).toBeNull();
+    expect(pickerOrNull()).toBeNull();
   });
 });
 
@@ -122,10 +126,10 @@ describe("Delete with Undo (SHL-15)", () => {
     act(() => { saveCurrentLayout({ name: "One", includeApps: false }); saveCurrentLayout({ name: "Two", includeApps: false, pinned: true }); saveCurrentLayout({ name: "Three", includeApps: false }); });
     const before = structuredClone(savedLayouts.value);
     openPicker();
-    click(picker()!.querySelector('[aria-label="Delete Two"]'));
+    click(picker().querySelector('[aria-label="Delete Two"]'));
     expect(names()).toEqual(["Three", "One"]);
     expect(lastToast()).toMatchObject({ text: "Deleted “Two”.", action: "Undo" });
-    act(() => { lastToast().onAction!(); });
+    act(() => { lastToast().onAction?.(); });
     expect(savedLayouts.value).toEqual(before);
     expect(names()).toEqual(["Three", "Two", "One"]);
   });
@@ -135,11 +139,11 @@ describe("Delete with Undo (SHL-15)", () => {
     act(() => { layout.value = { mode: 2, items: [term, notes] }; });
     act(() => { saveCurrentLayout({ name: "Pair", pinned: true }); });
     click(root.querySelector('.sb-lays [aria-label="More for Pair"]'));
-    const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="Layout Pair"]')!;
+    const menu = must(document.querySelector<HTMLElement>('[role="menu"][aria-label="Layout Pair"]'));
     click([...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Delete")));
     expect(savedLayouts.value).toEqual([]);
     expect(root.querySelector(".sb-lays")).toBeNull();
-    act(() => { lastToast().onAction!(); });
+    act(() => { lastToast().onAction?.(); });
     expect(savedLayouts.value.map((s) => s.name)).toEqual(["Pair"]);
     expect(root.querySelector(".sb-lays")).not.toBeNull();
   });
@@ -153,10 +157,10 @@ describe("Apply with Undo (SHL-15, SHL-19)", () => {
     const mine = { mode: 1 as const, items: [term] };
     act(() => { layout.value = mine; });
     openPicker();
-    click(picker()!.querySelector('[aria-label="Apply Pair"]'));
+    click(picker().querySelector('[aria-label="Apply Pair"]'));
     expect(columns(layout.value)).toHaveLength(2);
     expect(lastToast()).toMatchObject({ text: "Applied “Pair”.", action: "Undo" });
-    act(() => { lastToast().onAction!(); });
+    act(() => { lastToast().onAction?.(); });
     expect(layout.value).toEqual(mine);
   });
 
@@ -170,10 +174,10 @@ describe("Apply with Undo (SHL-15, SHL-19)", () => {
       sharedWithMe.value = [{ id: "m1", kind: "share", sender: "Tomas Reyes", senderAddress: "user:usr_t", at: 1, decoded: decodeHere(JSON.parse(JSON.stringify(b)), (id) => id === NOTES || id === TERM) }];
     });
     openPicker();
-    await act(async () => { (picker()!.querySelector('[aria-label="Apply Review bench"]') as HTMLElement).click(); });
+    await act(async () => { (picker().querySelector('[aria-label="Apply Review bench"]') as HTMLElement).click(); });
     expect(columns(layout.value).map((c) => c.appId)).toEqual([NOTES, TERM]);
     expect(lastToast()).toMatchObject({ text: "Applied Tomas Reyes’s “Review bench”.", action: "Undo" });
-    act(() => { lastToast().onAction!(); });
+    act(() => { lastToast().onAction?.(); });
     expect(layout.value).toEqual(mine);
     expect(lastToast().text).toBe("Back to your arrangement.");
   });
