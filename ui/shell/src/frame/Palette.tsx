@@ -190,7 +190,7 @@ export function rowKeyHint(it: PaletteItem, hints: ReadonlyMap<string, string>):
 export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   const out: PaletteItem[] = [];
   for (const a of actions) {
-    const source = actionSource(a.appId, launcherApps.value);
+    const source = actionSource(a.appId, apps.value);
     out.push({ id: `action:${a.id}`, kind: "action", title: a.title, sub: source ? `${source} · ${a.id}` : a.id, keywords: [a.description ?? "", a.appName ?? "", source ?? ""].filter(Boolean), icon: "zap", data: a });
   }
   for (const a of launcherApps.value) {
@@ -469,9 +469,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const pastedAction = pasted && !pasted.error ? actions.find((a) => a.id === pasted.actionId) ?? null : null;
   const pastedRow = useMemo<PaletteItem | null>(() => {
     if (!pasted) return null;
-    if (pastedAction) return { id: `${PASTED_ID}${pastedAction.id}`, kind: "action", title: `Run the pasted line: ${pastedAction.title}`, sub: pastedAction.appName ? `${pastedAction.id} · ${pastedAction.appName}` : pastedAction.id, icon: "term", data: pastedAction };
+    if (pastedAction) return { id: `${PASTED_ID}${pastedAction.id}`, kind: "action", title: `Run the pasted line: ${pastedAction.title}`, sub: [actionSource(pastedAction.appId, apps.value), pastedAction.appName ? `${pastedAction.id} · ${pastedAction.appName}` : pastedAction.id].filter(Boolean).join(" · "), icon: "term", data: pastedAction };
     return { id: PASTED_MISS_ID, kind: "view", title: pasted.error ?? `No app in Mini offers ${pasted.actionId}`, sub: "From a pasted line. Nothing runs.", icon: "term", data: {} };
-  }, [pasted, pastedAction]);
+  }, [pasted, pastedAction, apps.value]);
   // In-window ⇧⌘K (lab on): the bar for the whole window, not a pane: window-centred, no app leads, the window dims as
   // today. Tab with nothing typed brings it down onto the focused pane.
   const wholeWindow = barOn && barWholeWindow.value;
@@ -1314,9 +1314,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       </div>
       {cur.kind === "action" && (() => {
         const a = cur.data as ActionInfo;
+        const source = actionSource(a.appId, apps.value);
         return (
           <>
-            <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}{actionSource(a.appId, launcherApps.value) && <Pill>{actionSource(a.appId, launcherApps.value)}</Pill>}</div>
+            <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}{source && <Pill>{source}</Pill>}</div>
             {a.description && <div class="muted" style={{ fontSize: textPx(12.5) }}>{a.description}</div>}
             {pastedCur && <PastedNote call={pastedCur} fields={fields} form={pastedForm} from={standalone ? null : openedFrom(q)} />}
             <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>

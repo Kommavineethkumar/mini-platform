@@ -153,7 +153,7 @@ A plugin names the app it extends and the point it attaches to, and says what it
 
 `extends[].range` uses the same version-range grammar as `consumes[].range` (full versions: `^1.0.0`, `>=1.2.0 <2.0.0`). A plugin's permissions are its own: the host's never pass to it.
 
-What exists today: Mini checks the shape of `extends`, derives the kind, shows the package as an Add-on and runs the plugin's worker through its own actions. What does not exist yet: host apps declaring extension points, the shell checking `contributes` against them, and plugin UI slots. A plugin's own `actions` do appear in the command palette today, badged "Add-on" so its titles cannot pass for an app's. A plugin's own `actions` do appear in the command palette today, badged "Add-on" so its titles cannot pass for an app's. A plugin written now is correct for when they arrive; the point ids it names are the host's to define.
+What exists today: Mini checks the shape of `extends`, derives the kind, shows the package as an Add-on and runs the plugin's worker through its own actions. What does not exist yet: host apps declaring extension points, the shell checking `contributes` against them, and plugin UI slots. A plugin's own `actions` do appear in the command palette today, badged "Add-on" so its titles cannot pass for an app's. A plugin written now is correct for when they arrive; the point ids it names are the host's to define.
 
 A plugin that has a view in a top-level slot is refused. Split it into an app and a plugin.
 
