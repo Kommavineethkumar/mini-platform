@@ -281,6 +281,8 @@ In this table **A** also covers an agent run of that app. Times in this section 
 
 Unknown `{id}` is `not_found` ("There is no such channel."). A shell-only route called with any other token is `forbidden` ("Only the Mini shell can do this."), so the CLI as the person may list and send but not configure, pair or connect.
 
+**iMessage** (`id: "imessage"`, macOS only) has no credentials: `credentials` is `[]`, and `PUT` takes `{enabled}` alone. `available` is `false` with `unavailableReason` off macOS ("Needs macOS") and while Mini lacks Full Disk Access; sending also needs the Automation permission for Messages. The channel is the owner's own Apple ID, so a sender who is not connected is never answered unless the message is a live pairing code. Only iMessage text between two people is delivered: no SMS, groups, reactions or attachments.
+
 Every route in this section, `GET` and `send` included, also refuses a relay session's token (a remote browser or phone; a full-scope one here, a read-only one already by the read-only route list), any token derived from one (an app opened in that session), and a surface token: `forbidden` with `detail.reason: "surface_not_allowed"`. A relay session holds a shell-kind token, and a connected chat account is owner-level access that would outlive the session, so channels are set up, read and used on this computer only (`routes.rs`, `local`).
 
 `Channel` as the owner (S C) sees it:
