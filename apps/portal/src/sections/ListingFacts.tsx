@@ -1,8 +1,10 @@
 // What a reviewer reads before deciding a listing: the portal's scan of the package and the capabilities its manifest
 // asks for. Shared by Catalog's review sheet and the Approvals queue. The portal does not sign packages, so there is no
-// signature line here.
+// signature line here. With What it can touch on (Labs), the permissions card draws the access map instead (ListingTouch.tsx).
 import { Chip, Icon } from "@mini/kit";
 import type { Listing, ScanFinding } from "../types";
+import { useTouch } from "../touch";
+import { ListingTouch } from "./ListingTouch";
 
 function FindingRow({ f }: { f: ScanFinding }) {
   const tone = f.level === "block" ? "err" : f.level === "warn" ? "warn" : "ok";
@@ -26,8 +28,11 @@ export function ScanCard({ listing }: { listing: Pick<Listing, "scan" | "sha256"
   );
 }
 
-export function CapabilitiesCard({ listing }: { listing: Pick<Listing, "capabilities"> }) {
+export function CapabilitiesCard({ listing }: { listing: Pick<Listing, "capabilities"> & Partial<Listing> }) {
+  const touch = useTouch();
   const caps: any[] = Array.isArray(listing.capabilities) ? listing.capabilities : [];
+  // What it can touch (Labs, the shell's word): the same map a person reads when they install. It only shows.
+  if (touch) return <div class="pt-facts-card"><ListingTouch listing={listing} /></div>;
   return (
     <div class="pt-facts-card">
       <div class="cap">Permissions it asks for</div>

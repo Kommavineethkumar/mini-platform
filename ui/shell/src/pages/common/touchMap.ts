@@ -4,46 +4,9 @@ import type { CapabilityRequest, Grant } from "@mini/types";
 import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
 import { clock, dayHeading } from "./format";
 
-/** One fixed tile: a capability id, its short name on the map and its icon. */
-export interface TouchTileDef { id: string; name: string; icon: string }
-export interface TouchAreaDef { id: string; name: string; tiles: readonly TouchTileDef[] }
-
-/** Tiles are fixed: a new capability needs a new tile here (until then it shows under "Other"). */
-export const TOUCH_AREAS: readonly TouchAreaDef[] = [
-  { id: "files", name: "Files and data", tiles: [
-    { id: "host.fs", name: "Files", icon: "folder" },
-    { id: "host.git", name: "Git", icon: "branch" },
-    { id: "storage.kv", name: "Its own storage", icon: "db" },
-    { id: "storage.docs", name: "Its own search", icon: "search" },
-  ] },
-  { id: "computer", name: "This computer", tiles: [
-    { id: "host.pty", name: "Terminal", icon: "term" },
-    { id: "host.process", name: "Run programs", icon: "play" },
-    { id: "device.microphone", name: "Microphone", icon: "mic" },
-    { id: "speech", name: "Speech models", icon: "speaker" },
-    { id: "system.read", name: "Resource use", icon: "chart" },
-    { id: "host.metrics", name: "Mini's resource use", icon: "cpu" },
-  ] },
-  { id: "network", name: "Out there", tiles: [
-    { id: "net.fetch", name: "Network", icon: "globe" },
-    { id: "host.webview", name: "Web pages", icon: "window" },
-    { id: "model", name: "AI models", icon: "wand" },
-    { id: "condense", name: "Shorten text", icon: "wand" },
-    { id: "portal.api", name: "Portal", icon: "org" },
-  ] },
-  { id: "people", name: "People and messages", tiles: [
-    { id: "collab.messages", name: "Team messages", icon: "mail" },
-    { id: "notify", name: "Notifications", icon: "bell" },
-  ] },
-  { id: "mini", name: "Inside Mini", tiles: [
-    { id: "vault", name: "Vault", icon: "key" },
-    { id: "browser.data", name: "Browser data", icon: "bookmark" },
-    { id: "activity.read", name: "Activity log", icon: "history" },
-    { id: "actions.invoke", name: "Other apps' actions", icon: "puzzle" },
-    { id: "shell.views", name: "Open other apps", icon: "layers" },
-    { id: "schedule", name: "Schedule", icon: "clock" },
-  ] },
-];
+// The tile table is shared with the Portal's listing review (sdk/types/touchAreas.ts), so both draw the same map.
+import { TOUCH_AREAS, type TouchTileDef } from "@mini/types/touchAreas";
+export { TOUCH_AREAS, type TouchAreaDef, type TouchTileDef } from "@mini/types/touchAreas";
 
 const KNOWN = new Set(TOUCH_AREAS.flatMap((a) => a.tiles.map((t) => t.id)));
 
