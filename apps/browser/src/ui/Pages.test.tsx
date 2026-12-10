@@ -577,6 +577,25 @@ it("does not overwrite saved bookmarks from the cached list when storage cannot 
   } finally { spy.mockRestore(); }
 });
 
+it("reports bookmarks already saved by another view without rewriting them", async () => {
+  await mount();
+  const url = "https://fixture.test/saved";
+  const saved = { folders: [], items: [{ id: "other-view", url, title: "Already saved", folder: null, addedAt: 1 }] };
+  store.set("browser.bookmarks", saved);
+  expect(S.bookmarks.value.items).toEqual([]);
+  const write = vi.spyOn(mini.kv, "set");
+  try {
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([`<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="${url}">Import title</A></DL>`], "bookmarks.html");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Those bookmarks are already here"));
+    expect(write.mock.calls.filter(([key]) => key === "browser.bookmarks")).toEqual([]);
+    expect(store.get("browser.bookmarks")).toEqual(saved);
+    expect(S.bookmarks.value).toEqual(saved);
+  } finally { write.mockRestore(); }
+});
+
 it("merges an import with a bookmark saved after the first storage read", async () => {
   useAtomicBookmarks = true;
   const key = "browser.bookmarks";

@@ -158,6 +158,7 @@ export function mergeBookmarkImport(s: BookmarksState, imp: BookmarkImport, newI
     have.add(k);
     add.push({ id: newId("b"), url: it.url, title: it.title, folder: it.folder ? folderId.get(it.folder.toLowerCase()) ?? null : null, addedAt: it.addedAt ?? now });
   }
+  if (!add.length) return { state: s, added: 0, foldersAdded: 0, ids: [], folderIds: [] };
   // Folders created for items that all turned out to be stored already would be empty: keep only the ones in use.
   const used = new Set(add.map((b) => b.folder).filter(Boolean));
   const folders = state.folders.filter((f, i) => i < before || used.has(f.id));
