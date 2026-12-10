@@ -57,6 +57,17 @@ describe("TurnRail", () => {
     expect(width(2)).toBe("11px");
   });
 
+  it("does not keep the preview open after a mouse click once the pointer leaves", async () => {
+    await show(chat(6));
+    const li = el(dash(2).closest("li"));
+    await act(() => { li.dispatchEvent(new Event("pointerenter")); });
+    await act(() => { dash(2).dispatchEvent(new Event("pointerdown", { bubbles: true })); dash(2).focus(); });
+    await act(() => { dash(2).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+    await act(() => { el(root.querySelector("ul")).dispatchEvent(new Event("pointerleave")); });
+    expect(root.querySelector(".ag-turnrail-pop")).toBeNull();
+    expect(width(2)).toBe("11px");
+  });
+
   it("is one tab stop, moved with the arrow keys, and shows the preview on focus", async () => {
     await show(chat(4));
     expect(dashes().map((b) => b.tabIndex)).toEqual([-1, -1, -1, 0]);

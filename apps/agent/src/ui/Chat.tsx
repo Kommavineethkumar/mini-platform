@@ -24,7 +24,7 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
-import { TurnRail } from "./TurnRail";
+import { TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { replayLocked } from "./replayModel";
@@ -141,35 +141,65 @@ function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: b
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [undone, setUndone] = useState(false);
+  // What undoing would do, checked without changing anything when the confirm opens: how many files go back, how many were edited since.
+  const [plan, setPlan] = useState<RestoreFilesResult | undefined>(undefined);
+  const confirm = useRef<HTMLSpanElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   const receipt = useMemo(() => runReceipt(cp.files), [cp.files]);
   const n = receipt.files;
+  useEffect(() => {
+    if (!armed) return;
+    // The button that was pressed is gone: put the keyboard on the question's answer.
+    confirm.current?.querySelector("button")?.focus();
+    let live = true;
+    setPlan(undefined);
+    void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); }, () => {});
+    return () => { live = false; };
+  }, [armed, cp.id]);
+  const disarm = () => {
+    setArmed(false);
+    // Back to where the question was asked from.
+    queueMicrotask(() => row.current?.querySelector<HTMLElement>("button")?.focus());
+  };
   const undo = async () => {
     setBusy(true);
-    try { setNote(undoNote(await c.restoreCheckpointFiles(cp.id))); } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
+    try {
+      const r = await c.restoreCheckpointFiles(cp.id);
+      setNote(undoNote(r));
+      if (r.restored && !r.errors.length) setUndone(true);
+    } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
     setBusy(false);
     setArmed(false);
   };
+  const doable = (plan?.steps ?? []).filter((x) => x.op !== "skip").length;
+  const edited = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run").length;
+  const question = !plan || plan.errors.length > 0
+    ? `Put ${n === 1 ? "this file" : `these ${n} files`} back to before this turn? Files edited since are left alone.`
+    : edited
+      ? `Put back ${doable} of ${n} file${n === 1 ? "" : "s"}? ${edited} edited since ${edited === 1 ? "is" : "are"} left alone.`
+      : `Put ${n === 1 ? "this file" : `these ${n} files`} back to before this turn?`;
   return (
-    <div class="ag-rewind-row">
+    <div class="ag-rewind-row" ref={row}>
       <span class="ag-receipt">
         {n} file{n === 1 ? "" : "s"}
         {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
       </span>
-      {armed ? (
-        <span class="ag-receipt-confirm">
-          <span>Put {n === 1 ? "this file" : `these ${n} files`} back to before this turn?</span>
+      {undone ? null : armed ? (
+        <span class="ag-receipt-confirm" ref={confirm}>
+          <span>{question}</span>
           <Button size="sm" kind="primary" disabled={busy || locked} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
-          <Button size="sm" kind="ghost" disabled={busy} onClick={() => setArmed(false)}>Keep changes</Button>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={disarm}>Keep changes</Button>
         </span>
       ) : (
         <>
-          <Button size="sm" kind="ghost" icon="history" disabled={locked} label={`Undo this turn's changes to ${n} file${n === 1 ? "" : "s"}: ${cp.label}`} onClick={() => { setNote(""); setArmed(true); }}>Undo</Button>
+          <Button size="sm" kind="ghost" icon="history" disabled={locked} label={`Undo this turn's changes to ${n} file${n === 1 ? "" : "s"}: ${cp.label}`} onClick={() => { setNote(""); setAt(null); setArmed(true); }}>Undo</Button>
           <Button size="sm" kind="ghost" haspopup="dialog" label={`Review what undoing would do: ${cp.label}`}
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Review</Button>
         </>
       )}
       {note && <span class="muted" role="status">{note}</span>}
-      {at && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={() => setAt(null)}><RewindPanel c={c} cp={cp} locked={locked} /></Popover>}
+      {at && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={() => setAt(null)}><RewindPanel c={c} cp={cp} locked={locked} /></Popover>}
     </div>
   );
 }
@@ -625,7 +655,7 @@ export function FolderCollisionNote({ conv, s, onWorktree }: { conv: Conversatio
   const who = rivals.length === 1 ? `\u201c${rivals[0]?.title}\u201d is` : `${rivals.length} other chats are`;
   return (
     <div class="ag-folder-note" role="status" data-folder-collision="">
-      <span>{who} working in this folder, so your edits can collide. A worktree thread keeps its changes on its own branch.</span>
+      <span>{who} working in this folder, so edits may collide. A worktree thread is a separate chat on its own branch and folder; this chat and its draft stay here.</span>
       <Button size="sm" kind="ghost" onClick={onWorktree}>Start a worktree thread</Button>
     </div>
   );
@@ -726,6 +756,17 @@ export function Chat({ c }: { c: Controller }) {
   const carryingRun = liveRun ?? currentRun;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
   const scroll = useStickToBottom(tick);
+  // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
+  const [paneRoom, setPaneRoom] = useState(true);
+  useEffect(() => {
+    const el = scroll.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setPaneRoom(el.clientWidth === 0 || el.clientWidth >= TURN_RAIL_PANE_MIN);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [s.ready, page, conv?.id]);
   // Pinch to shorten (labs, `labsZoom`): a pinch on the conversation shortens the finished replies and folds the steps.
   const zoom = useChatZoom(c, convId);
   const scroller = useCallback(() => scroll.current, []);
@@ -857,7 +898,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
-        {conv && page === "chat" && railRoom && <TurnRail key={conv.id} items={conv.items} />}
+        {conv && page === "chat" && railRoom && paneRoom && <TurnRail key={conv.id} items={conv.items} />}
         <div class="ag-scroll" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>

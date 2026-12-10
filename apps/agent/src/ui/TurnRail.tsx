@@ -11,6 +11,8 @@ export const TURN_RAIL_MAX = 25;
 export const TURN_RAIL_MIN = 2;
 /** Dash widths in px by distance from the pointed one (the rest sit at the last). */
 export const TURN_DASH_WIDTHS = [26, 20, 15, 11] as const;
+/** The pane width below which the rail would sit over the thread's text: the 760px column, the rail and its gutter on both sides. */
+export const TURN_RAIL_PANE_MIN = 864;
 const PREVIEW_CHARS = 240;
 
 export type RailTurn = { id: string; n: number; text: string };
@@ -36,6 +38,8 @@ export function TurnRail({ items }: { items: readonly ConvItem[] }) {
   const [at, setAt] = useState(turns.length - 1);
   const [focused, setFocused] = useState(false);
   const list = useRef<HTMLUListElement>(null);
+  // A button a mouse click focuses is not a keyboard visit: only focus that did not come from a pointer shows the card.
+  const pointerDown = useRef(false);
   if (total < TURN_RAIL_MIN) return null;
   const tab = Math.min(at, turns.length - 1);
   const active = hover ?? (focused ? tab : null);
@@ -50,8 +54,9 @@ export function TurnRail({ items }: { items: readonly ConvItem[] }) {
         {turns.map((t, i) => (
           <li key={t.id} onPointerEnter={() => setHover(i)}>
             <button type="button" tabIndex={i === tab ? 0 : -1} aria-label={`Message ${t.n}: ${gist(t.text)}`}
-              onClick={() => { scrollToItem(t.id); }}
-              onFocus={() => { setAt(i); setFocused(true); }}
+              onPointerDown={() => { pointerDown.current = true; }}
+              onClick={(e) => { scrollToItem(t.id); if (e.detail > 0) setFocused(false); }}
+              onFocus={() => { setAt(i); setFocused(!pointerDown.current); pointerDown.current = false; }}
               onBlur={() => setFocused(false)}
               onKeyDown={(e) => {
                 const k = e.key;

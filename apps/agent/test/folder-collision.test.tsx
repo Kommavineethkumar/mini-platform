@@ -26,7 +26,7 @@ describe("folderRivals", () => {
     const a = { id: "a", title: "A", projectId: "p1" };
     const list = [a, { id: "b", title: "B", projectId: "p2" }, { id: "c", title: "C" }] as any[];
     expect(folderRivals(a, list, () => true)).toEqual([]);
-    expect(folderRivals({ id: "c", title: "C" }, list, () => true)).toEqual([]);
+    expect(folderRivals({ id: "c" }, list, () => true)).toEqual([]);
   });
   it("is empty for a chat that has a worktree of its own", () => {
     expect(folderRivals({ ...me, worktree: wt }, convs, () => true)).toEqual([]);
