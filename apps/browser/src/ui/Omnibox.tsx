@@ -90,9 +90,9 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
   const blurTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
     const dismiss = () => {
-      const el = input.current;
-      if (!el || document.activeElement !== el) return;
-      el.blur();
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !box.current?.contains(active)) return;
+      active.blur();
       clearTimeout(blurTimer.current);
       selectAfterFocus.current = false;
       setFocused(false);
@@ -102,7 +102,9 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
       if (box.current && !box.current.contains(event.target as Node)) dismiss();
     };
     document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("blur", dismiss);
     return () => {
+      window.removeEventListener("blur", dismiss);
       document.removeEventListener("pointerdown", outside, true);
       clearTimeout(blurTimer.current);
     };

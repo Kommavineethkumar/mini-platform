@@ -208,3 +208,27 @@ it("still accepts a current suggestion when its row rather than the field has fo
   await act(() => { row.focus(); expect(document.activeElement).toBe(row); row.click(); });
   expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.test/latest");
 });
+
+it.each(["field", "suggestion"] as const)("retires the in-pane address draft when its window blurs with focus on the %s", async (focus) => {
+  const onGo = vi.fn();
+  await show("https://example.com/current", onGo);
+  await act(() => { input().focus(); });
+  await type("https://old.example.test/abandoned");
+  expect(document.activeElement).toBe(input());
+  expect(input().getAttribute("aria-expanded")).toBe("true");
+  const oldSuggestion = root.querySelector<HTMLElement>('[role="option"]');
+  if (!oldSuggestion) throw new Error("Expected a suggestion for the draft");
+  await act(() => {
+    if (focus === "suggestion") oldSuggestion.focus();
+    window.dispatchEvent(new Event("blur"));
+    oldSuggestion.click();
+  });
+  expect(document.activeElement).not.toBe(input());
+  expect(input().getAttribute("aria-expanded")).toBe("false");
+  expect(input().value).toBe("example.com");
+  expect(onGo).not.toHaveBeenCalled();
+  await act(() => { input().focus(); });
+  await type("https://new.example.test/chosen");
+  await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.test/chosen");
+});
