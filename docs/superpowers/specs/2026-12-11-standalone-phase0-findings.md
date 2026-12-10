@@ -45,6 +45,71 @@ Each section follows this shape:
   (`dispatch.rs:911`), which is where a provider is chosen for an action id and where a dormant provider would
   be found.
 
+## 5. What breaks when Browser, Agent or Canvas is the only app installed?
+
+Status: script half done. The on-screen half (plan step 4: open each app in a desktop build on the alone profile
+and use each sibling feature once) has not been run; it needs a person at the screen.
+
+- Method: three things, in order of strength.
+  1. Run: `python3 tools/portal-drill/alone.py "$(mktemp -d)" target/debug/mini <app>` for each app. It starts
+     `mini serve` on a fresh profile, installs exactly that app from the embedded catalogue, and compares the
+     actions the manifest declares with what `GET /api/v1/actions` lists.
+  2. Run: a one-off probe (not committed) that installs the app alone, takes an app token
+     (`POST /api/v1/apps/{id}/token`), and asks the host for each sibling the app's source names:
+     `POST /api/v1/views/open` and `POST /api/v1/actions/invoke`.
+  3. Read: every `dev.mini.*` id other than its own in `apps/<app>/src` (tests excluded), and the shell code an
+     app-sent open passes through.
+- Result (run): all three boot alone with nothing missing, no other app installed and no action from elsewhere.
+
+  | App | Apps listed | Actions declared | Actions listed | Missing |
+  |---|---|---|---|---|
+  | `dev.mini.browser` | 1 | 28 | 28 | none |
+  | `dev.mini.agent` | 1 | 32 | 32 | none |
+  | `dev.mini.canvas` | 1 | 1 | 1 | none |
+
+- Result (run): every reach for an absent sibling is refused by the host with 404 `not_found`; nothing hangs.
+  - Opening a sibling's view returns `That app is not installed here.` (Browser asking for Recipes, Editor,
+    Agent; Agent asking for Recipes, Editor, Terminal, Browser).
+  - Calling a sibling's action returns `No installed app provides <action> here.` (`voice.speak.v1` from
+    Browser; `terminal.start.v1` and `browser.open.v1` from Agent). The text comes from `dispatch.rs:933`.
+  - With Browser alone, `GET /api/v1/intents` lists one handler, `open.url`. There is no handler for
+    `ask.agent` or `create.note`.
+- Result (read, not seen on screen): where each reference sits and what the code does with the refusal.
+
+  | App | Reference | Feature | With the sibling absent |
+  |---|---|---|---|
+  | Browser | `integrations.ts:16` | Summarise page (Recipes) | shell warn toast |
+  | Browser | `integrations.ts:26` | Send selection to Editor | shell warn toast |
+  | Browser | `ui/Main.tsx:386` | Open the Agent panel | shell warn toast |
+  | Browser | `integrations.ts:23` | Read aloud (`voice.speak.v1`) | toast "Voice is unavailable right now." |
+  | Browser | `integrations.ts:28-30` | Ask about page, save a note (intents) | toast, fallback text "No app is available for this action." |
+  | Agent | `ui/BotStudio.tsx:1281-1283`, `ui/RunView.tsx:111` | Open in Recipes | shell warn toast |
+  | Agent | `ui/common.tsx:47` | Open a file in Editor | shell warn toast |
+  | Agent | `ui/controller.ts:3334-3335` | Open Terminal here | shell warn toast, then the chat's error line "Could not open a terminal: …" |
+  | Agent | `ui/controller.ts:3883` | Take over a run's browser tab | only reached when a run holds a tab id, so not without Browser |
+  | Agent | `core/loop.ts:215`, `263`, `277`, `2071` | Web tools | none are offered; the tool list is built from what is installed |
+  | Canvas | none | | |
+
+  The shell toast comes from `ui/shell/src/frame/AppFrame.tsx:284-285`: an app-sent open of another app goes to
+  the host, and a refusal is shown as `toast(explain(e))`. The exact words on screen are not confirmed.
+  The remaining ids in the Agent's source are not outgoing dependencies. `worker.ts:123` (Voice),
+  `worker.ts:165` (Recipes) and `worker.ts:1470` (Teamboard) name callers the Agent accepts.
+  `core/team-turn.ts:94` labels an action the Agent answers itself (`team-turn.ts:100-106`) with the id
+  `dev.mini.teamforum`. `ui/WorkView.tsx:101` and `core/work.ts:137` use `dev.mini.capital` as example text.
+  Browser's engine ids appear only in its test files.
+- Not checked: whether the menu entries and buttons behind these references are still shown when the sibling is
+  absent, the toast wording, and console errors. All three belong to the on-screen half.
+- Decision: go with change — nothing stops any of the three from starting alone, and every sibling reach ends in
+  a refusal the person is told about. The change is that 11 call sites (5 in Browser, 6 in Agent) offer a feature
+  that can only fail, and Agent alone has no web tools at all. The twelfth reference, `ui/controller.ts:3883`,
+  cannot be reached without Browser.
+- Changes to the spec: "Standalone readiness", add under the table: "Alone, Browser has 5 call sites and Agent 6
+  that reach for an app that is not installed (phase 0 findings, section 5). Phase 2 hides each entry when its
+  target is absent. Phase 3 replaces the hidden entry with the 'included, turned on for <product>' consent step
+  where the target ships as a capability." Section 6 "Capability and UI sharing", add: "The host already answers
+  an absent provider with `not_found` at `dispatch.rs:933`. 'Consent required' is a second answer at the same
+  place, for a provider that is installed at capability level but not yet allowed for this consumer."
+
 ## 7. What must be added so that launching a second product opens it in the running host?
 
 - Method: read the code path from a second process start to the running window, at this branch's commit. Nothing
