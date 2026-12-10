@@ -215,7 +215,10 @@ describe("broken hooks config", () => {
     const r = await runTurn(p, { text: "go", options: opts({ mode: "full" }) });
     expect(r.run.status).toBe("done");
     expect(p.invocations.map((i) => i.action)).toEqual(["files.read.v1"]);
-    expect(r.run.steps.find((s) => s.action === "files.write.v1")?.error).toMatch(/hooks configuration could not be loaded/);
+    const error = r.run.steps.find((s) => s.action === "files.write.v1")?.error;
+    expect(error).toMatch(/hooks configuration could not be loaded/);
+    expect(error).toMatch(/personal hooks.*invalid JSON/i);
+    expect(error).not.toContain("{ not json");
   });
 });
 
@@ -308,7 +311,12 @@ describe("hook review fixes", () => {
       PreToolUse: [{ id: "keep-note-private", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
     } }) });
     const r = await runTurn(p, { text: "review notes", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
-    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.error).toMatch(/hooks configuration could not be loaded/);
+    const error = r.run.steps.find(s => s.action === "notes.create.v1")?.error;
+    expect(error).toMatch(/hooks configuration could not be loaded/);
+    if (failure === "malformed") {
+      expect(error).toMatch(/project hooks.*\.mini\/hooks\.json.*invalid JSON/i);
+      expect(error).not.toContain("{broken json");
+    }
     expect(r.run.steps.find(s => s.action === "notes.read.v1")?.error).toMatch(/deny builtin/);
     expect(r.run.steps.find(s => s.action === "notes.list.v1")?.status).toBe("ok");
     expect(p.invocations.filter(i => i.action.startsWith("notes.")).map(i => i.action)).toEqual(["notes.list.v1"]);
