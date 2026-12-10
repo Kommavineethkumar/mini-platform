@@ -71,6 +71,14 @@ export const sentenceText = (s: Sentence): string => s.parts.map((p) => (typeof 
 /** The figure a number in a sentence points to. */
 export const figureOf = (s: Sentence, fig: string): Figure | undefined => s.figures.find((f) => f.id === fig);
 
+/** The rows of the table a sentence was built from: each figure's row, once, in the order the figures name them. */
+export const sentenceRows = (s: Sentence): { ref: string; label: string }[] => {
+  const seen = new Set<string>();
+  const rows: { ref: string; label: string }[] = [];
+  for (const f of s.figures) if (f.ref && !seen.has(f.ref)) { seen.add(f.ref); rows.push({ ref: f.ref, label: f.label }); }
+  return rows;
+};
+
 /** The table row (data-ref) that shows a category's count. */
 export const catRef = (c: string) => `cat:${c}`;
 

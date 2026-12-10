@@ -491,7 +491,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "typeset",
     name: "Typeset Reader",
-    sentence: "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes moved into the margin beside the passage, its figures kept, and your highlights and margin notes beside the text, kept on this device.",
+    sentence: "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes moved into the margin beside the passage, its figures kept, and your highlights and margin notes beside the text, kept on this device. Read it as one scroll or, if you choose, as numbered pages, two side by side like a book in a wide pane.",
     where: "Browser, in Reader",
     switch: { kind: "app", app: BROWSER_APP, key: "labsTypeset" },
   },
@@ -585,8 +585,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "lens",
     name: "Engine as a lens",
-    sentence: "A colour ring around the address says which engine draws the tab: green Built-in, blue WebKit, orange Chromium. Open it to turn the tab to another engine this computer can run, with one plain sentence on what changes, and tick to remember the engine for the site.",
-    where: "Browser, the ring on the address",
+    sentence: "A colour ring around the address says which engine draws the tab, with its name beside it: green Built-in, blue WebKit, orange Chromium, in the Browser's own bar or the top band when it carries the address. Open it to turn the tab to another engine this computer can run, with one plain sentence on what changes, and tick to remember the engine for the site.",
+    where: "Browser, the ring on the address (also in the top band)",
     switch: { kind: "app", app: BROWSER_APP, key: "labsLens" },
   },
   // Browse hub: Co-pilot terminal (browse.html#copilot-terminal). Lives in the Terminal app (copilot.ts), so the switch is
@@ -600,11 +600,12 @@ export const LABS: readonly Lab[] = [
   },
   // Apps hub: Capital in plain sentences (apps.html#capital-sentences). Lives in the Capital app (sentences.ts), so the switch is
   // Capital's own setting. Fixed rules and templates over the weekly patterns Capital already counts on this device: no network, no
-  // model; it only reads, never changes a record, and states facts rather than advice.
+  // model; it only reads, never changes a record, and states facts rather than advice. The Sentences / Numbers switch, the narrow
+  // fold and the sentence-to-row links live in Capital too (wordsView.ts, PatternsView.tsx, PlainSentences.tsx).
   {
     id: "capitalwords",
     name: "Capital in plain sentences",
-    sentence: "Above the numbers on Capital's 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, such as which category grew or which day was fullest. Tap a number to see the figure it rests on. Worked out on this computer; it only reads and gives no advice.",
+    sentence: "Above the numbers on Capital's 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, such as which category grew or which day was fullest. Tap a number to see the figure it rests on, or Show rows to light every row a sentence was built from. Show both, the sentences alone or the numbers alone (remembered on this computer); in a narrow pane the numbers fold under the sentences. Worked out on this computer; it only reads and gives no advice.",
     where: "Capital, 7-Day Patterns",
     switch: { kind: "app", app: CAPITAL_APP, key: "labsCapitalWords" },
   },
@@ -614,7 +615,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "river",
     name: "The day as a river",
-    sentence: "Schedule shows a day as one river: events are stones, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, and you can drop a Team board task into open water to plan it as a block that stays on this device (an Only me block where the schedule is shared), with an undo.",
+    sentence: "Schedule shows a day as one river, running down or across as you choose: events are stones, short check-ins float on it as buoys, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as a block that stays on this device (an Only me block where the schedule is shared), with an undo.",
     where: "Schedule, the River view",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
   },

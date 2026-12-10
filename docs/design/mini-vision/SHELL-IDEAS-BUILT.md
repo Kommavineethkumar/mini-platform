@@ -395,16 +395,41 @@ shell test suite.
   with the other highlights, never from a private tab (a private tab is typeset but nothing is marked). Hovering or focusing a
   margin note lights the passage it speaks about; pressing it edits it. Highlights now work with either Gathered highlights or
   Typeset Reader on. With Gathered highlights on too, the rail (copy, Notes, All reading, the Agent) opens from the page's corner.
-- Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), page numbers and a two-page book
-  spread (the page scrolls), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
+- Pages and a book spread (follow-up): Reader settings › Layout offers Scroll (still the default) or Pages, kept with the other
+  Reader settings in the Browser's storage on this device, so each device remembers its own. With Pages the article is laid out
+  in CSS columns, one column a page, a whole number of lines tall so every page ends on the rhythm (`pageGeom`). A pane wide
+  enough for two pages of at least 50 characters a line shows a two-page spread that turns two pages at a time; a narrower one
+  shows one page. A page wide enough keeps its own margin for the notes (each piece of text leaves it free and the notes float
+  into it); a narrower page puts them under their paragraph. The bar under the pages reads "Page 3 of 11" (or "Pages 3–4 of
+  11"), with previous and next, a "Go to page" box, the length switch (with Pinch to shorten on) and the highlights rail button
+  (with Gathered highlights on), so they can be reached from any page. Keys on the focused page: Right, Down, Page Down and
+  Space turn forward, Left, Up, Page Up and Shift+Space turn back, Home and End go to the ends; a wheel or swipe turns one view
+  at a time. The view remembers the place in the text (a block and how far into it the page starts, `anchorAt`), not the page
+  number: a resize, the tab's zoom, the text size, the length switch or a margin note being written lays the pages out again and
+  turns to the page that now holds the same text (`pageOfAnchor`); switching between Scroll and Pages keeps the block too.
+  Focus moving onto another page (Tab, a note's reference) and a highlight opened from the rail turn to it. The pages are
+  clipped, never scrolled, so nothing can leave them half-turned. A turn the reader asks for slides (`--dur-slow`); a relayout
+  never moves, and with reduced motion (the system setting or Mini's own) no turn moves either. Find in page: while the typeset
+  page is shown, the Browser's find bar searches the article you are reading (`typesetFind.ts`, case ignored, starting at your
+  place) instead of the web page behind Reader, marks the match with the CSS Custom Highlight API where the engine has it, and
+  turns to its page (or scrolls to it). Highlights, margin notes, zoom and the length switch work as on the scrolling page.
+- Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
   in apps/reader/src/reading; sharing would mean moving the scale and CSS into ui/kit), pictures from other sites that refuse a
   canvas, and per-language hyphenation tuning beyond the browser's own `hyphens: auto`. The plain Reader still ignores the tab's
   zoom (only Typeset was in scope); the narrow-pane ragged-right rule is still a container query in root ems. Shortened text (Short,
   One line) has no notes, since the passages they belong to are gone until Full. Not yet looked at in a running Mini.
+- Not built for pages: page breaks are the engine's column breaks (headings kept with what follows, figures and code kept whole),
+  so there is no widow and orphan tuning beyond CSS, no running heads or folios on the page itself (the number is in the bar),
+  and no page-turn gesture beyond the wheel and keys. Pages and the spread have only been checked with a stand-in layout in tests
+  (jsdom lays nothing out), not yet in a running Mini; a long note floated into a page's margin near the foot of a page may be
+  pushed to the next page by the engine. Find in the plain Reader still searches the page behind it.
 - Code: apps/browser/src/core/reader.ts (`TYPESET_FETCH_SCRIPT`, `takeNotes`, `placeNotes`, figures), core/typeset.ts (scale,
-  `zoomedScale`, `marginFits`, justify rule, pieces, note placement), ui/Typeset.tsx (`pageZoom`, `zoom`), the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
-  highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
-  ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
+  `zoomedScale`, `marginFits`, justify rule, pieces, note placement), core/typesetPages.ts (`pageGeom`, `pageCount`, `pageAtX`,
+  `keyTurn`, `pageLabel`, `jumpPage`, `anchorAt`, `pageOfAnchor`, `findMatches`, `nextMatch`), ui/Typeset.tsx (`pageZoom`, `zoom`,
+  pages, keys, find), typesetFind.ts (the find bar's hook, used in ui/Main.tsx `runFind`), ui/Reader.tsx (`paged`, Layout), the
+  `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`, highlights.ts `typesetOn`; Labs entry in
+  ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts, core/typesetPages.test.ts,
+  ui/Typeset.test.tsx, ui/TypesetPages.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
 
 ## Fifteen seconds (`start.html#fifteen`; CRITIQUE row: mad-libs onboarding forms, Arc's first-run)
 - Switch: Settings › Labs › Fifteen seconds (`labs.fifteen`), off by default. With it off, setup's Welcome is unchanged.
@@ -588,8 +613,23 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   lens turns the site's rule with it. With fewer than two runnable engines (or none listed), the ring and the lens still show and
   both the switch and the tick say plainly that there is nothing to switch to. Private tabs never remember a site; a tab the Agent
   drives cannot be turned. "Engine options" opens the full engine menu (downloads, default for new tabs, repair).
-- Not built: the ring in the shell's top band itself (that needs a field in the `toolbar.state` contract and shell rendering); one
-  ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
+- In the shell's top band (follow-up): while the band carries the Browser's bar, the address field that wears the ring has stepped
+  aside, so the Browser says which engine draws the active pane's page in one optional `toolbar.state` field, `lens {id, kind,
+  name, label, site?}` (docs/CONTRACT.md § 5 "An app's bar in the top band"): `kind` is one of `builtin`, `webkit`, `chromium`, plus
+  the engine's short name and the same sentence its own ring says (which can name the site whose rule chose the engine, a host the
+  state's address already carries); nothing read from the page. It sends it only with `labsLens` on and
+  only for a web page. The shell checks it like the other fields (`parseLens` in sdk/types/toolbar.ts; an unknown kind, an empty
+  name or sentence, or one of the band's own ids drops the field and keeps the rest), and draws the domain pill with a 2 px ring in
+  the engine's peer hue (an outline in forced colours), drawn outside the pill with room of its own so it never covers the address,
+  plus a mark in the pill: a real button with the engine's name (always in its accessible name and tooltip, led by the name if the
+  app's sentence leaves it out) that sends `toolbar.item {id: "engine"}`, and the Browser opens its lens there. No pulse in the band,
+  so reduced motion has nothing to stop. No field, or the switch off: the pill is exactly as before. Code: `lensOf`,
+  `lensSentence`, `LensMark` in ui/shell/src/frame/BrowserBand.tsx, the `.bb-pill.lens*` and `.bb-lens*` rules in
+  frame/browserBand.css; `lens` in apps/browser/src/core/toolbar.ts and Main.tsx. Tests: state/toolbarModel.test.ts and
+  state/bridgeMsg.test.ts (the check), frame/browserBand.ui.test.ts (ring, name, keyboard, unknown kind, unchanged without it),
+  apps/browser core/toolbar.test.ts and ui/Main.lensBand.test.ts (the Browser publishes it only with the switch on, only on a
+  web page). Not yet looked at in a running Mini by this follow-up (the earlier Labs verify saw the band's ring and mark).
+- Not built: one ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
   site rules (unchanged); a tidy-up view of all site rules (ENG-07); per-site reasons ("this site needs Chromium for background
   blur") which would need site knowledge Mini does not have. Not yet looked at in a running Mini.
 - Code: apps/browser/src/engines/lens.ts (pure: colour, why, what changes, lenses offered, can a site remember), src/lens.ts
@@ -653,13 +693,30 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   today−7); no network, no model, no new worker call; it never writes a record. It is shown on the Patterns page alone: the two
   `private` widgets and the agent-callable `capital.analytics.weekly.v1` are untouched, so the sentences never appear where
   Capital's numbers are marked private. Capital has no in-app "hide numbers" mode to honour.
-- Not built: a Sentences/Numbers switch or hiding the table in a narrow pane (the sentences simply sit above the table); a
-  sentence in the widgets (they are private); comparing more than the week before; other languages (the templates are
-  English). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): off shows figures only; on, a sentence above the
-  figures whose number opens what it rests on; off again removes it.
-- Code: apps/capital/src/sentences.ts (pure rules and templates), src/PlainSentences.tsx, PatternsView.tsx (`data-ref` rows and
-  the lit row), App.tsx (setting followed live), the `.cw-*` rules in src/styles.css, manifest `settings`. Tests:
-  test/sentences.test.ts, test/ui.sentences.test.tsx.
+- Follow-up, the Sentences / Numbers switch (same `labsCapitalWords` switch, off by default): beside the page title, the kit's
+  segmented control (`Segmented`, label "Show": Both, Sentences, Numbers; arrow keys, Home and End move it). Both is the default
+  and is the page as before; Sentences shows the sentences alone (the recommendation line, tiles and lists go with the numbers);
+  Numbers shows the page as it is with the lab off. The choice is remembered on this device only, in Capital's own localStorage
+  (`capital.labsCapitalWords.view`); anything unreadable or unknown reads as Both, and a blocked store keeps it for the visit.
+- Narrow pane: when Capital's frame is 639px wide or less (`(max-width: 639px)`, followed live as the pane is resized), Both puts
+  the sentences first and folds the numbers under a "Show the numbers" disclosure ("Hide the numbers" when open); the switch
+  still works (Numbers shows them in full, Sentences shows none). The mock's other half, the table appearing only when there
+  is width, is this fold.
+- Sentence-to-row links: each sentence has a "Show rows" toggle (`aria-pressed`; a click on the sentence's words does the
+  same) that lights every row of the numbers the sentence was built from at once (`sentenceRows`: each figure's `ref`, once),
+  scrolls the first into view, unfolds the numbers in a narrow pane, and says "Lit in the numbers: Learning, Closed hours." in a
+  polite status line. Pressing it again, another sentence or Escape clears it; a number still lights its own one row. With
+  Sentences alone there are no rows on screen, so the toggle is not offered.
+- Not built: a sentence in the widgets (they are private); comparing more than the week before; other languages (the templates
+  are English); remembering whether the fold was open. The app catalog (packages/catalog.json) still carries the setting's
+  older description until the next repack. Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): off shows figures only;
+  on, a sentence above the figures whose number opens what it rests on; off again removes it (the e2e does not yet press the
+  switch, the fold or Show rows).
+- Code: apps/capital/src/sentences.ts (pure rules and templates, `sentenceRows`), src/wordsView.ts (the switch's choices, the
+  device store and the layout per choice and width), src/PlainSentences.tsx (Show rows, the status line), PatternsView.tsx (the
+  switch, the narrow fold, `data-ref` rows and the lit rows), App.tsx (setting followed live), the `.cw-*` rules in
+  src/styles.css, manifest `settings`. Tests: test/sentences.test.ts, test/ui.sentences.test.tsx, test/wordsView.test.ts,
+  test/ui.wordsview.test.tsx.
 
 ## The day as a river (apps hub, Labs `river`, Schedule's own `labsRiver`, off by default)
 
@@ -685,8 +742,7 @@ this build puts the value in words and in one safe write.
   device (the Team board read is Schedule's existing overlay read).
 - Motion: the decorative flow in the water stops under prefers-reduced-motion, Mini's reduced motion setting and in a
   hidden frame; the drift of now is a transition only where motion is welcome.
-- Not built: check-ins as buoys and the horizontal layout of the hub sketch; the "next two islands" compact form for a
-  narrow pane (the pane layout stacks the list above the river instead); a week of rivers; Focus and Capital times in the
+- Not built at first (see the follow-up below for buoys, the river across and the next two islands): a week of rivers; Focus and Capital times in the
   river (they stay in Day/Week); choosing a block length other than an hour; touch long-press drag (pick + Plan here works
   on touch). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs, a personal workspace): off, on, stones, free time
   in words, Plan here, Undo, off again; and in a team workspace of a throwaway Portal, where the planned block is an
@@ -696,6 +752,47 @@ this build puts the value in words and in one safe write.
   `riverTasks`), RiverView.tsx, App.tsx (the River view, `planTask`, `undoPlanned`), manifest.json (`labsRiver`), the
   `.river-*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
   apps/schedule/test/river.test.ts, river.ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+### Follow-up: buoys, the river across and the next two islands (same lab, still off by default)
+
+- Check-ins as buoys: Schedule has no check-in item of its own and this build adds no new source, so a check-in is
+  Schedule's shortest kind of event: one that lasts ten minutes or less (`BUOY_MINUTES`; events are at least five). It sits
+  on the river as a buoy (a small bell marker at its start, in the bank beside the stones), not as a stone: it does not
+  break open water ("6 hours 45 minutes free after 1:1 with Ama" still reads as one stretch past a 12:30 check-in), never
+  narrows the river, and is not an island. Each buoy is a button named "Check-in: Post check-in at 12:30 PM, 10 minutes",
+  and the side list gains a "Check-ins" heading. The river never moves or changes a buoy; like a stone, pressing it opens
+  the usual event dialog. A check-in belongs to the day it starts on.
+- The river across: "River runs: Down | Across" at the top of the side list (a tab strip, arrow keys move it). Across, time
+  runs left to right at 2px a minute, the hours sit above, lanes of overlapping stones stack, the banks of a narrowing are
+  top and bottom, buoys float along the bottom edge and "now" is an upright line. Dropping a task reads the drop's left
+  offset instead of its top. The choice is kept in `storage.kv` under `schedule:riverLayout` on this device only. A narrow
+  pane (560px or less, the same width the pane layout already uses) always runs down and does not offer the choice.
+  Planning (drag, or pick and Plan here) and Undo are the same code in both directions. The decorative flow runs sideways
+  across and stops under the same reduced-motion, Mini-setting and hidden-frame rules (rules for `.river-view.across`
+  outrank the one that names the sideways flow); now's drift is a transition of top or left only where motion is welcome.
+- The next two islands: just now, the next two islands of today (events that are not check-ins; the one running now
+  counts as the first) and the water between them in words: "45 minutes free before Design review", "Design review and
+  1:1 with Ama overlap for 30 minutes", "30 minutes free between …", "… starts right after …", "Nothing after … today", or
+  "No islands left today. The rest of the river is yours." It is about now whatever day the river shows. In a narrow
+  pane it comes first and the whole day (tasks, Plan here, the river) is behind "Show the whole day"; an island opens the
+  usual dialog. Schedule already has a widget, so while the lab is on the Up next widget becomes "Next two islands" (the
+  worker reads `labsRiver` from its settings): its rows are the two islands, marked private as before, and its words
+  name no event ("45 minutes free before the next island", "30 minutes free between them"), so nothing more shows while
+  Mini is locked or shared. With the lab off the widget is Up next, unchanged.
+- Safety: nothing new is written except the layout choice on this device; no new source is read; the widget reads the
+  same local keys as before.
+- Not built: Due dates as flags on the river (the sketch's second marker row; tasks stay in the side list); calling
+  events check-ins by anything but their length (a 15-minute standup is an island); a check-in from the Check-in app's
+  own recurring checks (that would be a new source for Schedule); the compact form at another width than 560px; the
+  widget's gallery preview still shows Up next. packages/catalog.json is not repacked here.
+- Code: apps/schedule/src/river.ts (`isBuoy`, `buoysOf`, `buoyLabel`, `parseLayout`, `layoutFor`, `LAYOUT_KEY`,
+  `nextIslands`, `islandsWords`), RiverView.tsx (buoys, the across geometry, `NextIslands`), App.tsx (the remembered
+  direction, today's occurrences), widgets.ts (`islandsWidget`), worker.ts, manifest.json (setting and widget wording),
+  the `.river-buoy`, `.river-view.across`, `.river-compact` and `.river-isle` rules in styles.css; the Labs sentence in
+  ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests: apps/schedule/test/river.test.ts
+  (buoys, layout, islands, motion across), river.ui.test.tsx (buoy name and dialog, across with Plan here and Undo, the
+  remembered direction, the narrow pane, keyboard direction, drop across), widgets.test.ts (the islands widget and the
+  worker's switch).
 
 ## Memory as a notebook (`agent.html`; CRITIQUE row: ChatGPT/Claude memory manager. Injection hold is a good detail, not a new idea.)
 
