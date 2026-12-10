@@ -56,6 +56,9 @@ const TYPING_TIMEOUT: Duration = Duration::from_secs(3);
 /// tick every poll gives the bridge (`accept`) cannot be held up by a platform that never answers.
 const POLL_LIMIT: Duration = Duration::from_secs(60);
 const BACKOFF_FIRST: Duration = Duration::from_secs(2);
+/// A poll that brought nothing is not followed by the next sooner than this after it began: a platform (or a
+/// portal) that answers an empty poll at once, instead of waiting for news, is not asked in a spin.
+const EMPTY_POLL_EVERY: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 /// Longest wait before the one retry of a rate-limited send.
 const MAX_SEND_WAIT: Duration = Duration::from_secs(30);
@@ -759,6 +762,7 @@ async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut wat
     backoff = BACKOFF_FIRST;
     loop {
         let cursor = lock(&slot.inner).state.cursor.clone();
+        let began = tokio::time::Instant::now();
         let poll = poll_within(POLL_LIMIT, slot.adapter.poll(&token, cursor.as_deref()));
         let Some(result) = unless_interrupted(stop, reload, poll).await else {
             return Ended::Interrupted;
@@ -766,7 +770,13 @@ async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut wat
         match result {
             Ok(batch) => {
                 backoff = BACKOFF_FIRST;
+                let nothing = batch.messages.is_empty();
                 accept(link, batch).await;
+                // A long poll that waited is already past this, and a batch with messages never waits.
+                let early = EMPTY_POLL_EVERY.saturating_sub(began.elapsed());
+                if nothing && !early.is_zero() && unless_interrupted(stop, reload, tokio::time::sleep(early)).await.is_none() {
+                    return Ended::Interrupted;
+                }
             }
             Err(e) => {
                 if let Some(ended) = setback(link, stop, reload, e, &mut backoff).await {
@@ -778,8 +788,8 @@ async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut wat
 }
 
 /// What a failed platform call means for the session. `Some` ends it: a rejected token stops the channel
-/// until it is reconfigured; anything else waits (2 s doubling to 60 s, or as long as the platform says, up
-/// to `MAX_RETRY_AFTER`).
+/// until it is reconfigured; anything else waits (2 s doubling to 60 s, or as long as the platform says,
+/// from 2 s up to `MAX_RETRY_AFTER`).
 async fn setback(
     link: &Link,
     stop: &mut watch::Receiver<bool>,
@@ -804,7 +814,8 @@ async fn setback(
 fn wait_after(error: &ChannelError, backoff: &mut Duration) -> Option<Duration> {
     match error {
         ChannelError::Unauthorized => None,
-        ChannelError::RateLimited { retry_after } => Some((*retry_after).min(MAX_RETRY_AFTER)),
+        // Never less than the first backoff step: "retry after no time", said for ever, would be a spin.
+        ChannelError::RateLimited { retry_after } => Some((*retry_after).clamp(BACKOFF_FIRST, MAX_RETRY_AFTER)),
         ChannelError::Transient(_) => {
             let wait = *backoff;
             *backoff = (wait * 2).min(BACKOFF_MAX);
@@ -1363,6 +1374,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_platform_that_says_to_retry_at_once_is_not_polled_in_a_spin() {
+        let rig = rig().await;
+        lock(&rig.adapter.polls).extend((0..20).map(|_| Err(ChannelError::RateLimited { retry_after: Duration::ZERO })));
+        let task = tokio::spawn(run(rig.link.clone()));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(rig.adapter.polled.load(Ordering::SeqCst), 1, "the loop spun on a rate limit of no time");
+        rig.stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_millis(500), task).await.expect("the wait is given up at stop").unwrap();
+    }
+
+    #[tokio::test]
+    async fn empty_polls_that_come_straight_back_are_about_a_second_apart() {
+        let rig = rig().await;
+        lock(&rig.adapter.polls).extend((0..20).map(|_| Ok(Batch::default())));
+        let task = tokio::spawn(run(rig.link.clone()));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(rig.adapter.polled.load(Ordering::SeqCst), 1, "the loop spun on a platform that does not wait");
+        // And it does go on.
+        until("the next poll", || rig.adapter.polled.load(Ordering::SeqCst) == 2).await;
+        rig.stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_millis(500), task).await.expect("the wait is given up at stop").unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_poll_with_messages_is_followed_by_the_next_at_once() {
+        let rig = rig().await;
+        lock(&rig.adapter.polls).extend([Ok(batch([message("1", "eve", "one")])), Ok(batch([message("2", "eve", "two")]))]);
+        let task = tokio::spawn(run(rig.link.clone()));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(rig.adapter.polled.load(Ordering::SeqCst), 3, "a batch with messages was held back");
+        rig.stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task).await.expect("the poll loop ends at stop").unwrap();
+    }
+
+    #[tokio::test]
     async fn stop_abandons_a_long_poll_and_a_running_ask() {
         let (runner, _gate) = gated();
         let rig = rig_with(runner).await;
@@ -1495,6 +1541,9 @@ mod tests {
         assert_eq!(wait_after(&day, &mut backoff), Some(Duration::from_secs(300)), "a platform cannot park the channel for a day");
         assert_eq!(wait_after(&ChannelError::RateLimited { retry_after: Duration::from_secs(7) }, &mut backoff), Some(Duration::from_secs(7)));
         assert_eq!(backoff, BACKOFF_FIRST, "a rate limit is not a failure to back off from");
+        for none in [Duration::ZERO, Duration::from_millis(1), Duration::from_secs(1)] {
+            assert_eq!(wait_after(&ChannelError::RateLimited { retry_after: none }, &mut backoff), Some(BACKOFF_FIRST), "{none:?} is no wait at all");
+        }
         let waits: Vec<u64> = (0..7).filter_map(|_| wait_after(&ChannelError::Transient("down".into()), &mut backoff)).map(|wait| wait.as_secs()).collect();
         assert_eq!(waits, vec![2, 4, 8, 16, 32, 60, 60]);
         assert_eq!(wait_after(&ChannelError::Unauthorized, &mut backoff), None);
