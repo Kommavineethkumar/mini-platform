@@ -31,9 +31,15 @@ describe("sidebar entry kin: the type", () => {
     const e: SidebarEntry = { id: "t2", kind: "tab", title: "B", from: [link] };
     expect(checkEntryKin(JSON.parse(JSON.stringify(e)))).toEqual({ ok: true, from: [link] });
   });
-  it("knows the three relations of v1 and the cap of three", () => {
-    expect([...KIN_RELS]).toEqual(["opened", "found", "cites"]);
+  it("knows the four relations it keeps and the cap of three", () => {
+    expect([...KIN_RELS]).toEqual(["opened", "found", "made", "cites"]);
     expect(MAX_KIN_LINKS).toBe(3);
+  });
+  it("keeps a made link like a found one: same app or another, never to itself, never on a private row", () => {
+    const made: KinLink = { rel: "made", id: "c1", appId: "dev.mini.agent" };
+    expect(checkEntryKin({ id: "n1", kind: "item", title: "Plan", from: [made] })).toEqual({ ok: true, from: [made] });
+    expect(checkEntryKin({ id: "c1", kind: "item", title: "Plan", from: [{ rel: "made", id: "c1" }] })).toEqual({ ok: true });
+    expect(checkEntryKin({ id: "n1", kind: "item", title: "Plan", private: true, from: [made] })).toEqual({ ok: true });
   });
   it("refuses something that is not an entry", () => {
     expect(checkEntryKin(null).ok).toBe(false);

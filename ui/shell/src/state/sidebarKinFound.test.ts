@@ -18,7 +18,7 @@ const found: SbEntry = { appId: "dev.mini.agent", id: "found:r1:0", kind: "item"
 beforeEach(() => { apps.value = [app("dev.mini.agent")]; sidebarEntries.value = [chat, found]; });
 afterEach(() => { labKin.value = false; });
 
-describe("found rows and the Kin switch", () => {
+describe("found and made rows and the Kin switch", () => {
   it("leaves found rows out while Kin is off", () => {
     labKin.value = false;
     expect(entries.value.map((e) => e.id)).toEqual(["c1"]);
@@ -27,8 +27,19 @@ describe("found rows and the Kin switch", () => {
     labKin.value = true;
     expect(entries.value.map((e) => e.id)).toEqual(["c1", "found:r1:0"]);
   });
-  it("only counts a row as kin-only when every link is a found link", () => {
+  it("waits for the switch with a made row too (a file the run created)", () => {
+    const made: SbEntry = { ...found, id: "found:r1:f0", title: "plan.md", subtitle: "Made in Trip plan", from: [{ rel: "made", id: "c1" }] };
+    sidebarEntries.value = [chat, made];
+    labKin.value = false;
+    expect(entries.value.map((e) => e.id)).toEqual(["c1"]);
+    labKin.value = true;
+    expect(entries.value.map((e) => e.id)).toEqual(["c1", "found:r1:f0"]);
+  });
+  it("only counts a row as kin-only when every link is a found or made link", () => {
     expect(kinOnlyRow(found)).toBe(true);
+    expect(kinOnlyRow({ ...found, from: [{ rel: "made", id: "c1" }] })).toBe(true);
+    expect(kinOnlyRow({ ...found, from: [{ rel: "made", id: "c1" }, { rel: "found", id: "c1" }] })).toBe(true);
+    expect(kinOnlyRow({ ...found, from: [{ rel: "made", id: "c1" }, { rel: "opened", id: "t1" }] })).toBe(false);
     expect(kinOnlyRow({ ...found, from: [{ rel: "found", id: "c1" }, { rel: "cites", id: "n2" }] } as SbEntry)).toBe(false);
     expect(kinOnlyRow({ ...found, id: "n9" })).toBe(false);
     expect(kinOnlyRow(chat)).toBe(false);

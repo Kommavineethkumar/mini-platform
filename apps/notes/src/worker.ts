@@ -343,6 +343,20 @@ export function captureSource(kinFrom: unknown, actor: unknown): NoteSource | un
   return link?.appId ? { appId: link.appId, id: link.id } : undefined;
 }
 
+/**
+ * The chat a note an agent run creates was made by (Kin `made`): only when the host delivered the call from an agent run
+ * (`actor.kind === "agent"`, with the app the host stamped) and `kinFrom` named an entry id of that app. Mini's Agent fills
+ * it in from its guard with the run's own chat, never from what the model wrote; the app is never taken from the data. A
+ * person, another app (a capture, `captureSource`) or Notes itself names none, and an id the host's rule refuses is dropped,
+ * so a create never fails over it. The same rule as the Browser's `found` tabs (apps/browser/src/core/kinFound.ts).
+ */
+export function makerOf(kinFrom: unknown, actor: unknown): NoteSource | undefined {
+  const a = actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  if (a?.kind !== "agent" || typeof a.appId !== "string" || a.appId.trim() === APP_ID || typeof kinFrom !== "string") return undefined;
+  const link = kinSourceOf({ [KIN_SOURCE_FIELD]: { id: kinFrom, appId: a.appId } });
+  return link?.appId ? { appId: link.appId, id: link.id } : undefined;
+}
+
 const IN_TRASH = "That note is in Trash. Restore it to change it.";
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
@@ -380,7 +394,9 @@ export default defineWorker<NotesActions>({
     const now = Date.now();
     // Kin: a capture from another app keeps the entry it was saved from (ids only), when that app named one.
     const source = captureSource(input?.kinFrom, ctx.actor);
-    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}) };
+    // Kin: a note an agent run created keeps the chat that made it (ids only), when the run's guard named one.
+    const madeBy = makerOf(input?.kinFrom, ctx.actor);
+    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}) };
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
     if (note.pinned) await publishPinned(ctx);

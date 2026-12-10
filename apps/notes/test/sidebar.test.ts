@@ -145,3 +145,64 @@ describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `
     expect(own.note).not.toHaveProperty("source");
   });
 });
+
+describe("Kin: a note an Agent run created is made by its chat (CONTRACT § 3.4 `made`, `notes.create.v1` `kinFrom`)", () => {
+  const agent = { kind: "agent", runId: "r1", appId: "dev.mini.agent" };
+
+  it("keeps the maker only from an agent run's call, with the app the host stamped, ids only", async () => {
+    const { makerOf, captureSource } = await import("../src/worker");
+    expect(makerOf(" c1 ", agent)).toEqual({ appId: "dev.mini.agent", id: "c1" });
+    expect(makerOf("c1", { kind: "user" })).toBeUndefined();
+    expect(makerOf("c1", { kind: "app", appId: "dev.mini.browser" })).toBeUndefined();
+    expect(makerOf("c1", { kind: "external", agentId: "x", name: "X" })).toBeUndefined();
+    expect(makerOf("c1", { kind: "agent", runId: "r1" })).toBeUndefined();
+    expect(makerOf("c1", { kind: "agent", runId: "r1", appId: "dev.mini.notes" })).toBeUndefined();
+    expect(makerOf("", agent)).toBeUndefined();
+    expect(makerOf(7, agent)).toBeUndefined();
+    expect(makerOf({ id: "c1", appId: "dev.mini.browser" }, agent)).toBeUndefined();
+    expect(makerOf("x".repeat(257), agent)).toBeUndefined();
+    expect(makerOf(undefined, agent)).toBeUndefined();
+    // An agent's call is never a capture, and an app's capture is never made by it.
+    expect(captureSource("c1", agent)).toBeUndefined();
+  });
+
+  it("publishes the maker first, then the notes it links, at most three, and the host keeps it unchanged", async () => {
+    const { checkEntryKin } = await import("@mini/types");
+    const e = sidebarEntries([
+      n("plan", "Queue plan\n[[A]] [[B]] [[C]]", { pinned: true, updatedAt: 9, madeBy: { appId: "dev.mini.agent", id: "c1" } }),
+      ...["A", "B", "C"].map((t, i) => n(t.toLowerCase(), t, { pinned: true, updatedAt: i + 1 })),
+    ]);
+    const plan = e.find((x) => x.id === "plan");
+    if (!plan) throw new Error("the note has no row");
+    expect(plan.from).toEqual([{ rel: "made", id: "c1", appId: "dev.mini.agent" }, { rel: "cites", id: "a" }, { rel: "cites", id: "b" }]);
+    expect(checkEntryKin(plan)).toEqual({ ok: true, from: plan.from });
+    expect(sidebarEntries([n("loose", "Queue plan", { madeBy: { appId: "dev.mini.agent", id: "c1" } })])).toEqual([]);
+  });
+
+  it("stores the chat on a note an agent run creates, publishes it once pinned, and keeps it through edits; a person's note keeps none", async () => {
+    const f = fakeCtx();
+    const published: SidebarEntry[][] = [];
+    const base = f.ctx.cap.bind(f.ctx);
+    f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
+      return base(capability, op, args);
+    }) as WorkerCtx["cap"];
+    const w = worker;
+    f.ctx.actor = agent as never;
+    const { id, note } = await w["notes.create.v1"]({ text: "Queue plan\n\n- ring buffer", kinFrom: "c1", pinned: true }, f.ctx);
+    expect(note.madeBy).toEqual({ appId: "dev.mini.agent", id: "c1" });
+    expect(note).not.toHaveProperty("source");
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "made", id: "c1", appId: "dev.mini.agent" }]);
+    f.ctx.actor = { kind: "user" };
+    await w["notes.update.v1"]({ id, text: "Queue plan, rewritten" }, f.ctx);
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "made", id: "c1", appId: "dev.mini.agent" }]);
+    // A note an agent run creates without a chat named (a run walled in a Room) keeps none.
+    f.ctx.actor = agent as never;
+    const quiet = await w["notes.create.v1"]({ text: "Quiet", pinned: true }, f.ctx);
+    expect(quiet.note).not.toHaveProperty("madeBy");
+    f.ctx.actor = { kind: "user" };
+    const own = await w["notes.create.v1"]({ text: "Mine", kinFrom: "c1", pinned: true }, f.ctx);
+    expect(own.note).not.toHaveProperty("madeBy");
+    expect(published.at(-1)?.find((x) => x.id === own.id)).not.toHaveProperty("from");
+  });
+});
