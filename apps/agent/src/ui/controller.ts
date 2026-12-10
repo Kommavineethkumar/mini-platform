@@ -82,7 +82,7 @@ import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackC
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
-import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
+import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
@@ -4587,6 +4587,11 @@ export class Controller {
   /** What rewinding to just before message `itemId` would take back, checked without changing anything. */
   previewRewind(itemId: string): Promise<ReplayPreview> {
     return previewReplay(this.replayHost(), itemId);
+  }
+
+  /** The scrubber's check of which set-aside steps their own apps can take back (reads only). */
+  checkRewindApps(itemId: string): Promise<AppTakeBackCheck> {
+    return checkRewindApps(this.replayHost(), itemId);
   }
 
   /**
