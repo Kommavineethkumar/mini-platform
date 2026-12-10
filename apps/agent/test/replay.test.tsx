@@ -767,6 +767,38 @@ describe("Replay: keep some files as they are", () => {
     expect(userIds(c)).toEqual(["m1", "i1"]);
   });
 
+  it("rejects an old timeline turn and honors a last-second file exclusion", async () => {
+    const { c, files, writes } = await setupTwo();
+    const rewind = c.rewindToMessage.bind(c);
+    const calls: unknown[] = [];
+    c.rewindToMessage = (id, choice) => { calls.push([id, choice]); return rewind(id, choice); };
+    await show(c);
+    await click(btn("Replay"));
+    await settleUntil(() => !!slider());
+    await key(must(slider(), "slider"), "ArrowLeft");
+    const stale = must(btn("Rewind to here"), "old rewind");
+    await act(() => {
+      must(slider(), "slider").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      stale.click();
+    });
+    expect(calls).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+
+    await key(must(slider(), "slider"), "ArrowLeft");
+    const side = must(root.querySelector(".ag-replay-side"), "side list");
+    const keepFile = must(box(side, "src/a.ts"), "file checkbox");
+    const confirm = must(btn("Rewind to here"), "rewind after review");
+    await act(() => {
+      keepFile.checked = false;
+      keepFile.dispatchEvent(new Event("change", { bubbles: true }));
+      confirm.click();
+    });
+    await settleUntil(() => files.get("src/b.ts") === "b1");
+    expect(calls).toEqual([["m2", { keep: ["src/a.ts"] }]]);
+    expect(files.get("src/a.ts")).toBe("v2");
+  });
+
   it("the scrubber's side list has the same boxes, and Rewind to here keeps what was unticked", async () => {
     const { c, files } = await setupTwo();
     const rewind = c.rewindToMessage.bind(c);

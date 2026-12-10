@@ -63,14 +63,23 @@ export interface ReplayScrubberProps {
 export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }: ReplayScrubberProps) {
   const turns = useMemo(() => replayTurns(conv), [conv.items]);
   const total = turns.length;
-  const [turn, setTurn] = useState(focus?.turn ?? total);
+  const turnNow = useRef(focus?.turn ?? total);
+  const [turn, setTurn] = useState(turnNow.current);
+  const selectTurn = (next: number) => { turnNow.current = next; setTurn(next); };
   const [busy, setBusy] = useState(false);
   const action = useRef<"ready" | "rewinding" | "closed">("ready");
   useLayoutEffect(() => () => { action.current = "closed"; }, []);
   const [error, setError] = useState("");
   /** Files the person unticked: kept as they are now by "Rewind to here", at whichever turn. */
-  const [keep, setKeep] = useState<ReadonlySet<string>>(() => new Set());
-  const toggle = (label: string, back: boolean) => setKeep((k) => { const n = new Set(k); if (back) n.delete(label); else n.add(label); return n; });
+  const keepNow = useRef<ReadonlySet<string>>(new Set());
+  const [keep, setKeep] = useState(keepNow.current);
+  const toggle = (label: string, back: boolean) => {
+    if (action.current !== "ready") return;
+    const next = new Set(keepNow.current);
+    if (back) next.delete(label); else next.add(label);
+    keepNow.current = next;
+    setKeep(next);
+  };
   const root = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; el: HTMLElement } | null>(null);
   const k = Math.max(1, Math.min(total, turn));
@@ -115,7 +124,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   useEffect(() => {
     if (!focus) return;
     setError("");
-    setTurn(Math.max(1, Math.min(total, focus.turn)));
+    selectTurn(Math.max(1, Math.min(total, focus.turn)));
     if (!focus.rewind) return;
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
     raf(() => [...(root.current?.querySelectorAll<HTMLButtonElement>(".mk-rewind button") ?? [])].find((b) => !b.disabled && b.textContent?.trim() === "Rewind to here")?.focus());
@@ -123,7 +132,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   // The kit's value text adds a relative time; the turn and its message are what a screen reader should hear.
   useLayoutEffect(() => { root.current?.querySelector('[role="slider"]')?.setAttribute("aria-valuetext", value); });
 
-  const pick = (i: number) => { setError(""); setTurn(Math.max(1, Math.min(total, i + 1))); };
+  const pick = (i: number) => { setError(""); selectTurn(Math.max(1, Math.min(total, i + 1))); };
   const fromPointer = (e: PointerEvent, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
     if (!r.width || total < 2) return;
@@ -146,12 +155,12 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   };
   const rewind = async () => {
     const id = point?.rewindItemId;
-    if (!id || action.current !== "ready") return;
+    if (!id || action.current !== "ready" || k !== Math.max(1, Math.min(total, turnNow.current))) return;
     if (locked) { setError("Wait for the run to finish first."); return; }
     action.current = "rewinding";
     setBusy(true);
     setError("");
-    const kept = (point?.files ?? []).filter((f) => f.changedIn !== undefined && keep.has(f.label)).map((f) => f.label);
+    const kept = (point?.files ?? []).filter((f) => f.changedIn !== undefined && keepNow.current.has(f.label)).map((f) => f.label);
     const r = await c.rewindToMessage(id, { keep: kept }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
     if (action.current !== "rewinding") return;
     action.current = "ready";
