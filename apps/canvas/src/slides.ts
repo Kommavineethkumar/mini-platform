@@ -1,10 +1,8 @@
 // Presenting frames as slides: which frames, in what order, and where Next and Back go. Pure; the component is
-// PresentMode.tsx. The order is the layers tree's: the board's top-level frames as `buildTree` orders them. Nothing
-// here writes to the document, and what is skipped is the presenter's own, held in the component's state.
-//
-// Follow the presenter (not built): `PresentState` is all a follower would need. Publishing it through presence
-// (`room.setPresence({ present: state })`) and feeding a peer's copy to `slideAt` is the whole of it.
-import type { Doc, ShapeId, Tree } from "./model";
+// PresentMode.tsx. The order is the layers tree's: the board's top-level frames as `buildTree` orders them. Where a
+// show stands is the presenter's own and never written; which frames are skipped is the board's (`BoxShape.skip`),
+// so the deck is the same for everyone and is still there after a reload.
+import { isBox, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 
 /** Where a presentation stands. Small and serialisable on purpose (see the note on following above). */
 export interface PresentState { slide: ShapeId | null; index: number }
@@ -44,11 +42,16 @@ export function startSlide(slides: readonly ShapeId[], from?: ShapeId | null): P
   return slideAt(slides, { slide: from ?? null, index: 0 });
 }
 
-/** The skipped set after the toggle for `id`. */
-export function toggleSkip(skipped: ReadonlySet<ShapeId>, id: ShapeId): Set<ShapeId> {
-  const next = new Set(skipped);
-  if (!next.delete(id)) next.add(id);
-  return next;
+/** The frames of the deck the board says to pass over (`BoxShape.skip`). */
+export function slidesSkipped(doc: Doc, order: readonly ShapeId[]): Set<ShapeId> {
+  return new Set(order.filter((id) => { const s = doc.get(id); return !!s && isBox(s) && s.skip === true; }));
+}
+
+/** The change that skips the frame `id`, or shows it again when it is skipped: one undo step. None when it is no frame. */
+export function toggleSkip(doc: Doc, id: ShapeId): DocOp[] {
+  const s = doc.get(id);
+  if (!s || !isBox(s) || s.kind !== "frame") return [];
+  return [{ op: "update", id, patch: { skip: s.skip !== true } }];
 }
 
 /** "2 of 5", or the words for an empty deck. */

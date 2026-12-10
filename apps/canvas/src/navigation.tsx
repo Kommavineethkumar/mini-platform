@@ -14,9 +14,9 @@ import { CommandMenu } from "./CommandMenu";
 import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
 import { LINK_GONE, encodeLink, linkOfParams, resolveLink, type LinkTarget } from "./links";
-import type { Doc, ShapeId, Tree } from "./model";
+import type { Doc, DocOp, ShapeId, Tree } from "./model";
 import { PresentMode } from "./PresentMode";
-import { slideOrder, type PresentState } from "./slides";
+import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
 import type { Tool, Viewport } from "./tools";
 import "./navigation.css";
 
@@ -36,6 +36,8 @@ export interface NavigationHost {
   viewport: () => Viewport;
   setViewport: (v: Viewport, immediate?: boolean) => void;
   setSelection: (ids: ShapeId[]) => void;
+  /** Change the board, as one undo step. False when nothing was written (a view-only board). */
+  commit: (ops: DocOp[]) => boolean;
   zoom: { min: number; max: number };
   /** The copy board this view shows, or null for the shared board. */
   board: string | null;
@@ -247,7 +249,8 @@ export function useNavigation(host: NavigationHost): Navigation {
   const overlay = (
     <>
       {show && (
-        <PresentMode order={order} name={name} from={show.from} onExit={leave}
+        <PresentMode order={order} skipped={slidesSkipped(doc, order)} name={name} from={show.from} onExit={leave}
+          onSkip={host.readOnly ? undefined : (id) => { live.current.commit(toggleSkip(live.current.layout().doc, id)); }}
           onSlide={(s) => { slide.current = s; setSlideTick((n) => n + 1); }} />
       )}
       {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => setMenuOpen(false)} />}

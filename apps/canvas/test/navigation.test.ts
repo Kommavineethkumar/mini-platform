@@ -5,8 +5,8 @@ import { boardCommands, frameCommands, registerAll, type BoardActions } from "..
 import { createRegistry, fuzzyScore, menuRows, needsEditableSelection, needsSelection, pushRecent, readRecents, RECENT_MAX, type Command, type CommandContext } from "../src/commands";
 import { boundsOfAll, fitViewport, worldBounds } from "../src/fit";
 import { decodeLink, encodeLink, linkOfParams, linkParams, LINK_MAX_TARGETS, resolveLink } from "../src/links";
-import { buildTree, transact, type Doc, type BoxShape, type Shape, type ShapeId } from "../src/model";
-import { slideAt, slideCount, slideOrder, slidesShown, startSlide, stepSlide, toggleSkip } from "../src/slides";
+import { buildTree, transact, validShape, type Doc, type BoxShape, type Shape, type ShapeId } from "../src/model";
+import { slideAt, slideCount, slideOrder, slidesShown, slidesSkipped, startSlide, stepSlide, toggleSkip } from "../src/slides";
 import { Layout } from "../src/spatial";
 
 const shape = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
@@ -150,12 +150,34 @@ describe("slides", () => {
     expect(order).toEqual(["a1:2", "a1:1", "a1:5"]);
   });
   it("leaves out the skipped frames and steps over them", () => {
-    const shown = slidesShown(order, toggleSkip(new Set(), id("a1:1")));
+    const skipping = transact(doc, toggleSkip(doc, id("a1:1"))).doc;
+    expect([...slidesSkipped(skipping, order)]).toEqual(["a1:1"]);
+    const shown = slidesShown(order, slidesSkipped(skipping, order));
     expect(shown).toEqual(["a1:2", "a1:5"]);
     const first = startSlide(shown);
     expect(first).toEqual({ slide: "a1:2", index: 0 });
     expect(stepSlide(shown, first, 1)).toEqual({ slide: "a1:5", index: 1 });
-    expect(toggleSkip(toggleSkip(new Set(), id("a1:1")), id("a1:1")).size).toBe(0);
+  });
+  it("keeps what is skipped on the frame, as one step that undoes, and only on a frame", () => {
+    const t = transact(doc, toggleSkip(doc, id("a1:1")));
+    expect((t.doc.get(id("a1:1")) as BoxShape).skip).toBe(true);
+    expect(slidesSkipped(transact(t.doc, t.inverse).doc, order).size).toBe(0);
+    expect(slidesSkipped(transact(t.doc, toggleSkip(t.doc, id("a1:1"))).doc, order).size).toBe(0);
+    expect(toggleSkip(doc, id("a1:3"))).toEqual([]);
+    expect(toggleSkip(doc, id("a9:9"))).toEqual([]);
+  });
+  it("is safe beside a build without the field: the shape is valid there, and its edits keep the mark", () => {
+    const frame = shape({ kind: "frame", skip: true });
+    expect(validShape("a1:1", frame)).toBeNull();
+    expect(validShape("a1:1", shape({ kind: "frame", skip: false }))).toBeNull();
+    expect(validShape("a1:1", { ...frame, skip: "yes" })).toMatch(/skip/);
+    // What an older build does with it: a box may carry a field its validator does not know (only connectors are
+    // checked key by key), and an update merges into the stored shape, so a move there does not show the frame again.
+    expect(validShape("a1:1", { ...shape({ kind: "frame" }), fromALaterBuild: true })).toBeNull();
+    const moved = transact(docOf([["a1:1", frame]]), [{ op: "update", id: id("a1:1"), patch: { x: 40 } }]).doc;
+    expect(moved.get(id("a1:1"))).toMatchObject({ x: 40, skip: true });
+    // And a frame written by one has no mark: it is shown.
+    expect(slidesSkipped(doc, order).size).toBe(0);
   });
   it("stops at either end and starts on the chosen frame when it is a slide", () => {
     expect(stepSlide(order, startSlide(order), -1).index).toBe(0);

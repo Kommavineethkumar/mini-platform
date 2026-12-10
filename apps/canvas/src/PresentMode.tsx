@@ -1,15 +1,19 @@
 // Present mode: the board's top-level frames as slides (slides.ts), one at a time, over the stage with the editing
-// chrome hidden. Local and read-only: it only asks its owner to move the viewport, and its layer takes the pointer
-// so nothing under it can be drawn or dragged. Teammates keep editing; the canvas under the layer keeps painting.
+// chrome hidden. It only asks its owner to move the viewport and, for someone who can edit, to skip a frame (the one
+// thing here that changes the board); its layer takes the pointer so nothing under it can be drawn or dragged. Teammates keep editing; the canvas under the layer keeps painting.
 // Right, Down, Space, Page Down and Enter go on; Left, Up and Page Up go back; Home and End jump; Escape leaves.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton } from "@mini/kit";
 import type { ShapeId } from "./model";
-import { slideAt, slideCount, slidesShown, stepSlide, toggleSkip, type PresentState } from "./slides";
+import { slideAt, slideCount, slidesShown, stepSlide, type PresentState } from "./slides";
 
 export interface PresentModeProps {
   /** Every top-level frame in layers order (`slideOrder`), as the board stands now. */
   order: readonly ShapeId[];
+  /** The frames of `order` the board says to pass over (`slidesSkipped`). */
+  skipped: ReadonlySet<ShapeId>;
+  /** Skip the frame, or show it again: a change to the board. Absent when this person cannot edit it. */
+  onSkip?: ((id: ShapeId) => void) | undefined;
   name: (id: ShapeId) => string;
   /** Where to begin, when that frame is in the deck. */
   from?: ShapeId | null;
@@ -27,9 +31,8 @@ const canFullscreen = (el: HTMLElement | null): el is HTMLElement => {
   return !!el && !!doc && doc.fullscreenEnabled === true && typeof el.requestFullscreen === "function";
 };
 
-export function PresentMode({ order, name, from = null, onSlide, onExit }: PresentModeProps) {
-  // The presenter's own: which frames to pass over, and where the show stands. Neither is written anywhere.
-  const [skipped, setSkipped] = useState<ReadonlySet<ShapeId>>(() => new Set());
+export function PresentMode({ order, skipped, onSkip, name, from = null, onSlide, onExit }: PresentModeProps) {
+  // The presenter's own, and written nowhere: where the show stands.
   const [state, setState] = useState<PresentState>(() => ({ slide: from, index: 0 }));
   const [deckOpen, setDeckOpen] = useState(false);
   const [full, setFull] = useState(false);
@@ -114,13 +117,14 @@ export function PresentMode({ order, name, from = null, onSlide, onExit }: Prese
             return (
               <li key={id} data-current={id === here.slide ? "" : undefined}>
                 <label>
-                  <input type="checkbox" checked={on} aria-label={`Show ${name(id)}`} onChange={() => setSkipped((s) => toggleSkip(s, id))} />
+                  <input type="checkbox" checked={on} disabled={!onSkip} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={() => onSkip?.(id)} />
                   <span>{name(id)}</span>
                 </label>
                 {!on && <span class="canvas-present-skipped">Skipped</span>}
               </li>
             );
           })}
+          {!onSkip && <li id="canvas-present-fixed" class="canvas-present-skipped">Which frames are shown is set on the board. You can view it but not change it.</li>}
         </ul>
       )}
       <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">

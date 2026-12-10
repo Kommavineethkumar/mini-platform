@@ -31,6 +31,12 @@ export interface BoxShape {
    * `folded` hides the branch under the node. A build that does not know the field keeps it and draws plain shapes.
    */
   mind?: MindMark;
+  /**
+   * Set on a top-level frame that is passed over when the board is presented (slides.ts); `false` and absent mean the
+   * same. It is the board's, so everyone presents the same deck. A build that does not know the field keeps it (an
+   * update merges into the stored shape) and presents every frame.
+   */
+  skip?: boolean;
 }
 
 export const MIND_DIRS = ["both", "right", "left", "down", "up"] as const;
@@ -127,6 +133,7 @@ export function validShape(id: string, value: unknown): string | null {
   if (!FILLS.includes(s.fill as Fill) || !FILLS.includes(s.stroke as Fill)) return "unknown fill";
   if (s.text !== undefined && (typeof s.text !== "string" || s.text.length > MAX_TEXT)) return "the text is too long";
   if (s.mind !== undefined && !validMind(s.mind)) return "the mind map mark is {dir?, folded?}";
+  if (s.skip !== undefined && typeof s.skip !== "boolean") return "skip is true or false";
   return null;
 }
 

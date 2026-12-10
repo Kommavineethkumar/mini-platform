@@ -84,6 +84,7 @@ afterEach(() => { render(null, el); handlers.clear(); });
 
 import { RECENTS_KEY } from "../src/navigation";
 import { LINK_GONE, encodeLink, linkParams } from "../src/links";
+import { PresentMode } from "../src/PresentMode";
 import type { ShapeId } from "../src/model";
 
 const F1 = "s1:1" as ShapeId, F2 = "s1:2" as ShapeId, R = "s1:3" as ShapeId;
@@ -210,6 +211,56 @@ describe("presenting", () => {
     expect(root().hasAttribute("data-presenting")).toBe(false);
     expect(zoom()).toBe("100%");
     expect(await ids()).toEqual([F1, F2, R]);
+  });
+
+  it("keeps a skipped frame on the board: for the next show and after a reload, until it is turned back on", async () => {
+    await seed();
+    await mount();
+    const present = async () => { await act(async () => { need(button("Present frames as slides"), "present button").click(); }); await tick(); };
+    await present();
+    await act(async () => { need(button("Slides"), "slides button").click(); });
+    await act(async () => { need(el.querySelector<HTMLInputElement>('input[aria-label="Show Frame 1"]'), "skip toggle").click(); });
+    await tick();
+    expect(slideSaid()).toBe("Slide 1 of 1: Frame 2");
+    await key("Escape");
+    const r = await open();
+    expect(r.entries().find((e) => e.id === F1)?.value).toMatchObject({ kind: "frame", skip: true });
+    r.close();
+
+    await present();
+    expect(slideSaid()).toBe("Slide 1 of 1: Frame 2");
+    await key("Escape");
+    await act(async () => { render(null, el); });
+    await mount();
+    await present();
+    expect(slideSaid()).toBe("Slide 1 of 1: Frame 2");
+    await key("Escape");
+
+    // The reload dropped the undo history, so the way back is the same toggle.
+    await present();
+    await act(async () => { need(button("Slides"), "slides button").click(); });
+    const toggle = need(el.querySelector<HTMLInputElement>('input[aria-label="Show Frame 1"]'), "skip toggle");
+    expect(toggle.checked).toBe(false);
+    await act(async () => { toggle.click(); });
+    await tick();
+    // The frame being shown stays the slide; the one turned back on is in the deck again, before it.
+    expect(slideSaid()).toBe("Slide 2 of 2: Frame 2");
+  });
+
+  it("shows someone who cannot edit which frames are skipped, without letting them change it", async () => {
+    const onSkipless = document.createElement("div");
+    document.body.append(onSkipless);
+    await act(async () => {
+      render(<PresentMode order={[F1, F2]} skipped={new Set([F1])} name={(id) => (id === F1 ? "One" : "Two")} onSlide={() => {}} onExit={() => {}} />, onSkipless);
+    });
+    await act(async () => { need(onSkipless.querySelector<HTMLButtonElement>('button[aria-label="Slides"]'), "slides button").click(); });
+    const boxes = [...onSkipless.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([[false, true], [true, true]]);
+    const note = need(onSkipless.querySelector(`#${need(boxes[0], "box").getAttribute("aria-describedby")}`), "the reason");
+    expect(note.textContent).toContain("not change it");
+    expect(need(onSkipless.querySelector("[role='status']"), "status").textContent).toBe("Slide 1 of 1: Two");
+    await act(async () => { render(null, onSkipless); });
+    onSkipless.remove();
   });
 
   it("starts on the selected frame", async () => {
