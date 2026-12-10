@@ -123,3 +123,12 @@ describe("contrast matrix (WCAG 2.2 AA), light and dark", () => {
     }
   });
 });
+
+describe("neutral Pill label (Settings > Engine 'Not available')", () => {
+  it("reads at 4.5:1 or more: --muted on --fill2 over every surface, and the engine card is not dimmed as a whole", () => {
+    const pairs = [...underFills("light", 4.5), ...underFills("dark", 4.5)].filter((l) => l.includes("--muted on --fill2"));
+    expect(pairs).toEqual([]);
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../shell/src/pages/settings/engine.tsx"), "utf8");
+    expect(src).not.toMatch(/data-status=\{status\}[^>]*opacity: grey/);
+  });
+});
