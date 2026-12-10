@@ -591,3 +591,211 @@ fn answers_keep_lines_but_not_escape_sequences() {
     }
     server.join().unwrap();
 }
+
+// ---------------------------------------------------------------- skills: built-in guides and stubs
+
+#[test]
+fn skills_get_builtin_is_offline() {
+    // No `runtime.json`: reaching for the host would fail, so success proves the guide came from the binary.
+    let profile = tempfile::tempdir().unwrap();
+    let output = mini(profile.path(), &["skills", "get", "mini-cli"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let guide = stdout(&output);
+    assert!(
+        guide.starts_with("# Using Mini from the command line\n"),
+        "the frontmatter is stripped: {guide}"
+    );
+    assert!(guide.contains("--as-agent NAME"));
+    assert!(guide.contains("You never run `mini approve` or `mini deny`"));
+
+    let output = mini(profile.path(), &["skills", "get", "mini-cli", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let value: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(value["name"], "mini-cli");
+    assert_eq!(value["source"], "builtin");
+    assert_eq!(
+        value["version"],
+        env!("CARGO_PKG_VERSION"),
+        "the guide names the binary it was built into"
+    );
+    assert_eq!(value["body"], guide);
+
+    let output = mini(profile.path(), &["skills", "list", "--builtin", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let list: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(list[0]["name"], "mini-cli");
+    assert_eq!(list[0]["source"], "builtin");
+    assert_eq!(list[0]["bytes"], guide.len());
+    let output = mini(profile.path(), &["skills", "--builtin"]);
+    assert!(stdout(&output).starts_with("mini-cli  "), "{}", stdout(&output));
+}
+
+#[test]
+fn skills_get_host_id_calls_read_route() {
+    let path = "/api/v1/skills/read?context=current&id=profile%3Ademo";
+    let skill = json!({"id": "profile:demo", "name": "demo", "body": "# Demo\nstep one\u{1b}[2J\n"});
+    let (profile, calls, server) = mock(2, &[(path, skill.clone())]);
+    let output = mini(profile.path(), &["skills", "get", "profile:demo"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        "# Demo\nstep one [2J\n",
+        "the body, without the escape"
+    );
+    let output = mini(profile.path(), &["skills", "get", "profile:demo", "--json"]);
+    assert_eq!(serde_json::from_str::<Value>(&stdout(&output)).unwrap(), skill);
+    server.join().unwrap();
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls[0]["path"], path);
+    assert_eq!(calls[0]["asAgent"], Value::Null);
+}
+
+#[test]
+fn skills_list_is_the_hosts_list_as_before() {
+    let (profile, calls, server) = mock(2, &[]);
+    for command in [&["skills"][..], &["skills", "list", "--json"]] {
+        let output = mini(profile.path(), command);
+        assert!(output.status.success(), "{command:?}: {}", stderr(&output));
+        assert_eq!(stdout(&output), "[]\n");
+    }
+    server.join().unwrap();
+    for call in calls.lock().unwrap().iter() {
+        assert_eq!(call["path"], "/api/v1/skills?context=current");
+    }
+}
+
+#[test]
+fn skills_stub_dir_writes_stub() {
+    let profile = tempfile::tempdir().unwrap();
+    let skills = tempfile::tempdir().unwrap();
+    let dir = skills.path().to_str().unwrap();
+    let file = skills.path().join("mini-cli").join("SKILL.md");
+
+    let output = mini(profile.path(), &["skills", "stub", "--dir", dir]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&output), format!("written {}\n", file.display()));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with("---\nname: mini-cli\ndescription: "));
+    assert!(text.contains("    mini skills get mini-cli\n"));
+    assert!(!text.contains(env!("CARGO_PKG_VERSION")));
+    let left: Vec<_> = std::fs::read_dir(file.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["SKILL.md"], "no temporary file is left");
+
+    // The printed stub is the written one, and a second run changes nothing.
+    let output = mini(profile.path(), &["skills", "stub", "mini-cli"]);
+    assert_eq!(stdout(&output), text);
+    let output = mini(profile.path(), &["skills", "stub", "--dir", dir, "--json"]);
+    let report: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(report[0]["outcome"], "unchanged");
+    assert_eq!(report[0]["name"], "mini-cli");
+
+    // A file Mini did not write is left alone, with the reason, unless forced.
+    std::fs::write(&file, "# mine\n").unwrap();
+    let output = mini(profile.path(), &["skills", "stub", "--dir", dir]);
+    assert!(output.status.success());
+    assert!(stdout(&output).starts_with("skipped "));
+    assert!(stderr(&output).contains("--force"), "{}", stderr(&output));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "# mine\n");
+    let output = mini(profile.path(), &["skills", "stub", "--dir", dir, "--force"]);
+    assert!(stdout(&output).starts_with("updated "));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}
+
+#[test]
+fn skills_refuse_what_they_cannot_do() {
+    let skills = tempfile::tempdir().unwrap();
+    let missing = skills.path().join("nope");
+    refused_locally(&["skills", "stub"], "requires a guide name, or --dir DIR");
+    refused_locally(&["skills", "stub", "mini-nope"], "no built-in guide named");
+    refused_locally(
+        &["skills", "stub", "--dir", missing.to_str().unwrap()],
+        "is not an existing folder",
+    );
+    refused_locally(
+        &["skills", "stub", "mini-cli", "--dir", skills.path().to_str().unwrap()],
+        "not both",
+    );
+    refused_locally(&["skills", "install"], "unknown skills command: install");
+    refused_locally(&["skills", "get"], "requires one guide name or skill id");
+    refused_locally(&["skills", "get", "mini-cli", "--builtin"], "--builtin applies to");
+    // Reading a guide runs nothing, and the host's list is the person's: no agent name here.
+    refused_locally(
+        &["skills", "get", "mini-cli", "--as-agent", "Demo"],
+        "--as-agent does not apply to `mini skills`",
+    );
+    assert_eq!(std::fs::read_dir(skills.path()).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn skills_stub_dir_refuses_a_link_and_exits_1() {
+    let profile = tempfile::tempdir().unwrap();
+    let skills = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), skills.path().join("mini-cli")).unwrap();
+    let dir = skills.path().to_str().unwrap();
+    for args in [&["skills", "stub", "--dir", dir][..], &["skills", "stub", "--dir", dir, "--force"]] {
+        let output = mini(profile.path(), args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(stdout(&output).starts_with("refused "), "{}", stdout(&output));
+        assert!(stderr(&output).contains("is a link"), "{}", stderr(&output));
+    }
+    assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+
+    // The folder the person named may itself be a link (a dotfiles checkout).
+    let real = tempfile::tempdir().unwrap();
+    let linked = skills.path().join("linked");
+    std::os::unix::fs::symlink(real.path(), &linked).unwrap();
+    let output = mini(profile.path(), &["skills", "stub", "--dir", linked.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(real.path().join("mini-cli").join("SKILL.md").is_file());
+}
+
+// ---------------------------------------------------------------- approve, deny
+
+#[test]
+fn approve_and_deny_send_the_persons_decision() {
+    let decided = |status: &str| json!({"id": "req_1", "status": status});
+    let path = "/api/v1/requests/req_1/decide";
+    let (profile, calls, server) = mock(1, &[(path, decided("allowed"))]);
+    let output = mini(profile.path(), &["approve", "req_1"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&output), "status: allowed\n");
+    server.join().unwrap();
+    {
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls[0]["path"], path);
+        assert_eq!(calls[0]["body"], json!({"decision": "allow_once"}));
+        assert_eq!(calls[0]["asAgent"], Value::Null, "the person's identity: no agent header");
+    }
+
+    let (profile, calls, server) = mock(1, &[(path, decided("denied"))]);
+    let output = mini(profile.path(), &["deny", "req_1", "--note", "not today", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(serde_json::from_str::<Value>(&stdout(&output)).unwrap(), decided("denied"));
+    server.join().unwrap();
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls[0]["body"], json!({"decision": "deny", "note": "not today"}));
+    assert_eq!(calls[0]["asAgent"], Value::Null);
+}
+
+#[test]
+fn approve_and_deny_refuse_an_agent_name_before_anything_is_sent() {
+    for word in ["approve", "deny"] {
+        refused_locally(
+            &[word, "req_1", "--as-agent", "Demo"],
+            "an agent cannot approve or deny a request",
+        );
+        refused_locally(
+            &[word, "--as-agent", "Demo", "req_1"],
+            "an agent cannot approve or deny a request",
+        );
+        refused_locally(&[word], "requires one request id");
+        refused_locally(&[word, "req_1", "req_2"], "requires one request id");
+        refused_locally(&[word, "../x"], "invalid request id");
+        refused_locally(&[word, "req_1", "--note", &"x".repeat(501)], "--note must be at most 500");
+    }
+}

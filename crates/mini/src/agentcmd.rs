@@ -679,6 +679,79 @@ pub fn requests(mut p: lexopt::Parser) -> Result<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------- approve, deny
+
+/// What `mini approve` and `mini deny` say to `--as-agent`. The host says the same to the header (`agent_cannot_decide`).
+pub(crate) const AGENT_CANNOT_DECIDE: &str =
+    "an agent cannot approve or deny a request. The person decides: in Mini, or by running `mini approve <id>` or `mini deny <id>` themselves, without --as-agent";
+
+/// The longest `--note` sent with a decision, in characters.
+const MAX_NOTE_CHARS: usize = 500;
+
+/// The body of `POST /api/v1/requests/{id}/decide` for the command line: allow once, or deny. A longer yes is not
+/// offered here (the host refuses it from this surface), so there is no flag for one.
+pub(crate) fn decide_body(approve: bool, note: Option<&str>) -> Value {
+    let mut body = json!({ "decision": if approve { "allow_once" } else { "deny" } });
+    if let Some(note) = note {
+        body["note"] = json!(note);
+    }
+    body
+}
+
+/// `mini approve <id>` and `mini deny <id>`: the person's decision on one waiting request.
+///
+/// Deciding is the person's act. `--as-agent` is refused here before anything is sent, and the host refuses the same
+/// call made with the agent header, so neither the flag nor the route lets an agent decide.
+pub fn decide(mut p: lexopt::Parser, approve: bool) -> Result<()> {
+    let word = if approve { "approve" } else { "deny" };
+    let (mut profile, mut note) = (None, None::<String>);
+    let mut json_output = false;
+    let mut ids: Vec<String> = Vec::new();
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("profile") => profile = Some(PathBuf::from(p.value()?)),
+            Long("as-agent") => bail!("{AGENT_CANNOT_DECIDE}"),
+            Long("json") => json_output = true,
+            Long("note") => {
+                let text = p.value()?.string()?;
+                if text.chars().count() > MAX_NOTE_CHARS {
+                    bail!("--note must be at most {MAX_NOTE_CHARS} characters");
+                }
+                note = Some(text);
+            }
+            Value(v) => ids.push(v.string()?),
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let [id] = ids.as_slice() else {
+        bail!("{word} requires one request id (see `mini requests`)");
+    };
+    if !valid_request_id(id) {
+        bail!("invalid request id: use the id printed after \"waiting for approval: request\"");
+    }
+    let client = connect(profile, None)?;
+    let (status, result) = client.send(
+        "POST",
+        &format!("/api/v1/requests/{id}/decide"),
+        Some(&decide_body(approve, note.as_deref())),
+    )?;
+    if !(200..300).contains(&status) {
+        bail!("{}", error_text(&result));
+    }
+    let state = result["status"]
+        .as_str()
+        .ok_or_else(|| anyhow!("the host answered without a request status"))?;
+    if json_output {
+        print_json(&result);
+    } else {
+        println!("status: {}", clean(state));
+    }
+    if approve && state == "allowed" {
+        eprintln!("allowed once: the program that asked can now run the same command again");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -932,5 +1005,16 @@ mod tests {
         assert!(!valid_request_id("a/b"));
         assert!(!valid_request_id(&"a".repeat(101)));
         assert!(valid_request_id(&"a".repeat(100)));
+    }
+
+    #[test]
+    fn decide_body_is_allow_once_or_deny_and_names_no_surface() {
+        assert_eq!(decide_body(true, None), json!({"decision": "allow_once"}));
+        assert_eq!(
+            decide_body(false, Some("not today")),
+            json!({"decision": "deny", "note": "not today"})
+        );
+        // The surface is read from the token by the host, never claimed by the command.
+        assert!(decide_body(true, Some("x")).get("via").is_none());
     }
 }

@@ -111,7 +111,8 @@ fn display(value: &Value, json_output: bool) {
     print_json(value);
 }
 
-/// One-shot `mini open|tabs|snapshot|click|text|chats|activity|skills`. A held call exits 2 (`agentcmd::finish`).
+/// One-shot `mini open|tabs|snapshot|click|text|chats|activity`. A held call exits 2 (`agentcmd::finish`).
+/// (`mini skills` is `guides::run`; the REPL still lists skills through `execute`.)
 pub fn run(name: &str, mut p: lexopt::Parser) -> Result<()> {
     let (mut profile, mut as_agent, mut tab, mut limit) = (None, None, None, None);
     let mut json_output = false;
@@ -119,13 +120,11 @@ pub fn run(name: &str, mut p: lexopt::Parser) -> Result<()> {
     while let Some(arg) = p.next()? {
         match arg {
             Long("profile") => profile = Some(PathBuf::from(p.value()?)),
-            // `activity` and `skills` are the person's routes: the host answers 403 to an external agent.
-            Long("as-agent") if !matches!(name, "activity" | "skills") => {
+            // `activity` is the person's route: the host answers 403 to an external agent.
+            Long("as-agent") if name != "activity" => {
                 as_agent = Some(agentcmd::agent_name(&mut p)?)
             }
-            Long("json")
-                if matches!(name, "tabs" | "snapshot" | "chats" | "activity" | "skills") =>
-            {
+            Long("json") if matches!(name, "tabs" | "snapshot" | "chats" | "activity") => {
                 json_output = true
             }
             Long("tab") if matches!(name, "snapshot" | "click" | "text") => {

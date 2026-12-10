@@ -8,6 +8,8 @@
 //! mini usage [--limit N] [--days N] [--json] [--as-agent NAME] [--profile DIR]
 //! mini chats [--limit N] [--json] [--as-agent NAME] [--profile DIR]
 //! mini requests [--json] | requests wait <id> [--timeout SECS] [--json] [--as-agent NAME]  [--profile DIR]
+//! mini approve <id> | deny <id>  [--note TEXT] [--json] [--profile DIR]      (the person's; refused with --as-agent)
+//! mini skills [list] [--builtin] | get <name|id> | stub <name> | stub --dir DIR [--force]  [--json] [--profile DIR]
 //! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
 //! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
@@ -28,6 +30,7 @@ mod agentcmd;
 mod appdev;
 mod datacmd;
 mod doctor;
+mod guides;
 mod relay;
 mod shortcuts;
 
@@ -57,11 +60,19 @@ const USAGE: &str = "Usage:
   mini activity [--limit N] [--json]
   mini requests [--json]                              requests waiting for your decision
   mini requests wait <id> [--timeout SECS] [--json]   wait for the decision on one request
-  mini skills [--json]
                                                      these take --profile DIR. Add --as-agent NAME to act as an
                                                      external agent, so your agent mode, rules and approvals apply
                                                      (not on activity, skills or the requests list). Exit status:
                                                      0 done, 1 error, 2 waiting for your approval in Mini
+  mini approve <id> [--note TEXT] [--json]            allow once an action another program asked to run
+  mini deny <id> [--note TEXT] [--json]               say no to a waiting request. Both are yours alone and are
+                                                     refused with --as-agent; a longer yes is given in Mini
+  mini skills [list] [--builtin] [--json]             skills in Mini; --builtin lists the guides inside this program
+  mini skills get <name|id> [--json]                  print a built-in guide (no host needed) or a skill in Mini
+  mini skills stub <name> | --dir DIR [--force] [--json]
+                                                     print a guide's pointer file, or write DIR/<name>/SKILL.md for
+                                                     every guide (DIR is another agent's skills folder, for example
+                                                     ~/.claude/skills or ~/.agents/skills)
   mini repl [--profile DIR]                           interactive or scripted commands
   mini serve [--port N] [--profile DIR] [--dev]       run the host headless on 127.0.0.1
   mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--key KEY]
@@ -105,8 +116,8 @@ const USAGE: &str = "Usage:
   mini logs [--tail N] [--portal] | --path           print the last N lines (default 200, secrets removed) of Mini's log,
                                                      or the log folder. Logs: docs/dev/LOGS.md
   mini [--profile DIR] [--dev]                       open the desktop app (default)
-  mini --version
-  mini --licenses                                    print Mini's licence, notice and third-party licences
+  mini --version | --help
+  mini --licenses                                   print Mini's licence, notice and third-party licences
 
 Options: --profile DIR (default $MINI_HOME or the platform data dir)";
 
@@ -183,7 +194,10 @@ fn run() -> Result<()> {
             "runs" => agentcmd::runs(p),
             "usage" => agentcmd::usage(p),
             "requests" => agentcmd::requests(p),
-            name @ ("open" | "tabs" | "snapshot" | "click" | "text" | "chats" | "activity" | "skills") => shortcuts::run(name, p),
+            "approve" => agentcmd::decide(p, true),
+            "deny" => agentcmd::decide(p, false),
+            "skills" => guides::run(p),
+            name @ ("open" | "tabs" | "snapshot" | "click" | "text" | "chats" | "activity") => shortcuts::run(name, p),
             "serve" => serve(p),
             "call" => call(p),
             "export" => export(p),
