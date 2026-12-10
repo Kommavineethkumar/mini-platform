@@ -15,9 +15,10 @@ import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
+import { labBar, labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
 import { CUE_SHORTCUT } from "./cueSheetCommands";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
+import { PIN_KEY } from "./palette/pins";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
@@ -246,7 +247,7 @@ const sc = (s: string): Keys => ({ sc: s });
 const inPalette = (typed: string): string => `${formatShortcut("Mod+K")}, then type “${typed}”`;
 /** The sheet's rows by group. Exported for the chord-collision test. */
 export const SHORTCUTS: [string, [string, Keys][]][] = [
-  ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Switch workspace", "Two-finger swipe on sidebar, or Ctrl+Shift+[ / ]"], ["Close dialog or menu", sc("Esc")]]],
+  ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
   ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["Focus mode (hide sidebar)", sc("Mod+Shift+\\")], ["Peek at hidden sidebar", sc("Mod+Alt+\\")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
   ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Launch a recipe", inPalette("recipe")], ["Save this workspace as a recipe", inPalette("save recipe")]]],
   ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
@@ -254,6 +255,8 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
 ];
 /** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
 export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
+/** Pinned results (SRC-15) live in the window's bar, so they are listed while "The bar knows the pane" (labs.bar) is on. */
+export const PIN_ROWS: [string, Keys][] = [["Pin or unpin the selected result", sc(PIN_KEY)], ["Open the selected result's menu", "Shift+F10, the menu key, or a right click"]];
 /** "Cue sheet" (labs.cuesheet) adds its own key: open the sheet, then the next cue. */
 export const CUE_SHEET_ROWS: [string, Keys][] = [["Cue sheet: open, then next cue (in a Room)", sc(CUE_SHORTCUT)]];
 /** The sheet's rows, with `palette` added to the Palette group. */
@@ -268,7 +271,7 @@ export function findShortcuts(query: string, palette: [string, Keys][] = []): [s
 }
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
-  const groups = findShortcuts(query, [...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])]);
+  const groups = findShortcuts(query, [...(labBar.value ? PIN_ROWS : []), ...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])]);
   void activeBindings.value; // keys the person moved show where they are now (Settings › Shortcuts)
   /** A default key as it is now: moved, removed, or still the default. */
   const keyNow = (k: string): ComponentChildren => {
@@ -524,6 +527,7 @@ export function ConfirmDialog() {
     <Dialog title={c.title} width={420} onClose={cancel}
       footer={<><Button kind="ghost" onClick={cancel}>Cancel</Button><Button kind={c.danger ? "danger" : "primary"} disabled={busy} onClick={async () => { setBusy(true); try { await c.run(); } finally { close(); } }}>{c.confirm}</Button></>}>
       <div style={{ fontSize: "var(--fs-body)" }}>{c.body}</div>
+      {c.list && c.list.length > 0 && <ul class="confirm-list" style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-5)", fontSize: "var(--fs-body)" }}>{c.list.map((l, i) => <li key={i}>{l}</li>)}</ul>}
     </Dialog>
   );
 }

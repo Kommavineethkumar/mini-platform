@@ -1,7 +1,7 @@
 // The popup manager (popup.ts): every way a menu ends, exclusivity, focus return. A fake window and document stand in
 // for the browser; events are dispatched on the window with a chosen `target`, as the capture phase would deliver them.
 import { describe, expect, it, vi } from "vitest";
-import { createPopupManager, FOCUS_POLL_MS, SWALLOW_CLICK_MS, type FocusableLike, type PopupEnv, type PopupReason } from "./popup";
+import { createPopupManager, FOCUS_POLL_MS, OWN_ESCAPE, SWALLOW_CLICK_MS, type FocusableLike, type PopupEnv, type PopupReason } from "./popup";
 
 class Node_ implements FocusableLike {
   isConnected = true;
@@ -67,6 +67,18 @@ describe("popup manager: every way a menu ends", () => {
     const ev = s.fire("keydown", { key: "Escape" });
     expect(a.reasons).toEqual(["escape"]);
     expect(ev.defaultPrevented).toBe(true);
+  });
+
+  it("leaves Escape to a field inside the menu that answers it itself (an inline rename), and closes on the next one", () => {
+    const s = setup();
+    const a = s.open();
+    const field = { contains: () => false, closest: (sel: string) => (sel === OWN_ESCAPE ? field : null) };
+    const ev = s.fire("keydown", { key: "Escape" }, field);
+    expect(a.reasons).toEqual([]);
+    expect(ev.defaultPrevented).toBe(false);
+    const plain = { contains: () => false, closest: () => null };
+    s.fire("keydown", { key: "Escape" }, plain);
+    expect(a.reasons).toEqual(["escape"]);
   });
 
   it("ignores other keys", () => {

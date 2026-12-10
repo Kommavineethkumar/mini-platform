@@ -4,8 +4,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
-import { SEL_FIND_ID, SEL_OPEN_ID, SEL_OWN_CAP, SEL_QUERY_MAX, SEL_WEB_ID, askWithSelection, becomeItems, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, SELECTION_MAX, selectionKey, selectionQuery, selectionUrl, shortSelection, webItem, webSearchUrl } from "./barRows";
-import { PINS_KEY, PIN_CAP, isPinnable, palettePins, pinnedLead, reloadPalettePins, strongMatch, togglePalettePin, usedLine } from "./pins";
+import { SEL_FIND_ID, SEL_OPEN_ID, SEL_OWN_CAP, SEL_QUERY_MAX, SEL_WEB_ID, askWithSelection, becomeItems, cleanSelection, commandAskSentence, commandAsks, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, SELECTION_MAX, selectionKey, selectionQuery, selectionUrl, shortSelection, webItem, webSearchUrl } from "./barRows";
+import { PINS_KEY, PIN_CAP, clearPalettePins, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinName, pinnedLead, reloadPalettePins, strongMatch, togglePalettePin, unpinPalette, usedLine } from "./pins";
 
 const A = (id: string, sideEffect = "local") => ({ id, title: id, sideEffect, appId: "x", appName: "X" }) as unknown as ActionInfo;
 const row = (id: string, title: string, kind: PaletteItem["kind"] = "action", keywords?: string[]): PaletteItem => ({ id, kind, title, keywords });
@@ -46,6 +46,27 @@ describe("confirm if risky", () => {
     expect(["none", "local", "external", "destructive"].map((s) => isRisky({ sideEffect: s as never }))).toEqual([false, false, true, true]);
     expect(riskSentence({ sideEffect: "external", title: "Send", appName: "Mail" })).toBe("Send sends data out of Mini through Mail.");
     expect(riskSentence({ sideEffect: "destructive", title: "Purge" } as never)).toBe("Purge deletes or overwrites something and may not be undone.");
+  });
+
+  it("asks for a command of Mini's own or a system command the shell marks as throwing something away, and nothing else", () => {
+    const cmd = (icon: string, keywords: string[], data: unknown = { command: "tape.forgetHour" }, kind: PaletteItem["kind"] = "view"): PaletteItem => ({ id: "c", kind, title: "T", icon, keywords, data });
+    expect(commandAsks(cmd("trash", ["forget", "tape"]))).toBe(true);
+    expect(commandAsks(cmd("x", ["cancel", "discard"]))).toBe(true);
+    expect(commandAsks(cmd("trash", ["system", "clear"], { systemId: "clipboardClear" }, "system"))).toBe(true);
+    expect(commandAsks(cmd("logout", ["system", "quit"], { systemId: "quitMini" }, "system"))).toBe(false);
+    expect(commandAsks(cmd("history", ["rewind", "undo"]))).toBe(false);
+    // Opening a view or a page never asks, whatever its icon or words.
+    expect(commandAsks(cmd("trash", ["delete"], { appId: "dev.mini.files", viewId: "trash" }))).toBe(false);
+    expect(commandAsks(cmd("trash", ["delete"], { route: "settings/privacy" }))).toBe(false);
+    expect(commandAsks({ kind: "action", icon: "trash", keywords: ["delete"], data: {} })).toBe(false);
+    expect(commandAsks({ kind: "view", data: { command: "x" } })).toBe(false);
+  });
+
+  it("says what such a command does, from its own line, and that it may not be undone", () => {
+    expect(commandAskSentence({ title: "Forget this hour of the tape", sub: "Remove every desk moment from the last 60 minutes on this device" }))
+      .toBe("Remove every desk moment from the last 60 minutes on this device. This may not be undone.");
+    expect(commandAskSentence({ title: "Clear", sub: "Wipe history; " })).toBe("Wipe history. This may not be undone.");
+    expect(commandAskSentence({ title: "Clear Clipboard History" })).toBe("Clear Clipboard History. This may not be undone.");
   });
 });
 
@@ -91,6 +112,38 @@ describe("pins", () => {
     expect(usedLine(undefined)).toBeNull();
     expect(usedLine(1)).toBe("Used once on this device");
     expect(usedLine(7)).toBe("Used 7 times on this device");
+  });
+  it("takes one pin off, or all of them, and keeps the rest in order on this device", () => {
+    for (const id of ["app:a", "action:b", "command:c"]) togglePalettePin(id);
+    unpinPalette("action:b");
+    unpinPalette("action:gone");
+    expect(palettePins.value).toEqual(["app:a", "command:c"]);
+    expect(JSON.parse(localStorage.getItem(PINS_KEY) ?? "null")).toEqual(["app:a", "command:c"]);
+    clearPalettePins();
+    expect(palettePins.value).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(PINS_KEY) ?? "null")).toEqual([]);
+  });
+  it("reads the pin key from the physical key, with Shift and the command key only", () => {
+    const k = (o: Partial<KeyboardEvent>) => ({ key: "P", code: "KeyP", shiftKey: true, altKey: false, ...o }) as KeyboardEvent;
+    expect(isPinKey(k({}), true)).toBe(true);
+    expect(isPinKey(k({ key: "π" }), true)).toBe(true);
+    expect(isPinKey(k({ code: "", key: "p" }), true)).toBe(true);
+    expect(isPinKey(k({}), false)).toBe(false);
+    expect(isPinKey(k({ shiftKey: false, key: "p" }), true)).toBe(false);
+    expect(isPinKey(k({ altKey: true }), true)).toBe(false);
+    expect(isPinKey(k({ code: "KeyO", key: "O" }), true)).toBe(false);
+  });
+  it("opens a row's menu on the menu key or Shift+F10", () => {
+    expect(isRowMenuKey({ key: "ContextMenu", shiftKey: false } as KeyboardEvent)).toBe(true);
+    expect(isRowMenuKey({ key: "F10", shiftKey: true } as KeyboardEvent)).toBe(true);
+    expect(isRowMenuKey({ key: "F10", shiftKey: false } as KeyboardEvent)).toBe(false);
+  });
+  it("words the menu entry and names a pin for Settings", () => {
+    expect(pinMenuLabel("Terminal", false)).toBe("Pin “Terminal” to the top");
+    expect(pinMenuLabel("Terminal", true)).toBe("Unpin “Terminal”");
+    const titles = new Map([["app:t", "Terminal"]]);
+    expect(pinName("app:t", titles)).toEqual({ name: "Terminal", listed: true });
+    expect(pinName("action:notes.archive.v1", titles)).toEqual({ name: "notes.archive.v1", listed: false });
   });
 });
 

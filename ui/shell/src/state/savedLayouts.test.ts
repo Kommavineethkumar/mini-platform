@@ -251,7 +251,9 @@ describe("the store's saved layouts", () => {
     apps.value = [app("agent", "Agent"), app("term", "Terminal")]; // Notes was uninstalled
     expect(applySavedLayout(s.id)).toBe(true);
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["agent"]);
-    expect(toasts.value.at(-1)?.text).toMatch(/One app in “Agent \+ Notes” is not installed here/);
+    // One toast says it applied and names the app it skipped (SHL-15), with Undo.
+    expect(toasts.value.at(-1)?.text).toBe("Applied “Agent + Notes”. Notes isn’t installed here, so it was skipped.");
+    expect(toasts.value.at(-1)?.action).toBe("Undo");
     expect(applySavedLayout("missing")).toBe(false);
   });
 
