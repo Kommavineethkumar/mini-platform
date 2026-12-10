@@ -31,6 +31,7 @@ import { RunSlots } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
+import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
 import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
@@ -236,6 +237,8 @@ export class Controller {
   private chipsOf = new Map<string | undefined, ContextAttachment[]>();
   private lastQueued = "";
   private queuedWrite: Promise<void> = Promise.resolve();
+  /** Runs taken out of the queue on the Tasks page (AGT-11): the session holding each one's message, and that message. */
+  private removedQueue = new Map<string, { sess: AgentSession; messageId: string }>();
   async refreshBackgroundTasks(run: Run, killId?: string) {
     if (killId) await this.platform.bgKill?.(killId);
     for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task);
@@ -4479,6 +4482,23 @@ export class Controller {
     this.setInteractionMode(INTERACTION_MODES[(at + 1) % INTERACTION_MODES.length]!);
   }
 
+  /** What the open thread can be compared with (Compare branches): other branches, its source chat, chats forked from it. */
+  branchCompareChoices(): CompareChoice[] {
+    const conv = this.state.conv;
+    return conv ? compareChoices(conv, this.state.convs) : [];
+  }
+
+  /** Read the open thread and the one `key` names, split where they part, for Compare branches. Changes nothing. */
+  async loadBranchCompare(key: string): Promise<BranchCompare | { error: string }> {
+    const conv = this.state.conv;
+    if (!conv) return { error: "Open a chat first." };
+    try {
+      return await loadBranchCompare(this.store, conv, this.state.convs, key, this.state.runs);
+    } catch (e) {
+      return { error: `Could not read that thread: ${errMessage(e)}` };
+    }
+  }
+
   /** Copy the open chat (whole, or up to an item) into a new chat and open it. Returns the new chat's id. */
   async forkChat(itemId?: string, title?: string): Promise<string | undefined> {
     const id = this.state.conv?.id;
@@ -5829,6 +5849,8 @@ export class Controller {
     // A pause that was asked for stays "pausing" until the run's record says it holds; a run that ended is no longer pausing.
     const pausing = this.state.tasks.pausing.filter((id) => sorted.some((r) => r.id === id && (r.status === "running" || r.status === "waiting") && !r.paused));
     this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals, pausing } });
+    // A removed run whose message was sent, edited or dropped since can no longer be put back: its Undo goes.
+    for (const r of this.state.queueRemoved ?? []) if (!this.canUndoRemoveWaiting(r.id)) this.forgetRemovedWaiting(r.id);
     this.schedulePoll();
   }
 
@@ -5848,6 +5870,8 @@ export class Controller {
       if (!this.tasksWatchers) {
         clearTimeout(this.tasksTimer);
         this.tasksTimer = undefined;
+        // Undo of a Remove lives on the Tasks page only; the message itself stays held in its chat's queue.
+        this.forgetRemovedWaiting();
       }
     };
   }
@@ -5895,7 +5919,7 @@ export class Controller {
     const mine: QueuedTask[] = [];
     for (const sess of this.allSessions()) {
       const st = sess.snapshot;
-      if (st.running && st.waiting) mine.push({ id: `${this.owner}:${st.conversationId ?? st.text ?? ""}`, conversationId: st.conversationId, title: titleFrom(st.text ?? "New chat"), at: Date.now(), owner: this.owner });
+      if (st.running && st.waiting) mine.push({ id: this.queuedIdOf(st), conversationId: st.conversationId, title: titleFrom(st.text ?? "New chat"), at: Date.now(), owner: this.owner });
     }
     const key = JSON.stringify(mine.map((m) => m.id));
     if (!mine.length && !this.lastQueued) return;
@@ -5907,6 +5931,77 @@ export class Controller {
     } catch {
       // the list is a convenience
     }
+  }
+
+  /** The id a waiting session's entry has in the queued list (`writeQueued`): this view's own, then its chat (or its text). */
+  private queuedIdOf(st: SessionState): string {
+    return `${this.owner}:${st.conversationId ?? st.text ?? ""}`;
+  }
+
+  /** Whether `q` waits for a slot in this view (the Tasks page lists other panes' queued runs too, which it cannot reach). */
+  ownsWaiting(q: QueuedTask): boolean {
+    return q.owner === this.owner;
+  }
+
+  /** This view's session that `q` names, only while it still waits for a free slot: it has not started. */
+  private waitingSession(q: QueuedTask): AgentSession | undefined {
+    if (!this.ownsWaiting(q)) return undefined;
+    return this.allSessions().find((x) => {
+      const st = x.snapshot;
+      return st.running && st.waiting && this.queuedIdOf(st) === q.id;
+    });
+  }
+
+  /** Whether "Remove" on the Tasks page can take `q` out of the queue (AGT-11): it waits here and has not started. */
+  canRemoveWaiting(q: QueuedTask): boolean {
+    return !!this.waitingSession(q);
+  }
+
+  /**
+   * "Remove" on a queued row of the Tasks page (AGT-11): take a run that has not started out of the queue. The same stop
+   * as the composer's Cancel while a chat waits for a slot: the session gives up its place in line and holds its message
+   * first in its chat's queue, unsent. Only a session still waiting is touched; a run that has started never is (false).
+   * While that message stays held, `undoRemoveWaiting` puts it back in line.
+   */
+  async removeWaiting(q: QueuedTask): Promise<boolean> {
+    const sess = this.waitingSession(q);
+    if (!sess) return false;
+    const before = new Set(sess.snapshot.queue.map((x) => x.id));
+    sess.stop();
+    // The listing follows at once; the published list catches up through the session's own change.
+    this.set({ tasks: { ...this.state.tasks, queued: this.state.tasks.queued.filter((x) => x.id !== q.id) } });
+    await sess.idle();
+    const st = sess.snapshot;
+    const held = !st.running ? st.queue.find((x) => !before.has(x.id)) : undefined;
+    if (held && !this.disposed) {
+      this.removedQueue.set(q.id, { sess, messageId: held.id });
+      this.set({ queueRemoved: [...(this.state.queueRemoved ?? []).filter((r) => r.id !== q.id), { id: q.id, title: q.title, at: Date.now() }] });
+    }
+    return true;
+  }
+
+  /** Whether the run taken out of the queue as `id` can still go back in line: its message is still held, first, unsent. */
+  canUndoRemoveWaiting(id: string): boolean {
+    const r = this.removedQueue.get(id);
+    if (!r || this.disposed || !this.allSessions().includes(r.sess)) return false;
+    const st = r.sess.snapshot;
+    return !st.running && st.queue[0]?.id === r.messageId;
+  }
+
+  /** Undo of "Remove": the held message goes back in line for a free slot (at the end of the line). False once it cannot. */
+  undoRemoveWaiting(id: string): boolean {
+    const ok = this.canUndoRemoveWaiting(id);
+    if (ok) this.removedQueue.get(id)?.sess.resume();
+    this.forgetRemovedWaiting(id);
+    return ok;
+  }
+
+  /** Drop the Undo for `id` (or every one) from the Tasks page. */
+  forgetRemovedWaiting(id?: string) {
+    if (id === undefined) this.removedQueue.clear();
+    else this.removedQueue.delete(id);
+    const left = id === undefined ? [] : (this.state.queueRemoved ?? []).filter((r) => r.id !== id);
+    if (left.length !== (this.state.queueRemoved ?? []).length) this.set({ queueRemoved: left });
   }
 
   // ---------------------------------------------------------------- events and sync

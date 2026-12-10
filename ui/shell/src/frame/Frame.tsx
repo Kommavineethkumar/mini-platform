@@ -38,13 +38,15 @@ import { wireDeskTape } from "../state/deskTapeStore";
 import { bandSettled, wireChromeOnDemand } from "../state/chromeOnDemand";
 import { wireBaton } from "../state/baton";
 import { ChromeSeam } from "./ChromeSeam";
+import { currentPeekEdge, edgeRevealOn, sidebarPeeking } from "../state/sidebarPeek";
+import { PEEK_DELAY_MS } from "../state/sidebarPeekModel";
 import { effect } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { Button, useExit } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
   apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
-  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
+  setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
 import { setAppMenuHandler } from "../state/desktopBridge";
@@ -342,15 +344,20 @@ export function Frame() {
   // A grip drag (Panes `resizing`) or a pane drag: read here, in render, so the class follows both signals.
   const interacting = isInteracting();
   const focusCol = !layout.value.items.length || !focused.value ? "none" : cols[0]?.id === focused.value.id ? "first" : "other";
-  const [peek, setPeek] = useState(false);
+  // Edge reveal (flow TAB-27): the pointer resting at the edge (or on the rail) slides the sidebar over the panes; it never
+  // takes focus, and goes when the pointer leaves, on Escape or when a row is picked (state/sidebarPeek.ts).
+  const peek = sidebarPeeking.value;
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const peekHovered = useRef(false);
   const cancelPeek = () => clearTimeout(timer.current);
+  const showPeek = () => { if (!edgeRevealOn.peek() || sidebarSheet.peek()) return; peekHovered.current = true; sidebarPeeking.value = true; sidebarSheet.value = true; };
   const startPeek = () => {
-    if (sidebarSheet.value || !sidebarHoverReveal.value) return;
+    if (sidebarSheet.value || !edgeRevealOn.value) return;
     cancelPeek();
-    timer.current = setTimeout(() => { if (!sidebarHoverReveal.value) return; peekHovered.current = true; setPeek(true); sidebarSheet.value = true; }, 150);
+    timer.current = setTimeout(showPeek, PEEK_DELAY_MS);
   };
+  // A press on the edge reveals at once; preventing the press keeps focus where it was.
+  const pressEdge = (event: MouseEvent) => { if (event.button !== 0) return; event.preventDefault(); cancelPeek(); showPeek(); };
   const leavePeek = (event: MouseEvent, menuFocused = false) => {
     cancelPeek();
     if (event.relatedTarget instanceof Node && document.querySelector(".sidebar.sheet")?.contains(event.relatedTarget)) return;
@@ -361,8 +368,8 @@ export function Frame() {
     const next = event.relatedTarget;
     if (!peekHovered.current && !(next instanceof Node && document.querySelector(".sidebar.sheet")?.contains(next))) sidebarSheet.value = false;
   };
-  useEffect(() => { if (!sidebarSheet.value) setPeek(false); }, [sidebarSheet.value]);
-  useEffect(() => { if (!sidebarHoverReveal.value && peek) sidebarSheet.value = false; }, [sidebarHoverReveal.value, peek]);
+  // Turning the setting off, a lock, Presenting or Glance-safe puts a pointer peek away (and stops one on its way).
+  useEffect(() => { if (edgeRevealOn.value) return; cancelPeek(); if (peek) sidebarSheet.value = false; }, [edgeRevealOn.value, peek]);
   useEffect(() => { cancelPeek(); }, [mode]);
   useEffect(() => cancelPeek, []);
   const f = focused.value;
@@ -434,7 +441,7 @@ export function Frame() {
       {def ? <><def.Chrome /><FrameInbox /></> : (
         <>
           {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
-          {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
+          {mode === "hidden" && lm === "shell" && sidebarHidden.value && edgeRevealOn.value && <div class="sb-edge" data-edge={currentPeekEdge()} aria-hidden="true" onMouseEnter={startPeek} onMouseLeave={leavePeek} onMouseDown={pressEdge} />}
           <TopBand />
         </>
       )}
