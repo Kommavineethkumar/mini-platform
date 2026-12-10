@@ -341,18 +341,32 @@ async fn desktop_check(state: &S, actor: &Actor, app: &InstalledApp, op: &str, a
     let cap = desktop_gate::CAPABILITY;
     let rule_id = format!("cap:{cap}.{op}");
     let acts = desktop_gate::acts(op);
-    let rules = dispatch::live_rules(state)?;
-    let kinds: &[&str] = match actor {
-        Actor::App { .. } => &["app", "any"],
-        other => &[other.kind_str(), "any"],
-    };
-    if let Some(r) = dispatch::matching_rule(&rules, kinds, &rule_id, None, ctx) {
-        match r.decision {
-            mini_contract::RuleDecision::Deny => {
-                return Err(MiniError::new(ErrorCode::DeniedByRule, format!("A rule blocks {rule_id}.")).with_detail(json!({ "rule": r.id })));
+    // Text the provider would refuse is refused here, before the person is shown a card for it.
+    if op == "setValue" {
+        desktop_gate::typed_text(args)?;
+    }
+    if actor.is_agentic() {
+        // An agent's call is judged as any other capability call of its is: read-only mode and the organisation's ceiling
+        // refuse it, and a line written for one guest agent counts for that agent only. Only a rule lets reading through
+        // unasked; Full mode on its own never does.
+        match dispatch::evaluate_detailed(state, actor, &rule_id, side_effect_of(state, cap, op), None, ctx, None)? {
+            (Verdict::Deny(e), _) => {
+                state.log(actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(actor), Some(ctx));
+                return Err(e);
             }
-            mini_contract::RuleDecision::Allow if !acts => return Ok(()),
+            (Verdict::Allow, Some(_)) if !acts => return Ok(()),
             _ => {}
+        }
+    } else {
+        let rules = dispatch::live_rules(state)?;
+        if let Some(r) = dispatch::matching_rule(&rules, &["app", "any"], &rule_id, None, ctx) {
+            match r.decision {
+                mini_contract::RuleDecision::Deny => {
+                    return Err(MiniError::new(ErrorCode::DeniedByRule, format!("A rule blocks {rule_id}.")).with_detail(json!({ "rule": r.id })));
+                }
+                mini_contract::RuleDecision::Allow if !acts => return Ok(()),
+                _ => {}
+            }
         }
     }
     let hash = dispatch::input_hash(args);

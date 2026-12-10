@@ -33,6 +33,17 @@ pub fn acts(op: &str) -> bool {
     matches!(op, "press" | "setValue")
 }
 
+/// The text a `setValue` call would type. It must be text, and short enough that the card shows all of it: the person
+/// is never asked about text the provider would refuse, and a card never has to hold more than this.
+pub fn typed_text(args: &Value) -> Result<&str, MiniError> {
+    let max = mini_contract::desktop::SET_VALUE_MAX;
+    let value = args.get("value").and_then(Value::as_str).ok_or_else(|| MiniError::invalid("value must be text."))?;
+    if value.chars().count() > max {
+        return Err(MiniError::invalid(format!("value can be at most {max} characters.")));
+    }
+    Ok(value)
+}
+
 /// Why a call is refused before anything else is looked at, if it is. `status` is never refused here, so a settings page
 /// can say what is missing.
 pub fn refusal(op: &str, lab_on: bool, allowed_by_org: bool) -> Option<MiniError> {

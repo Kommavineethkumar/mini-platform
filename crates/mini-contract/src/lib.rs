@@ -723,8 +723,14 @@ impl Manifest {
                 return Err(MiniError::invalid(format!("unknown capability {}", c.id)));
             }
         }
-        if let Some(c) = self.declares(desktop::CAPABILITY) {
+        // Every declaration is checked, and there may be only one: a second entry would otherwise skip the check and
+        // could carry a program the first one was refused for.
+        let mut desktops = self.capabilities.iter().filter(|c| c.id == desktop::CAPABILITY);
+        if let Some(c) = desktops.next() {
             desktop::parse_apps(&c.constraints)?;
+            if desktops.next().is_some() {
+                return Err(MiniError::invalid("host.desktop can be declared only once"));
+            }
         }
         self.validate_widgets()?;
         self.validate_intents()?;
@@ -1705,6 +1711,12 @@ mod tests {
         assert!(declare(json!({ "apps": ["*"] })).is_err());
         assert!(declare(json!({ "apps": ["com.apple.Terminal"] })).unwrap_err().message.contains("com.apple.Terminal"));
         assert!(!AUTO_GRANTED.contains(&"host.desktop"));
+        // A second declaration cannot ride in behind a good first one.
+        let mut m = sample();
+        for apps in [json!(["com.apple.Notes"]), json!(["com.apple.Terminal"])] {
+            m.capabilities.push(serde_json::from_value(json!({ "id": "host.desktop", "apps": apps })).unwrap());
+        }
+        assert!(m.validate().unwrap_err().message.contains("only once"));
     }
 
     #[test]

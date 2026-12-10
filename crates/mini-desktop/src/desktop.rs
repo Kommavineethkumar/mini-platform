@@ -10,6 +10,7 @@
 //! the organization's policy, and the person's approval of each use.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -31,7 +32,7 @@ pub const VALUE_MAX: usize = 500;
 /// The largest tree text, in bytes.
 pub const TREE_MAX: usize = 64 * 1024;
 /// The longest text `setValue` types, in characters: short enough that the approval card shows all of it.
-pub const SET_VALUE_MAX: usize = 2_000;
+pub const SET_VALUE_MAX: usize = mini_contract::desktop::SET_VALUE_MAX;
 /// How many snapshots are kept, across every caller.
 pub const SNAPSHOTS_MAX: usize = 16;
 /// How long a snapshot can be acted on.
@@ -327,6 +328,9 @@ struct Inner {
     backend: Arc<dyn DesktopBackend>,
     snapshots: Mutex<SnapshotCache>,
     rate: Mutex<HashMap<String, VecDeque<Instant>>>,
+    /// The system's own accessibility request was shown in this run of Mini. It is shown once: no app is asked before
+    /// `requestAccess`, so without this any app with the grant could put that dialog up again and again.
+    prompted: AtomicBool,
     clock: Box<dyn Fn() -> Instant + Send + Sync>,
 }
 
@@ -342,7 +346,7 @@ impl DesktopCap {
 
     /// [`DesktopCap::new`] with the time taken from `clock`, so a test can move it.
     pub fn with_clock(backend: Arc<dyn DesktopBackend>, clock: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
-        Self { inner: Arc::new(Inner { backend, snapshots: Mutex::default(), rate: Mutex::default(), clock: Box::new(clock) }) }
+        Self { inner: Arc::new(Inner { backend, snapshots: Mutex::default(), rate: Mutex::default(), prompted: AtomicBool::new(false), clock: Box::new(clock) }) }
     }
 
     /// One call, start to finish. Blocks while the backend talks to the other program.
@@ -401,7 +405,7 @@ impl Inner {
         self.check_rate(&owner.app_id)?;
         match op {
             "status" => return Ok(self.status(false)),
-            "requestAccess" => return Ok(self.status(true)),
+            "requestAccess" => return Ok(self.status(!self.prompted.swap(true, Ordering::SeqCst))),
             "windows" | "snapshot" | "describe" | "press" | "setValue" => {}
             other => return Err(MiniError::invalid(format!("host.desktop has no op {other}."))),
         }
@@ -874,6 +878,9 @@ mod tests {
     fn request_access_prompts_once() {
         let d = Desk::new(form());
         *d.backend.trusted.lock().unwrap() = false;
+        assert_eq!(d.call("requestAccess", json!({})).unwrap()["accessibility"], "notGranted");
+        assert_eq!(d.backend.calls(), vec!["prompt"]);
+        // Asking again answers, and does not put the system's dialog up a second time.
         assert_eq!(d.call("requestAccess", json!({})).unwrap()["accessibility"], "notGranted");
         assert_eq!(d.backend.calls(), vec!["prompt"]);
     }

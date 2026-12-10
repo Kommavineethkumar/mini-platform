@@ -355,3 +355,41 @@ async fn a_deny_rule_blocks_without_asking() {
     assert_eq!((st, r["error"]["code"].as_str()), (403, Some("denied_by_rule")), "{r}");
     assert!(t.sent().is_empty() && t.pending().await.is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_in_read_only_mode_is_refused_without_asking() {
+    let t = T::ready().await;
+    let (st, r) = t.sh("PUT", "/api/v1/settings", Some(json!({ "agent.mode": "read" }))).await;
+    assert_eq!(st, 200, "{r}");
+    for (op, args) in [("press", press()), ("snapshot", json!({ "bundleId": "com.apple.Notes" })), ("windows", json!({}))] {
+        let (_, r) = t.agent_calls(op, args).await.unwrap();
+        assert!(r.to_string().contains("denied_by_rule"), "{op}: {r}");
+    }
+    assert!(t.sent().is_empty() && t.pending().await.is_empty(), "read-only agents neither reach another program nor ask to");
+    // The app itself, on the person's own click, is still asked.
+    let call = t.app_calls("press", press());
+    let asked = t.asked().await;
+    t.decide(&asked, "deny").await;
+    call.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn text_the_card_could_not_show_whole_is_refused_before_asking() {
+    let t = T::ready().await;
+    let mut args = press();
+    args["value"] = json!("é".repeat(2_001));
+    let (st, r) = t.as_app("setValue", args.clone()).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "{r}");
+    args["value"] = json!(7);
+    let (st, r) = t.as_app("setValue", args.clone()).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "{r}");
+    assert!(t.sent().is_empty() && t.pending().await.is_empty());
+    // Text at the limit is asked about, and the card holds all of it.
+    let whole = "é".repeat(2_000);
+    args["value"] = json!(whole);
+    let call = t.app_calls("setValue", args);
+    let asked = t.asked().await;
+    assert_eq!(asked["detail"]["card"]["preview"]["text"].as_str(), Some(whole.as_str()), "{asked}");
+    t.decide(&asked, "deny").await;
+    call.await.unwrap();
+}

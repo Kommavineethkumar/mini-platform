@@ -12,6 +12,9 @@ pub const CAPABILITY: &str = "host.desktop";
 pub const APPS_MAX: usize = 20;
 /// The longest bundle id accepted in a manifest.
 pub const BUNDLE_ID_MAX: usize = 155;
+/// The longest text `setValue` types, in characters: short enough that the approval card shows all of it. The host
+/// checks it before it asks, and the provider again before it types.
+pub const SET_VALUE_MAX: usize = 2_000;
 
 /// Programs `host.desktop` never reads or presses in, whatever a grant says. Mini's own choice:
 /// - where the person signs in or proves who they are, and where macOS asks for a permission;
