@@ -7,8 +7,10 @@
 // Links. A link is view params (links.ts): the shell hands them over as `mini.view.params` and `view.params`.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { IconButton, formatShortcut } from "@mini/kit";
+import { Button, IconButton, formatShortcut } from "@mini/kit";
 import { mini, type Kv } from "@mini/sdk";
+import type { CollabPeer } from "@mini/types";
+import { livePresent } from "./collab";
 import { boardCommands, frameCommands, registerAll, type BoardActions, type PanelEntry } from "./boardCommands";
 import { CommandMenu } from "./CommandMenu";
 import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
@@ -56,10 +58,14 @@ export interface NavigationHost {
   zoomBy: (factor: number) => void;
   fit: () => void;
   panels: readonly PanelEntry[];
+  /** The people here now. One whose presence carries a presentation can be followed. Absent: nobody to follow. */
+  peers?: readonly Pick<CollabPeer, "session" | "name" | "live">[] | undefined;
+  /** Tell teammates where this person's presentation stands, or (null) that it is over. Presence only. */
+  present?: ((state: PresentState | null) => void) | undefined;
 }
 
 export interface Navigation {
-  /** A presentation is running: the host hides its editing chrome. */
+  /** A presentation is running, this person's or one they follow: the host hides its editing chrome. */
   presenting: boolean;
   /** View params handed over while the Canvas is open: follows them when they are a link, ignores them otherwise. */
   openParams: (params: unknown) => void;
@@ -93,7 +99,12 @@ export function useNavigation(host: NavigationHost): Navigation {
   });
   const live = useRef(host);
   live.current = host;
-  const presenting = show !== null;
+  // Following a presenter: whose show (their session), and the name to say when it ends. Local, like `show`.
+  const [followed, setFollowed] = useState<{ session: string; name: string } | null>(null);
+  const [dismissed, setDismissed] = useState<readonly string[]>([]);
+  const presenters = (host.peers ?? []).flatMap((p) => { const state = livePresent(p); return state ? [{ session: p.session, name: p.name, state }] : []; });
+  const leader = followed ? presenters.find((p) => p.session === followed.session) ?? null : null;
+  const presenting = show !== null || followed !== null;
   const before = useRef<{ viewport: Viewport; selection: ShapeId[] } | null>(null);
   const slide = useRef<PresentState>({ slide: null, index: 0 });
 
@@ -124,18 +135,33 @@ export function useNavigation(host: NavigationHost): Navigation {
       if (ok) live.current.say(said); else live.current.toast(said);
     });
   };
-  const present = (from: ShapeId | null) => {
+  /** Into the presented view, this person's show or one they follow: what to come back to is kept once. */
+  const enter = () => {
     const h = live.current;
     if (before.current === null) before.current = { viewport: { ...h.viewport() }, selection: [...h.selection] };
     // Selection outlines are editing chrome too. Presence only: nothing is written to the board.
     if (h.selection.length) h.setSelection([]);
     setMenuOpen(false);
+  };
+  const present = (from: ShapeId | null) => {
+    enter();
+    setFollowed(null);
     setShow({ from });
+  };
+  const follow = (who: { session: string; name: string }) => {
+    enter();
+    if (show) live.current.present?.(null);
+    setShow(null);
+    slide.current = { slide: null, index: 0 };
+    setFollowed({ session: who.session, name: who.name });
   };
   const leave = () => {
     const was = before.current, h = live.current;
     before.current = null;
+    if (show) h.present?.(null);
     setShow(null);
+    setFollowed(null);
+    slide.current = { slide: null, index: 0 };
     if (!was) return;
     h.setViewport(was.viewport, true);
     const still = was.selection.filter((id) => h.layout().doc.has(id));
@@ -239,6 +265,21 @@ export function useNavigation(host: NavigationHost): Navigation {
   }, [presenting]);
   useEffect(() => { if (presenting && shown) frameOn([shown], 24); }, [presenting, shown, boxKey, stageSize, slideTick]);
 
+  // Following ends when the presenter stops or leaves: their presence no longer carries a presentation.
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  useEffect(() => {
+    if (!followed || leader) return;
+    leaveRef.current();
+    live.current.say(`${followed.name} stopped presenting.`);
+  }, [followed, leader]);
+  // A notice someone closed comes back the next time that person presents.
+  const presentingNow = presenters.map((p) => p.session).join("\u0001");
+  useEffect(() => {
+    setDismissed((was) => { const still = was.filter((s) => presentingNow.split("\u0001").includes(s)); return still.length === was.length ? was : still; });
+  }, [presentingNow]);
+  const offered = presenting ? [] : presenters.filter((p) => !dismissed.includes(p.session));
+
   const hasSlides = order.length > 0;
   const toolbar = (
     <span class="group">
@@ -251,7 +292,25 @@ export function useNavigation(host: NavigationHost): Navigation {
       {show && (
         <PresentMode order={order} skipped={slidesSkipped(doc, order)} name={name} from={show.from} onExit={leave}
           onSkip={host.readOnly ? undefined : (id) => { live.current.commit(toggleSkip(live.current.layout().doc, id)); }}
+          onSlide={(s) => { slide.current = s; setSlideTick((n) => n + 1); live.current.present?.(s); }} />
+      )}
+      {followed && !show && (
+        // Until the effect above has ended a show whose presenter is gone, the view holds where it stood.
+        <PresentMode order={order} skipped={slidesSkipped(doc, order)} name={name} onExit={leave}
+          follow={{ name: followed.name, state: leader?.state ?? { slide: null, index: 0 } }}
           onSlide={(s) => { slide.current = s; setSlideTick((n) => n + 1); }} />
+      )}
+      {/* Who is presenting, one line each: beside the board, never over it, and nothing waits on an answer. */}
+      {offered.length > 0 && (
+        <ul class="canvas-follow" role="status" aria-label="Presentations">
+          {offered.map((p) => (
+            <li key={p.session}>
+              <span class="canvas-follow-who">{p.name} is presenting</span>
+              <Button size="sm" kind="ghost" onClick={() => follow(p)}>Follow</Button>
+              <IconButton icon="x" label={`Dismiss: ${p.name} is presenting`} onClick={() => setDismissed((was) => [...was, p.session])} />
+            </li>
+          ))}
+        </ul>
       )}
       {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => setMenuOpen(false)} />}
     </>

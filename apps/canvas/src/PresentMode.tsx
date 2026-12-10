@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton } from "@mini/kit";
 import type { ShapeId } from "./model";
-import { slideAt, slideCount, slidesShown, stepSlide, type PresentState } from "./slides";
+import { followSlide, slideAt, slideCount, slidesShown, stepSlide, type PresentState } from "./slides";
 
 export interface PresentModeProps {
   /** Every top-level frame in layers order (`slideOrder`), as the board stands now. */
@@ -17,6 +17,11 @@ export interface PresentModeProps {
   name: (id: ShapeId) => string;
   /** Where to begin, when that frame is in the deck. */
   from?: ShapeId | null;
+  /**
+   * Set when this person is following a presenter rather than presenting: `state` is where that presenter stands, as
+   * their presence carries it. The view is theirs to move; this person can only leave it (`onExit`).
+   */
+  follow?: { name: string; state: PresentState } | undefined;
   /** The slide to show changed (or the deck has none): the owner fits the viewport to it. */
   onSlide: (state: PresentState) => void;
   onExit: () => void;
@@ -31,7 +36,7 @@ const canFullscreen = (el: HTMLElement | null): el is HTMLElement => {
   return !!el && !!doc && doc.fullscreenEnabled === true && typeof el.requestFullscreen === "function";
 };
 
-export function PresentMode({ order, skipped, onSkip, name, from = null, onSlide, onExit }: PresentModeProps) {
+export function PresentMode({ order, skipped, onSkip, name, from = null, follow, onSlide, onExit }: PresentModeProps) {
   // The presenter's own, and written nowhere: where the show stands.
   const [state, setState] = useState<PresentState>(() => ({ slide: from, index: 0 }));
   const [deckOpen, setDeckOpen] = useState(false);
@@ -39,9 +44,12 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, onSlide
   const root = useRef<HTMLElement>(null);
 
   const slides = slidesShown(order, skipped);
-  const here = slideAt(slides, state);
-  const live = useRef({ slides, here, onExit });
-  live.current = { slides, here, onExit };
+  // Following: the presenter's slide when this board has it, else where this person already stood (if that is still here).
+  const stood: PresentState = state.slide !== null && order.includes(state.slide) ? state : { slide: null, index: 0 };
+  const here = follow ? followSlide(order, slides, follow.state, stood) : slideAt(slides, state);
+  const led = !!follow;
+  const live = useRef({ slides, here, onExit, led });
+  live.current = { slides, here, onExit, led };
 
   // The deck changed under the show (a teammate deleted or moved a frame, or one was skipped): stand where it says.
   useEffect(() => { if (here.slide !== state.slide || here.index !== state.index) setState(here); }, [here.slide, here.index, state.slide, state.index]);
@@ -49,8 +57,9 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, onSlide
   report.current = onSlide;
   useEffect(() => { report.current({ slide: here.slide, index: here.index }); }, [here.slide, here.index]);
 
-  const go = (by: number) => setState(stepSlide(live.current.slides, live.current.here, by));
-  const jump = (index: number) => setState(slideAt(live.current.slides, { slide: null, index }));
+  // A follower is led: Next, Back and the rest do nothing until they stop following.
+  const go = (by: number) => { if (!live.current.led) setState(stepSlide(live.current.slides, live.current.here, by)); };
+  const jump = (index: number) => { if (!live.current.led) setState(slideAt(live.current.slides, { slide: null, index })); };
 
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
@@ -100,16 +109,28 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, onSlide
     } catch { /* refused */ }
   };
 
-  const count = slideCount(slides, here);
+  // A follower with nothing to show yet, or on a frame this board's deck does not count, has no "2 of 5".
+  const count = follow && (here.slide === null || !slides.includes(here.slide)) ? "" : slideCount(slides, here);
   const title = here.slide ? name(here.slide) : "";
+  const empty = follow
+    ? (follow.state.slide === null ? `${follow.name} has no slide to show.` : `Waiting for the frame ${follow.name} is showing to arrive on this board.`)
+    : order.length ? "Every frame is skipped. Turn one back on to show it." : "This board has no top-level frames to present.";
+  const said = here.slide ? [count && `Slide ${count}`, title].filter(Boolean).join(": ") : follow ? empty : count;
   return (
-    <section ref={root} class="canvas-present" aria-label="Presentation" tabIndex={-1} data-mini-region="presentation" data-mini-region-label="Presentation">
+    <section ref={root} class="canvas-present" aria-label="Presentation" tabIndex={-1} data-mini-region="presentation" data-mini-region-label="Presentation" data-following={follow ? "" : undefined}>
       {/* The layer over the stage: a press goes on, and nothing reaches the tools. Out of the tab order and hidden from
           assistive technology, which have the Next button below; the press leaves focus where it was. */}
       <button type="button" class="canvas-present-stage" tabIndex={-1} aria-hidden="true" onMouseDown={(e) => e.preventDefault()} onClick={() => go(1)} />
-      {here.slide === null && (
-        <p class="canvas-present-empty">{order.length ? "Every frame is skipped. Turn one back on to show it." : "This board has no top-level frames to present."}</p>
-      )}
+      {here.slide === null && <p class="canvas-present-empty">{empty}</p>}
+      {follow ? (
+        <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
+          <span class="canvas-present-title">Following {follow.name}</span>
+          {count && <span class="canvas-present-count num" aria-hidden="true">{count}</span>}
+          <span class="canvas-present-title">{title}</span>
+          {fullscreenOffered && <IconButton icon="window" label={full ? "Leave full screen" : "Full screen"} pressed={full} onClick={toggleFull} />}
+          <Button size="sm" kind="ghost" onClick={onExit}>Stop following</Button>
+        </div>
+      ) : (<>
       {deckOpen && (
         <ul class="canvas-present-deck" aria-label="Slides">
           {order.map((id) => {
@@ -136,7 +157,8 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, onSlide
         {fullscreenOffered && <IconButton icon="window" label={full ? "Leave full screen" : "Full screen"} pressed={full} onClick={toggleFull} />}
         <Button size="sm" kind="ghost" onClick={onExit}>Exit</Button>
       </div>
-      <div class="sr-only" role="status" aria-live="polite">{here.slide ? `Slide ${count}: ${title}` : count}</div>
+      </>)}
+      <div class="sr-only" role="status" aria-live="polite">{said}</div>
     </section>
   );
 }

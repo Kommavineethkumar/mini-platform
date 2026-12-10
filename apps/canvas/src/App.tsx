@@ -14,7 +14,7 @@ import { frameOf, pinTally, shapeName, threadsAt } from "./review";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
-import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
+import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, liveOf, readRoom, roomOps, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
 import {
   DEFAULT_FILL, KIND_NAME, center, edgePos, emptyHistory, frameAt, isBox, isConnector, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
   topLevel, transact, validShape, type BoxKind, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
@@ -41,6 +41,7 @@ import { useDiagram } from "./diagram";
 import { diagramOn } from "./diagramAsk";
 import { useMindMap } from "./mindmap";
 import { useNavigation } from "./navigation";
+import type { PresentState } from "./slides";
 import { useBoardHistory } from "./useBoardHistory";
 
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
@@ -527,12 +528,15 @@ export function App() {
     say: (text, ok) => sayDone(text, ok),
   });
 
+  // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
+  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null }>({ drag: null, present: null });
+  const sendLive = () => { roomRef.current?.setPresence({ live: liveOf(liveParts.current) }); };
   const apply = (e: Effect) => {
     switch (e.type) {
       case "select": setSelection(e.ids); break;
       case "pan": setViewport(e.viewport); break;
       // Only the top-level ids travel: a peer draws what a dragged frame holds through its transform.
-      case "live": roomRef.current?.setPresence({ live: e.live && { drag: { ...e.live.drag, ids: topLevel(store.current.tree, e.live.drag.ids) } } }); break;
+      case "live": liveParts.current.drag = e.live ? { ...e.live.drag, ids: topLevel(store.current.tree, e.live.drag.ids) } : null; sendLive(); break;
       case "create": create(e.kind, e.rect); break;
       case "connect": connect(e); break;
       case "move": moveBy(e.ids, e.dx, e.dy, e.final); break;
@@ -999,6 +1003,7 @@ export function App() {
     viewport: () => vpRef.current, setViewport, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
     removeSelection, duplicateSelection, reorderSelection, zoomBy, fit,
+    peers: room?.presence() ?? [], present: (state) => { liveParts.current.present = state; sendLive(); },
     panels: [
       { id: "layers", label: "Layers", available: true, open: layersOpen, show: () => setLayersOpen(true) },
       { id: "comments", label: "Comments", available: !!room, open: feedbackOpen, show: () => setFeedbackOpen(true) },

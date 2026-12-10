@@ -3,6 +3,7 @@
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
 import { buildTree, isConnector, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
+import type { PresentState } from "./slides";
 import { IDENTITY, localMatrix, multiply, type Mat } from "./transform";
 
 export const CANVAS_ROOM = "canvas";
@@ -93,6 +94,27 @@ export function liveDrag(peer: Pick<CollabPeer, "live">): LiveDrag | null {
   const d = (peer.live as { drag?: unknown } | undefined)?.drag as Partial<LiveDrag> | undefined;
   if (!d || !Array.isArray(d.ids) || !d.ids.every(isShapeId) || !Number.isFinite(d.dx) || !Number.isFinite(d.dy)) return null;
   return { ids: d.ids, dx: d.dx!, dy: d.dy! };
+}
+
+/**
+ * Where a peer's presentation stands, when its presence carries a well-formed one: that person is presenting. A slide
+ * of `null` is a show with nothing to show (an empty deck). A build that does not know the field never reads it.
+ */
+export function livePresent(peer: Pick<CollabPeer, "live">): PresentState | null {
+  const p = (peer.live as { present?: unknown } | undefined)?.present as Partial<PresentState> | null | undefined;
+  if (!p || typeof p !== "object" || !(p.slide === null || isShapeId(p.slide))) return null;
+  if (typeof p.index !== "number" || !Number.isInteger(p.index) || p.index < 0) return null;
+  return { slide: p.slide, index: p.index };
+}
+
+/**
+ * This person's `live`. Presence replaces it whole (`setPresence({ live })`), so everything it carries is sent
+ * together: an in-flight drag and a running presentation. Null when there is neither, which withdraws it.
+ */
+export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined }): Record<string, unknown> | null {
+  const { drag, present } = parts;
+  if (!drag && !present) return null;
+  return { ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}) };
 }
 
 /** How full the room is: a warning from 90 % of the portal's entry cap, and no new shapes at the cap. */

@@ -2,6 +2,9 @@
 // PresentMode.tsx. The order is the layers tree's: the board's top-level frames as `buildTree` orders them. Where a
 // show stands is the presenter's own and never written; which frames are skipped is the board's (`BoxShape.skip`),
 // so the deck is the same for everyone and is still there after a reload.
+//
+// Following a presenter: the presenter's `PresentState` travels on their presence (collab.ts `liveOf`,
+// `livePresent`), never in the document, and `followSlide` says where a follower stands.
 import { isBox, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 
 /** Where a presentation stands. Small and serialisable on purpose (see the note on following above). */
@@ -52,6 +55,18 @@ export function toggleSkip(doc: Doc, id: ShapeId): DocOp[] {
   const s = doc.get(id);
   if (!s || !isBox(s) || s.kind !== "frame") return [];
   return [{ op: "update", id, patch: { skip: s.skip !== true } }];
+}
+
+/**
+ * Where someone following a presenter stands. `theirs` is the presenter's state as their presence carries it; `mine`
+ * is where the follower stood. The follower goes to the presenter's frame when this board has it as a top-level
+ * frame (`order`, skipped or not: the presenter is showing it). When it does not (not yet synced here, or deleted)
+ * the follower stays where they are, and catches up when a later call finds it.
+ */
+export function followSlide(order: readonly ShapeId[], slides: readonly ShapeId[], theirs: PresentState, mine: PresentState): PresentState {
+  if (theirs.slide === null || !order.includes(theirs.slide)) return mine;
+  const at = slides.indexOf(theirs.slide);
+  return { slide: theirs.slide, index: at >= 0 ? at : theirs.index };
 }
 
 /** "2 of 5", or the words for an empty deck. */
