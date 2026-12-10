@@ -411,7 +411,7 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
   expect(topic()).not.toContain("Only the approved fixture result");
 });
 
-it("a delayed artifact response cannot repaint content after the result is closed", async () => {
+it("opens a delayed artifact once and never repaints it after the result is closed", async () => {
   const v = verified(); v.proposal.accepted = true;
   let release!: (value: unknown) => void;
   const agreement = { revision: 1, digest: v.proposal.reviewDigest };
@@ -430,7 +430,10 @@ it("a delayed artifact response cannot repaint content after the result is close
   await show();
   await click("Check for partner proposal");
   await click("Check attached result");
-  await click("Open attached artifact");
+  const open = button("Open attached artifact");
+  if (!open) throw new Error("Missing attached artifact button");
+  await act(() => { open.click(); open.click(); });
+  expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-open")).map(c => c[3])).toEqual([{ conversationId, messageId, resultDigest }]);
   await click("Close result details");
   await act(async () => { release({ messageId, agreement, resultDigest, readOnly: true, resultAccepted: false, workStarted: false,
     artifact: { ...artifact, content: "<strong>Hidden fixture bytes</strong>" } }); });
