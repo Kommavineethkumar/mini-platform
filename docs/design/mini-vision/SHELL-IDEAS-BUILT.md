@@ -2989,3 +2989,39 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   button names, the loading line, no admin controls for a member who opens a workspace) and
   apps/portal/src/workspace-access-ui.test.ts (`pendingWords`, `requestId` kept only for a pending request with an id).
 - Also left: not looked at in a running Mini. The mock's "Requested ✓" reads "Pending" here, as in My requests.
+
+## Add-on performance warning (`portal.html`, flow LIB-15, DECISIONS D32; core Labs `addonperf`, off by default)
+
+- What was there on main (BUILD.md's "Missing" was right): no add-on frame count, no Add-ons section in an app's settings, no
+  note in the Library and no way to open System Monitor on an app's add-ons. The Library's sheet already listed an app's
+  add-ons under "Works with", and an app's Enabled switch (`api.enable`) was the only way to turn one off.
+- Built: when three or more add-on frames are open at once in one host app, a quiet warning (`role="note"`, not announced)
+  says how many are running there ("3 add-ons are running in Editor at once", or "4 add-on frames from 2 add-ons …") and that
+  each uses its own memory and processor time. It shows in two places: the host's Library sheet (`AppDetail`), with a Turn off
+  button per add-on, and the host's settings under a new Add-ons section (`AppSettings`), which lists every add-on installed
+  for that host with its open frames and its Enabled switch. Both turn an add-on off through the same `api.enable(id, false)`
+  path Library › Installed uses (it has no confirm of its own); a managed add-on cannot be turned off there. "Open System
+  Monitor" (shown only while System Monitor is installed and on) opens Diagnostics with view params
+  `{ addOns: { host, hostName, apps: [{ id, name }] } }`: System Monitor opens on Numbers (also with its pond lab on), says
+  which add-ons, marks their parts of Mini in Processes in colour and in words, brings the first into view, and says plainly
+  when Mini reports no separate numbers for them. Below three nothing shows, and nothing is ever refused.
+- The count is the shell's own bookkeeping: frame/bridge.ts mirrors its registry of live frames (item id → app id) into
+  state/liveFrames.ts, a leaf signal, on each register and unregister. A frame counts for a host when its app's kind is
+  `plugin` and its manifest `extends` that host; the slim app rows leave `extends` out, so the add-ons' own manifests are read
+  from the local host (`GET /apps/{id}`), once per installed version. Nothing is measured anew, nothing leaves the device, and
+  the agent gets nothing new. The count is per window, as D32 says.
+- Off by default (core Labs `addonperf`): the shell does not mount add-on frames in a host's slots yet. That is AK21 (plugin
+  UI slots, a sandboxed frame per add-on with its own token and CSP), which needs the Rust host, so today only an add-on's own
+  settings page is ever a mounted add-on frame and the warning cannot be reached in a running Mini. Turn it on by default once
+  AK21 mounts slot frames through `registerFrame`; the count needs no change.
+- Code: ui/shell/src/state/addOnLoad.ts (`hostLoad`, `addOnWarning`, `monitorParams`, `refreshAddOnHosts`), state/liveFrames.ts,
+  frame/bridge.ts (`noteLiveFrames`), pages/library/AddOnLoad.tsx (`AddOnWarningNote`, `HostAddOns`), AppDetail.tsx,
+  AppSettings.tsx, index.tsx; state/labs.ts + labSignals.ts (`labAddonPerf`), pages/settings/search.ts; apps/sysmon/src/core/addOns.ts,
+  ui/Diagnostics.tsx, ui/App.tsx, main.tsx, styles.css (`.addon-mark`).
+- Tests: ui/shell/src/state/addOnLoad.test.ts (who counts for which host, the words at and below three, the hand-off, reading
+  `extends` once per version and dropping removed apps), frame/bridge.liveFrames.test.ts (the mirror follows register and
+  unregister), pages/library/addOnLoad.ui.test.ts (appears at the third frame, quiet, nothing with the lab off, the System
+  Monitor link and its params, Turn off and its error, the settings section's rows and switch), state/labs.ui.test.ts;
+  apps/sysmon/test/addOns.test.tsx (the hand-off read strictly, rows marked, the note and closing it, Numbers with the pond on).
+- Left: AK21 itself; an Add-ons order and pause reasons in the settings section (app-kinds.md § 5.1) wait for plugin pausing
+  (§ 4.2); a pop-out window counts its own frames, and the Library in the main window does not see them.

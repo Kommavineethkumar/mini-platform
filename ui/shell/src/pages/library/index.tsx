@@ -85,7 +85,7 @@ export function LibraryPage(props: PageProps) {
     // A wilted tile's "Remove…" (Apps that grow) opens the app's own Uninstall confirmation; nothing is removed without its press.
     const askUninstall = p.ask === "uninstall" ? (p.at ?? true) : undefined;
     return <AppSettings appId={appId} tree={tree.data} focus={focus} askUninstall={askUninstall} onBack={() => props.navigate("library", { tab: "installed" })} toast={props.toast}
-      openApp={(id, view) => props.openApp(id, view)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }} />;
+      openApp={(id, view, params) => props.openApp(id, view, params)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }} />;
   }
 
   const get = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined });
@@ -215,7 +215,8 @@ export function LibraryPage(props: PageProps) {
         {body()}
       </Body>
 
-      {entry && <AppDetail entry={entry} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)} />}
+      {entry && <AppDetail entry={entry} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}
+        openApp={(id, view, params) => props.openApp(id, view, params)} onChanged={refresh} toast={props.toast} />}
       {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => setFlow(undefined)} onCheckUpdates={() => { setFlow(undefined); refresh(); }} onDone={() => { setFlow(undefined); refresh(); }} />}
       {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(path) => { setFileDlg(false); setFlow({ source: { kind: "file", path }, name: path.split(/[\\/]/).pop()?.replace(/\.minipkg$/i, "") || "package" }); }} />}
       {publishDlg && <PublishDialog tree={tree.data} onClose={() => setPublishDlg(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })}
