@@ -89,7 +89,7 @@ it("opens a downloaded PDF once while Reader is responding", async () => {
   send.mockClear();
   const pdf = live.noteDownload({ downloadId: "report", state: "completed", path: "/fixture/report.pdf" }, { private: true });
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
-  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === label)!;
+  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === label) as HTMLButtonElement;
   const open = button("Open in Reader");
   try {
     await act(() => { open.click(); open.click(); void live.openDownloadInReader(pdf); });
