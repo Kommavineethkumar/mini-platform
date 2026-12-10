@@ -650,7 +650,7 @@ it("distinguishes a failed output search from no matches and ignores an older qu
   };
   await act(() => render(<OutputViewer store={store} outputRef="out:fixture:search" title="Search output" onClose={() => {}} />, root));
   const sheet = () => byLabel("Full output of Search output");
-  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet() as ParentNode) as HTMLInputElement;
   await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output));
 
   await type(search(), "needle");
@@ -687,7 +687,7 @@ it("retries the same failed output search without retyping or running anything",
   };
   await act(() => render(<OutputViewer store={store} outputRef="out:fixture:retry" title="Retry search" onClose={() => {}} />, root));
   const sheet = () => byLabel("Full output of Retry search");
-  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet() as ParentNode) as HTMLInputElement;
   await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output));
   await type(search(), "needle");
   await vi.waitFor(() => expect(sheet()?.textContent).toContain("Search failed."));

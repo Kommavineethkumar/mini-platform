@@ -1,10 +1,12 @@
-// The shell at phone widths (Labs, `labs.phoneshell`), the live part: stepping through the room's panes, the thumb's
-// side, whether the commands fan is open, and the swipes. The pure part is state/phoneShell.ts; the views are
+// The shell at phone widths (Labs, `labs.phoneshell`), the live part: the home screen (the Rooms miniature the mode opens
+// on), stepping through the room's panes, the thumb's side, whether the commands fan is open, the swipes, and where the
+// focus goes back to when the approval card's sheet goes. The pure part is state/phoneShell.ts; the views are
 // frame/PhoneShell.tsx and the one-pane layout in frame/Panes.tsx. `phoneMode` (store.ts) is false with the lab off, so
 // none of this does anything then, at any width.
 import { effect, signal } from "@preact/signals";
 import { announce } from "./announce";
 import { columnSlots, dockOf } from "./layout";
+import { enterRoom } from "./roomsStore";
 import { closeRoomsSheet, installSwipes } from "./tabletRoomsStore";
 import { focusView, focusedId, itemTitle, layout, phoneMode, tabletMode } from "./store";
 import { PHONE_HAND_KEY, edgeWords, normalizeHand, phoneSteps, positionWords, shownStep, stepFrom, type Hand } from "./phoneShell";
@@ -17,6 +19,11 @@ const readHand = (): Hand => {
 export const phoneHand = signal<Hand>(readHand());
 /** The commands fan is open. */
 export const fanOpen = signal(false);
+/**
+ * The home screen is up: the Rooms miniature, a card for each room (frame/PhoneHome.tsx). The mode opens on it (the mock's
+ * "On a phone Mini opens to the Rooms miniature"); the strip's Rooms button and Escape on a pane's name come back to it.
+ */
+export const phoneHome = signal(false);
 
 export function setPhoneHand(h: Hand): void {
   phoneHand.value = h;
@@ -47,18 +54,81 @@ export function stepPane(dir: 1 | -1): boolean {
   return true;
 }
 
+// ---------------------------------------------------------------- the home screen
+
+/** Go to the home screen (the strip's Rooms button, Escape on a pane's name). The fan closes. False off the mode. */
+export function goPhoneHome(): boolean {
+  if (!phoneMode.peek()) return false;
+  fanOpen.value = false;
+  phoneHome.value = true;
+  return true;
+}
+
+/** Leave the home screen for the pane on screen ("Back to …"); with `refocus` the strip's pane takes the focus. */
+export function leavePhoneHome(refocus = true): void {
+  phoneHome.value = false;
+  if (refocus) focusPhoneShown();
+}
+
+/**
+ * A card was pressed: enter that room (Rooms' own `enterRoom`, one undo step, nothing closed) and show its first pane, in
+ * the strip's order, with the focus on it. False, and the home screen stays, when the room could not be opened here.
+ */
+export function enterFromHome(id: string): boolean {
+  if (!phoneMode.peek() || !enterRoom(id)) return false;
+  const first = phonePanes().steps[0];
+  if (first) focusView(first.id);
+  leavePhoneHome();
+  return true;
+}
+
+/**
+ * Put the focus on what the mode shows: the home screen's card for the room you are in (else its first card), or the pane
+ * on screen's name in the strip. After a frame, so the view has drawn.
+ */
+export function focusPhoneShown(doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
+  if (!doc) return;
+  const raf = doc.defaultView?.requestAnimationFrame ?? ((f: FrameRequestCallback) => setTimeout(() => f(0), 0));
+  raf(() => {
+    const el = phoneHome.peek()
+      ? doc.querySelector<HTMLElement>('.ph-home .ph-card[aria-current="true"]') ?? doc.querySelector<HTMLElement>(".ph-home .ph-card, .ph-home button")
+      : doc.querySelector<HTMLElement>('.phone-strip [role="tab"][aria-selected="true"]');
+    el?.focus();
+  });
+}
+
+/**
+ * The approval card's sheet went away (Overlays.tsx): the dialog gives the focus back to what had it when it came up. When
+ * that is gone too (a toast's Review button that left with its toast), the focus would be lost, so it goes to what the
+ * mode shows instead (`focusPhoneShown`). Only in the mode.
+ */
+export function phoneFocusBack(prev: Element | null, doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
+  if (!doc || !phoneMode.peek()) return;
+  const raf = doc.defaultView?.requestAnimationFrame ?? ((f: FrameRequestCallback) => setTimeout(() => f(0), 0));
+  raf(() => {
+    const now = doc.activeElement;
+    if (now && now !== doc.body && now.isConnected) return;
+    if (prev instanceof HTMLElement && prev.isConnected && prev !== doc.body) { prev.focus(); return; }
+    focusPhoneShown(doc);
+  });
+}
+
 let wired: (() => void) | null = null;
 /**
  * Follow the mode (Frame.tsx calls this once): while it is on, `html[data-phone-shell]` raises the hit targets to 44 px
  * (frame/phoneShell.css) and touches on the shell's own surfaces are followed for pane swipes (Rooms on a tablet's
- * `installSwipes`: two fingers level, or one along the bottom edge). When it goes off the fan and the Rooms sheet close
- * and everything is taken away again. Returns the function that stops it.
+ * `installSwipes`: two fingers level, or one along the bottom edge). Coming into the mode opens on the home screen. When
+ * it goes off the fan, the home screen and the Rooms sheet close and everything is taken away again. Returns the function that stops it.
  */
 export function wirePhoneShell(win: Window | undefined = typeof window === "undefined" ? undefined : window): () => void {
   if (wired) return wired;
+  let was = false;
   const stop = effect(() => {
     const on = phoneMode.value;
     const root = typeof document !== "undefined" ? document.documentElement : null;
+    // Coming into the mode opens on the home screen; leaving it puts the home screen away.
+    if (on !== was) phoneHome.value = on;
+    was = on;
     if (!on) {
       root?.removeAttribute("data-phone-shell");
       fanOpen.value = false;
@@ -67,7 +137,7 @@ export function wirePhoneShell(win: Window | undefined = typeof window === "unde
       return;
     }
     root?.setAttribute("data-phone-shell", "");
-    return win ? installSwipes(win, (d) => { if (!fanOpen.peek()) stepPane(d === "next" ? 1 : -1); }) : undefined;
+    return win ? installSwipes(win, (d) => { if (!fanOpen.peek() && !phoneHome.peek()) stepPane(d === "next" ? 1 : -1); }) : undefined;
   });
   wired = () => { stop(); wired = null; };
   return wired;

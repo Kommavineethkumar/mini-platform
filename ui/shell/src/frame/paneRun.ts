@@ -93,9 +93,10 @@ export async function fullAction(a: Pick<ActionInfo, "appId" | "id">, list?: Pro
   return full.find((x) => x.appId === a.appId && x.id === a.id) ?? null;
 }
 
-/** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. Answers how it ended
- *  (the host's status), or undefined when the call failed. */
-export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string } = {}): Promise<string | undefined> {
+/** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. `asked`: the person's
+ *  second press in the bar's confirm step ran it (Recipes by doing keeps such a step as one that asks again). Answers how it
+ *  ended (the host's status), or undefined when the call failed. */
+export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean } = {}): Promise<string | undefined> {
   const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
   if (opts.undoId) {
     // Checked again on the press itself: the row or confirm step may have been up since before the 10 minutes ran out,
@@ -115,7 +116,7 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
     if (opts.undoId && (r.status === "ok" || r.status === "pending")) forgetBarUndo(opts.undoId);
     recordAction(a.appId, a.id); // AK10: a count on this device, nothing else
     // Recipes by doing (labs.recdo): kept only while the person is recording, and never a password, card or code field.
-    void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status);
+    void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status, !!opts.asked);
     if (r.status === "ok") {
       // The bar keeps what it answered (labs.bar), in this window's memory only, to list over that app's pane.
       if (labBar.peek() && labBarAnswers.peek()) recordBarAnswer(a, input, r.output, ws);

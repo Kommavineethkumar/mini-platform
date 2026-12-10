@@ -33,7 +33,8 @@ import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection } from "./selection";
-import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys } from "./shellKeys";
+import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys, installLabKeys } from "./shellKeys";
+import { isLabKey } from "@mini/types/shellKeys";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
@@ -194,6 +195,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopGlideKeys: (() => void) | null = null;
   let stopDismissWatch: (() => void) | null = null;
   let stopChromeWatch: (() => void) | null = null;
+  let stopLabKeys: (() => void) | null = null;
   let stopInk: (() => void) | null = null;
   let stopTail: (() => void) | null = null;
   let stopFaults: (() => void) | null = null;
@@ -282,6 +284,19 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (typeof m.dismiss !== "boolean") return;
     if (m.dismiss && bridge && doc && can) stopDismissWatch ??= installDismissWatch(bridge, doc);
     else { stopDismissWatch?.(); stopDismissWatch = null; }
+  }
+
+  /**
+   * `shell.keys`: the lab keys the shell keeps in this frame right now (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H, each only while its
+   * lab is on and this app does not use the key itself). The listener is replaced by one for exactly that list; an empty or
+   * malformed list takes it off, so with those labs off, or in a shell that never sends this, the keys are the app's own.
+   */
+  function applyShellKeys(m: Envelope) {
+    const doc = getEnv().document;
+    stopLabKeys?.(); stopLabKeys = null;
+    const keys = Array.isArray(m.keys) ? [...new Set(m.keys.filter(isLabKey))] : [];
+    if (!keys.length || !bridge || !doc?.defaultView) return;
+    stopLabKeys = installLabKeys(bridge, doc, keys);
   }
 
   /**
@@ -670,6 +685,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       bridge.on("pack", applyPack);
       // Glide's chord (the shell's lab `labs.glide`): listened for only while the shell says it keeps Control+Tab.
       bridge.on("shell.chords", applyShellChords);
+      // The cue sheet's and the Commons' keys (labs.cuesheet, labs.commons): forwarded only those the shell says it keeps here.
+      bridge.on("shell.keys", applyShellKeys);
       // Chrome on demand (the shell's lab `labs.chromeond`): activity kinds told only while the shell asks.
       bridge.on("shell.chrome", applyShellChrome);
       // Circle it (the shell's lab `labs.circleit`): pen strokes forwarded, points only, only while the shell asks.
@@ -731,7 +748,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopChromeWatch?.(); stopChromeWatch = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 

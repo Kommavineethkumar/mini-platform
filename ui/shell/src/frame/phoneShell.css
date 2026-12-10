@@ -42,8 +42,41 @@ html:root[data-phone-shell] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ico
 .pf-note { color: var(--muted); font-size: var(--fs-sm); }
 @keyframes pf-rise { from { opacity: 0; transform: translateY(var(--sp-4)); } }
 
-/* Reduced motion: the stops, the panel and the scrim appear in place. */
-:root[data-motion="reduced"] :is(.pf-stop, .pf-panel, .pf-scrim) { animation: none; }
+/* The home screen (frame/PhoneHome.tsx): the Rooms miniature the mode opens on. It covers the strip and the pane, over the
+   fan (30), under the sidebar sheet (44), the dialogs and the approval card's sheet (40, 41). */
+.ph-home { position: fixed; inset: 0; z-index: 38; display: flex; flex-direction: column; gap: var(--sp-3); padding: calc(var(--sp-4) + max(var(--safe-top), var(--traffic-clear))) calc(var(--sp-4) + var(--safe-right)) calc(var(--sp-4) + var(--bottom-inset)) calc(var(--sp-4) + var(--safe-left)); overflow-y: auto; background: var(--ground); color: var(--ink); animation: mini-fade var(--dur-enter) var(--ease) both; } /* style-ok: over the fan (30), under the dialogs (40) and the sheets (44) */
+.ph-home-head { display: flex; align-items: center; gap: var(--sp-2); }
+.ph-home-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.ph-home-sub { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.ph-home-btn { min-height: 44px; min-width: 44px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--pill); box-shadow: var(--pill-shadow); color: var(--ink); display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); cursor: pointer; touch-action: manipulation; }
+.ph-home-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ph-cards { list-style: none; margin: 0; padding: var(--sp-05); display: flex; flex-direction: column; gap: var(--sp-3); }
+.ph-card { width: 100%; min-height: 44px; padding: var(--sp-3); border: 0; border-radius: var(--r-xl); background: var(--wash, var(--fill)); color: var(--ink); display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-15); text-align: left; cursor: pointer; touch-action: manipulation; }
+.ph-card:hover { background: var(--fill, var(--wash)); }
+.ph-card[aria-current="true"] { box-shadow: inset 0 0 0 var(--bw-md, 2px) var(--accent); }
+.ph-card:focus-visible, .ph-home-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ph-card .rm-mini.small { width: 100%; height: 88px; }
+.ph-card-top { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.ph-card-name { flex: 1; min-width: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-card-here { color: var(--accent-text); font-size: var(--fs-sm); }
+.ph-card-panes { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* Cairn's stones on the card (labs.cairn): a draft is dashed and stays on this device, as in the stones list. */
+.ph-stones { display: flex; flex-direction: column; gap: var(--sp-1); }
+.ph-stone { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--raised); color: var(--ink2); font-size: var(--fs-sm); }
+.ph-stone[data-state="draft"] { background: transparent; outline: 1px dashed var(--muted); outline-offset: -1px; }
+.ph-stone-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-stone-draft, .ph-stone-more { color: var(--muted); font-size: var(--fs-meta); }
+
+/* The approval card as a sheet over the pane (Overlays.tsx gives the dialog .ac-phone-sheet only in the mode): the same
+   card and buttons, risen from the bottom edge, its four cells two by two. */
+html[data-phone-shell] .mini-dialog.ac-phone-sheet { --dlg-top: auto; top: auto; bottom: 0; left: var(--safe-left); right: var(--safe-right); transform: none; max-width: none; max-height: calc(100 * var(--dvh) - max(var(--safe-top), var(--traffic-clear)) - var(--sp-6)); border-radius: var(--r-2xl) var(--r-2xl) 0 0; padding-bottom: var(--bottom-inset); animation-name: mini-sheet-up; }
+html[data-phone-shell] .mini-dialog.ac-phone-sheet .ac-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Reduced motion: the stops, the panel, the scrim and the home screen appear in place; the approval card's sheet fades in
+   rather than rising, as the kit's dialogs do. */
+:root[data-motion="reduced"] :is(.pf-stop, .pf-panel, .pf-scrim, .ph-home) { animation: none; }
+:root[data-motion="reduced"][data-phone-shell] .mini-dialog.ac-phone-sheet { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) :is(.pf-stop, .pf-panel, .pf-scrim) { animation: none; }
+  :root:not([data-motion="full"]) :is(.pf-stop, .pf-panel, .pf-scrim, .ph-home) { animation: none; }
+  :root:not([data-motion="full"])[data-phone-shell] .mini-dialog.ac-phone-sheet { animation-name: mini-fade; }
 }

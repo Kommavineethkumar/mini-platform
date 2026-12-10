@@ -110,6 +110,9 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .grow-tile, :root:not([data-motion="full"]) .grow-icon { transition: none; } }
 :root[data-motion="reduced"] .grow-tile, :root[data-motion="reduced"] .grow-icon { transition: none; }
 @media (forced-colors: active) { .grow-tile[data-stage="wilted"] .grow-icon { filter: none; } .grow-nudge { border: var(--bw) solid CanvasText; } }
+.grow-ahead { display: flex; align-items: flex-end; gap: var(--sp-25); flex-wrap: wrap; }
+.grow-preview-note { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--info-wash); color: var(--ink); font-size: var(--fs-sm); }
+.grow-preview-note[hidden] { display: none; }
 .grow-view { display: flex; gap: var(--sp-1); align-self: flex-start; margin: 0; padding: 0; border: 0; min-width: 0; }
 
 /* A street, not a store (labs.street, Street.tsx): Library › Apps as a street of shopfronts. The high street sits under a sky
