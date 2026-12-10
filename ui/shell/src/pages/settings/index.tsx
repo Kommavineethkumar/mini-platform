@@ -33,6 +33,7 @@ import { Models } from "./Models";
 import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
 import { RelayPanel } from "../relay";
+import { ChannelsPanel } from "../channels";
 import { searchSettings, stepIndex, type SettingsHit } from "./search";
 
 type NavItem = { group: string } | { value: string; label: string; icon: string };
@@ -87,10 +88,10 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
   );
 }
 
-export type Section = "appearance" | "general" | "shortcuts" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "handoff" | "labs";
-const SECTIONS: Section[] = ["appearance", "general", "shortcuts", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay", "handoff", "labs"];
+export type Section = "appearance" | "general" | "shortcuts" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
+const SECTIONS: Section[] = ["appearance", "general", "shortcuts", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay", "channels", "handoff", "labs"];
 // "appearance" and "text-size" used to land in General; the theme, motion and text size now live in Appearance, so they land there.
-const ALIAS: Record<string, Section> = { "hand-off": "handoff", cairn: "handoff", stones: "handoff", devices: "handoff", keys: "shortcuts", keyboard: "shortcuts", "keyboard-shortcuts": "shortcuts", hotkeys: "shortcuts", hyper: "shortcuts", "hyper-key": "shortcuts", lab: "labs", experiments: "labs", "text-size": "appearance", theme: "appearance", accessibility: "appearance", a11y: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
+const ALIAS: Record<string, Section> = { channel: "channels", telegram: "channels", "hand-off": "handoff", cairn: "handoff", stones: "handoff", devices: "handoff", keys: "shortcuts", keyboard: "shortcuts", "keyboard-shortcuts": "shortcuts", hotkeys: "shortcuts", hyper: "shortcuts", "hyper-key": "shortcuts", lab: "labs", experiments: "labs", "text-size": "appearance", theme: "appearance", accessibility: "appearance", a11y: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
@@ -125,6 +126,7 @@ export const GROUPS: { id: string; label: string; items: Item[] }[] = [
   ] },
   { id: "system", label: "System", items: [
     { value: "relay", label: "Mini Relay", icon: "link" },
+    { value: "channels", label: "Channels", icon: "send" },
     { value: "handoff", label: "Hand-off", icon: "laptop" },
     { value: "running", label: "Running", icon: "refresh" },
     { value: "diagnostics", label: "Diagnostics", icon: "cpu" },
@@ -184,7 +186,7 @@ export function SettingsPage(props: PageProps) {
   const nav = q.trim() ? [] : fullNav;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
-  const View = { appearance: Appearance, general: General, shortcuts: Shortcuts, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, handoff: Handoff, labs: Labs }[(picked ? "general" : section) as Section];
+  const View = { appearance: Appearance, general: General, shortcuts: Shortcuts, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, channels: ChannelsPanel, handoff: Handoff, labs: Labs }[(picked ? "general" : section) as Section];
   return (
     <Page>
       <div class="set-responsive">

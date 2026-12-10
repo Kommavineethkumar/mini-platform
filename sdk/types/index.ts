@@ -53,7 +53,7 @@ export * as topbarActivities from "./topbarActivities"; // proactive top-bar act
 export type ErrorCode =
   | "unauthenticated" | "forbidden" | "not_found" | "invalid_input" | "capability_not_declared"
   | "capability_not_granted" | "denied_by_rule" | "request_expired" | "request_denied" | "conflict"
-  | "unsupported_role" | "worker_error" | "timeout" | "upstream_error" | "internal";
+  | "unsupported_role" | "worker_error" | "timeout" | "upstream_error" | "rate_limited" | "internal";
 
 export interface MiniError { code: ErrorCode; message: string; detail?: unknown }
 

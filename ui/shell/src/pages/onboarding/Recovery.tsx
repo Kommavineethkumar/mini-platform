@@ -92,7 +92,7 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
   const show = (m: "pass" | "key") => { act.setError(undefined); setMode(m); };
   const unlock = async (b: Parameters<typeof api.dpUnlock>[0]) => {
     setSuggest(undefined);
-    setTyped(!b.retryOs);
+    setTyped(!b.retryOs && !b.touchId);
     try { const r = await act.run(() => api.dpUnlock(b)); setPass(""); setRk(""); if (r) onUnlocked(r); }
     catch { /* act shows it */ }
   };
@@ -122,6 +122,7 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
         {mode === "pass" && st.canUsePassphrase
           ? <Button kind="primary" onClick={() => void unlock({ passphrase: pass })} disabled={act.busy || !pass}>{act.busy ? "Unlocking..." : "Unlock"}</Button>
           : st.canUseRecovery && <Button kind="primary" onClick={() => void unlock({ recoveryKey: rk })} disabled={act.busy || !rk.trim()}>{act.busy ? "Unlocking..." : "Unlock with recovery key"}</Button>}
+        {st.touchId?.canUnlock && <Button icon="lock" onClick={() => void unlock({ touchId: true })} disabled={act.busy}>Unlock with Touch ID</Button>}
         {st.canRetryOs && <Button onClick={() => void unlock({ retryOs: true })} disabled={act.busy}>Try the keychain again</Button>}
         {allowErase && <Button kind="ghost" onClick={() => setErase(!erase)}>Erase sealed data</Button>}
       </div>

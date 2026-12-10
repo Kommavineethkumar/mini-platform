@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Rotation } from "../core";
 import type { PdfDocument } from "../pdf";
 import { clearPrint, printPages } from "./print";
@@ -49,7 +49,9 @@ export function usePrint(input: PrintInput): PrintJob {
 
   // start, cancel and reset keep one identity for the hook's life: they read only refs (the latest input) and setState.
   const cancel = useCallback(() => {
+    const wasPreparing = running.current !== null;
     halt();
+    if (wasPreparing) clearPrint();
     if (mounted.current) setState({ phase: "idle" });
   }, [halt]);
 
@@ -87,13 +89,13 @@ export function usePrint(input: PrintInput): PrintJob {
 
   // Another document, or the PDF closed: the job is dropped and whatever it left in the page goes.
   const first = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (first.current) { first.current = false; return; }
+    if (!running.current) clearPrint();
     cancel();
-    clearPrint();
   }, [input.generation, input.doc === null]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; halt(); clearPrint(); };
   }, []);

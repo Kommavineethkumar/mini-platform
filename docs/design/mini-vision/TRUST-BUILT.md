@@ -91,7 +91,7 @@ This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came fi
 
 ## Surfaces (step 12)
 
-- **Host.** `DECIDE_SURFACES` is menubar, island, phone, lock and dashboard. From any of them a task yes or Always is refused (`once_only_here`); from the Dashboard Allow once is refused above low risk (`needs_full_card`). A paired phone's decision is recorded as from phone or lock.
+- **Host.** `DECIDE_SURFACES` is menubar, island, phone, lock, dashboard and channel (a paired chat app). From any of them a task yes or Always is refused (`once_only_here`); from the Dashboard or a chat channel Allow once is refused above low risk (`needs_full_card`). A paired phone's decision is recorded as from phone or lock.
 - **Phone (apps/remote).** Stacked cells, Allow once and Don't allow only (Don't allow only when blocked). Allow once checks presence first; Don't allow never does. With `requestDetails` off the lock form says "Something needs you in Mini".
 - **Portal.** The admin sees the Mac's cells, who asked and on which device, and the no-line sentence. An admin's yes covers one request, or the rest of its task, and makes no rule (T7).
   - "Allow for this task" shows only where the Mac's card offers a task yes (T or T·), in the card's own words ("Allow for this task, ops@acme.test only"). Allow once stays the primary button.

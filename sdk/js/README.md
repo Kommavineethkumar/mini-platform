@@ -169,13 +169,17 @@ Test every widget action: `expect(checkWidgetData(await worker["notes.widget.pin
 
 **Status items.** `await mini.status.set({ icon: "download", text: "2", tooltip: "2 downloads", progress: 0.4 })` shows one small item in the top band (kit icon names or a `data:` image). Clicks arrive through `mini.status.onClick`, menu picks (`menu: [{id, label}]`) through `mini.status.onMenu`. The item goes away with `clear()` or when the app is stopped, turned off or removed.
 
+**Chat channels.** `mini.channels` reaches the owner through the chat channels they connected in Settings › Channels (Telegram is the only one built). `await mini.channels.send("Your export is ready")` needs the `channels.send` capability and resolves to `{ sent }`, the number of connected accounts reached (0 when none is connected; that is not an error). The text is 1 to 4,000 characters and arrives under the line `From the app <name>:` (on every message, when the text is too long for one); `{ channel: "telegram" }` as the second argument limits it to one channel. At most 10 sends per app per minute; past that the call rejects with `rate_limited` and `detail.retryAfterMs`. `await mini.channels.list()` needs `channels.read` and returns each channel's `state` and its connected accounts as `{ state: "connected", since }`, never who they are and not the bot's handle. In a remote session both calls reject with `forbidden`. Apps cannot read what the owner writes in the chat. Details: `developer/sdk-reference.md` § mini.channels.
+
 ## Errors
 
 Everything that fails throws a `MiniApiError` (`code`, `message`, `detail`) with a code from the contract:
 
-`unauthenticated`, `forbidden`, `not_found`, `invalid_input`, `capability_not_declared`, `capability_not_granted`, `denied_by_rule`, `request_expired`, `request_denied`, `conflict`, `unsupported_role`, `worker_error`, `timeout`, `upstream_error`, `internal`
+`unauthenticated`, `forbidden`, `not_found`, `invalid_input`, `capability_not_declared`, `capability_not_granted`, `denied_by_rule`, `request_expired`, `request_denied`, `conflict`, `unsupported_role`, `worker_error`, `timeout`, `upstream_error`, `rate_limited`, `internal`
 
-plus three client-side codes: `not_in_mini` (no shell around the page, or it never answered the handshake), `not_ready` (you used `mini` before `await mini.ready()`) and `network_error` (the host is unreachable). `timeout` is also raised client-side when a bridge request or an approval wait runs out. Show `error.message` to people; branch on `error.code`. Use `isMiniError(e)` to narrow.
+`rate_limited` is HTTP 429 with `detail.retryAfterMs`, for example from `mini.channels.send`.
+
+Plus three client-side codes: `not_in_mini` (no shell around the page, or it never answered the handshake), `not_ready` (you used `mini` before `await mini.ready()`) and `network_error` (the host is unreachable). `timeout` is also raised client-side when a bridge request or an approval wait runs out. Show `error.message` to people; branch on `error.code`. Use `isMiniError(e)` to narrow.
 
 ## Theming
 

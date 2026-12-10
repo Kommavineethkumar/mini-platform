@@ -201,6 +201,15 @@ export function useFieldId(prefix = "f"): string {
   return id;
 }
 
+/** Input types whose value is not prose: no red underlines in a password, an address, a number or a search box. */
+const NON_PROSE_TYPES = new Set(["password", "url", "email", "tel", "number", "search"]);
+/** Whether a text field checks spelling: free text does (explicitly, so the engine's default never decides), code and
+ *  values that are not words (`mono`, the types above) do not. The same rule as the per-field `spellcheck={false}`
+ *  the shell puts on its search, command and address inputs. */
+export function fieldSpellcheck(type?: string, mono?: boolean): boolean {
+  return !mono && !NON_PROSE_TYPES.has((type ?? "text").toLowerCase());
+}
+
 export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string }) {
   const id = useFieldId();
   return (
@@ -208,7 +217,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
         {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
-        <input id={id} name={props.name} class="inp" type={props.type ?? "text"} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
+        <input id={id} name={props.name} class="inp" type={props.type ?? "text"} spellcheck={fieldSpellcheck(props.type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
           aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onKeyDown={(e) => {
@@ -229,7 +238,7 @@ export function TextArea(props: { label?: string; ariaLabel?: string; value: str
   return (
     <div>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
-      <textarea data-resizable={props.resizable ? "" : undefined} aria-invalid={props.invalid || undefined} id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
+      <textarea spellcheck={fieldSpellcheck("textarea", props.mono)} data-resizable={props.resizable ? "" : undefined} aria-invalid={props.invalid || undefined} id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
         aria-describedby={props.hint ? `${id}-d` : undefined}
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
         style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", fontFamily: props.mono ? "var(--mono)" : undefined }} />

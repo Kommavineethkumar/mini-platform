@@ -66,7 +66,8 @@ export const IDLE_CHOICES: { minutes: number; label: string }[] = [
 export const idleLabel = (m: number) => IDLE_CHOICES.find((c) => c.minutes === m)?.label ?? `${m} minutes`;
 
 /** Said under the auto-lock settings: what happens after Mini locks, depending on how it can be opened again. */
-export function unlockHint(s: Pick<DataProtectionStatus, "hasPassphrase" | "hasOsSlot">): string {
+export function unlockHint(s: Pick<DataProtectionStatus, "hasPassphrase" | "hasOsSlot" | "touchId">): string {
+  if (s.touchId?.enabled && s.touchId.available && s.hasOsSlot) return "To open Mini again you use Touch ID, or enter your passphrase or recovery key.";
   if (s.hasPassphrase) return "To open Mini again you enter your passphrase or your recovery key.";
   return "To open Mini again you enter your recovery key. Add a passphrase below for a quicker way.";
 }

@@ -81,3 +81,9 @@ html.mini-vibrant .shell .slot-empty { background: var(--fill); }
 /* Pane-header buttons: 24 px under a mouse, the finger's 40 under a touch (the header itself grows to 44, tokens.css .phead). */
 .phead .ib { width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--r-sm); }
 
+
+/* The window is not key (macOS; state/windowKey.ts puts `mini-inactive` on <html>): the chrome fades like a native app's, and
+   the content never does. Tokens, so every theme gets it (kit tokens.css --inactive-*). Icons and titles in the bands and
+   pane headers only; the sidebar's selection is in sidebar.css. */
+html.mini-inactive :is(.phead, .pop-bar, .tb-acts) .ib { opacity: var(--inactive-chrome); }
+html.mini-inactive :is(.phead, .pop-bar) :is(.ico, .app, .ttl, .sep, .sub) { opacity: var(--inactive-chrome-text); }

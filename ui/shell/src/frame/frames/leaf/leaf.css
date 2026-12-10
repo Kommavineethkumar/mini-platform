@@ -64,7 +64,7 @@
 :root[data-frame="leaf"] .leaf-key {
   display: flex; align-items: center; gap: var(--sp-25); flex: none; height: 48px; margin: var(--sp-35) 0 var(--sp-15); padding: 0;
   border: 0; border-bottom: 1px solid var(--leaf-rule); background: none; color: var(--muted);
-  font: inherit; font-size: var(--fs-lead); text-align: left; cursor: pointer; transition: color .15s, border-color .15s;
+  font: inherit; font-size: var(--fs-lead); text-align: left; cursor: default; transition: color .15s, border-color .15s;
 }
 /* Hover is the mock's: the rule turns to the pencil. From the keyboard the rule is drawn three times as heavy, so focus does not read as
    the pointer resting on it. */
@@ -99,7 +99,7 @@
 }
 :root[data-frame="leaf"] .leaf-hit {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); height: var(--leaf-row); padding: 0;
-  border: 0; background: none; color: var(--ink); font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: pointer;
+  border: 0; background: none; color: var(--ink); font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: default;
 }
 :root[data-frame="leaf"] .leaf-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--leaf-mark)); outline-offset: 2px; border-radius: var(--r-xs); }
 :root[data-frame="leaf"] .leaf-lb {
@@ -160,7 +160,7 @@
 }
 :root[data-frame="leaf"] .leaf-me {
   display: flex; align-items: center; gap: var(--sp-25); width: 100%; height: auto; padding: 0; border: 0; background: none;
-  color: var(--ink); font: inherit; font-size: var(--fs-title); text-align: left; cursor: pointer;
+  color: var(--ink); font: inherit; font-size: var(--fs-title); text-align: left; cursor: default;
 }
 :root[data-frame="leaf"] .leaf-me svg { flex: none; width: 18px; height: 18px; color: var(--muted); }
 /* The person takes the foot's width less the workspace and layout menu after it. */
@@ -233,7 +233,7 @@
 }
 :root[data-frame="leaf"] .leaf-status {
   display: inline-flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-15); border: 0; background: none;
-  color: var(--muted); font: inherit; font-size: calc(13px * var(--text-scale, 1)); cursor: pointer;
+  color: var(--muted); font: inherit; font-size: calc(13px * var(--text-scale, 1)); cursor: default;
 }
 :root[data-frame="leaf"] .leaf-status:is(:hover, :focus-visible) { color: var(--ink); text-decoration: underline; text-decoration-color: var(--leaf-mark); }
 /* Pressed: the mock has none; the pen presses the paper, a 1px push down on the button's ink, so a press reads before release. */

@@ -18,6 +18,16 @@
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+
+  <!-- The mini:// link scheme (crates/mini-desktop/src/deeplink.rs decides which links do anything). -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>@BUNDLE_ID@</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>CFBundleURLSchemes</key><array><string>mini</string></array>
+    </dict>
+  </array>
   <key>NSHumanReadableCopyright</key><string>Copyright © @YEAR@ @PUBLISHER@</string>
 
   <!-- Voice records through the shell page (CHANGE_REQUESTS V2, V5). Without this key macOS

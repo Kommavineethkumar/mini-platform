@@ -244,7 +244,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .pal-foot[data-incomplete] > span:not(:last-of-type) { visibility: hidden; }
 .pal-foot-note { position: absolute; inset-block: 0; inset-inline: var(--sp-4) calc(var(--sp-4) + 4.5em); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .pal-foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pal-retry { flex: none; appearance: none; border: 0; background: none; padding: var(--sp-1) var(--sp-15); margin: calc(-1 * var(--sp-1)) 0; border-radius: var(--r-sm); font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.pal-retry { flex: none; appearance: none; border: 0; background: none; padding: var(--sp-1) var(--sp-15); margin: calc(-1 * var(--sp-1)) 0; border-radius: var(--r-sm); font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: default; }
 .pal-retry:hover { background: var(--sel); }
 .pal-empty { padding: 28px var(--sp-3); text-align: center; color: var(--muted); }
 @media (max-width: 760px) { .pal-detail { display: none; } }
@@ -361,7 +361,7 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* Library: kind chips, screenshots and lightbox (AK5) */
 .kind-chips { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
-.kind-chip { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); box-sizing: border-box; border: 1px solid var(--hair); background: transparent; color: var(--muted); border-radius: var(--r-pill); padding: 3px 11px; font-size: var(--fs-sm); cursor: pointer; }
+.kind-chip { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); box-sizing: border-box; border: 1px solid var(--hair); background: transparent; color: var(--muted); border-radius: var(--r-pill); padding: 3px 11px; font-size: var(--fs-sm); cursor: default; }
 .kind-chip .num { font-variant-numeric: tabular-nums; }
 .kind-chip:hover { background: var(--hover); color: var(--ink); }
 /* Pressed: the kit Chip's ink fill (chip.css). White on the system accent is about 4:1, short of 4.5:1 for the label and count. */
@@ -377,7 +377,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .lightbox img { max-width: min(1100px, 100%); max-height: calc(var(--vvh) - 140px - var(--safe-top) - var(--safe-bottom)); border-radius: var(--r-md); box-shadow: 0 10px 40px rgba(0,0,0,.5); background: var(--ground); }
 .lightbox figcaption { color: #fff; font-size: var(--fs-body); text-align: center; }
 .lightbox figcaption .muted { color: rgba(255,255,255,.65); }
-.lb-x, .lb-n { position: absolute; width: var(--hit-lg); height: var(--hit-lg); border-radius: var(--r-round); border: 0; background: rgba(255,255,255,.16); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.lb-x, .lb-n { position: absolute; width: var(--hit-lg); height: var(--hit-lg); border-radius: var(--r-round); border: 0; background: rgba(255,255,255,.16); color: #fff; display: grid; place-items: center; cursor: default; }
 .lb-x { top: calc(16px + var(--safe-top)); right: calc(16px + var(--safe-right)); }
 .lb-n { top: 50%; transform: translateY(-50%); }
 .lb-prev { left: calc(16px + var(--safe-left)); } .lb-next { right: calc(16px + var(--safe-right)); }
@@ -416,7 +416,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }
 .set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
 .set-layout > nav .sec { letter-spacing: .04em; }
-.set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: 7px; cursor: pointer; }
+.set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: 7px; cursor: default; }
 .set-layout > nav .row:hover:not([aria-current]) { background: var(--hover) !important; }
 /* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
@@ -430,7 +430,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-search-f .inp { height: calc(var(--field-h) - 2px); padding-left: 26px; font-size: var(--field-fs); width: 100%; box-sizing: border-box; }
 .set-search-f .inp::-webkit-search-cancel-button { opacity: .6; }
 .set-hits { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); max-height: 320px; overflow-y: auto; }
-.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .set-hit > svg { color: var(--muted); flex: none; }
 .set-hit:hover:not([aria-selected="true"]) { background: var(--hover); }
 .set-hit[aria-selected="true"] { background: var(--sel); }
@@ -646,14 +646,14 @@ body { overscroll-behavior: none; }
 .shell:not(.nosb):not([data-skin="immersive"]) .main > .resume-strip { border-top-left-radius: var(--stage-r); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .main.has-banddock .resume-strip { top: calc(-1 * (var(--resume-h, 36px) + var(--bdock-h))); }
-.resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); cursor: pointer; }
+.resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); cursor: default; }
 .resume-off:hover { color: var(--ink); background: var(--sel); }
 .resume-off:focus-visible, .first-run-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .first-run { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); text-align: center; padding: var(--sp-6); }
 .first-run h2 { margin: 0; font-size: var(--fs-title, 18px); color: var(--ink); }
 .first-run-hint { margin: 0; color: var(--muted); }
 .first-run-choices { display: flex; gap: var(--sp-25); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
-.first-run-btn { min-width: 120px; min-height: var(--hit, 36px); padding: var(--sp-2) 18px; border-radius: var(--r-lg); border: 1px solid var(--hair2); background: var(--ground); color: var(--ink); font: inherit; cursor: pointer; }
+.first-run-btn { min-width: 120px; min-height: var(--hit, 36px); padding: var(--sp-2) 18px; border-radius: var(--r-lg); border: 1px solid var(--hair2); background: var(--ground); color: var(--ink); font: inherit; cursor: default; }
 .first-run-btn:hover { background: var(--sel); }
 
 /* Toasts clear each frame's own controls (kit .mini-toasts reads --toast-right / --toast-bottom / --toast-width).
