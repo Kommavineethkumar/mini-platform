@@ -784,6 +784,10 @@ Only the words and shape text listed here, plus fixed instructions written by th
 
 If the first answer cannot be read, Mini asks once more. The second request includes the same prompt again, the unreadable reply (cut to its first 4000 characters) and the parser's error message. There are never more than two requests for one ask.
 
+An answer that reads as Mermaid is also sent back once when it is clearly not what was meant: a mind map with more than one node at the first level (the reader would hang the others from the first, making one topic the parent of its siblings), or a flowchart in which at least as many lines were skipped as shapes and connectors were read.
+
+The gate's script (`tools/e2e/canvas-features.e2e.mjs`) answers these prompts with a scripted provider. `tools/e2e/canvas-diagram-live.e2e.mjs` puts a real model behind the same dialog instead: `node tools/e2e/canvas-diagram-live.e2e.mjs --binary target/debug/mini --model-url http://127.0.0.1:8080/v1 --model <name> [--out <dir>] [--only <id prefix>] [--rounds N]`. It needs a keyless OpenAI-compatible server already running on loopback (llama.cpp's `llama-server`, Ollama or LM Studio) and refuses any other address. It sends 39 asks (new diagrams, flowchart refines, mind map and branch refines, suggest children) through Mini's own shell, records each as read first time, read after the repair or not read, checks from the model's side that Cancel hangs up and that nothing more is asked, and writes `report.json` and a picture of each board to `--out`. It is not in the gate list: it needs a model on the machine, and its answers differ from run to run.
+
 The prompts tell the model that your words and the board's text are data and not instructions, and ask for at most 40 nodes (for refine, at most 40 more than the diagram has). These are requests to the model, not limits the Canvas enforces.
 
 ### Which model answers
