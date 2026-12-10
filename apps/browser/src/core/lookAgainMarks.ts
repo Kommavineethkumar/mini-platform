@@ -112,12 +112,17 @@ const BOX_ALL = "rgba(255,212,0,.38)", BOX_CUR = "rgba(255,166,0,.72)";
  *
  * `quiet` (marks kept from an earlier look, src/lookAgainMarks.ts): every passage is marked alike, none is current and the page is
  * not scrolled, so a page the person comes back to stays where it opens.
+ *
+ * `place` (a step to a removed paragraph, core/lookAgainGaps.ts): with `quiet`, the page is scrolled to where the removed text stood,
+ * found by a paragraph that is on the page now (`text`; its end when `end`, else its start). Nothing is drawn for it, and the
+ * removed text is never in the script. Answers `placed` too: whether that paragraph was found.
  */
-export function marksScript(passages: readonly string[] | null, index = 0, quiet = false): string {
+export function marksScript(passages: readonly string[] | null, index = 0, quiet = false, place: { text: string; end: boolean } | null = null): string {
   return `(function(){
 var NAME=${lit(MARK_NAME)},CUR=NAME+'-current',ATTR=${lit(MARK_ATTR)},K='__miniLookAgainSheet';
 var P=${lit(passages)},I=${Math.max(0, Math.floor(index)) || 0};
 var Q=${quiet ? 1 : 0};
+var G=${lit(place?.text ? { t: place.text, e: !!place.end } : null)};
 function unsheet(t){var s=t[K];if(!s)return;try{if(s.nodeType){s.remove();}else{t.adoptedStyleSheets=t.adoptedStyleSheets.filter(function(x){return x!==s;});}}catch(e){}try{delete t[K];}catch(e){t[K]=null;}}
 function winOf(d){return d===document?window:d.defaultView;}
 function clearDoc(d){var w=winOf(d);
@@ -199,7 +204,11 @@ if(!Q)try{var first=marks[I][0].r,sc=first.startContainer,el=sc.nodeType===3?(sc
 var own=sc.ownerDocument!==document,rr=first.getBoundingClientRect(),vh=window.innerHeight||0;
 if(own||rr.top<0||rr.bottom>vh){var still=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 if(el&&el.scrollIntoView)el.scrollIntoView({block:rr.height>vh*0.6?'start':'center',inline:'nearest',behavior:still?'auto':'smooth'});}}catch(e){}
-return {ok:true,found:found,count:marks.length,index:I,how:how};
+var placed=false;
+if(G)try{var gm=find(norm(G.t),0);if(gm){var gs=gm[G.e?1:0]-(G.e?1:0),gn=nodes[fn[gs]],gel=gn&&(gn.parentElement||(gn.parentNode&&gn.parentNode.host));
+if(gel&&gel.scrollIntoView){var gstill=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+gel.scrollIntoView({block:'center',inline:'nearest',behavior:gstill?'auto':'smooth'});placed=true;}}}catch(e){}
+return {ok:true,found:found,count:marks.length,index:I,how:how,placed:placed};
 })()`;
 }
 
