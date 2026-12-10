@@ -40,7 +40,7 @@ export interface InitBundle {
   /** The `appearance` message's `textScale`, `density` and `transparency`. */
   textScale?: number | null;
   density?: "compact" | null;
-  transparency?: "reduced" | null;
+  transparency?: "reduced" | "full" | null;
   /** The `layoutEdit.apply` message's `overrides`. */
   layoutOverrides?: unknown;
 }
@@ -109,9 +109,12 @@ export function parseDensity(v: unknown): "compact" | null | undefined {
   return v === "compact" ? "compact" : v === null ? null : undefined;
 }
 
-/** The `appearance` message's `transparency`: `"reduced"`, or `null` to follow the system. Anything else is undefined (ignored). */
-export function parseTransparency(v: unknown): "reduced" | null | undefined {
-  return v === "reduced" ? "reduced" : v === null ? null : undefined;
+/**
+ * The `appearance` message's `transparency`: `"reduced"`, `"full"` (keep translucency even when the system asks for less),
+ * or `null` to follow the system. Anything else is undefined (ignored).
+ */
+export function parseTransparency(v: unknown): "reduced" | "full" | null | undefined {
+  return v === "reduced" || v === "full" ? v : v === null ? null : undefined;
 }
 
 /** The kit's tokens a theme pack may set in an app: surfaces and text (colours), the six radii (lengths), and a pack's own `x-` colours. */

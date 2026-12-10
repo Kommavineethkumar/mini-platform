@@ -12,7 +12,7 @@ export interface LookPayloads {
 export interface InitBundleInput {
   look: LookPayloads;
   /** The `appearance` payload (state/appLooks.ts `appearanceMessage`). Optional for callers that predate it. */
-  appearance?: { textScale: number | null; density: "compact" | null; transparency: "reduced" | null };
+  appearance?: { textScale: number | null; density: "compact" | null; transparency: "reduced" | "full" | null };
   visible: boolean;
   lifecycle: "active" | "hidden";
   motion: string;

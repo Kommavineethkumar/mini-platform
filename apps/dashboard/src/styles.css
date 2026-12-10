@@ -326,7 +326,9 @@ button.li-main:hover { background: var(--hover); }
 /* ---- the widget Catalog (edit mode): a panel on the Dashboard's sidebar edge */
 .cat { position: relative; flex: none; width: 300px; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-25); min-height: 0; padding: var(--sp-25) var(--sp-3) var(--sp-3) var(--sp-4); border-right: .5px solid var(--hair); background: color-mix(in srgb, var(--side) 70%, transparent); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); animation: cat-in var(--t-move, 240ms) var(--dash-ease) both; }
 :root[data-transparency="reduced"] .cat, :root[data-contrast="more"] .cat { background: var(--ground-solid); }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .cat { background: var(--ground-solid); } }
+/* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off" (data-transparency="full"). Keep them in step. */
+@media (prefers-reduced-transparency: reduce) { .cat:where(:not(:root[data-transparency="full"] *)) { background: var(--ground-solid); } }
+@media (prefers-contrast: more) { .cat { background: var(--ground-solid); } }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .cat { background: var(--ground-solid); } }
 @keyframes cat-in { from { opacity: 0; transform: translateX(-12px) } to { opacity: 1; transform: none } }
 .cat-head { display: flex; flex-direction: column; gap: 1px; }
