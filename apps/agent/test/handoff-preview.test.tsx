@@ -212,3 +212,96 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it("keeps an unconfirmed handoff open when Keep checking beats a stale Close", async () => {
+  const closedAttempt = { successorId: "successor", state: "closed_unconfirmed", startedAt: 1, closedAt: 2 };
+  let isClosed = false;
+  const request = vi.fn(async (_account: string, method: string, path: string, _body?: object) => {
+    if (method === "GET") return { ...receipt, supportsCloseUnconfirmed: true,
+      preparation: isClosed ? null : { ...preparation, state: "unconfirmed" }, closedAttempt: isClosed ? closedAttempt : null,
+    };
+    if (!path.endsWith("/close")) throw new Error("Unexpected action");
+    isClosed = true;
+    return { closedAttempt };
+  });
+  const mini = { context, on: () => () => {}, portal: { request } };
+  const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Review closing this attempt"));
+  await act(() => button("Review closing this attempt").click());
+  await act(() => {
+    const stale = button("Close attempt without a result");
+    button("Keep checking").click();
+    stale.click();
+  });
+  const writes = () => request.mock.calls.filter(([, method]) => method === "POST");
+  expect(writes()).toEqual([]);
+  expect(root.textContent).toContain("Check for saved result");
+  await act(() => button("Review closing this attempt").click());
+  await act(() => {
+    const close = button("Close attempt without a result");
+    close.click(); close.click();
+  });
+  await vi.waitFor(() => expect(root.textContent).toContain("Previous attempt closed without a saved result"));
+  expect(writes()).toEqual([["recipient", "POST", "/orgs/org/handoffs/accepted/continuation/close", { version: 2, successorId: "successor" }]]);
+});
+
+it("requires a fresh model choice after discarding and preparing a different handoff step", async () => {
+  const request = vi.fn(async (_account: string, method: string, path: string) => {
+    if (method === "GET") return { ...receipt, preparation };
+    if (path.endsWith("/cancel")) return { preparation: null, canceledSuccessorId: preparation.successorId };
+    if (path.endsWith("/prepare")) return { preparation: { ...preparation, successorId: "second", instruction: "Summarize the checklist." } };
+    throw new Error("Unexpected dispatch");
+  });
+  const catalog = vi.fn(async () => ({ textOnlyOnce: true, models: [{ id: "text", provider: "scripted", kind: "ollama" }] }));
+  const complete = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog, complete } };
+  const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+  await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+  await vi.waitFor(() => expect(button("Choose model for this step")).toBeDefined());
+  await act(async () => { button("Choose model for this step")?.click(); });
+  const picker = need(root.querySelector("select"), "picker");
+  await act(() => { picker.value = "0"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(button("Start text-only step")?.disabled).toBe(false);
+  await act(async () => { button("Discard preparation")?.click(); });
+  const field = need(root.querySelector("textarea"), "next instruction");
+  await act(() => { field.value = "Summarize the checklist."; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { button("Prepare next step")?.click(); });
+  expect(root.textContent).toContain("Summarize the checklist.");
+  expect(button("Start text-only step")).toBeUndefined();
+  await act(async () => { button("Choose model for this step")?.click(); });
+  expect(button("Start text-only step")?.disabled).toBe(true);
+  expect(catalog).toHaveBeenCalledTimes(2);
+  expect(complete).not.toHaveBeenCalled();
+  expect(request.mock.calls.filter((c) => c[1] === "POST").map((c) => c[2])).toEqual([
+    "/orgs/org/handoffs/accepted/continuation/cancel", "/orgs/org/handoffs/accepted/continuation/prepare",
+  ]);
+});
+
+it("does not reuse the model choice when another accepted handoff opens in the same pane", async () => {
+  const request = vi.fn(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("Unexpected write");
+    return path.includes("/second/") ? {
+      preview: { ...receipt.preview, handoffId: "second", task: "Review launch checklist" },
+      preparation: { ...preparation, successorId: "second-step" },
+    } : { ...receipt, preparation };
+  });
+  const catalog = vi.fn(async () => ({ textOnlyOnce: true, models: [{ id: "text", provider: "scripted", kind: "ollama" }] }));
+  const complete = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog, complete } };
+  const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+  await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+  await vi.waitFor(() => expect(button("Choose model for this step")).toBeDefined());
+  await act(async () => { button("Choose model for this step")?.click(); });
+  const picker = need(root.querySelector("select"), "picker");
+  await act(() => { picker.value = "0"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(button("Start text-only step")?.disabled).toBe(false);
+  await act(async () => { render(<HandoffPreview mini={mini as never} params={{ ...id, handoffId: "second" }} />, root); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Review launch checklist"));
+  expect(button("Start text-only step")).toBeUndefined();
+  await act(async () => { button("Choose model for this step")?.click(); });
+  expect(button("Start text-only step")?.disabled).toBe(true);
+  expect(catalog).toHaveBeenCalledTimes(2);
+  expect(complete).not.toHaveBeenCalled();
+  expect(request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
+});
