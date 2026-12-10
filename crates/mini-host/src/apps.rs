@@ -2520,8 +2520,119 @@ mod express_install_tests {
         assert_eq!(migrate::recorded(state, &app.id).unwrap(), app.manifest.data_version);
         let history = crate::updates::history(state, &app.id);
         assert_eq!(history[0]["result"], "failed", "{history:?}");
-        assert!(history[0]["error"].as_str().unwrap().contains("an update can keep a copy of at most 16 MB"), "{history:?}");
+        assert!(history[0]["error"].as_str().unwrap().contains("exceeds the 16 MiB limit"), "{history:?}");
         assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none());
+    }
+
+    /// Reach a precise stored size without assuming how much the profile's sealing adds to JSON.
+    /// Reserve one small value and extend its ASCII key for the last few bytes. All values, even
+    /// after Wrap adds its object, stay below the individual storage.kv limit.
+    fn fill_migration_namespace(state: &HostState, ns: &str, target: i64) {
+        let usage = || state.store.kv_usage(ns).unwrap().1;
+        state.store.kv_set(ns, "pad", &Value::Null).unwrap();
+        for i in 0..100 {
+            let remaining = target - usage();
+            assert!(remaining >= 0, "fixture exceeded its stored-size target");
+            if remaining <= 500 {
+                let key = format!("pad{}", "x".repeat(remaining as usize));
+                state.store.kv_delete(ns, "pad").unwrap();
+                state.store.kv_set(ns, &key, &Value::Null).unwrap();
+                assert_eq!(usage(), target);
+                return;
+            }
+            let n = (remaining / 2).min(512 * 1024) as usize;
+            state.store.kv_set(ns, &format!("chunk:{i}"), &Value::String("x".repeat(n))).unwrap();
+        }
+        panic!("could not reach the stored-size target");
+    }
+
+    /// A single migration budget covers every install. Run the cases serially to bound peak
+    /// memory while the journal and probation record contain full sealed copies.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cross_scope_migration_at_15_16_and_17_mib_of_stored_data() {
+        const MIB: i64 = 1024 * 1024;
+        assert_eq!(migrate::COPY_MAX_BYTES, 16 * MIB);
+        for size in [15 * MIB, 16 * MIB, 17 * MIB] {
+            let (_dir, host, app, workspace) = refresh_host(false);
+            let state = &host.state;
+            let ws = Scope { kind: ScopeKind::Workspace, id: Some("ws_a".into()) };
+            let InstallOutcome::Installed(other) = begin_install(state, local_package_bytes(&app.id).unwrap(), ws.clone(), "local", false, true).unwrap() else {
+                panic!("install in a workspace")
+            };
+            let pre = migrate::prefix(&app.id);
+            let personal = format!("{pre}local:ws_personal");
+            state.store.kv_set(&personal, "note:1", &json!("tea")).unwrap();
+            for ns in [&personal, &workspace] {
+                fill_migration_namespace(state, ns, size / 2);
+            }
+            let (keys, stored) = state.store.kv_usage(&pre).unwrap();
+            assert_eq!(stored, size);
+            let before = migrate::data_digest(state, &app.id).unwrap();
+            let from = app.manifest.data_version;
+            let to = from + 1;
+            let package = parse_package(notes_with(|m| {
+                m["version"] = json!("9.9.9");
+                m["dataVersion"] = json!(to);
+            })).unwrap();
+            let info = crate::updates::UpdateInfo { from: app.version.clone(), added: vec![], via: "click".into() };
+            let result = finish_update(state, package, app.scope.clone(), "local", false, info);
+            assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none());
+            if size > migrate::COPY_MAX_BYTES {
+                let err = result.unwrap_err();
+                let detail = err.detail.unwrap();
+                assert_eq!(detail["reason"], "data_too_large");
+                assert_eq!(detail["bytes"], size);
+                assert_eq!(detail["limit"], migrate::COPY_MAX_BYTES);
+                assert_eq!(detail["storedKeys"], keys);
+                assert_eq!(detail["overByBytes"], MIB);
+                assert_eq!(detail["fromDataVersion"], from);
+                assert_eq!(detail["toDataVersion"], to);
+                assert_eq!(detail["affectedScopes"], json!(["user", "workspace:ws_a"]));
+                assert_eq!(migrate::data_digest(state, &app.id).unwrap(), before);
+                assert_eq!(migrate::recorded(state, &app.id).unwrap(), from);
+                for copy in [&app, other.as_ref()] {
+                    let current = state.store.app_get(&app.id, &copy.scope).unwrap().unwrap();
+                    assert_eq!(current.sha256, copy.sha256);
+                    migrate::check_open(state, &current).unwrap();
+                }
+                // A newer app version that reads the current format still passes preflight.
+                let compatible = parse_package(notes_with(|m| m["version"] = json!("9.9.9"))).unwrap();
+                migrate::check_before(state, Some(&app), &compatible.manifest).unwrap();
+                continue;
+            }
+            result.unwrap();
+            assert_eq!(migrate::recorded(state, &app.id).unwrap(), to);
+            assert_eq!(state.store.kv_get(&workspace, "note:1").unwrap(), Some(json!({"v2": "milk"})));
+            assert_eq!(state.store.kv_get(&personal, "note:1").unwrap(), Some(json!({"v2": "tea"})));
+            assert_eq!(migrate::check_open(state, &other).unwrap_err().detail.unwrap()["reason"], "data_moved_on");
+            if size == 16 * MIB {
+                // The exact boundary admits the update. Restore both namespaces byte-for-byte.
+                crate::updates::rollback(state, &app.id, &app.scope, "test rollback").unwrap();
+                assert_eq!(migrate::data_digest(state, &app.id).unwrap(), before);
+                assert_eq!(migrate::recorded(state, &app.id).unwrap(), from);
+                migrate::check_open(state, &other).unwrap();
+                // A final workspace edit lands between the next preflight and the write hold.
+                let mut candidate = app.clone();
+                candidate.manifest.data_version = to;
+                migrate::check_before(state, Some(&app), &candidate.manifest).unwrap();
+                state.store.kv_set(&workspace, "late", &json!("keep this")).unwrap();
+                let hold = migrate::Hold::new(state, &app.id);
+                let Err(why) = migrate::run(state, &hold, Some(&app), &candidate) else {
+                    panic!("a late edit crossed the copy limit")
+                };
+                assert!(why.contains("exceeds the 16 MiB limit"), "{why}");
+                assert_eq!(state.store.kv_get(&workspace, "late").unwrap(), Some(json!("keep this")));
+                assert_eq!(migrate::recorded(state, &app.id).unwrap(), from);
+            } else {
+                let moved = migrate::data_digest(state, &app.id).unwrap();
+                assert_eq!(refresh_one(state, *other, notes_with_data_version(to)), Some(app.id.clone()));
+                let err = crate::updates::rollback(state, &app.id, &app.scope, "test rollback").unwrap_err();
+                assert_eq!(err.detail.unwrap()["reason"], "data_in_use");
+                assert_eq!(migrate::data_digest(state, &app.id).unwrap(), moved);
+                assert_eq!(migrate::recorded(state, &app.id).unwrap(), to);
+            }
+            assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none());
+        }
     }
 
     /// Fix round 2, item 5: an uninstall that removes the data while that data is being moved is refused in plain words before
