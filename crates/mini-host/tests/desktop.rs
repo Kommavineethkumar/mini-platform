@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const APP: &str = "dev.test.desk";
+/// What `snap_short` has left: a second over the least time a person is given to answer a card, plus the second kept for the answer to travel.
+const SHORT_MS: i64 = 16_000;
 
 /// Answers every op and remembers the ones that would have touched another program.
 struct StubDesktop(Arc<Mutex<Vec<String>>>);
@@ -34,9 +36,11 @@ impl Capability for StubDesktop {
         Box::pin(async move {
             Ok(CapOutput::Json(match call.op.as_str() {
                 "status" => json!({ "platform": "macos", "accessibility": "granted", "locked": false }),
-                // `snap_old` is a snapshot with a second and a half left; the others say nothing about their age.
-                "describe" if call.args["snapshot"] == "snap_old" => {
-                    json!({ "app": { "name": "Notes", "bundleId": "com.apple.Notes" }, "window": "Receipts", "role": "Button", "label": "Save", "actions": ["press"], "expiresInMs": 1500 })
+                // `snap_old` is a snapshot with a second and a half left, too little to ask anyone about; `snap_short` has
+                // sixteen seconds, the least that is still asked about; the others say nothing about their age.
+                "describe" if call.args["snapshot"] == "snap_old" || call.args["snapshot"] == "snap_short" => {
+                    let left = if call.args["snapshot"] == "snap_old" { 1500 } else { SHORT_MS };
+                    json!({ "app": { "name": "Notes", "bundleId": "com.apple.Notes" }, "window": "Receipts", "role": "Button", "label": "Save", "actions": ["press"], "expiresInMs": left })
                 }
                 "describe" => json!({ "app": { "name": "Notes", "bundleId": "com.apple.Notes" }, "window": "Receipts", "role": "Button", "label": "Save", "actions": ["press"] }),
                 op => {
@@ -270,17 +274,31 @@ async fn an_approved_press_reaches_the_provider_exactly_once() {
 async fn a_press_is_not_asked_about_for_longer_than_its_snapshot_lasts() {
     let t = T::ready().await;
     let started = std::time::Instant::now();
-    let call = t.app_calls("press", json!({ "snapshot": "snap_old", "element": 3 }));
+    let call = t.app_calls("press", json!({ "snapshot": "snap_short", "element": 3 }));
     let asked = t.asked().await;
     // The card goes away when the snapshot does, not two minutes (the wait) or ten (a request's life) later.
     let life = asked["expiresAt"].as_i64().unwrap() - asked["createdAt"].as_i64().unwrap();
-    assert!((1..=1500).contains(&life), "{asked}");
+    assert!((1..=SHORT_MS).contains(&life), "{asked}");
     let (st, r) = call.await.unwrap();
     assert_eq!((st, r["error"]["code"].as_str()), (408, Some("request_expired")), "{r}");
-    assert!(started.elapsed() < Duration::from_secs(20), "the caller was told when the snapshot ran out");
+    assert!(started.elapsed() < Duration::from_secs(60), "the caller was told when the snapshot ran out");
     // A yes now has nothing to act on: it is refused, and nothing is left behind for a later press to spend.
     let (st, r) = t.decide(&asked, "allow_once").await;
     assert_ne!(st, 200, "{r}");
+    assert!(t.pending().await.is_empty());
+    assert!(t.sent().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_press_on_a_snapshot_about_to_run_out_is_refused_and_nobody_is_asked() {
+    let t = T::ready().await;
+    for (op, args) in [("press", json!({ "snapshot": "snap_old", "element": 3 })), ("setValue", json!({ "snapshot": "snap_old", "element": 3, "value": "x" }))] {
+        // No card could be read and answered in a second and a half: the caller is told to look again, at once.
+        let (st, r) = t.as_app(op, args).await;
+        assert_eq!((st, r["error"]["code"].as_str()), (409, Some("conflict")), "{op}: {r}");
+        assert_eq!(r["error"]["detail"]["reason"], "snapshot_expiring", "{op}: {r}");
+        assert_eq!(r["error"]["detail"]["expiresInMs"], 1500, "{op}: {r}");
+    }
     assert!(t.pending().await.is_empty());
     assert!(t.sent().is_empty());
 }
