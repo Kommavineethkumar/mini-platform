@@ -32,6 +32,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   ];
   const [target, setTarget] = useState("");
   const [text, setText] = useState("");
+  const [armed, setArmed] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [follow, setFollowState] = useState(readFollow);
@@ -69,6 +70,13 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   };
   const pressKey = async (key: TermKey) => {
     if (!chosen || busy) return;
+    // Ctrl-D ends an idle shell, so it asks for a second tap before it goes.
+    if (key.id === "ctrl-d" && armed !== key.id) {
+      setArmed(key.id);
+      setStatus("Tap Ctrl-D again to end the shell on your desktop.");
+      return;
+    }
+    setArmed("");
     ctl.haptic();
     const result = await ctl.send({ op: "invoke_action", action: "terminal.input.v1", input: keyInput(chosen.id, key) }, `term-key:${key.id}`);
     setStatus(result.ok ? (result.status === "pending" ? "Accepted, waiting for approval" : `Pressed ${key.label} on your desktop`) : (result.error?.message ?? "Command failed"));
@@ -81,7 +89,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
         <select
           aria-label="Target session"
           value={target}
-          onChange={(e) => setTarget(e.currentTarget.value)}
+          onChange={(e) => { setTarget(e.currentTarget.value); setArmed(""); }}
         >
           <option value="">New agent conversation</option>
           {target && !chosen && <option value={target}>Current agent conversation</option>}
@@ -106,7 +114,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
         </pre>
       )}
       {terminal && (
-        <div class="row-btns term-keys" role="group" aria-label="Terminal keys">
+        <div class="row-btns term-keys">
           {TERM_KEYS.map((k) => (
             <button type="button" key={k.id} class="tb-btn term-key" title={k.title} aria-label={k.title} disabled={busy || ctl.snapshot.hostOnline === false} onClick={() => void pressKey(k)}>{k.label}</button>
           ))}

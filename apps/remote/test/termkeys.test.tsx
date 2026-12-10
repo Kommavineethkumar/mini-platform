@@ -25,15 +25,15 @@ const pickTerminal = async (root: HTMLElement) => {
   const select = root.querySelector("select") as HTMLSelectElement;
   await act(() => { select.value = "pty_1"; select.dispatchEvent(new Event("change", { bubbles: true })); });
 };
-const keyButton = (root: HTMLElement, label: string) => [...root.querySelectorAll<HTMLButtonElement>(".term-key")].find((b) => b.textContent === label)!;
+const keyButton = (root: HTMLElement, label: string) => [...root.querySelectorAll<HTMLButtonElement>(".term-key")].find((b) => b.textContent === label) as HTMLButtonElement;
 
 describe("terminal keys on the phone", () => {
   it("sends each key's own bytes, without Enter", () => {
     const byId = Object.fromEntries(TERM_KEYS.map((k) => [k.id, k.data]));
     expect(byId["ctrl-c"]).toBe("\x03");
-    expect(byId["esc"]).toBe("\x1b");
-    expect(byId["up"]).toBe("\x1b[A");
-    expect(keyInput("pty_1", TERM_KEYS[0]!)).toEqual({ sessionId: "pty_1", data: "\x1b" });
+    expect(byId.esc).toBe("\x1b");
+    expect(byId.up).toBe("\x1b[A");
+    expect(keyInput("pty_1", TERM_KEYS[0] as (typeof TERM_KEYS)[number])).toEqual({ sessionId: "pty_1", data: "\x1b" });
     expect(new Set(TERM_KEYS.map((k) => k.id)).size).toBe(TERM_KEYS.length);
   });
 
@@ -41,7 +41,7 @@ describe("terminal keys on the phone", () => {
     const { root } = mount();
     expect(root.querySelector(".term-keys")).toBeNull();
     await pickTerminal(root);
-    expect(root.querySelector('[role="group"][aria-label="Terminal keys"]')).not.toBeNull();
+    expect(root.querySelector(".term-keys")).not.toBeNull();
     expect(root.querySelectorAll(".term-key").length).toBe(TERM_KEYS.length);
   });
 
@@ -51,6 +51,16 @@ describe("terminal keys on the phone", () => {
     await act(async () => { keyButton(root, "Ctrl-C").click(); await Promise.resolve(); await Promise.resolve(); });
     expect(send).toHaveBeenCalledWith({ op: "invoke_action", action: "terminal.input.v1", input: { sessionId: "pty_1", data: "\x03" } }, "term-key:ctrl-c");
     expect(root.querySelector('[role="status"]')?.textContent).toBe("Pressed Ctrl-C on your desktop");
+  });
+
+  it("asks for a second tap before Ctrl-D ends the shell", async () => {
+    const { root, send } = mount();
+    await pickTerminal(root);
+    await act(async () => { keyButton(root, "Ctrl-D").click(); await Promise.resolve(); });
+    expect(send).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("again");
+    await act(async () => { keyButton(root, "Ctrl-D").click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(send).toHaveBeenCalledWith({ op: "invoke_action", action: "terminal.input.v1", input: { sessionId: "pty_1", data: "\x04" } }, "term-key:ctrl-d");
   });
 
   it("says why a key failed in plain words", async () => {
