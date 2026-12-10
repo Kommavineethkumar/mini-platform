@@ -994,13 +994,30 @@ sentence and keeps every number one press away.
 - Reduced motion: the light does not drift; the scene carries a still light per phase (`--dh-sx`, `--dh-sy`) and CSS uses it,
   with no transitions and no hover lift. Increased contrast (system or `data-contrast="more"`): a flat room without beam, glow
   or dusk, solid ink edges on every object. Forced colours: no scene, plain bordered buttons.
-- Missing: the hub mock's other objects (sticky notes for due tasks, the mug for a break, the plant for the Agent); the
-  laptop is the rim's pane, not a Dashboard; dragging the hour (the hub's demo slider) is not offered, since the hour comes from
+- The hub mock's other objects (follow-up, same switch). Order on the desk: plant, note, card, stickies, stone, mug, calendar,
+  laptop. Each is a button, drawn with CSS shapes and kit tokens only (no pictures), with a full spoken name.
+  - Sticky notes: what is still due today in Schedule, from the same read Mise en place or The next thing already makes
+    (`nextEvents` with The next thing on, else `miseEvents` with Mise en place on; with neither on there are no stickies, even
+    though the desk's own card reads `nextEvents`). At most three (`MAX_STICKIES`), not the note's meeting or the card's event
+    again, private events as "A private event". A group named "Due today: N sticky notes"; each opens Schedule in this pane.
+  - The mug: a break is due, from what the shell already knows and nothing new. The desk counts one stretch at the desk from its
+    own minute ticks (`stepStretch`): a gap over 5 minutes (the window hidden, the ticks stopped), Mini's lock, or, with
+    Glance-safe on, its idle mark ends the stretch. After 90 minutes (`BREAK_AFTER_MIN`) the mug shows. With Focus dims the
+    world on, the end of a focus block of 25 minutes or more brings it too, for 20 minutes, and no mug shows while a block runs.
+    Pressing it takes the break: the stretch starts again from now, with a toast and Undo.
+  - The plant: the Agent as idle, working or waiting on you, from run state the shell already has (the sidebar's runs through
+    `runsFrom`, and the Agent's pending requests). Only when the Agent app is installed. Pressing it opens the run that waits,
+    or the one that goes, or else the Agent in this pane. Leaves sway and steam rises; with reduced motion (system or
+    `data-motion="reduced"`) neither moves and the stickies do not lift. Increased contrast puts the stickies on the raised
+    surface; forced colours show plain buttons.
+- Missing: the laptop is the rim's pane, not a Dashboard, and with the rim on the plant and the laptop can both point at the
+  Agent; dragging the hour (the hub's demo slider) is not offered, since the hour comes from
   the clock; not yet looked at in a running Mini (only in happy-dom), so the scene's proportions in a narrow third-of-a-window
   pane need a look.
-- Code: ui/shell/src/state/deskHour.ts (model), deskHourStore.ts, frame/DeskHour.tsx, frame/deskHour.css; the empty pane in
+- Code: ui/shell/src/state/deskHour.ts (model: `dueToday`, `stepStretch`, `breakDue`), deskHourStore.ts (`deskBreak`,
+  `takeBreak`, `deskAgent`, `wireDeskHour`, wired in frame/Frame.tsx), frame/DeskHour.tsx, frame/deskHour.css; the empty pane in
   frame/Panes.tsx (`EmptySlot`); `nextThingWanted` in state/nextThingStore.ts. Tests: state/deskHour.test.ts,
-  frame/deskHour.ui.test.ts.
+  frame/deskHour.ui.test.ts, frame/deskHourObjects.ui.test.ts.
 
 ## Say it, see it (`command.html#chips`)
 - Switch: Settings › Labs › Say it, see it (`labs.sayit`), off by default. Core, because the words land in the command bar; it needs
@@ -1987,6 +2004,14 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   and Close offers "Put my desk back". The Room's own layout autosaves as usual while a meeting runs.
 - Scrub: a slider over the cues reached in this meeting shows a replay (the cue as it was then, "As briefed then: …", and the
   minutes written under it); the desk itself does not move while scrubbing, and Next/Previous wait until "Back to live".
+- Its own key: ⌘⇧G (Ctrl+Shift+G; `cuesheet.go` in DEFAULT_KEYS, movable in Settings › Shortcuts like the others). In a Room
+  the first press opens the sheet, each press after steps to the next cue; while a replay shows it says to go back to live
+  first, and with no cues it says so. Not used by any other default, reserved chord or test (frame/cueSheetKey.ui.test.ts checks
+  the lists). Listed in the ⌘/ sheet and in the palette ("Cue sheet: open, then next cue") while the lab is on.
+- Looking ahead: a second slider over the cues not reached yet ("Look ahead") shows, for the cue under it, which panes it would
+  open, which it keeps as they are, which apps are not installed here, and which of today's panes it would park, in words and
+  as a list beside the miniature (`cuePreview`, `previewWords`; the same rules `bundleLayout` applies). The desk does not move;
+  "Go to this cue" goes, "Done looking" closes it.
 - Minutes: a plain list written per cue. Each line can name its source (one of the cue's objects); pressing the line opens the
   source (re-targeting the app's view already on the desk, otherwise opening it beside). Lines can be edited and dropped.
 - The Agent: "Hand the brief to the Agent" opens the Agent panel with the brief in its message box and does not send it.
@@ -2000,11 +2025,13 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   person's own.
 - Missing: Follow the host (above); Check-ins has no deep link to one check-in and holds no votes (votes live in Canvas's
   workshop), so a Check-ins object opens the app itself and "a Check-ins vote" is a Canvas sticky for now; scrubbing replays the
-  sheet, not the real desk; no keyboard shortcut of its own (palette only). Not yet looked at in a running Mini.
+  sheet, not the real desk; app frames do not forward ⌘⇧G yet (not in `SHELL_KEYS`), so the key works while focus is in the
+  shell itself. Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/cueSheet.ts (pure), state/cueSheetStore.ts, frame/CueSheet.tsx, frame/cueSheet.css,
   frame/cueSheetCommands.ts; wired in frame/Sidebar.tsx, frame/FrameOverlays.tsx, frame/Frame.tsx, frame/commands.ts; Labs entry
   in state/labs.ts, signal in state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/cueSheet.test.ts,
-  frame/cueSheet.ui.test.ts, state/labs.ui.test.ts, frame/popups.audit.test.ts.
+  frame/cueSheet.ui.test.ts, frame/cueSheetKey.ui.test.ts, state/labs.ui.test.ts, frame/popups.audit.test.ts. The key is in
+  state/shortcutsModel.ts and frame/Frame.tsx, its ⌘/ row in frame/Overlays.tsx.
 
 ## Rooms that drift (`rooms-spec.html#later`, "Beyond v1: rooms that drift"; core Labs `drift`, off by default)
 - Switch: Settings › Labs › Rooms that drift (`labs.drift`, signal `labDrift`), off by default. Shell only: no Rust, no model,

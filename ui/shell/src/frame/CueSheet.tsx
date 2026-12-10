@@ -4,7 +4,9 @@
 // names"), Next cue. Pressing the middle opens the sheet beside it: the cues, Next and Previous, the scrub, and for the cue
 // in view its title, its brief for the Agent, the desk it sets (a miniature), its card, sticky or note, and its minutes.
 // The sheet holds occlusion while it is open (native pages step aside for it), so it closes on a press outside it and on
-// Escape; the group in the sidebar stays and runs the meeting without covering anything.
+// Escape; the group in the sidebar stays and runs the meeting without covering anything. The sheet's own key (⌘⇧G, or
+// Ctrl+Shift+G) opens it and then steps to the next cue; "Look ahead" scrubs over the cues to show which panes each would
+// open, keep and park before you go to it, without moving the desk.
 //
 // Nothing here acts on its own: every change is a press, and the Agent is only handed a brief as a draft or, on "Draft
 // minutes with the Agent", asked in read mode for lines that wait here to be kept, edited or dropped.
@@ -14,12 +16,15 @@ import type { ActionInfo } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { searchWorkspace, type CrossHit } from "../state/crossSearch";
-import { KIND_NAME, MAX_BRIEF, MAX_LINE, MAX_TITLE, nextIndex, objectOfHit, prevIndex, replayAt, sameObject, type Cue, type CueObject, type Minute, type Sheet } from "../state/cueSheet";
+import { KIND_NAME, MAX_BRIEF, MAX_LINE, MAX_TITLE, nextIndex, objectOfHit, prevIndex, previewWords, replayAt, sameObject, type Cue, type CueObject, type Minute, type PaneFate, type Sheet } from "../state/cueSheet";
 import {
-  addCueFromDesk, addCueObject, backToLive, closeCueSheet, cueDraftNote, cueDrafting, cueOpen, cueRoom, cueScrub, cueSelected, cueSheet, cueShown,
-  draftWithAgent, dropDraftById, dropMinuteById, editDraftById, editMinuteText, goToCue, handBrief, keepDraftById, linkMinute, moveCueBy, nextCue, openSource,
-  prevCue, putDeskBack, removeCueObject, removeCueWithUndo, renameCue, scrubTo, setCueBrief, setCueDesk, startCueSheet, writeMinute,
+  addCueFromDesk, addCueObject, backToLive, closeCueSheet, cueAhead, cueDraftNote, cueDrafting, cueOpen, cueRoom, cueScrub, cueSelected, cueSheet, cueShown,
+  draftWithAgent, dropDraftById, dropMinuteById, editDraftById, editMinuteText, goToCue, handBrief, keepDraftById, linkMinute, lookAhead, moveCueBy, nextCue, openSource,
+  prevCue, previewCue, putDeskBack, removeCueObject, removeCueWithUndo, renameCue, scrubTo, setCueBrief, setCueDesk, startCueSheet, writeMinute,
 } from "../state/cueSheetStore";
+import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
+import { formatChord } from "../state/shortcutsModel";
+import { CUE_GO } from "./cueSheetCommands";
 import { miseApps } from "../state/mise";
 import type { Room } from "../state/rooms";
 import { appName } from "../state/sidebar";
@@ -43,6 +48,13 @@ export function liveWords(s: Sheet | null): string {
   return `Cue ${s.live + 1} of ${s.cues.length}: ${s.cues[s.live]?.title ?? ""}`;
 }
 
+/** The sheet's key as it is now (moved or removed in Settings › Shortcuts), for tooltips: " (⇧⌘G)", or nothing. */
+function keyHint(): string {
+  void activeBindings.value;
+  const k = keyFor(CUE_GO);
+  return k ? ` (${formatChord(k, shortcutOs)})` : "";
+}
+
 const nextLabel = (s: Sheet | null) => (!s?.cues.length ? "Next cue" : s.live === null ? "Start at cue 1" : nextIndex(s) === null ? "Close the sheet" : "Next cue");
 
 /** The group at the foot of the sidebar. Nothing outside a Room, or with the lab off, or while locked. */
@@ -61,7 +73,7 @@ export function CueSheetChip({ rail }: { rail?: boolean }) {
       {!rail && s && s.live !== null && (
         <button type="button" class="cs-step" aria-label="Previous cue" title="Previous cue" disabled={!canPrev} onClick={() => { prevCue(); }}><Icon name="left" size={12} /></button>
       )}
-      <button type="button" class="sb-scope cs-chip" data-cuesheet-chip="" aria-haspopup="dialog" aria-expanded={cueOpen.value} aria-label={`${words}. Open the cue sheet`} title={words}
+      <button type="button" class="sb-scope cs-chip" data-cuesheet-chip="" aria-haspopup="dialog" aria-expanded={cueOpen.value} aria-label={`${words}. Open the cue sheet`} title={`${words}${keyHint()}`}
         onClick={() => { if (!cueOpen.peek()) startCueSheet(); cueOpen.value = !cueOpen.peek(); }}>
         <Icon name="list" size={12} />
         {!rail && <span class="t">{s && liveCue ? `Cue ${(s.live ?? 0) + 1}/${s.cues.length}` : "Cue sheet"}</span>}
@@ -124,6 +136,7 @@ function CueSheetPanel() {
 
   const scrub = cueScrub.value;
   const replay = s && scrub !== null ? replayAt(s, scrub) : null;
+  const ahead = s && !replay && cueAhead.value !== null && s.cues[cueAhead.value] ? cueAhead.value : null;
   const shown = cueShown.value;
   return (
     <Portal>
@@ -138,7 +151,8 @@ function CueSheetPanel() {
               <CueList s={s} replayCue={replay?.stop.cue ?? null} />
               <Controls s={s} replaying={!!replay} />
               <Scrub s={s} />
-              {replay && scrub !== null ? <Replay s={s} k={scrub} /> : shown && <CueDetail s={s} c={shown} />}
+              <LookAhead s={s} />
+              {replay && scrub !== null ? <Replay s={s} k={scrub} /> : ahead !== null ? <Ahead s={s} i={ahead} /> : shown && <CueDetail s={s} c={shown} />}
             </>
           )}
         </section>
@@ -204,6 +218,64 @@ function Scrub({ s }: { s: Sheet }) {
       <div class="cs-row">
         <span class="cs-note" id="cs-scrub-v" aria-live="polite">{words}</span>
         {scrub !== null && <button type="button" class="cs-quiet" onClick={backToLive}>Back to live</button>}
+      </div>
+    </div>
+  );
+}
+
+/** Where the look-ahead starts: the cue Next would go to, else the live one, else the first. */
+const aheadStart = (s: Sheet) => nextIndex(s) ?? s.live ?? 0;
+
+/** Scrub over the cues to see which panes each would open, keep and park before you go to it. The desk does not move. */
+function LookAhead({ s }: { s: Sheet }) {
+  const n = s.cues.length;
+  const k = cueAhead.value;
+  const value = k ?? aheadStart(s);
+  const c = s.cues[value];
+  const p = k !== null ? previewCue(k) : null;
+  const words = k === null || !c || !p ? "Move it to see which panes a cue would open before you go to it." : `Cue ${k + 1}, ${c.title}: ${previewWords(p)} Your desk did not move.`;
+  return (
+    <div class="cs-scrub cs-ahead">
+      <label for="cs-ahead">Look ahead at the cues</label>
+      <input id="cs-ahead" type="range" min={0} max={Math.max(0, n - 1)} step={1} value={value} disabled={n < 1} aria-valuetext={c ? `Cue ${value + 1}: ${c.title}` : "No cues"} aria-describedby="cs-ahead-v"
+        onInput={(e) => { lookAhead(Number((e.currentTarget as HTMLInputElement).value)); }} />
+      <div class="cs-row">
+        <span class="cs-note" id="cs-ahead-v" aria-live="polite">{words}</span>
+        {k === null && c && <button type="button" class="cs-quiet" onClick={() => { lookAhead(value); }}>Show cue {value + 1}</button>}
+        {k !== null && <button type="button" class="cs-quiet" onClick={() => { lookAhead(null); }}>Done looking</button>}
+      </div>
+    </div>
+  );
+}
+
+const FATE_WORD: Record<PaneFate, string> = { opens: "opens", stays: "stays", missing: "not installed" };
+
+/** A cue ahead: its desk as a miniature, and each pane it would open, keep or leave out, with what it would park. */
+function Ahead({ s, i }: { s: Sheet; i: number }) {
+  const c = s.cues[i];
+  const p = previewCue(i);
+  if (!c || !p) return null;
+  const live = s.live === i;
+  return (
+    <div class="cs-detail" data-ahead="">
+      <p class="cs-badge">Looking ahead at cue {i + 1}: {c.title}{live ? " (live now)" : ""}</p>
+      <div class="cs-row">
+        <div class="cs-mini"><Miniature room={asRoom(`ahead_${c.id}`, c.title, c.desk)} size="small" /></div>
+        <ul class="cs-panes" aria-label={`The panes cue ${i + 1} would open`}>
+          {p.panes.map((x) => (
+            <li key={`${x.where}`} data-fate={x.fate}>
+              <span class="cs-where">{x.where === "dock" ? "Dock" : `Pane ${x.where + 1}`}</span>
+              <b>{x.name}</b>
+              <small>{FATE_WORD[x.fate]}</small>
+            </li>
+          ))}
+          {p.parks.map((name, j) => <li key={`park${j}`} data-fate="parks"><span class="cs-where">Now</span><b>{name}</b><small>parked</small></li>)}
+        </ul>
+      </div>
+      <p class="cs-note">{previewWords(p)}</p>
+      <div class="cs-row">
+        {!live && <button type="button" class="cs-go" onClick={() => { goToCue(i); }}>Go to this cue</button>}
+        <button type="button" class="cs-quiet" onClick={() => { lookAhead(null); }}>Done looking</button>
       </div>
     </div>
   );
