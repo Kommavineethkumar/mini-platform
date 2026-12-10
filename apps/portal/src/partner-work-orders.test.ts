@@ -530,7 +530,7 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
   expect(request.mock.calls.filter(([, m, p]) => m === "POST" && p === path)).toHaveLength(1);
 });
 
-it("closing result review before confirmation leaves the old proposal untouched", async () => {
+it.each(["closing", "switching accounts during"] as const)("%s result review before confirmation leaves the old proposal untouched", async (exit) => {
   const id = "old-result";
   const row = { ...historyRow, requestId: id, accepted: true };
   request.mockImplementation(async (_a, m, p) => {
@@ -551,8 +551,16 @@ it("closing result review before confirmation leaves the old proposal untouched"
   await act(async () => { const s = need(root.querySelector("select"), "select"); s.value = "one-share"; s.dispatchEvent(new Event("change", { bubbles: true })); });
   await click("Preview result attachment");
   await click("Attach reviewed result");
-  await show("neighbor", "other-org");
-  await click("Confirm result attachment");
+  if (exit === "closing") {
+    await act(async () => {
+      need(button("Close result attachment"), "close attachment review").click();
+      need(button("Confirm result attachment"), "stale confirmation").click();
+      await Promise.resolve();
+    });
+  } else {
+    await show("neighbor", "other-org");
+    await click("Confirm result attachment");
+  }
   expect(request.mock.calls.filter(([, m, p]) => m === "POST" && p.endsWith("/result"))).toHaveLength(0);
   expect(shown()).not.toContain("Private original title");
 });

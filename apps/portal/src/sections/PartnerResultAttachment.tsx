@@ -158,7 +158,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
     </> : <p role="status">No live shares you created for this partner are available.</p>)}
     {pending && <Button disabled={busy} onClick={() => void action(() => check(pending))}>Check result attachment receipt</Button>}
     {result === undefined && !pending && !busy && <Button onClick={() => void action(open)}>Retry attachment lookup</Button>}
-    <Button onClick={close}>Close result attachment</Button>
+    <Button onClick={() => { live.current = false; close(); }}>Close result attachment</Button>
   </Section>;
 }
 
