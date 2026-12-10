@@ -31,6 +31,12 @@
 // paragraph it rewrote, or that it is new. In the panel the line sits under the controls; with the panel closed it is a strip under
 // the address bar, with a button to hide it. It is drawn here in Mini, never in the page, and the step line read to screen readers
 // adds it ("… Before: …"). A rewritten paragraph shown this way counts as seen.
+//
+// A step for removed paragraphs (core/lookAgainGaps.ts): a removed paragraph that replaced nothing is a stop of its own among the
+// marks, in reading order, so "3 of 5" counts it. Stepping to it draws every mark alike, scrolls the page to where it stood (by the
+// paragraph next to it, which is on the page now) and shows "Removed here: …" with "It came after “…”." under the controls, or in
+// the strip under the address bar with the panel closed, whether or not "Show what it said before" is on. That counts it as seen, so
+// stepping alone can settle a page. The removed text stays in Mini and never goes to the page.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
 import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
@@ -39,6 +45,7 @@ import { changeIds, rowsOnScreen } from "../core/lookAgainSeen";
 import { returnLabel, returnQuietText, returnTitle } from "../core/lookAgainPlace";
 import { NEW_LINE, NO_CURRENT_LINE, beforeOf, beforeSaid, beforeText } from "../core/lookAgainBefore";
 import { sawRewrote, showBefore, toggleBefore } from "../lookAgainBefore";
+import { REMOVED_KEY, gapStepLine, stopIndex, stopsOf, whereLine, type GapStop } from "../core/lookAgainGaps";
 import {
   acknowledgeChanges, changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, keepSiteAgain, lookingAgainFor, markChangesSeen, marksFor, neverKeepSite,
   neverNotice, noteFor, openChanges, placeReturnFor, type ChangeNote, type LookingAgain, type PageMarks, type PlaceReturn,
@@ -135,15 +142,25 @@ function endMarks(tabId: string, where: "panel" | "chip") {
   setTimeout(() => (where === "panel" ? (showOf("panel") ?? document.querySelector<HTMLElement>(".la-panel")) : chipOf())?.focus(), 0);
 }
 
+/** The removed paragraph that is the current stop (core/lookAgainGaps.ts), if one is. */
+const gapOf = (marks: PageMarks): GapStop | undefined => (marks.quiet || marks.gap === undefined ? undefined : marks.gaps?.[marks.gap]);
+
 /**
  * The controls for the marks on a tab's page: Previous change, "2 of 4", Next change, Clear marks. [ and ] step, Escape clears.
- * The live line says each step for screen readers.
+ * The stops are the marks and the removed paragraphs that replaced nothing, in reading order. The live line says each step for
+ * screen readers.
  */
 function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeNote; marks: PageMarks; where: "panel" | "chip" }) {
-  const n = marks.passages.length;
-  const cur = marks.quiet ? undefined : marks.passages[marks.index];
+  const stops = stopsOf(marks.passages, marks.gaps);
+  const n = stops.length;
+  const at = stopIndex(stops, marks);
+  const gap = gapOf(marks);
+  const cur = marks.quiet || gap ? undefined : marks.passages[marks.index];
+  const removed = gap ? note.entries[gap.entry] : undefined;
   const before = showBefore.value && cur ? beforeSaid(beforeOf(note.entries, cur.entry, note.replaces)) : "";
-  const said = marks.busy ? "" : marks.quiet ? keptLine(n) : cur ? stepLine(cur, marks.index, n) + before : "";
+  const said = marks.busy ? "" : marks.quiet ? keptLine(marks.passages.length)
+    : removed ? `${gapStepLine(removed.text, at, n)} ${whereLine(gap?.near)}`.trim()
+    : cur ? stepLine(cur, at, n) + before : "";
   const missing = marks.total - n;
   return (
     <div class="la-steps" role="group" aria-label="Changes marked in the page"
@@ -153,8 +170,8 @@ function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeN
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endMarks(tabId, where); }
       }}>
       <IconButton icon="up" label="Previous change" title="Previous change ( [ )" onClick={() => void stepMarks(tabId, -1)} disabled={n < 2 && !marks.quiet} />
-      <span class="num la-steps-n" aria-hidden="true" title={marks.quiet ? keptLine(n) : undefined}>
-        {marks.busy && !said ? "Marking…" : marks.quiet ? `${n} marked` : `${marks.index + 1} of ${n}`}
+      <span class="num la-steps-n" aria-hidden="true" title={marks.quiet ? keptLine(marks.passages.length) : undefined}>
+        {marks.busy && !said ? "Marking…" : marks.quiet ? `${marks.passages.length} marked` : `${at + 1} of ${n}`}
       </span>
       <IconButton icon="down" label="Next change" title="Next change ( ] )" onClick={() => void stepMarks(tabId, 1)} disabled={n < 2 && !marks.quiet} />
       <IconButton icon="history" label="Show what it said before" pressed={showBefore.value}
@@ -172,10 +189,12 @@ function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeN
  * current mark) how to get one. Showing a rewritten paragraph's old text counts that removed paragraph as seen.
  */
 function BeforeLine({ tabId, note, marks }: { tabId: string; note: ChangeNote; marks: PageMarks }) {
-  const cur = marks.quiet || marks.busy ? undefined : marks.passages[marks.index];
+  const gap = gapOf(marks);
+  const cur = marks.quiet || marks.busy || gap ? undefined : marks.passages[marks.index];
   const b = cur ? beforeOf(note.entries, cur.entry, note.replaces) : undefined;
   const removed = b?.kind === "rewrote" ? b.removed : -1;
   useEffect(() => { if (removed >= 0) sawRewrote(tabId, note.at, removed); }, [tabId, note.at, removed]);
+  if (gap) return <GapLine note={note} gap={gap} />;
   if (!b) return <p class="la-before la-before-none">{NO_CURRENT_LINE}</p>;
   if (b.kind === "new") return <p class="la-before la-before-new">{NEW_LINE}</p>;
   const text = beforeText(b.text);
@@ -186,16 +205,39 @@ function BeforeLine({ tabId, note, marks }: { tabId: string; note: ChangeNote; m
   );
 }
 
-/** With the panel closed: what the current change said before, as a strip under the address bar, with a button to hide it. */
+/**
+ * A removed paragraph that is the current stop: what was removed there, and the paragraph on the page next to where it stood. Shown
+ * in Mini only (the page is never sent the removed text), whether or not "Show what it said before" is on.
+ */
+function GapLine({ note, gap }: { note: ChangeNote; gap: GapStop }) {
+  const e = note.entries[gap.entry];
+  if (!e) return null;
+  const text = beforeText(e.text);
+  const where = whereLine(gap.near);
+  return (
+    <div class="la-before-gap">
+      <p class="la-before" title={text}><span class="la-before-k">{REMOVED_KEY}</span> <del class="la-before-t">{text}</del></p>
+      {where && <p class="la-before-w" title={where}>{where}</p>}
+    </div>
+  );
+}
+
+/**
+ * With the panel closed: what the current change said before, as a strip under the address bar, with a button to hide it. A step
+ * to a removed paragraph shows it here too, with the switch off, since the text is not on the page.
+ */
 function BeforeStrip({ tab, note }: { tab: NonNullable<PageTab>; note: ChangeNote }) {
   const marks = marksFor(tab);
-  if (!showBefore.value || !marks || marks.problem) return null;
+  if (!marks || marks.problem) return null;
+  const on = showBefore.value;
+  if (!on && !gapOf(marks)) return null;
+  const hide = () => { if (on) toggleBefore(); setTimeout(() => chipOf()?.focus(), 0); };
   return (
-    <section class="la-before-band" aria-label="What it said before"
-      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); toggleBefore(); setTimeout(() => chipOf()?.focus(), 0); } }}>
+    <section class="la-before-band" aria-label={on ? "What it said before" : "What was removed here"}
+      onKeyDown={(e) => { if (e.key === "Escape" && on) { e.preventDefault(); e.stopPropagation(); hide(); } }}>
       <Icon name="history" size={14} />
       <BeforeLine tabId={tab.id} note={note} marks={marks} />
-      <IconButton icon="x" label="Hide what it said before" onClick={() => { toggleBefore(); setTimeout(() => chipOf()?.focus(), 0); }} />
+      {on && <IconButton icon="x" label="Hide what it said before" onClick={hide} />}
     </section>
   );
 }
@@ -301,7 +343,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const t = now();
   const marks = marksFor(tab);
   const markable = hasMarkable(note.entries);
-  const current = marks && !marks.busy && !marks.problem && !marks.quiet ? marks.passages[marks.index]?.entry : undefined;
+  const current = marks && !marks.busy && !marks.problem && !marks.quiet ? (gapOf(marks)?.entry ?? marks.passages[marks.index]?.entry) : undefined;
   const close = () => { closeChanges(); setTimeout(() => chipOf()?.focus(), 0); };
   const site = siteOf(tab.url);
   const never = async () => {
@@ -333,7 +375,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
         <IconButton icon="x" label="Close changes" onClick={close} />
       </div>
       {marks && (marks.problem ? <MarksProblem tabId={tab.id} marks={marks} where="panel" /> : <MarkSteps tabId={tab.id} note={note} marks={marks} where="panel" />)}
-      {marks && !marks.problem && showBefore.value && <BeforeLine tabId={tab.id} note={note} marks={marks} />}
+      {marks && !marks.problem && (showBefore.value || gapOf(marks)) && <BeforeLine tabId={tab.id} note={note} marks={marks} />}
       <ol class="la-list">
         {shown.map((e, i) => (
           <li key={i} data-change={i} class={`la-item la-${e.kind}${current === i ? " la-cur" : ""}${earlier?.has(ids[i]) ? " la-seen" : ""}`} aria-current={current === i ? "true" : undefined}>

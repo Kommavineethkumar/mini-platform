@@ -1,3 +1,4 @@
+import { addWorkspaceRule, readWorkspaceRules, removeWorkspaceRule, withWorkspaceRules } from "../core/workspace-rules";
 import type { HeldReportReview } from "../core/work-run";
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
@@ -53,10 +54,11 @@ import { readSettings } from "../core/settings";
 import { nightCrewOn } from "../core/nightcrew";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
-import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
+import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
+import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -83,11 +85,12 @@ import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackC
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
-import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
+import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
+import { stainCopies, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
@@ -827,8 +830,10 @@ export class Controller {
     if (this.disposed || this.selWorkspace !== old) return;
     this.selWorkspace = next;
     this.enterNewChat(false);
-    this.set({ conv: undefined, runs: {}, convs: [], error: undefined });
+    this.set({ conv: undefined, runs: {}, convs: [], error: undefined,
+      tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
     await this.refreshList().catch(() => undefined);
+    this.tasksChanged();
     const id = await this.restoredConv(this.state.convs);
     if (id && !this.disposed && this.selWorkspace === next) await this.open(id);
   }
@@ -2963,6 +2968,17 @@ export class Controller {
    * "Tidy now": one Dream pass over what this chat can see, whether or not one ran today. It follows the setting:
    * it changes notes when tidying is set to apply, and only suggests when it is set to ask first.
    */
+  /**
+   * A side question about the open chat: one request to the chat's model over what was said so far, with no tools.
+   * Nothing is saved or added to the chat.
+   */
+  async askAside(question: string, o: { signal?: AbortSignal; onText?: (text: string) => void } = {}): Promise<SideAnswer> {
+    if (!this.state.model) return { ok: false, error: "Add a model in Settings › Models first." };
+    const pm = parseModelKey(this.state.model);
+    const transcript = sideTranscript(this.state.conv?.items ?? [], this.state.runs);
+    return askAside((req, signal) => this.platform.complete(req, signal), { provider: pm.provider, model: pm.model, transcript, question, ...o });
+  }
+
   async tidyMemory(): Promise<void> {
     if (this.state.memory.tidying) return;
     const cfg = readSettings(this.mini.settings);
@@ -3125,6 +3141,8 @@ export class Controller {
     if (stop.kind === "results") return await this.bringResultsAcross(run, stop, room, say, fail);
     // Round thirty-five: a note in Notes is never brought across; the one way is to ask in its Room.
     if (stop.kind === "notes") return fail("A note in Notes is not brought across. Ask in its room instead.");
+    // Round thirty-eight: nor is a workspace file; it belongs to the workspace, and the person can open it themselves.
+    if (stop.kind === "files") return fail("A workspace file is not brought across. Ask in its room instead.");
     const ctx = this.bringContext(run, room);
     say("bringing");
     try {
@@ -3156,7 +3174,7 @@ export class Controller {
     const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
-    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.room === room.id || isHallway(room.id)) return false;
+    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.room === room.id || isHallway(room.id)) return false;
     const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
     if (r.status !== "ok") {
       this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });
@@ -3621,6 +3639,51 @@ export class Controller {
   /** Stain (labs): the swaps the host made on a request, as the person picked them on this card (memory only). */
   stainSwapsOf(request: string): { from: string; to: string }[] {
     return this.state.stainSwapped?.[request] ?? [];
+  }
+
+  /**
+   * Stain (labs, moonshots.html#stain "One value, three places"): where else the run (its lead run and sub-agents) put the
+   * marked value `key` of a step: a note or another of Mini's apps it wrote it into, another send that waits on it
+   * (`stainCopies`). Words for the card only. Nothing with the lab off.
+   */
+  stainCopiesOf(runId: string, stepId: string, key: string): StainCopies {
+    const item = this.stainItem(runId, stepId, key);
+    if (!item) return { copies: [], more: 0 };
+    const runs = this.state.runs;
+    const root = rootRunId(runId, runs);
+    const tree = Object.values(runs).filter((r): r is Run => !!r && rootRunId(r.id, runs) === root);
+    return stainCopies(item.value, tree, stepId);
+  }
+
+  /**
+   * Stain (labs): the address the person swapped the marked address `key` of a waiting step for, when the same swap can be
+   * asked for on another waiting send of the run that carries it (`there`): that send waits on the host's stained request,
+   * its copy takes a drop (not washable, not swapped yet) and the address is one its card would offer (Swap for… or the
+   * shelf). Undefined otherwise.
+   */
+  stainSwapThere(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): string | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const item = this.stainItem(runId, stepId, key);
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    const from = item ? stainAddress(item.value) : undefined;
+    if (!from || !step?.request || step.status !== "waiting") return undefined;
+    const to = this.stainSwapsOf(step.request).find((s) => s.from === from)?.to;
+    if (!to) return undefined;
+    const copy = this.stainCopiesOf(runId, stepId, key).copies.find((c) => c.how === "waiting" && c.runId === there.runId && c.stepId === there.stepId);
+    if (!copy || !this.stainCanDrop(copy.runId, copy.stepId, key)) return undefined;
+    const offered = this.stainSwapChoices(copy.runId, copy.stepId, key).includes(to) || this.stainShelf(copy.runId, copy.stepId).some((a) => a.address === to);
+    return offered ? to : undefined;
+  }
+
+  /**
+   * Stain (labs): the person's press of "Swap there too" on a copy row: ask the host for the same swap on another waiting
+   * send of the run (`stainSwapThere`, checked again here), as Swap for… would on that send's own card. The host rewrites
+   * that call and still asks there, Allow once or Don't allow; Undo swap on that send puts it back. Only from the card
+   * (StainValues); no action, tool, command or worker path calls it. False when nothing was swapped.
+   */
+  async swapStainThere(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): Promise<boolean> {
+    const to = this.stainSwapThere(runId, stepId, key, there);
+    return to ? this.askSwap(there.runId, there.stepId, key, to) : false;
   }
 
   /**
@@ -4609,6 +4672,11 @@ export class Controller {
     return previewReplay(this.replayHost(), itemId);
   }
 
+  /** The scrubber's check of which set-aside steps their own apps can take back (reads only). */
+  checkRewindApps(itemId: string): Promise<AppTakeBackCheck> {
+    return checkRewindApps(this.replayHost(), itemId);
+  }
+
   /**
    * Rewind to just before message `itemId`: later turns are set aside as a branch and their files put back, except the
    * ones the person chose to keep as they are (`choice.keep`).
@@ -4809,6 +4877,19 @@ export class Controller {
       if (list.length >= MAX_RULES) throw new Error(`A chat can hold at most ${MAX_RULES} rules; remove one first.`);
       c.permissionRules = [...list, { ...rule, actionPattern: rule.actionPattern.trim(), id: partId("rule"), createdAt: Date.now() }];
     });
+  }
+
+  /** Workspace-wide rules (core/workspace-rules.ts): every chat's runs in this workspace take them in, next to the chat's own. */
+  async refreshWorkspaceRules(): Promise<void> {
+    this.set({ workspaceRules: await readWorkspaceRules(this.platform.store) });
+  }
+
+  async addWorkspaceRule(rule: Omit<PermissionRule, "id" | "createdAt" | "scope">): Promise<void> {
+    this.set({ workspaceRules: await addWorkspaceRule(this.platform.store, rule, partId("rule")) });
+  }
+
+  async removeWorkspaceRule(id: string): Promise<void> {
+    this.set({ workspaceRules: await removeWorkspaceRule(this.platform.store, id) });
   }
 
   async removePermissionRule(id: string): Promise<void> {
@@ -5082,7 +5163,7 @@ export class Controller {
       const list = await this.mini.kv.get<PromptTemplate[]>(TEMPLATES_KEY);
       if (Array.isArray(list)) this.set({ templates: list.filter((t) => t && typeof t.name === "string" && typeof t.body === "string") });
     } catch { /* Built-ins remain available. */ }
-    const result = await loadFileCommands(this.platform, { mode: this.state.mode, task: "Load slash commands", scope: context, rules: this.state.conv?.permissionRules });
+    const result = await loadFileCommands(this.platform, { mode: this.state.mode, task: "Load slash commands", scope: context, rules: withWorkspaceRules(this.state.conv?.permissionRules, await readWorkspaceRules(this.platform.store)) });
     if (generation !== this.templateLoad || this.disposed) return;
     this.set({ templates: [...result.commands, ...this.state.templates.filter(t => !t.id.startsWith("file:") && !result.commands.some(c => c.name === t.name))] });
     if (result.warnings.length) this.note(result.warnings.join("\n"));
@@ -5747,14 +5828,24 @@ export class Controller {
 
   async refreshInterrupted(): Promise<void> {
     if (this.disposed) return;
+    const workspace = this.selWorkspace;
+    const active = () => !this.disposed && this.selWorkspace === workspace;
+    const previousRuns = this.state.runs;
     const runs = await findInterruptedRuns(this.store).catch((): Run[] => []);
-    if (!runs.length) return;
+    if (!runs.length || !active()) return;
+    const previousList = this.state.convs;
+    const convs = await this.store.listConversations().catch(() => undefined);
+    if (!active()) return;
+    const shown = this.state.conv, navigation = this.navSeq;
+    const current = shown && runs.some((run) => run.conversationId === shown.id)
+      ? await this.store.getConversation(shown.id).catch(() => undefined) : undefined;
+    if (!active()) return;
     const byId = { ...this.state.runs };
-    for (const run of runs) byId[run.id] = run;
-    const convs = await this.store.listConversations().catch(() => this.state.convs);
-    const current = this.state.conv && runs.some((run) => run.conversationId === this.state.conv?.id)
-      ? await this.store.getConversation(this.state.conv.id).catch(() => undefined) : undefined;
-    this.set({ runs: byId, convs, ...(current ? { conv: current } : {}) });
+    for (const run of runs) {
+      if (byId[run.id] === previousRuns[run.id]) byId[run.id] = run;
+    }
+    this.set({ runs: byId, ...(convs && previousList === this.state.convs ? { convs } : {}),
+      ...(current && navigation === this.navSeq && shown === this.state.conv ? { conv: current } : {}) });
     this.tasksChanged();
     this.announce();
   }
@@ -5839,13 +5930,33 @@ export class Controller {
 
   /** The Tasks view: every run (running ones first), those waiting for a slot, and the last seven days' usage. */
   async loadTasks() {
-    const [runs, queuedRaw] = await Promise.all([this.store.listRuns().catch((): RunSummary[] => []), this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined)]);
+    const workspace = this.selWorkspace;
+    const active = () => !this.disposed && this.selWorkspace === workspace;
+    const [runs, queuedRaw] = await Promise.all([this.store.listRuns().catch(() => undefined), this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined)]);
+    if (!active()) return;
+    if (!runs) {
+      this.set({ tasks: { ...this.state.tasks, readError: true } });
+      return;
+    }
     const now = Date.now();
     const queued = (Array.isArray(queuedRaw) ? queuedRaw : []).filter((q) => now - q.at < QUEUED_FRESH_MS);
     const top = runs.filter((r) => !r.parentRunId);
     const { days, totals } = usageLast7Days(top, now);
-    const order = (r: RunSummary) => (r.status === "running" || r.status === "waiting" ? 0 : 1);
-    const sorted = [...top].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
+    const listed = new Set(runs.map(r => r.id));
+    // Recoverable work in a retained chat stays actionable even when it is no longer in recent activity.
+    const older = await Promise.all(this.state.convs.filter(c => c.lastStatus === "interrupted" && c.lastRunId && !listed.has(c.lastRunId))
+      .slice(0, 100).map(async chat => {
+        if (!chat.lastRunId) return undefined;
+        const run = await this.store.getRun(chat.lastRunId);
+        return run?.status === "interrupted" && run.resume && run.conversationId === chat.id && !run.parentRunId ? runSummary(run) : undefined;
+      })).catch(() => undefined);
+    if (!active()) return;
+    if (!older) {
+      this.set({ tasks: { ...this.state.tasks, readError: true } });
+      return;
+    }
+    const order = (r: RunSummary) => r.status === "running" || r.status === "waiting" ? 0 : r.status === "interrupted" ? 1 : 2;
+    const sorted = [...top, ...older.filter(r => r !== undefined)].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
     // A pause that was asked for stays "pausing" until the run's record says it holds; a run that ended is no longer pausing.
     const pausing = this.state.tasks.pausing.filter((id) => sorted.some((r) => r.id === id && (r.status === "running" || r.status === "waiting") && !r.paused));
     this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals, pausing } });
@@ -5886,7 +5997,7 @@ export class Controller {
   }
 
   /** One load at a time; a change that arrives meanwhile loads once more. */
-  private refreshTasks(): Promise<void> {
+  refreshTasks(): Promise<void> {
     if (this.tasksLoading) {
       this.tasksAgain = true;
       return this.tasksLoading;

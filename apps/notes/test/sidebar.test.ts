@@ -209,6 +209,72 @@ describe("Kin: a note an Agent run created is made by its chat (CONTRACT § 3.4 
   });
 });
 
+describe("Kin: a copy Passing paper made is forked from its note (CONTRACT § 3.4 `forked`, § 5 duplicate)", () => {
+  const self = { kind: "app", appId: "dev.mini.notes" };
+
+  it("publishes the note it was copied from first, only while that note is a pinned row, and the host keeps it unchanged", async () => {
+    const { checkEntryKin } = await import("@mini/types");
+    const original = n("n_1", "Queue notes", { pinned: true, updatedAt: 5 });
+    const copy = n("n_2", "Copy of Queue notes\n[[Queue notes]]", { pinned: true, updatedAt: 9, forkedFrom: "n_1" });
+    const row = sidebarEntries([copy, original]).find((x) => x.id === "n_2");
+    if (!row) throw new Error("the copy has no row");
+    expect(row.from).toEqual([{ rel: "forked", id: "n_1" }, { rel: "cites", id: "n_1" }]);
+    expect(checkEntryKin(row)).toEqual({ ok: true, from: row.from });
+    // The original unpinned, in Trash or gone: no row to name, so no link.
+    expect(sidebarEntries([copy, { ...original, pinned: false }]).find((x) => x.id === "n_2")).not.toHaveProperty("from");
+    expect(sidebarEntries([copy, { ...original, trashedAt: 7 }]).find((x) => x.id === "n_2")).not.toHaveProperty("from");
+    expect(sidebarEntries([{ ...copy, text: "Copy of Queue notes" }]).find((x) => x.id === "n_2")).not.toHaveProperty("from");
+    // A copy that is not pinned has no row at all; a link to itself is never made.
+    expect(sidebarEntries([{ ...copy, pinned: false }, original]).map((x) => x.id)).toEqual(["n_1"]);
+    expect(sidebarEntries([{ ...original, forkedFrom: "n_1" }])[0]).not.toHaveProperty("from");
+  });
+
+  it("keeps forkOf only from Notes itself and only for a note here that is not in Trash", async () => {
+    const f = fakeCtx();
+    const w = worker;
+    const { id: orig } = await w["notes.create.v1"]({ text: "Queue notes", pinned: true }, f.ctx);
+    f.ctx.actor = self as never;
+    expect((await w["notes.create.v1"]({ text: "Copy of Queue notes", forkOf: orig }, f.ctx)).note.forkedFrom).toBe(orig);
+    // Not a note here, not a note id, or a note in Trash: the copy is still made, with no link.
+    expect((await w["notes.create.v1"]({ text: "Copy", forkOf: "n_nothere" }, f.ctx)).note).not.toHaveProperty("forkedFrom");
+    expect((await w["notes.create.v1"]({ text: "Copy", forkOf: "note:x" }, f.ctx)).note).not.toHaveProperty("forkedFrom");
+    const { id: gone } = await w["notes.create.v1"]({ text: "Gone" }, f.ctx);
+    await w["notes.delete.v1"]({ id: gone }, f.ctx);
+    expect((await w["notes.create.v1"]({ text: "Copy of Gone", forkOf: gone }, f.ctx)).note).not.toHaveProperty("forkedFrom");
+    // The person, another app or an agent run names none.
+    for (const actor of [{ kind: "user" }, { kind: "app", appId: "dev.mini.browser" }, { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, { kind: "agent", runId: "r1", appId: "dev.mini.notes" }]) {
+      f.ctx.actor = actor as never;
+      expect((await w["notes.create.v1"]({ text: "Copy", forkOf: orig }, f.ctx)).note, JSON.stringify(actor)).not.toHaveProperty("forkedFrom");
+    }
+  });
+
+  it("publishes the link once the copy is pinned, keeps it through edits, drops it when the original goes to Trash and brings it back on restore", async () => {
+    const f = fakeCtx();
+    const published: SidebarEntry[][] = [];
+    const base = f.ctx.cap.bind(f.ctx);
+    f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
+      return base(capability, op, args);
+    }) as WorkerCtx["cap"];
+    const w = worker;
+    const { id: orig } = await w["notes.create.v1"]({ text: "Queue notes", pinned: true }, f.ctx);
+    f.ctx.actor = self as never;
+    const { id: copy } = await w["notes.create.v1"]({ text: "Copy of Queue notes", forkOf: orig }, f.ctx);
+    f.ctx.actor = { kind: "user" };
+    const rowOf = () => published.at(-1)?.find((x) => x.id === copy);
+    // Unpinned, it is only a recent row, which never carries a link.
+    expect(rowOf()).not.toHaveProperty("from");
+    await w["notes.update.v1"]({ id: copy, pinned: true }, f.ctx);
+    expect(rowOf()?.from).toEqual([{ rel: "forked", id: orig }]);
+    await w["notes.update.v1"]({ id: copy, text: "Copy of Queue notes, rewritten" }, f.ctx);
+    expect(rowOf()?.from).toEqual([{ rel: "forked", id: orig }]);
+    await w["notes.delete.v1"]({ id: orig }, f.ctx);
+    expect(rowOf()).not.toHaveProperty("from");
+    await w["notes.restore.v1"]({ id: orig }, f.ctx);
+    expect(rowOf()?.from).toEqual([{ rel: "forked", id: orig }]);
+  });
+});
+
 describe("recently edited notes in the sidebar (flow TAB-30)", () => {
   it("lists a handful of the newest unpinned live notes, titles only, newest first", async () => {
     const { recentEntries, RECENT_IN_SIDEBAR } = await import("../src/core");

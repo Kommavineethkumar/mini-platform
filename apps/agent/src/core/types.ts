@@ -1265,6 +1265,8 @@ export interface RunOptions {
   /** In-memory overlay for bot working memory during sandbox / dry-run tests. */
   botStateOverlay?: Record<string, unknown>;
   permissionRules?: PermissionRule[];
+  /** This run's rules may only tighten: it takes the workspace's ask and deny rules, not its allow rules (core/workspace-rules.ts). */
+  rulesNarrowed?: boolean;
   pinnedContext?: PinnedContextItem[];
   /** The approved plan this run executes. */
   activePlan?: PlanArtifact;

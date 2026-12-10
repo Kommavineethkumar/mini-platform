@@ -63,6 +63,22 @@ async function type(area: HTMLTextAreaElement, value: string) {
 }
 
 describe("Tag a bot on the board, in Comments", () => {
+  it("submits only one Canvas thread resolution while the first is pending", async () => {
+    const room = fakeRoom([{ id: T, value: newThread(FRAME, ME, "First pass", 1), seq: 1 }]);
+    let finish!: () => void;
+    const waiting = new Promise<void>(resolve => { finish = resolve; });
+    const update = vi.mocked(room.update);
+    update.mockImplementationOnce(async (id, value) => { await waiting; return { id, value, seq: 2, by: ME.id, at: 2 }; });
+    const el = mount(undefined, [], room);
+    const resolve = need([...el.querySelectorAll("button")].find(button => button.textContent === "Resolve"), "resolve thread");
+    try {
+      await act(() => { resolve.click(); resolve.click(); });
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update.mock.calls[0]?.[0]).toBe(T);
+      expect(update.mock.calls[0]?.[2]).toEqual({ ifSeq: 1 });
+    } finally { await act(async () => { finish(); await waiting; }); }
+  });
+
   it("shows nothing new with the switch off", async () => {
     const el = mount();
     expect(el.querySelector("[aria-label='Bots on this board']")).toBeNull();

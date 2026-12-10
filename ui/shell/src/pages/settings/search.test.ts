@@ -42,6 +42,7 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "dark at night")[0]).toMatchObject({ value: "appearance", row: "auto-look" });
     expect(searchSettings(SECTIONS, "sundown")[0]).toMatchObject({ value: "appearance", row: "auto-look" });
     expect(searchSettings(SECTIONS, "start page")[0]).toMatchObject({ value: "general", row: "start-page" });
+    expect(searchSettings(SECTIONS, "new tab start page")[0]).toMatchObject({ value: "general", row: "start-page" });
     expect(searchSettings(SECTIONS, "replay tour")[0]).toMatchObject({ value: "general", row: "welcome-tour" });
     expect(searchSettings(SECTIONS, "start in the strip")[0]).toMatchObject({ value: "general", row: "start-in-strip" });
     expect(searchSettings(SECTIONS, "launcher strip")[0]).toMatchObject({ value: "general", row: "start-in-strip" });
@@ -65,6 +66,10 @@ describe("searchSettings", () => {
     expect(searchSettings(engine, "site engine rules")[0]).toMatchObject({ value: "engine", row: "engine-sites" });
     expect(searchSettings(engine, "engine too old")[0]).toMatchObject({ value: "engine", row: "engines-list" });
   });
+  it("finds Clipboard history in Privacy and data (SRC-10)", () => {
+    expect(searchSettings(SECTIONS, "keep clipboard history")[0]).toMatchObject({ value: "privacy", row: "clipboard-keep" });
+    expect(searchSettings(SECTIONS, "clear clipboard history")[0]).toMatchObject({ value: "privacy", row: "clipboard-clear" });
+  });
   it("searches app pages by their own keywords", () => {
     expect(searchSettings(SECTIONS, "sync")[0]).toMatchObject({ value: "page:dev.mini.notes/prefs", match: "Sync folder" });
   });
@@ -77,10 +82,10 @@ describe("searchSettings", () => {
 // Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
-  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background"], shortcuts: ["Shortcuts"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
+  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background", "PalettePins"], shortcuts: ["Shortcuts"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
   models: ["Models"], agents: ["Agents"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
-  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance"],
+  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard"],
 };
 const BUILT: Record<string, string[]> = {
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],

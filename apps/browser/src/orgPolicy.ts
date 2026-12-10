@@ -96,6 +96,9 @@ export interface Blocked {
   text: string;
   /** For https-only: the same address over https, when it is a sensible thing to offer. */
   upgrade?: string;
+  /** Mini stopped the tab before it asked for this address (Pre-mended's "nothing was sent", core/policyBlock.ts). Unset when
+   *  unsure, as for a redirect or a link followed inside a page, which the engine has already reached. */
+  before?: boolean;
 }
 
 function parts(url: string): { scheme: string; host: string } | null {
@@ -126,9 +129,11 @@ export function blockFor(url: string, who: { agent?: boolean } = {}, p: BrowserP
 /** The tabs whose address the policy stops, by tab id. The Browser shows a card for these instead of a page. */
 export const blockedTabs = signal<Record<string, Blocked>>({});
 
-/** Check a tab's address, record the verdict (set or clear) and return it. */
-export function enforceTab(tab: { id: string; url: string; agent: boolean }, p: BrowserPolicy = orgPolicy.value): Blocked | null {
-  const b = blockFor(tab.url, { agent: tab.agent }, p);
+/** Check a tab's address, record the verdict (set or clear) and return it. `how.before`: the caller stops the tab before any
+ *  page asks for this address (a new or restored tab, an address typed), so the card may say nothing was sent. */
+export function enforceTab(tab: { id: string; url: string; agent: boolean }, p: BrowserPolicy = orgPolicy.value, how: { before?: boolean } = {}): Blocked | null {
+  const v = blockFor(tab.url, { agent: tab.agent }, p);
+  const b = v && how.before ? { ...v, before: true } : v;
   const had = blockedTabs.value[tab.id];
   if (b && (!had || had.url !== b.url || had.why !== b.why)) blockedTabs.value = { ...blockedTabs.value, [tab.id]: b };
   else if (!b && had) { const { [tab.id]: _gone, ...rest } = blockedTabs.value; blockedTabs.value = rest; }

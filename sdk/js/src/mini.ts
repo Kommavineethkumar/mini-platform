@@ -43,6 +43,7 @@ import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
+import { insertText, TEXT_INSERT } from "./textInsert";
 import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
 
 export interface MiniEventMap {
@@ -679,6 +680,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (!h && name === VIEW_SCROLL) {
       // Passing paper's view-only lend: the SDK scrolls by itself, for every app (./viewScroll.ts).
       if (m.id) b.reply(m.id, "commandResult", { output: scrollView(getEnv().document, m.args) });
+      return;
+    }
+    if (!h && name === TEXT_INSERT) {
+      // A snippet or symbol picked in the command palette, put at the caret of this view's focused field (./textInsert.ts).
+      // Only the shell's own ask: a run's call (an invocation, a task or an actor) is never typed into the page.
+      const fromRun = m.invocation !== undefined || m.task !== undefined || m.actor !== undefined;
+      if (m.id) b.reply(m.id, "commandResult", { output: fromRun ? { inserted: false } : insertText(getEnv().document, m.args) });
       return;
     }
     if (!h && name === VIEW_POSITION) {

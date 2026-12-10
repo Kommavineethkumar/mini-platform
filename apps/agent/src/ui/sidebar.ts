@@ -6,6 +6,7 @@ import { placeActions, placeStateOf, spotOf, type PlaceState } from "../core/pla
 import type { ConversationSummary, Run } from "../core/types";
 import { forgetSpot, goBack, keepSpot, pinChat, placesFor } from "./chatPlace";
 import type { Controller } from "./controller";
+import { liveRowTitle } from "./run/summary";
 
 const MAX_CHATS = 40;
 const live = (s?: string) => s === "running" || s === "waiting";
@@ -13,15 +14,22 @@ const live = (s?: string) => s === "running" || s === "waiting";
 /**
  * Pinned chats first, then newest first (archived chats are left out), and one `run` entry under each chat whose run
  * is still going. `running` is the chat this view drives, or every chat it has a run in (several can go at once). A pinned
- * chat is a place (core/place.ts): its row offers the place actions, by `place`'s word on its kept spot. Pure, tested.
+ * chat is a place (core/place.ts): its row offers the place actions, by `place`'s word on its kept spot. A chat copied from
+ * another (Passing paper's Copy, `view.duplicate`, or Fork: core/branch.ts `forkConversation` keeps `forkOf`) names that chat's
+ * row as Kin `forked` (CONTRACT § 3.4), ids only, while that chat has a row here too: one archived, deleted or past the list's
+ * end could not be named, so the link goes. A running run's row names the step it is on (AGT-02, `liveRowTitle`: a run the
+ * person started, read from `runs`, the latest copy of each), else "Working…". Pure, tested.
  */
-export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>, place: (c: ConversationSummary) => PlaceState = () => null): SidebarEntry[] {
+export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>, place: (c: ConversationSummary) => PlaceState = () => null, runs?: Readonly<Record<string, Run | undefined>>): SidebarEntry[] {
   const out: SidebarEntry[] = [];
   const isRunning = (id: string) => (typeof running === "string" ? running === id : !!running?.has(id));
   const order = [...convs].filter((c) => !c.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-  for (const c of order.slice(0, MAX_CHATS)) {
+  const shown = order.slice(0, MAX_CHATS);
+  const rows = new Set(shown.map((c) => c.id));
+  for (const c of shown) {
     const going = live(c.lastStatus) || isRunning(c.id);
     const interrupted = c.lastStatus === "interrupted" && !going;
+    const original = c.forkOf?.conversationId;
     out.push({
       id: c.id,
       kind: "chat",
@@ -32,12 +40,13 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
         ...(c.pinned ? placeActions(place(c)) : [{ id: "pin", label: "Pin to top" }]),
         { id: "archive", label: "Archive" },
       ],
+      ...(original && original !== c.id && rows.has(original) ? { from: [{ rel: "forked" as const, id: original }] } : {}),
     });
     if ((going || interrupted) && c.lastRunId) {
       out.push({
         id: `run:${c.lastRunId}`,
         kind: "run",
-        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : "Working…",
+        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : liveRowTitle(runs?.[c.lastRunId]),
         // A flat list (Tabs, sorted by recency or weight) does not nest the row under its chat: name the chat it belongs to.
         subtitle: c.title || "New chat",
         parentId: c.id,
@@ -185,7 +194,7 @@ export function publishSidebar(mini: Mini, c: Controller): () => void {
     // A workspace switch empties the list first: the host's storage is per workspace, so read its spots again.
     if (!s.convs.length && listed) { checked.clear(); void places.load(true); }
     listed = s.convs.length;
-    const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf), s.convs, s.runs);
+    const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf, s.runs), s.convs, s.runs);
     const json = JSON.stringify(entries);
     if (json === last) return;
     last = json;

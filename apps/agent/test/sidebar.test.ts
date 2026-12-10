@@ -17,6 +17,17 @@ describe("sidebar entries", () => {
     expect((sets[0] as { id: string }[])[0].id).toBe("c");
     stop();
   });
+  it("names the chat a copy or fork came from as `forked`, only while that chat has a row, never itself", () => {
+    const e = chatEntries([
+      { id: "c1", title: "Trip plan", updatedAt: 10 },
+      { id: "c2", title: "Copy of Trip plan", updatedAt: 20, forkOf: { conversationId: "c1", title: "Trip plan" } },
+      { id: "c3", title: "Copy of Gone", updatedAt: 30, forkOf: { conversationId: "c_gone", title: "Gone" } },
+      { id: "c4", title: "Copy of Archived", updatedAt: 40, forkOf: { conversationId: "c5", title: "Archived" } },
+      { id: "c5", title: "Archived", updatedAt: 1, archived: true },
+      { id: "c6", title: "Odd", updatedAt: 2, forkOf: { conversationId: "c6", title: "Odd" } },
+    ] as never);
+    expect(e.filter((x) => x.from).map((x) => [x.id, x.from])).toEqual([["c2", [{ rel: "forked", id: "c1" }]]]);
+  });
   it("publishes chats newest first and nests a live run under its chat", () => {
     const e = chatEntries([
       { id: "c1", title: "Find flights", updatedAt: 10, lastRunId: "r1", lastStatus: "done" },

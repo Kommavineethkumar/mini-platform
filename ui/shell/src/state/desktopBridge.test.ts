@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import {
-  clipboardHistory, menubarSession, paletteSession, parseMenubarSnapshot,
+  applyClipboardKeep, clearClipboardHistory, clipboardHeld, clipboardHistory, clipboardKeep, menubarSession, parseClipboard, shownClipboard, paletteSession, parseMenubarSnapshot,
   receiveAppMenuCommand, receiveClipboardHistory, receiveMenubarShown,
   receivePaletteDispatch, receivePaletteShown, receiveSystemApps,
   setAppMenuHandler, setPaletteDispatchHandler, systemApps,
@@ -14,10 +14,72 @@ import { MenuBarPopover } from "../pages/menubar/MenuBarPopover";
 
 afterEach(() => {
   clipboardHistory.value = [];
+  clipboardKeep.value = null;
+  clipboardHeld.value = 0;
   systemApps.value = [];
   paletteSession.value = { shown: true, locked: false, seq: 0 };
   menubarSession.value = { shown: true, snapshot: { locked: false, services: 0, routines: 0, pendingApprovals: 0, pausedUntil: null } };
   vi.restoreAllMocks();
+});
+
+describe("clipboard history, the safe parts (SRC-10)", () => {
+  const push = [
+    { id: "c1", text: "dark-mode tokens v2", copiedAt: 3000 },
+    { id: "c2", text: "Your verification code is 482913", copiedAt: 2500 },
+    { id: "c3", text: "hunter2", copiedAt: 2400, concealed: true },
+    { id: "c4", text: "https://harbour.dev/release", copiedAt: 2000 },
+    { id: "c5", text: "-----BEGIN OPENSSH PRIVATE KEY-----", copiedAt: 1000 },
+  ];
+
+  it("leaves concealed and secret-looking copies out and counts them, never keeping their text", () => {
+    applyClipboardKeep({ keep: true, from: 0 });
+    expect(receiveClipboardHistory(push)).toBe(true);
+    expect(clipboardHistory.value.map((e) => e.id)).toEqual(["c1", "c4"]);
+    expect(clipboardHeld.value).toBe(3);
+    expect(JSON.stringify(clipboardHistory.value)).not.toMatch(/482913|hunter2|PRIVATE KEY/);
+    expect(shownClipboard.value.map((e) => e.id)).toEqual(["c1", "c4"]);
+  });
+
+  it("shows nothing until the choice is read, then what was pushed", () => {
+    receiveClipboardHistory(push);
+    expect(clipboardHistory.value).toHaveLength(2);
+    expect(shownClipboard.value).toEqual([]);
+    applyClipboardKeep({ keep: true, from: 0 });
+    expect(shownClipboard.value).toHaveLength(2);
+  });
+
+  it("off: drops what is held and every later push", () => {
+    applyClipboardKeep({ keep: true, from: 0 });
+    receiveClipboardHistory(push);
+    applyClipboardKeep({ keep: false, from: 0 });
+    expect(clipboardHistory.value).toEqual([]);
+    expect(clipboardHeld.value).toBe(0);
+    receiveClipboardHistory(push);
+    expect(clipboardHistory.value).toEqual([]);
+    expect(clipboardHeld.value).toBe(0);
+    expect(shownClipboard.value).toEqual([]);
+  });
+
+  it("on again: copies made before it was turned on (the desktop kept them while off) are not shown", () => {
+    applyClipboardKeep({ keep: true, from: 0 });
+    receiveClipboardHistory(push);
+    applyClipboardKeep({ keep: true, from: 2400 });
+    expect(clipboardHistory.value.map((e) => e.id)).toEqual(["c1"]);
+    receiveClipboardHistory(push);
+    expect(clipboardHistory.value.map((e) => e.id)).toEqual(["c1"]);
+    expect(clipboardHeld.value).toBe(2); // the code and the concealed copy, both from after 2400
+    expect(parseClipboard(push, 2600)).toEqual({ entries: [expect.objectContaining({ id: "c1" })], held: 0 });
+  });
+
+  it("Clear and the lock also forget the count", () => {
+    applyClipboardKeep({ keep: true, from: 0 });
+    receiveClipboardHistory(push);
+    clearClipboardHistory();
+    expect(clipboardHeld.value).toBe(0);
+    receiveClipboardHistory(push);
+    receivePaletteShown({ shown: true, locked: true });
+    expect(clipboardHeld.value).toBe(0);
+  });
 });
 
 describe("desktopBridge lock redaction & receivers", () => {

@@ -216,6 +216,12 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .ag-list button.list-head { border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: var(--sp-1); width: 100%; }
 .ag-list .row.unread .t { font-weight: 650; }
 .ubadge { width: 7px; height: 7px; border-radius: var(--r-round); background: var(--agent); flex: none; }
+/* Attention: how many chats want the person, on the filters and on the button that opens a hidden list. */
+.ag-filter-n { font-variant-numeric: tabular-nums; color: var(--muted); }
+.ag-filter-bar button[data-attention] .ag-filter-n { color: var(--agent-ink); font-weight: var(--fw-semibold); }
+.ag-list-toggle { position: relative; display: inline-flex; flex: none; }
+.ag-attn { position: absolute; top: -2px; right: -4px; min-width: 14px; height: 14px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--muted); color: var(--ground); font-size: var(--fs-micro); line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
+.ag-attn.needs { background: var(--agent); color: var(--on-accent); }
 .ag-list .row .del { position: relative; }
 .rowmenu { position: fixed; width: min(220px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: auto; border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--pop-shadow); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-05); }
 .mrow.danger .l { color: var(--danger-ink); }
@@ -487,6 +493,22 @@ button.bot-working-open:hover { background: var(--wash); }
 .run-failed { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .run-failed > :first-child { flex: 1; min-width: 0; }
 .run-stopped { display: flex; align-items: center; gap: var(--sp-2); font-size: 12.5px; }
+/* AGT-09 · The "Halted safely" card under a stopped or paused run (HaltedCard.tsx): what finished, what was left. */
+.halted-card { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--warn-wash); box-shadow: var(--canvas-shadow); font-size: var(--fs-meta); }
+.halted-head { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; }
+.halted-head > svg { color: var(--warn-ink); flex: none; align-self: center; }
+.halted-why { font-size: var(--fs-meta); }
+.halted-line { margin: 0; overflow-wrap: anywhere; }
+.halted-left { margin: 0; padding-left: var(--sp-4); }
+.halted-unsure { display: flex; align-items: flex-start; gap: var(--sp-1); color: var(--warn-ink); }
+.halted-unsure > svg { flex: none; margin-top: var(--sp-05); }
+.halted-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; margin-top: var(--sp-05); }
+/* AGT-09 · The run row menu on the Tasks page: each control with its help sentence on a line under it. */
+.mi.run-menu-item { align-items: flex-start; white-space: normal; padding-block: var(--sp-15); }
+.mi.run-menu-item .mi-ic { margin-top: var(--sp-05); }
+.run-menu-text { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.run-menu-help { color: var(--muted); font-size: var(--fs-sm); }
+.mi.run-menu-item.danger { color: var(--danger-ink); }
 
 /* ---------------------------------------------------------------- Bot Studio: 1-click schedule, working state; Save as recipe */
 .bd-suggest { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: var(--fs-sm); padding: var(--sp-1) 0 var(--sp-05) var(--sp-05); }
@@ -1009,7 +1031,7 @@ button.todo-strip:hover { background: var(--hover); }
   --cushion-rim: var(--ns-glass-border);
 }
 .ag-art-thread .ag-head { background: var(--cushion); -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter); border-bottom-color: var(--cushion-rim); }
-.ag-art-thread :is(.msg-agent, .msg-user, .steer-note, .think-body, .run-stopped, .run-failed),
+.ag-art-thread :is(.msg-agent, .msg-user, .steer-note, .think-body, .run-stopped, .run-failed, .halted-card),
 .ag-art-thread .note-line > span,
 .ag-art-thread .think summary {
   -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter);
@@ -1398,6 +1420,12 @@ button.todo-strip:hover { background: var(--hover); }
 .stain-drop.armed { box-shadow: inset 0 0 0 var(--bw) var(--warn); outline: var(--bw) dashed var(--warn); outline-offset: 1px; }
 .stain-drop.over { background: var(--sel-strong); }
 @media (forced-colors: active) { .stain-chip[aria-pressed="true"], .stain-drop.over { outline: 1px solid Highlight; } }
+/* One value, several places: where else the run put a marked value, each copy with the same small hatch, under the row. */
+.stain-copies { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-1); padding-inline-start: var(--sp-4); }
+.stain-copy-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.stain-copy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.stain-copy-line { flex: 1; min-width: 0; }
+.stain-copy-note { color: var(--ink2); }
 .stain-pick { color: var(--ink2); }
 .stain-pick.exact { color: var(--ok-ink); }
 /* Labs: Pinch to shorten (labsZoom): the region adds no box of its own, and the length control rides at the top of the thread. */

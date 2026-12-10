@@ -115,6 +115,9 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 @media (prefers-reduced-motion: reduce) { .loadbar span, .loadbar { transition: none; } }
 
 .page-note { display: flex; align-items: center; justify-content: center; }
+/* Pre-mended: the three-part card over the page area (PageNotes.tsx FailedNote), scrolled when the pane is short. */
+.page-note.premended { padding: var(--sp-4); overflow: auto; }
+.page-note.premended > .mini-error-card { width: 100%; max-width: 520px; }
 
 .quiet-toasts { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 6; display: flex; flex-direction: column; gap: var(--sp-15); align-items: center; pointer-events: none; }
 .quiet-toast { pointer-events: auto; display: flex; align-items: center; gap: var(--sp-3); min-height: 32px; padding: 0 var(--sp-15) 0 var(--sp-3); border-radius: var(--r-md); background: var(--ink-fill); color: var(--on-ink); font-size: 12.5px; box-shadow: var(--pop-shadow); animation: mini-rise var(--t-move) var(--e-move); max-width: 440px; }
@@ -516,6 +519,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-before-none, .la-before-new { color: var(--muted); }
 .la-before-band { flex: none; display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--muted); font-size: var(--fs-sm); }
 .la-before-band > .la-before { flex: 1; }
+.la-before-gap { min-width: 0; }
+.la-before-band > .la-before-gap { flex: 1; }
+.la-before-gap del.la-before-t { text-decoration-color: var(--muted); }
+.la-before-w { margin: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .la-before-band .ib { width: 24px; height: 24px; flex: none; }
 @media (max-width: 520px) { .la-chip { max-width: 120px; } .la-done-t { max-width: 120px; } }
 @media (prefers-contrast: more) { .la-item { border-left-width: 3px; } .la-removed del, .la-swap del { color: var(--ink); } }
@@ -693,3 +700,18 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .xh-off { color: var(--ink); }
 .xh-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; padding-top: var(--sp-05); }
 @media (forced-colors: active) { .xh-piece { border-color: CanvasText; } .xh-piece.filled { border-color: Highlight; } }
+/* ---- the bar knows the pane: a dry run under the page while the command bar is on one of the Browser's actions (BarDryRun.tsx).
+   In the flow, not over the page: a native page is drawn above the view's HTML. */
+.br > .bar-dry {
+  flex: none; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; max-height: 40%; overflow: hidden;
+  margin: var(--sp-15) var(--sp-2); padding: var(--sp-2) var(--sp-25);
+  border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); pointer-events: none;
+}
+.br > .bar-dry .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.br > .bar-dry .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.br > .bar-dry .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br > .bar-dry .bar-dry-list { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; margin: 0; padding: 0 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--ink); }
+.br > .bar-dry .bar-dry-list li { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br > .bar-dry .bar-dry-more { list-style: none; color: var(--muted); }
+.br > .bar-dry .bar-dry-sub { font-size: var(--fs-sm); color: var(--muted); }
+@media (forced-colors: active) { .br > .bar-dry { border-color: Highlight; } }

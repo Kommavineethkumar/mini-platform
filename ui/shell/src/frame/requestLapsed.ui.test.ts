@@ -26,8 +26,8 @@ vi.mock("../state/pages", async (importOriginal) => {
 });
 
 import { labTide, labTideSnooze } from "../state/labSignals";
-import { eventTaps, islandOpen, layout, pendingRequests, toasts } from "../state/store";
-import { LAPSE_SLACK_MS, clearLapsedTold, lapsedOf, lapsedText } from "../state/requestLapsed";
+import { apps, eventTaps, islandOpen, layout, pendingRequests, toasts } from "../state/store";
+import { AGENT_APP, LAPSE_SLACK_MS, STEER_ACTION, agentRunOf, clearLapsedTold, lapsedOf, lapsedText, setLapsedDepsForTest, tellAgentId, tellAgentOutcome, tellAgentText, tellAgent } from "../state/requestLapsed";
 import { clearSnoozes } from "../state/requestSnooze";
 import { Toasts } from "./Overlays";
 import { IslandCard } from "./Island";
@@ -63,6 +63,8 @@ afterEach(() => {
   pendingRequests.value = [];
   toasts.value = [];
   clearSnoozes();
+  apps.value = [];
+  setLapsedDepsForTest(null);
   vi.useRealTimers();
 });
 
@@ -167,5 +169,131 @@ describe("the island's row says when a request expires", () => {
     act(() => { render(null, card); });
     card.remove();
     islandOpen.value = false;
+  });
+});
+
+// NTF-06's "Tell the agent": a lapse from a run of Mini's own Agent offers Tell the agent in place of Show in Requests. Only
+// a press sends anything: one fixed line to that run through the Agent's own steer action, once, and never with Tide off.
+describe("Tell the agent", () => {
+  const agentApp = (over: { enabled?: boolean; actions?: string[] } = {}) => ({
+    id: AGENT_APP, version: "1", enabled: over.enabled ?? true, required: false, scope: "global",
+    manifest: { id: AGENT_APP, name: "Agent", actions: (over.actions ?? [STEER_ACTION]).map((id) => ({ id })) },
+  }) as unknown as (typeof apps.value)[number];
+  const agentReq = (over: Partial<ApprovalRequest> = {}) => req({ actor: { kind: "agent", runId: "run_7", appId: AGENT_APP }, ...over });
+  const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  beforeEach(() => { labTideSnooze.value = true; });
+
+  it("is not offered while \"Requests wait for an answer\" is off: the notice keeps Show in Requests", async () => {
+    const steer = vi.fn(async () => ({ status: "ok", output: { steered: true }, invocation: "i" }) as const);
+    setLapsedDepsForTest({ steer });
+    labTide.value = true;
+    labTideSnooze.value = false;
+    apps.value = [agentApp()];
+    pendingRequests.value = [agentReq()];
+    draw();
+    fire(decided(agentReq()));
+    expect(toasts.value.at(-1)?.action).not.toBe("Tell the agent");
+    await tellAgent(agentReq(), "run_7", true);
+    expect(steer).not.toHaveBeenCalled();
+  });
+
+  it("is offered only for a run of Mini's own Agent that can be steered", () => {
+    const map = (a: ReturnType<typeof agentApp> | null) => new Map(a ? [[AGENT_APP, a]] : []);
+    expect(agentRunOf(agentReq(), map(agentApp()))).toBe("run_7");
+    expect(agentRunOf(agentReq(), map(null))).toBeNull();
+    expect(agentRunOf(agentReq(), map(agentApp({ enabled: false })))).toBeNull();
+    expect(agentRunOf(agentReq(), map(agentApp({ actions: ["agent.ask.v1"] })))).toBeNull();
+    expect(agentRunOf(req(), map(agentApp()))).toBeNull();
+    expect(agentRunOf(req({ actor: { kind: "agent", runId: "r", appId: "dev.other.agent" } }), map(agentApp()))).toBeNull();
+    expect(agentRunOf(req({ actor: { kind: "external", agentId: "x", name: "Claude" } }), map(agentApp()))).toBeNull();
+  });
+
+  it("sends fixed words in the person's voice, with one id per request", () => {
+    expect(tellAgentText(req())).toBe("I missed your request (git push to harbour/api) before it expired, so it was not allowed. If it is still needed, ask me again.");
+    expect(tellAgentText(req({ kind: "question", summary: "Which day works?" }))).toBe("I missed your question (Which day works) before it expired, so it went unanswered. If you still need an answer, ask me again.");
+    expect(tellAgentText(req({ summary: "" }))).toBe("I missed your request before it expired, so it was not allowed. If it is still needed, ask me again.");
+    expect(tellAgentId("req_1")).toBe("lapsed:req_1");
+    expect(tellAgentId("a b/c")).toMatch(/^[A-Za-z0-9._:-]+$/);
+    expect(tellAgentId("x".repeat(200))).toHaveLength(100);
+  });
+
+  it("says what became of it", () => {
+    expect(tellAgentOutcome({ status: "ok", output: { steered: true }, invocation: "i" }).state).toBe("told");
+    expect(tellAgentOutcome({ status: "ok", output: { steered: false, status: "done" }, invocation: "i" }).state).toBe("ended");
+    expect(tellAgentOutcome({ status: "pending", request: "r", expiresAt: 0, invocation: "i" }).state).toBe("approval");
+    const d = tellAgentOutcome({ status: "denied", error: { code: "denied", message: "A rule blocks it." }, invocation: "i" } as never);
+    expect(d).toEqual({ state: "denied", say: "The agent was not told: A rule blocks it." });
+  });
+
+  it("the notice offers Tell the agent; nothing is sent until the press, and a second press sends nothing", async () => {
+    const steer = vi.fn(async () => ({ status: "ok", output: { steered: true }, invocation: "i" }) as const);
+    setLapsedDepsForTest({ steer });
+    labTide.value = true;
+    apps.value = [agentApp()];
+    pendingRequests.value = [agentReq()];
+    draw();
+    fire(decided(agentReq()));
+    expect(toasts.value).toHaveLength(1);
+    const t = toasts.value[0];
+    expect(t.action).toBe("Tell the agent");
+    expect(t.private).toBe(true);
+    expect(steer).not.toHaveBeenCalled();
+    t.onAction?.();
+    await flush();
+    expect(steer).toHaveBeenCalledTimes(1);
+    expect(steer).toHaveBeenCalledWith("run_7", tellAgentText(agentReq()), "lapsed:req_1");
+    expect(nav).not.toHaveBeenCalled();
+    expect(toasts.value.at(-1)?.text).toBe("Told the agent. It reads this at its next step.");
+    t.onAction?.();
+    await flush();
+    expect(steer).toHaveBeenCalledTimes(1);
+  });
+
+  it("a run that has ended is not told, and the toast offers Show in Requests", async () => {
+    setLapsedDepsForTest({ steer: async () => ({ status: "ok", output: { steered: false, status: "done" }, invocation: "i" }) });
+    labTide.value = true;
+    apps.value = [agentApp()];
+    pendingRequests.value = [agentReq()];
+    draw();
+    fire(decided(agentReq()));
+    toasts.value[0].onAction?.();
+    await flush();
+    const last = toasts.value.at(-1);
+    expect(last?.text).toBe("That run has already ended, so the agent was not told.");
+    expect(last?.action).toBe("Show in Requests");
+    last?.onAction?.();
+    expect(nav).toHaveBeenCalledWith("requests/req_1");
+  });
+
+  it("with Tide turned off before the press, nothing is sent; a failed send can be pressed again", async () => {
+    const steer = vi.fn(async () => { throw new Error("offline"); });
+    setLapsedDepsForTest({ steer });
+    labTide.value = true;
+    apps.value = [agentApp()];
+    pendingRequests.value = [agentReq()];
+    draw();
+    fire(decided(agentReq()));
+    const t = toasts.value[0];
+    labTide.value = false;
+    t.onAction?.();
+    await flush();
+    expect(steer).not.toHaveBeenCalled();
+    labTide.value = true;
+    t.onAction?.();
+    await flush();
+    expect(steer).toHaveBeenCalledTimes(1);
+    expect(toasts.value.at(-1)?.text).toContain("Could not tell the agent");
+    t.onAction?.();
+    await flush();
+    expect(steer).toHaveBeenCalledTimes(2);
+  });
+
+  it("an app's lapsed request keeps Show in Requests, even with the Agent installed", () => {
+    labTide.value = true;
+    apps.value = [agentApp()];
+    pendingRequests.value = [req()];
+    draw();
+    fire(decided(req()));
+    expect(toasts.value[0].action).toBe("Show in Requests");
   });
 });
