@@ -737,8 +737,20 @@ it.each(["matching change request", "approval recorded elsewhere"] as const)(
     await show();
     await click("Check for partner proposal"); await click("Check attached result"); await click("Open attached artifact");
     await click("Review change request");
-    const input = root.querySelector<HTMLTextAreaElement>("textarea")!;
-    await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const fillNote = async () => {
+      const input = root.querySelector<HTMLTextAreaElement>("textarea")!;
+      await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    await fillNote();
+    const staleSend = button("Review and send changes")!;
+    await act(() => { button("Cancel change request")!.click(); staleSend.click(); });
+    expect(button("Confirm change request")).toBeUndefined();
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(reads()).toHaveLength(0);
+    expect(writes()).toHaveLength(0);
+    expect(store.size).toBe(0);
+    await click("Review change request");
+    await fillNote();
     await click("Review and send changes"); await click("Cancel");
     expect(reads()).toHaveLength(0);
     expect(writes()).toHaveLength(0);
