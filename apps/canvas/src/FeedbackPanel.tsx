@@ -126,10 +126,16 @@ export function FeedbackPanel(p: FeedbackProps) {
   const revisions = new Map(state.entries.map(entry => [entry.id, {
     seq: entry.seq, pending: "pending" in entry && entry.pending === true,
   }]));
+  const closed = useRef(false);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    p.onClose();
+  };
   const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
   const [, repaintResolution] = useState(0);
   const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
-    if (!room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    if (closed.current || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
     const pending = resolving.current.get(room) ?? new Set<ThreadId>();
     if (pending.has(v.id)) return;
     pending.add(v.id);
@@ -168,7 +174,7 @@ export function FeedbackPanel(p: FeedbackProps) {
         <span class="chat-title">{title}</span>
         <span class="group">
           {focus && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onShow(null)}>All comments</Button>}
-          <IconButton icon="x" label="Close comments" onClick={p.onClose} />
+          <IconButton icon="x" label="Close comments" onClick={close} />
         </span>
       </header>
       <ErrorNote error={p.error ?? problem} />
