@@ -12,6 +12,9 @@ import { labPair } from "../state/labSignals";
 import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from "../state/pair";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
 
+/** The click that does the same from the sidebar button itself: Option on a Mac, Alt elsewhere (Shift works on both). */
+const MODIFIER_CLICK = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥-click" : "Alt-click";
+
 export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y: number; onClose: () => void }) {
   useEffect(() => { wireSurfaces(); }, []);
   const rows = menuRows(surfaces.value.find((s) => s.appId === a.id));
@@ -25,7 +28,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
     <Popover x={x} y={y} width={240} onClose={onClose} label={`${a.manifest.name} menu`}>
       <MenuItem icon="grid" onClick={() => { onClose(); openApp(a); }}>Open {a.manifest.name}</MenuItem>
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("library", "", { appId: a.id }); }}>Settings and permissions</MenuItem>
-      {besideOpt && <MenuItem icon="columns" shortcut="Alt-click" onClick={() => { onClose(); arrangeApp(a, "attach-right"); }}>{besideOpt.label === "Attach Right" ? "Open beside" : "Open in the focused pane"}</MenuItem>}
+      {besideOpt && <MenuItem icon="columns" shortcut={MODIFIER_CLICK} onClick={() => { onClose(); arrangeApp(a, "attach-right"); }}>{besideOpt.label === "Attach Right" ? "Open beside" : "Open in the focused pane"}</MenuItem>}
       {member === "fill" && <MenuItem icon="lay1" onClick={() => { onClose(); fillWithPair(a.id); }}>Fill the window</MenuItem>}
       {member === "restore" && <MenuItem icon="columns" onClick={() => { onClose(); restorePair(); }}>Restore Pair split</MenuItem>}
       {beside.length > 0 && <MenuSep />}
