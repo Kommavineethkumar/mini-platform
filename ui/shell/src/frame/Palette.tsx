@@ -66,10 +66,12 @@ import { intentTilePaletteItems } from "./intentTileCommands";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
 import {
-  clearClipboardHistory, clipboardHistory, closeFloatingPalette, dispatchPalettePayload,
+  clearClipboardHistory, clipboardHeld, clipboardKeep, closeFloatingPalette, dispatchPalettePayload, shownClipboard,
   launchSystemApp, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
   tileActiveWindow, type ClipboardEntry, type SystemApp, type TileOp,
 } from "../state/desktopBridge";
+import { heldLine } from "../state/clipKeep";
+import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
 import { shellAppActions } from "../state/nativeAppMenu";
 import { isDesktop } from "../state/popWindows";
 import "./palette.css";
@@ -326,7 +328,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const session = paletteSession.value;
   const locked = standalone && session.locked;
-  const clipEntries = clipboardHistory.value;
+  // Clipboard history (SRC-10): only once "Keep clipboard history" is read and on; secret-looking copies never get here.
+  const clipEntries = shownClipboard.value;
+  const clipOff = clipboardKeep.value?.keep === false;
+  const clipHeld = clipboardHeld.value;
   const osApps = systemApps.value;
 
   const close = () => {
@@ -364,6 +369,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => {
     if (isDesktop()) requestPaletteReady();
   }, []);
+
+  // "Keep clipboard history" is read each time the palette is shown: the floating palette's window stays alive while hidden
+  // and hears no settings change, so it skips the settings cache.
+  useEffect(() => { void loadClipKeep(standalone); }, [standalone, session.seq]);
 
   // Re-opening the floating palette clears previous query and focuses the search bar immediately.
   useEffect(() => {
@@ -1526,9 +1535,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             Mini is locked. Clipboard history and workspace data are hidden.
           </Banner>
         )}
-        {scope === "clipboard" && !locked && clipEntries.length > 0 && (
+        {scope === "clipboard" && !locked && clipOff && (
+          <Banner layout="bleed" icon="copy" role="status" action={<Button size="sm" onClick={() => { void setKeepClipboard(true); }}>Turn on</Button>}>
+            Clipboard history is off. Turn it on to keep your recent copies on this computer. Passwords, one-time codes and keys are never kept.
+          </Banner>
+        )}
+        {scope === "clipboard" && !locked && !clipOff && (clipEntries.length > 0 || clipHeld > 0) && (
           <div class="pal-extra-actions">
-            <Button size="sm" icon="trash" onClick={() => clearClipboardHistory()}>Clear clipboard history</Button>
+            {clipEntries.length > 0 && <Button size="sm" icon="trash" onClick={() => clearClipboardHistory()}>Clear clipboard history</Button>}
+            {clipHeld > 0 && <span class="muted pal-clip-held" role="status" style={{ fontSize: textPx(12) }}><Icon name="lock" size={12} /> {heldLine(clipHeld)}</span>}
           </div>
         )}
         {scope === "snippets" && <div class="pal-extra-actions"><Button size="sm" onClick={() => setEditingSnippet(!editingSnippet)}>New snippet</Button></div>}

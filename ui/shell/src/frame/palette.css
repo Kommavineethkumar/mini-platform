@@ -41,10 +41,15 @@
 
 .pal-extra-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
+
+/* SRC-10: how many copies were left out of the history (a count only). */
+.pal-clip-held { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 .pal-snippet-editor {
   display: flex;
