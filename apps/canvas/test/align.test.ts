@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { alignOps, distributeOps, tidyTargets, type AlignEdge } from "../src/align";
-import { boxOf, transact, type DocOp, type BoxShape, type Shape, type ShapeId } from "../src/model";
+import { boxOf, transact, type DocOp, type BoxShape, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 
 const shape = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });

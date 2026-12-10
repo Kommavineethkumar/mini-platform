@@ -24,7 +24,7 @@ import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } fr
 import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
 import { Layout, boxAtPoint, endAt, handleAt, hitTest, placedBounds, within, type Placed } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tip, type Tool, type Viewport } from "./tools";
-import { applyLinear, boxBounds, invert } from "./transform";
+import { applyLinear, invert } from "./transform";
 import { alignOps, distributeOps, tidyTargets } from "./align";
 import { createSnapper, snapModeFor } from "./snap";
 import { TidyBar, useSnapKeys, useTidyKeys, type TidyAction } from "./Tidy";
