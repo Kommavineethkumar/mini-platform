@@ -21,7 +21,7 @@
 // rejected whole there, so everything is checked here first.
 import { computed, effect, signal } from "@preact/signals";
 import type { GlassPanelReport } from "./bridgeMsg";
-import { batterySaver, effectiveLook, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, setGlassSupported, transparencyReduced, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
+import { effectiveLook, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, liquidBlocked, setGlassSupported, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
 import { probeGlassMachine } from "./glassCapability";
 import { chromeRatio, foggedAlpha, hostility, parseBackdrop, regionTone, withTint, type Backdrop, type Size } from "./glassFog";
 import { isDesktop, postDesktop } from "./occlusion";
@@ -744,7 +744,7 @@ export function installGlassBridge(opts: { dark: () => boolean }): void {
 
   effect(() => {
     postDesktop(configMessage({
-      look: lookPref.value, reduceTransparency: transparencyReduced.value || batterySaver.value, wallpaper: glassWallpaper.value,
+      look: lookPref.value, reduceTransparency: liquidBlocked.value, wallpaper: glassWallpaper.value,
       reflection: glassReflection.value, motionFull: glassMotion.value === "full", reduceMotion: reduceMotion.value,
     }));
   });

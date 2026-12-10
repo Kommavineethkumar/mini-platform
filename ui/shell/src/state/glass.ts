@@ -139,10 +139,15 @@ export const transparencyReduced = computed(() => transparencyPref.value === "re
 export const batterySaver = signal(false);
 
 /**
+ * Whether Liquid Glass must stand down for Classic. Mini's "Off" keeps Classic's glass under the system's Reduce
+ * Transparency, but native Liquid Glass cannot be drawn under it at all, so the system's setting always counts here.
+ */
+export const liquidBlocked = computed(() => transparencyReduced.value || reduceTransparency.value || batterySaver.value);
+/**
  * The look actually shown: Liquid Glass only when picked, drawable here, neither the OS nor Mini asks for less
  * transparency, and battery saver is off.
  */
-export const effectiveLook = computed<Look>(() => (lookPref.value === "liquid" && glassSupported.value && !transparencyReduced.value && !batterySaver.value ? "liquid" : "classic"));
+export const effectiveLook = computed<Look>(() => (lookPref.value === "liquid" && glassSupported.value && !liquidBlocked.value ? "liquid" : "classic"));
 // The look and the material mark, as the next start's first frame reads them.
 effect(() => { bootWrite(LOOK_BOOT_LS, lookPref.value === "liquid" ? "liquid" : null); bootWrite(MATERIAL_BOOT_LS, effectiveLook.value === "liquid" ? "liquid" : null); });
 /** The `material` field of `init` and `theme` messages to apps (CONTRACT § 5): present only under Liquid Glass. */

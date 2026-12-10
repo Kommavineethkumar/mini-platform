@@ -1952,6 +1952,24 @@ impl Native {
         }
     }
 
+    /// The system's Reduce Transparency or Increase Contrast changed: every window, key or not, takes it up. Native
+    /// Liquid Glass that the machine can no longer draw is taken down and its shell told, so it falls back to Classic.
+    pub fn display_options_changed(&mut self) {
+        let ids: Vec<String> = self.windows.keys().cloned().collect();
+        for id in ids {
+            #[cfg(target_os = "macos")]
+            if let Some(w) = self.windows.get_mut(&id) {
+                if w.glass.is_some() && !crate::glass::supported() {
+                    w.glass = None;
+                }
+                // Every shell hears the new state, glass or not: support may have come back, and contrast may differ.
+                let script = crate::glass::state_script(crate::glass::supported(), w.glass.is_some(), crate::glass::increase_contrast());
+                let _ = w.main.evaluate_script(&script);
+            }
+            self.apply_forced_glass(&id);
+        }
+    }
+
     /// Bring window `id` in line with [`Native::set_forced_glass`] (macOS; nothing elsewhere).
     fn apply_forced_glass(&self, id: &str) {
         #[cfg(target_os = "macos")]
@@ -1984,7 +2002,9 @@ impl Native {
         #[cfg(target_os = "macos")]
         match msg {
             GlassIpc::Config { enabled, wallpaper, reflection } => {
-                if !enabled {
+                // Reduce transparency "Off" keeps asking for glass under the system's Reduce Transparency, which
+                // native glass cannot be drawn under: the window stays Classic, with the forced blur behind it.
+                if !enabled || !crate::glass::supported() {
                     w.glass = None;
                 } else if w.glass.is_none() {
                     w.glass = crate::glass::GlassLayer::install(&w.main.webview());
@@ -1996,6 +2016,8 @@ impl Native {
                     g.set_reflection(reflection);
                 }
                 let _ = w.main.evaluate_script(&state_script(crate::glass::supported(), w.glass.is_some(), contrast));
+                // Taking glass down shows the vibrancy view again; forced glass decides afresh whether it stays shown.
+                self.apply_forced_glass(id);
             }
             GlassIpc::Sync(panels) => {
                 if let Some(g) = &mut w.glass {

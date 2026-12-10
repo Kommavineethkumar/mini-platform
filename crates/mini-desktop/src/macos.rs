@@ -191,6 +191,12 @@ define_class!(
             self.post(UserEvent::Screen { activated: false });
         }
 
+        /// Reduce Transparency, Increase Contrast or another accessibility display option changed in System Settings.
+        #[unsafe(method(miniDisplayOptionsChanged:))]
+        fn display_options_changed(&self, _note: Option<&AnyObject>) {
+            self.post(UserEvent::DisplayOptions);
+        }
+
         /// Mini became the active app: the clipboard is looked at once (something may have been copied elsewhere).
         #[unsafe(method(miniAppActivated:))]
         fn app_activated(&self, _note: Option<&AnyObject>) {
@@ -316,6 +322,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let target = MenuTarget::new(mtm, proxy);
     observe(&target, sel!(miniOcclusionChanged:), "NSWindowDidChangeOcclusionStateNotification");
     observe(&target, sel!(miniAppActivated:), "NSApplicationDidBecomeActiveNotification");
+    observe_workspace(&target, sel!(miniDisplayOptionsChanged:), "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification");
     // Menu items hold their target weakly; `Retained<MenuTarget>` derefs to NSObject.
     let t: &AnyObject = &target;
     let cmd = NSEventModifierFlags::Command;
@@ -592,6 +599,16 @@ fn observe(target: &MenuTarget, action: Sel, name: &str) {
     }
 }
 
+/// [`observe`] for a notification that `NSWorkspace` posts to its own center instead of the default one.
+fn observe_workspace(target: &MenuTarget, action: Sel, name: &str) {
+    let name = NSString::from_str(name);
+    let none: Option<&AnyObject> = None;
+    let center = objc2_app_kit::NSWorkspace::sharedWorkspace().notificationCenter();
+    unsafe {
+        let _: () = msg_send![&*center, addObserver: target, selector: action, name: &*name, object: none];
+    }
+}
+
 /// Whether `window` is entirely covered (another window, another Space, the screen off). AppKit reports a shown,
 /// unminimized window as covered only when none of it can be seen.
 pub fn window_occluded(window: &Window) -> bool {
@@ -666,11 +683,15 @@ const FORCED_BLUR_RADIUS: i32 = 30;
 /// system setting, so the view is hidden and the window server blurs behind the window instead ([`set_window_blur`]);
 /// the shell's own tint is all that is painted over it. With the system setting off there is nothing to override: the
 /// material is the glass. `glass_on`: native Liquid Glass has the vibrancy view hidden for its own reasons, so it stays
-/// hidden. There is no observer for the system setting; the caller asks again when the window becomes key.
+/// hidden. The caller asks again when the system's display options change and when the window becomes key.
 pub fn set_forced_glass(window: &Window, on: bool, glass_on: bool) {
     let Some(win) = ns_window(window) else { return };
     let Some(view) = win.contentView().and_then(|c| vibrancy_view(&c)) else { return };
-    let force = on && objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency();
+    // Increase Contrast wins over "Off": it asks for solid surfaces, and macOS turns Reduce Transparency on with it.
+    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    let force = on
+        && workspace.accessibilityDisplayShouldReduceTransparency()
+        && !workspace.accessibilityDisplayShouldIncreaseContrast();
     // Only hide the material once the blur is really on, so a miss leaves the solid fallback and not a bare window.
     let blurred = set_window_blur(win, if force { FORCED_BLUR_RADIUS } else { 0 });
     let hidden = glass_on || (force && blurred);

@@ -262,6 +262,9 @@ pub(crate) enum UserEvent {
     /// it re-decides its timers; an activation also looks at the clipboard.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Screen { activated: bool },
+    /// macOS: an accessibility display option (Reduce Transparency, Increase Contrast) changed in System Settings.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    DisplayOptions,
     Quit,
 }
 
@@ -1299,6 +1302,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     tracing::debug!(timer_wakes = n, secs = over.as_secs(), "main-thread timer wake-ups");
                 }
             }
+            Event::UserEvent(UserEvent::DisplayOptions) => native.display_options_changed(),
             Event::UserEvent(UserEvent::Screen { activated }) => {
                 if activated {
                     native.poll_clipboard_now();
