@@ -219,6 +219,8 @@ pub(crate) enum MenuAction {
     ShowMain,
     Shortcuts,
     Diagnostics,
+    /// "Check for Updates…": the shell opens About and asks the host to look for a newer Mini.
+    CheckUpdates,
     LayoutMode(u8),
     Tile(crate::window_state::TileOp),
     AppCommand(String),
@@ -504,6 +506,11 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     #[cfg(target_os = "macos")]
     if desktop_services {
         crate::icon::set_macos_app_icon();
+    }
+    // Touch ID as an extra confirmation (Settings, Privacy and data); the host decides when to ask.
+    #[cfg(target_os = "macos")]
+    if desktop_services {
+        mini_host::biometric::install(std::sync::Arc::new(crate::touch_id::MacGate));
     }
     // The title bar (titlebar.rs): on macOS transparent, the traffic lights floating over the sidebar and the shell drawing
     // the rest; on Windows and Linux the operating system's own, so Snap Layouts, Aero Snap and the window manager's
@@ -1217,6 +1224,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     MenuAction::Diagnostics => {
                         native.focus_main();
                         sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane", "params": { "section": "diagnostics" } })));
+                    }
+                    MenuAction::CheckUpdates => {
+                        native.focus_main();
+                        native.run_in_shell(&scripts::shell_command_script("checkForUpdates"));
                     }
                     MenuAction::LayoutMode(cols) => native.run_in_shell_of(&win, &scripts::shell_command_script(&format!("layoutColumns.{cols}"))),
                     MenuAction::Tile(op) => {

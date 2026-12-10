@@ -4,6 +4,7 @@ import { api, explain, type InstallReview } from "../api/client";
 import { claimInstallReview, eventTaps, toast } from "./store";
 import { parseOffers, type UpdateOffer } from "./updatesModel";
 import { visibleInterval } from "./visibleInterval";
+import { wireAppUpdate } from "./appUpdate";
 
 export { UPDATE_TIP } from "./updatesModel";
 
@@ -25,6 +26,7 @@ let wired = false;
 export function wireUpdates() {
   if (wired) return;
   wired = true;
+  wireAppUpdate();
   void refreshUpdates();
   eventTaps.add((ev) => { if (ev.type === "apps.changed" || ev.type === "catalog.changed" || ev.type === "portal.status" || ev.type === "contexts.changed" || ev.type === "app.update.failed") later(); });
   if (typeof window !== "undefined") {
