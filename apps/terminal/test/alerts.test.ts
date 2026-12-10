@@ -9,11 +9,29 @@ const view = (extra: Partial<SessionView> = {}): SessionView => ({ id: "p1", tit
 const T0 = 1_000 + ALERT_MIN_RUN_MS;
 
 describe("the manifest's activities", () => {
-  it("are valid and each trigger listens to the app's own session.ended", () => {
+  it("are valid and each trigger listens to one of the app's own two events", () => {
     expect(ta.validateActivities(manifest)).toBeUndefined();
     const acts = ta.activitiesOf(manifest);
-    expect(acts.map((a) => a.id)).toEqual(["session-failed", "session-ended"]);
-    expect(acts.flatMap((a) => a.triggers.map((t) => [t.source, t.name]))).toEqual([["app", "session.ended"], ["app", "session.ended"]]);
+    expect(acts.map((a) => a.id)).toEqual(["session-failed", "session-ended", "agent-needs-you", "agent-finished"]);
+    expect(acts.flatMap((a) => a.triggers.map((t) => [t.source, t.name]))).toEqual([["app", "session.ended"], ["app", "session.ended"], ["app", "agent.attention"], ["app", "agent.attention"]]);
+  });
+  it("an agent waiting for you starts the needs-you alert, one that finished the quiet one, and nothing else starts either", () => {
+    const [failed, ended, needs, finished] = ta.activitiesOf(manifest);
+    const ev = (what: string) => ({ source: "app" as const, name: "agent.attention", data: { title: "zsh · work", agent: "Claude", what, line: "Needs your approval" } });
+    expect(ta.matches(needs!.triggers[0]!, ev("needs-you"))).toBe(true);
+    expect(ta.matches(finished!.triggers[0]!, ev("needs-you"))).toBe(false);
+    expect(ta.matches(needs!.triggers[0]!, ev("done"))).toBe(false);
+    expect(ta.matches(finished!.triggers[0]!, ev("done"))).toBe(true);
+    for (const a of [needs!, finished!]) expect(ta.matches(a.triggers[0]!, ev("error"))).toBe(false);
+    for (const a of [failed!, ended!]) for (const what of ["needs-you", "done"]) expect(ta.matches(a.triggers[0]!, ev(what))).toBe(false);
+    const card = ta.render(needs!, needs!.triggers[0]!, ev("needs-you").data, 10_000, "high") as Record<string, any>;
+    expect(card.title).toBe("Claude needs you");
+    expect(card.subtitle).toBe("Needs your approval");
+    expect(card.compact.text).toBe("Claude needs you");
+    expect(card.proactive).toMatchObject({ privacy: "private" });
+    const done = ta.render(finished!, finished!.triggers[0]!, ev("done").data, 10_000, "low") as Record<string, any>;
+    expect(done.title).toBe("Claude finished");
+    expect(done.subtitle).toBe("zsh · work");
   });
   it("a failed end starts the failed alert, a clean one the quiet one", () => {
     const [failed, ended] = ta.activitiesOf(manifest);
