@@ -94,10 +94,55 @@ export async function downloadPng(doc: Doc, scope: ExportScope, opts: PngOptions
   }
 }
 
+const hex2 = (v: number): string => Math.round(v).toString(16).padStart(2, "0");
+
+/**
+ * The palette with every colour written as `#rrggbb` or `#rrggbbaa`. The theme's tokens are CSS as the browser keeps
+ * it (`oklch(from AccentColor …)`, `color-mix(…)`): the canvas paints that, but a drawing tool or an older viewer
+ * opening the file cannot read it. So the engine is asked what each colour paints, one pixel at a time. A colour it
+ * cannot tell (no 2D canvas, or text it does not take as a colour) is left as it was written.
+ */
+export function plainPalette(pal: Palette): Palette {
+  let g: CanvasRenderingContext2D | null = null;
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 1;
+    g = c.getContext("2d", { willReadFrequently: true });
+  } catch { /* no canvas here: the colours stay as written */ }
+  if (!g) return pal;
+  const ctx = g, seen = new Map<string, string>();
+  // style-ok: a marker to tell whether the engine took a value as a colour, never drawn.
+  const UNSET = "#010203";
+  const plain = (color: string): string => {
+    if (color === "transparent" || color === "none" || /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(color)) return color;
+    const known = seen.get(color);
+    if (known !== undefined) return known;
+    let out = color;
+    try {
+      ctx.fillStyle = UNSET;
+      ctx.fillStyle = color;
+      // A value the engine does not take as a colour leaves the style where it was.
+      if (ctx.fillStyle !== UNSET) {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data, r = d[0], gr = d[1], b = d[2], a = d[3];
+        if (r !== undefined && gr !== undefined && b !== undefined && a !== undefined) {
+          out = a === 0 ? "transparent" : `#${hex2(r)}${hex2(gr)}${hex2(b)}${a < 255 ? hex2(a) : ""}`;
+        }
+      }
+    } catch { /* left as written */ }
+    seen.set(color, out);
+    return out;
+  };
+  const fills = {} as Palette["fills"];
+  for (const k of Object.keys(pal.fills) as (keyof Palette["fills"])[]) fills[k] = { fill: plain(pal.fills[k].fill), stroke: plain(pal.fills[k].stroke) };
+  return { ...pal, ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain) };
+}
+
 /** Downloads the shapes in scope as an SVG file. */
 export function downloadSvg(doc: Doc, scope: ExportScope, opts: PngOptions, name: string): ExportResult {
   try {
-    const svg = exportSvg(doc, scope, { palette: opts.palette, text: canvasTextMeasure(opts.palette.font), background: opts.background });
+    const svg = exportSvg(doc, scope, { palette: plainPalette(opts.palette), text: canvasTextMeasure(opts.palette.font), background: opts.background });
     if (svg === null) return "empty";
     return download(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), name) ? "ok" : "failed";
   } catch {
