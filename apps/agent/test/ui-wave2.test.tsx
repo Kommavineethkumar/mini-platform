@@ -228,6 +228,43 @@ describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while 
   });
 });
 
+describe("a context window the host learns only once a local model is loaded", () => {
+  it("is asked for again after a run whose model had none, without touching the composer's choice", async () => {
+    const { c, mini } = await setup();
+    c.set({ model: "fake" });
+    expect(c.window()).toBeUndefined();
+    let asked = 0;
+    mini.model.models = async () => {
+      asked++;
+      return [{ id: "fake", provider: "test", default: true, contextWindow: 65536 }, { id: "deep", name: "Deep", provider: "test" }];
+    };
+    await act(async () => { await c.send("First"); });
+    await idle(c);
+    await settle(5);
+    expect(asked).toBe(1);
+    expect(c.window()).toBe(65536);
+    expect(c.state.model).toBe("fake");
+    expect(c.state.models.map((m) => m.contextWindow)).toEqual([65536, undefined]);
+
+    // The run's model now has a window: another model still without one is not a reason to ask after every run.
+    await act(async () => { await c.send("Second"); });
+    await idle(c);
+    await settle(5);
+    expect(asked).toBe(1);
+  });
+
+  it("leaves the list as it was when the host cannot answer", async () => {
+    const { c, mini } = await setup();
+    const before = c.state.models;
+    mini.model.models = async () => { throw new Error("offline"); };
+    await act(async () => { await c.send("First"); });
+    await idle(c);
+    await settle(5);
+    expect(c.state.models).toBe(before);
+    expect(c.state.modelsError).toBeUndefined();
+  });
+});
+
 // ===========================================================================================================================
 
 describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {

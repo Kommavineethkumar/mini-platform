@@ -1616,7 +1616,14 @@ export interface ChildJob {
   delivered: boolean;
 }
 export interface Run { childJobs?: ChildJob[] }
-export interface RunOptions { childDepth?: number; childRootRunId?: string }
+export interface RunOptions {
+  childDepth?: number;
+  childRootRunId?: string;
+  /** Shortened outputs of the parent run that this sub-agent's task names, which it may read back with read_output. */
+  outputRefs?: string[];
+  /** For a sub-agent: the parent's calls whose results were shortened (call key to full text), so the child is not shown one again. */
+  spilledCalls?: ReadonlyMap<string, string>;
+}
 export interface AgentPlatform {
   statPath?(path: string): Promise<{ kind?: string }>;
   asyncChildren?: boolean;

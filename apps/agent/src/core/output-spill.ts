@@ -33,6 +33,26 @@ export function spillHint(ref: string, omitted: number): string {
   return `[… ${omitted.toLocaleString("en-US")} chars omitted — call read_output({ ref: "${ref}", offset, length, grep }) to inspect]`;
 }
 
+/** Put ahead of a shortened result: a model that meets the cut before the hint at the end tends to call the tool again. */
+export function spillHeader(ref: string, total: number): string {
+  return `[Shortened: this output is ${total.toLocaleString("en-US")} chars and its middle is left out below. Do not call this tool again for the rest: call read_output({ ref: "${ref}", grep: "a word to look for" }).]`;
+}
+
+/**
+ * What the model gets instead of the same shortened text a second time. A model that saw its result was cut tends to
+ * call the tool again, which returns the same cut text and costs the whole inline budget for nothing.
+ */
+export function repeatedSpillNote(ref: string, total: number): string {
+  return `Same output as the last time you made this call (${total.toLocaleString("en-US")} chars, shortened the same way), so it is not shown again. `
+    + `Calling this again will not show the omitted part. To see it, call read_output({ ref: "${ref}", grep: "a word to look for" }) or read_output({ ref: "${ref}", offset, length }).`;
+}
+
+/** What a sub-agent gets instead of a long output the run that started it already holds. */
+export function inheritedSpillNote(ref: string, total: number): string {
+  return `The run that gave you this task already made this call and has its output (${total.toLocaleString("en-US")} chars), so it is not shown in full again. `
+    + `Search it instead: call read_output({ ref: "${ref}", grep: "a word to look for" }) or read_output({ ref: "${ref}", offset, length }).`;
+}
+
 /**
  * Keep the full output of `step` out of band when its serialized text is over the inline budget. Sets `step.outputRef`
  * and `step.outputChars` and returns the hint for the model, or undefined when the output fits (or storage failed).
@@ -86,6 +106,8 @@ export interface ReadOutputResult {
   remaining: number;
   truncated?: boolean;
   matches?: number;
+  /** Set when the search as asked matched nothing and a wider one was run instead: what that wider search was. */
+  widened?: string;
   untrusted?: { source: string; flagged?: boolean };
 }
 
@@ -114,22 +136,47 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
   const offset = Math.max(0, Math.min(total, Math.floor(opts.offset ?? 0)));
   const base = { ref: outputRef, total, ...(doc.truncated ? { truncated: true } : {}), ...(doc.untrusted ? { untrusted: doc.untrusted } : {}) };
   if (opts.grep?.trim()) {
-    const test = matcher(opts.grep.trim().slice(0, 200));
-    const lines = doc.text.slice(offset).split("\n");
-    const firstLine = doc.text.slice(0, offset).split("\n").length;
-    const hits: string[] = [];
-    let matches = 0;
-    let size = 0;
-    for (let i = 0; i < lines.length; i++) {
-      if (!test(lines[i])) continue;
-      matches++;
-      if (hits.length >= MAX_GREP_LINES || size >= length) continue;
-      const line = `${firstLine + i}: ${lines[i].slice(0, 500)}`;
-      hits.push(line);
-      size += line.length + 1;
+    const asked = opts.grep.trim().slice(0, 200);
+    const search = (test: (line: string) => boolean, from: number) => {
+      const lines = doc.text.slice(from).split("\n");
+      const firstLine = doc.text.slice(0, from).split("\n").length;
+      const hits: string[] = [];
+      let matches = 0;
+      let size = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (!test(lines[i])) continue;
+        matches++;
+        if (hits.length >= MAX_GREP_LINES || size >= length) continue;
+        const line = `${firstLine + i}: ${lines[i].slice(0, 500)}`;
+        hits.push(line);
+        size += line.length + 1;
+      }
+      return { text: hits.join("\n").slice(0, length), matches };
+    };
+    // A search that finds nothing is usually asked too narrowly (a phrase in another word order, or only from an
+    // offset) and reads as "it is not there". Widen it one step at a time and say which step answered.
+    const words = [...new Set(asked.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])];
+    const has = (line: string, word: string) => line.toLowerCase().includes(word);
+    const attempts: { widened?: string; test: (line: string) => boolean; from: number }[] = [
+      { test: matcher(asked), from: offset },
+      ...(offset > 0 ? [{ widened: "the whole output, not only from the offset", test: matcher(asked), from: 0 }] : []),
+      ...(words.length > 1
+        ? [
+            { widened: `lines with all of these words in any order: ${words.join(", ")}`, test: (line: string) => words.every((w) => has(line, w)), from: 0 },
+            { widened: `lines with any of these words: ${words.join(", ")}`, test: (line: string) => words.some((w) => has(line, w)), from: 0 },
+          ]
+        : []),
+    ];
+    let found = search(attempts[0].test, attempts[0].from);
+    let widened: string | undefined;
+    for (const attempt of attempts.slice(1)) {
+      if (found.matches > 0) break;
+      const next = search(attempt.test, attempt.from);
+      if (next.matches === 0) continue;
+      found = next;
+      widened = attempt.widened;
     }
-    const text = hits.join("\n").slice(0, length);
-    return { ...base, text, offset, length: text.length, remaining: 0, matches };
+    return { ...base, text: found.text, offset, length: found.text.length, remaining: 0, matches: found.matches, ...(widened ? { widened } : {}) };
   }
   const text = doc.text.slice(offset, offset + length);
   return { ...base, text, offset, length: text.length, remaining: Math.max(0, total - offset - text.length) };
@@ -138,7 +185,7 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
 /** A `read_output` result as the model reads it: the slice with its position, fenced as untrusted when it came from a page. */
 export function readOutputForModel(r: ReadOutputResult): string {
   const head = r.matches !== undefined
-    ? `${r.matches} matching line${r.matches === 1 ? "" : "s"} in ${r.total.toLocaleString("en-US")} chars${r.truncated ? " (stored output was capped)" : ""}:`
+    ? `${r.widened ? `Nothing matched the search as written, so it was widened to ${r.widened}. ` : ""}${r.matches} matching line${r.matches === 1 ? "" : "s"} in ${r.total.toLocaleString("en-US")} chars${r.truncated ? " (stored output was capped)" : ""}:`
     : `chars ${r.offset.toLocaleString("en-US")}–${(r.offset + r.length).toLocaleString("en-US")} of ${r.total.toLocaleString("en-US")}${r.remaining ? `; ${r.remaining.toLocaleString("en-US")} more after this (offset ${r.offset + r.length})` : "; end of output"}${r.truncated ? " (stored output was capped)" : ""}:`;
   const body = r.text || "(nothing)";
   if (!r.untrusted) return `${head}\n${body}`;
