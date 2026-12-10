@@ -112,6 +112,19 @@ describe("Downloads land", () => {
     expect(L.shelf.value.map((d) => d.name)).toEqual(["crossings 2026.csv"]);
   });
 
+  it("cancels a drag from a retained card after clearing its download", async () => {
+    on(true); await show();
+    await finish("a", "cleared.csv");
+    const card = cards()[0]!;
+    const data = new Map<string, string>();
+    const dt = { effectAllowed: "", setData: (k: string, v: string) => data.set(k, v) };
+    const start = new Event("ondragstart" in card ? "dragstart" : "DragStart", { bubbles: true, cancelable: true });
+    Object.defineProperty(start, "dataTransfer", { value: dt });
+    await act(() => { live.clearDownloads(); card.dispatchEvent(start); });
+    expect(start.defaultPrevented).toBe(true);
+    expect(data.size).toBe(0);
+  });
+
   it("a card without a saved path cannot be dragged", async () => {
     on(true); await show();
     await act(() => { live.noteDownload({ downloadId: "a", state: "completed", suggestedFilename: "a.txt" }, {}); });
