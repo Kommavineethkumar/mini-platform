@@ -13,7 +13,8 @@ import { api } from "../api/client";
 import { TopbarActions } from "./TopbarActions";
 import { WidgetView } from "./WidgetView";
 import { Palette } from "./Palette";
-import { HAND_MS, PastedHandMount, findControl, pastedHand, showPastedHand } from "./PastedHand";
+import { HAND_MS, PastedHandMount, findControl, pastedHand, pastedHandFromFrame, pastedHandUp, showPastedHand } from "./PastedHand";
+import * as bridge from "./bridge";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -175,5 +176,49 @@ describe("from the palette", () => {
     act(() => { must(root.querySelector<HTMLButtonElement>(".pal-confirm button"), "Run").click(); }); await flush();
     expect(invoke()).toHaveBeenCalledTimes(1);
     expect(note()).toBeNull(); expect(ringed()).toEqual([]);
+  });
+});
+
+// With the keyboard or the pointer in an app's frame neither Escape nor a press reaches this window, so the frames are
+// asked to say so while a ring is up, and only then.
+describe("the ring goes on Escape or a press inside an app's frame", () => {
+  const chords = (sent: { mock: { calls: unknown[][] } }) => sent.mock.calls.map((c) => c[0]).filter((m) => (m as { type: string }).type === "shell.chords");
+
+  it("asks every frame to say so only while a ring is up, and tells them to stop when it goes", async () => {
+    const sent = vi.spyOn(bridge, "broadcast").mockImplementation(() => {});
+    mount(); await flush();
+    expect(chords(sent)).toEqual([]); // no ring: no frame is asked, so none listens
+    expect(pastedHandUp()).toBe(false);
+    act(() => showPastedHand(run("notes.new.v1", {}, "New note"))); await flush();
+    expect(chords(sent)).toEqual([{ type: "shell.chords", glide: false, dismiss: true }]);
+    expect(pastedHandUp()).toBe(true);
+    act(() => { must(note()?.querySelector("button"), "Got it").click(); }); await flush();
+    expect(chords(sent)).toEqual([{ type: "shell.chords", glide: false, dismiss: true }, { type: "shell.chords", glide: false, dismiss: false }]);
+    expect(pastedHandUp()).toBe(false);
+    sent.mockRestore();
+  });
+
+  it("a frame's word, twice over, takes the ring and its note away", async () => {
+    vi.spyOn(bridge, "broadcast").mockImplementation(() => {});
+    mount(); await flush();
+    for (let i = 0; i < 2; i++) {
+      act(() => showPastedHand(run("notes.new.v1", {}, "New note"))); await flush();
+      expect(ringed()).toEqual([tb("new")]);
+      act(() => pastedHandFromFrame()); await flush();
+      expect(note()).toBeNull(); expect(ringed()).toEqual([]);
+      expect(pastedHandUp()).toBe(false);
+    }
+  });
+
+  it("a frame's word with no ring up does nothing, and no frame is asked when nothing can be ringed", async () => {
+    const sent = vi.spyOn(bridge, "broadcast").mockImplementation(() => {});
+    mount(); await flush();
+    act(() => pastedHandFromFrame()); await flush();
+    act(() => showPastedHand(run("notes.archive.v1", {}, "Archive"))); await flush();
+    act(() => showPastedHand({ appId: "someone.else", actionId: "x.v1", title: "X", input: {} })); await flush();
+    expect(ringed()).toEqual([]);
+    expect(chords(sent)).toEqual([]);
+    expect(pastedHandUp()).toBe(false);
+    sent.mockRestore();
   });
 });

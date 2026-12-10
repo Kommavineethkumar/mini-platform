@@ -41,6 +41,7 @@ import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
 import { labChromeOnDemand, labCircleIt, labGlide, labPointerTail, labPremended } from "../state/labSignals";
+import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
@@ -336,7 +337,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             post(reg.ctx, { type: "motion", motion: motionNow, ...(getMotion() === "off" ? { off: true } : {}) });
             post(reg.ctx, { type: "sidebar", visible: sidebarNow });
             // Glide's chord (lab `labs.glide`) is forwarded by the frame only while the lab is on; nothing is sent with it off.
-            if (labGlide.peek()) post(reg.ctx, { type: "shell.chords", glide: true });
+            // With Copy as call's ring up (frame/PastedHand.tsx) it is also asked to say an Escape or a press on its page.
+            if (labGlide.peek() || pastedHandUp()) post(reg.ctx, { type: "shell.chords", glide: labGlide.peek(), ...(pastedHandUp() ? { dismiss: true } : {}) });
             // Chrome on demand (lab `labs.chromeond`): the frame tells the shell it is being typed or read in only while the lab is on.
             if (labChromeOnDemand.peek()) post(reg.ctx, { type: "shell.chrome", watch: true });
             // Circle it (lab `labs.circleit`): the frame forwards pen strokes, points only, only while the lab is on.

@@ -90,6 +90,32 @@ export function installGlideKeys(t: ShellKeysTransport, doc: Document): () => vo
   };
 }
 
+/**
+ * A note of the shell's that goes "on Escape or any press elsewhere" (@mini/types/shellKeys `DismissBy`). Installed only
+ * while the shell says such a note is up (`shell.chords {dismiss: true}`) and removed when it says otherwise, so the rest
+ * of the time nothing here listens and nothing is sent.
+ *
+ * Only the kind leaves the frame, as `shell.dismiss {by}`: `escape` for a press of Escape on its own, `press` for a
+ * pointer press on the page. Never a position, a target or another key. Both listeners are passive and in the capture
+ * phase: nothing is prevented or stopped, so the app's control still gets the press and the app still gets its Escape.
+ */
+export function installDismissWatch(t: ShellKeysTransport, doc: Document): () => void {
+  const win = doc.defaultView;
+  if (!win) return () => {};
+  const onDown = (e: KeyboardEvent) => {
+    if (!e.isTrusted || e.isComposing || e.repeat || e.key !== "Escape" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    t.post("shell.dismiss", { by: "escape" });
+  };
+  const onPress = (e: Event) => { if (e.isTrusted) t.post("shell.dismiss", { by: "press" }); };
+  const opts = { capture: true, passive: true };
+  win.addEventListener("keydown", onDown, opts);
+  win.addEventListener("pointerdown", onPress, opts);
+  return () => {
+    win.removeEventListener("keydown", onDown, opts);
+    win.removeEventListener("pointerdown", onPress, opts);
+  };
+}
+
 /** A text field: what a key press there types. */
 const inTextField = (t: EventTarget | null): boolean => {
   const el = t as (Element & { isContentEditable?: boolean; type?: string }) | null;

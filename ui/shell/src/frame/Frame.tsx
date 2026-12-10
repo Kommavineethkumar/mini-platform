@@ -96,6 +96,7 @@ import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } fro
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
 import { Glide } from "./Glide";
+import { pastedHandFromFrame } from "./PastedHand";
 import { RemoteHandMount } from "./RemoteHand";
 import { windowBarKey } from "./palette/barPanes";
 
@@ -122,6 +123,8 @@ function wireShellKeys() {
   handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runForwardedHyper(msg.code); });
   // The Glide chord from a frame (lab `labs.glide`; the frame listens for it only while the shell says the lab is on).
   handleCentrally("shell.glide", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") glideFromFrame(msg.act); });
+  // Escape or a press in a frame while Copy as call's ring is up (the frame says so only while asked): the ring goes.
+  handleCentrally("shell.dismiss", () => pastedHandFromFrame());
 }
 const desktop = !!(window as any).__MINI__?.token;
 /** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. The room

@@ -262,20 +262,61 @@ try {
     });
 
     // After a line ran the palette hands the keyboard back to the app's page, a frame of its own: a key or a press that
-    // lands in it never reaches Mini's window, so neither takes the ring away. Both do from Mini's own frame.
-    await check("copycall on: with the keyboard in the app's page, Escape and a press in the page are not heard and the ring stays", async () => {
+    // lands in it never reaches Mini's window. While the ring is up the frame says so (`shell.dismiss`, the kind only),
+    // and keeps the event; with no ring up it says nothing.
+    const said = () => page.evaluate(() => window.__dismissSaid ?? []);
+    const heard = () => notesFrame.evaluate(() => window.__heard ?? []);
+    let notesFrame = null;
+    await check("copycall on: Escape in the app's page takes the ring and note away, and the app still gets its key", async () => {
+      notesFrame = await frameTitled("Notes");
+      await page.evaluate(() => {
+        window.__dismissSaid = [];
+        window.addEventListener("message", (e) => { if (e.data?.mini === 1 && e.data.type === "shell.dismiss") window.__dismissSaid.push(Object.keys(e.data).sort().join(",") + ":" + e.data.by); });
+      });
+      await notesFrame.evaluate(() => {
+        window.__heard = [];
+        window.addEventListener("keydown", (e) => window.__heard.push(`key:${e.key}:${e.defaultPrevented}`));
+        window.addEventListener("pointerdown", (e) => window.__heard.push(`press:${e.defaultPrevented}`));
+      });
       assert.equal(await page.evaluate(() => document.activeElement?.tagName), "IFRAME", "the keyboard went back to the app's page");
+      await page.keyboard.press("a");
+      await settle(300);
+      assert.equal(await ring.count(), 1, "another key in the app's page leaves the ring");
+      assert.deepEqual(await said(), [], "and the frame says nothing about it");
       await page.keyboard.press("Escape");
       await settle(400);
-      assert.equal(await ring.count(), 1, "Escape in the app's page leaves the ring");
+      assert.equal(await ring.count(), 0, "Escape in the app's page takes the ring");
+      assert.equal(await noteBox.count(), 0, "and the note");
+      assert.deepEqual(await said(), ["by,mini,type:escape"], "the frame said the kind and nothing else");
+      assert.deepEqual(await heard(), ["key:a:false", "key:Escape:false"], "the app got both keys, unprevented");
+    });
+
+    await check("copycall on: a press in the app's page takes the ring and note away, and the app still gets the press", async () => {
+      await type(NEW); await toConfirm(); await runIt();
+      await noteBox.waitFor();
+      await page.evaluate(() => { window.__dismissSaid = []; });
+      await notesFrame.evaluate(() => { window.__heard = []; });
       assert.equal(await page.evaluate(() => document.elementFromPoint(700, 860)?.tagName), "IFRAME");
       await page.mouse.click(700, 860);
       await settle(400);
-      assert.equal(await ring.count(), 1, "a press in the app's page leaves the ring");
-      assert.equal(await noteBox.count(), 1, "and the note");
+      assert.equal(await ring.count(), 0, "a press in the app's page takes the ring");
+      assert.equal(await noteBox.count(), 0, "and the note");
+      assert.deepEqual(await said(), ["by,mini,type:press"], "the frame said the kind and nothing else");
+      assert.deepEqual(await heard(), ["press:false"], "the app got the press, unprevented");
+    });
+
+    await check("copycall on: with no ring up a frame says nothing for Escape or a press", async () => {
+      await page.evaluate(() => { window.__dismissSaid = []; });
+      await page.mouse.click(700, 860);
+      await page.keyboard.press("Escape");
+      await settle(400);
+      assert.deepEqual(await said(), [], "nothing forwarded");
+      assert.deepEqual((await heard()).slice(-2), ["press:false", "key:Escape:false"], "the app got both");
     });
 
     await check("copycall on: Escape with the keyboard in Mini's own frame takes the ring and note away", async () => {
+      await type(NEW); await toConfirm(); await runIt();
+      await noteBox.waitFor();
       await noteBox.getByRole("button", { name: "Got it" }).focus();
       await page.keyboard.press("Escape");
       await settle(400);

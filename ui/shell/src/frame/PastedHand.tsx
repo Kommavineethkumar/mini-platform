@@ -12,7 +12,8 @@ import "./pastedHand.css";
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import { Button, Portal, useOverlayHold, useOverlayReady } from "@mini/kit";
-import { labCopyCall } from "../state/labSignals";
+import { labCopyCall, labGlide } from "../state/labSignals";
+import { broadcast } from "./bridge";
 import { strip } from "../state/topbarActions";
 import { announce } from "../state/announce";
 import { controlSentence, topbarMatch, type ControlMatch } from "./palette/pastedControl";
@@ -63,6 +64,16 @@ export function findControl(run: PastedRun): { match: ControlMatch; el: HTMLElem
   return null;
 }
 
+// With the keyboard or the pointer in an app's frame, Escape and a press there never reach this window (running the
+// line hands the keyboard back to the app's page, so that is the usual case). So while a ring is up every frame is asked
+// to say `shell.dismiss` for an Escape or a press on its page (@mini/types/shellKeys `DismissBy`; the kind only, and the
+// frame keeps the event), and asked to stop the moment the ring goes. With no ring up no frame listens for either.
+let ringUp = false;
+/** Whether a ring is on a control now: a frame that loads meanwhile is asked too (AppFrame). */
+export const pastedHandUp = (): boolean => ringUp;
+/** A frame said Escape was pressed in it, or its page was pressed: the ring and its note go. Nothing without a ring. */
+export function pastedHandFromFrame(): void { if (ringUp) hidePastedHand(); }
+
 /** Mounted once per window, beside the other overlays. */
 export function PastedHandMount() {
   const h = pastedHand.value;
@@ -84,7 +95,11 @@ function PastedHand({ run }: { run: PastedRun & { n: number } }) {
     const onDown = (e: Event) => { if (!(e.target as Element | null)?.closest?.(".pasted-hand-chip")) done(); };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("pointerdown", onDown, true);
+    ringUp = true;
+    broadcast({ type: "shell.chords", glide: labGlide.peek(), dismiss: true });
     return () => {
+      ringUp = false;
+      broadcast({ type: "shell.chords", glide: labGlide.peek(), dismiss: false });
       clearTimeout(timer);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("pointerdown", onDown, true);
