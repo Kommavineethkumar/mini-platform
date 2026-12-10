@@ -12,6 +12,7 @@ import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, isRecor
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, type MiniUi } from "./ui";
+import { makeActionDid } from "./actionDid";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
 import { makePoint, type MiniPoint } from "./pointParts";
@@ -891,6 +892,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));
   const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
   const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));
+  const actionDid = makeActionDid((type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; });
   const surface = makeSurface((type, payload) => bridge?.post(type, payload), (name, fn) => mini.handle(name, fn));
   const link = makeLink(() => bridge ?? (() => { throw notReady(); })(), (name, fn) => mini.handle(name, fn));
   const intents = makeIntents(async (type, payload, timeoutMs) => {
@@ -1051,8 +1053,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
     /** The effective org policy for the current context (`GET /api/v1/policy`). */
     policy: () => http().request<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
-    /** Invocable actions visible to this app (`GET /api/v1/actions`). */
-    actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current") },
+    /**
+     * Invocable actions visible to this app (`GET /api/v1/actions`), and `did`: tell a recipe being recorded that the person
+     * just ran one of this app's own actions from its screen (`mini.actions.did(name, input)`). CONTRACT § 5, "Actions done in
+     * an app's own screen".
+     */
+    actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current"), ...actionDid },
 
     kv: makeKv({ ...callerBase }),
     fs: makeFs({ ...callerBase }),

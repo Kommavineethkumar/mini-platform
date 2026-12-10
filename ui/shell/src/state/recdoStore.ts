@@ -7,6 +7,7 @@
 // ordinary action path, so its rules and approvals apply. A saved recipe runs only when the person runs it from Recipes.
 import { effect, signal } from "@preact/signals";
 import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
+import { checkActionInput } from "@mini/types/actionDid";
 import { api } from "../api/client";
 import { announce } from "./announce";
 import { lockedNow } from "./audience";
@@ -17,7 +18,7 @@ import { labRecdo } from "./labs";
 import { CORE, type ShellLayout } from "./layout";
 import { isPrivateView } from "./layoutRecall";
 import {
-  BROWSER_APPS, PRIVATE_LEFT, RECIPES_APP, addEvent, captureAction, draftFrom, newRecording, noteLeft, recordableUrl, removeStep, saveProblem,
+  BROWSER_APPS, PRIVATE_LEFT, RECIPES_APP, addEvent, appStepAsks, captureAction, draftFrom, newRecording, noteLeft, recordableUrl, removeStep, saveProblem,
   toRecipe, toggleParam, type ActionSeen, type Draft, type RecEvent, type Recording,
 } from "./recdo";
 import { entries } from "./sidebar";
@@ -276,6 +277,35 @@ function recordAction(seen: ActionSeen, input: Record<string, unknown>, status: 
     rec = "event" in r ? addEvent(rec, r.event) : noteLeft(rec, r.left);
   }
   recdoRecording.value = rec;
+}
+
+/** What became of an app's `action.did`: kept as a step, said to be left out (a password field), or dropped (and why, for tests). */
+export type AppDidOutcome = "recorded" | "left" | "not-recording" | "locked" | "unknown-action" | "bad-input";
+
+/**
+ * An app says the person just ran one of its own declared actions from its own screen (`mini.actions.did`, app → shell
+ * `action.did`; frame/AppFrame.tsx hands it over only from that app's own frame, and only while the frame is on screen). Kept
+ * only while a recording is on in this window (the lab on, Mini not locked), only for an action that app itself declares, and
+ * only when the input passes that action's own schema; anything else is dropped without a word. Then it is recorded like a
+ * command-bar step: never a password, card or code field, never Recipes' own actions, and, since the shell cannot see whether
+ * the app's screen asked first, a step that sends, deletes, pays, submits or approves, or whose top-bar entry declares a
+ * confirm, is kept as one that asks again at every run (`appStepAsks`). Nothing runs; Tab for the desk does not hear it.
+ */
+export function noteAppDid(appId: string, actionId: string, input: Record<string, unknown>): AppDidOutcome {
+  let rec = recdoRecording.peek();
+  if (!rec || !labRecdo.peek() || isRuntimeWindow) return "not-recording";
+  if (lockedNow.peek()) return "locked";
+  const app = appById.peek().get(appId);
+  if (!app?.enabled || appId === CORE) return "unknown-action";
+  const def = app.manifest.actions.find((x) => x.id === actionId);
+  if (!def) return "unknown-action";
+  if (checkActionInput(def.input, input) !== null) return "bad-input";
+  const confirm = (app.manifest.topbar?.actions ?? []).some((t) => t.action === def.id && typeof t.confirm === "string" && !!t.confirm);
+  const seen: ActionSeen = { appId, appName: app.manifest.name, id: def.id, title: def.title, sideEffect: def.sideEffect, schema: def.input ?? {} };
+  const r = captureAction(seen, input, deps.now(), { ask: appStepAsks(def, confirm) });
+  rec = "event" in r ? addEvent(rec, r.event) : noteLeft(rec, r.left);
+  recdoRecording.value = rec;
+  return "event" in r ? "recorded" : "left";
 }
 
 /** The person's Save: an ordinary recipe through Recipes' own save action. Returns whether it was saved (or waits for a yes). */

@@ -870,6 +870,10 @@ export type BridgeMessage =
   // App → shell: the passage a lift named with `source` (a token, ids only, `mini.seam.source`) changed in the app since (`mini.seam.changed`,
   // `./seam` `parseSeamChanged`). Nothing about how. The seam's ledger may then offer "Take the change"; only the person's press runs it.
   | { mini: 1; type: "seam.changed"; source: string }
+  // App → shell: Recipes by doing (labs `recdo`; `./actionDid`, CONTRACT § 5 "Actions done in an app's own screen"). The person just ran one
+  // of this app's own declared actions from its own screen: the action's id and its input only (`mini.actions.did`). The shell runs nothing;
+  // it keeps it as a recipe step only while a recording is on, only for an action the sending app declares and input its schema takes.
+  | { mini: 1; type: "action.did"; action: string; input: Record<string, unknown> }
   // App → shell: One surface (labs `surface`; `./oneSurface`, CONTRACT § 5 "One surface"). An item here is the same object as an item in
   // another app; the shell keeps the links on this device and answers with the commands `surface.state` and `surface.take`. Ignored with the lab off.
   | { mini: 1; type: "surface.hello" }

@@ -1304,7 +1304,11 @@ export function App() {
     const nav = ++navigation.current;
     if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return;
     try {
-      const r = await store.current.create(`${title}\n\n`, false, ws);
+      const text = `${title}\n\n`;
+      const r = await store.current.create(text, false, ws);
+      // Recipes by doing (labs): the person pressed Create note here, so a recipe being recorded may keep it as a step, with the
+      // same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
+      mini.actions?.did?.("notes.create.v1", { text });
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
       upsert(r.note);
       if (nav !== navigation.current) return;
