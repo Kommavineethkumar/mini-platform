@@ -6428,8 +6428,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "cee503352a174f9b674000b8e9014405f76350534b7fb2fc85514d10391906b8",
-    "size": 279362,
+    "sha256": "5018198b468637388df7012d60df3a30020de73c6f0d7750000a137276f3f702",
+    "size": 289881,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -6473,7 +6473,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer)"
+          "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit"
         },
         {
           "id": "model",
@@ -6510,6 +6510,322 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "canvas.liveboard.apply.v1",
+          "title": "Draw a task on the board",
+          "description": "Draws the Agent's plan for one task as a frame on the team board that is open, and brings the frame up to date each time it is called: steps and their connectors, ideas, things noticed, notes, and links to other tasks' frames. Shapes people made are never touched. Answers applied: false when no team board is open or the board cannot take it. Needs the Canvas view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "doc": {
+                "type": "object",
+                "properties": {
+                  "v": {
+                    "type": "number"
+                  },
+                  "task": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "owner": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "complete"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "todo",
+                            "doing",
+                            "done",
+                            "holding",
+                            "waiting_owner",
+                            "skipped"
+                          ]
+                        },
+                        "after": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "detail": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "expanded": {
+                          "type": "boolean"
+                        },
+                        "changed": {
+                          "type": "string"
+                        },
+                        "adopt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "text",
+                        "status"
+                      ]
+                    }
+                  },
+                  "ideas": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "from": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "text"
+                      ]
+                    }
+                  },
+                  "noticed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "text"
+                      ]
+                    }
+                  },
+                  "notes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "on": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "declined",
+                            "late",
+                            "info"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "on",
+                        "text",
+                        "kind"
+                      ]
+                    }
+                  },
+                  "links": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "toTask": {
+                          "type": "string"
+                        },
+                        "toStep": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "toTask"
+                      ]
+                    }
+                  },
+                  "focus": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "v",
+                  "task",
+                  "title",
+                  "owner",
+                  "status",
+                  "steps"
+                ]
+              },
+              "resolve": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "edit": {
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "type": "string",
+                      "enum": [
+                        "seen",
+                        "follow",
+                        "decline",
+                        "owner"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "edit",
+                    "verdict"
+                  ]
+                }
+              },
+              "board": {
+                "type": "object",
+                "properties": {
+                  "ws": {
+                    "type": "string"
+                  },
+                  "prj": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ws"
+                ]
+              }
+            },
+            "required": [
+              "doc"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean"
+              },
+              "frame": {
+                "type": "string"
+              },
+              "link": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "applied"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "canvas.liveboard.read.v1",
+          "title": "Read the tasks on the board",
+          "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Answers no frames when no team board is open. Needs the Canvas view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string"
+              },
+              "board": {
+                "type": "object",
+                "properties": {
+                  "ws": {
+                    "type": "string"
+                  },
+                  "prj": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ws"
+                ]
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "frames": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "outline": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "task",
+                    "title",
+                    "status",
+                    "outline"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "frames"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "ui"
         }
       ],
       "widgets": [
