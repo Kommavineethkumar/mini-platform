@@ -1,7 +1,7 @@
 // The look, changed where it is seen: an Appearance panel off the top bar, and a drag handle on the edge of each side
 // column. Both write the app's `look*` settings (ui/look.ts), so Settings and this panel always agree.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { DEFAULT_LOOK, LOOK_ACCENTS, LOOK_BACKDROPS, LOOK_COLUMNS, LOOK_DENSITIES, LOOK_MESSAGES, LOOK_SIDES, LOOK_STEPS, LOOK_WIDTHS, type Look, type LookColumn, clampColumn } from "../core/look";
+import { DEFAULT_LOOK, LOOK_ACCENTS, LOOK_BACKDROPS, LOOK_COLUMNS, LOOK_DENSITIES, LOOK_DICTATION, LOOK_MESSAGES, LOOK_SIDES, LOOK_STEPS, LOOK_WIDTHS, type Look, type LookColumn, clampColumn } from "../core/look";
 import { type LookMini, defaultLookPatch, openThemeSettings, previewColumn, saveLook, useLook } from "./look";
 
 type Choice = Exclude<keyof Look, "listWidth" | "inspectorWidth">;
@@ -13,6 +13,7 @@ const CHOICES: { field: Choice; key: string; title: string; options: readonly st
   { field: "messages", key: "lookMessages", title: "Your messages", options: LOOK_MESSAGES },
   { field: "side", key: "lookSide", title: "Chat list side", options: LOOK_SIDES },
   { field: "steps", key: "lookSteps", title: "Tool steps", options: LOOK_STEPS },
+  { field: "dictation", key: "lookDictation", title: "Dictation", options: LOOK_DICTATION },
 ];
 const name = (v: string) => v[0].toUpperCase() + v.slice(1);
 

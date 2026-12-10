@@ -54,7 +54,7 @@ export function saveLook(mini: LookMini, patch: Record<string, unknown>): void {
 export function defaultLookPatch(): Record<string, unknown> {
   return {
     lookBackdrop: DEFAULT_LOOK.backdrop, lookAccent: DEFAULT_LOOK.accent, lookWidth: DEFAULT_LOOK.width, lookDensity: DEFAULT_LOOK.density,
-    lookMessages: DEFAULT_LOOK.messages, lookSide: DEFAULT_LOOK.side, lookSteps: DEFAULT_LOOK.steps,
+    lookMessages: DEFAULT_LOOK.messages, lookSide: DEFAULT_LOOK.side, lookSteps: DEFAULT_LOOK.steps, lookDictation: DEFAULT_LOOK.dictation,
     [LOOK_COLUMNS.list.key]: LOOK_COLUMNS.list.default, [LOOK_COLUMNS.inspector.key]: LOOK_COLUMNS.inspector.default,
   };
 }

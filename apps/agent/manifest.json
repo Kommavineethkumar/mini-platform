@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3225,6 +3225,17 @@
         "folded"
       ],
       "default": "open"
+    },
+    {
+      "key": "lookDictation",
+      "type": "enum",
+      "title": "Look: Dictation",
+      "description": "A microphone in the message box that types what you say, where this device has speech recognition. Off by default.",
+      "options": [
+        "off",
+        "on"
+      ],
+      "default": "off"
     },
     {
       "key": "lookListWidth",
