@@ -81,7 +81,7 @@ it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share 
   const close = vi.fn();
   const button = (label: string) => {
     const item = [...document.body.querySelectorAll("button")].find(item => item.textContent?.trim() === label);
-    if (!item) throw new Error("Missing button " + label);
+    if (!item) throw new Error(`Missing button ${label}`);
     return item;
   };
   try {
