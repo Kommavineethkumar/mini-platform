@@ -163,8 +163,8 @@ it("starts a confirmed Bot action once and allows an explicit retry after refusa
   const confirm = vi.fn<() => Promise<void>>().mockReturnValueOnce(held).mockResolvedValue(undefined);
   const cancel = vi.fn();
   mount(<Confirm title="Remove test fixture?" confirmLabel="Remove fixture" onConfirm={confirm} onCancel={cancel} />);
-  const button = byText("Remove fixture")!;
-  const cancelButton = byText("Cancel")!;
+  const button = byText("Remove fixture") as HTMLElement;
+  const cancelButton = byText("Cancel") as HTMLElement;
   await act(() => {
     button.click();
     button.click();
@@ -182,9 +182,9 @@ it("does not start a Bot action after Cancel even before the review rerenders", 
   const confirm = vi.fn();
   const cancel = vi.fn();
   mount(<Confirm title="Remove test fixture?" confirmLabel="Remove fixture" onConfirm={confirm} onCancel={cancel} />);
-  const button = byText("Remove fixture")!;
+  const button = byText("Remove fixture") as HTMLElement;
   await act(() => {
-    byText("Cancel")!.click();
+    (byText("Cancel") as HTMLElement).click();
     button.click();
   });
   expect(cancel).toHaveBeenCalledTimes(1);
