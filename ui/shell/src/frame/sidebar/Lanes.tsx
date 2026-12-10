@@ -291,16 +291,16 @@ export function RailLanes({ button, rest }: { button: (e: SbEntry) => ComponentC
   return (
     <>
       {now.groups.filter((g) => g.rows.length).map((g) => (
-        <div key={g.lane.id} class="rm-rail-lane" role="group" aria-label={`${now.room.name}, ${g.lane.name}, ${g.rows.length} ${g.rows.length === 1 ? "item" : "items"}`} data-lane={g.lane.id}>
+        <section key={g.lane.id} class="rm-rail-lane" aria-label={`${now.room.name}, ${g.lane.name}, ${g.rows.length} ${g.rows.length === 1 ? "item" : "items"}`} data-lane={g.lane.id}>
           <span class="rm-rail-name" title={g.lane.name} aria-hidden="true">{g.lane.name}</span>
           {g.rows.map((r) => button(r.entry))}
-        </div>
+        </section>
       ))}
       {others.length > 0 && (
-        <div class="rm-rail-lane rm-rail-rest" role="group" aria-label={`Not in ${now.room.name}, ${others.length} ${others.length === 1 ? "tab" : "tabs"}`}>
+        <section class="rm-rail-lane rm-rail-rest" aria-label={`Not in ${now.room.name}, ${others.length} ${others.length === 1 ? "tab" : "tabs"}`}>
           <span class="rm-rail-name" aria-hidden="true">Other</span>
           {others.map((e) => button(e))}
-        </div>
+        </section>
       )}
     </>
   );

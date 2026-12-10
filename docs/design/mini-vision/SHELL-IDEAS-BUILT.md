@@ -961,14 +961,31 @@ sentence and keeps every number one press away.
   of its own (as Kin's Open beside); an app with one view shows one of its items. The toast says how many stayed in the lane.
 - Palette (lab on, in a room): Show this room as lanes, Show this room as a list, Open lane: <name> for each lane with items,
   Add a lane.
-- Missing: a room you are not in cannot be shown as lanes (Rooms only lists the current room's items); lanes do not change with
-  the screen the way the hub's first mock did (one lane per pane, zipping into one timeline on merge) — the build follows the
-  CRITIQUE's "a Rooms state" note and the brief's named lanes instead; Dusk's rail does not show lanes; dropping a hallway tab
-  onto a lane does nothing (drop it on the room first); opening a lane while in a room is taken into the room's arrangement by
-  autosave like any other change of panes. Not yet looked at in a running Mini.
-- Code: ui/shell/src/state/lanes.ts (model), state/lanesStore.ts (actions), frame/sidebar/Lanes.tsx and lanes.css,
-  frame/lanesCommands.ts; `Room.lanes` and its parse in state/rooms.ts; the toggle in frame/sidebar/Rooms.tsx. Tests:
-  state/lanes.test.ts, frame/sidebar/lanes.ui.test.ts.
+- Another room's lanes, read only (follow-up): Show its lanes in a room row's menu, or L on the row, draws that room's lanes
+  under the rooms list (Escape or Done hides them; entering or deleting the room closes them). Only what the shell keeps about
+  the room is used (state/lanesPeek.ts): the open rows Rooms would list for it, the items it remembers that are not open now by
+  the title it saved with them (dimmed, "not open"), the room's own lane placements (or everything in the first lane for a room
+  never shown as lanes), and from its saved arrangement which pane each item was in. What it does not keep is said under the
+  lanes rather than made up: a stack whose tabs are not open, panes that keep only their latest seven tabs, items saved with no
+  title, a room that keeps no items. Nothing can be moved, renamed or opened side by side there. Pressing an item enters the
+  room first (`enterRoom`, its arrangement back as left), then brings the item up; an item that is not open is said to be so.
+- The rail (follow-up): with the sidebar collapsed to a rail (as Dusk sets it) and the room you are in shown as lanes, the
+  rail's icons come in the room's lanes, each a small group under its name (empty lanes left out), then the other tabs under
+  Other. Every tab is still there and opens with the same press; with lanes off the rail is the flat list it always was.
+- A hallway tab dropped onto a lane (follow-up): it goes into the room and that lane in one move, one write, the same result
+  as dropping it on the room's row and then moving it (a test checks the two match), with one toast whose Undo takes both
+  back, only while the room's lanes are as the drop left them. A tab taken from another room goes back there too while that
+  room is unchanged. A private tab is refused; an item already in the room only changes lane.
+- Missing: lanes do not change with the screen the way the hub's first mock did (one lane per pane, zipping into one timeline
+  on merge) — the build follows the CRITIQUE's "a Rooms state" note and the brief's named lanes instead; a tab cannot be
+  dropped onto another room's read-only lanes (drop it on that room's row); the rail shows lanes only for the room you are in;
+  opening a lane while in a room is taken into the room's arrangement by autosave like any other change of panes. No new
+  permission, nothing leaves the device. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/lanes.ts (model), state/lanesPeek.ts (another room as lanes), state/lanesStore.ts (actions,
+  `dropIntoLane`, `togglePeek`, `openPeekItem`), frame/sidebar/Lanes.tsx (`Lanes`, `LanesPeek`, `RailLanes`) and lanes.css,
+  frame/lanesCommands.ts; `Room.lanes` and its parse in state/rooms.ts; the toggle, the row menu and L in
+  frame/sidebar/Rooms.tsx; the rail in frame/Sidebar.tsx. Tests: state/lanes.test.ts, state/lanesPeek.test.ts,
+  frame/sidebar/lanes.ui.test.ts.
 
 ## The desk at this hour (`start.html#desk`; CRITIQUE row 3/1/4: macOS dynamic wallpaper, Momentum new-tab, iOS StandBy)
 - Switch: Settings › Labs › The desk at this hour (`labs.deskhour`), off by default. Built as CRITIQUE's consolidation asks: a

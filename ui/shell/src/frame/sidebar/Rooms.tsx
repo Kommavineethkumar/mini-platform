@@ -319,7 +319,7 @@ function RoomRow({ r, meta, why, flip, tab, editing, onDone, onKey, onRename }: 
   const pass = paperDropFor(r.id);
   const passHot = !!pass && paperHot.value === r.id;
   return (
-    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${why ? ` Moved up: ${why}.` : ""}`} tabIndex={tab} data-room-row={r.id} data-flip-key={flip ? r.id : undefined} data-over={over || passHot ? "" : undefined} data-why={why ? "" : undefined}
+    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${why ? ` Moved up: ${why}.` : ""}`} aria-keyshortcuts={labLanes.value ? "L" : undefined} tabIndex={tab} data-room-row={r.id} data-flip-key={flip ? r.id : undefined} data-over={over || passHot ? "" : undefined} data-why={why ? "" : undefined}
       data-drop={pass} data-pp-drop={pass ? (passHot ? "hot" : "") : undefined}
       style={{ "--rm-color": roomColor(r) }}
       onClick={() => { if (!editing && !menu) enterRoom(r.id); }}
