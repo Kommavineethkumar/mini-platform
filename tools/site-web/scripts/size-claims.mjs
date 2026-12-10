@@ -2,6 +2,8 @@
 //   - the stated limit is the limit tools/binary-budget.mjs enforces
 //   - the stated size is the size written in the dated performance record, and is within the limit
 //   - when a release binary is given, the stated size is within TOLERANCE of what that binary measures
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { DEFAULTS } from "../../binary-budget.mjs";
 
 /** How far the page may trail a fresh measurement before it counts as stale. */
@@ -15,12 +17,20 @@ export function readBinaryClaim(html) {
   return stat ? { bytes: toNumber(stat[1]), limit: toNumber(stat[2]) } : null;
 }
 
+/** Reads the newest dated record (docs/performance/<date>/size-budget.json) under the repository root `root`. */
+export function readSizeRecord(root) {
+  const base = join(root, "docs", "performance");
+  const dated = readdirSync(base).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && existsSync(join(base, d, "size-budget.json"))).sort();
+  if (!dated.length) throw new Error("There is no docs/performance/<date>/size-budget.json record to check the homepage against.");
+  return JSON.parse(readFileSync(join(base, dated.at(-1), "size-budget.json"), "utf8"));
+}
+
 const fmt = (n) => n.toLocaleString("en-US");
 
 /**
  * Returns the problems with the homepage's binary-size claim.
  * @param {string} html the homepage
- * @param {{ binary: { bytes: number }, budgetBytes: number }} record the dated performance record the page cites
+ * @param {{ binary: { bytes: number }, budgetBytes?: number }} record the dated performance record the page cites
  * @param {number | null} measured bytes of a freshly built release binary, or null when none was given
  */
 export function checkBinaryClaim(html, record, measured = null) {
@@ -28,6 +38,7 @@ export function checkBinaryClaim(html, record, measured = null) {
   if (!claim) return ["the Numbers section has no readable Binary size figure with its limit"];
   const problems = [];
   if (claim.limit !== DEFAULTS.budget) problems.push(`the page limits the binary to ${fmt(claim.limit)} bytes but tools/binary-budget.mjs enforces ${fmt(DEFAULTS.budget)}`);
+  if (record.budgetBytes !== undefined && record.budgetBytes !== claim.limit) problems.push(`the page limits the binary to ${fmt(claim.limit)} bytes but the performance record it cites says ${fmt(record.budgetBytes)}`);
   if (claim.bytes !== record.binary.bytes) problems.push(`the page says the binary is ${fmt(claim.bytes)} bytes but the performance record it cites says ${fmt(record.binary.bytes)}`);
   if (claim.bytes > claim.limit) problems.push(`the page's binary size ${fmt(claim.bytes)} is over its own limit of ${fmt(claim.limit)} bytes`);
   if (measured !== null) {

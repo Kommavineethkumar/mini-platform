@@ -25,7 +25,8 @@ export function checkStatusClaims(html) {
   if (!windows || !/unsigned/i.test(text(windows[1])) || !/SmartScreen/.test(text(windows[1]))) problems.push("the Windows card does not say the installer is unsigned and may trigger SmartScreen");
   const body = text(html);
   for (const m of body.matchAll(/(.{0,12})\b(notarized|code-signed)\b/gi)) {
-    if (!/\bnot\s*$/i.test(m[1]) && !/or\s*$/i.test(m[1])) problems.push(`the page says "${m[0].trim()}" without saying the installers are not`);
+    // "not notarized or code-signed": a "not" earlier in the same clause covers the match; a bare "or" does not.
+    if (!/\bnot\b[^.;:]*$/i.test(body.slice(Math.max(0, m.index - 40), m.index + m[1].length))) problems.push(`the page says "${m[0].trim()}" without saying the installers are not`);
   }
   return problems;
 }

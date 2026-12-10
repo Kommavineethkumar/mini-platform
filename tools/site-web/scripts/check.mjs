@@ -12,7 +12,8 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkClips, readClips } from "./demo-clip.mjs";
-import { checkBinaryClaim } from "./size-claims.mjs";
+import { checkHero } from "./hero-claims.mjs";
+import { checkBinaryClaim, readSizeRecord } from "./size-claims.mjs";
 import { checkStatusClaims } from "./status-claims.mjs";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -39,20 +40,21 @@ for (const [, ref] of html.matchAll(/(?:src|href)="(\/[^"#]*)(?:#[^"]*)?"/g)) if
 const sprite = readFileSync(join(pub, "vendor/icons.svg"), "utf8");
 for (const [, name] of html.matchAll(/icons\.svg#([a-z0-9-]+)"/g)) if (!sprite.includes(`id="${name}"`)) problems.push(`icon ${name} is not in the sprite`);
 
-const heroCtas = html.match(/<div class="cta-row">[\s\S]*?<\/div>/)?.[0] ?? "";
-if (!/class="btn primary lg" href="https:\/\/mini-platform-downloads\.web\.app\/"/.test(heroCtas)) problems.push("the hero has no primary Download button");
-if (!/class="btn lg" href="https:\/\/github\.com\/[^"]+"/.test(heroCtas)) problems.push("the hero has no GitHub button next to Download");
-for (const [tag] of html.matchAll(/<video\b[^>]*>/g)) {
-  for (const need of ["muted", "playsinline", "poster=", "width=", "height=", 'preload="metadata"']) if (!tag.includes(need)) problems.push(`hero video is missing ${need}`);
-}
+problems.push(...checkHero(html, readFileSync(join(pub, "site.css"), "utf8")));
 
 if (/\sstyle=/.test(html) || /<style[\s>]/.test(html)) problems.push("inline style (blocked by the CSP)");
 if (/<script(?![^>]*\ssrc=)[^>]*>/.test(html)) problems.push("inline script (blocked by the CSP)");
 if (/\son[a-z]+=/.test(html)) problems.push("inline event handler (blocked by the CSP)");
 
-const sizeRecord = JSON.parse(readFileSync(join(site, "..", "..", "docs", "performance", "2026-11-17", "size-budget.json"), "utf8"));
+const sizeRecord = readSizeRecord(join(site, "..", ".."));
 const binaryFlag = process.argv.indexOf("--binary");
-const measured = binaryFlag === -1 ? null : statSync(process.argv[binaryFlag + 1]).size;
+let measured = null;
+if (binaryFlag !== -1) {
+  const path = process.argv[binaryFlag + 1];
+  if (!path || path.startsWith("--")) { console.error("usage: check.mjs [--binary <path to the release binary>]"); process.exit(2); }
+  if (!existsSync(path)) { console.error(`There is no binary at ${path}. Build the release first (cargo build --release -p mini).`); process.exit(2); }
+  measured = statSync(path).size;
+}
 problems.push(...checkBinaryClaim(html, sizeRecord, measured));
 problems.push(...checkStatusClaims(html));
 problems.push(...checkClips(readClips()));
