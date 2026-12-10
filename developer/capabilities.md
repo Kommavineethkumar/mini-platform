@@ -93,6 +93,8 @@ Interactive terminals for people (the Terminal app uses this). Ops: `spawn`, `wr
 
 Sessions follow shell integration: `info` and `list` report the folder the shell last announced (OSC 7, else `startCwd`), the title it set (`oscTitle`), the name a person gave (`customName`, set with `rename`; `null` clears it), `lastExitCode` and `commandRunning` (OSC 133), and a `bells` count. `spawn` takes `name`, and a bare `command` is looked up on `PATH` (for custom profiles). `update` lets a view report `cwd` or `title` itself, and `snapshot` returns the recent scrollback as plain text (`maxBytes`).
 
+A program can say what it is doing in its own output (OSC 7501), and the host keeps the last report: `info` and `list` sessions carry `program`, which is `null` or `{ state, kind, app, progress, msg, at }`. `state` is `idle`, `working`, `blocked`, `done` or `error`; `kind` says what a blocked program waits for (`permission`, `question`, `auth`, or `null`); `app` is the program's short id as it sent it; `progress` is 0 to 100; `msg` is its one-line note; `at` is when `state` or `kind` last changed (ms since the epoch). The report is dropped when the shell returns to a prompt. It is whatever the terminal printed, so treat it as a label, never as proof. `spawn` takes an optional `programStatus: boolean` (default `false`): when `true` the host answers the program's `OSC 7501 ; ?` probe for that session, which is how an agent CLI learns it may report. The host reads reports either way.
+
 ```ts file=examples/cap-tour/src/views.ts region=pty
 // host.pty: a real terminal. Spawn it, then connect the data socket.
 const session = await mini.pty.spawn({ cols: 80, rows: 24 });
