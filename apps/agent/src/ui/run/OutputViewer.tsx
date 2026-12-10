@@ -77,6 +77,10 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   const moreInFlight = useRef<Promise<number> | null>(null);
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => () => { alive.current = false; }, []);
+  const close = () => {
+    alive.current = false;
+    onClose();
+  };
 
   /** Read the next page and add it to what is shown. Resolves to how much is left, or -1 when the output is gone. */
   const more = (): Promise<number> => {
@@ -178,11 +182,11 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   const lines = focusLine !== undefined ? text.split("\n") : [];
   const hit = focusLine !== undefined && focusLine <= lines.length ? focusLine - 1 : -1;
   return (
-    <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={onClose} scrim
+    <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={close} scrim
       footer={<>
         <span class="muted num out-count" role="status" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)" }}>{page === null ? "" : showing || (page ? `All ${num(total)} chars` : "")}</span>
-        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(text)}>Copy</IconSwapButton>
-        <Button onClick={onClose}>Close</Button>
+        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(text, () => alive.current)}>Copy</IconSwapButton>
+        <Button onClick={close}>Close</Button>
       </>}>
       <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
