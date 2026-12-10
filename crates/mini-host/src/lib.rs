@@ -86,6 +86,7 @@ pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speed
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
 pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
 pub mod usage; // AK10: local usage counters for widget suggestions
