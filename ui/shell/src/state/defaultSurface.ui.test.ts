@@ -11,7 +11,7 @@ import { LAYOUTS } from "./sidebarModel";
 const CAP = DEFAULT_ON_LAB_CAP;
 // Anchored to this file, so it reads the page whatever directory vitest runs from.
 const page = readFileSync(resolve(import.meta.dirname, "../../../../docs/design/default-surface.md"), "utf8");
-const listed = (page.split("## Labs that are on by default")[1] ?? "").split("##")[0]!
+const listed = (page.split("## Labs that are on by default")[1] ?? "").split("##")[0] ?? ""
   .split("\n").map((l) => /^\d+\.\s+(.+)$/.exec(l)?.[1]).filter((n): n is string => n !== undefined);
 
 describe("default surface", () => {
