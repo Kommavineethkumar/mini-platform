@@ -1064,6 +1064,33 @@ export function wireLabs(): void {
   });
 }
 
+const followed = new Set<LabId>();
+/**
+ * A window that does not follow every lab (a runtime or pop-out window, which never calls `wireLabs`) follows just this one
+ * core lab: read now, and again whenever the host says the labs changed. Every other lab stays as it was in that window.
+ * Idempotent per lab; nothing to do where `wireLabs` already follows them all.
+ */
+export function followCoreLab(id: LabId): void {
+  const sig = CORE_SIGNALS[id];
+  if (!sig || wired || followed.has(id)) return;
+  followed.add(id);
+  let seq = 0;
+  const pull = async () => {
+    const mine = ++seq;
+    try {
+      const on = coreLabsFrom((await api.coreSettings()) as Record<string, unknown>)[id] === true;
+      if (mine === seq) sig.value = on; // a newer read started meanwhile: its answer is the fresh one
+    }
+    catch { /* offline or an older host: the switch stays as it is (off at start) */ }
+  };
+  void pull();
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => typeof k === "string" && (k === "labs" || k.startsWith("labs.")))) void pull();
+  });
+}
+
 /** Read a lab's switch from the host. */
 export async function readLab(lab: Lab): Promise<boolean> {
   const dflt = lab.defaultOn === true;
@@ -1085,6 +1112,7 @@ export async function setLab(lab: Lab, on: boolean, saveCore: (key: string, valu
 /** Test hook: forget wiring and turn every shell lab off. */
 export function resetLabsForTest(): void {
   wired = false;
+  followed.clear();
   for (const sig of Object.values(CORE_SIGNALS)) if (sig) sig.value = false;
   labsKnown.value = false;
 }
