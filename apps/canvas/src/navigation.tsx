@@ -15,7 +15,8 @@ import { boardCommands, frameCommands, registerAll, type BoardActions, type Pane
 import { CommandMenu } from "./CommandMenu";
 import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
-import { LINK_GONE, encodeLink, linkOfParams, resolveLink, type LinkTarget } from "./links";
+import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, type LinkPlace, type LinkTarget } from "./links";
+import { frameOf } from "./review";
 import type { Doc, DocOp, ShapeId, Tree } from "./model";
 import { PresentMode } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
@@ -43,6 +44,12 @@ export interface NavigationHost {
   zoom: { min: number; max: number };
   /** The copy board this view shows, or null for the shared board. */
   board: string | null;
+  /** Where this Canvas is open (the workspace, and the project of a project's board): written into a link, and checked on one that arrives. */
+  place: LinkPlace | null;
+  /** Go to another board (a copy, or null for the shared one). Resolves false, the board on screen untouched, when that copy is not on this device. */
+  openBoard: (board: string | null) => Promise<boolean>;
+  /** Put away what a link would otherwise lose or hide before it is followed: the text being typed is kept, board history is left. */
+  settle: () => void;
   frameName: (id: ShapeId) => string;
   toast: (text: string) => void;
   say: (text: string) => void;
@@ -89,14 +96,24 @@ export async function copyText(text: string): Promise<boolean> {
 
 export const isTyping = (t: HTMLElement | null): boolean => !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 
+/** A dialog other than the command menu is up: it may hold work in progress that only it knows of. */
+const dialogOpen = (): boolean =>
+  typeof document !== "undefined" && [...document.querySelectorAll('[aria-modal="true"]')].some((el) => !el.closest(".canvas-cmd") && !el.querySelector(".canvas-cmd"));
+
 export function useNavigation(host: NavigationHost): Navigation {
   const [menuOpen, setMenuOpen] = useState(false);
   const [show, setShow] = useState<{ from: ShapeId | null } | null>(null);
   const [recents, setRecents] = useState<string[]>([]);
   const [registered, setRegistered] = useState(0);
-  const [pending, setPending] = useState<LinkTarget | null>(() => {
+  /** A link that has arrived and is not acted on yet: the one the Canvas was opened with, or one handed over since. */
+  const [arrived, setArrived] = useState<LinkTarget | null>(() => {
     try { return linkOfParams(mini.view.params); } catch { return null; /* not hosted yet */ }
   });
+  /** A link whose board is the one on screen, waiting for it to load. */
+  const [pending, setPending] = useState<LinkTarget | null>(null);
+  /** Counts links followed: a board that opens late for an earlier link does not take over a later one. */
+  const linkSeq = useRef(0);
+  const [dialogs, setDialogs] = useState(0);
   const live = useRef(host);
   live.current = host;
   // Following a presenter: whose show (their session), and the name to say when it ends. Local, like `show`.
@@ -128,11 +145,19 @@ export function useNavigation(host: NavigationHost): Navigation {
     h.setSelection(there);
   };
   const copyLink = (ids: readonly ShapeId[], what: "frame" | "selection") => {
-    const h = live.current, link = encodeLink(ids, h.board);
+    const h = live.current, { doc: d, tree: t } = h.layout();
+    // A link never names only some of what was selected: past its limit it names the one frame they all sit in, or there is no link.
+    const plan = what === "frame" ? { kind: "shapes" as const, ids: [...ids] } : planLink(ids, (id) => frameOf(d, t, id));
+    if (plan.kind === "none") return;
+    if (plan.kind === "too_many") { h.toast(linkTooMany(plan.count)); return; }
+    const link = encodeLink(plan.kind === "frame" ? [plan.frame] : plan.ids, h.board, h.place);
     if (!link) return;
+    const copied = plan.kind === "frame"
+      ? `Link to the frame "${name(plan.frame)}" copied. It holds all ${plan.count} selected shapes, more than a link can name.`
+      : what === "frame" ? "Link to this frame copied." : "Link to the selection copied.";
     void copyText(link).then((ok) => {
-      const said = ok ? (what === "frame" ? "Link to this frame copied." : "Link to the selection copied.") : "Couldn't copy the link.";
-      if (ok) live.current.say(said); else live.current.toast(said);
+      // The frame in place of the selection is news the person must see before they send the link, so it is shown, not only announced.
+      if (ok && plan.kind !== "frame") live.current.say(copied); else live.current.toast(ok ? copied : "Couldn't copy the link.");
     });
   };
   /** Into the presented view, this person's show or one they follow: what to come back to is kept once. */
@@ -235,17 +260,43 @@ export function useNavigation(host: NavigationHost): Navigation {
   // App.tsx has the one `view.params` listener (a host may keep one handler per event) and passes them here.
   const openParams = useCallback((params: unknown) => {
     const target = linkOfParams(params);
-    if (target) setPending(target);
+    if (target) setArrived(target);
   }, []);
+  // A link is followed the same way whether the Canvas was opened with it or already open: go to its board, then to
+  // its shapes. Nothing is lost on the way. The text being typed is kept and history and a presentation are left
+  // (they are views, and the person asked for the link). A dialog may hold work only it knows of, so the link waits
+  // for it to close; the command menu holds none and closes.
+  useEffect(() => {
+    if (!arrived) return;
+    const h = live.current;
+    if (!linkIsHere(arrived, h.place)) { setArrived(null); h.toast(LINK_ELSEWHERE); return; }
+    if (dialogOpen()) {
+      h.toast(LINK_HELD);
+      const seen = new MutationObserver(() => { if (!dialogOpen()) setDialogs((n) => n + 1); });
+      seen.observe(document.body, { childList: true, subtree: true });
+      return () => seen.disconnect();
+    }
+    const my = ++linkSeq.current;
+    setArrived(null);
+    setPending(null);
+    setMenuOpen(false);
+    h.settle();
+    if (presenting) leave();
+    if (arrived.board === h.board) { setPending(arrived); return; }
+    void h.openBoard(arrived.board).then((ok) => {
+      if (my !== linkSeq.current) return;
+      if (ok) setPending(arrived); else live.current.toast(LINK_NO_BOARD);
+    }, () => { if (my === linkSeq.current) live.current.toast(LINK_NO_BOARD); });
+  }, [arrived, dialogs]);
   // Followed once the board has loaded: there, or gone with a notice and the board as it opens anyway.
   useEffect(() => {
-    if (!pending || !host.ready) return;
+    if (!pending || !host.ready || pending.board !== host.board) return;
     setPending(null);
     const found = resolveLink(pending, live.current.layout().doc);
     if (found.kind === "gone") { live.current.toast(LINK_GONE); return; }
     goTo(found.ids);
     if (found.missing) live.current.say(found.missing === 1 ? "One linked shape was deleted." : `${found.missing} linked shapes were deleted.`);
-  }, [pending, host.ready]);
+  }, [pending, host.ready, host.board]);
 
   // While presenting, the slide stays fitted: as it changes, as a teammate moves or resizes its frame, as the stage resizes.
   const shown = presenting ? slide.current.slide : null;
