@@ -5,11 +5,13 @@
 // none of this does anything then, at any width.
 import { effect, signal } from "@preact/signals";
 import { announce } from "./announce";
-import { columnSlots, dockOf } from "./layout";
+import { CORE, columnSlots, dockOf } from "./layout";
 import { enterRoom } from "./roomsStore";
 import { closeRoomsSheet, installSwipes } from "./tabletRoomsStore";
-import { focusView, focusedId, itemTitle, layout, phoneMode, tabletMode } from "./store";
-import { PHONE_HAND_KEY, edgeWords, normalizeHand, phoneSteps, positionWords, shownStep, stepFrom, type Hand } from "./phoneShell";
+import type { SwipeDir } from "./tabletRooms";
+import { apps, focusView, focusedId, itemTitle, layout, phoneMode, tabletMode } from "./store";
+import { needsComputer } from "@mini/types/needsComputer";
+import { PHONE_HAND_KEY, edgeWords, normalizeHand, phoneStepsFor, positionWords, shownStep, stepFrom, type Hand } from "./phoneShell";
 
 const readHand = (): Hand => {
   try { return normalizeHand(typeof localStorage === "undefined" ? null : localStorage.getItem(PHONE_HAND_KEY)); } catch { return "right"; }
@@ -31,11 +33,23 @@ export function setPhoneHand(h: Hand): void {
   announce(h === "left" ? "The commands button is on the left." : "The commands button is on the right.");
 }
 
-/** The room's panes in the order the strip shows them (columns, then the dock), and the one on screen. */
+/**
+ * Does this pane's app need a computer (its manifest's `needsComputer`, CONTRACT § 2)? Mini's own pages never do, and an app the
+ * shell does not know (not in its list yet) does not either, so nothing is left out on a guess.
+ */
+export function needsComputerItem(item: { appId: string }): boolean {
+  if (item.appId === CORE) return false;
+  return needsComputer(apps.value.find((a) => a.id === item.appId)?.manifest);
+}
+
+/**
+ * The room's panes in the order the strip shows them (columns, then the dock), the one on screen, and those left out because
+ * their app needs a computer (`away`; the strip says so).
+ */
 export function phonePanes() {
   const l = layout.value;
-  const steps = phoneSteps(columnSlots(l, l.mode), dockOf(l));
-  return { steps, shown: shownStep(steps, focusedId.value) };
+  const { steps, away } = phoneStepsFor(columnSlots(l, l.mode), dockOf(l), needsComputerItem);
+  return { steps, away, shown: shownStep(steps, focusedId.value) };
 }
 
 /**
@@ -52,6 +66,15 @@ export function stepPane(dir: 1 | -1): boolean {
   focusView(r.item.id);
   announce(positionWords(itemTitle(r.item).app, r.index, steps.length), { key: "phone-step", coalesceMs: 200 });
   return true;
+}
+
+/**
+ * A pane swipe, from a touch on the shell's own surfaces (`installSwipes`) or over the pane's app frame (frame/frameSwipes.ts):
+ * the next pane for "next", the previous for "prev". Nothing while the fan or the home screen is up. False when nothing moved.
+ */
+export function phoneSwipe(dir: SwipeDir): boolean {
+  if (fanOpen.peek() || phoneHome.peek()) return false;
+  return stepPane(dir === "next" ? 1 : -1);
 }
 
 // ---------------------------------------------------------------- the home screen
@@ -137,8 +160,16 @@ export function wirePhoneShell(win: Window | undefined = typeof window === "unde
       return;
     }
     root?.setAttribute("data-phone-shell", "");
-    return win ? installSwipes(win, (d) => { if (!fanOpen.peek() && !phoneHome.peek()) stepPane(d === "next" ? 1 : -1); }) : undefined;
+    return win ? installSwipes(win, (d) => { phoneSwipe(d); }) : undefined;
   });
-  wired = () => { stop(); wired = null; };
+  // A pane left out here (its app needs a computer) never keeps the focus: the fan and the bar act on the focused pane, so the
+  // focus moves to the pane on screen. Nothing is closed, and a wider window shows the pane again where it was.
+  const away = effect(() => {
+    if (!phoneMode.value) return;
+    const { steps, away: out, shown } = phonePanes();
+    const f = focusedId.value;
+    if (shown && f && out.some((a) => a.id === f) && steps.length) focusView(shown.id);
+  });
+  wired = () => { stop(); away(); wired = null; };
   return wired;
 }

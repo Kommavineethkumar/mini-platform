@@ -1291,6 +1291,197 @@ async fn swap_is_not_there_with_the_stain_lab_off() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unswap_puts_a_swapped_send_back_as_it_was_asked_in_one_step_and_its_once_covers_only_that() {
+    let t = T::start().await;
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_u").await;
+    let swap_url = format!("{}/api/v1/cap/actions.invoke/swap", t.host.url());
+    let unswap_url = format!("{}/api/v1/cap/actions.invoke/unswap", t.host.url());
+    let swap = |body: Value| call("POST", swap_url.clone(), &t.agent, Some(body));
+    let unswap = |body: Value| call("POST", unswap_url.clone(), &t.agent, Some(body));
+    let stain = json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"});
+    let (page_addr, press_addr) = ("refunds@harbourferries-claims.example", "help@harbourferries-claims.example");
+    let input = json!({"to": [page_addr, press_addr], "text": "Write to refunds@harbourferries-claims.example about HF-2291."});
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_u", stain.clone()).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+    let (_, asked) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    let first_card = t.card(&id).await;
+
+    // Asked wrong, and nothing to undo yet.
+    let (st, r) = unswap(json!({})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{r}");
+    let (st, r) = unswap(json!({"request": id})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_swapped")), "{r}");
+
+    // Two swaps, then one undo: the request is the call as it was asked, whatever the swaps changed.
+    let (st, out) = swap(json!({"request": id, "from": page_addr, "to": "ada@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = swap(json!({"request": id, "from": press_addr, "to": "bo@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["stainSwaps"], 2, "{req}");
+    assert_eq!(req["detail"]["stainBefore"]["input"], input, "the first swap kept the input as it was asked, the second did not overwrite it: {req}");
+    // Another app may not undo it.
+    let other = t
+        .install(
+            json!({
+                "schema": "mini.app/v1", "id": "dev.test.other", "name": "Other", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+                "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+                "capabilities": [{"id": "actions.invoke", "as": "agent", "reason": "Run tasks"}]
+            }),
+            &["actions.invoke"],
+        )
+        .await;
+    let (st, _) = call("POST", unswap_url.clone(), &other, Some(json!({"request": id}))).await;
+    assert_eq!(st, 403);
+    let (st, out) = unswap(json!({"request": id})).await;
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(out["request"], json!(id));
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    for key in ["input", "stain", "where", "whereKind", "bind"] {
+        assert_eq!(req["detail"].get(key), asked["detail"].get(key), "{key}: {req}");
+    }
+    assert!(req["detail"].get("stainSwaps").is_none() && req["detail"].get("stainBefore").is_none(), "{req}");
+    let c = t.card(&id).await;
+    assert_eq!(c["note"], out["note"], "{c}");
+    assert_eq!(c["note"], first_card["note"], "{c}");
+    assert_eq!(c["flags"], first_card["flags"], "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "the choices stay Allow once and Don't allow: {c}");
+    // A row with counts only, never an address.
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+    let row = acts.as_array().unwrap().iter().find(|a| a["kind"] == "trust.unswapped").cloned().expect("a trust.unswapped row");
+    assert_eq!((row["detail"]["request"].as_str(), row["detail"]["count"].as_u64()), (Some(id.as_str()), Some(2)), "{row}");
+    assert!(!row.to_string().contains('@'), "no address in the row: {row}");
+    // Nothing more to undo.
+    let (st, r) = unswap(json!({"request": id})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_swapped")), "{r}");
+
+    // A surface that showed a swap the person undid can't allow: it showed another send.
+    for seen in [1, 2] {
+        let (st, r) = t.decide(&id, json!({"decision": "allow_once", "seenSwaps": seen})).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("changed")), "{seen}: {r}");
+    }
+    // A swap after an undo works again, and counts on: a surface that showed an earlier swap still doesn't match.
+    let (st, out) = swap(json!({"request": id, "from": page_addr, "to": "cy@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["input"]["to"], json!(["cy@home.example", press_addr]), "{req}");
+    assert_eq!(req["detail"]["stainSwaps"], 3, "{req}");
+    for seen in [json!(1), json!(2), Value::Null] {
+        let (st, r) = t.decide(&id, json!({"decision": "allow_once", "seenSwaps": seen})).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("changed")), "{seen}: {r}");
+    }
+    let (st, out) = unswap(json!({"request": id})).await;
+    assert_eq!(st, 200, "{out}");
+
+    // Allow once, from a surface that shows the send as it is now, covers the input as it was asked, once; no swapped input.
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200, "{r}");
+    for swapped in [json!({"to": ["ada@home.example", "bo@home.example"], "text": input["text"]}), json!({"to": ["cy@home.example", press_addr], "text": input["text"]})] {
+        let (_, r) = t.invoke_stained("work.send.v1", swapped.clone(), "run_u", stain.clone()).await;
+        assert_eq!(r["status"], "pending", "a swapped input is not covered: {r}");
+    }
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_u", stain.clone()).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    assert_eq!(r["output"]["input"], input, "{r}");
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_u", stain.clone()).await;
+    assert_eq!(r["status"], "pending", "and only once: {r}");
+    // A decided request takes no undo.
+    let (st, r) = unswap(json!({"request": id})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("decided")), "{r}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_swapped_send_allowed_before_an_undo_takes_no_undo_and_runs_only_what_it_showed() {
+    let t = T::start().await;
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_a").await;
+    let page_addr = "refunds@harbourferries-claims.example";
+    let input = json!({"to": page_addr, "text": "Please move HF-2291."});
+    let stain = json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"});
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_a", stain.clone()).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+    let (st, _) = call("POST", format!("{}/api/v1/cap/actions.invoke/swap", t.host.url()), &t.agent, Some(json!({"request": id, "from": page_addr, "to": "ada@home.example"}))).await;
+    assert_eq!(st, 200);
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once", "seenSwaps": 1})).await;
+    assert_eq!(st, 200, "{r}");
+    // The yes was given: the undo is refused, the request stays bound to the swapped input, and the page's address never runs.
+    let (st, r) = call("POST", format!("{}/api/v1/cap/actions.invoke/unswap", t.host.url()), &t.agent, Some(json!({"request": id}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("decided")), "{r}");
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_a", stain.clone()).await;
+    assert_eq!(r["status"], "pending", "the page's address is not covered: {r}");
+    let (_, r) = t.invoke_stained("work.send.v1", json!({"to": "ada@home.example", "text": "Please move HF-2291."}), "run_a", stain).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_held_call_whose_swap_was_undone_runs_its_own_input_once_allowed() {
+    let t = T::start().await;
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_hu").await;
+    let page_addr = "refunds@harbourferries-claims.example";
+    let input = json!({"to": [format!("Refunds <{page_addr}>")], "text": "Please move HF-2291 (held, undone)."});
+    let stain = json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"});
+    let (url, agent) = (format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()), t.agent.clone());
+    let body = json!({ "action": "work.send.v1", "input": input, "task": "run_hu", "stain": stain, "waitMs": 20_000 });
+    let held = tokio::spawn(async move { call("POST", url, &agent, Some(body)).await });
+    let mut id = None;
+    for _ in 0..100 {
+        let (_, list) = t.sh("GET", "/api/v1/requests?status=pending", None).await;
+        id = list.as_array().into_iter().flatten().find(|r| r["detail"]["input"]["text"] == "Please move HF-2291 (held, undone).").and_then(|r| r["id"].as_str().map(String::from));
+        if id.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let id = id.expect("the held call's request");
+    let cap = |op: &str, body: Value| call("POST", format!("{}/api/v1/cap/actions.invoke/{op}", t.host.url()), &t.agent, Some(body));
+    let (st, out) = cap("swap", json!({"request": id, "from": page_addr, "to": "ada@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = cap("unswap", json!({"request": id})).await;
+    assert_eq!(st, 200, "{out}");
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200, "{r}");
+    // The held call resumes with its own input, the one the card shows again; never the swapped one.
+    let (st, r) = held.await.unwrap();
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    assert_eq!(r["output"]["input"], input, "{r}");
+    assert!(!r.to_string().contains("ada@home.example"), "{r}");
+    // The once was used by that call.
+    let (_, again) = t.invoke_stained("work.send.v1", input.clone(), "run_hu", json!({"from": ["harbour-ferries.example"]})).await;
+    assert_eq!(again["status"], "pending", "{again}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unswap_is_not_there_with_the_stain_lab_off() {
+    let t = T::start().await;
+    t.host.set_stain_lab(true).unwrap();
+    let page_addr = "refunds@harbourferries-claims.example";
+    let input = json!({"to": page_addr, "text": "Please move HF-2291."});
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_uo", json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"})).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+    let (st, _) = call("POST", format!("{}/api/v1/cap/actions.invoke/swap", t.host.url()), &t.agent, Some(json!({"request": id, "from": page_addr, "to": "ada@home.example"}))).await;
+    assert_eq!(st, 200);
+    // Off: the operation answers as an unknown one does, and the swap stays.
+    t.host.set_stain_lab(false).unwrap();
+    let unswap_url = format!("{}/api/v1/cap/actions.invoke/unswap", t.host.url());
+    let (st, r) = call("POST", unswap_url.clone(), &t.agent, Some(json!({"request": id}))).await;
+    assert_eq!(st, 404, "{r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["input"]["to"], "ada@home.example", "{req}");
+    // On again: the undo goes through.
+    t.host.set_stain_lab(true).unwrap();
+    let (st, r) = call("POST", unswap_url, &t.agent, Some(json!({"request": id}))).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["input"], input, "{req}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn own_is_false_for_every_address_when_nobody_is_signed_in() {
     let t = T::start().await;
     let own_url = format!("{}/api/v1/cap/actions.invoke/own", t.host.url());

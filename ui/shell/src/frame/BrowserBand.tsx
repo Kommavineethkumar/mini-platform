@@ -347,7 +347,10 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
           aria-activedescendant={rows.length ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
           onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey}
-          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
+          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(e) => {
+            composing.current = false;
+            if (e.currentTarget.value !== currentText.current) change(e.currentTarget.value);
+          }} />
       </div>
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>

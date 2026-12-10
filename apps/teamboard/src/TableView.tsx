@@ -16,6 +16,8 @@ const MAX_FIELD_COLUMNS = 4;
 export function TableView(p: {
   tasks: Task[]; columns: Column[]; defs: FieldDef[]; people: Person[]; today: string; sort: Sort | null; canWrite: boolean; selected: string | null;
   filtered: boolean; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean;
+  /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
+  alsoOn?: (taskId: string) => string;
   onSort: (key: string) => void; onOpen: (t: Task) => void; onStatus: (t: Task, column: string) => void;
 }) {
   const defs = p.defs.slice(0, MAX_FIELD_COLUMNS);
@@ -54,6 +56,7 @@ export function TableView(p: {
             const due = dueInfo(t.due, p.today);
             const who = assigneeName(t);
             const labels = blockedByServer(t) ? t.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : t.labels;
+            const also = p.alsoOn?.(t.id) ?? "";
             return (
               <tr key={t.id} class={p.selected === t.id ? "sel" : ""}>
                 <td class="tv-c-title">
@@ -63,6 +66,7 @@ export function TableView(p: {
                     <RiskPills task={t} personal={p.personal} />
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                   </span>
+                  {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
                   <span class="tv-sub">{who}{due ? <> · <span class={`due ${due.tone}`}>{due.label}</span></> : null}{msName(t) ? <> · {msName(t)}</> : null}</span>
                 </td>
                 <td class="tv-c-status">

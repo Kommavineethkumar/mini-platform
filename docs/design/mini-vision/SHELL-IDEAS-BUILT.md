@@ -1166,14 +1166,37 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   A part that fails to load is left off; only the teams are required. Nothing new is collected or sent.
 - Motion: running agents use BotAvatar's own ring, which stops under reduced motion; a waiting count pops once, only when
   motion is welcome, and not under Mini's reduced motion setting. Forced colours draw rooms and fixtures with system borders.
-- Not built: the hub's draft-rule tray and dropping a rule on a team to dry-run it against the past (that needs Dry-run the past's
-  team-scoped evaluator and is an action, so it stays out of this read-only build); keeping the same selection across the plan and
-  a table (Overview has no table of teams to share a selection with); counts-only dots for dry-run results. Not yet looked at in
-  a running Mini (happy-dom tests only), so a very large org (many rooms, 24+ people per room, "+N more, in the list") needs a look.
+- Follow-up, the draft-rule tray (same switch): an admin who may already dry-run policy drafts (`policies.edit`, the check
+  Policies › Preview impact uses; approvers, who may open Overview, do not get it) has a "Draft rules" tray beside the plan (under
+  it in a narrow pane), in Floor plan and List. A tray rule is the Policies rule editor's draft shape (`RiskRule`: action, applies
+  to, decision, goes to, SLA), checked with the editor's own `validate`, read with Policy you can read's `ruleSentence`; up to 5,
+  kept only on screen. Drop one on a team by dragging its chip onto a room (or a team in the List) with pointer events (mouse, pen,
+  touch; a 6px move starts a drag, Escape or letting go outside a team puts it down and says "Nothing ran"), or from the keyboard:
+  pressing the chip picks the rule and moves focus to the Team list, then Dry-run on <team> (a Rule list appears with two or more).
+  Every result, and the status line, says the rule was not saved, published or applied and nobody was told.
+- What the dry run does today, honestly: nothing can evaluate a tray rule against a team's past yet, so the evaluator the tray
+  ships with (`portalTeamDryRun`) makes no call and answers "could not be dry-run against <team>'s past yet" with what is missing.
+  The Portal's only dry-run evaluator, the Agent policy impact preview (`policyImpact.ts`, `crates/mini-portal/src/policy_preview.rs`),
+  (1) evaluates the organisation's saved draft, never a rule handed to it, so using it would mean saving the tray rule as the draft;
+  (2) runs fixture teams and synthetic work orders, not the past (Dry-run the past, BUILD row 19, is not built); (3) its `?team=`
+  filter narrows to those fixture teams, not real workspaces. So scoping its results to a team on the client would not be honest.
+- Counts-only dots and the list beside them are built for the answer a team-scoped replay will give (`TeamDryRun` "counted":
+  allowed / asked / refused, a window, lines by kind of action, an `estimated` flag for a rule that loosens), and drawn only from an
+  answer an evaluator returned for the team it was asked about (`acceptDryRun`). A room gets one row of dots per outcome, its length
+  the outcome's share (at least one when not zero), each outcome its own shape as well as colour, with the count beside it; a count
+  under 3 reads "fewer than 3". The panel beside the plan has the sentence, the counts, the lines and a Clear. Tested with a
+  test evaluator; in the app they appear only once Portal has such an evaluator.
+- Still needed (Rust host, not touched here): a side-effect-free endpoint that takes a rule (or draft) in the body, a team and a
+  window, replays that team's audit rows with the evaluator Publish uses, and answers the counts above. Then `portalTeamDryRun`
+  calls it through `api` and "Open the full replay" (the mock's link to Dry-run the past) can follow.
+- Not built: keeping the same selection across the plan and a table (Overview has no table of teams to share a selection with);
+  "Dry-run here" buttons on each room while a rule is held (the Team list is the keyboard way). Not yet looked at in a running
+  Mini (happy-dom tests only), so a very large org (many rooms, 24+ people per room, "+N more, in the list") needs a look.
 - Code: apps/portal/src/floor.ts (model), sections/Floor.tsx (data hook, plan, list, Home section), sections/floor.css,
-  sections/Overview.tsx and sections/Home.tsx; manifest setting in apps/portal/manifest.json; Labs entry in
-  ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in pages/settings/search.ts. Tests: apps/portal/src/floor.test.ts,
-  floor-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+  sections/Overview.tsx and sections/Home.tsx; the tray in apps/portal/src/floorDryRun.ts (model) and sections/FloorTray.tsx;
+  manifest setting in apps/portal/manifest.json; Labs entry in ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in
+  pages/settings/search.ts. Tests: apps/portal/src/floor.test.ts, floor-ui.test.tsx, floorDryRun.test.ts,
+  floor-tray-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
 
 ## Recipes by doing (`agent.html#recipes-by-doing`; CRITIQUE row 2/4/2)
 - Switch: Settings › Labs › Recipes by doing (`labs.recdo`), off by default. Core, not the Recipes app's own Labs setting, because
@@ -1215,8 +1238,8 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   standalone bar sends `asked: true` in its `palette.dispatch` payload (frame/commands.ts `handlePaletteDispatch`, which takes
   only `true`, and that can only make a step ask more), and state/recdoStore.ts `noteRecdoAction` keeps it. Tab for the desk
   hears such a run as one that asked first, so it is not offered again as a move. A run with no confirm records as before.
-- Missing: actions done inside an app's own screen (needs the activity stream to carry inputs, or apps to publish such events);
-  shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
+- Missing: actions done inside an app's own screen in apps that do not describe them yet (the follow-up below added
+  `mini.actions.did`, wired in Notes and Focus); shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
   in full skin (needs a pill those surfaces carry); a model pass for naming and generalising; a ring on the pane being recorded.
   Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/recdo.ts (pure model), state/recdoStore.ts (recording, desk watching, save, wiring in Frame.tsx),
@@ -1224,6 +1247,37 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   frame/Palette.tsx and frame/commands.ts. Tests: state/recdo.test.ts, frame/recdo.ui.test.ts, state/labs.ui.test.ts,
   apps/recipes/test/recorded-by-doing.test.ts (a recorded recipe saved and run through the real worker, an asked step only on the
   person's yes), apps/recipes/test/ask-step.test.tsx (Run asks about it first).
+
+### Recipes by doing, the follow-up: actions done inside an app's own screen
+- Same switch (`labs.recdo`), still off by default. No new permission, nothing stored or sent, nothing runs.
+- An app may now say that the person just ran one of its own declared actions from its own screen: `mini.actions.did(name,
+  input)` in `@mini/sdk` (sdk/js/src/actionDid.ts), app → shell `{mini:1, type:"action.did", action, input}`. Only the action's id
+  and the same input it would take through `invoke`; `mini.actions.did` returns false before `ready()` and for an id that is not an
+  action id or input that is not plain JSON data (at most 16 KB, 8 deep, no `__proto__`-style keys). The check is shared:
+  `@mini/types/actionDid` (`parseActionDid`, used by the SDK and by the shell's state/bridgeMsg.ts, and `checkActionInput`).
+- The shell keeps it (state/recdoStore.ts `noteAppDid`, called from frame/AppFrame.tsx) only while a recording is on in this
+  window (the lab on, Mini not locked), only from that app's own frame while it is on screen (who sent it comes from the frame,
+  never from the message, so an app can only describe its own actions), only for an action that app's manifest declares (and
+  the app enabled), and only when the input passes that action's own input schema, read strictly: a schema keyword the checker
+  does not know (`$ref`, `oneOf` …) refuses rather than guesses, and an action with no input schema takes only `{}`. Anything else
+  is dropped without a word. Tab for the desk does not hear it.
+- It is then recorded as a command-bar step is (state/recdo.ts `captureAction`): never a password, card or code field (the step is
+  left out and the draft says so), never Recipes' own actions. Since the shell cannot see whether the app's screen asked first,
+  `appStepAsks` records as a step that asks again at every run (`ask: true`) any action that sends out (`external`), deletes
+  (`destructive`) or says neither `none` nor `local`, one whose top-bar entry declares a `confirm`, and one whose id or title
+  reads like it sends, posts, deletes, pays, submits or approves (the same wide word list Tab for the desk never suggests, now
+  kept in state/recdo.ts `NEVER` and shared with state/deskTab.ts). Such a step is never saved as one that skips the question.
+- Wired in two bundled apps, where the person plainly runs a declared, local action from the app's UI: Notes' "Create this note?"
+  dialog (a `[[link]]` to a missing note) describes `notes.create.v1 {text}` once the note is made; Focus's Start describes
+  `focus.session.start.v1 {title, minutes}` once the block started (never the `expectedWorkspace` guard). Schedule has no
+  declared action to add an event, so it is not wired.
+- Missing: Notes' ordinary new note (it is created by the first pause in typing and then updated, so there is no one press to
+  describe as `notes.create.v1`); other apps; a rate limit of its own (a recording keeps at most 40 events anyway, and every card
+  can be taken out before Save). Not yet looked at in a running Mini.
+- Code: sdk/types/actionDid.ts, sdk/js/src/actionDid.ts (`mini.actions.did`), ui/shell/src/state/bridgeMsg.ts,
+  frame/AppFrame.tsx, state/recdoStore.ts `noteAppDid`, state/recdo.ts `appStepAsks`; apps/notes/src/App.tsx, apps/focus/src/App.tsx.
+  Tests: sdk/js/test/actionDid.test.ts, ui/shell/src/frame/recdoApp.ui.test.ts, state/recdo.test.ts, frame/bridgeTypes.test.ts,
+  apps/notes/test/notes2.ui.test.tsx, apps/focus/test/ui.test.tsx.
 
 ## From sentence to app (`portal.html#sentence`; CRITIQUE row 2/4/3: Replit Agent, Lovable, GPT builder, Shortcuts "describe")
 
@@ -1269,6 +1323,19 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   board" with "Open in Notes" and "Open on Personal board"; a linked card shows "Also on: Notes, Launch canvas" on its face, and
   its sheet shows the same line with "Open in Notes" and "Open on Launch canvas". "Make a separate copy" in any place takes
   that place out and keeps every text as it is; the other two stay linked to each other.
+- Follow-up (same switch): the Team board's Table view shows "Also on: Notes, Launch canvas" under a linked card's title, and
+  the Timeline view shows a link mark on a linked bar or unscheduled chip (its label and tooltip say where else it lives) and
+  the line under the task in the narrow dated list, as the Board view's cards already did. From the note's own side, an
+  "Also on…" button beside History opens a menu of the places the shell offers (`surfaceTargets` in the shared types): "Open
+  on Launch canvas" where it already is, "Put on a canvas" / "Put on a board" where it is not, each greyed with the reason
+  when the note cannot take part. From the other side, a selected sticky shows "Put in Notes" (beside "Also on" when it is
+  linked only to a card), and so does a card's sheet; Notes takes it as a new note on this device, the same object, and says
+  so ("Launch plan is in Notes now…"). Notes refuses in words when its open notes are a team's or view only, so nothing
+  reaches a team; a team board offers no "Put in Notes" at all. Undo of deleting a linked sticky on the canvas brings it back
+  linked: the shell holds the place a delete left for 30 minutes (`HOLD_MS`), the canvas sends `surface.restore` for that
+  very sticky, and it rejoins at the revision it last showed, so a note typed in meanwhile reaches it next. While held, the
+  note shows nothing linked (and offers both places again); an Undo after the hold ran out, or of anything else, brings the
+  sticky back unlinked and says so. The delete's words now end "Undo puts it back, linked as before."
 - Deleting never deletes elsewhere, and says so first: Notes' delete dialog says "It stays on Launch canvas and Personal board,
   which no longer follow this note."; the card's delete dialog says "It is removed from this board only. Notes and Launch canvas
   keep it, and no longer follow this card." and the toast "Task deleted. Still in Notes and Launch canvas."; deleting a linked
@@ -1295,22 +1362,25 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   a bot assigned that card waits for its owner to start it (no new agent power). Only the app that has an item in an object can
   change, open from or leave it, and the shell takes the app from the sending frame, never from the message. Turning the lab
   off forgets every link.
-- Bridge: app → shell `surface.hello / put / edit / seen / unlink / open`, shell → app commands `surface.state` and
+- Bridge: app → shell `surface.hello / put / edit / seen / unlink / restore / open`, shell → app commands `surface.state` and
   `surface.take` (CONTRACT § 5 "One surface").
 - Missing: a card whose column follows a status (skipped: it needs a status rule on notes and stickies that does not exist),
-  organisation boards and team workspaces (refused on purpose: nothing reaches a team), the Table and Timeline views showing
-  "Also on" (only the Board view's cards and the sheet do), picking among several boards (Team board keeps one board on this
-  device, the local workspace's personal board, so the person picks it by the Team board they open and picks the column),
-  putting a sticky or a card into Notes from their side, dragging a note across panes to place it, keeping the link through an
-  Undo of a delete on the canvas, links that survive turning the lab off, an agent edit reaching the other places before the
+  organisation boards and team workspaces (refused on purpose: nothing reaches a team), picking among several boards (Team
+  board keeps one board on this device, the local workspace's personal board, so the person picks it by the Team board they
+  open and picks the column), dragging a note across panes to place it, keeping the link through a restore of a deleted note
+  from Trash or an undone card delete (only the canvas's Undo asks to rejoin; a note or card brought back is unlinked and can be put
+  again), a sticky and a card put on each other directly (each goes by way of Notes, or the note's "Also on…"), links that
+  survive turning the lab off, an agent edit reaching the other places before the
   app it edited is next open (an agent's edit to a linked card does reach the note and sticky once the board reads it, as an
   agent's edit to a linked note already reached the canvas), and a look in a running Mini.
-- Code: sdk/types/oneSurface.ts; sdk/js/src/oneSurface.ts (`mini.surface`); ui/shell/src/state/oneSurface.ts (pure),
-  state/oneSurfaceStore.ts (wired in frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts and App.tsx;
-  apps/canvas/src/surface.ts and App.tsx; apps/teamboard/src/surface.ts (pure), BoardSurface.tsx (`useBoardSurface`, the column
-  question and the sheet's strip), Board.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts,
-  state/oneSurface.test.ts, state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x),
-  apps/teamboard/test/surface.test.ts and surface.ui.test.tsx.
+- Code: sdk/types/oneSurface.ts (`surfaceTargets`, `SURFACE_PUT_WORDS`); sdk/js/src/oneSurface.ts (`mini.surface`);
+  ui/shell/src/state/oneSurface.ts (pure: `leave` with a held delete, `restored`, `expire`), state/oneSurfaceStore.ts (wired in
+  frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts (`takeRefusal`) and App.tsx (the "Also on…" menu, taking a
+  sticky or card); apps/canvas/src/surface.ts and App.tsx ("Put in Notes", the Undo's restore); apps/teamboard/src/surface.ts
+  (pure), BoardSurface.tsx (`useBoardSurface`, the column question, the sheet's strip and "Put in Notes"), Board.tsx,
+  TableView.tsx, TimelineView.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts, state/oneSurface.test.ts,
+  state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x),
+  apps/teamboard/test/surface.test.ts, surface.ui.test.tsx and surface-views.ui.test.tsx.
 
 ## Moldable by talking (apps hub, Labs `moldtalk`, Moldable's own `labsMoldTalk`, off by default)
 
@@ -1456,8 +1526,8 @@ change to that spec, previewed on the same value the Tools surface already previ
 - Palette: Show rooms as cards, Show or hide the slide-over, Pin the slide-over in on the left / right (listed only in the mode).
 - Defaults taken: the slide-over is `min(max(280px, 42%), 420px)` wide; an edge swipe is the bottom edge (the iPadOS app
   switcher's), so the left and right edges stay the page's back gesture and the slide-over's tab.
-- Not built, or not checked: an app's frame keeps its own touches, so a two-finger swipe over a page does not reach the shell
-  (only over the band, the rail, the gaps and the dock); while the slide-over is out it holds the overlay like other shell
+- Not built, or not checked: a swipe over a page now reaches the shell too, unless the app takes it (see "The shell at phone
+  widths: computer-only panes and swipes over apps" below; an app built against an older SDK still keeps its touches); while the slide-over is out it holds the overlay like other shell
   overlays, so native pages show as pictures until it goes back in; no landscape/portrait rail switch (the hub's portrait
   overlay rail); no iPadOS scenes or Android freeform mapping (needs a mobile host). Not yet looked at in a running Mini or on
   a touch screen: the slide-over's frame placement and the sheet's look are unseen.
@@ -2353,11 +2423,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   had it; when that is gone (a toast's Review button that left with its toast), `phoneFocusBack` puts it on the pane's
   name in the strip, or on the home screen's card when that is up. A question (kind `question`) is not an approval card
   and stays the kit's dialog.
-- Panes that need a computer: no app's manifest says so. `roles` is only `desktop` or `server` (crates/mini-contract
-  schema); the bundled apps list both, desktop alone (Browser) or nothing (Files, Focus, Reader), and capabilities such as `host.pty` and `host.fs` carry no
-  per-device availability. So, as asked, no flag was invented and nothing is left out of stepping: Terminal and Files stay
-  steps like any other pane (tested). The mock's "Terminal and Files stay on a computer" needs a manifest field (or a
-  host answer for a phone host) first.
+- Panes that need a computer: since added as the manifest's optional `needsComputer` (see "The shell at phone widths:
+  computer-only panes and swipes over apps" below). No bundled app sets it: each has a narrow layout or works as one
+  column, so every pane stays a step. Before that, `roles` (only `desktop` or `server`) and the capabilities
+  carried no per-device availability, so nothing was left out.
 - The commands fan (`PaneFanMount`, `PaneFan`): a round button at the bottom right, clear of the safe area and the keyboard
   (`--bottom-inset`), named for the pane's app ("Commands for Notes"). Closed, it takes no focus and listens for no keys, so
   an app's frame keeps the keyboard. Open, focus lands on the first stop; the fan is a named group of up to three of the pane's
@@ -2375,12 +2444,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   colour, size, radius and shadow is a kit token, so light and dark both follow the theme.
 - Defaults taken: 520 px for the breakpoint (a large phone in portrait is 430; a small tablet in split view is about 500); the
   fan's arc is Pocket Mini's (radius 190 px, 168° to 105°, four stops); a right thumb until the person changes it.
-- Not built, or not checked: leaving out panes that need a computer (Terminal, Files), for want of a manifest flag (above);
-  a native sheet for the approval card (this one is the shell's own dialog placed as a sheet; Face ID or a fingerprint on
+- Not built, or not checked: a native sheet for the approval card (this one is the shell's own dialog placed as a sheet; Face ID or a fingerprint on
   Allow needs a phone host); leaving a room drafting a stone on its card (stones are drafted as Cairn already drafts them,
   when you leave a pane); the iPhone left-edge back swipe and Android
-  system back to Rooms (needs a mobile host); pane swipes that start over an app's frame (the frame keeps its own touches, as
-  on a tablet); while the fan is closed its button sits under native pages (they are drawn above the shell), and while it is
+  system back to Rooms (needs a mobile host); while the fan is closed its button sits under native pages (they are drawn above the shell), and while it is
   open it holds the overlay so they show as pictures. Not yet looked at in a running Mini or on a real phone.
 - Code: ui/shell/src/frame/paneRun.ts and frame/PaneField.tsx (the lifted path, used by frame/Palette.tsx), state/phoneShell.ts
   (pure), state/phoneShellStore.ts, frame/PhoneShell.tsx, frame/phoneShell.css; changes in state/store.ts (`phoneMode`,
@@ -2426,3 +2493,59 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   kit's `Dialog` (an optional extra class); Labs entry in state/labs.ts, state/labSignals.ts, pages/settings/search.ts.
   Tests: frame/paneRun.test.ts, state/phoneShell.test.ts, frame/phoneShell.ui.test.ts, frame/phoneHome.ui.test.ts,
   state/labs.ui.test.ts, and every frame/palette*.test.ts and frame/approvalCard.ui.test.ts unchanged.
+
+## The shell at phone widths: computer-only panes and swipes over apps (follow-up to "The shell at phone widths")
+- No new switch: both parts work only behind the existing core labs, the first behind `labs.phoneshell`, the second behind
+  `labs.phoneshell` or `labs.tabletrooms`, each only at its widths. No new permission, nothing sent off the device, and nothing
+  may do more: a pane left out is only not stepped to, and a swipe only moves between panes or rooms.
+- A manifest flag, `needsComputer` (optional boolean; CONTRACT § 2 "Needs a computer", `Manifest` in sdk/types/index.ts, the
+  rules in sdk/types/needsComputer.ts, refused by the build check `checkManifest` when not a boolean). The shell counts only an
+  explicit `true`. With the lab on under 520 px, such panes are left out of the strip's steps and the swipes
+  (state/phoneShell.ts `phoneStepsFor`, state/phoneShellStore.ts `phonePanes` and `needsComputerItem`), a line under the strip
+  says which, why and how to see them (`awayLine`, for an app named Lathe: "Lathe needs a computer (a large screen and a keyboard), so it is left out
+  here. Make the window wider, or open this room on a computer, to see it.", a `role="note"` of two lines at most, its full text
+  in the tooltip; the pane starts under it, `.panes[data-away]`), a room's card on the home screen names it "Lathe (on a
+  computer)", and the focus never stays on it (so the fan and the bar act on the pane on screen). Nothing is closed or written:
+  a wider window shows it where it was. With the flag unset, the lab off or 520 px and wider, nothing changes (tested).
+- Which bundled app sets it, decided per app from its UI: none. Moldable came closest (its inspector is a sideways chain of
+  400 px panes, `.mo-pane`, `min-width: 320px`, beside 260 px and 220 px columns) and was flagged in the first cut of this
+  build, but it does work narrow: under 640 px its inspector takes the whole pane with a Back button (`layoutFor` in
+  apps/moldable/src/ui/App.tsx, `Inspector.tsx`), a container rule puts `.sf-tools`, `.sf-files`, `.sf-outline` and `.sf-nb`
+  in one column (apps/moldable/src/ui/surfaces.css), and the tab labels fold to icons. The Terminal fits its grid to any width
+  and takes typing from an on-screen keyboard; Files, Editor, Canvas, Builder, Creative, Dashboard and the rest have narrow or
+  touch rules (`@media (max-width: …)`, `@container`, `pointer: coarse`) or work as one column. A test keeps the bundled list
+  empty; the shell's tests use made-up apps.
+- Swipes over an app's frame. While either touch shell is on at its widths the shell tells every frame to watch,
+  `shell.swipes {watch}` (frame/frameSwipes.ts: to each new document right behind `init` through `onFrameReady`, and to every
+  ready frame when that changes, as lab keys are told, frame/labKeys.ts), and the frame's SDK runtime (sdk/js/src/swipes.ts
+  `installSwipeWatch`, wired in sdk/js/src/mini.ts) follows touch events with passive bubble-phase listeners and says only the
+  direction, `shell.swipe {dir}` (checked in state/bridgeMsg.ts). One rule for what a swipe is, at both ends:
+  `classifySwipe` moved to sdk/types/swipes.ts (state/tabletRooms.ts re-exports it). Touch events, not pointer events, in the
+  frame: a page with the default `touch-action` gets `pointercancel` as soon as the browser pans, which would drop every swipe.
+- The app keeps first claim: a touch it `preventDefault`ed (start, move or end), one that starts in a field, an editable area,
+  a slider, a scrollbar, a separator, a dialog or a menu, one that starts in an element that scrolls sideways
+  (`overflow-x: auto|scroll` with more than it shows, e.g. a carousel or a wide table), one during which something scrolled
+  sideways, a cancelled touch and a synthetic one (`isTrusted` false) are all left alone and nothing is sent.
+- The shell hears it only from a frame on screen and does what the same swipe on its own surfaces does: in the phone mode the
+  pane in front steps (`phoneSwipe`, also used by `installSwipes` now: not while the fan or the home screen is up); in the
+  tablet mode a pane side by side or the dock moves to the next or previous room (`swipeRooms`; not from the slide-over, which
+  keeps its touches, not while the Rooms sheet is up or a pane is dragged). Swipes from frames less than 300 ms apart are
+  dropped (`FRAME_SWIPE_GAP_MS`), so an app that sends messages faster than a person can swipe gets no further.
+- Labs sentences: both entries say swipes work over an app unless the app uses that swipe itself; the phone one says an app
+  that needs a computer is left out, with a line. Settings search: "Apps that need a computer", "Swipe over an app".
+- Not done: the Rust host does not keep `needsComputer` yet (crates were out of bounds for this build): `mini-contract`'s
+  `Manifest` has no such field, so app rows do not carry it and in a running Mini nothing is left out yet; a third-party
+  install with the field is refused as an unknown top-level field. It needs the field in `Manifest` (and `validate`),
+  `KNOWN_FIELDS`, the JSON Schema (`sdk/types/manifest.schema.json`, regenerated) and the slim app row. An app built against an
+  older SDK keeps its touches until rebuilt. A frame counts a one-finger edge swipe within 24 px of its own bottom, as it cannot
+  see where it sits; on a phone the pane reaches the window's bottom, but on a tablet a pane above the dock does not, so there
+  a level one-finger drag along its bottom also moves rooms (the shell could tell each frame whether its bottom is the window's). Not looked at on a real phone, tablet or in a running Mini: whether a mobile
+  browser still delivers `touchend` after it pans a page sideways is assumed, not seen.
+- Code: sdk/types/needsComputer.ts, sdk/types/swipes.ts, sdk/types/index.ts (`needsComputer`, `shell.swipes`, `shell.swipe`),
+  sdk/js/src/swipes.ts, sdk/js/src/mini.ts, sdk/js/src/vite.ts; ui/shell/src/frame/frameSwipes.ts (wired in Frame.tsx),
+  state/bridgeMsg.ts, state/phoneShell.ts, state/phoneShellStore.ts, state/tabletRooms.ts, frame/Panes.tsx,
+  frame/PhoneShell.tsx, frame/PhoneHome.tsx, frame/phoneShell.css; state/labs.ts (two sentences), pages/settings/search.ts;
+  docs/CONTRACT.md (§ 2 "Needs a computer", § 5 "Pane and room swipes over an app"),
+  developer/manifest.md (the field's row). Tests: sdk/js/test/swipes.test.ts (the rule, the watch, the app's claim, a real
+  SDK, the field and the build check), ui/shell/src/frame/computerOnly.ui.test.ts, frame/frameSwipes.ui.test.ts (with a real
+  SDK frame), state/phoneShell.test.ts, state/bridgeMsg.test.ts, frame/bridgeTypes.test.ts.

@@ -26,7 +26,8 @@ import {
   moveItem, openBeside, openCore, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, islands,
 } from "../state/store";
 import { tabletSplit } from "../state/tabletRooms";
-import { phoneSteps, shownStep } from "../state/phoneShell";
+import { phoneStepsFor, shownStep } from "../state/phoneShell";
+import { needsComputerItem } from "../state/phoneShellStore";
 import { PhoneStrip } from "./PhoneShell";
 import { slideOpen } from "../state/tabletRoomsStore";
 import { SlideControls } from "./TabletRooms";
@@ -516,7 +517,8 @@ export function Panes() {
   // full width and height; the strip (PhoneShell.tsx) says which and steps through them. Nothing is written back.
   const phone = phoneMode.value;
   const roomDock = dockOf(l);
-  const phoneList = phone ? phoneSteps(storedSlots, roomDock) : [];
+  // A pane whose app needs a computer (its manifest's `needsComputer`) is left out of the steps; the strip says so.
+  const { steps: phoneList, away: phoneAway } = phone ? phoneStepsFor(storedSlots, roomDock, needsComputerItem) : { steps: [], away: [] };
   const phoneShown = phone ? shownStep(phoneList, focusId) : null;
   const narrow = phone || (!columnsFit(stageW, l.mode) && !(tablet && columnsFit(stageW, tabletSplit(l.mode, tablet).shown)));
   const n: Mode = narrow ? 1 : l.mode;
@@ -742,8 +744,8 @@ export function Panes() {
   return (
     <>
     {switchable.length > 1 && <PaneSwitch items={switchable} shown={cols[0]?.id ?? null} />}
-    {phone && <PhoneStrip steps={phoneList} shown={phoneShown} />}
-    <div ref={stageRef} class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={tablet && n > 1 ? undefined : n} data-tablet={tablet ? n : undefined} data-narrow={narrow ? "" : undefined} data-phone={phone ? "" : undefined} data-switch={switchable.length > 1 || phone ? "" : undefined} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: rowsTemplate }}>
+    {phone && <PhoneStrip steps={phoneList} shown={phoneShown} away={phoneAway} />}
+    <div ref={stageRef} class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={tablet && n > 1 ? undefined : n} data-tablet={tablet ? n : undefined} data-narrow={narrow ? "" : undefined} data-phone={phone ? "" : undefined} data-away={phone && phoneAway.length ? "" : undefined} data-switch={switchable.length > 1 || phone ? "" : undefined} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: rowsTemplate }}>
       {rendered.map((it) => (
         <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id)!) : undefined} bare={it.id === soloId}
           style={it.slot === "dock" && dock ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id)!)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />

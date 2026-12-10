@@ -19,13 +19,14 @@ const apiMocks = vi.hoisted(() => ({
   revisions: vi.fn(async () => [] as any[]),
   restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>(), toast: vi.fn(), params: { noteId: "n_1" } as Record<string, unknown> }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>(), toast: vi.fn(), did: vi.fn(() => true), params: { noteId: "n_1" } as Record<string, unknown> }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
     on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: sdk.toast, openView: vi.fn() },
+    actions: { did: sdk.did },
   },
 }));
 import { App } from "../src/App";
@@ -119,6 +120,20 @@ describe("tags and backlinks", () => {
     await click(buttons(/^Create note$/)[0]);
     expect(apiMocks.create).toHaveBeenCalledWith("Missing Note\n\n", false, "local:ws_1");
     expect(host.querySelector(".bar .grow")?.textContent).toBe("Missing Note");
+    // Recipes by doing: the press is described to the shell as the action it is, with the input that action takes.
+    expect(sdk.did).toHaveBeenCalledExactlyOnceWith("notes.create.v1", { text: "Missing Note\n\n" });
+  });
+
+  it("describes nothing when Create note is cancelled or the create fails", async () => {
+    await mount();
+    await click(tab("Preview"));
+    await click(host.querySelector(".md-wiki.missing") ?? undefined);
+    await click(buttons(/^Cancel$/)[0]);
+    apiMocks.create.mockRejectedValueOnce(new Error("Disk full"));
+    await click(host.querySelector(".md-wiki.missing") ?? undefined);
+    await click(buttons(/^Create note$/)[0]);
+    expect(apiMocks.create).toHaveBeenCalledTimes(1);
+    expect(sdk.did).not.toHaveBeenCalled();
   });
 
   it("does not create a linked note after Cancel retires its review", async () => {

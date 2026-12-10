@@ -96,6 +96,16 @@ fn competing_decisions_cannot_mix_follow_ups_and_text() {
 #[test]
 #[ignore = "requires Corepack and Canvas JS dependencies"]
 fn rendered_workshop_publication() {
+    run_rendered_workshop_publication(false);
+}
+
+#[test]
+#[ignore = "requires Corepack and Canvas JS dependencies"]
+fn rendered_workshop_cancelled_retry() {
+    run_rendered_workshop_publication(true);
+}
+
+fn run_rendered_workshop_publication(cancel_retry: bool) {
     let p = start();
     let c = crew(&p);
     let status = std::process::Command::new("corepack")
@@ -105,6 +115,7 @@ fn rendered_workshop_publication() {
         .env("MINI_P44_FACILITATOR", &c.priya)
         .env("MINI_P44_REVIEWER", &c.rahul)
         .env("MINI_P44_WORKSPACE", &c.w.eng)
+        .env("MINI_P499_CANCEL_RETRY", if cancel_retry { "1" } else { "0" })
         .status().unwrap();
     assert!(status.success());
 }

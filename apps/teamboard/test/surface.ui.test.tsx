@@ -139,6 +139,31 @@ describe("One surface on the Team board", () => {
     expect(sent("surface.open")).toEqual([{ id: "obj_abcd1", app: "dev.mini.notes" }, { id: "obj_abcd1", app: "dev.mini.canvas" }]);
   });
 
+  it("the Table view shows where else a linked card lives, as the Board view's cards do", async () => {
+    sdk.kv.set("teamboard.view.workspace", { view: "table", sort: null });
+    await open();
+    await vi.waitFor(() => expect(host.querySelector("table.tv")).not.toBeNull(), { timeout: 4000 });
+    await state({ on: false, objects: [] });
+    expect(host.querySelector(".tv-also")).toBeNull();
+    await state(linked("Plan\nfirst line"));
+    expect(host.querySelector(".tv-also")?.textContent?.trim()).toBe("Also on: Notes, Launch canvas");
+  });
+
+  it("the Timeline view shows it too: on a scheduled bar, an unscheduled chip and the narrow list", async () => {
+    const day = new Date(); const due = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+    sdk.kv.set(KEY, { v: 1, seq: 2, createdAt: 1, tasks: [card(), card({ id: "tsk_ship", title: "Ship", notes: "", order: 1, due })], comments: [] } satisfies PersonalState);
+    sdk.kv.set("teamboard.view.workspace", { view: "timeline", sort: null });
+    await open();
+    await vi.waitFor(() => expect(host.querySelector(".tl")).not.toBeNull(), { timeout: 4000 });
+    const both: SurfaceState = { on: true, objects: [...linked("Plan\nfirst line").objects, { id: "obj_ship1", text: "Ship", rev: 1, here: [{ scope: KEY, item: "tsk_ship", rev: 1 }], elsewhere: [{ app: "dev.mini.notes", appName: "Notes", where: "Notes" }] }] };
+    await state({ on: false, objects: [] });
+    expect(host.querySelector('[data-unscheduled="tsk_plan"]')?.getAttribute("aria-label")).toBeNull();
+    await state(both);
+    expect(host.querySelector('[data-unscheduled="tsk_plan"]')?.getAttribute("aria-label")).toBe("Plan. Also on: Notes, Launch canvas");
+    expect(host.querySelector('.tl-pill[data-task="tsk_ship"]')?.getAttribute("aria-label")).toMatch(/^Ship, .+\. Also on: Notes$/);
+    expect(host.querySelector('.tl-pill[data-task="tsk_ship"] svg')).not.toBeNull();
+  });
+
   it("follows an edit made in Notes or on the canvas, and says it has seen it", async () => {
     await open();
     await state(linked("Plan\nfirst line"));
@@ -209,5 +234,37 @@ describe("One surface on the Team board", () => {
     const answer = await need(sdk.handlers.get("surface.take"), "take")({ id: "obj_new01", text: "Plan" });
     expect(answer).toEqual({ refused: "This is your team's board, and a linked card stays on this device. Only your personal board, in a local workspace, can hold one." });
     expect(document.body.textContent).not.toContain("Put this note on your board?");
+  });
+
+  it("'Put in Notes' in an unlinked card's sheet asks the shell to put this same card in Notes", async () => {
+    await open();
+    await state({ on: false, objects: [] });
+    await openSheet();
+    expect(button(/^Put in Notes$/)).toBeUndefined();
+    await state({ on: true, objects: [] });
+    await act(async () => { need(button(/^Put in Notes$/), "Put in Notes").click(); });
+    expect(sent("surface.put")).toEqual([{ place: { scope: KEY, item: "tsk_plan", where: "Personal board", params: { taskId: "tsk_plan" } }, text: "Plan\nfirst line", to: "dev.mini.notes" }]);
+    await state({ on: true, objects: [{ id: "obj_new01", text: "Plan\nfirst line", rev: 1, here: [{ scope: KEY, item: "tsk_plan", rev: 1 }], elsewhere: [], pending: { app: "dev.mini.notes", appName: "Notes" } }] });
+    expect(document.querySelector(".tb-surface-also")?.textContent).toBe("On its way to Notes…");
+    expect(button(/^Put in Notes$/)).toBeUndefined();
+    expect(button(/^Make a separate copy$/)).toBeUndefined();
+  });
+
+  it("a card linked only to a canvas can be put in Notes too; one already in Notes is not offered it", async () => {
+    await open();
+    await state(linked("Plan\nfirst line"));
+    await openSheet();
+    expect(button(/^Put in Notes$/)).toBeUndefined();
+    await state({ on: true, objects: [{ ...need(linked("Plan\nfirst line").objects[0], "object"), elsewhere: [{ app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }] }] });
+    await act(async () => { need(button(/^Put in Notes$/), "Put in Notes").click(); });
+    expect(sent("surface.put")).toEqual([{ place: { scope: KEY, item: "tsk_plan", where: "Personal board", params: { taskId: "tsk_plan" } }, text: "Plan\nfirst line", to: "dev.mini.notes" }]);
+  });
+
+  it("a team board offers no 'Put in Notes'", async () => {
+    sdk.mini.portal.request.mockImplementation(async () => new Promise(() => {}));
+    await open("acct/ws_team");
+    await state({ on: true, objects: [] });
+    expect(button(/^Put in Notes$/)).toBeUndefined();
+    expect(sent("surface.put")).toEqual([]);
   });
 });

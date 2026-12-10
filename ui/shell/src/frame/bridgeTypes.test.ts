@@ -11,7 +11,7 @@ import type { BridgeMessage } from "@mini/types";
 const KNOWN = {
   hello: true, init: true, "events.sub": true, "host.event": true, "events.status": true, "handoff.done": true, "handoff.mode": true, setTitle: true, island: true, openView: true, toast: true, focus: true, requestRect: true,
   theme: true, accent: true, contrast: true, appearance: true, pack: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
-  sidebar: true, motion: true, audience: true, room: true, command: true, commandResult: true, occlude: true, "seam.crossed": true, "seam.lifted": true, "seam.changed": true, "surface.hello": true, "surface.put": true, "surface.edit": true, "surface.seen": true, "surface.unlink": true, "surface.open": true, selection: true, "glass.panels": true, contextMenu: true,
+  sidebar: true, motion: true, audience: true, room: true, command: true, commandResult: true, occlude: true, "seam.crossed": true, "seam.lifted": true, "seam.changed": true, "action.did": true, "surface.hello": true, "surface.put": true, "surface.edit": true, "surface.seen": true, "surface.unlink": true, "surface.open": true, "surface.restore": true, selection: true, "glass.panels": true, contextMenu: true,
   "intent.send": true, "intent.result": true,
   "widgets.suggest": true, "widgets.suggest.result": true, suggestions: true, "suggestion.act": true, "suggestions.watch": true, "dashwrite": true, "dashwrite.clear": true, "widgets.library": true, "widget.place": true,
   "developerMode.ask": true, "developerMode.result": true,
@@ -23,7 +23,7 @@ const KNOWN = {
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
   "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true, "app.error": true,
-  "toolbar.state": true, "toolbar.omnibox": true, "shell.key": true, "shell.hyper": true, "shell.keys": true, "shell.labkey": true, "shell.chords": true, "shell.glide": true, "shell.dismiss": true, "calls.show": true, "shell.chrome": true, "shell.busy": true, "ink.watch": true, "ink.stroke": true, "tail.watch": true, "tail.at": true,
+  "toolbar.state": true, "toolbar.omnibox": true, "shell.key": true, "shell.hyper": true, "shell.keys": true, "shell.labkey": true, "shell.chords": true, "shell.glide": true, "shell.dismiss": true, "calls.show": true, "shell.chrome": true, "shell.busy": true, "shell.swipes": true, "shell.swipe": true, "ink.watch": true, "ink.stroke": true, "tail.watch": true, "tail.at": true,
   "point.at": true, "point.end": true, "point.part": true, "point.list": true, "point.parts": true, "point.hold": true, "point.held": true,
   "bar.preview": true, "bar.preview.end": true, "bar.preview.shown": true,
   "hand.at": true, "hand.press": true, "hand.target": true, "hand.done": true,
