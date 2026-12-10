@@ -780,3 +780,50 @@ it("never copies blank output while loading or unavailable and copies only the c
   expect(copy("Copied")).toBeTruthy();
   expect(store.set).not.toHaveBeenCalled();
 });
+
+it("never mixes two Agent outputs when the selected step changes during a page read", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const oldText = "old output ".padEnd(20_000, "x") + "old tail";
+  let late!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { late = resolve; });
+  let readsOld = 0;
+  const read = vi.fn((key: string) => key === "out:fixture:old" ? (++readsOld > 1 ? pending : Promise.resolve(oldText)) : Promise.resolve("new output"));
+  const store = { get: <T,>(key: string) => read(key) as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (ref: string, title: string) => act(() => render(<OutputViewer store={store} outputRef={ref} title={title} onClose={() => {}} />, root));
+  const visible = (title: string) => byLabel(`Full output of ${title}`)?.querySelector(".out-text")?.textContent;
+  try {
+    await show("out:fixture:old", "Old");
+    await vi.waitFor(() => expect(visible("Old")).toBe(oldText.slice(0, 20_000)));
+    await click([...byLabel("Full output of Old")!.querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+    await vi.waitFor(() => expect(readsOld).toBe(2));
+    await show("out:fixture:new", "New");
+    await vi.waitFor(() => expect(visible("New")).toBe("new output"));
+    await act(() => { late(oldText); });
+    expect(visible("New")).toBe("new output");
+    expect(store.set).not.toHaveBeenCalled();
+  } finally { late(oldText); }
+});
+
+it("counts each rapid Agent output match navigation and leaves composition keys alone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const log = "match A\nmatch B\nmatch C\nmatch D";
+  const store = { get: async <T,>() => log as T, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:keys" title="Match navigation" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Match navigation");
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  const current = () => sheet()?.querySelector('.out-match[aria-current="true"] .t')?.textContent;
+  const key = (init: KeyboardEventInit = {}) => search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
+  await type(search(), "match");
+  await vi.waitFor(() => expect(current()).toBe("match A"));
+  await act(() => { key({ isComposing: true }); key({ keyCode: 229 }); });
+  expect(current()).toBe("match A");
+  await act(() => {
+    key();
+    byLabel<HTMLButtonElement>("Next match", sheet()!)!.click();
+    key();
+  });
+  expect(current()).toBe("match D");
+  await act(() => { key({ shiftKey: true }); key({ shiftKey: true }); });
+  expect(current()).toBe("match B");
+  expect(store.set).not.toHaveBeenCalled();
+});

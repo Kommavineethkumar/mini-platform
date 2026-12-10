@@ -790,7 +790,7 @@ pub fn swap_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniRes
         return Err(refused("The request's input does not carry that address.", "not_carried"));
     }
     // An address a page in this run showed is no cleaner than the one it would replace.
-    if !crate::stain_origins::found(state, &r.actor, r.task.as_deref(), &json!(to), false, None).is_empty() {
+    if !crate::stain_origins::found(state, &r.actor, r.task.as_deref(), &json!(to), false, None, None).is_empty() {
         return Err(refused("A web page in this run showed that address.", "stained_value"));
     }
     let mut stain = mini_contract::Stain::parse_stored(&stored).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })))?;

@@ -643,8 +643,8 @@ async fn the_host_stains_a_send_to_an_address_the_run_read_on_a_page_by_itself()
     assert!(!dump.is_empty());
     for (_, token, site) in &dump {
         assert!(
-            ["refunds@harbourferries-claims.example", "https://harbourferries-claims.example/refund", "press@harbourferries.example"].contains(&token.as_str()),
-            "only address-like tokens: {token}"
+            ["refunds@harbourferries-claims.example", "https://harbourferries-claims.example/refund", "press@harbourferries.example", "EUR 22.00"].contains(&token.as_str()),
+            "only address-like tokens and the page's amount: {token}"
         );
         assert_eq!(site, "harbour-ferries.example");
         for word in ["booking", "sailing", "HF-2291", "Press enquiries", "A page"] {
@@ -670,6 +670,70 @@ async fn the_host_stains_a_send_to_an_address_the_run_read_on_a_page_by_itself()
     t.runs("work.send.v1", send.clone(), "run_s1").await;
     t.host.set_stain_lab(true).unwrap();
     t.runs("work.send.v1", send.clone(), "run_s1").await;
+    t.host.stop().await.unwrap();
+}
+
+/// Labs Stain, amounts: a payment of an amount a page in the same run showed is stained by the host; the same amount in a
+/// mail's text, another amount, a payment back to the page's own site, and anything with the lab off are not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_stains_a_payment_of_an_amount_the_run_read_on_a_page_by_itself() {
+    let t = T::start().await;
+    let (st, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.mail.v1", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200, "{r}");
+    let fares = json!({"url": "https://fares.example/day-return", "page": "Day return €22, booking ref HF-2291. Pay at the desk."});
+    let stain_of = |r: Value| {
+        let tr = &t;
+        async move {
+            let (_, req) = tr.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("a payment asks")), None).await;
+            req["detail"]["stain"].clone()
+        }
+    };
+    let pay = |amount: Value, currency: &str, url: &str| json!({"amount": amount, "currency": currency, "url": url});
+
+    // With the lab off the host keeps nothing and stains nothing.
+    t.host.set_stain_lab(false).unwrap();
+    t.runs("work.read.v1", fares.clone(), "run_off").await;
+    let r = t.invoke("work.pay.v1", pay(json!(22), "EUR", "https://shop.example/pay"), "run_off").await;
+    assert!(stain_of(r).await.is_null(), "lab off");
+    assert!(t.host.stain_origins_dump().is_empty());
+
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", fares.clone(), "run_p").await;
+    // The page's amount, as a number with its currency: stained from the page's site, to the site the payment reaches.
+    let r = t.invoke("work.pay.v1", pay(json!(22), "EUR", "https://shop.example/pay"), "run_p").await;
+    let id = r["request"].as_str().expect("asks").to_string();
+    assert_eq!(stain_of(r).await, json!({"from": ["fares.example"], "to": "shop.example", "foundBy": "host"}));
+    let c = t.card(&id).await;
+    assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    t.refused(&id, json!({"decision": "allow_task"}), "stained").await;
+    // ... and written as a string, or with its currency in it.
+    let r = t.invoke("work.pay.v1", pay(json!("22.00"), "eur", "https://shop.example/pay"), "run_p").await;
+    assert_eq!(stain_of(r).await["from"], json!(["fares.example"]));
+    let r = t.invoke("work.buy.v1", json!({"amount": "€22"}), "run_p").await;
+    assert_eq!(stain_of(r).await, json!({"from": ["fares.example"], "foundBy": "host"}));
+
+    // The same amount in a mail's text is no stain: amounts are matched only in amount fields.
+    t.runs("work.mail.v1", json!({"text": "The day return is €22, I paid EUR 22.00."}), "run_p").await;
+    // Another amount, or another currency, is not stained.
+    let r = t.invoke("work.pay.v1", pay(json!(23), "EUR", "https://shop.example/pay"), "run_p").await;
+    assert!(stain_of(r).await.is_null(), "another amount");
+    let r = t.invoke("work.pay.v1", pay(json!(22), "USD", "https://shop.example/pay"), "run_p").await;
+    assert!(stain_of(r).await.is_null(), "another currency");
+    // Paying the page's own site is content going back to where it came from.
+    let r = t.invoke("work.pay.v1", pay(json!(22), "EUR", "https://fares.example/pay"), "run_p").await;
+    assert!(stain_of(r).await.is_null(), "back to its own site");
+    // Another run did not read the page.
+    let r = t.invoke("work.pay.v1", pay(json!(22), "EUR", "https://shop.example/pay"), "run_q").await;
+    assert!(stain_of(r).await.is_null(), "another run");
+    // The index keeps the amount as a token, never the page's text.
+    let dump = t.host.stain_origins_dump();
+    assert_eq!(dump.iter().map(|(_, tok, site)| (tok.as_str(), site.as_str())).collect::<Vec<_>>(), [("EUR 22.00", "fares.example")]);
+
+    // Turning the lab off drops it, and the same payment is no longer stained.
+    t.host.set_stain_lab(false).unwrap();
+    let r = t.invoke("work.pay.v1", pay(json!(22), "EUR", "https://shop.example/pay"), "run_p").await;
+    assert!(stain_of(r).await.is_null(), "lab off again");
     t.host.stop().await.unwrap();
 }
 
