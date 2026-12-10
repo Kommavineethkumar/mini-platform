@@ -122,7 +122,7 @@ describe("resuming interrupted runs", () => {
     expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ toolUseId: "call-1", isError: true, content: expect.stringContaining("Outcome unknown") });
   });
 
-  it("re-attaches a retry to the approval request the interrupted call was still waiting on", async () => {
+  it.each([0, 500])("re-attaches the original approval after %i newer runs", async (newer) => {
     const waiting = deferred();
     const release = deferred();
     const p = new FakePlatform({
@@ -145,7 +145,22 @@ describe("resuming interrupted runs", () => {
     p.invocations = [];
     p.waits = [];
     p.script = [[text("Finished after resume."), done()]];
-    expect((await findInterruptedRuns(new AgentStore(disk), before!.resume!.heartbeatAt + 30_001)).map((run) => run.id)).toEqual([runId]);
+    const reopened = new AgentStore(disk);
+    if (newer) {
+      const bulk: Conversation = { id: "newer-runs", title: "Newer runs", createdAt: 1, updatedAt: 1, items: [], history: [] };
+      await reopened.saveConversation(bulk);
+      for (let i = 1; i <= newer; i++) {
+        await reopened.saveRun({ ...before!, id: `newer-${i}`, conversationId: bulk.id,
+          startedAt: before!.startedAt + i, status: "done", resume: undefined });
+      }
+      const recent = await reopened.listRuns();
+      expect(recent).toHaveLength(newer);
+      expect(recent.some(run => run.id === runId)).toBe(false);
+    }
+    const now = before!.resume!.heartbeatAt + 30_001;
+    expect((await findInterruptedRuns(reopened, now)).map((run) => run.id)).toEqual([runId]);
+    expect(await findInterruptedRuns(new AgentStore(disk), now)).toEqual([]);
+    if (newer) expect(await reopened.listRuns()).toHaveLength(newer);
     p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
     p.waitImpl = () => ({ status: "allowed", execution: "not_run" });
     p.invokeImpl = () => ({ status: "ok", output: "approved output" });
