@@ -120,6 +120,8 @@ export function App() {
   };
   const [bells, setBells] = useState<Set<string>>(new Set());
   const [agent, setAgent] = useState<boolean | null>(null);
+  const agentRef = useRef(agent);
+  agentRef.current = agent;
   const [width, setWidth] = useState(9999);
   const [find, setFind] = useState<FindState>(FIND_CLOSED);
   const [findTick, setFindTick] = useState(0);
@@ -264,6 +266,7 @@ export function App() {
     onSelection: (t) => updateSelection(t),
     onContextMenu: (x, y) => setMenu({ x, y }),
     onAskAgent: () => askAgent(),
+    askAvailable: () => agentRef.current !== false,
     onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
     onExit: (code, id) => {
       void refresh();
@@ -532,8 +535,8 @@ export function App() {
     const s = id ? live.current.get(id) : undefined;
     const text = s?.term.getSelection() ?? "";
     if (!text.trim()) { mini.ui.toast("Select some terminal output first"); return; }
-    const title = sessionsRef.current.find((x) => x.id === id)?.title ?? "terminal";
-    void mini.intents.send(explainIntent(text, title)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
+    const view = sessionsRef.current.find((x) => x.id === id);
+    void mini.intents.send(explainIntent(text, view?.title ?? "terminal", view?.cwd)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
   }, []);
 
   const openFileLink = (l: FileLink, cwd: string) => {

@@ -366,3 +366,15 @@ body { overflow: hidden; }
   font-weight: var(--fw-medium);
   z-index: 9; /* style-ok: above xterm's layers and the co-pilot overlay (8) */
 }
+
+/* The "Ask the agent" pill next to a selection (askPill.ts): sits on the row below it, above it at the bottom. */
+.term .askpill {
+  position: absolute; z-index: 9; /* style-ok: above the co-pilot layer (8) so the selection's action stays clickable */
+  transform: translateX(-100%);
+  padding: var(--sp-05) var(--sp-2); border-radius: var(--r-xl);
+  font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 1.4; cursor: pointer;
+  color: var(--agent-ink); background: var(--sheet); border: 1px solid var(--agent);
+  box-shadow: var(--pop-shadow);
+}
+.term .askpill:hover { background: var(--fill2); }
+.term .askpill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

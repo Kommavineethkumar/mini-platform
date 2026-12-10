@@ -17,6 +17,7 @@ import { attachRenderer, probeGl, type GlProbe, type RendererDeps, type Renderer
 import { lastLines } from "./sessions";
 import { xtermOptions, type OsKind, type TermSettings } from "./settings";
 import type { Rect } from "./layout";
+import { AskPill, pillPlace } from "./askPill";
 import { CommandMarks, findFileLinks, jumpTarget, parseOsc133, parseOsc7, type FileLink } from "./shellint";
 import { findColors, schemeIsDark, schemeTheme, type SchemeId } from "./theme";
 import type { CloseReason, PtyLink } from "./ptylink";
@@ -57,6 +58,8 @@ export interface LiveHooks {
   onInput?(data: string, id: string): void;
   /** The pane was clicked or focused (it becomes the tab's focused pane). */
   onFocus?(id: string): void;
+  /** Whether the selection pill may show (the Agent app is not known to be missing). Defaults to yes. */
+  askAvailable?(): boolean;
   /** Shell integration: the folder (OSC 7), the title (OSC 0/2), a finished command (OSC 133 D), a bell. */
   onCwd?(cwd: string, id: string): void;
   onTitle?(title: string, id: string): void;
@@ -285,6 +288,8 @@ export class LiveSession {
   /** Labs, Co-pilot terminal: what the overlay shows now (null: nothing), and the overlay itself. */
   private copilot: CopilotView | null = null;
   private copilotUi: CopilotOverlay;
+  private askPill: AskPill;
+  private dragging = false;
   /** Labs, Drop files to paste paths: the cue shown while something is dragged over the pane. */
   private dropCue: HTMLDivElement | null = null;
 
@@ -310,6 +315,7 @@ export class LiveSession {
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
     this.term.open(this.el);
     this.copilotUi = new CopilotOverlay(this.el);
+    this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
     this.shellIntegration();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
@@ -317,8 +323,9 @@ export class LiveSession {
     const input = this.term.onData((data) => this.input(data));
     const binary = this.term.onBinary((data) => this.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
     this.offs.push(() => input.dispose(), () => binary.dispose());
-    const sel = this.term.onSelectionChange(() => o.hooks.onSelection(this.term.getSelection()));
-    this.offs.push(() => sel.dispose());
+    const sel = this.term.onSelectionChange(() => { o.hooks.onSelection(this.term.getSelection()); this.refreshAskPill(); });
+    const pillOffs = [this.term.onScroll(() => this.refreshAskPill()), this.term.onResize(() => this.refreshAskPill())];
+    this.offs.push(() => sel.dispose(), () => pillOffs.forEach((d) => d.dispose()));
     // The co-pilot follows the screen: the shell's echo (a parsed write), the cursor, scrolling and resizing.
     const cp = () => this.refreshCopilot();
     const cpOffs = [this.term.onWriteParsed(cp), this.term.onCursorMove(cp), this.term.onScroll(cp), this.term.onResize(cp)];
@@ -337,7 +344,15 @@ export class LiveSession {
     this.el.classList.add("hidden");
   }
 
-  private onDown = () => { if (this.id) this.o.hooks.onFocus?.(this.id); };
+  private onDown = () => { this.dragging = true; if (this.id) this.o.hooks.onFocus?.(this.id); };
+
+  /** The "Ask the agent" pill follows the selection, and waits for the drag to end before it appears. */
+  private refreshAskPill(): void {
+    const g = this.cellGeometry();
+    const show = !this.dragging && !this.disposed && this.visible && g && this.term.hasSelection() && (this.o.hooks.askAvailable?.() ?? true);
+    const sel = show ? this.term.getSelectionPosition() : undefined;
+    this.askPill.render(show && g ? pillPlace(sel, { ...g, cols: this.term.cols, viewportY: this.term.buffer.active.viewportY }) : null);
+  }
 
   /** OSC 133 marks, OSC 7 folders, titles, bells and `path:line` links. */
   private shellIntegration(): void {
@@ -429,6 +444,8 @@ export class LiveSession {
   private ctx = (e: MouseEvent) => { e.preventDefault(); this.o.hooks.onContextMenu(e.clientX, e.clientY); };
 
   private onMouseUp = () => {
+    this.dragging = false;
+    this.refreshAskPill();
     if (this.settings.copyOnSelect && this.term.hasSelection()) void this.copy(true);
   };
 
@@ -861,6 +878,7 @@ export class LiveSession {
     this.el.removeEventListener("paste", this.onPaste, true);
     this.el.removeEventListener("mouseup", this.onMouseUp);
     this.el.removeEventListener("mousedown", this.onDown);
+    this.askPill?.clear();
     this.el.removeEventListener("dragenter", this.onDragOver, true);
     this.el.removeEventListener("dragover", this.onDragOver, true);
     this.el.removeEventListener("dragleave", this.onDragLeave, true);

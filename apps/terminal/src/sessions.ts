@@ -123,11 +123,11 @@ export function agentPrompt(selection: string, title: string): string {
  * "Explain this error": the selection as an `ask.agent` intent (CONTRACT § 3.8). The output goes as a terminal
  * attachment (context for the model, shown as a chip) and the prompt is prefilled, not sent.
  */
-export function explainIntent(selection: string, title: string) {
+export function explainIntent(selection: string, title: string, cwd?: string) {
   return {
     intent: "ask.agent" as const,
     data: {
-      prompt: `Explain this output from my terminal (${title}) and tell me what to do next.`,
+      prompt: `Explain this output from my terminal (${title}${cwd ? `, in ${cwd}` : ""}) and tell me what to do next.`,
       attachments: [{ kind: "terminal", title, text: selection.replace(/\n+$/, "").slice(0, 40_000) }],
     },
   };
