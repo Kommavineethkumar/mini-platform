@@ -56,6 +56,8 @@ export interface LiveHooks {
   onShortcut?(sc: Shortcut): void;
   /** Keystrokes typed into this session (for broadcast input to the other panes of the tab). */
   onInput?(data: string, id: string): void;
+  /** Something was typed into this session or it printed output: the program in its foreground may have changed. */
+  onActivity?(id: string): void;
   /** The pane was clicked or focused (it becomes the tab's focused pane). */
   onFocus?(id: string): void;
   /** Whether the selection pill may show (the Agent app is not known to be missing). Defaults to yes. */
@@ -666,7 +668,7 @@ export class LiveSession {
   /** Send input to the shell. Typed text also feeds the command history and the tab's other panes (broadcast). */
   private accept(data: string | Uint8Array): void {
     if (!this.conn?.send(data)) return;
-    if (typeof data === "string") { this.track(data); this.o.hooks.onInput?.(data, this.id); }
+    if (typeof data === "string") { this.track(data); this.o.hooks.onInput?.(data, this.id); this.o.hooks.onActivity?.(this.id); }
   }
 
   /** Send what was typed ahead once this link's socket is open. If it closes first, none of it is sent, to any link. */
@@ -734,6 +736,7 @@ export class LiveSession {
       // Only once the replay really arrives is the old screen dropped, so a person keeps it while disconnected.
       if (replay) { replay = false; this.term.reset(); this.search?.clearDecorations(); }
       fresh = false;
+      this.o.hooks.onActivity?.(this.id);
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
       if (this.settling?.link === conn && this.settling.grace !== null) { clearTimeout(this.settling.grace); this.settling.grace = null; }
       this.term.write(bytes, () => { conn.processed(bytes.length); this.settle(conn); });

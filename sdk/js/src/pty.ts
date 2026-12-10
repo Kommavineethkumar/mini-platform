@@ -42,6 +42,8 @@ export interface PtySession {
   /** Shell integration (OSC 133): the last command's exit code and whether one is running now. */
   lastExitCode?: number | null; commandRunning?: boolean;
   bells?: number; lastOutputAt?: number | null;
+  /** The program in the foreground when it is not the shell (a shell at its prompt: null): its name and folder, never its arguments. */
+  foreground?: { name: string; cwd?: string | null } | null;
   /** The command running now, when shell integration named it; else null. Terminal text: do not store it unsealed. */
   command?: string | null;
   /** The coding agent that command started, if any. Changes arrive as the `pty.agent` event. */

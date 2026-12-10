@@ -5,20 +5,21 @@
 //! (mpsc → pty, also applies resizes) and a waiter (reaps the child, emits `pty.exit`).
 use crate::agent_cli::{parse_patterns, UserPattern};
 use crate::agent_status::{self, Mark, Step, Tracker};
+use crate::fg_proc::{self, Foreground};
 use crate::pty_stream::{FlowClient, FlowGate, Pipe, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
 use crate::roots::{expand, Roots};
 use crate::shell_integration::BootstrapDir;
 use crate::util::*;
 use base64::Engine;
 use mini_contract::*;
-use portable_pty::{ChildKiller, CommandBuilder, PtySize};
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 
 pub const SCROLLBACK_BYTES: usize = 256 * 1024;
@@ -293,9 +294,47 @@ struct Session {
     agent: Mutex<Tracker>,
     flow: Arc<FlowGate>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    /// The pty master, shared with the writer task, which closes it when the session ends (`None` from then on).
+    master: SharedMaster,
+    /// The foreground program as last read, and when.
+    foreground: Mutex<(Option<Instant>, Option<Foreground>)>,
 }
 
+type SharedMaster = Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>;
+
+/// How long a read of the foreground program is reused. Callers ask on every list refresh; the OS is asked at most this often.
+const FOREGROUND_TTL: Duration = Duration::from_millis(250);
+
 impl Session {
+    /// The program in the terminal's foreground when it is not the shell (a prompt shows `None`), reading the OS at most
+    /// every [`FOREGROUND_TTL`]. `None` as well once the session ended or where the platform cannot say.
+    #[cfg(unix)]
+    fn group_leader(&self) -> Option<i32> {
+        lock(&self.master).as_ref().and_then(|m| m.process_group_leader())
+    }
+
+    #[cfg(not(unix))]
+    fn group_leader(&self) -> Option<i32> {
+        None
+    }
+
+    fn foreground(&self) -> Option<Foreground> {
+        let mut cache = lock(&self.foreground);
+        if let (Some(at), fg) = &*cache {
+            if at.elapsed() < FOREGROUND_TTL {
+                return fg.clone();
+            }
+        }
+        let leader = if self.exited.load(Ordering::SeqCst) {
+            None
+        } else {
+            self.group_leader()
+        };
+        let fg = leader.and_then(|l| fg_proc::describe(l, self.pid));
+        *cache = (Some(Instant::now()), fg.clone());
+        fg
+    }
+
     /// Subscribe under the scrollback lock, which also orders the final marker and sender drop.
     fn subscribe_output(&self) -> broadcast::Receiver<Vec<u8>> {
         match self.out.upgrade() {
@@ -313,6 +352,8 @@ impl Session {
             a.refresh(now_ms());
             (a.command().map(String::from), a.agent_json())
         };
+        // The program in the foreground when it is not the shell: its name and folder only, never its arguments.
+        let foreground = self.foreground().map(|f| json!({ "name": f.name, "cwd": f.cwd }));
         json!({
             "id": self.id,
             // The folder the shell reports now (OSC 7), else where it started; `startCwd` is always the latter.
@@ -328,6 +369,7 @@ impl Session {
             // Terminal text (D7): handed only to the app that owns the session, as `snapshot` is, and never stored.
             "command": command,
             "agent": agent,
+            "foreground": foreground,
             "bells": m.bells,
             "lastOutputAt": if m.last_output_at > 0 { Some(m.last_output_at) } else { None },
             "shell": self.shell,
@@ -713,7 +755,7 @@ impl PtyManager {
             .master
             .take_writer()
             .map_err(|e| MiniError::internal(format!("terminal writer: {e}")))?;
-        let master = pair.master;
+        let master: SharedMaster = Arc::new(Mutex::new(Some(pair.master)));
 
         let (in_tx, mut in_rx) = mpsc::unbounded_channel::<PtyInput>();
         let (out_tx, _) = broadcast::channel::<Vec<u8>>(256);
@@ -761,6 +803,8 @@ impl PtyManager {
             }),
             flow: Arc::new(FlowGate::default()),
             killer: Mutex::new(killer),
+            master: master.clone(),
+            foreground: Mutex::new((None, None)),
         });
         reg.sessions.insert(id.clone(), session.clone());
         drop(reg);
@@ -825,7 +869,7 @@ impl PtyManager {
         {
             let s = session.clone();
             let env = env.clone();
-            let mut io = PtyIo { writer, master };
+            let mut io = PtyIo { writer, master: master.clone() };
             // Only on a multi-thread runtime: a current-thread runtime whose one thread blocks (a synchronous
             // caller waiting on the terminal) would never get to run the writer task.
             let rt = tokio::runtime::Handle::try_current()
@@ -917,7 +961,15 @@ impl PtyManager {
 /// The write side of a session: the input stream and the master (kept open so the pty stays alive and resizes).
 struct PtyIo {
     writer: Box<dyn Write + Send>,
-    master: Box<dyn portable_pty::MasterPty + Send>,
+    master: SharedMaster,
+}
+
+impl Drop for PtyIo {
+    fn drop(&mut self) {
+        // Taken out under the lock, closed outside it: closing can block (ConPTY) and must not stall a foreground read.
+        let master = lock(&self.master).take();
+        drop(master);
+    }
 }
 
 impl PtyIo {
@@ -932,7 +984,9 @@ impl PtyIo {
                 if exited.load(Ordering::SeqCst) {
                     return true; // wake-up sent by the waiter
                 }
-                let _ = self.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+                if let Some(m) = lock(&self.master).as_ref() {
+                    let _ = m.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+                }
                 false
             }
         }
@@ -1612,6 +1666,55 @@ mod meta_tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         mgr.write(&id, b"x".to_vec()).unwrap();
+        let _ = mgr.kill(&id);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn info_names_the_foreground_program_and_never_its_arguments() {
+        let env = FakeEnv::temp();
+        let mgr = PtyManager::new();
+        let info = mgr
+            .spawn(
+                SpawnOptions {
+                    cwd: std::env::temp_dir(),
+                    shell: Some("/bin/sh".into()),
+                    args: None,
+                    cols: 80,
+                    rows: 24,
+                    env: vec![],
+                    owner: None,
+                },
+                env,
+            )
+            .unwrap();
+        let id = info["id"].as_str().unwrap().to_string();
+        assert!(info["foreground"].is_null(), "a shell at its prompt has no foreground program");
+
+        mgr.write(&id, b"sleep 31.5\n".to_vec()).unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        let seen = loop {
+            let i = mgr.info(&id).unwrap();
+            if !i["foreground"].is_null() {
+                break i;
+            }
+            assert!(std::time::Instant::now() < end, "never saw the foreground program");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(seen["foreground"]["name"], "sleep");
+        assert!(seen["foreground"]["cwd"].is_string());
+        assert!(!seen.to_string().contains("31.5"), "argv must not reach the view");
+
+        mgr.write(&id, vec![3]).unwrap(); // Ctrl-C ends sleep; the shell is foreground again
+        let back = loop {
+            let i = mgr.info(&id).unwrap();
+            if i["foreground"].is_null() {
+                break i;
+            }
+            assert!(std::time::Instant::now() < end, "foreground never returned to the shell");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(back["foreground"].is_null());
         let _ = mgr.kill(&id);
     }
 
