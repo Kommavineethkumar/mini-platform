@@ -32,6 +32,10 @@ This matches Figma's published model closely: a server-authoritative per-propert
 ```ts
 // Presence, extended (sdk/types/collab.ts). Bounded by the portal's 4 KB presence limit.
 interface WirePresence { session; id; name; role; selection?; cursor?; editing?; live?: Record<string, unknown>; at }
+// Canvas puts two things in `live`, always sent together because presence replaces `live` whole (apps/canvas/src/collab.ts):
+// live.drag    an in-flight drag
+// live.present { slide: ShapeId | null; index: number }   where this person's presentation stands; absent when not presenting.
+//              Never written to the board: a follower's view is worked out from it (slides.ts `followSlide`).
 
 // Canvas document (apps/canvas). One room entry per shape.
 type ShapeId = `${ClientId}:${number}`;            // client id plus counter, created offline-safe
@@ -39,7 +43,8 @@ type ShapeKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "h
 interface BoxShape { kind: Exclude<ShapeKind, "connector">; parent: { id: ShapeId | "root"; pos: string }; // parent and fractional index move together
   x; y;                                            // top-left, relative to the parent frame's origin (the canvas origin at the root)
   w; h; rot; fill; stroke; text?;                  // rot turns the shape about its centre
-  mind?: { dir?: "both" | "right" | "left" | "down" | "up"; folded?: boolean } }  // mind-map mark; only the mark is stored
+  mind?: { dir?: "both" | "right" | "left" | "down" | "up"; folded?: boolean };   // mind-map mark; only the mark is stored
+  skip?: boolean }                                 // on a top-level frame: passed over when the board is presented, for everyone
 // Mind-map structure is not stored: it is read from the marked boxes and the connectors between them (a node with
 // several incoming connectors takes the smallest id; a loop is cut at its smallest id). dir counts on the root; folded hides the branch.
 interface Connector { kind: "connector"; parent;   // same parent rules as a box; no x/y/w/h/rot: geometry is derived from the joined shapes
