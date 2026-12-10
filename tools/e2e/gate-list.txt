@@ -13,6 +13,12 @@
 # MINI_SHOTS (screenshot and output directory; set it to keep output out of /tmp).
 
 app-release.e2e.mjs
+# Use the prebuilt binary and its matching bundled apps. The proofs only build external packages.
+feature-preferences.e2e.mjs
+independent-experiments.e2e.mjs --reader
+reader-extension.e2e.mjs
+experiment-rollout.e2e.mjs
+signed-experiment-bundle.e2e.mjs
 # Added 2026-11-24 with the bot experience: the Agent's own script (apps/agent/test/e2e/bot.e2e.mjs), run from here.
 # Passed three runs in a row on the real host with a scripted model. Needs the built Agent, Recipes and Notes
 # (`pnpm build`, an earlier gate step).
