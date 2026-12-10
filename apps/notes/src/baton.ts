@@ -130,6 +130,28 @@ function meets(a: { start: number; end: number }, b: { start: number; end: numbe
 
 const sameHunk = (a: Hunk, b: Hunk): boolean => a.start === b.start && a.end === b.end && sameLines(a.lines, b.lines);
 
+/** The words of a run, without its spaces. */
+const solid = (words: readonly string[]): string => words.filter((w) => /\S/.test(w)).join(" ");
+
+/**
+ * Each insertion or deletion moved as far right as it can go without changing what it does (and not past the next
+ * change), so the same change found from two texts sits in the same place: "and" + " mint" + " tea" and "and " + "mint "
+ * + "tea" are one insertion.
+ */
+function slid(base: readonly string[], hunks: readonly Hunk[]): Hunk[] {
+  return hunks.map((h, k) => {
+    const limit = hunks[k + 1]?.start ?? base.length;
+    let { start, end } = h;
+    let lines = h.lines;
+    if (start === end && lines.length) {
+      while (start < limit && base[start] === lines[0]) { lines = [...lines.slice(1), base[start] ?? ""]; start++; }
+      return { start, end: start, lines };
+    }
+    if (!lines.length) while (end < limit && base[start] === base[end]) { start++; end++; }
+    return { start, end, lines };
+  });
+}
+
 /** A line's words, the spaces between them and each other mark, in order: joined, they are the line again. */
 const WORD = /\s+|[\p{L}\p{N}_]+(?:['’-][\p{L}\p{N}_]+)*|[^\s\p{L}\p{N}_]/gu;
 export const wordsOf = (line: string): string[] => line.match(WORD) ?? [];
@@ -143,11 +165,14 @@ export function mergeLine(was: string, mine: string, theirs: string): string | n
   if (mine === theirs || was === theirs) return mine;
   if (was === mine) return theirs;
   const base = wordsOf(was);
-  const m = diffHunks(base, wordsOf(mine));
+  const m = slid(base, diffHunks(base, wordsOf(mine)));
   const all = [...m];
-  for (const t of diffHunks(base, wordsOf(theirs))) {
+  for (const t of slid(base, diffHunks(base, wordsOf(theirs)))) {
     if (m.some((x) => sameHunk(x, t))) continue;
     if (m.some((x) => meets(x, t))) return null;
+    // The same words added or taken out by both, in two places: likely one change seen two ways, so the person's call.
+    const said = solid(t.lines) || solid(base.slice(t.start, t.end));
+    if (said && m.some((x) => solid(x.lines) === solid(t.lines) && solid(base.slice(x.start, x.end)) === solid(base.slice(t.start, t.end)))) return null;
     all.push(t);
   }
   all.sort((x, y) => x.start - y.start || x.end - y.end);
