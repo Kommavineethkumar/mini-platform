@@ -455,6 +455,52 @@ it("no ring and no mark when the app says nothing (the switch is off) or the pag
   expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
 });
 
+it("says the engine's name in the mark's name and tooltip even when the app's sentence leaves it out", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ lens: { ...LENS, kind: "builtin", name: "Built-in", label: "This tab opened here." } }));
+  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
+  expect(b.getAttribute("aria-label")).toBe("Engine lens: Built-in. This tab opened here.");
+  expect(b.title).toBe(b.getAttribute("aria-label"));
+  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens-builtin")).toBe(true);
+});
+
+it("the mark is a real button in the pill: it takes focus, and Enter presses it like a click", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ lens: LENS }));
+  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
+  expect(b.tagName).toBe("BUTTON");
+  expect(b.getAttribute("type")).toBe("button");
+  expect(b.tabIndex).toBe(0);
+  expect(b.getAttribute("aria-haspopup")).toBe("dialog");
+  b.focus();
+  expect(document.activeElement).toBe(b);
+  // A native button turns Enter and Space into a click; the band answers the click by asking the app for its lens.
+  act(() => { b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
+  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
+  // The dot is drawn for the eye only: the name is in the mark's text and its accessible name.
+  expect(must(b.querySelector(".bb-lens-dot")).getAttribute("aria-hidden")).toBe("true");
+  expect(b.textContent).toContain("Chromium");
+});
+
+it("without a lens the pill is exactly as before, and it goes back to that when the lens goes", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const plain = must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML;
+  publish("b1", state({ lens: LENS }));
+  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).not.toBe(plain);
+  publish("b1");
+  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).toBe(plain);
+});
+
+it("an engine kind the shell does not know never rings the pill (the field is dropped, the rest of the bar stays)", () => {
+  show({ mode: 1, items: [web] });
+  act(() => { toolbarStates.value = { b1: must(parseToolbarState({ ...state(), lens: { ...LENS, kind: "gecko" } })) }; });
+  expect(q('[data-testid="band-lens"]')).toBeNull();
+  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
+  expect([...pill.classList].some((c) => c.startsWith("lens"))).toBe(false);
+  expect(must(q(".bb-pill .bb-t")).textContent).toBe("github.com");
+});
+
 // An app can say an item is an empty place (the Browser's extension-shaped hole, Labs): the band draws that one dashed, and only that one.
 it("draws a hollow item with the hollow class, keeps its name and press, and leaves every other item as it was", () => {
   show({ mode: 1, items: [web] });

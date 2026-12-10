@@ -588,8 +588,23 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   lens turns the site's rule with it. With fewer than two runnable engines (or none listed), the ring and the lens still show and
   both the switch and the tick say plainly that there is nothing to switch to. Private tabs never remember a site; a tab the Agent
   drives cannot be turned. "Engine options" opens the full engine menu (downloads, default for new tabs, repair).
-- Not built: the ring in the shell's top band itself (that needs a field in the `toolbar.state` contract and shell rendering); one
-  ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
+- In the shell's top band (follow-up): while the band carries the Browser's bar, the address field that wears the ring has stepped
+  aside, so the Browser says which engine draws the active pane's page in one optional `toolbar.state` field, `lens {id, kind,
+  name, label, site?}` (docs/CONTRACT.md § 5 "An app's bar in the top band"): `kind` is one of `builtin`, `webkit`, `chromium`, plus
+  the engine's short name and the same sentence its own ring says (which can name the site whose rule chose the engine, a host the
+  state's address already carries); nothing read from the page. It sends it only with `labsLens` on and
+  only for a web page. The shell checks it like the other fields (`parseLens` in sdk/types/toolbar.ts; an unknown kind, an empty
+  name or sentence, or one of the band's own ids drops the field and keeps the rest), and draws the domain pill with a 2 px ring in
+  the engine's peer hue (an outline in forced colours), drawn outside the pill with room of its own so it never covers the address,
+  plus a mark in the pill: a real button with the engine's name (always in its accessible name and tooltip, led by the name if the
+  app's sentence leaves it out) that sends `toolbar.item {id: "engine"}`, and the Browser opens its lens there. No pulse in the band,
+  so reduced motion has nothing to stop. No field, or the switch off: the pill is exactly as before. Code: `lensOf`,
+  `lensSentence`, `LensMark` in ui/shell/src/frame/BrowserBand.tsx, the `.bb-pill.lens*` and `.bb-lens*` rules in
+  frame/browserBand.css; `lens` in apps/browser/src/core/toolbar.ts and Main.tsx. Tests: state/toolbarModel.test.ts and
+  state/bridgeMsg.test.ts (the check), frame/browserBand.ui.test.ts (ring, name, keyboard, unknown kind, unchanged without it),
+  apps/browser core/toolbar.test.ts and ui/Main.lensBand.test.ts (the Browser publishes it only with the switch on, only on a
+  web page). Not yet looked at in a running Mini by this follow-up (the earlier Labs verify saw the band's ring and mark).
+- Not built: one ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
   site rules (unchanged); a tidy-up view of all site rules (ENG-07); per-site reasons ("this site needs Chromium for background
   blur") which would need site knowledge Mini does not have. Not yet looked at in a running Mini.
 - Code: apps/browser/src/engines/lens.ts (pure: colour, why, what changes, lenses offered, can a site remember), src/lens.ts

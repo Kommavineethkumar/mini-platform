@@ -19,6 +19,11 @@
 .bb-pill.lens, .bb-pill.lens:hover, .bb-pill.lens.open { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens); }
 .bb-pill.lens.private { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens), inset 0 0 0 1px var(--private, var(--hair)); }
 .bb-pill.lens.agent { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens), inset 0 0 0 1px var(--agent-line, var(--hair)); }
+/* The ring is drawn outside the pill, so it never covers the address or the mark: the pill's left margin already leaves it room,
+   and on the right it takes its own (the change chip sits only a 2 px gap away). Forced colours drop shadows, so there the ring
+   is an outline in the system's text colour; the engine's name on the mark still says which. */
+.bb-pill.lens { margin-right: var(--sp-05); }
+@media (forced-colors: active) { .bb-pill.lens { outline: var(--bw-strong, 2px) solid CanvasText; } }
 .bb-pill button { border: 0; background: transparent; color: inherit; font: inherit; cursor: text; }
 .bb-lock { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 24px; height: 24px; margin-left: var(--sp-05); padding: 0 var(--sp-1); border-radius: var(--r-sm); cursor: default !important; color: var(--muted); }
 .bb-lock:hover { background: var(--hover); color: var(--ink); }
