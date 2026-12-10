@@ -37,6 +37,16 @@ export function parseReadingSpot(v: unknown): ReadingSpot | null {
   return { x, y };
 }
 
+/**
+ * A spot to move to (`view.position.set`): like `parseReadingSpot`, but the top and start (`{x: 0, y: 0}`) is a place too, so a
+ * lend that follows its owner's scroll can follow it back up. Null only when malformed.
+ */
+export function parseSpotToSet(v: unknown): ReadingSpot | null {
+  if (!isObj(v)) return null;
+  const x = frac(v.x ?? 0), y = frac(v.y ?? 0);
+  return x === null || y === null ? null : { x, y };
+}
+
 /** Anything but `placed: true` reads as not placed. */
 export function parsePlacedAnswer(v: unknown): PlacedAnswer {
   return { placed: isObj(v) && v.placed === true };
@@ -106,7 +116,7 @@ export function moveToSpot(doc: Document | undefined, spot: ReadingSpot): boolea
  * placed when the args are malformed, there is no document, or nothing ever scrolls.
  */
 export async function placeSpot(doc: Document | undefined, args: unknown, waitMs = PLACE_WAIT_MS, stepMs = 150): Promise<PlacedAnswer> {
-  const spot = parseReadingSpot(args);
+  const spot = parseSpotToSet(args);
   if (!spot || !doc) return { placed: false };
   const until = Date.now() + Math.max(0, waitMs);
   for (;;) {

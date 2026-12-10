@@ -764,6 +764,9 @@ export type BridgeMessage =
   // Copy as call (labs.copycall), the Dashboard → shell: the show-calls chord or Escape pressed with the keyboard in its frame, so
   // the window's one show-calls toggle follows (`show` is the state asked for). Read from the Dashboard only, with the lab on.
   | { mini: 1; type: "calls.show"; show: boolean }
+  // Copy as call (labs.copycall), the Agent → shell: "Open in the bar" pressed on a `mini call` line it shows. The shell puts the
+  // line in ⌘K's bar as if pasted, only while that frame has the keyboard; its confirm step's own press is what runs it.
+  | { mini: 1; type: "calls.open"; line: string }
   // Shell → app: which lab keys (./shellKeys `LAB_KEYS`) the shell keeps in this frame right now: those whose lab is on, less any
   // this app uses for itself. Sent with `init` when there are any, and again whenever the list changes (an empty list: none).
   | { mini: 1; type: "shell.keys"; keys: LabKey[] }

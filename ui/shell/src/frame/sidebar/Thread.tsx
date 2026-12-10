@@ -33,6 +33,8 @@ import { endDrag, placeExternal, sbDrag } from "./dnd";
 import { EntryIcon, EntryRow, Moon, PANE_LABEL, type MenuAt } from "./rows";
 import { KinThread, focusRowOf } from "./Rooms";
 import { KinLooseOffers } from "./kinLoose";
+import { GravitySank, sankNotice } from "./GravitySank";
+import { newlySunk } from "../../state/gravitySank";
 import { PileThumbs, pileDrop, tidyLoose } from "./Stacks";
 
 // ---------------------------------------------------------------- what is in front
@@ -317,9 +319,17 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const rowPrivate = (e: SbEntry) => e.private ?? sidebarRowsPrivate(appById.value.get(e.appId)?.manifest);
   const offer = tabs && byWeight && gravity ? resurfaceOf(selected, tabs.sunk.map((r) => r.entry), list, rowPrivate) : null;
   const shownOffer = offer && !resurfaceNotNow.value.has(offer.id) ? offer : null;
+  // Gravity (lab): tabs that sank since the person last looked are named once, with why, when no related offer is up.
+  const sunkNow = tabs && byWeight && gravity ? newlySunk(tabs.sunk.map((r) => r.entry), (e) => lastVisit(e, t), {}, rowPrivate) : [];
+  const sank = sunkNow.length && !shownOffer ? sankNotice(sunkNow.map((r) => r.entry), (e) => lastVisit(e, t), t, rowPrivate) : null;
   /** After "Bring back" the offer goes: the keyboard moves to the first tab brought back. */
   const focusBrought = (keys: string[]) => requestAnimationFrame(() => {
     const row = [...(root.current?.querySelectorAll<HTMLElement>(".sb-item[data-entry]") ?? [])].find((el) => el.dataset.entry === keys[0]);
+    row?.querySelector<HTMLElement>(".sb-r")?.focus();
+  });
+  /** After "Show" the notice goes and Later opens: the keyboard moves to the first tab that sank. */
+  const focusSunk = (keys: string[]) => requestAnimationFrame(() => {
+    const row = [...(root.current?.querySelectorAll<HTMLElement>(".th-later .sb-item[data-entry]") ?? [])].find((el) => el.dataset.entry === keys[0]);
     row?.querySelector<HTMLElement>(".sb-r")?.focus();
   });
   /** After "Not now" the offer goes too: the keyboard goes back to the row it was about, else to the first row of the list. */
@@ -571,6 +581,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         {gravity && <div class="sb-filter"><SortControl /></div>}
         {gravity && <span class="sr-only" role="status">{floatedTitles.length ? `${floatedTitles.join(", ")} floated back up` : ""}</span>}
         {!q && shownOffer && <RelatedSunk offer={shownOffer} onBrought={focusBrought} onNotNow={focusFront} />}
+        {!q && sank && <GravitySank notice={sank} all={sunkNow} now={t} onBrought={focusBrought} onShown={focusSunk} onLeft={focusFront} />}
         {q && <div class="sb-sechead" role="status">{hits.length + sunkHits.length} of {m.rows.length + m.sunk.length} tabs match</div>}
         {hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
         {sunkHits.map((r) => sunkRow(r.entry, "thread:tabs"))}

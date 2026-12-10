@@ -16,7 +16,7 @@ import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
 import { labTide, labTideSnooze } from "../state/labSignals";
-import { snoozeLabel, snoozeRequest } from "../state/requestSnooze";
+import { expiryText, snoozeLabel, snoozeRequest } from "../state/requestSnooze";
 import { getPages } from "../state/pages";
 import { micActive, micBridge } from "./micRuntime";
 import { startVoice, voiceAvailable } from "./voice/start";
@@ -112,6 +112,13 @@ function Card() {
   /** Snooze never runs past the request's expiry ("Snooze 6 min"), and is not offered when it expires too soon. */
   // Read from the wall clock: the activity clock only moves with activity.
   const snoozeWords = (r: { expiresAt?: number | null }) => snoozeLabel(Date.now(), r.expiresAt);
+  const seenOf = (r: { summary: string; appId?: string | null; kind: string }) => glanceRequest({ summary: r.summary, actor: r.appId ? nameOf(r.appId) : "Mini", kindLabel: r.kind }, glanceAudience.value);
+  /** Tide: how soon a request expires, once that is near, as the toast says it (it only shows; not while someone else may
+   *  be looking, as in the toast). */
+  const soonText = (r: { expiresAt?: number | null }) => {
+    const soon = labTide.value ? expiryText(Date.now(), r.expiresAt) : undefined;
+    return soon ? <span class="muted"> · {soon}</span> : null;
+  };
   return (
     <>
       <div class="isl-scrim" aria-hidden="true" onClick={() => { islandOpen.value = false; }} />
@@ -127,7 +134,7 @@ function Card() {
         {pending.map((r) => (
           <div class="isl-need" key={r.id}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
-            <span class="s"><b>Needs you:</b> {glanceRequest({ summary: r.summary, actor: r.appId ? nameOf(r.appId) : "Mini", kindLabel: r.kind }, glanceAudience.value).text}</span>
+            <span class="s"><b>Needs you:</b> {seenOf(r).text}{!seenOf(r).reduced && soonText(r)}</span>
             {asks
               ? snoozeWords(r) && <Button size="sm" onClick={() => { if (snoozeRequest(r.id, livePending.peek().map((x) => x.id), Date.now(), r.expiresAt)) islandOpen.value = false; }}>{snoozeWords(r)}</Button>
               : <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>}

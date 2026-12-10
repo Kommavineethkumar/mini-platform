@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
 import { avatarLook, initialsOf } from "./avatar";
-import { usePremended } from "./premended";
+import { missingRouteToast, premendedOn, usePremended } from "./premended";
 import { PremendedError } from "./premendedCard";
 
 // ---------------------------------------------------------------- toasts
@@ -181,7 +181,9 @@ export async function run<T>(what: { doing?: string; done: string | ((r: T) => s
     try { await after?.(); } catch { /* the refresh failing is shown by its own resource */ }
     return true;
   } catch (e) {
-    toast(what.fail ? what.fail(e) : toPortalError(e).message, "error");
+    // Pre-mended (STA-06): a route this portal does not have says so, instead of the portal's bare "No such endpoint.".
+    const pe = toPortalError(e);
+    toast(what.fail ? what.fail(e) : (premendedOn() && missingRouteToast(pe)) || pe.message, "error");
     return false;
   }
 }
