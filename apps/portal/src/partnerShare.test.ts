@@ -64,6 +64,7 @@ const shareFixture = vi.hoisted(() => ({
   list: vi.fn(),
   revoke: vi.fn(async () => ({})),
   setPilot: vi.fn(async () => ({})),
+  toast: vi.fn(),
   open: vi.fn(),
   create: vi.fn(async () => ({})),
   preview: vi.fn(async (_org: string, input: { recipient: string }) => ({
@@ -75,7 +76,7 @@ const shareFixture = vi.hoisted(() => ({
 }));
 vi.mock("./session", () => ({ useSession: () => ({ account: shareFixture.account, org: { id: "org" } }) }));
 vi.mock("./portal", async original => ({ ...(await original<object>()), getAccount: () => shareFixture.account, previewPartnerShare: shareFixture.preview, createPartnerShare: shareFixture.create, openPartnerShare: shareFixture.open, partnerShares: shareFixture.list, revokePartnerShare: shareFixture.revoke, setPartnerPilot: shareFixture.setPilot }));
-vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: shareFixture.confirm, toast: vi.fn() }));
+vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: shareFixture.confirm, toast: shareFixture.toast }));
 
 it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share review after %s", async (action) => {
   shareFixture.preview.mockClear(); shareFixture.create.mockClear(); shareFixture.confirm.mockReset();
@@ -203,6 +204,40 @@ it.each(["cancel", "confirm", "switch"] as const)("reviews disabling organisatio
   } finally {
     shareFixture.account = "account";
     answer(false);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["matching", "opposite", "missing"] as const)("reports a %s partner-access reply truthfully and reloads without writing again", async mode => {
+  shareFixture.account = "account";
+  shareFixture.confirm.mockReset().mockResolvedValue(true);
+  shareFixture.setPilot.mockReset().mockResolvedValue(mode === "missing" ? {} : { pilot: { enabled: mode === "opposite" } });
+  shareFixture.toast.mockClear();
+  const kit = await import("./kitx");
+  const run = vi.spyOn(kit, "run").mockImplementationOnce(async (what, task, after) => {
+    const result = await task();
+    shareFixture.toast(typeof what.done === "function" ? what.done(result) : what.done, "ok");
+    await after?.();
+    return true;
+  });
+  shareFixture.list.mockReset().mockResolvedValue(normList({ pilot: { enabled: true, canEdit: true }, shares: [] }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const toggle = () => root.querySelector<HTMLButtonElement>('[role="switch"]');
+  try {
+    await act(() => render(h(PartnerShares, {}), root));
+    await vi.waitFor(() => expect(toggle()?.disabled).toBe(false));
+    await act(() => toggle()?.click());
+    await vi.waitFor(() => expect(shareFixture.list).toHaveBeenCalledTimes(2));
+    expect(shareFixture.setPilot).toHaveBeenCalledExactlyOnceWith("org", false);
+    if (mode === "matching") expect(shareFixture.toast).toHaveBeenCalledWith(expect.stringContaining("Partner review is off"), "ok");
+    else {
+      expect(shareFixture.toast).toHaveBeenCalledWith("Portal did not confirm the partner access change. Checking the current setting without trying again.", "error");
+      expect(shareFixture.toast.mock.calls.some(call => call[1] === "ok")).toBe(false);
+    }
+  } finally {
+    run.mockRestore();
+    shareFixture.setPilot.mockReset().mockResolvedValue({});
     await act(() => render(null, root));
     root.remove();
   }

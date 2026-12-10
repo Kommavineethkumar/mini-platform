@@ -9,7 +9,7 @@ import { Async, EmptyState, ErrorState, Note, confirmDialog, run, toast, useBusy
 import { useSession } from "../session";
 import { fmtBytes, snapshotLabel, type SnapshotView } from "../collab";
 import { fmtTime } from "../util";
-import type { PortalError } from "../host";
+import { toPortalError, type PortalError } from "../host";
 import type { SnapshotMeta } from "../types";
 import { STATE_LABEL, contentView, deliveryLabel, findReference, openErrorText, type OpenedShare, type SharePreview, type ShareRecord } from "../partnerShare";
 
@@ -164,8 +164,20 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
           danger: !enabled, signal: controller.signal,
         });
         if (!ok || controller.signal.aborted || !current() || !matches()) return;
-        await run({ done: enabled ? "Partner review is on" : "Partner review is off; every share stops opening" },
-          () => api.setPartnerPilot(orgId, enabled), () => { if (current()) return res.reload(); });
+        try {
+          const result = await api.setPartnerPilot(orgId, enabled);
+          if (!current()) return;
+          const saved = result && typeof result === "object" && "pilot" in result ? result.pilot : undefined;
+          if (saved && typeof saved === "object" && "enabled" in saved && saved.enabled === enabled) {
+            toast(enabled ? "Partner review is on" : "Partner review is off; every share stops opening", "ok");
+          } else {
+            toast("Portal did not confirm the partner access change. Checking the current setting without trying again.", "error");
+          }
+        } catch (error) {
+          if (current()) toast(toPortalError(error).message, "error");
+        } finally {
+          if (current()) await res.reload();
+        }
       });
     } finally {
       if (reviewing.current === controller) reviewing.current = undefined;
