@@ -1,12 +1,16 @@
 // Lasso (docs/superpowers/specs/2026-11-26-lasso-design.md, part 2): the small card beside a selection an app reported: the
 // person's shortcuts as icon + label rows, a text box, and the answer in place. Mounted once (App.tsx); state/lasso.ts does the work.
 // It must never take focus from the app or collapse the selection by appearing, and a press on a row must not blur first.
+// Living seams (labs): with the lab on, a text selection also lists "Quote into Notes on the right" for each pane across a seam
+// from it that takes a quote (state/seamQuote.ts); only that press carries the selection, with its source, into that pane.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, ListRow, Portal, Spinner, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { visibleActions, type LassoContext } from "../state/lassoActions";
 import {
   AGENT_APP, closeLasso, lassoImmediate, lassoPanelFocused, lassoPrefs, lassoRun, lassoSelection, placePanel, resetLassoRun, runLasso, type LassoSelection, type Side,
 } from "../state/lasso";
+import { labSeams } from "../state/labs";
+import { quoteLabel, quoteTargetName, quoteTargets, runQuote, seamLayout } from "../state/seamQuote";
 import { openCore, openView, toast } from "../state/store";
 import "./lasso.css";
 
@@ -38,6 +42,9 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
   const run = lassoRun.value;
   const ctx: LassoContext = { kind: sel.kind, text: sel.text, app: sel.app, appName: sel.appName, url: sel.url, title: sel.title };
   const rows = visibleActions(prefs, ctx);
+  const quotes = labSeams.value && sel.kind === "text" ? quoteTargets(sel.item, seamLayout.value) : [];
+  const count = rows.length + quotes.length;
+  const pick = (i: number) => { const a = rows[i]; if (a) void runLasso(a); else { const q = quotes[i - rows.length]; if (q) void runQuote(q); } };
   const [active, setActive] = useState(0);
   const [typed, setTyped] = useState("");
   const [pos, setPos] = useState<{ left: number; top: number; side: Side } | null>(null);
@@ -74,7 +81,7 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
 
   // Whether focus is inside is read again whenever the view changes: a focused box that was removed fires no focusout.
   useEffect(() => { lassoPanelFocused.value = !!root.current?.contains(document.activeElement); }, [run.status]);
-  useEffect(() => { if (active >= rows.length) setActive(0); }, [rows.length]);
+  useEffect(() => { if (active >= count) setActive(0); }, [count]);
 
   const move = (to: number) => {
     setActive(to);
@@ -82,15 +89,15 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
     if (document.activeElement?.getAttribute("role") === "option") queueMicrotask(() => root.current?.querySelector<HTMLElement>(`[data-i="${to}"]`)?.focus());
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (!idle || !rows.length || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+    if (!idle || !count || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
     e.preventDefault();
-    move((active + (e.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
+    move((active + (e.key === "ArrowDown" ? 1 : count - 1)) % count);
   };
   const send = () => { const t = typed.trim(); if (t) void runLasso({ typed: t }); };
   const onInputKey = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.isComposing) return;
     e.preventDefault();
-    if (typed.trim()) send(); else if (rows[active]) void runLasso(rows[active]);
+    if (typed.trim()) send(); else pick(active);
   };
   // A press on the card must not move focus out of the app (that would blur it and can collapse its selection); the box is the exception.
   const keepFocus = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest("input,textarea,[data-selectable]")) e.preventDefault(); };
@@ -109,12 +116,19 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
       </div>
       {idle ? (
         <>
-          {rows.length > 0 && (
+          {count > 0 && (
             <div class="ls-list" role="listbox" aria-label="Shortcuts">
               {rows.map((a, i) => (
                 <ListRow key={a.id} role="option" data-i={i} selected={i === active} tabIndex={i === active ? 0 : -1} lead={<Icon name={a.icon} size={15} />}
                   title={a.label} onMouseEnter={() => setActive(i)} onClick={() => void runLasso(a)} />
               ))}
+              {quotes.map((q, j) => {
+                const i = rows.length + j;
+                return (
+                  <ListRow key={`quote:${q.item}`} role="option" data-i={i} data-quote={q.side} selected={i === active} tabIndex={i === active ? 0 : -1} lead={<Icon name="move" size={15} />}
+                    title={quoteLabel(q, quoteTargetName(q), quotes)} onMouseEnter={() => setActive(i)} onClick={() => void runQuote(q)} />
+                );
+              })}
             </div>
           )}
           <div class="ls-ask">
