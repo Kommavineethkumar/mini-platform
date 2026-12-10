@@ -435,7 +435,132 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&window_menu));
     app.setServicesMenu(Some(&services_menu));
+    install_dock_menu(mtm, &app, &target);
     MenuController { target, app_menu_top, app_submenu }
+}
+
+// ---------------------------------------------------------------- Dock menu
+
+/// What Mini adds to the Dock icon's menu (right-click or long-press). The Dock lists the open windows and Quit by
+/// itself; these are app-level commands that make sense with no window focused. Each one sends the selector its
+/// menu-bar twin sends to the same [`MenuTarget`], so both post the same event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DockItem {
+    /// Window ▸ Show Main Window: a Dock click does not bring back a hidden main window while a pop-out is showing.
+    ShowMain,
+    /// File ▸ Global Command Palette.
+    PaletteGlobal,
+    /// Mini ▸ Settings…
+    Settings,
+}
+
+const DOCK_ITEMS: [DockItem; 3] = [DockItem::ShowMain, DockItem::PaletteGlobal, DockItem::Settings];
+
+impl DockItem {
+    fn title(self) -> &'static str {
+        match self {
+            DockItem::ShowMain => "Show Main Window",
+            DockItem::PaletteGlobal => "Global Command Palette",
+            DockItem::Settings => "Settings…",
+        }
+    }
+
+    fn selector(self) -> Sel {
+        match self {
+            DockItem::ShowMain => sel!(miniShowMain:),
+            DockItem::PaletteGlobal => sel!(miniPaletteGlobal:),
+            DockItem::Settings => sel!(miniSettings:),
+        }
+    }
+}
+
+/// The Dock menu and the target its items send to (items hold their target weakly), kept for the life of the app.
+struct DockMenu {
+    menu: Retained<NSMenu>,
+    _target: Retained<MenuTarget>,
+}
+
+thread_local! {
+    /// Set once on the main thread; `applicationDockMenu:` hands out this same menu every time.
+    static DOCK_MENU: std::cell::OnceCell<DockMenu> = const { std::cell::OnceCell::new() };
+}
+
+/// `- (NSMenu *)applicationDockMenu:(NSApplication *)sender`, as the C function the runtime calls.
+type DockMenuImp = extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> *mut NSMenu;
+
+/// The Objective-C type encoding of [`DockMenuImp`]: returns an object; takes `self`, `_cmd` and one object.
+const DOCK_MENU_TYPES: &std::ffi::CStr = c"@@:@";
+
+/// AppKit asks the app delegate for this on the main thread each time the Dock menu opens. Null (no menu was built,
+/// or the thread is going away) means "nothing to add".
+extern "C-unwind" fn application_dock_menu(_this: *mut AnyObject, _cmd: Sel, _app: *mut AnyObject) -> *mut NSMenu {
+    DOCK_MENU
+        .try_with(|cell| cell.get().map_or(std::ptr::null_mut(), |dock| Retained::as_ptr(&dock.menu).cast_mut()))
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum DockMethod {
+    Added,
+    /// The class (or a superclass) already has an implementation: it is left alone.
+    AlreadyAnswers,
+    Failed,
+}
+
+/// Give `cls` an `applicationDockMenu:` unless it already has one. Never replaces an implementation.
+fn add_dock_menu_method(cls: &objc2::runtime::AnyClass) -> DockMethod {
+    let sel = sel!(applicationDockMenu:);
+    if cls.responds_to(sel) || cls.instance_method(sel).is_some() {
+        return DockMethod::AlreadyAnswers;
+    }
+    // SAFETY: only the pointer type changes. The runtime calls an IMP with (receiver, selector, declared arguments),
+    // which for `DOCK_MENU_TYPES` is exactly the `DockMenuImp` signature.
+    let imp = unsafe { std::mem::transmute::<DockMenuImp, objc2::runtime::Imp>(application_dock_menu) };
+    // SAFETY: `cls` is a registered class (it has a live instance), `imp` matches `DOCK_MENU_TYPES`, and the encoding
+    // is a NUL-terminated static string. `class_addMethod` adds to this class only and refuses (returns NO) when the
+    // class already has the method, so nothing is replaced. The function it installs is never unloaded.
+    let added = unsafe { objc2::ffi::class_addMethod(std::ptr::from_ref(cls).cast_mut(), sel, imp, DOCK_MENU_TYPES.as_ptr()) };
+    if added.as_bool() {
+        DockMethod::Added
+    } else {
+        DockMethod::Failed
+    }
+}
+
+/// Add the Dock menu. tao owns the app delegate and has no `applicationDockMenu:`, so the method is added to the
+/// delegate's class at run time: once, and only when nothing answers that selector yet (a later tao may bring its
+/// own). Any failure is logged and leaves Mini without a Dock menu.
+fn install_dock_menu(mtm: MainThreadMarker, app: &NSApplication, target: &Retained<MenuTarget>) {
+    if DOCK_MENU.with(|cell| cell.get().is_some()) {
+        return;
+    }
+    // SAFETY: `delegate` is a plain getter that returns an object or nil; the app is used on the main thread (`mtm`).
+    let delegate: Option<Retained<AnyObject>> = unsafe { msg_send![app, delegate] };
+    let Some(delegate) = delegate else {
+        return tracing::debug!("no Dock menu: the app has no delegate yet");
+    };
+    let sel = sel!(applicationDockMenu:);
+    // SAFETY: `respondsToSelector:` is an NSObject-protocol method taking a selector and returning BOOL.
+    let answers: bool = unsafe { msg_send![&*delegate, respondsToSelector: sel] };
+    if answers {
+        return tracing::debug!("no Dock menu from Mini: the app delegate already has one");
+    }
+
+    // Items are always enabled (no auto-enabling), so they work with no key window and with the main window hidden.
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
+    menu.setAutoenablesItems(false);
+    let t: &AnyObject = target;
+    for dock_item in DOCK_ITEMS {
+        menu.addItem(&item(mtm, dock_item.title(), Some(dock_item.selector()), "", NSEventModifierFlags::empty(), Some(t)));
+    }
+    // The menu is in place before the method exists, so the method never sees an empty slot.
+    DOCK_MENU.with(|cell| {
+        let _ = cell.set(DockMenu { menu, _target: target.clone() });
+    });
+    match add_dock_menu_method(delegate.class()) {
+        DockMethod::Added => {}
+        outcome => tracing::debug!(?outcome, "no Dock menu: the method was not added to the app delegate's class"),
+    }
 }
 
 // ---------------------------------------------------------------- floating panels, screens, pasteboard
@@ -1373,6 +1498,37 @@ mod tests {
     fn only_a_shadowed_window_gets_a_near_clear_backing() {
         assert_eq!(backing_alpha(true), 0.01);
         assert_eq!(backing_alpha(false), 0.0);
+    }
+
+    #[test]
+    fn dock_items_reuse_the_menu_bar_selectors() {
+        let items: Vec<(&str, &std::ffi::CStr)> = DOCK_ITEMS.iter().map(|i| (i.title(), i.selector().name())).collect();
+        assert_eq!(items, [("Show Main Window", c"miniShowMain:"), ("Global Command Palette", c"miniPaletteGlobal:"), ("Settings…", c"miniSettings:")]);
+        // Each selector is a real `MenuTarget` method, so a Dock item cannot point at nothing.
+        let target = <MenuTarget as objc2::ClassType>::class();
+        for dock_item in DOCK_ITEMS {
+            assert!(target.responds_to(dock_item.selector()), "{dock_item:?}");
+        }
+    }
+
+    #[test]
+    fn the_dock_menu_method_is_added_once_and_never_replaces_one() {
+        let builder = objc2::runtime::ClassBuilder::new(c"MiniDockMenuTestDelegate", objc2::class!(NSObject)).expect("a fresh class name");
+        let cls = builder.register();
+        let sel = sel!(applicationDockMenu:);
+        assert!(!cls.responds_to(sel));
+        assert_eq!(add_dock_menu_method(cls), DockMethod::Added);
+        assert!(cls.responds_to(sel));
+        assert_eq!(add_dock_menu_method(cls), DockMethod::AlreadyAnswers);
+        // A subclass inherits the method, and that counts as answering too.
+        let sub = objc2::runtime::ClassBuilder::new(c"MiniDockMenuTestSubDelegate", cls).expect("a fresh class name").register();
+        assert_eq!(add_dock_menu_method(sub), DockMethod::AlreadyAnswers);
+
+        // Calling it goes through the declared type encoding; no menu was built on this thread, so it answers nil.
+        let delegate: Retained<AnyObject> = unsafe { msg_send![cls, new] };
+        let none: Option<&AnyObject> = None;
+        let menu: Option<Retained<NSMenu>> = unsafe { msg_send![&*delegate, applicationDockMenu: none] };
+        assert!(menu.is_none());
     }
 
     /// A 1×1 8-bit grey uncompressed TIFF (little-endian), as WebKit's image would hand over.
