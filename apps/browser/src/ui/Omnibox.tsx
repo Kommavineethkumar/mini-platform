@@ -97,23 +97,42 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const selectAfterFocus = useRef(false);
   const blurTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
-    const dismiss = () => {
-      const active = document.activeElement;
-      if (!(active instanceof HTMLElement) || !box.current?.contains(active)) return;
-      active.blur();
+    const region = box.current;
+    if (!region) return;
+    const reset = () => {
       clearTimeout(blurTimer.current);
       selectAfterFocus.current = false;
       setFocused(false);
       setEdited(false);
     };
+    const dismiss = () => {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !region.contains(active)) return;
+      active.blur();
+      reset();
+    };
+    // Treat the field and its suggestions as one control. Only defer when the next focus target is unknown.
+    const leave = (event: FocusEvent) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node) {
+        if (!region.contains(next)) reset();
+      } else {
+        clearTimeout(blurTimer.current);
+        blurTimer.current = setTimeout(() => {
+          if (!region.contains(document.activeElement)) reset();
+        }, 120);
+      }
+    };
     const outside = (event: PointerEvent) => {
       if (box.current && !box.current.contains(event.target as Node)) dismiss();
     };
+    region.addEventListener("focusout", leave);
     document.addEventListener("pointerdown", outside, true);
     window.addEventListener("blur", dismiss);
     return () => {
       window.removeEventListener("blur", dismiss);
       document.removeEventListener("pointerdown", outside, true);
+      region.removeEventListener("focusout", leave);
       clearTimeout(blurTimer.current);
     };
   }, []);
@@ -124,10 +143,11 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
 
   const commit = (value: string, r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
     const el = input.current;
-    if (composing.current || !el || committed.current || !box.current?.contains(document.activeElement)) return;
+    const active = document.activeElement;
+    if (composing.current || !el || committed.current || !(active instanceof HTMLElement) || !box.current?.contains(active)) return;
     committed.current = true;
     const raw = value.trim();
-    el.blur();
+    active.blur();
     const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
     if (!c) return;
     const at = opensAtChange(changeOf(r), mods);
@@ -179,10 +199,6 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
           class={focused ? "" : "idle"}
           onFocus={(e) => { composing.current = false; setComposingText(false); committed.current = false; clearTimeout(blurTimer.current); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
-          onBlur={() => {
-            clearTimeout(blurTimer.current);
-            blurTimer.current = setTimeout(() => { setFocused(false); setEdited(false); }, 120);
-          }}
           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
           onCompositionStart={() => { composing.current = true; setComposingText(true); }}
           onCompositionEnd={(e) => {
