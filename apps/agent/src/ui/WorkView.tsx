@@ -282,7 +282,7 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
  * firing (its results rule applies); Dismiss drops it. Shown in any workspace, team or personal.
  */
 export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
-  const [runs, setRuns] = useState<ScheduledRun[]>([]);
+  const [{ runs, loadedRevision }, setQueue] = useState<{ runs: ScheduledRun[]; loadedRevision: number }>({ runs: [], loadedRevision: 0 });
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
   const [failure, setFailure] = useState<string>();
@@ -298,11 +298,11 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     try {
       const latest = await c.scheduledRuns();
       if (!live.current || revision !== readRevision.current) return;
-      setRuns(latest);
+      setQueue({ runs: latest, loadedRevision: revision });
       setLoadFailed(false);
     } catch {
       if (!live.current || revision !== readRevision.current) return;
-      setRuns([]);
+      setQueue({ runs: [], loadedRevision: revision });
       setLoadFailed(true);
     } finally {
       if (live.current && revision === readRevision.current) setChecking(false);
@@ -311,7 +311,7 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
   useEffect(() => { void load(); return () => { readRevision.current++; }; }, [bots]);
   if (!bots && !runs.length && !failure && !loadFailed) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
-    if (!live.current || acting.current || loadFailed || checking) return;
+    if (!live.current || acting.current || loadFailed || checking || loadedRevision !== readRevision.current) return;
     acting.current = true;
     setBusy(true);
     setFailure(undefined);
