@@ -1,7 +1,7 @@
 // Publishes the Agent's chats and live runs to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and answers what the
 // person does there: `sidebar.activate` opens a chat (or a run's chat), `sidebar.action` manages chats or stops a run.
 import type { Mini, SidebarEntry } from "@mini/sdk";
-import { roomOfContext, writeRoom } from "../core/memory/rooms";
+import { runMayName } from "../core/kinFound";
 import { placeActions, placeStateOf, spotOf, type PlaceState } from "../core/place";
 import type { ConversationSummary, Run } from "../core/types";
 import { forgetSpot, goBack, keepSpot, pinChat, placesFor } from "./chatPlace";
@@ -59,8 +59,6 @@ const MAX_FOUND_TITLE = 120;
 /** The part of a run the found rows read. */
 export type FoundRun = Pick<Run, "id" | "conversationId" | "sources" | "files" | "context" | "steps" | "startedAt" | "endedAt" | "tabId">;
 
-const recOf = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
-const marksPrivate = (v: unknown) => { const r = recOf(v); return !!r && (r.private === true || r.incognito === true); };
 const clipTitle = (t: string) => { const s = t.replace(/\s+/g, " ").trim(); return s.length > MAX_FOUND_TITLE ? `${s.slice(0, MAX_FOUND_TITLE - 1)}…` : s; };
 /** A web address as a found row keeps it: http(s) only, origin and path (no query or fragment, which can hold tokens). */
 function pageOf(url: string): { url: string; host: string } | undefined {
@@ -77,9 +75,7 @@ function pageOf(url: string): { url: string; host: string } | undefined {
  */
 export function runMayShare(run: FoundRun): boolean {
   // A run in the hallway read only what belongs to no Room, so its findings may cross like a run with no Room.
-  if (writeRoom(roomOfContext(run.context))) return false;
-  if (marksPrivate(run.context)) return false;
-  return !(run.steps ?? []).some((s) => s.kind === "tool" && (marksPrivate(s.input) || marksPrivate(s.output)));
+  return runMayName(run);
 }
 
 /**
