@@ -248,7 +248,6 @@ fn too_large(max_bytes: u64) -> ChannelError {
 /// folder is read against that folder, and a file is opened only if, with every link followed, it is
 /// inside the `Attachments` folder there. No error says where the file is.
 fn file_bytes(database: &Path, guid: &str, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
-    use std::io::{ErrorKind, Read};
     let transient = |message: &str| ChannelError::Transient(message.to_owned());
     let (filename, declared) = {
         let connection = open(database)?;
@@ -278,22 +277,50 @@ fn file_bytes(database: &Path, guid: &str, max_bytes: u64) -> Result<Vec<u8>, Ch
     if !path.is_absolute() {
         return Err(transient(ELSEWHERE));
     }
-    let unread = |error: std::io::Error| transient(if error.kind() == ErrorKind::NotFound { NOT_ON_THIS_MAC } else { UNREADABLE });
     // With `..` and every link resolved, so a path that only looks as if it were inside is seen for what it is.
     let root = messages.join(ATTACHMENTS).canonicalize().map_err(unread)?;
     let path = path.canonicalize().map_err(unread)?;
     if !path.starts_with(&root) {
         return Err(transient(ELSEWHERE));
     }
-    // A plain file, asked before it is opened: opening anything else could wait for ever.
-    if !std::fs::symlink_metadata(&path).map_err(unread)?.is_file() {
-        return Err(transient(UNREADABLE));
+    read_capped(open_plain(&path, max_bytes)?, max_bytes)
+}
+
+/// No error says where the file is, or what the system said of it.
+fn unread(error: std::io::Error) -> ChannelError {
+    ChannelError::Transient(if error.kind() == std::io::ErrorKind::NotFound { NOT_ON_THIS_MAC } else { UNREADABLE }.to_owned())
+}
+
+/// Open the plain file at `path`, which was just found to be inside Messages' folder, refusing one longer
+/// than `max_bytes`.
+///
+/// The path is opened once, and what it is and how long it is are asked of the open file, never of the path
+/// again: whatever replaces the file after the check is then either what is judged here or not opened. A link
+/// put where the file was is not followed (`O_NOFOLLOW`), and a pipe put there does not hold the open until
+/// somebody writes to it (`O_NONBLOCK`, which changes nothing for a plain file): neither is a plain file, so
+/// both are refused. A folder above the file that is swapped for a link is still followed.
+fn open_plain(path: &Path, max_bytes: u64) -> Result<std::fs::File, ChannelError> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let file = std::fs::File::open(&path).map_err(unread)?;
-    let size = file.metadata().map_err(unread)?.len();
-    if size > max_bytes {
+    let file = options.open(path).map_err(unread)?;
+    let found = file.metadata().map_err(unread)?;
+    if !found.is_file() {
+        return Err(ChannelError::Transient(UNREADABLE.to_owned()));
+    }
+    if found.len() > max_bytes {
         return Err(too_large(max_bytes));
     }
+    Ok(file)
+}
+
+/// The bytes of `file`, refusing one longer than `max_bytes`.
+fn read_capped(file: std::fs::File, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
+    use std::io::Read;
     // One byte more than is allowed, so a file that grew since it was measured is caught.
     let mut bytes = Vec::new();
     file.take(max_bytes.saturating_add(1)).read_to_end(&mut bytes).map_err(unread)?;
@@ -931,6 +958,53 @@ mod tests {
         // `..` that comes back inside is inside.
         rig.kept_at("at_0_BACK", Some("~/Library/Messages/Attachments/ab/../ab/11/at_0_AAAA/in.txt"), 6);
         assert_eq!(rig.fetch("at_0_BACK", 1024).await.unwrap(), b"inside");
+    }
+
+    /// What is opened is the path that was checked and nothing a link at its end points to: a file swapped
+    /// for a link after the check is refused, not followed.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_where_the_file_was_checked_is_not_followed() {
+        let rig = rig();
+        rig.store("at_0_AAAA", "in.txt", b"inside");
+        let folder = rig.messages().join("Attachments/ab/11/at_0_AAAA");
+        std::fs::write(rig.messages().join("secret.txt"), b"outside").unwrap();
+        for (name, target) in [("out.txt", rig.messages().join("secret.txt")), ("same.txt", folder.join("in.txt")), ("gone.txt", folder.join("nothing"))] {
+            std::os::unix::fs::symlink(target, folder.join(name)).unwrap();
+            assert_eq!(open_plain(&folder.join(name), 1024).map(drop), Err(ChannelError::Transient(UNREADABLE.into())), "{name}");
+        }
+        assert_eq!(read_capped(open_plain(&folder.join("in.txt"), 1024).unwrap(), 1024).unwrap(), b"inside");
+    }
+
+    /// A pipe with nobody writing to it would hold an ordinary open for ever.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_where_the_file_was_checked_is_refused_without_waiting() {
+        let rig = rig();
+        rig.store("at_0_AAAA", "in.txt", b"inside");
+        let pipe = rig.messages().join("Attachments/ab/11/at_0_AAAA/pipe");
+        let c_path = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+        let (done, opened) = std::sync::mpsc::channel();
+        // On its own thread, which is left behind if the open never returns.
+        std::thread::spawn(move || done.send(open_plain(&pipe, 1024).map(drop)));
+        let opened = opened.recv_timeout(Duration::from_secs(5)).expect("opening a pipe must not wait for a writer");
+        assert_eq!(opened, Err(ChannelError::Transient(UNREADABLE.into())));
+    }
+
+    #[test]
+    fn a_file_that_grows_after_it_was_measured_is_cut_off_and_refused() {
+        use std::io::Write;
+        let rig = rig();
+        rig.store("at_0_AAAA", "log.txt", b"12345");
+        let path = rig.messages().join("Attachments/ab/11/at_0_AAAA/log.txt");
+        // Measured at five bytes, under the cap of eight; then it grows.
+        let file = open_plain(&path, 8).unwrap();
+        std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(&[b'x'; 4096]).unwrap();
+        assert_eq!(read_capped(file, 8), Err(ChannelError::Transient("the Messages file is larger than 8 bytes".into())));
+        // One that is over the cap when it is opened is refused there, and exactly the cap is read.
+        assert_eq!(open_plain(&path, 4100).map(drop), Err(ChannelError::Transient("the Messages file is larger than 4100 bytes".into())));
+        assert_eq!(read_capped(open_plain(&path, 4101).unwrap(), 4101).unwrap().len(), 4101);
     }
 
     #[tokio::test]
