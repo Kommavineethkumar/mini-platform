@@ -270,7 +270,7 @@ impl ChannelAdapter for Discord {
     }
 
     /// One message with the file attached and the caption, if any, as its text. Discord refuses a file
-    /// larger than the channel allows (10 MiB where nothing raises it) with HTTP 413.
+    /// larger than the channel allows with HTTP 413.
     fn send_file<'a>(&'a self, token: &'a str, chat_id: &'a str, file: FileOut<'a>) -> BoxFut<'a, ()> {
         Box::pin(async move {
             let path = ["channels", channel(chat_id)?, "messages"];
