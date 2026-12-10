@@ -1422,6 +1422,8 @@ describe("a facilitated workshop", () => {
     await a.click("Publish decision and tasks");
     await vi.waitFor(() => expect(a.text()).toContain("Fixture was never delivered"));
     await a.click("Check publication");
+    // The receipt lookup hashes the decision and asks Portal twice; Review retry appears when it answers, not on a clock.
+    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
     await a.click("Review retry");
     const obsolete = must(a.button("Confirm retry"), "review confirm");
     await act(() => { must(a.button("Cancel retry"), "review cancel").click(); obsolete.click(); });
@@ -1536,7 +1538,7 @@ describe("a facilitated workshop", () => {
     const again = await join(net, "admin", asha, board.request);
     expect(board.checks()).toBe(0);
     await again.click("Check publication");
-    await tick(40);
+    await vi.waitFor(() => expect(b.text()).toContain('Decision "An onboarding checklist" is task tsk_3'));
     expect(board.tasks.map((t) => t.title)).toEqual(["Write the checklist copy", "Put it in the first-run flow", "An onboarding checklist"]);
     expect(sessionIn(net)!.publication).toMatchObject({ state: "published", decisionTask: { id: "tsk_3" }, tasks: [{ id: "tsk_1" }, { id: "tsk_2" }] });
     expect(b.text()).toContain('Decision "An onboarding checklist" is task tsk_3');
@@ -1742,6 +1744,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
 
     upstream = url;
     await a.click("Check publication");
+    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
     await a.click("Review retry");
     expect(sent).toHaveLength(1);
     await a.click("Confirm retry");
