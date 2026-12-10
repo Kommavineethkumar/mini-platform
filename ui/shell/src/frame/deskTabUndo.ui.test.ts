@@ -177,6 +177,19 @@ describe("Undo of a finished move", () => {
     expect(invoked).toHaveLength(1);
   });
 
+  it("the lab turned off with Undo on offer: nothing offered, ⌘Z and the command bar do nothing", async () => {
+    outputs["notes.appendLine.v1"] = { undo: { action: "notes.revisions.restore.v1", input: { id: "n_1", expectedUpdatedAt: 5 }, title: "Put the list back as it was" } };
+    await moveOnce();
+    expect(deskTabUndo.value?.ok).toBe(true);
+    invoked = [];
+    act(() => { labDeskTab.value = false; });
+    expect(deskTabUndo.value).toBeNull();
+    expect(deskTabDone.value).toBeNull();
+    expect(paletteCommands().filter((c) => c.name.startsWith("desktab."))).toEqual([]);
+    expect(await undoDeskTab()).toBe(false);
+    expect(invoked).toEqual([]);
+  });
+
   it("⌘Z undoes while the Done line shows, but not from a text field; the command bar's row does the same", async () => {
     outputs["notes.appendLine.v1"] = { undo: { action: "notes.revisions.restore.v1", input: { id: "n_1" } } };
     await moveOnce();

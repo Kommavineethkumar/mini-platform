@@ -6,6 +6,7 @@
   z-index: 65; /* style-ok: over panes, sheets and dialogs so it is where you look, under menus (70) and toasts (80) */
   transition: transform var(--dur-fast) var(--ease-linear); }
 .ptail[data-parked] { transition: transform var(--dur-base) var(--ease); }
+:root:has(.mini-dialog) .ptail { z-index: 39; /* style-ok: under a dialog's scrim (40), as the toasts go: an approval card is never covered, or clicked through, by the tail */ }
 .ptail-pill { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default;
   display: inline-flex; align-items: center; gap: var(--sp-15); max-width: min(320px, calc(100vw - 2 * var(--sp-2)));
   min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-25); border-radius: var(--r-pill);

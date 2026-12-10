@@ -13,7 +13,7 @@ import { labPoint, labPointLive, resetLabsForTest } from "../../state/labs";
 import { api } from "../../api/client";
 import { pointPhase, pointUndo, resetPointForTests, startPointing } from "./point";
 import { resetPointFrameForTests } from "./pointFrame";
-import { GUARD_WORDS, HELD_SETTINGS, appControlKind, appPartValues, controlValue, heldReason, resetPointAppControlsForTests, valueWords } from "./pointAppControls";
+import { GUARD_WORDS, HELD_SETTINGS, appControlKind, appPartValues, controlValue, heldReason, heldWords, resetPointAppControlsForTests, valueWords } from "./pointAppControls";
 import PointOverlay from "./PointOverlay";
 
 vi.mock("../../api/client", async (orig) => {
@@ -150,7 +150,15 @@ describe("the model", () => {
     expect(appControlKind(NOTES, { key: "sort", title: "Sort notes by", type: "enum", options: ["recent", "title"] })).toBe("select");
     expect(appControlKind(EDITOR, { key: "wrapLines", title: "Wrap long lines", description: "Long lines wrap at the edge of the editor instead of scrolling sideways.", type: "boolean" })).toBe("switch");
     expect(appControlKind(BROWSER, { key: "tabStrip", title: "Tab strip inside the Browser", description: "Auto shows a compact strip only while Mini's sidebar is hidden.", type: "enum", options: ["auto", "always", "never"] })).toBe("select");
-    expect(appControlKind(BROWSER, { key: "searchEngine", title: "Search engine", type: "enum", options: ["duckduckgo", "google"] })).toBe("select");
+    // Plainly worded, and still guards: where searches go, what reaches the clipboard or a paired phone, when the microphone hears.
+    expect(appControlKind(BROWSER, { key: "searchEngine", title: "Search engine", type: "enum", options: ["duckduckgo", "google"] })).toBeUndefined();
+    expect(heldReason("dev.mini.terminal", { key: "copyOnSelect", title: "Copy on select" })).toBe("guard");
+    expect(heldReason("dev.mini.remote", { key: "showTopbarActivities", title: "Show top-bar alerts & activities" })).toBe("guard");
+    expect(heldReason("dev.mini.voice", { key: "noiseGate", title: "Ignore noise and echo" })).toBe("guard");
+    // An app that is not Mini's own words its own settings: none change in place, however plain they read.
+    expect(heldReason("com.example.board", { key: "tidy", title: "Tidy mode" })).toBe("theirs");
+    expect(appControlKind("com.example.board", { key: "tidy", title: "Tidy mode", type: "boolean" })).toBeUndefined();
+    expect(heldWords("theirs", "Board")).toBe("Changes only in Board settings, because Mini cannot tell from its name alone what it decides.");
   });
 
   it("reads a value as the control holds it, falling back to the default", () => {

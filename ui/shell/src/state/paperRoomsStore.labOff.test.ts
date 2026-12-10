@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { columns, type ViewItem } from "./layout";
 import { SAVE_DELAY, __resetRoomsForTests, currentRoomId, enterRoom, leaveRoom, roomsState, saveAsRoom } from "./roomsStore";
 import { apps, layout, peerWindows, toasts, winW } from "./store";
-import { PAPER_KEY, askPending, paper, resetPaperForTest } from "./passingPaper";
+import { PAPER_KEY, askPending, crossedOpen, paper, passDialogFor, resetPaperForTest } from "./passingPaper";
 import {
   LIVE_KEY, PRESENCE_KEY, __resetPaperRoomsForTests, askBackHere, askedHere, borrowed, callOffHere, giveBackHere, keepHere, lendToWindow, lentOut, passProblem, passToRoom, passToWindow, reconcilePaper,
 } from "./paperRoomsStore";
@@ -354,5 +354,18 @@ describe("what is reachable while the lab is off", () => {
     turnOff();
     must(t.onAction)();
     expect(currentRoomId.value).toBe(birch);
+  });
+});
+
+describe("the lab goes off with its dialog open", () => {
+  it("closes Pass this pane and What crossed for good: neither comes back with the switch", () => {
+    passDialogFor.value = { pane: { key: "n1", appId: "notes", viewId: "main", title: "Notes" }, to: { roomId: birch } };
+    crossedOpen.value = true;
+    labPaper.value = false;
+    expect(passDialogFor.value).toBeNull();
+    expect(crossedOpen.value).toBe(false);
+    turnOn();
+    expect(passDialogFor.value).toBeNull();
+    expect(crossedOpen.value).toBe(false);
   });
 });

@@ -90,6 +90,9 @@ export function controlsFor(i: ControlsInput): Control[] {
   return out;
 }
 
+/** Said with a pause that reached a run with no view: the Agent can hold such a run for a few minutes only (its `headless` answer). */
+export const CC_HEADLESS_NOTE = "A run with no view stays paused for a few minutes at most, then it stops.";
+
 /** What the live region says after a press. */
 export function pausedNote(asked: number, failed: number): string {
   if (!asked) return "No Agent run is working.";

@@ -307,13 +307,39 @@ try {
       quiet("baton");
     });
 
+    await check("baton: an edit still waiting is there after a reload, and History marks the Agent's text as held", async () => {
+      const mine = await ta.inputValue();
+      await openShell();
+      await labReads("baton", true);
+      await openNote("Baton plan");
+      await marker.waitFor();
+      assert.equal((await marker.textContent()).trim(), "1 Agent edit waiting", "a reload keeps the waiting edit");
+      assert.equal(await ta.inputValue(), mine, "after a reload the note is still the person's");
+      const histButton = notes.getByRole("button", { name: "History", exact: true });
+      await histButton.click();
+      const hist = notes.locator("#note-history");
+      await hist.waitFor();
+      // The scrubber shows the summary of the step it is on; walk back by keyboard until a step says "held".
+      const slider = hist.getByRole("slider").first();
+      await slider.focus();
+      let found = false;
+      for (let i = 0; i < 12 && !found; i++) {
+        found = /held, from the Agent/.test((await hist.textContent()) ?? "");
+        if (!found) { await page.keyboard.press("ArrowLeft"); await delay(150); }
+      }
+      assert.ok(found, `History names the held text: ${(await hist.textContent())?.slice(0, 300)}`);
+      await snap(page, "r15a-baton-6b-reload-held-history");
+      await histButton.click();
+      await until("History to close", async () => (await histButton.getAttribute("aria-pressed")) === "false");
+    });
+
     await check("baton off with an edit waiting: it is set aside out loud, never put in, and the line is gone", async () => {
       const mine = await ta.inputValue();
       const theirs = "Baton plan\noat milk\nfree-range eggs\ngreen tea\njam\nsalt\npepper";
       await setLab("baton", false);
       const toast = page.locator(".mini-toast").filter({ hasText: "set aside" });
       await toast.waitFor();
-      assert.match(await toast.textContent(), /1 Agent edit was set aside, not put in\. It is in that note's History\./);
+      assert.match(await toast.textContent(), /1 Agent edit was set aside, not put in\. It waits with that note on this device, and is in its History\./);
       await snap(page, "r15a-baton-7-off-set-aside");
       await openNote("Baton plan");
       assert.equal(await strip.count(), 0, "off: the line is gone");
@@ -327,6 +353,15 @@ try {
       assert.equal(await strip.count(), 0, "off after a reload: no line");
       assert.equal(await ta.inputValue(), mine);
       await snap(page, "r15a-baton-8-off-reload");
+    });
+
+    await check("baton: an edit set aside by turning it off waits with the note, and is back once it is on again", async () => {
+      await setLab("baton", true);
+      await openNote("Baton plan");
+      await marker.waitFor();
+      assert.equal((await marker.textContent()).trim(), "1 Agent edit waiting", "the set-aside edit waits again");
+      await snap(page, "r15a-baton-9-on-again");
+      await setLab("baton", false);
     });
   }
 

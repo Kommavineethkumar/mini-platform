@@ -455,6 +455,21 @@ it("no ring and no mark when the app says nothing (the switch is off) or the pag
   expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
 });
 
+// An app can say an item is an empty place (the Browser's extension-shaped hole, Labs): the band draws that one dashed, and only that one.
+it("draws a hollow item with the hollow class, keeps its name and press, and leaves every other item as it was", () => {
+  show({ mode: 1, items: [web] });
+  const hole = { id: "exthole", title: "An extension would fill this place. Show what in Mini does the same job", icon: "puzzle", default: "band", text: "Extension" };
+  publish("b1", state({ items: [{ id: "bookmark", title: "Bookmark this page", icon: "star", default: "band" }, { ...hole, hollow: true }] }));
+  const piece = must(q<HTMLButtonElement>('[data-item="exthole"]'));
+  expect(piece.classList.contains("hollow")).toBe(true);
+  expect(piece.getAttribute("aria-label")).toBe(hole.title);
+  expect(must(q<HTMLButtonElement>('[data-item="bookmark"]')).classList.contains("hollow")).toBe(false);
+  act(() => piece.click());
+  expect(calls("toolbar.item").length).toBe(1);
+  publish("b1", state({ items: [hole] }));
+  expect(must(q<HTMLButtonElement>('[data-item="exthole"]')).classList.contains("hollow")).toBe(false);
+});
+
 it("retires the old address draft when a themed band follows another Browser pane", () => {
   const el = document.createElement("div");
   document.body.append(el);
