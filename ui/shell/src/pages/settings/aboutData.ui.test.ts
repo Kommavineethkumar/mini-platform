@@ -12,6 +12,9 @@ import { status } from "../../state/store";
 
 let root: HTMLElement;
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
+const q = (sel: string) => root.querySelector<HTMLElement>(sel);
+const text = (sel: string) => q(sel)?.textContent ?? "";
+const click = (sel: string) => q(sel)?.click();
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
 const buttonsIn = (row: string) => [...root.querySelectorAll<HTMLElement>(`[data-setting="${row}"] button`)].map((b) => b.textContent?.trim());
 const setStatus = (profile: string | undefined, relaySession?: string) => {
@@ -37,30 +40,30 @@ it("shows the profile folder the host reports, where it came from, and the log f
   setStatus("/home/ana/.local/share/mini");
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
-  expect(root.querySelector('[data-path="profile"]')!.textContent).toBe("/home/ana/.local/share/mini");
-  expect(root.querySelector('[data-setting="data-location"]')!.textContent).toContain("one folder on this computer");
-  expect(root.querySelector('[data-setting="data-profile"]')!.textContent).toContain("This is the usual place");
-  expect(root.querySelector('[data-path="logs"]')!.textContent).toBe("/home/ana/.local/state/mini/logs");
+  expect(text('[data-path="profile"]')).toBe("/home/ana/.local/share/mini");
+  expect(text('[data-setting="data-location"]')).toContain("one folder on this computer");
+  expect(text('[data-setting="data-profile"]')).toContain("This is the usual place");
+  expect(text('[data-path="logs"]')).toBe("/home/ana/.local/state/mini/logs");
 });
 
 it("says a folder outside the usual place was chosen at start", async () => {
   setStatus("/srv/mini-home");
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
-  expect(root.querySelector('[data-setting="data-profile"]')!.textContent).toContain("MINI_HOME or --profile");
+  expect(text('[data-setting="data-profile"]')).toContain("MINI_HOME or --profile");
 });
 
 it("copies exactly the reported path and says so", async () => {
   setStatus("/Users/ana/Library/Application Support/Mini");
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
-  await act(async () => { root.querySelector<HTMLButtonElement>('[data-setting="data-profile"] button')!.click(); });
+  await act(async () => { click('[data-setting="data-profile"] button'); });
   await settle();
   expect(deps.copied).toEqual(["/Users/ana/Library/Application Support/Mini"]);
-  expect(root.querySelector('[role="status"]')!.textContent).toBe("Copied the profile folder path.");
+  expect(text('[role="status"]')).toBe("Copied the profile folder path.");
   // A Mac path gets Mac words, whatever the shell said.
-  expect(root.querySelector('[data-setting="data-location"]')!.textContent).toContain("this Mac");
-  expect(root.querySelector("[data-steps]")!.textContent).toContain("Go to Folder");
+  expect(text('[data-setting="data-location"]')).toContain("this Mac");
+  expect(text("[data-steps]")).toContain("Go to Folder");
 });
 
 it("says when copying fails", async () => {
@@ -68,9 +71,9 @@ it("says when copying fails", async () => {
   deps.copy = vi.fn(async () => { throw new Error("blocked"); });
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
-  await act(async () => { root.querySelector<HTMLButtonElement>('[data-setting="data-profile"] button')!.click(); });
+  await act(async () => { click('[data-setting="data-profile"] button'); });
   await settle();
-  expect(root.querySelector('[role="status"]')!.textContent).toBe("Mini could not copy the profile folder path.");
+  expect(text('[role="status"]')).toBe("Mini could not copy the profile folder path.");
 });
 
 it("offers Show in folder only for the log folder, through the host's existing reveal route", async () => {
@@ -79,10 +82,10 @@ it("offers Show in folder only for the log folder, through the host's existing r
   await settle();
   expect(buttonsIn("data-profile")).toEqual(["Copy path"]);
   expect(buttonsIn("data-logs")).toEqual(["Copy path", "Show in folder"]);
-  await act(async () => { button("Show in folder")!.click(); });
+  await act(async () => { button("Show in folder")?.click(); });
   await settle();
   expect(deps.revealed).toBe(1);
-  await act(async () => { root.querySelectorAll<HTMLButtonElement>('[data-setting="data-logs"] button')[0]!.click(); });
+  await act(async () => { root.querySelectorAll<HTMLButtonElement>('[data-setting="data-logs"] button')[0]?.click(); });
   await settle();
   expect(deps.copied).toEqual(["/home/ana/.local/state/mini/logs"]);
 });
@@ -92,9 +95,9 @@ it("shows the host's message when the folder cannot be opened", async () => {
   deps.revealLogs = vi.fn(async () => { throw new Error("This computer cannot open a folder window from Mini."); });
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
-  await act(async () => { button("Show in folder")!.click(); });
+  await act(async () => { button("Show in folder")?.click(); });
   await settle();
-  expect(root.querySelector('[role="status"]')!.textContent).toContain("cannot open a folder window");
+  expect(text('[role="status"]')).toContain("cannot open a folder window");
 });
 
 it("leaves the log row out when the host reports no log folder, and the steps do not mention one", async () => {
@@ -103,15 +106,15 @@ it("leaves the log row out when the host reports no log folder, and the steps do
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
   expect(root.querySelector('[data-setting="data-logs"]')).toBeNull();
-  expect(root.querySelector("[data-steps]")!.textContent).not.toContain("log folder");
+  expect(text("[data-steps]")).not.toContain("log folder");
 });
 
 it("explains uninstall and removal by hand, with no Delete data button", async () => {
   setStatus("/home/ana/.local/share/mini");
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
-  expect(root.querySelector('[data-setting="data-uninstall"]')!.textContent).toContain("Uninstalling Mini keeps this folder");
-  const del = root.querySelector('[data-setting="data-delete"]')!.textContent!;
+  expect(text('[data-setting="data-uninstall"]')).toContain("Uninstalling Mini keeps this folder");
+  const del = text('[data-setting="data-delete"]');
   expect(del).toContain("Mini has no Delete data button");
   expect(del).toContain("cannot be undone");
   expect(root.querySelectorAll("[data-steps] li").length).toBe(5);
@@ -136,17 +139,17 @@ it("over Relay names the computer Mini runs on and offers no window on it", asyn
   setStatus("/home/ana/.local/share/mini", "rs_1");
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
-  expect(root.querySelector('[data-setting="data-location"]')!.textContent).toContain("the computer Mini runs on");
+  expect(text('[data-setting="data-location"]')).toContain("the computer Mini runs on");
   expect(button("Show in folder")).toBeUndefined();
 });
 
 it("Privacy points to the section in About", () => {
   const navigate = vi.fn();
   act(() => render(h(DataLocationLink, { navigate }), root));
-  expect(root.querySelector('[data-setting="data-location-link"]')!.textContent).toContain("Where your data lives");
-  act(() => button("Show in About")!.click());
+  expect(text('[data-setting="data-location-link"]')).toContain("Where your data lives");
+  act(() => button("Show in About")?.click());
   expect(navigate).toHaveBeenCalledWith("settings", { section: "about", row: "data-location" });
-  act(() => render(h(DataLocationLink, {}), root));
+  act(() => render(h(DataLocationLink, { navigate: undefined }), root));
   expect(root.textContent).toContain("Settings › About");
 });
 
@@ -160,5 +163,5 @@ it("Settings lights the row a link names when the route changes, not only on a s
   await settle();
   const row = root.querySelector('[data-setting="data-location"]');
   expect(row).not.toBeNull();
-  expect(row!.classList.contains("set-flash")).toBe(true);
+  expect(row?.classList.contains("set-flash")).toBe(true);
 });
