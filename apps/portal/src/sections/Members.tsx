@@ -333,9 +333,12 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       && me.orgs.some((entry) => bare(entry.id) === org && can(entry.role, "members.manage"));
   };
   const close = () => {
-    if (running.current) return;
+    if (running.current || disposed.current) return;
     if (checkOnly) { setSaved(null); setChecks({}); setSendError(null); }
-    else onClose();
+    else {
+      disposed.current = true;
+      onClose();
+    }
   };
   const begin = () => {
     if (running.current || !isCurrent()) return false;
