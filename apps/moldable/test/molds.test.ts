@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyChanges, cleanChanges, clauses, dayOf, hunkPreview, moldTalkOn, nextChangeId, numberOf, passes, propose, suggestions, type Change, type Mold, type Still } from "../src/core/molds";
+import { applyChanges, cellBar, cleanChanges, clauses, dayOf, hunkPreview, moldTalkOn, nextChangeId, numberOf, passes, propose, suggestions, type Change, type Mold, type Still } from "../src/core/molds";
 import { Session } from "../src/core/session";
 import { bars, list, table, tree, type TreeNode, type ViewSpec } from "../src/core/views";
 
@@ -260,6 +260,108 @@ describe("grouping a table", () => {
     expect(propose("sort by total, highest first", grouped, TODAY).notUnderstood[0].why).toBe("the view already looks like that");
     const [sort] = propose("sort by total", grouped, TODAY).hunks;
     expect(need(hunkPreview(grouped, sort, TODAY), "preview").summary).toBe("The same 4 rows, in a new order within each group.");
+  });
+});
+
+describe("ordering a table's groups", () => {
+  const group = (column: string, order?: { by: "name" | "size"; dir: "asc" | "desc" }): Change => ({ id: "c1", says: "g", part: "Rows", mold: { op: "group", column, ...(order ? { order } : {}) } });
+  const order = (by: "name" | "size", dir: "asc" | "desc"): Change => ({ id: "c2", says: "o", part: "Rows", mold: { op: "groupOrder", by, dir } });
+  const keys = (t: ViewSpec) => (asTable(t).groups ?? []).map((g) => g.key);
+  const withEmpty = table([...tasks, { title: "Plan", owner: "", status: "open", due: "2026-12-30", total: 10 }, { title: "Tidy", owner: "", status: "open", due: "2026-12-31", total: 5 }, { title: "Mop", owner: "", status: "open", due: "2026-12-31", total: 1 }]) as Table;
+
+  it("orders groups by size or by value either way, ties A to Z and the empty value always last", () => {
+    expect(keys(applyChanges(spec, [group("owner"), order("size", "desc")], TODAY))).toEqual(["Maya", "Dev", "Iris"]);
+    expect(keys(applyChanges(spec, [group("owner"), order("size", "asc")], TODAY))).toEqual(["Dev", "Iris", "Maya"]);
+    expect(keys(applyChanges(spec, [group("owner"), order("name", "desc")], TODAY))).toEqual(["Maya", "Iris", "Dev"]);
+    // A to Z is how groups come, so it is no order at all.
+    const az = asTable(applyChanges(spec, [group("owner"), order("size", "desc"), order("name", "asc")], TODAY));
+    expect(az.groupOrder).toBeUndefined();
+    expect(keys(az)).toEqual(["Dev", "Iris", "Maya"]);
+    // The empty group (three rows here, the biggest) still comes last.
+    expect(keys(applyChanges(withEmpty, [group("owner"), order("size", "desc")], TODAY))).toEqual(["Maya", "Dev", "Iris", ""]);
+    // Rows stay with their group; a later sort still sorts within each group, in the groups' order.
+    const sorted = asTable(applyChanges(spec, [group("owner", { by: "size", dir: "desc" }), change({ op: "sort", column: "total", dir: "desc" })], TODAY));
+    expect(sorted.rows.map((r) => r.cells[0])).toEqual(["Ship notes", "Write docs", "Fix login", "Review PR"]);
+    // An order on a table that is not grouped moves nothing.
+    expect(asTable(applyChanges(spec, [order("size", "desc")], TODAY)).rows).toEqual(spec.rows);
+  });
+
+  it("is proposed from \"groups by size\" and \"groups A to Z\", previews the new order, and needs the rows grouped", () => {
+    const grouped = asTable(applyChanges(spec, [group("owner")], TODAY));
+    const [h] = propose("groups by size", grouped, TODAY).hunks;
+    expect(h).toMatchObject({ part: "Rows", says: "Order the groups by size, largest first", mold: { op: "groupOrder", by: "size", dir: "desc" } });
+    const pv = need(hunkPreview(grouped, h, TODAY), "preview");
+    expect(pv.summary).toBe("The same 4 rows; the groups go by size, largest first: Maya (2), Dev (1), Iris (1).");
+    expect(stillTable(pv.after).rows.map((r) => r.group)).toEqual(["Maya", "Maya", "Dev", "Iris"]);
+    expect(propose("smallest groups first", grouped, TODAY).hunks[0].mold).toEqual({ op: "groupOrder", by: "size", dir: "asc" });
+    expect(propose("order the groups Z to A", grouped, TODAY).hunks[0]).toMatchObject({ says: "Order the groups Z to A", mold: { op: "groupOrder", by: "name", dir: "desc" } });
+    expect(propose("groups A to Z", grouped, TODAY).notUnderstood).toEqual([{ text: "groups A to Z", why: "the view already looks like that" }]);
+    expect(propose("groups by size", spec, TODAY).notUnderstood).toEqual([{ text: "groups by size", why: "the rows are not grouped yet: group them by a column first" }]);
+    expect(propose("tidy the groups", grouped, TODAY).notUnderstood[0].why).toBe("it does not say how to order the groups: by size, or A to Z");
+    expect(propose("groups by size", list(["a", "b"]), TODAY).notUnderstood[0].why).toBe("only a table groups its rows under headers");
+  });
+
+  it("goes with the group it orders when both are asked at once, as one change", () => {
+    const p = propose("Group by owner, largest groups first", spec, TODAY);
+    expect(p.notUnderstood).toEqual([]);
+    expect(p.hunks).toHaveLength(1);
+    expect(p.hunks[0]).toMatchObject({ says: 'Group rows by "owner", under a header with a count for each, the groups by size, largest first', mold: { op: "group", column: "owner", order: { by: "size", dir: "desc" } } });
+    expect(need(hunkPreview(spec, p.hunks[0], TODAY), "preview").summary).toBe('The same 4 rows, under 3 headers by "owner": Maya (2), Dev (1), Iris (1).');
+    expect(keys(applyChanges(spec, p.hunks, TODAY))).toEqual(["Maya", "Dev", "Iris"]);
+  });
+
+  it("keeps the order shapes when stored, and drops bad ones", () => {
+    const g: Change = { id: "c1", says: "g", part: "Rows", mold: { op: "group", column: "owner", order: { by: "size", dir: "desc" } } };
+    const o: Change = { id: "c2", says: "o", part: "Rows", mold: { op: "groupOrder", by: "name", dir: "desc" } };
+    const bad = [
+      { ...o, id: "c3", mold: { op: "groupOrder", by: "colour", dir: "desc" } },
+      { ...o, id: "c4", mold: { op: "groupOrder", by: "size" } },
+      { ...g, id: "c5", mold: { op: "group", column: "owner", order: { by: "size", dir: "sideways" } } },
+    ];
+    expect(cleanChanges([g, o, ...bad])).toEqual([g, o]);
+  });
+});
+
+describe("bars in cells", () => {
+  const barsOn = (column: string): Change => ({ id: "c1", says: "b", part: "Style", mold: { op: "bars", column } });
+
+  it("draws a number column as bars scaled to the largest shown, following renames and hides and later filters", () => {
+    const t = asTable(applyChanges(spec, [barsOn("total")], TODAY));
+    expect(t.bars).toEqual([{ column: "total", max: 310 }]);
+    expect(cellBar(t, "total", "310")).toBe(1);
+    expect(cellBar(t, "TOTAL", "155")).toBe(0.5);
+    expect(cellBar(t, "total", "n/a")).toBeUndefined();
+    expect(cellBar(t, "owner", "Maya")).toBeUndefined();
+    // The cells and live values stay as they are: the bar is drawn beside the number.
+    expect(t.rows).toEqual(spec.rows);
+    const renamed = asTable(applyChanges(spec, [barsOn("total"), change({ op: "rename", column: "total", as: "Amount" })], TODAY));
+    expect(renamed.bars).toEqual([{ column: "Amount", max: 310 }]);
+    expect(asTable(applyChanges(spec, [barsOn("total"), change({ op: "hide", column: "total" })], TODAY)).bars).toEqual([]);
+    const filtered = asTable(applyChanges(spec, [barsOn("total"), change({ op: "filter", column: "owner", test: { is: "eq", value: "Iris" }, keep: false })], TODAY));
+    expect(filtered.bars).toEqual([{ column: "total", max: 120 }]);
+    // Asked twice, it is drawn once.
+    expect(asTable(applyChanges(spec, [barsOn("total"), barsOn("Total")], TODAY)).bars).toHaveLength(1);
+  });
+
+  it("is proposed from \"show amounts as bars\" as a Style change, previewed with the bars, and says why it cannot be", () => {
+    const [h] = propose("Show amounts as bars", spec, TODAY).hunks;
+    expect(h).toMatchObject({ part: "Style", says: 'Draw "total" as a small bar in each cell, beside the number', mold: { op: "bars", column: "total" } });
+    const pv = need(hunkPreview(spec, h, TODAY), "preview");
+    expect(pv.summary).toBe('"total" gets a small bar beside each number, scaled to the largest (310); the numbers stay as they are.');
+    expect(stillTable(pv.before).bars).toBeUndefined();
+    expect(stillTable(pv.after).bars).toEqual([{ column: "total", max: 310 }]);
+    expect(propose("draw total as a small bar", spec, TODAY).hunks[0].mold).toEqual({ op: "bars", column: "total" });
+    expect(propose("bars in the total column", spec, TODAY).hunks[0].mold).toEqual({ op: "bars", column: "total" });
+    const drawn = asTable(applyChanges(spec, [h], TODAY));
+    expect(propose("show total as bars", drawn, TODAY).notUnderstood[0].why).toBe("the view already looks like that");
+    expect(propose("show owner as bars", spec, TODAY).notUnderstood[0].why).toBe('"owner" does not hold numbers');
+    const two = table([{ cost: 1, price: 2 }, { cost: 3, price: 4 }]);
+    expect(propose("show it as bars", two, TODAY).notUnderstood[0].why).toBe("it does not say which column to draw as bars");
+    expect(propose("show it as bars", table([{ name: "x" }, { name: "y" }]), TODAY).notUnderstood[0].why).toBe("no column in this view holds numbers");
+    expect(propose("show values as bars", list(["a", "b"]), TODAY).notUnderstood[0].why).toBe("only a table draws bars in its cells");
+    expect(propose("show values as bars", bars([1, 2], (n: number) => n), TODAY).notUnderstood[0].why).toBe("it is a bar chart already");
+    expect(cleanChanges([{ id: "c1", says: "b", part: "Style", mold: { op: "bars" } }])).toBeUndefined();
+    expect(cleanChanges([barsOn("total")])).toEqual([barsOn("total")]);
   });
 });
 

@@ -1067,18 +1067,34 @@ sentence and keeps every number one press away.
 ## Apps that grow (`portal.html`, "Apps that grow"; CRITIQUE row 2/2/4)
 - Switch: Settings › Labs › Apps that grow (`labs.grow`), off by default. Core, because it lives in the shell's Library and sidebar.
   With it off nothing is noted and Library › Installed is the usual table.
-- What Mini notes, on this device only (localStorage `mini.grow`): per app id, day buckets of opens and focused seconds for the
-  last 30 days, when it was last used, when Mini first saw it installed, and a "Not now" until. No titles, pages or content. Opens
+- What Mini notes, on this device only (localStorage `mini.grow`): per app id, day buckets of opens, focused seconds and widget
+  uses for the last 30 days, when it was last used, when Mini first saw it installed, and a "Not now" until. No titles, pages or content. Opens
   come from the same `recordOpen` the host already counts (AK10), through `openTaps`; focus time is credited every 15 s to the app
   whose view has focus while Mini's window is in front (at most 60 s a tick, so sleep never counts). Nothing is noted while Mini is
   locked or when Settings › Privacy › "Suggest widgets from how I use Mini" (the host's own usage counting) is off. Nothing is sent anywhere: not to the host beyond what it already counted, and not to the
   Portal (the hub's admin org-wide view is out of scope and not built).
+- Growth from widget use: a sidebar widget expanded, its Details sheet opened, or one of its buttons run (and not denied) is a widget
+  use, told to this device's listeners through `recordWidgetUse` / `widgetTaps` (state/usage.ts; nothing goes to the host, which keeps
+  no widget counter, and nothing while counting is off). Four widget uses count as one open (`GROW.widgetsPerOpen`), and a use is use:
+  an app kept only for its widget does not fade, wilt or get "Remove it?", and a use lifts a "Not now". A widget's "Open app" or a
+  top-bar chip opens the app, which already counts as an open. The sentence names it ("…opened it 3 times, used it for about 10
+  minutes and used its widgets 4 times in the last 30 days"; once a widget was used, "you haven't used it or its widgets in 2 weeks").
+  Days written before this read back unchanged (a widget count is stored only once there is one).
 - Library › Installed gets Garden | List (Garden first, the choice remembered). Each app is a tile whose size (Small, Medium,
   Large, Very large) follows opens plus focused minutes (5 minutes count as an open) over 30 days; the host's own 7-day counters
   are used when they say more. Unused for 2 weeks a tile fades (icon half grey); for 6 weeks it wilts (grey, dashed, the icon
   droops). Every tile carries one sentence saying why, which is also the tile button's description ("Medium because you opened it
   5 times and used it for about 20 minutes in the last 30 days.", "Small and wilted because you haven't opened it in 7 weeks.").
-  Apps with no window to open neither grow nor wilt, and say so. Updates never reset growth; a fresh install (or a return after a
+  Apps with no window to open neither grow nor wilt, and say so.
+- "Weeks from now" (the hub's slider): a 0 to 8 week slider above the garden (kit `Range`, "Now", "1 week", "3 weeks"). Past now
+  it previews the tiles if use goes on as it is (`projectTile` in state/grow.ts, `growPreview` in growStore.ts): the days the app
+  was used in the last 30 are spread evenly over the days Mini watched, each with that window's average opens, minutes and widget
+  uses, starting after its last use; an app not used in the window stays unused, so it fades and wilts on the live clock; the host's
+  counters are taken as they are. A note says "Preview: the garden in 3 weeks if you keep using your apps as you do now… Nothing is
+  changed or removed.", the list's name says "(preview)", the tiles keep the live order, each says "Would be medium in 4 weeks if you
+  keep using it as you do now, about one day a month." / "Would be small and wilted in 2 weeks if it stays unopened: unused for 7
+  weeks by then.", and no tile offers removal. Back to now (or leaving the page) shows the live garden. It reads the record only:
+  nothing is noted, stored or sent. Updates never reset growth; a fresh install (or a return after a
   removal) keeps its size but starts its idle clock; turning the lab off and on later never counts the gap as unused. Start over
   deletes the record.
 - A wilted app (not required by the organisation, not a developer copy) shows "You haven't opened this in N weeks. Remove it?" with
@@ -1089,13 +1105,14 @@ sentence and keeps every number one press away.
   sentence; the accessible name stays the app's name.
 - Reduced motion (system or `data-motion="reduced"`): no transitions on size or wilting. Forced colours: no grey filter, the nudge
   gets a border.
-- Missing: the hub's org-wide admin view (needs an aggregate endpoint and is deliberately not built); the hub's "weeks from now"
-  demo slider; growth from widget use (an app used only through widgets stays the size its opens give it). Not yet looked at in a
-  running Mini (only in happy-dom).
+- Missing: the hub's org-wide admin view (needs an aggregate endpoint and is deliberately not built); widget use inside the
+  Dashboard app (its own frame) and on the lock screen (nothing is noted while locked) does not count; the sidebar size marks do
+  not follow the preview. Not yet looked at in a running Mini (only in happy-dom).
 - Code: ui/shell/src/state/grow.ts (model), state/growStore.ts (recorder, wired in frame/Frame.tsx), pages/library/Garden.tsx,
   pages/library/index.tsx (Garden | List), pages/library/AppSettings.tsx (`askUninstall`), library.css, frame/Sidebar.tsx +
-  sidebar.css (size mark). Tests: state/grow.test.ts, state/growStore.test.ts, pages/tests/library.grow.ui.test.ts,
-  frame/sidebarGrow.ui.test.ts, state/labs.ui.test.ts.
+  sidebar.css (size mark), state/usage.ts (`recordWidgetUse`, `widgetTaps`), frame/sidebar/Widgets.tsx (where a widget use is
+  told). Tests: state/grow.test.ts, state/growStore.test.ts, pages/tests/library.grow.ui.test.ts (incl. "weeks from now"),
+  pages/tests/widgets.ui.test.ts (widget use told), frame/sidebarGrow.ui.test.ts, state/labs.ui.test.ts.
 
 ## The org at a glance (`portal.html#floor`; CRITIQUE row 3/2/2: Gather.town, Teams Org Insights, Datadog service map)
 
@@ -1293,6 +1310,18 @@ change to that spec, previewed on the same value the Tools surface already previ
     (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y", "where X is over
     N"), mark rows red, orange or green with a word beside the colour (colour is never the only sign; `tone`/`note` on rows,
     drawn by BasicViews' `RowNote`), and show only the first N rows.
+  - Groups' own order: "groups by size" / "largest groups first" / "smallest groups first" / "groups A to Z" / "groups Z to A"
+    (`groupOrder` change, spec `groupOrder`; ties by value A to Z, the empty value always last; A to Z is the default, so it is
+    stored as no order). It needs the rows grouped ("the rows are not grouped yet: group them by a column first"), except in the
+    same request: "Group by owner, largest groups first" is one change, a `group` carrying its `order`. Previewed with the headers
+    in their new order ("the groups go by size, largest first: Maya (2), Dev (1)").
+  - Bars in cells: "show amounts as bars", "draw total as a small bar", "bars in the total column" (`bars` change, a Style part)
+    draws a number column with a small bar before each number, scaled to the largest number in the view after the other changes
+    (spec `bars: [{column, max}]`, `cellBar`). The number stays as text and the bar is `aria-hidden`; forced colours draw it in
+    CanvasText. It follows a rename, goes with a hidden column, is drawn once if asked twice, and says why it cannot be ("\"owner\"
+    does not hold numbers", "it does not say which column to draw as bars", "only a table draws bars in its cells", "it is a bar
+    chart already"). Previewed before and after like the others and accepted on its own (BasicViews `Cell`, used by TableView and
+    the still previews).
   - Group by is real now: rows sit under a header per value (`<tbody>` per group, `th scope="rowgroup"`: "owner: Maya, 2 rows"),
     groups A to Z with an empty value last. The spec carries `groupBy`, each row its `group` and the table `groups` (each group's
     size in the whole view, so a header counts right in a preview or before "Show more"). A grouped table stays grouped: a later
@@ -1315,13 +1344,16 @@ change to that spec, previewed on the same value the Tools surface already previ
 - Model path, not built: Moldable has no agent or model path today. Builder's (`agent.ask.v1`, read mode, dry run) would need
   `actions.invoke` added to Moldable's manifest, a new permission for every install, so it was left for a decision. The proposal
   format (`Change` with a `Mold`) is what a model would have to return, checked by the same `cleanChanges`.
-- Missing: bars-in-cells and other cell styles from the hub's sketch; graph and treemap views (they say so); hiding a list's
-  detail; a group's own sort order ("groups by size"); the ⌘/Ctrl+Shift+K shortcut; the chat docked in the Inspector pane. Not
-  looked at in a running Mini.
-- Code: apps/moldable/src/core/molds.ts (rules, apply, previews, checks), ui/MoldTalk.tsx (`MoldTalk`, `StillView`,
-  `TalkedChanges`), ToolPreview, ToolEditor, Tools, BasicViews (`RowNote`, `GroupHead`, TableView groups, ListView and TreeView
-  marks, TreeView `open`), ChartViews (bar tones and words, `toTable`), core/views.ts (`Tone`, row `tone`/`note`/`group`, table
-  `groupBy`/`groups`, tree `open`), core/session.ts, services.ts (`Labs`), main.tsx, manifest.json (`labsMoldTalk`), styles.css,
+- The hub's ⌘/Ctrl+Shift+K shortcut is deliberately not bound: it is taken twice already. The shell reserves Mod+Shift+K as a
+  global key (sdk/types/shellKeys.ts `SHELL_KEYS`; with labs.bar the bar for the whole window, otherwise ⌘K, forwarded from any app
+  frame), and Moldable's own App.tsx opens Spotter on ⌘/Ctrl+K with or without Shift. Binding it would change one of those; a
+  different key needs a decision. The talk box stays one Tab stop under the view's preview.
+- Missing: other cell styles from the hub's sketch (only bars); graph and treemap views (they say so); hiding a list's detail;
+  a shortcut to the talk box (above); the chat docked in the Inspector pane. Not looked at in a running Mini.
+- Code: apps/moldable/src/core/molds.ts (rules, apply, previews, checks, `cellBar`, `orderWords`), ui/MoldTalk.tsx (`MoldTalk`,
+  `StillView`, `TalkedChanges`), ToolPreview, ToolEditor, Tools, BasicViews (`RowNote`, `GroupHead`, `Cell`, TableView groups and
+  bars, ListView and TreeView marks, TreeView `open`), ChartViews (bar tones and words, `toTable`), core/views.ts (`Tone`,
+  `GroupOrder`, row `tone`/`note`/`group`, table `groupBy`/`groups`/`groupOrder`/`bars`, tree `open`), core/session.ts, services.ts (`Labs`), main.tsx, manifest.json (`labsMoldTalk`), styles.css,
   surfaces.css; ui/shell/src/state/labs.ts, pages/settings/search.ts. Tests: apps/moldable/test/molds.test.ts,
   test/ui-moldtalk.test.tsx, ui/shell/src/state/labs.ui.test.ts.
 

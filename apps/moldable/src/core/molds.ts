@@ -3,12 +3,13 @@
 // A person says how a saved view should change ("put the due date first and make overdue rows red", "sort bars highest first",
 // "open two levels"). This file turns the sentence into small, separate changes (hunks) with a fixed set of local rules: no
 // model, no network. Each change is data, never code: on a table it moves, hides or renames a column, sorts, groups, filters
-// or limits rows, or marks rows with a tone and a word; on a list or a bar chart it sorts, filters, limits or marks the items;
+// or limits rows, orders the groups, draws a number column as small bars in its cells, or marks rows with a tone and a word;
+// on a list or a bar chart it sorts, filters, limits or marks the items;
 // on a tree it opens levels, hides nodes or marks them. A change is only proposed here; the UI shows it before and after, and
 // it is kept only when the person accepts it. Accepted changes live on the tool (`Tool.changes`) and are applied, in order, to
 // the spec the view builds, so each one can be undone on its own. Pure TypeScript with no DOM or host imports, like the rest
 // of `core`.
-import type { Row, Tone, TreeNode, ViewSpec } from "./views";
+import type { GroupOrder, Row, Tone, TreeNode, ViewSpec } from "./views";
 
 export type { Tone };
 
@@ -28,7 +29,11 @@ export type Mold =
   | { op: "hide"; column: string }
   | { op: "rename"; column: string; as: string }
   | { op: "sort"; column: string; dir: "asc" | "desc" }
-  | { op: "group"; column: string }
+  | { op: "group"; column: string; order?: GroupOrder }
+  /** How a grouped table orders its groups: by their value (A to Z is the default) or by their size. */
+  | { op: "groupOrder"; by: GroupOrder["by"]; dir: GroupOrder["dir"] }
+  /** Draw a number column as a small bar in each cell, beside the number. */
+  | { op: "bars"; column: string }
   | { op: "filter"; column: string; test: CellTest; keep: boolean }
   | { op: "mark"; column: string; test: CellTest; tone: Tone; note: string }
   | { op: "limit"; n: number }
@@ -109,13 +114,46 @@ function compareCells(a: string, b: string): number {
 /** Groups in order: by their value (dates, numbers, then text, as a sort would), with an empty value last. */
 const compareGroups = (a: string, b: string): number => (a === "" ? (b === "" ? 0 : 1) : b === "" ? -1 : compareCells(a, b));
 
+/**
+ * Groups in the table's order: by value A to Z unless a change said otherwise (Z to A, largest first, smallest first; groups of
+ * the same size A to Z). The empty value always comes last.
+ */
+function orderGroups(keys: string[], size: (key: string) => number, order: GroupOrder | undefined): string[] {
+  return keys.sort((a, b) => {
+    if (a === "" || b === "") return compareGroups(a, b);
+    if (order?.by === "size") return (order.dir === "asc" ? size(a) - size(b) : size(b) - size(a)) || compareCells(a, b);
+    return order?.dir === "desc" ? compareCells(b, a) : compareCells(a, b);
+  });
+}
+
 /** Rows of a grouped table put back together under their groups, each group keeping its rows' order; sizes are recounted. */
 function regroup(t: Table): Table {
   if (t.groupBy === undefined) return t;
-  const keys = [...new Set(t.rows.map((r) => r.group ?? ""))].sort(compareGroups);
-  const by = new Map<string, TableRow[]>(keys.map((k) => [k, []]));
-  for (const r of t.rows) by.get(r.group ?? "")?.push(r);
+  const by = new Map<string, TableRow[]>();
+  for (const r of t.rows) { const k = r.group ?? ""; const run = by.get(k); if (run) run.push(r); else by.set(k, [r]); }
+  const keys = orderGroups([...by.keys()], (k) => by.get(k)?.length ?? 0, t.groupOrder);
   return { ...t, rows: keys.flatMap((k) => by.get(k) ?? []), groups: keys.map((key) => ({ key, size: by.get(key)?.length ?? 0 })) };
+}
+
+/** Each column drawn as bars gets the largest number in the view now; one no longer in the view (hidden) is dropped. */
+function barMax(t: Table): Table {
+  if (!t.bars?.length) return t;
+  const bars: NonNullable<Table["bars"]> = [];
+  for (const b of t.bars) {
+    const i = columnIndex(t, b.column);
+    if (i < 0) continue;
+    const max = t.rows.reduce((m, r) => Math.max(m, numberOf(r.cells[i] ?? "") ?? 0), 0);
+    bars.push({ column: t.columns[i], max });
+  }
+  return { ...t, bars };
+}
+
+/** The bar of one cell as a share of its column's largest number (0 to 1), or undefined when the cell is not a number. */
+export function cellBar(t: Pick<Table, "bars">, column: string, cell: string): number | undefined {
+  const b = t.bars?.find((x) => lower(x.column) === lower(column));
+  const n = b && numberOf(cell);
+  if (!b || n === undefined) return undefined;
+  return b.max > 0 ? Math.max(0, Math.min(1, n / b.max)) : 0;
 }
 
 /** Consecutive rows that share a group, as a renderer draws them under one header. */
@@ -142,6 +180,11 @@ const columnIndex = (t: Table, name: string): number => t.columns.findIndex((c) 
 function applyOne(t: Table, m: Mold, today: Date): Table {
   if (m.op === "limit") return { ...t, rows: t.rows.slice(0, Math.max(0, m.n)) };
   if (m.op === "expand") return t;
+  if (m.op === "groupOrder") {
+    // A to Z is how groups come anyway, so it is kept as no order at all: asking for it again changes nothing.
+    const { groupOrder: _was, ...rest } = t;
+    return m.by === "name" && m.dir === "asc" ? rest : { ...t, groupOrder: { by: m.by, dir: m.dir } };
+  }
   const i = columnIndex(t, m.column);
   if (i < 0) return t; // the column is gone (renamed or hidden by an earlier change): this change does nothing
   const cellsWith = (row: TableRow, cells: string[]): TableRow => ({ ...row, cells });
@@ -155,16 +198,21 @@ function applyOne(t: Table, m: Mold, today: Date): Table {
       return { ...t, columns: t.columns.filter((_, k) => k !== i), rows: t.rows.map((r) => cellsWith(r, r.cells.filter((_, k) => k !== i))) };
     case "rename": {
       const groupBy = t.groupBy !== undefined && lower(t.groupBy) === lower(t.columns[i]) ? m.as : t.groupBy;
-      return { ...t, columns: t.columns.map((c, k) => (k === i ? m.as : c)), ...(groupBy === undefined ? {} : { groupBy }) };
+      const bars = t.bars?.map((b) => (lower(b.column) === lower(t.columns[i]) ? { ...b, column: m.as } : b));
+      return { ...t, columns: t.columns.map((c, k) => (k === i ? m.as : c)), ...(groupBy === undefined ? {} : { groupBy }), ...(bars ? { bars } : {}) };
     }
+    case "bars":
+      return t.bars?.some((b) => lower(b.column) === lower(t.columns[i])) ? t : { ...t, bars: [...(t.bars ?? []), { column: t.columns[i], max: 0 }] };
     case "sort": {
       const dir = m.dir === "desc" ? -1 : 1;
       // Stable: rows that compare equal keep their order.
       const rows = t.rows.map((r, k) => ({ r, k })).sort((a, b) => dir * compareCells(a.r.cells[i] ?? "", b.r.cells[i] ?? "") || a.k - b.k).map((x) => x.r);
       return { ...t, rows };
     }
-    case "group":
-      return { ...t, groupBy: t.columns[i], rows: t.rows.map((r) => ({ ...r, group: r.cells[i] ?? "" })) };
+    case "group": {
+      const grouped: Table = { ...t, groupBy: t.columns[i], rows: t.rows.map((r) => ({ ...r, group: r.cells[i] ?? "" })) };
+      return m.order ? applyOne(grouped, { op: "groupOrder", ...m.order }, today) : grouped;
+    }
     case "filter":
       return { ...t, rows: t.rows.filter((r) => passes(m.test, r.cells[i], today) === m.keep) };
     case "mark":
@@ -172,12 +220,15 @@ function applyOne(t: Table, m: Mold, today: Date): Table {
   }
 }
 
-/** One change on a table, keeping a grouped table grouped: a later sort sorts within each group, a limit counts in group order. */
-const applyToTable = (t: Table, m: Mold, today: Date): Table => regroup(applyOne(t, m, today));
+/**
+ * One change on a table, keeping a grouped table grouped (a later sort sorts within each group, a limit counts in group order)
+ * and its bars scaled to the largest number shown.
+ */
+const applyToTable = (t: Table, m: Mold, today: Date): Table => barMax(regroup(applyOne(t, m, today)));
 
 /** What each kind of view can take. Anything else stored on a tool is skipped for that kind of view. */
 const ALLOWED: Record<MoldKind, readonly Mold["op"][]> = {
-  table: ["move", "hide", "rename", "sort", "group", "filter", "mark", "limit"],
+  table: ["move", "hide", "rename", "sort", "group", "groupOrder", "bars", "filter", "mark", "limit"],
   list: ["sort", "filter", "mark", "limit"],
   bars: ["sort", "filter", "mark", "limit"],
   tree: ["expand", "filter", "mark"],
@@ -191,7 +242,8 @@ function blocked(kind: MoldKind, m: Mold): string | undefined {
   if (ALLOWED[kind].includes(m.op)) return undefined;
   switch (m.op) {
     case "move": case "hide": case "rename": return `${KIND_NAMES[kind]} has no columns to ${m.op}`;
-    case "group": return "only a table groups its rows under headers";
+    case "group": case "groupOrder": return "only a table groups its rows under headers";
+    case "bars": return kind === "bars" ? "it is a bar chart already" : "only a table draws bars in its cells";
     case "expand": return "only a tree opens to a depth";
     case "sort": return "a tree keeps its own order";
     case "limit": return "a tree is not cut to its first few nodes; hide nodes by a rule instead";
@@ -289,6 +341,9 @@ function cleanMold(x: unknown): Mold | undefined {
   if (!m || typeof m !== "object") return undefined;
   if (m.op === "limit") return isNum(m.n) && m.n >= 0 ? { op: "limit", n: Math.floor(m.n) } : undefined;
   if (m.op === "expand") return isNum(m.depth) && m.depth >= 0 && m.depth <= MAX_DEPTH ? { op: "expand", depth: Math.floor(m.depth) } : undefined;
+  if (m.op === "groupOrder") {
+    return (m.by === "name" || m.by === "size") && (m.dir === "asc" || m.dir === "desc") ? { op: "groupOrder", by: m.by, dir: m.dir } : undefined;
+  }
   if (!isStr(m.column)) return undefined;
   const column = m.column;
   switch (m.op) {
@@ -296,7 +351,12 @@ function cleanMold(x: unknown): Mold | undefined {
     case "hide": return { op: "hide", column };
     case "rename": return isStr(m.as) ? { op: "rename", column, as: m.as } : undefined;
     case "sort": return m.dir === "asc" || m.dir === "desc" ? { op: "sort", column, dir: m.dir } : undefined;
-    case "group": return { op: "group", column };
+    case "group": {
+      if (m.order === undefined) return { op: "group", column };
+      const o = m.order as { by?: unknown; dir?: unknown } | null;
+      return o && (o.by === "name" || o.by === "size") && (o.dir === "asc" || o.dir === "desc") ? { op: "group", column, order: { by: o.by, dir: o.dir } } : undefined;
+    }
+    case "bars": return { op: "bars", column };
     case "filter": { const test = cleanTest(m.test); return test && typeof m.keep === "boolean" ? { op: "filter", column, test, keep: m.keep } : undefined; }
     case "mark": {
       const test = cleanTest(m.test);
@@ -408,6 +468,8 @@ interface Ctx {
   subject(column: string): string;
   /** Why a named column was not found. */
   noColumn: string;
+  /** An earlier piece of the same request groups the rows, so an order for the groups goes with it. */
+  grouping?: boolean;
 }
 
 const LIST_ALIASES = { item: ["label", "name", "names", "text", "title", "titles"], detail: ["detail", "details", "value", "values"] } as const;
@@ -640,6 +702,33 @@ const RULES: Rule[] = [
     const to = /\bend with\b/.test(l) || (LAST.test(l) && !FIRST.test(l)) ? "last" : "first";
     return { says: `Put ${quote(column)} ${to}`, part: "Layout", mold: { op: "move", column, to } };
   },
+  // "show amounts as bars", "draw the total as bars", "bars in the total column": a small bar beside each number
+  (c, ctx) => {
+    const l = lower(c);
+    if (!/\bbars?\b/.test(l) || !(/\bas (?:(?:a|small|little|tiny)\s+)*bars?\b/.test(l) || /\bbars? (?:in|inside|for|on)\b/.test(l) || /\bin-?cell bars?\b/.test(l))) return undefined;
+    if (ctx.kind === "bars") return "it is a bar chart already";
+    if (ctx.kind !== "table") return "only a table draws bars in its cells";
+    const t = ctx.t;
+    const numbers = t.columns.filter((x) => isNumberColumn(t, x));
+    const column = ctx.find(c) ?? (numbers.length === 1 ? numbers[0] : undefined);
+    if (!column) return numbers.length ? "it does not say which column to draw as bars" : "no column in this view holds numbers";
+    if (!isNumberColumn(t, column)) return `${quote(column)} does not hold numbers`;
+    return { says: `Draw ${quote(column)} as a small bar in each cell, beside the number`, part: "Style", mold: { op: "bars", column } };
+  },
+  // "groups by size", "largest groups first", "groups A to Z", "order the groups Z to A"
+  (c, ctx) => {
+    const l = lower(c);
+    if (!/\b(groups|group order)\b/.test(l)) return undefined;
+    const bySize = /\b(size|sizes|biggest|largest|smallest|most rows|fewest|count|counts)\b/.test(l);
+    const byName = /\b(a to z|z to a|alphabetical(?:ly)?|by (?:their )?names?)\b/.test(l);
+    if (!bySize && !byName) return "it does not say how to order the groups: by size, or A to Z";
+    if (ctx.kind !== "table") return "only a table groups its rows under headers";
+    if (ctx.t.groupBy === undefined && !ctx.grouping) return "the rows are not grouped yet: group them by a column first";
+    const order: GroupOrder = bySize
+      ? { by: "size", dir: /\b(smallest|fewest|least|ascending|small to big|low to high)\b/.test(l) ? "asc" : "desc" }
+      : { by: "name", dir: /\b(z to a|reverse|descending)\b/.test(l) ? "desc" : "asc" };
+    return { says: `Order the groups ${orderWords(order)}`, part: "Rows", mold: { op: "groupOrder", ...order } };
+  },
   // "group by owner": rows under a header per owner, with a count
   (c, ctx) => {
     const l = lower(c);
@@ -701,6 +790,10 @@ const RULES: Rule[] = [
   },
 ];
 
+/** How groups are ordered, in words: "by size, largest first", "A to Z". */
+export const orderWords = (o: GroupOrder): string =>
+  o.by === "size" ? `by size, ${o.dir === "asc" ? "smallest" : "largest"} first` : o.dir === "asc" ? "A to Z" : "Z to A";
+
 /** A view as a string that changes only when what it shows changes (live values left out; a tree read to a bound). */
 function fingerprint(spec: ViewSpec): string {
   if (spec.kind === "tree") return JSON.stringify({ open: spec.open ?? 0, lines: walkTree(spec.roots, LOOK_DEPTH, LOOK_NODES).map(lineOf) });
@@ -712,7 +805,7 @@ const OTHER_KINDS: Record<string, string> = { text: "text", code: "code", graph:
 /** What can be asked of each kind of view, in words, for the line under pieces that were not understood. */
 export function understands(kind: ViewSpec["kind"]): string {
   switch (kind) {
-    case "table": return 'put or move a column first or last, rename or hide a column, sort by a column, group rows by a column under headers with a count, hide rows or show only rows (by a value, "overdue", "older than 7 days", "over 100"), mark rows red, orange or green, and show only the first few rows.';
+    case "table": return 'put or move a column first or last, rename or hide a column, sort by a column, group rows by a column under headers with a count, order the groups ("groups by size", "groups A to Z"), hide rows or show only rows (by a value, "overdue", "older than 7 days", "over 100"), mark rows red, orange or green, draw a number column as small bars in its cells ("show total as bars"), and show only the first few rows.';
     case "list": return 'sort the items (A to Z, or by their detail), hide items or show only items (by a value, "named …", "containing …", "over 100"), mark items red, orange or green, and show only the first few.';
     case "bars": return 'sort the bars (highest first, or A to Z), hide bars or show only bars (by a label, "over 100", "under 5"), colour bars red, orange or green with a word, and show only the first few.';
     case "tree": return 'open the tree a number of levels deep ("open two levels", "expand everything", "collapse all"), hide nodes ("named …", "containing …") with everything under them, and mark nodes red, orange or green.';
@@ -746,6 +839,15 @@ export function propose(request: string, spec: ViewSpec, today: Date = new Date(
       break;
     }
     if (!found) { notUnderstood.push({ text: clause, why: why ?? "none of the changes I know fits it" }); continue; }
+    if (found.mold.op === "group") ctx.grouping = true;
+    // "Group by owner, largest groups first": the order goes with the group it orders, as one change.
+    const m = found.mold;
+    const g = m.op === "groupOrder" ? hunks.findIndex((h) => h.mold.op === "group") : -1;
+    if (m.op === "groupOrder" && g >= 0) {
+      const h = hunks[g];
+      if (h.mold.op === "group") hunks[g] = { ...h, says: `${h.says}, the groups ${orderWords(m)}`, mold: { ...h.mold, order: { by: m.by, dir: m.dir } } };
+      continue;
+    }
     const key = JSON.stringify(found.mold);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -846,6 +948,16 @@ function gridPreview(spec: Table, m: Mold, ctx: Pick<Ctx, "one" | "many" | "subj
     case "sort": return plain(`The same ${rows(spec.rows.length)}, in a new order${after.groupBy !== undefined ? " within each group" : ""}.`);
     case "limit": return plain(`${rows(spec.rows.length)} become ${rows(after.rows.length)}.`);
     case "expand": return plain("Nothing changes.");
+    case "bars": {
+      const max = after.bars?.find((b) => lower(b.column) === lower(m.column))?.max ?? 0;
+      return plain(`${quote(m.column)} gets a small bar beside each number, scaled to the largest (${max}); the numbers stay as they are.`);
+    }
+    case "groupOrder": {
+      const groups = after.groups ?? [];
+      const named = groups.slice(0, 5).map((g) => `${groupName(g.key)} (${g.size})`).join(", ");
+      const more = groups.length > 5 ? `, and ${groups.length - 5} more` : "";
+      return plain(groups.length ? `The same ${rows(spec.rows.length)}; the groups go ${orderWords(m)}: ${named}${more}.` : "The rows are not grouped, so nothing moves.");
+    }
     case "group": {
       const groups = after.groups ?? [];
       const named = groups.slice(0, 5).map((g) => `${groupName(g.key)} (${g.size})`).join(", ");

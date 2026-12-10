@@ -186,6 +186,48 @@ describe("Moldable by talking: groups, lists, bar charts and trees", () => {
     expect(t.ui.q('section[aria-label="Preview"] > div .mo-group-head')).toBeNull();
   });
 
+  it("orders the groups by size once grouped, previewed with the headers in their new order", async () => {
+    const t = await open(true, undefined, VIEW, ROWS);
+    await propose(t.ui, "group by owner");
+    await acceptFirst(t.ui);
+    await propose(t.ui, "largest groups first");
+    const hunk = need(t.ui.q(".sf-hunk"), "hunk");
+    expect(hunk.textContent).toContain("Order the groups by size, largest first");
+    expect(hunk.textContent).toContain("the groups go by size, largest first: Maya (2), Dev (1)");
+    const [before, after] = hunk.querySelectorAll("table");
+    const heads = (el: Element) => [...el.querySelectorAll(".mo-group-head th")].map((th) => th.textContent);
+    expect(heads(before)).toEqual(["owner: Dev1 row", "owner: Maya2 rows"]);
+    expect(heads(after)).toEqual(["owner: Maya2 rows", "owner: Dev1 row"]);
+    await acceptFirst(t.ui);
+    expect(t.services.session.listTools()[0].changes?.map((c) => c.mold.op)).toEqual(["group", "groupOrder"]);
+    const live = t.ui.qa('section[aria-label="Preview"] > div .mo-table th[scope="rowgroup"]');
+    expect(live.map((th) => th.textContent)).toEqual(["owner: Maya2 rows", "owner: Dev1 row"]);
+    await click(need(t.ui.q('button[aria-label^="Undo: Order the groups"]'), "Undo"));
+    await settle();
+    expect(t.ui.qa('section[aria-label="Preview"] > div .mo-table th[scope="rowgroup"]').map((th) => th.textContent)).toEqual(["owner: Dev1 row", "owner: Maya2 rows"]);
+  });
+
+  it("draws a number column as bars in its cells: previewed on its own, accepted on its own, the number kept as text", async () => {
+    const t = await open(true, undefined, VIEW, ROWS);
+    await propose(t.ui, "Show n as bars and put owner first");
+    const hunks = t.ui.qa(".sf-hunk");
+    expect(hunks.map((h) => need(h.querySelector(".sf-hunk-head")).textContent)).toEqual(['Style Draw "n" as a small bar in each cell, beside the number', 'Layout Put "owner" first']);
+    const [before, after] = hunks[0].querySelectorAll("table");
+    expect(before.querySelector(".mo-cellbar")).toBeNull();
+    const fills = [...after.querySelectorAll<HTMLElement>(".mo-cellbar-fill")].map((f) => f.style.inlineSize);
+    expect(fills).toEqual(["40%", "10%", "100%"]);
+    expect(after.querySelector(".mo-cellbar-track")?.getAttribute("aria-hidden")).toBe("true");
+    expect([...after.querySelectorAll("tbody tr")].map((r) => r.lastElementChild?.textContent)).toEqual(["12", "3", "30"]);
+    // Nothing is drawn until the part is accepted, and the other part stays to decide on.
+    expect(t.ui.q('section[aria-label="Preview"] > div .mo-cellbar')).toBeNull();
+    await acceptFirst(t.ui);
+    expect(t.services.session.listTools()[0].changes).toMatchObject([{ part: "Style", mold: { op: "bars", column: "n" } }]);
+    expect(t.ui.qa(".sf-hunk")).toHaveLength(1);
+    const cells = t.ui.qa('section[aria-label="Preview"] > div .mo-table tbody tr.mo-item td:last-child');
+    expect(cells.map((td) => td.textContent)).toEqual(["12", "3", "30"]);
+    expect(cells.every((td) => td.querySelector(".mo-cellbar-fill"))).toBe(true);
+  });
+
   it("marks a list item with a word as well as a colour, previewed as a list", async () => {
     const t = await open(true, undefined, LIST, ROWS);
     await propose(t.ui, "sort A to Z and mark Fix login green");
