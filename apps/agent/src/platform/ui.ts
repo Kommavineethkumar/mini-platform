@@ -43,6 +43,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     asyncChildren: true,
     ...(o.mail ? { mail: o.mail } : {}),
     statPath: (path) => mini.cap("host.fs", "stat", { path }),
+    readPath: (path) => mini.cap("host.fs", "read", { path }),
     async createWorktree(input) {
       if (!mini.git) throw new Error("Git worktrees unavailable here.");
       const wt = await mini.git.worktreeAdd(input);

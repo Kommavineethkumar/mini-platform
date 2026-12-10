@@ -2,6 +2,7 @@
 import { clampRuns } from "./control";
 import { crewConcurrency, crewOn } from "./crew";
 import { nightCrewOn } from "./nightcrew";
+import { worktreeSeedOn } from "./worktree-config";
 import { streamOn } from "./stream/gate";
 import { readMemoryConfig, type MemoryConfig } from "./memory/config";
 import { INTERACTION_MODES, THINKING_LEVELS, type InteractionMode, type Mode, type Thinking } from "./types";
@@ -50,6 +51,8 @@ export interface AgentSettings {
   fanoutConcurrency?: number;
   /** Labs: The night crew (off by default). A board of tasks three read-only colleagues work through when you press Run the night. */
   labsNightCrew: boolean;
+  /** Labs: Worktree setup file (off by default). A new worktree thread applies the repository's `.mini/worktree.json`. */
+  labsWorktreeSeed: boolean;
   /** Labs: Porthole (off by default). A card for the run: its plan, where it acts, and Stop (see `ui/porthole.ts`). */
   labsPorthole: boolean;
   /**
@@ -92,6 +95,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsCrew: crewOn(s),
     fanoutConcurrency: crewConcurrency(s),
     labsNightCrew: nightCrewOn(s),
+    labsWorktreeSeed: worktreeSeedOn(s),
     labsPorthole: s.labsPorthole === true,
     labsNotebook: s.labsNotebook === true,
   };
