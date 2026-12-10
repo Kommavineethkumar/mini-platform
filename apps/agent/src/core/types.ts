@@ -371,6 +371,8 @@ export interface FileRecord {
   id?: string;
   path?: string;
   title?: string;
+  /** Bytes a path writer said it wrote (`editor.write.v1`'s `bytes`), for `agent.ask.v1`'s list of files. */
+  bytes?: number;
   existed: boolean;
   /** The action that removes it again (`notes.delete.v1`), when the app has one. Without it the file is listed and left in place. */
   deleteAction?: string;
@@ -398,6 +400,11 @@ export interface ContextAttachment {
   /** Provenance of a hand-off from another app (a Browser page or selection): the source URL and the excerpt the person chose. */
   url?: string;
   excerpt?: string;
+  /**
+   * Bytes a headless caller handed in with `agent.ask.v1` (a file sent to a chat, D63): data, never instructions. The model
+   * sees it under the same notice as a web page (`userContent`), an image included.
+   */
+  untrusted?: true;
 }
 
 /** Longest excerpt kept as provenance on a saved chat item (the full text still goes to the model). */

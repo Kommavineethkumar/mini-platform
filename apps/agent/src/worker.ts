@@ -2,6 +2,7 @@ import { runCard } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import { indexedSearchKeys, type WorkerCtx } from "@mini/sdk/worker";
+import { askFiles, parseAskAttachments, parseAskRunId, type AskFile } from "./core/ask-files";
 import { forkConversation } from "./core/branch";
 import {
   admitDeadLetterRetry,
@@ -57,6 +58,7 @@ import {
   type BotDeadLetterInput,
   type BotDeadLetterOutput,
   type BotMemoryDoc,
+  type ContextAttachment,
   type BotMemoryEntry,
   type BotPersonaPreset,
   type BotRunEntry,
@@ -124,6 +126,13 @@ interface AskInput {
    * Recipes or Bot Studio, or `agent`). Read only when Recipes itself (as the host verified it) is the caller.
    */
   heartbeat?: { routineId?: string; scheduledFor?: number; by?: string };
+  /**
+   * Files for this turn, from a headless caller that speaks for the owner (the channels bridge, D63): `{name, mimeType,
+   * data}` with the bytes as base64, and nothing else (`core/ask-files.ts` has the caps). Only the owner may pass them.
+   */
+  attachments?: unknown;
+  /** The id this run gets, so its caller can follow it with `agent.run.get.v1` before it ends. Only the owner may pass one. */
+  runId?: unknown;
 }
 
 const RECIPES_APP_ID = "dev.mini.recipes";
@@ -149,6 +158,10 @@ interface AskOutput {
   queuedId?: string;
   /** This heartbeat's window was started (or queued) already: nothing ran. */
   duplicate?: true;
+  /** The files the run wrote at a path, newest last, at most ten (`core/ask-files.ts`). Absent when it wrote none. */
+  files?: AskFile[];
+  /** How many more it wrote than `files` lists. */
+  filesOmitted?: number;
 }
 
 /** What `agent.ask.v1` does with a run into a bot's chat once the gate decided: run it (perhaps with the caller's words quoted), or this answer. */
@@ -224,6 +237,26 @@ function notOwner(ctx: WorkerCtx): string | undefined {
   return a?.kind === "app" && a.appId ? `app:${a.appId}` : a?.kind ?? "unknown";
 }
 
+/**
+ * What only the owner's own caller may add to `agent.ask.v1` (D63): files for the turn and the run's id. Checked before the
+ * gate and before anything is read or run, so a refusal costs nothing. Anyone else (another app, Voice, an agent's run, an
+ * external agent) is refused outright rather than gated: the work gate quotes a caller's words, and bytes cannot be quoted
+ * that way, and a run id is a name in the owner's storage. Absent, an ask is exactly what it was.
+ */
+async function ownerExtras(input: AskInput, ctx: WorkerCtx): Promise<Pick<AskInternal, "attachments" | "runId">> {
+  const files = input?.attachments !== undefined, named = input?.runId !== undefined;
+  if (!files && !named) return {};
+  const caller = notOwner(ctx);
+  if (caller) throw Object.assign(new Error(`Only the owner's own ask may carry ${files ? "attachments" : "a run id"} (asked by ${caller}).`), { code: "forbidden" });
+  const attachments = files ? parseAskAttachments(input.attachments) : undefined;
+  if (!named) return { attachments };
+  const runId = parseAskRunId(input.runId);
+  if (await new AgentStore(createWorkerPlatform(ctx).store).getRun(runId)) {
+    throw Object.assign(new Error(`There is already a run ${runId}.`), { code: "conflict", detail: { reason: "run_exists", runId } });
+  }
+  return { attachments, runId };
+}
+
 /** Someone else's words into a bot's chat: the bot's own instruction first, theirs quoted after it as data. */
 const quotedAsk = (prompt: unknown, caller: string) => `Do what this bot is for.\n\n${callerTextBlock(typeof prompt === "string" ? prompt : "", caller)}`;
 
@@ -256,6 +289,10 @@ interface AskOutcome {
 /** What a caller inside the worker adds to a headless turn: never taken from an action's input. */
 interface AskInternal {
   cause?: RunOptions["cause"];
+  /** The owner's files for this turn, already checked (`agent.ask.v1`'s `attachments`). */
+  attachments?: ContextAttachment[];
+  /** The run id the owner's caller chose, already checked (`agent.ask.v1`'s `runId`). */
+  runId?: string;
   /** An operator's retry: an open circuit does not stop it. */
   manual?: boolean;
   /** Bots already visited in this handoff chain (no `A -> B -> A`). */
@@ -588,6 +625,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     text: prompt,
     conversationId,
     mustExist: input.mustExist === true,
+    ...(o.runId ? { runId: o.runId } : {}),
+    ...(o.attachments?.length ? { attachments: o.attachments } : {}),
     admission: scheduled && {
       runId: scheduled.runId,
       checkAdmission: async (current) => {
@@ -2417,10 +2456,11 @@ export default {
   },
 
   async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx): Promise<AskOutput> {
+    const own = await ownerExtras(input, ctx);
     const gate = await askGate(input, ctx);
     // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
     if ("answer" in gate) return { ...gate.answer, runId: "", steps: 0 };
-    const outcome = await executeAsk(ctx, gate.run, { trust: gate.trust, scheduled: gate.scheduled }).catch((e) => {
+    const outcome = await executeAsk(ctx, gate.run, { trust: gate.trust, scheduled: gate.scheduled, ...own }).catch((e) => {
       if (errCode(e) === "window_duplicate") return undefined;
       throw e;
     });
@@ -2435,6 +2475,8 @@ export default {
       conversationId: r.conversation.id,
       status: r.run.status,
       steps: r.run.steps.filter((x) => x.kind === "tool").length,
+      // what it wrote goes where its text goes: held results name no files
+      ...(gate.withhold ? {} : askFiles(r.run.files)),
       ...(input.dryRun === true ? { dryRun: true as const } : {}),
       ...(handoffs.length ? { handoffs } : {}),
       ...(healthWarning ? { healthWarning } : {}),
@@ -2571,6 +2613,8 @@ export default {
       ...(run.status !== "running" && run.status !== "waiting" && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       ...(run.error ? { error: run.error } : {}),
       steps: run.steps.filter((x) => x.kind === "tool").length,
+      // What it wrote, once it has finished: with its text, not before (D63).
+      ...(run.status !== "running" && run.status !== "waiting" ? askFiles(run.files) : {}),
       // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
       ...(input?.card === true ? { card: runCard(run) } : {}),
     };
