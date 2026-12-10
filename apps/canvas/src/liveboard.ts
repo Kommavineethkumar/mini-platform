@@ -93,6 +93,11 @@ export const MAX_PINS = 20;
 /** The longest text of a person's that an edit carries. */
 export const EDIT_TEXT = 2000;
 const PIN_TEXT = 500;
+/** An edit's `by.id` when the room cannot say who made it: the Agent takes no edit without one (spec 10.3). */
+export const UNKNOWN_PERSON = "unknown";
+/** The most edits one `agent.run.board.v1` call carries, and the longest edit id (the Agent's manifest). */
+export const EDITS_PER_CALL = 200;
+const EDIT_ID = /^[A-Za-z0-9._:-]{1,200}$/;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isKey = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= MAX_KEY && !/[\s>]/.test(v);
@@ -669,7 +674,7 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
   if (Object.keys(edits).length >= MAX_PENDING) return none;
   const fresh: BoardEdit[] = [];
   let changed = false;
-  const who = (by: string | undefined, at: number | undefined) => ({ by: { id: by ?? "", name: by ? ctx.name(by) : "Someone" }, at: at ?? ctx.now });
+  const who = (by: string | undefined, at: number | undefined) => ({ by: { id: by || UNKNOWN_PERSON, name: by ? ctx.name(by) : "Someone" }, at: at ?? ctx.now });
   const stepOfShape = new Map(Object.entries(entry.steps).map(([k, w]) => [w[0], k]));
   const stepsAt = (id: ShapeId): string[] => { const k = stepOfShape.get(id); return k === undefined ? [] : [k]; };
   const lastStep = new Map((ctx.last?.steps ?? []).map((s) => [s.id, s]));
@@ -761,6 +766,26 @@ export function markSent(entry: TaskEntry, ids: readonly string[]): TaskEntry {
 }
 /** The pending edits the Agent has not taken yet. */
 export const unsent = (entry: TaskEntry): BoardEdit[] => Object.values(entry.edits ?? {}).filter((p) => !p.sent).map((p) => p.edit);
+
+/**
+ * Edits as `agent.run.board.v1` takes them, in calls of at most `EDITS_PER_CALL`: the Agent refuses a whole call for one
+ * edit it cannot read, so an edit whose id it would not take is left out, nobody is `""`, and long text is cut here.
+ */
+export function editBatches(edits: readonly BoardEdit[]): BoardEdit[][] {
+  const cut = (v: string | undefined, max: number) => (v === undefined ? undefined : v.slice(0, max));
+  const ready = edits.filter((e) => EDIT_ID.test(e.id)).map((e): BoardEdit => {
+    const step = cut(e.step, 200), shape = cut(e.shape, 200), before = cut(e.before, EDIT_TEXT), after = cut(e.after, EDIT_TEXT);
+    return {
+      id: e.id, by: { id: e.by.id || UNKNOWN_PERSON, name: e.by.name }, at: e.at, kind: e.kind,
+      ...(step !== undefined ? { step } : {}), ...(shape !== undefined ? { shape } : {}),
+      ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}),
+      ...(e.near ? { near: e.near.slice(0, 20) } : {}),
+    };
+  });
+  const out: BoardEdit[][] = [];
+  for (let i = 0; i < ready.length; i += EDITS_PER_CALL) out.push(ready.slice(i, i + EDITS_PER_CALL));
+  return out;
+}
 
 // ---------------------------------------------------------------- reading a frame back
 

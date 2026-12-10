@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import type { CanvasRoom } from "./collab";
 import {
-  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, detect, focusKey, isFocusEntry, isTaskEntry, markSent,
+  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, detect, editBatches, focusKey, isFocusEntry, isTaskEntry, markSent,
   planApply, readFrames, readResolves, stamp, taskKey, taskOfKey, unsent, validDoc, validEntry,
   type ApplyInput, type ApplyOutput, type FocusEntry, type LiveBoardDoc, type LiveEntry, type ReadInput, type ReadOutput,
   type Stamp, type TaskEntry,
@@ -190,7 +190,7 @@ export class LiveboardEngine {
       await this.point(doc);
       this.docs.set(task, doc);
       if (doc.status === "complete") { this.running.delete(task); this.docs.delete(task); } else this.running.add(task);
-      void this.deliver(task);
+      void this.deliver(task, true);
       const link = host.link(plan.frame);
       return { applied: true, frame: plan.frame, ...(link ? { link } : {}) };
     });
@@ -229,21 +229,29 @@ export class LiveboardEngine {
     if (d.changed) await this.keep(taskKey(task), d.entry);
   }
 
-  /** Tell the Agent of the edits it has not taken. Each edit id is on its way at most once at a time. */
-  private async deliver(task: string): Promise<void> {
+  /**
+   * Tell the Agent of the edits it has not taken, at most `EDITS_PER_CALL` a call. Each edit id is on its way at most
+   * once at a time. One the Agent did not take is tried again after `RETRY_MS`, `RETRIES` times; after that it waits
+   * for the next apply (`again`), which is the Agent saying it is there.
+   */
+  private async deliver(task: string, again = false): Promise<void> {
     const call = this.host().call, entry = this.entry(task);
     if (!call || !entry || this.closed || !this.running.has(task)) return;
-    const edits = unsent(entry).filter((e) => !this.sending.has(e.id) && (this.failed.get(e.id) ?? 0) <= RETRIES);
+    if (again) for (const e of unsent(entry)) this.failed.delete(e.id);
+    const batches = editBatches(unsent(entry).filter((e) => !this.sending.has(e.id) && (this.failed.get(e.id) ?? 0) <= RETRIES));
+    const edits = batches.flat();
     if (!edits.length) return;
     for (const e of edits) this.sending.add(e.id);
     const link = this.host().link(entry.frame[0]);
-    let seen: string[] = [];
+    const seen: string[] = [];
     try {
-      const out = await call(EDITS_ACTION, { task, ...(link ? { link } : {}), edits });
-      const list = typeof out === "object" && out !== null ? (out as { seen?: unknown }).seen : undefined;
-      const sent = new Set(edits.map((e) => e.id));
-      seen = Array.isArray(list) ? list.filter((x): x is string => typeof x === "string" && sent.has(x)) : [];
-    } catch { /* the Agent is not there to take them: tried again below */ }
+      for (const batch of batches) {
+        const out = await call(EDITS_ACTION, { task, ...(link ? { link } : {}), edits: batch });
+        const list = typeof out === "object" && out !== null ? (out as { seen?: unknown }).seen : undefined;
+        const sent = new Set(batch.map((e) => e.id));
+        if (Array.isArray(list)) seen.push(...list.filter((x): x is string => typeof x === "string" && sent.has(x)));
+      }
+    } catch { /* the Agent is not there to take them: the rest of this round is tried again below */ }
     const taken = new Set(seen), left = edits.filter((e) => !taken.has(e.id));
     for (const e of left) this.failed.set(e.id, (this.failed.get(e.id) ?? 0) + 1);
     for (const id of seen) this.failed.delete(id);

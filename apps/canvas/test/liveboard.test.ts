@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { COLLAB_LIMITS } from "@mini/types";
 import { ROOM_MAX } from "../src/collab";
 import {
-  boardIsHere, detect, focusKey, frameLabel, freeSpot, markSent, outline, planApply, readFrames, readResolves, stamp,
+  EDITS_PER_CALL, UNKNOWN_PERSON, boardIsHere, detect, editBatches, focusKey, frameLabel, freeSpot, markSent, outline, planApply, readFrames, readResolves, stamp,
   stepLabel, taskKey, taskOfKey, unsent, validDoc, validEntry, writtenIds,
   type ApplyPlan, type BoardEdit, type LiveBoardDoc, type LiveStep, type Resolve, type Stamp, type TaskEntry,
 } from "../src/liveboard";
@@ -581,5 +581,33 @@ describe("reading a frame back", () => {
     const frame = b.apply(doc(three())).frame;
     b.write([{ op: "delete", id: frame }], ANA);
     expect(readFrames(b.entries, b.doc, () => "Ana")).toEqual([]);
+  });
+});
+
+describe("edits as the Agent takes them", () => {
+  const edit = (id: string, more: Partial<BoardEdit> = {}): BoardEdit => ({ id, by: { id: "usr_ana", name: "Ana" }, at: 1, kind: "change", ...more });
+
+  it("sends at most 200 a call, and the rest in the calls after", () => {
+    const batches = editBatches(Array.from({ length: 2 * EDITS_PER_CALL + 1 }, (_, i) => edit(`e${i}`)));
+    expect(batches.map((b) => b.length)).toEqual([EDITS_PER_CALL, EDITS_PER_CALL, 1]);
+    expect(batches.flat().map((e) => e.id)).toEqual(Array.from({ length: 2 * EDITS_PER_CALL + 1 }, (_, i) => `e${i}`));
+    expect(editBatches([])).toEqual([]);
+  });
+
+  it("leaves out an edit whose id the Agent would refuse the whole call for", () => {
+    const ids = editBatches([edit("change-1rq1k0fipy:3-9"), edit("has space"), edit(""), edit("x".repeat(201)), edit("x".repeat(200))]).flat().map((e) => e.id);
+    expect(ids).toEqual(["change-1rq1k0fipy:3-9", "x".repeat(200)]);
+  });
+
+  it("cuts long text, names nobody as unknown, and adds no field that was not there", () => {
+    const [[long, bare]] = editBatches([
+      edit("e1", { by: { id: "", name: "Someone" }, before: "b".repeat(5000), after: "a".repeat(5000), near: Array.from({ length: 30 }, (_, i) => `s${i}`) }),
+      edit("e2"),
+    ]);
+    expect(long.by).toEqual({ id: UNKNOWN_PERSON, name: "Someone" });
+    expect(long.before).toHaveLength(2000);
+    expect(long.after).toHaveLength(2000);
+    expect(long.near).toHaveLength(20);
+    expect(Object.keys(bare).sort()).toEqual(["at", "by", "id", "kind"]);
   });
 });
