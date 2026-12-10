@@ -18,6 +18,7 @@ import { seasonWhyNow } from "../../state/seasonsStore";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
 import { START_IN_STRIP_KEY, STRIP_WIDTH } from "../../state/stageModeModel";
+import { startTour } from "../../state/welcomeTour";
 
 export function General(props: PageProps) {
   const cs = useCoreSettings();
@@ -77,7 +78,9 @@ export function General(props: PageProps) {
           )}
           <Setting id="tips" title="Don't show tips" sub="The first time you use the sidebar, a split or search, a one-line tip shows its key, once on this device."
             control={<Toggle label="Don't show tips" on={tipsOff.value} onChange={setTipsOff} />} />
-          <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button onClick={() => props.navigate("onboarding")}>Replay</Button>} />
+          {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
+          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, palette and agent, in first run's steps. Nothing is changed or reinstalled."
+            control={<Button onClick={() => startTour()}>Replay tour</Button>} />
         </SettingGroup>
       )}
       {!loading && (

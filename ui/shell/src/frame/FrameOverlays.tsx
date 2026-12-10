@@ -25,6 +25,7 @@ import { RoomsSheetMount } from "./TabletRooms";
 import { PaneFanMount } from "./PhoneShell"; // The shell at phone widths: the commands fan (labs.phoneshell)
 import { PhoneHomeMount } from "./PhoneHome"; // The shell at phone widths: the home screen, the Rooms miniature (labs.phoneshell)
 import { CueSheetMount } from "./CueSheet";
+import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
@@ -79,6 +80,7 @@ export function Overlays() {
       <BuilderDialog />
       <QuickStyleMount />
       <PastedHandMount />
+      <WelcomeTourMount />
       <AppContextMenu />
       <Toasts />
       <GlanceAwayMount />
