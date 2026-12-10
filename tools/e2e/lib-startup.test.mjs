@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -31,7 +31,10 @@ server.listen(port, "127.0.0.1", () => console.log("Mini host running"));
 setTimeout(() => server.close(), 3000);
 `, { mode: 0o700 });
     await assert.rejects(startRealHost(refusal, root), /POST \/api\/v1\/local\/workspaces: 503/);
-    assert.deepEqual((await readdir(root)).sort(), ["refuse-workspace.mjs", "shots", "stop-only-this-fixture"]);
+    const missingToken = join(root, "no-token.mjs");
+    await writeFile(missingToken, (await readFile(refusal, "utf8")).replace('{ token: "fixture" }', '{}'), { mode: 0o700 });
+    await assert.rejects(startRealHost(missingToken, root), /mini serve did not return a valid test token/);
+    assert.deepEqual((await readdir(root)).sort(), ["no-token.mjs", "refuse-workspace.mjs", "shots", "stop-only-this-fixture"]);
   } finally {
     if (originalTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = originalTmp;
     if (originalShots === undefined) delete process.env.MINI_SHOTS; else process.env.MINI_SHOTS = originalShots;

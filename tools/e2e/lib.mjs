@@ -48,7 +48,11 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
       if (Date.now() > deadline) throw new Error(`mini serve did not start within 20 seconds:\n${out.slice(at)}`);
       await new Promise((r) => setTimeout(r, 100));
     }
-    return (await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token;
+    const response = await fetch(`${url}/api/v1/dev/shell-token`);
+    if (!response.ok) throw new Error(`mini serve declined the test token request (${response.status})`);
+    const value = await response.json().catch(() => null);
+    if (typeof value?.token !== "string" || !value.token.trim()) throw new Error("mini serve did not return a valid test token");
+    return value.token;
   };
   const exited = () => proc.exitCode !== null || proc.signalCode !== null;
   // SIGTERM, then wait for the process to be gone. A host that does not quit cleanly is a finding, so this throws rather than
