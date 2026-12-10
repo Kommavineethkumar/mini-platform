@@ -14,6 +14,7 @@ import { frameOf, pinTally, shapeName, threadsAt } from "./review";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
+import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, ROOM_MAX, capacity, conversion, coordsOf, fullMessage, isAbsolute, liveDrag, liveOf, readRoom, roomOps, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
 import {
   DEFAULT_FILL, KIND_NAME, center, edgePos, emptyHistory, frameAt, isBox, isConnector, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
@@ -41,7 +42,7 @@ import { useDiagram } from "./diagram";
 import { diagramOn } from "./diagramAsk";
 import { useMindMap } from "./mindmap";
 import { boardOnDevice } from "./linkBoard";
-import { linkOfParams, placeOf } from "./links";
+import { encodeLink, linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
 import type { PresentState } from "./slides";
 import { useBoardHistory } from "./useBoardHistory";
@@ -61,7 +62,13 @@ const portalApi = (): Portal | undefined => { try { return (mini as { portal?: P
 type Sidebar = { set(entries: unknown[]): Promise<unknown>; on(command: string, fn: (args: { id: string; action?: string }) => unknown): () => void };
 const sidebarApi = (): Sidebar | undefined => { try { return (mini as { sidebar?: Sidebar }).sidebar; } catch { return undefined; } };
 const workspaceNow = (): string => { try { return mini.context?.workspace ?? ""; } catch { return ""; } };
+/** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
+const AGENT_HUE = 5;
 const contextNow = (): unknown => { try { return mini.context; } catch { return null; /* not hosted yet */ } };
+/** `mini.handle`, for a hook that keeps its actions answering; a host without it answers nothing. */
+const handleAction = (action: string, fn: (input: never) => unknown): (() => void) => {
+  try { return mini.handle(action, (input: unknown) => fn(input as never)); } catch { return () => {}; /* not hosted */ }
+};
 const tell = (text: string) => { try { mini.ui.toast(text); } catch { /* a host without toasts */ } };
 /** The open board as a place: its scope's key, its name, and whose board it is. */
 const boardOf = (r: CanvasRoom): BoardRef => ({ key: r.scope.key, title: r.scope.label.project ?? r.scope.label.workspace, kind: r.scope.kind });
@@ -264,6 +271,15 @@ export function App() {
   const vs = useCollabRoom<Version, never>(versions.room);
   const made = useMemo(() => byFrame(vs.entries), [vs.entries]);
   const nextVersion = useNextVersion((action, input) => mini.call(action, input));
+  // Live board (liveboard.ts): the Agent's plan for a task, drawn as a frame on the team board, and people's edits to it sent back.
+  const liveboard = useLiveboard(collab, team && !copyBoard && rs.status !== "loading" ? room : null, {
+    board: () => store.current.doc,
+    commit: (ops) => commit(ops),
+    nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
+    place: () => placeOf(contextNow()),
+    link: (frame) => encodeLink([frame], null, placeOf(contextNow())),
+    call: (action, input) => mini.call(action, input),
+  }, handleAction, rs.entries);
   const [placing, setPlacing] = useState(false);
   // Pins as places (place.ts): the boards pinned in this workspace, for the toolbar's Pin button.
   const [pinnedKeys, setPinnedKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -1353,6 +1369,10 @@ export function App() {
             return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
               ? <PeerCursor key={p.session ?? p.id} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} />
               : null;
+          })}
+          {liveboard.cursors.map((c) => {
+            const b = store.current.bounds(c.shape);
+            return b ? <PeerCursor key={`agent:${c.task}`} peer={{ id: `agent:${c.task}`, name: "Agent", role: "member", hue: AGENT_HUE }} x={(b.x + b.w - vp.x) * vp.zoom} y={(b.y + b.h / 2 - vp.y) * vp.zoom} /> : null;
           })}
           <div ref={pinsRef} class="fb-pins">
             {[...pins].map(([id, t]) => (
