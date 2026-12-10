@@ -100,7 +100,7 @@
    under the content by `isolation`. A frame sizes it per control (`--hit`, `--draw`) and paints the ::after. */
 .frame-hit {
   position: relative; isolation: isolate; display: grid; place-items: center; flex: none;
-  width: var(--hit); height: var(--hit); padding: 0; border: 0; background: none; font: inherit; cursor: pointer;
+  width: var(--hit); height: var(--hit); padding: 0; border: 0; background: none; font: inherit; cursor: default;
 }
 .frame-hit::after { content: ""; position: absolute; z-index: -1; inset: calc((var(--hit) - var(--draw, var(--hit))) / 2); }
 
