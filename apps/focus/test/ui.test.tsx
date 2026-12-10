@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), drive: (_visible: boolean): void => {}, calls: [] as string[], inputs: [] as {name:string; input:unknown}[], digests: [] as object[], presets: [{ title:"Deep work", minutes:50 }], delayed: undefined as Promise<Record<string, unknown>> | undefined, refusals: new Map<string, Error>(), starting: undefined as Promise<unknown> | undefined, controlling: new Map<string, Promise<unknown>>(), savingPreset: undefined as Promise<unknown> | undefined }));
+const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), openView: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), drive: (_visible: boolean): void => {}, calls: [] as string[], inputs: [] as {name:string; input:unknown}[], digests: [] as object[], presets: [{ title:"Deep work", minutes:50 }], delayed: undefined as Promise<Record<string, unknown>> | undefined, refusals: new Map<string, Error>(), starting: undefined as Promise<unknown> | undefined, controlling: new Map<string, Promise<unknown>>(), savingPreset: undefined as Promise<unknown> | undefined }));
 vi.mock("@mini/sdk", async (orig) => {
   // The real `activeInterval` on a mini whose shell is this test: `emit("visibility", v)` reaches it as a shell message.
   const { createMini } = await orig<typeof import("@mini/sdk")>();
@@ -28,7 +28,7 @@ vi.mock("@mini/sdk", async (orig) => {
     get visible() { return shell.visible; },
     context: mocks.context,
     on: (name: string, fn: (event: any) => void) => { mocks.listeners.set(name, fn); return () => mocks.listeners.delete(name); },
-    ui: { setTitle: mocks.setTitle, openView: vi.fn() },
+    ui: { setTitle: mocks.setTitle, openView: mocks.openView },
     call: async (name: string, input: unknown) => { mocks.calls.push(name); mocks.inputs.push({name, input}); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; const controlling = mocks.controlling.get(name); if (controlling) return controlling; if (name === "focus.presets.save.v1" && mocks.savingPreset) return mocks.savingPreset; if (name === "focus.session.start.v1" && mocks.starting) return mocks.starting; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: mocks.presets } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
   } };
 });
@@ -514,4 +514,34 @@ it("starts once with the current intention and chosen duration before repaint", 
   expect(mocks.inputs.filter(call => call.name === "focus.session.start.v1")).toEqual([
     { name: "focus.session.start.v1", input: { title: "Read the release notes", minutes: 50, expectedWorkspace: "local:one" } },
   ]);
+});
+
+it("opens the completed hour in Capital only from its original Focus workspace", async () => {
+  const completed = (linkedHourId: string) => ({
+    status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1,
+    session: { status: "completed", linkedHourId },
+  });
+  const closeOut = () => need([...host.querySelectorAll("button")].find(
+    button => button.textContent?.includes("Close out hour in Capital")), "Capital close-out");
+  mocks.status = completed("first-hour");
+  await mount();
+  const old = closeOut();
+  old.click();
+  expect(mocks.openView).toHaveBeenCalledExactlyOnceWith({
+    app: "dev.mini.capital", view: "main", params: { closeHourId: "first-hour" },
+  });
+  mocks.openView.mockClear();
+  await act(async () => {
+    mocks.context.workspace = "local:two";
+    old.click();
+    mocks.status = completed("second-hour");
+    mocks.listeners.get("context")?.({});
+    old.click();
+  });
+  expect(mocks.openView).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(closeOut()).toBeTruthy());
+  closeOut().click();
+  expect(mocks.openView).toHaveBeenCalledExactlyOnceWith({
+    app: "dev.mini.capital", view: "main", params: { closeHourId: "second-hour" },
+  });
 });
