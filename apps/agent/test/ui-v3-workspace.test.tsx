@@ -855,3 +855,28 @@ it("counts each rapid Agent output match navigation and leaves composition keys 
   expect(current()).toBe("match B");
   expect(store.set).not.toHaveBeenCalled();
 });
+
+it("searches saved Agent output only after text composition finishes", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "partial input fixture\nfinished search hit";
+  const read = vi.fn();
+  const store = { get: async <T,>() => { read(); return output as T; }, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:compose" title="Composing output search" onClose={() => {}} />, root));
+  const sheet = () => need(byLabel("Full output of Composing output search"), "the output sheet");
+  const search = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the search field");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  await act(() => { search().dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+  await type(search(), "partial");
+  await act(() => { search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await settle(230);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(sheet().querySelector(".out-match")).toBeNull();
+
+  await act(() => {
+    search().value = "finished";
+    search().dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match .t")?.textContent).toBe("finished search hit"));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(store.set).not.toHaveBeenCalled();
+});
