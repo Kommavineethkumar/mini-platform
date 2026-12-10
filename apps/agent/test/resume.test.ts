@@ -660,7 +660,7 @@ function need<T>(v: T | null | undefined, what: string): T {
   return v;
 }
 
-it.skipIf(!process.env.MINI_P774_HOST)("reopens older Agent history and resumes the original approval after a guarded Host restart", async () => {
+it.skipIf(!process.env.MINI_P774_HOST)("reopens older Agent history and lets only one client resume the original approval after restart", async () => {
   const { MINI_P774_HOST: binary, MINI_P774_HOST_SHA256: hostHash, MINI_P774_APP_SHA256: appHash } = process.env;
   if (!binary || !/^[a-f0-9]{64}$/.test(appHash ?? "") ||
       createHash("sha256").update(await readFile(binary)).digest("hex") !== hostHash) {
@@ -739,21 +739,45 @@ it.skipIf(!process.env.MINI_P774_HOST)("reopens older Agent history and resumes 
     expect(await findInterruptedRuns(restored, expired)).toEqual([]);
     expect(await restored.getRun(waiting.id)).toMatchObject({ status: "interrupted", resume: { generation: waiting.resume.generation + 1 } });
 
-    const scripted = Object.assign(new FakePlatform({
-      actions: [action("files.change.v1", "local")],
-      script: [[text("Completed after restarting."), done()]],
-      invoke: () => ({ status: "ok", output: "fixture approved output" }),
-    }), { store: restored.kv });
-    scripted.answerWith(() => ({ status: "answered", choiceId: "retry" }));
-    scripted.waitImpl = () => ({ status: "allowed", execution: "not_run" });
-    const resumed = await resumeRun(scripted, waiting.id);
-    expect(resumed.run).toMatchObject({ id: waiting.id, status: "done" });
-    expect(scripted.waits).toEqual(["fixture-original-approval"]);
-    expect(scripted.invocations).toHaveLength(1);
-    expect(scripted.requests).toHaveLength(1);
+    const ready = deferred();
+    let contenders = 0;
+    const scriptedClient = async () => {
+      const adapter = (await openStore(next, workspace)).kv;
+      const cas = adapter.compareExchange!.bind(adapter);
+      const scripted = Object.assign(new FakePlatform({
+        actions: [action("files.change.v1", "local")],
+        script: [[text("Completed after restarting."), done()]],
+        invoke: () => ({ status: "ok", output: "fixture approved output" }),
+      }), { store: {
+        ...adapter,
+        async compareExchange(key: string, expected: unknown, replacement: unknown) {
+          if (key === K.run(waiting.id) && (expected as Run | null)?.status === "interrupted") {
+            if (++contenders === 2) ready.resolve();
+            await ready.promise;
+          }
+          return cas(key, expected, replacement);
+        },
+      } });
+      scripted.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+      scripted.waitImpl = () => ({ status: "allowed", execution: "not_run" });
+      return scripted;
+    };
+    const clients = await Promise.all([scriptedClient(), scriptedClient()]);
+    const results = await Promise.allSettled(clients.map(client => resumeRun(client, waiting.id)));
+    const winner = results.findIndex(result => result.status === "fulfilled");
+    expect(contenders).toBe(2);
+    expect(winner).toBeGreaterThanOrEqual(0);
+    expect(results[winner]).toMatchObject({ status: "fulfilled", value: { run: { id: waiting.id, status: "done" } } });
+    expect(results[1 - winner]).toMatchObject({ status: "rejected", reason: { message: "Another owner already took this run." } });
+    expect(clients[winner].waits).toEqual(["fixture-original-approval"]);
+    expect(clients[winner].invocations).toHaveLength(1);
+    expect(clients[winner].requests).toHaveLength(1);
+    expect(clients[1 - winner].waits).toEqual([]);
+    expect(clients[1 - winner].invocations).toEqual([]);
+    expect(clients[1 - winner].requests).toEqual([]);
     expect((await restored.getConversation(waiting.conversationId))?.lastStatus).toBe("done");
-    await expect(resumeRun(scripted, waiting.id)).rejects.toThrow("This run is not available to resume.");
-    expect(scripted.invocations).toHaveLength(1);
+    await expect(resumeRun(clients[winner], waiting.id)).rejects.toThrow("This run is not available to resume.");
+    expect(clients[winner].invocations).toHaveLength(1);
   } finally {
     await fixture.close();
   }
