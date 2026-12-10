@@ -254,8 +254,11 @@ export const LISTING_READ_SCRIPT = `(function(){try{
 function m(sel){var e=document.querySelector(sel);return e&&typeof e.content==='string'?e.content.slice(0,600):'';}
 var cats=[],seen={},links=document.querySelectorAll('a[href*="/category/"]');
 for(var i=0;i<links.length&&cats.length<6;i++){var t=String(links[i].textContent||'').replace(/\\s+/g,' ').trim().slice(0,40);if(t&&!seen[t]){seen[t]=1;cats.push(t);}}
-return {url:String(location.href).slice(0,2048),title:String(document.title||'').slice(0,300),ogTitle:m('meta[property="og:title"]'),ogDescription:m('meta[property="og:description"]'),description:m('meta[name="description"]'),categories:cats};
+return {url:String(location.href).slice(0,2048),title:String(document.title||'').slice(0,300),ogTitle:m('meta[property="og:title"]'),ogDescription:m('meta[property="og:description"]'),description:m('meta[name="description"]'),categories:cats,loading:document.readyState==='loading'};
 }catch(e){return null;}})()`;
+
+/** The page answered while it was still arriving: its title and meta tags may not be there yet, so the answer is not one to keep. */
+export const stillLoading = (raw: unknown): boolean => !!raw && typeof raw === "object" && (raw as Record<string, unknown>).loading === true;
 
 const clean = (s: unknown, max: number): string => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, max).trim() : "");
 
@@ -293,10 +296,12 @@ export function readListing(raw: unknown, link: ListingLink, tabTitle = ""): Lis
   if (!r || !sameListing(listingOf(typeof r.url === "string" ? r.url : null), link)) {
     return { store: link.store, name: fallbackName, description: "", categories: [], fromPage: false };
   }
-  const name = nameFromTitle(clean(r.ogTitle, 300)) || nameFromTitle(clean(r.title, 300)) || fallbackName;
+  const own = nameFromTitle(clean(r.ogTitle, 300)) || nameFromTitle(clean(r.title, 300));
   const description = clean(r.ogDescription, 600) || clean(r.description, 600);
   const cats = Array.isArray(r.categories) ? r.categories.map((c) => clean(c, 40)).filter(Boolean).slice(0, 6) : [];
-  return { store: link.store, name, description, categories: [...new Set(cats)], fromPage: true };
+  // A page that gave no name of its own is newer than the tab's title, which may still be the page before: name it from the address.
+  const name = own || titleCase(link.slug) || fallbackName;
+  return { store: link.store, name, description, categories: [...new Set(cats)], fromPage: !!(own || description || cats.length) };
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

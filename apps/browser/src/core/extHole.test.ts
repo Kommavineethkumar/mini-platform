@@ -2,7 +2,7 @@
 // The listings below are made up in the shape the two stores use; nothing is fetched.
 import { describe, expect, it } from "vitest";
 import {
-  KINDS, LISTING_READ_SCRIPT, MIN_SCORE, firstSentence, listingOf, matchListing, nameFromTitle, noneSentence, oneSentence, readListing, sameListing, scoreKind,
+  KINDS, LISTING_READ_SCRIPT, MIN_SCORE, firstSentence, listingOf, matchListing, nameFromTitle, noneSentence, oneSentence, readListing, sameListing, scoreKind, stillLoading,
   type Listing,
 } from "./extHole";
 
@@ -77,6 +77,15 @@ describe("reading the listing", () => {
     const other = readListing({ url: "https://chromewebstore.google.com/detail/other/abcdefghijklmnopabcdefghijklmnop", ogTitle: "Honey", ogDescription: "Coupons" }, link, "");
     expect(other).toMatchObject({ name: "Ublock Origin", description: "", fromPage: false });
     expect(readListing("nonsense", link).fromPage).toBe(false);
+  });
+
+  it("a page that answered with nothing of its own is named from the address, not from a title left by the page before", () => {
+    const blank = readListing({ url, title: "", ogTitle: "", ogDescription: "", categories: [] }, link, "Dark Reader – Get this Extension for Firefox");
+    expect(blank).toMatchObject({ name: "Ublock Origin", description: "", categories: [], fromPage: false });
+    expect(stillLoading({ url, loading: true })).toBe(true);
+    expect(stillLoading({ url })).toBe(false);
+    expect(stillLoading(null)).toBe(false);
+    expect(LISTING_READ_SCRIPT).toContain("document.readyState");
   });
 
   it("first sentence, capped", () => {

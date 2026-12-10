@@ -9,7 +9,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { CANVAS_APP, CHECKIN_APP, NOTES_APP, TEAMBOARD_APP, bookKey, parseBook } from "../state/cueSheet";
 import {
-  AGENT_APP, AGENT_ASK, __resetCueSheetForTests, addCueFromDesk, closeCueSheet, cueBook, cueOpen, cueScrub, cueSheet, draftWithAgent, goToCue, handBrief,
+  AGENT_APP, AGENT_ASK, __resetCueSheetForTests, addCueFromDesk, closeCueSheet, cueBook, cueDraftNote, cueOpen, cueScrub, cueSheet, draftWithAgent, goToCue, handBrief,
   nextCue, prevCue, putDeskBack, scrubTo, setCueBrief, setCueDepsForTest, wireCueSheet, writeMinute,
 } from "../state/cueSheetStore";
 import { labCueSheet } from "../state/labs";
@@ -97,6 +97,50 @@ describe("with the lab off", () => {
     expect(cueOpen.value).toBe(false);
     expect(addCueFromDesk()).toBeNull();
     expect(localStorage.getItem(bookKey(""))).toBeNull();
+  });
+
+  it("reads nothing from this device and listens for nothing, and keeps what was stored for when it is on again", () => {
+    labCueSheet.value = true;
+    wireCueSheet();
+    makeTwoCues();
+    const stored = localStorage.getItem(bookKey(""));
+    expect(stored).toContain("Vote on plan names");
+    const listen = vi.spyOn(window, "addEventListener");
+    const unlisten = vi.spyOn(window, "removeEventListener");
+    labCueSheet.value = false;
+    expect(unlisten.mock.calls.some(([t]) => t === "storage")).toBe(true);
+    const get = vi.spyOn(localStorage, "getItem");
+    const set = vi.spyOn(localStorage, "setItem");
+    window.dispatchEvent(new StorageEvent("storage", { key: bookKey(""), newValue: "{}" }));
+    currentRoomId.value = null;
+    currentRoomId.value = ROOM.id;
+    // Rooms keep their own things; nothing of the cue sheet's is read or written.
+    expect(get.mock.calls.filter(([k]) => String(k).includes("cuesheet"))).toEqual([]);
+    expect(set.mock.calls.filter(([k]) => String(k).includes("cuesheet"))).toEqual([]);
+    expect(listen.mock.calls.some(([t]) => t === "storage")).toBe(false);
+    expect(localStorage.getItem(bookKey(""))).toBe(stored);
+    labCueSheet.value = true;
+    expect(get).toHaveBeenCalledWith(bookKey("")); // the same spy sees the read once the lab is on
+    expect(listen.mock.calls.some(([t]) => t === "storage")).toBe(true);
+    expect(cueSheet.value?.cues).toHaveLength(2);
+  });
+
+  it("drops the Agent's answer when the lab is turned off while it drafts", async () => {
+    labCueSheet.value = true;
+    wireCueSheet();
+    makeTwoCues();
+    const c = must(cueSheet.value?.cues[0]);
+    let answer: (v: unknown) => void = () => {};
+    setCueDepsForTest({ invoke: vi.fn(() => new Promise((ok) => { answer = ok; })) as never, now: () => now });
+    const asked = draftWithAgent(c.id);
+    labCueSheet.value = false;
+    const stored = localStorage.getItem(bookKey(""));
+    answer({ status: "ok", output: { text: "- A line nobody asked to keep." } });
+    expect(await asked).toBe(false);
+    expect(localStorage.getItem(bookKey(""))).toBe(stored);
+    expect(cueDraftNote.value).toBeNull();
+    labCueSheet.value = true;
+    expect(must(cueSheet.value).drafts).toEqual([]);
   });
 });
 
@@ -299,6 +343,45 @@ describe("with the lab on", () => {
     expect(cueSheet.value).toBeNull();
     protection.value = null;
     expect(cueSheet.value?.cues).toHaveLength(2);
+  });
+
+  it("a scrub and a picked cue stay in the Room they were made in", () => {
+    makeTwoCues();
+    goToCue(0);
+    goToCue(1);
+    scrubTo(0);
+    expect(cueScrub.value).toBe(0);
+    const other: Room = { ...ROOM, id: "rm_other", name: "Other" };
+    roomsState.value = { ...emptyRooms(), rooms: [ROOM, other] };
+    currentRoomId.value = other.id;
+    expect(cueScrub.value).toBeNull();
+    layout.value = round;
+    addCueFromDesk("Only cue");
+    goToCue(0);
+    cueOpen.value = true;
+    act(() => render(h(CueSheetMount, {}), root));
+    expect(document.querySelector(".cs-scrub")?.textContent).not.toContain("undefined");
+    expect(document.querySelector("[data-replay]")).toBeNull();
+  });
+
+  it("says what the Agent came to under the cue it was asked for, and not under the others", async () => {
+    makeTwoCues();
+    const [first, second] = must(cueSheet.value).cues;
+    setCueDepsForTest({ invoke: vi.fn().mockResolvedValue({ status: "pending" }), now: () => now });
+    await act(async () => { await draftWithAgent(must(first).id); });
+    expect(cueDraftNote.value).toEqual({ cue: must(first).id, text: "The Agent is waiting for your approval in Requests." });
+    cueOpen.value = true;
+    act(() => render(h(CueSheetMount, {}), root));
+    click(byText("Vote on plan names") ?? [...document.querySelectorAll<HTMLElement>(".cs-cue button")].find((b) => b.textContent?.includes("Vote on plan names")));
+    expect(must(second).id).not.toBe(must(first).id);
+    expect(document.querySelector(".cs-panel")?.textContent).not.toContain("waiting for your approval");
+  });
+
+  it("says so once when the sheet cannot be saved on this device, and keeps it for this window", () => {
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    makeTwoCues();
+    expect(cueSheet.value?.cues).toHaveLength(2);
+    expect(toasts.value.filter((t) => /could not be saved on this device/.test(JSON.stringify(t)))).toHaveLength(1);
   });
 
   it("the sheet opens empty with one way in, and closes on Escape", () => {
