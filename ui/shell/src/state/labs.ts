@@ -921,7 +921,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pointertail",
     name: "Pointer tail",
-    sentence: "While the window is focused, what is running (an Agent run, a download, a timer, voice) follows your pointer as a small tail, or the text cursor while you type, and braids when several things run. Press and hold the tail, or press Shift+Esc, and it unfurls into each run's Stop and Steer. After 3 seconds of stillness it parks at the edge of the pane you are working in. A waiting approval is only a mark that opens the usual approval card. When the window is not focused, and on touch, the island shows the status as before.",
+    sentence: "While the window is focused, what is running (an Agent run, a download, a timer, voice) follows your pointer as a small tail, or the text cursor while you type, and braids when several things run. Press and hold the tail, or press Shift+Esc, and it unfurls into each run's Stop and Steer. After 3 seconds of stillness it parks at the edge of the pane you are working in. A waiting approval is only a mark that opens the usual approval card. The tail names the app each thing belongs to, and Open lands in that app's pane or splits beside the one you are in. When the window is not focused, on touch and in tablet mode, the island shows the status as before and Shift+Esc stays with the app you are in.",
     where: "Everywhere in the window; the command bar: \"Unfurl the pointer tail\"",
     switch: { kind: "core", key: "labs.pointertail" },
   },
@@ -967,7 +967,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "islandcc",
     name: "One island as a controller",
-    sentence: "Press and hold the island at the top of the window, or hold Enter while it has focus, and it turns into a small control centre: Mic starts or stops voice, Do Not Disturb holds back alerts from apps, Presenting hides private details, and Pause all pauses every working Agent run. Resume all brings back exactly the runs paused there, never one paused somewhere else, and nothing is ever approved. A click still opens the card with every entry; each names its app, and Open lands in the pane that owns it or splits beside the one you are in.",
+    sentence: "Press and hold the island at the top of the window (the Island app's pill too), or hold Enter while it has focus, and it turns into a small control centre: Mic starts or stops voice, Do Not Disturb holds back alerts from apps, Presenting hides private details, and Pause all pauses every working Agent run. Resume all brings back exactly the runs paused there, never one paused somewhere else, and nothing is ever approved. A click still opens the card with every entry; each names its app, and Open lands in the pane that owns it or splits beside the one you are in.",
     where: "The island at the top of the window; the command bar: \"Open the island controls\"",
     switch: { kind: "core", key: "labs.islandcc" },
   },
