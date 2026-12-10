@@ -56,6 +56,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     setActive(0);
   };
   const input = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
   const list = useRef<HTMLOListElement>(null);
   const [saved, setSaved] = useState<SavedDraft>();
   const [held, setHeld] = useState<HeldSend>();
@@ -112,15 +113,17 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     if (live.current) { setSaved(next); setRestored(false); }
   };
   const availableDraft = held?.consumesDraft && saved?.id === held.original ? undefined : saved;
-  const matchesDraft = (copy: SavedDraft) => draft === copy.text && encodeMentions(draft, picked) === encodeMentions(copy.text, copy.picked);
+  const matchesDraft = (copy: SavedDraft, composer = { text: draft, picked }) =>
+    composer.text === copy.text && encodeMentions(composer.text, composer.picked) === encodeMentions(copy.text, copy.picked);
   const saveDraft = () => write(async () => {
     const { text, picked } = currentDraft.current;
     if (chat.canWrite && text.trim()) await replace({ v: 1, id: crypto.randomUUID(), text, picked });
   });
   const discardDraft = () => write(async () => {
     if (!availableDraft) return;
+    const composer = currentDraft.current;
     await replace(undefined);
-    if (live.current && matchesDraft(availableDraft)) { editDraft("", []); setQuery(null); }
+    if (live.current && currentDraft.current === composer && matchesDraft(availableDraft, composer)) { editDraft("", []); setQuery(null); }
   });
   const close = () => { if (!writing.current) onClose(); };
   const dismissRefusal = async (clientId: string) => {
@@ -225,7 +228,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       setProblem("Portal has not confirmed this send. The text is still on this device.");
     }
   });
-  const submit = () => write(async () => {
+  const submit = () => !composing.current && write(async () => {
     const { text, picked } = currentDraft.current;
     const encoded = encodeMentions(text, picked);
     const body = encoded.trim();
@@ -251,7 +254,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     }).catch(() => { if (live.current && attempt) setProblem("Mini couldn't confirm this send. Check its status before sending again."); });
   });
   const onKey = (e: KeyboardEvent) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (composing.current || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter" && !e.shiftKey && e.repeat) { e.preventDefault(); return; }
     const reviewed = currentQuery.current;
     const choices = reviewed ? suggest(people, reviewed.query) : [];
@@ -328,6 +331,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
             <textarea ref={input} class="inp" rows={2} aria-label="Message" placeholder="Message, @ to mention" value={draft} disabled={!editable}
               role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls="chat-people"
               aria-activedescendant={options.length ? `chat-person-${active}` : undefined}
+              onCompositionStart={() => { composing.current = true; }}
+              onCompositionEnd={() => { composing.current = false; }}
               onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey} onBlur={() => setQuery(null)} />
             {options.length > 0 && (
               <ul id="chat-people" class="chat-people" role="listbox" aria-label="People">
