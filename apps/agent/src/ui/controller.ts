@@ -5479,14 +5479,20 @@ export class Controller {
       this.set({ error: sharing.length > 1 ? "Another chat on this worktree is running. Wait for it to finish first." : "Wait for the run to finish first." });
       return false;
     }
-    // A setup script still running in the folder would write into it while git removes it.
-    if (wt.setup?.taskId) await this.platform.bgKill?.(wt.setup.taskId).catch(() => {});
+    // A setup script still running in the folder would write into it while git removes it, so a forced removal stops
+    // it first. An unforced one stops it only once git has agreed: git refuses a folder with uncommitted work, the
+    // person then keeps the worktree, and a script killed half-way would have left it with an install nothing restarts.
+    const stopSetup = async () => {
+      if (wt.setup?.taskId) await this.platform.bgKill?.(wt.setup.taskId).catch(() => {});
+    };
+    if (opts.force) await stopSetup();
     try {
       await this.git().worktreeRemove({ repo: wt.repo, path: wt.path, ...(opts.deleteBranch ? { deleteBranch: true } : {}), ...(opts.force ? { force: true } : {}) });
     } catch (e) {
       this.set({ error: `Could not remove the worktree: ${errMessage(e)}` });
       return false;
     }
+    if (!opts.force) await stopSetup();
     for (const id of sharing) await this.patchConv(id, { worktree: undefined }).catch(() => {});
     return true;
   }
