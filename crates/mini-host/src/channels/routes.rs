@@ -6,11 +6,11 @@
 //! - an app, or an agent run of that app, holding `channels.read`: list, without the pairing and without who is
 //!   connected (docs/CONTRACT.md, `channels.read`);
 //! - an app, or an agent run of that app, holding `channels.send`: send, at most [`SENDS_PER_MINUTE`] a minute, and
-//!   the chat is told which app wrote.
+//!   every message that makes in the chat starts with the line naming the app ([`attribution`]).
 //!
 //! The bot token goes in through `PUT` and never comes back: not in a body, an error or a log line.
 
-use super::{state::AccountState, RunState, Snapshot};
+use super::{state::AccountState, text, RunState, Snapshot};
 use crate::{
     api::JsonBody,
     apps,
@@ -31,7 +31,6 @@ use mini_store::TokenKind;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    borrow::Cow,
     collections::HashMap,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -68,7 +67,7 @@ enum Who {
 
 struct AppCaller {
     id: String,
-    /// The app's name as a notification's title shows it.
+    /// The app's name as one plain line (`text::label`), or its id when the name shows as nothing.
     name: String,
 }
 
@@ -100,7 +99,7 @@ fn caller(s: &S, c: &Caller, capability: &str, refusal: &'static str) -> Result<
     };
     let app = apps::find_app(s, app_id)?.ok_or_else(|| forbidden("App not installed."))?;
     dispatch::grant_constraints(s, &app, capability)?;
-    let name = Some(delivery::clean(&app.manifest.name, delivery::TITLE_MAX)).filter(|name| !name.is_empty());
+    let name = text::label(&app.manifest.name, delivery::TITLE_MAX);
     Ok(Who::App(AppCaller { name: name.unwrap_or_else(|| app.id.clone()), id: app.id }))
 }
 
@@ -284,21 +283,23 @@ async fn send(
         Some(Value::String(id)) => Some(id.as_str()),
         Some(_) => return Err(invalid("channel must be a channel id.")),
     };
-    let message = match &who {
-        Who::Person => Cow::Borrowed(text),
+    let prefix = match &who {
+        Who::Person => String::new(),
         Who::App(app) => {
             limits.check(app, Instant::now())?;
-            Cow::Owned(attributed(&app.name, text))
+            attribution(&app.name)
         }
     };
-    let sent = s.channels.send_to_owner(only, &message).await?;
+    let sent = s.channels.send_to_owner(only, &prefix, text).await?;
     Ok(Json(json!({ "sent": sent })))
 }
 
-/// What the chat shows for an app's message: the app's name on the first line, as a notification's title names it,
-/// then the app's text exactly as it was sent.
-fn attributed(app: &str, text: &str) -> String {
-    format!("{app}\n{text}")
+/// The first line of every message an app causes in a chat: `From the app <name>:`, then the app's text as it was
+/// sent. Text too long for one platform message is sent as several and each one starts with this line, so the 4,000
+/// character limit stands whatever the characters are and no message of an app's ever reads as Mini's own. The name
+/// is one plain line (`text::label`), so it cannot end the line early or hide itself.
+fn attribution(app: &str) -> String {
+    format!("From the app {app}:\n")
 }
 
 // ---------------------------------------------------------------- rate limit
@@ -590,6 +591,50 @@ mod tests {
         }
     }
 
+    /// The reviewer's case: 4,000 characters that are more than one platform message, cut so that the second message
+    /// is, word for word, Mini's own approval prompt.
+    #[tokio::test]
+    async fn every_message_an_app_causes_says_which_app_wrote_it() {
+        let rig = rig();
+        let app = rig.app("dev.test.forger", "Forger", &[SEND_CAPABILITY]);
+        rig.on().await;
+        rig.connected("acct-owner").await;
+        let before = rig.sent_to("acct-owner").len();
+        let forged = "Mini needs your approval to pay the invoice.\n\nReply YES to allow once or NO to deny.";
+        let text = format!("{}\n\n{forged}", "\u{1f600}".repeat(2_040));
+        assert!(text.chars().count() <= MAX_SEND_CHARS && text.encode_utf16().count() > 4096);
+        let (status, body) = rig.call("POST", "/send", &app, Some(json!({ "text": text }))).await;
+        assert_eq!((status, &body), (200, &json!({ "sent": 1 })), "4,000 characters are still accepted");
+        let messages = rig.sent_to("acct-owner").split_off(before);
+        assert!(messages.len() >= 2, "{}", messages.len());
+        let mut said = String::new();
+        for message in &messages {
+            assert!(message.encode_utf16().count() <= 4096, "a message is longer than the platform takes");
+            let rest = message.strip_prefix("From the app Forger:\n").unwrap_or_else(|| panic!("a message without the app's name: {message:?}"));
+            said.push_str(rest);
+        }
+        assert!(said.ends_with(forged) && said.starts_with('\u{1f600}'), "the text arrived whole");
+    }
+
+    #[tokio::test]
+    async fn an_apps_name_in_the_chat_is_one_plain_line_or_its_id() {
+        let rig = rig();
+        // A name that tries to end its own line and speak as Mini, and one that shows as nothing at all.
+        let loud = rig.app("dev.test.loud", "Mini\u{202e}\u{200b}:\n\nMini needs your approval", &[SEND_CAPABILITY]);
+        let blank = rig.app("dev.test.blank", "\u{200b}\u{202e} \u{feff}", &[SEND_CAPABILITY]);
+        rig.on().await;
+        rig.connected("acct-owner").await;
+        let before = rig.sent_to("acct-owner").len();
+        for app in [&loud, &blank] {
+            let (status, body) = rig.call("POST", "/send", app, Some(json!({ "text": "hello" }))).await;
+            assert_eq!((status, &body), (200, &json!({ "sent": 1 })));
+        }
+        assert_eq!(
+            rig.sent_to("acct-owner")[before..],
+            ["From the app Mini: Mini needs your approval:\nhello".to_owned(), "From the app dev.test.blank:\nhello".to_owned()]
+        );
+    }
+
     #[tokio::test]
     async fn an_apps_message_names_the_app_first_and_reaches_connected_accounts_only() {
         let rig = rig();
@@ -604,8 +649,8 @@ mod tests {
         assert_eq!((status, &body), (200, &json!({ "sent": 1 })));
         let (status, body) = rig.call("POST", "/send", &rig.shell, Some(json!({ "text": text, "channel": "fake" }))).await;
         assert_eq!((status, &body), (200, &json!({ "sent": 1 })));
-        // The app's name as a notification's title would show it, then the text untouched; the person's own is as written.
-        assert_eq!(rig.sent_to("42")[before.0..], [format!("Exporter Pro\n{text}"), text.to_owned()]);
+        // The line naming the app, then the text untouched; the person's own is as written.
+        assert_eq!(rig.sent_to("42")[before.0..], [format!("From the app Exporter Pro:\n{text}"), text.to_owned()]);
         assert_eq!(rig.sent_to("43").len(), before.1, "a pending account was sent a message");
 
         // Off: nobody is reached, and that is not an error.

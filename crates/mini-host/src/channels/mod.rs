@@ -408,7 +408,10 @@ impl Channels {
 
     /// Send `text` to every connected account of channel `id`, or of every channel that is on. Returns
     /// how many accounts it reached; an error only when it reached none and a send failed.
-    pub async fn send_to_owner(&self, id: Option<&str>, text: &str) -> MiniResult<usize> {
+    ///
+    /// `prefix` starts every message the text is sent as: empty for the person's own words, the line naming
+    /// the app for an app's (`bridge::deliver`).
+    pub async fn send_to_owner(&self, id: Option<&str>, prefix: &str, text: &str) -> MiniResult<usize> {
         let slots = match id {
             Some(id) => vec![self.slot(id)?.clone()],
             None => self.slots.clone(),
@@ -427,7 +430,7 @@ impl Channels {
                 continue;
             };
             for chat in &chats {
-                match bridge::deliver(slot.adapter.as_ref(), &token, chat, text).await {
+                match bridge::deliver(slot.adapter.as_ref(), &token, chat, prefix, text).await {
                     Ok(()) => sent += 1,
                     Err(e) => failure = Some(e),
                 }

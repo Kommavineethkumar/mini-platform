@@ -37,6 +37,8 @@ const STOP_WAITING: &str = "Dropped the messages that were waiting.";
 const STOP_RUNNING: &str = "I can't stop the answer I'm working on from here. Open Mini to stop it.";
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
+/// How long a chat's offer lasts when its request names no expiry of its own.
+const OFFER_TTL_MS: i64 = 9 * 60 * 1000;
 /// Senders remembered for the once-an-hour refusal. Beyond this, new senders get no reply at all.
 const MAX_REFUSED: usize = 1024;
 /// Longer than any pairing code as typed; longer text is not tried as one.
@@ -67,8 +69,9 @@ pub type RunFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub enum AskResult {
     /// The run ended; `text` is what the chat is told.
     Answer { text: String, conversation_id: Option<String> },
-    /// The call itself waits for the person. `offer`: a YES or NO in the chat may decide it.
-    Pending { request: String, summary: String, offer: bool },
+    /// The call itself waits for the person. `offer`: a YES or NO in the chat may decide it, until the
+    /// request expires at `expires_at_ms` (zero or less when the runner cannot say).
+    Pending { request: String, summary: String, offer: bool, expires_at_ms: i64 },
     Failed { reason: String },
 }
 
@@ -112,14 +115,14 @@ impl HostRunner {
 
     /// The request the call was handed back, and whether a chat reply may decide it: low risk, the
     /// person's own to decide, and not a question (a chat line is not an answer form).
-    fn pending(&self, request: String) -> AskResult {
+    fn pending(&self, request: String, expires_at_ms: i64) -> AskResult {
         match dispatch::get_request(&self.state, &request) {
             Ok(r) => {
                 let risk = crate::card::of(&r).map_or(r.risk, |card| card.risk.max(r.risk));
                 let offer = risk == Risk::Low && r.routed_to == DECIDER && r.kind != RequestKind::Question;
-                AskResult::Pending { request, summary: short(&r.summary), offer }
+                AskResult::Pending { request, summary: short(&r.summary), offer, expires_at_ms }
             }
-            Err(_) => AskResult::Pending { request, summary: String::new(), offer: false },
+            Err(_) => AskResult::Pending { request, summary: String::new(), offer: false, expires_at_ms },
         }
     }
 }
@@ -149,7 +152,7 @@ impl Runner for HostRunner {
             crate::remote::broadcast_remote_update(&self.state, "agent");
             match response {
                 Ok(InvokeResponse::Ok { output, .. }) => read_output(&output),
-                Ok(InvokeResponse::Pending { request, .. }) => self.pending(request),
+                Ok(InvokeResponse::Pending { request, expires_at, .. }) => self.pending(request, expires_at),
                 Ok(InvokeResponse::Denied { error, .. }) => failed(&error),
                 Err(e) => failed(&e),
             }
@@ -239,10 +242,36 @@ struct Job {
     conversation: Option<Option<String>>,
 }
 
+/// An offer made to a chat. It is the account's that sent `message`, and it is good until `expires_at_ms` or
+/// until anything but a YES or NO is said in the chat, whichever is first: a later "yes" is then an answer to
+/// whatever the conversation has moved on to, not to this.
 struct Awaiting {
     request: String,
     message: Inbound,
     conversation: Option<String>,
+    expires_at_ms: i64,
+}
+
+/// Withdraw the offer made to a chat, if there is one.
+fn withdraw_offer(inner: &mut Inner, chat_id: &str) {
+    if let Some(chat) = inner.chats.get_mut(chat_id) {
+        chat.awaiting = None;
+        if !chat.working && chat.queue.is_empty() {
+            inner.chats.remove(chat_id);
+        }
+    }
+}
+
+/// `Some(true)` for YES and `Some(false)` for NO, in any case and with space around; anything else is `None`.
+fn yes_or_no(text: &str) -> Option<bool> {
+    let text = text.trim();
+    if text.eq_ignore_ascii_case("yes") {
+        Some(true)
+    } else if text.eq_ignore_ascii_case("no") {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 /// Drop a chat's queued work. A worker in flight keeps the entry and finds nothing more to do.
@@ -265,8 +294,13 @@ pub(crate) fn drop_chats(inner: &mut Inner) {
 }
 
 /// Send `text` to a chat in as many messages as the platform needs. A rate-limited send is retried once.
-pub(crate) async fn deliver(adapter: &dyn ChannelAdapter, token: &str, chat_id: &str, text: &str) -> Result<(), ChannelError> {
-    for chunk in text::chunks(text, adapter.max_text()) {
+///
+/// Every one of those messages starts with `prefix` (empty for Mini's own words): text an app sent says which
+/// app wrote it in each message, so no cut can leave a message that reads as Mini's own.
+pub(crate) async fn deliver(adapter: &dyn ChannelAdapter, token: &str, chat_id: &str, prefix: &str, text: &str) -> Result<(), ChannelError> {
+    let room = adapter.max_text().saturating_sub(prefix.encode_utf16().count());
+    for chunk in text::chunks(text, room) {
+        let chunk = if prefix.is_empty() { chunk } else { format!("{prefix}{chunk}") };
         match adapter.send(token, chat_id, &chunk).await {
             Err(ChannelError::RateLimited { retry_after }) => {
                 tokio::time::sleep(retry_after.min(MAX_SEND_WAIT)).await;
@@ -296,7 +330,7 @@ impl Link {
         let channel = self.slot.adapter.id();
         match self.core.token(&self.slot).await {
             Ok(Some(token)) => {
-                if let Err(e) = deliver(self.slot.adapter.as_ref(), &token, chat_id, text).await {
+                if let Err(e) = deliver(self.slot.adapter.as_ref(), &token, chat_id, "", text).await {
                     tracing::warn!(channel, "could not send a reply: {e}");
                 }
             }
@@ -336,6 +370,11 @@ fn route(inner: &mut Inner, message: Inbound, now: i64) -> Step {
     if inner.state.connected(&message.sender.id).is_none() {
         return stranger(inner, &message, now);
     }
+    // Anything said in the chat that is not a YES or NO moves the conversation on from what was offered.
+    let decision = yes_or_no(&message.text);
+    if decision.is_none() {
+        withdraw_offer(inner, &message.chat_id);
+    }
     if message.text.chars().count() > MAX_INBOUND_CHARS {
         return Step::Reply(TOO_LONG);
     }
@@ -346,9 +385,6 @@ fn route(inner: &mut Inner, message: Inbound, now: i64) -> Step {
         "/start" | "/help" => return Step::Reply(HELP),
         "/new" => {
             inner.state.conversations.remove(&message.chat_id);
-            if let Some(chat) = inner.chats.get_mut(&message.chat_id) {
-                chat.awaiting = None;
-            }
             return Step::Saved(NEW_CONVERSATION);
         }
         "/stop" => {
@@ -363,17 +399,16 @@ fn route(inner: &mut Inner, message: Inbound, now: i64) -> Step {
         _ => {}
     }
     let chat = inner.chats.entry(message.chat_id.clone()).or_default();
-    let reply = if text.eq_ignore_ascii_case("yes") {
-        Some(true)
-    } else if text.eq_ignore_ascii_case("no") {
-        Some(false)
-    } else {
-        None
-    };
-    // YES and NO mean something only to a chat that was offered a decision; otherwise they are messages.
-    if let Some(allow) = reply {
-        if let Some(awaiting) = chat.awaiting.take() {
-            return Step::Decide { awaiting, allow };
+    // YES and NO mean something only to the account that was offered a decision, while the offer lasts;
+    // otherwise they are messages.
+    if let Some(allow) = decision {
+        if chat.awaiting.as_ref().is_some_and(|awaiting| now >= awaiting.expires_at_ms) {
+            chat.awaiting = None;
+        }
+        if chat.awaiting.as_ref().is_some_and(|awaiting| awaiting.message.sender.id == message.sender.id) {
+            if let Some(awaiting) = chat.awaiting.take() {
+                return Step::Decide { awaiting, allow };
+            }
         }
     }
     if chat.outstanding() >= MAX_QUEUE {
@@ -552,9 +587,11 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
                 };
                 (text, save)
             }
-            AskResult::Pending { request, summary, offer } => {
+            AskResult::Pending { request, summary, offer, expires_at_ms } => {
                 if offer {
-                    inner.chats.entry(chat_id.to_owned()).or_default().awaiting = Some(Awaiting { request, message, conversation });
+                    // The offer ends when the request does, so a late YES is never spent on a request that is gone.
+                    let expires_at_ms = if expires_at_ms > 0 { expires_at_ms } else { link.core.now().saturating_add(OFFER_TTL_MS) };
+                    inner.chats.entry(chat_id.to_owned()).or_default().awaiting = Some(Awaiting { request, message, conversation, expires_at_ms });
                 }
                 let line = if offer { OFFER } else { OPEN_MINI };
                 (if summary.is_empty() { line.to_owned() } else { format!("{summary}\n\n{line}") }, false)
@@ -1176,7 +1213,7 @@ mod tests {
     async fn a_pending_call_is_offered_in_chat_only_when_the_runner_says_so() {
         let rig = rig().await;
         pair(&rig, "owner").await;
-        let pending = |offer| AskResult::Pending { request: "req_1".into(), summary: "Ask Mini's agent".into(), offer };
+        let pending = |offer| AskResult::Pending { request: "req_1".into(), summary: "Ask Mini's agent".into(), offer, expires_at_ms: 0 };
         lock(&rig.runner.answers).extend([pending(false), pending(true)]);
 
         accept(&rig.link, batch([message("1", "owner", "do the thing")])).await;
@@ -1205,6 +1242,85 @@ mod tests {
         assert_eq!(rig.runner.asked().len(), 4);
     }
 
+    /// A chat that was just offered `req_1` for its message "send the invoice"; the request expires at `expires_at_ms`.
+    async fn offered(expires_in: Option<Duration>) -> Rig {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let expires_at_ms = expires_in.map_or(0, |after| rig.link.core.now() + after.as_millis() as i64);
+        lock(&rig.runner.answers).push_back(AskResult::Pending { request: "req_1".into(), summary: "Ask Mini's agent".into(), offer: true, expires_at_ms });
+        accept(&rig.link, batch([message("1", "owner", "send the invoice")])).await;
+        until("the offer", || rig.adapter.sent().last().is_some_and(|text| text.ends_with(OFFER))).await;
+        idle_worker(&rig).await;
+        rig
+    }
+
+    fn prompts(rig: &Rig) -> Vec<String> {
+        rig.runner.asked().into_iter().map(|(prompt, _)| prompt).collect()
+    }
+
+    /// The reviewer's case: an offer, then other talk, then a yes that answers something else.
+    #[tokio::test]
+    async fn an_offer_is_withdrawn_by_any_other_message_in_the_chat() {
+        let rig = offered(None).await;
+        accept(&rig.link, batch([message("2", "owner", "never mind, what is the weather?")])).await;
+        idle(&rig).await;
+        // The agent asked something of its own, and this yes is the answer to that.
+        accept(&rig.link, batch([message("3", "owner", "yes")])).await;
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a later yes allowed the old request");
+        assert_eq!(prompts(&rig), vec!["send the invoice", "never mind, what is the weather?", "yes"]);
+
+        // A command is another message too.
+        let rig = offered(None).await;
+        accept(&rig.link, batch([message("2", "owner", "/help"), message("3", "owner", "YES")])).await;
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a yes after /help allowed the old request");
+        assert_eq!(prompts(&rig), vec!["send the invoice", "YES"]);
+    }
+
+    #[tokio::test]
+    async fn an_offer_expires_with_its_request() {
+        let rig = offered(Some(Duration::from_secs(120))).await;
+        rig.channels.advance(Duration::from_secs(121));
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a yes decided an expired offer");
+        assert_eq!(prompts(&rig), vec!["send the invoice", "yes"], "after the expiry YES is an ordinary message");
+
+        // Inside the request's life it still decides.
+        let rig = offered(Some(Duration::from_secs(120))).await;
+        rig.channels.advance(Duration::from_secs(119));
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        idle(&rig).await;
+        assert_eq!(*lock(&rig.runner.decisions), vec![("req_1".to_owned(), true)]);
+    }
+
+    #[tokio::test]
+    async fn an_offer_whose_request_names_no_expiry_lasts_nine_minutes() {
+        let rig = offered(None).await;
+        rig.channels.advance(Duration::from_secs(9 * 60 + 1));
+        accept(&rig.link, batch([message("2", "owner", "NO")])).await;
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a no decided an expired offer");
+        assert_eq!(prompts(&rig), vec!["send the invoice", "NO"]);
+    }
+
+    #[tokio::test]
+    async fn only_the_account_that_was_offered_a_decision_can_make_it() {
+        let rig = offered(None).await;
+        pair(&rig, "friend").await;
+        // Another connected account, writing in the chat the offer was made in.
+        let mut other = message("2", "friend", "yes");
+        other.chat_id = "chat-owner".into();
+        accept(&rig.link, batch([other])).await;
+        idle_worker(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "another account decided the offer");
+        // The account it was made to still can.
+        accept(&rig.link, batch([message("3", "owner", "no")])).await;
+        until("the denial", || rig.adapter.sent().last().map(String::as_str) == Some(NOT_ALLOWED)).await;
+        assert_eq!(*lock(&rig.runner.decisions), vec![("req_1".to_owned(), false)]);
+    }
+
     #[tokio::test]
     async fn the_token_is_in_no_snapshot_setting_or_change_note() {
         let rig = rig().await;
@@ -1228,7 +1344,7 @@ mod tests {
         accept(&rig.link, batch([message("1", "owner", "still there?")])).await;
         idle(&rig).await;
         assert!(rig.runner.asked().is_empty());
-        assert_eq!(rig.channels.send_to_owner(None, "hello").await.unwrap(), 0);
+        assert_eq!(rig.channels.send_to_owner(None, "", "hello").await.unwrap(), 0);
     }
 
     #[tokio::test]
@@ -1238,9 +1354,9 @@ mod tests {
         let code = rig.channels.mint_code("fake").unwrap().display;
         accept(&rig.link, batch([message("p", "guest", &code)])).await;
         lock(&rig.adapter.sent).clear();
-        assert_eq!(rig.channels.send_to_owner(Some("fake"), "the build is green").await.unwrap(), 1);
+        assert_eq!(rig.channels.send_to_owner(Some("fake"), "", "the build is green").await.unwrap(), 1);
         assert_eq!(*lock(&rig.adapter.sent), vec![("chat-owner".to_owned(), "the build is green".to_owned())]);
-        assert!(rig.channels.send_to_owner(Some("nope"), "x").await.is_err());
+        assert!(rig.channels.send_to_owner(Some("nope"), "", "x").await.is_err());
     }
 
     #[test]
@@ -1282,18 +1398,18 @@ mod tests {
         };
 
         let low = raise(Risk::Low);
-        assert_eq!(runner.pending(low.clone()), AskResult::Pending { request: low.clone(), summary: "Ask Mini's agent".into(), offer: true });
+        assert_eq!(runner.pending(low.clone(), 7), AskResult::Pending { request: low.clone(), summary: "Ask Mini's agent".into(), offer: true, expires_at_ms: 7 });
         runner.decide(&low, true).unwrap();
         let decided = dispatch::get_request(&host.state, &low).unwrap();
         assert_eq!(decided.decision, Some(Decision::AllowOnce));
         assert_eq!(decided.detail["decidedVia"], json!("channel"));
 
         let medium = raise(Risk::Medium);
-        assert!(matches!(runner.pending(medium.clone()), AskResult::Pending { offer: false, .. }));
+        assert!(matches!(runner.pending(medium.clone(), 7), AskResult::Pending { offer: false, .. }));
         assert!(runner.decide(&medium, true).is_err(), "a chat allowed a request above low risk");
         runner.decide(&medium, false).unwrap();
 
-        assert!(matches!(runner.pending("req_missing".into()), AskResult::Pending { offer: false, .. }));
+        assert!(matches!(runner.pending("req_missing".into(), 7), AskResult::Pending { offer: false, .. }));
     }
 
     #[tokio::test]
