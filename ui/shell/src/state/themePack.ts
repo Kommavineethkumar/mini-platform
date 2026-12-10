@@ -244,6 +244,29 @@ const radii = (pack: ThemePack): Record<string, string> =>
   Object.fromEntries(RADII.map(([k, px]) => [`r-${k}`, `${Math.round(px * pack.radius * 100) / 100}px`]));
 const surfaces = (p: PackPalette): Record<string, string> =>
   ({ ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field });
+/** The kit's own strengths (ui/kit/src/tokens.css) for the translucent tints that sit over a surface, per mode. */
+const OVERLAY_ALPHA: Record<PackMode, Record<string, number>> = {
+  light: { sel: 0.06, "sel-strong": 0.08, "sel-strong-line": 0.11, hover: 0.035, press: 0.065, fill: 0.035, fill2: 0.055, "focus-line": 0.14 },
+  dark: { sel: 0.085, "sel-strong": 0.115, "sel-strong-line": 0.135, hover: 0.045, press: 0.075, fill: 0.045, fill2: 0.075, "focus-line": 0.2 },
+};
+/** The two stronger hairlines. Increase contrast has its own values for these, so they are kept apart from the tints above. */
+const HAIR_ALPHA: Record<PackMode, Record<string, number>> = { light: { hair2: 0.16, hair3: 0.24 }, dark: { hair2: 0.145, hair3: 0.21 } };
+const inInk = (p: PackPalette, alphas: Record<string, number>): Record<string, string> =>
+  Object.fromEntries(Object.entries(alphas).map(([k, a]) => [k, alphaHex(p.ink, a)]));
+/**
+ * What the kit draws over a surface (selection, hover, press, fills, the focus line) in the pack's own ink, so a warm or
+ * tinted pack is not washed with the kit's grey. The pack never has to give them; none of them is read as text.
+ */
+const overlays = (p: PackPalette, mode: PackMode): Record<string, string> => inInk(p, OVERLAY_ALPHA[mode]);
+/** The field, field-border and input-ring hairlines in the pack's ink; absent under Increase contrast, which has stronger ones. */
+const hairlines = (p: PackPalette, mode: PackMode): Record<string, string> => inInk(p, HAIR_ALPHA[mode]);
+/**
+ * The solid surfaces a popover, a pill and a sheet sit on. The kit's own are fixed whites and greys, so under a pack they
+ * were a different colour from the pack's raised surface; the opaque fallbacks of the translucent materials read them too.
+ * In dark a popover and a pill sit one step above the raised surface so they still lift.
+ */
+const floating = (p: PackPalette, mode: PackMode): Record<string, string> =>
+  ({ pop: mode === "dark" ? p.raised2 : p.raised, pill: mode === "dark" ? p.raised2 : p.raised, sheet: p.raised });
 /** How light or dark the accent is drawn when it is text on this pack's surfaces (kit `--accent-text`; state/accentText.ts). */
 const accentBound = (p: PackPalette, mode: PackMode): Record<string, string> =>
   ({ [mode === "light" ? "accent-text-max" : "accent-text-min"]: String(accentTextBound(mode, Object.values(surfaces(p)), p.accent)) });
@@ -281,8 +304,8 @@ export function packTokens(pack: ThemePack, mode: PackMode, opts: { liquid: bool
   const p = pack[mode];
   return {
     ...radii(pack),
-    ...(opts.liquid && pack.material === "any" ? {} : surfaces(p)),
-    ink: p.ink, ink2: p.ink2, ...accentBound(p, mode),
+    ...(opts.liquid && pack.material === "any" ? {} : { ...surfaces(p), ...floating(p, mode) }),
+    ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...overlays(p, mode), ...(opts.contrastMore ? {} : hairlines(p, mode)),
     ...(opts.contrastMore ? ownStrongerGreys(p, mode) : { muted: p.muted, faint: p.faint }),
     ...p.x,
   };
@@ -376,11 +399,12 @@ export function themePackCss(pack: ThemePack): string {
   for (const mode of ["light", "dark"] as const) {
     const p = pack[mode];
     const root = mode === "dark" ? `:root.dark${on}` : `:root:not(.dark)${on}`;
-    rules.push(`${root}${glass}{${decl(surfaces(p))}}`);
+    rules.push(`${root}${glass}{${decl({ ...surfaces(p), ...floating(p, mode) })}}`);
     const extra: Record<string, string> = {};
     if (p.hair) extra.hair = p.hair;
     if (p.find && p.onFind) { extra.find = p.find; extra["on-find"] = p.onFind; }
-    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...extra, ...p.x })}}`);
+    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...overlays(p, mode), ...extra, ...p.x })}}`);
+    rules.push(`@media (prefers-contrast: no-preference){${root}:not([data-contrast="more"]){${decl(hairlines(p, mode))}}}`);
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
     // Increase contrast, chosen in Mini or asked for by the system: CSS cannot put a media query and a selector in one list,
     // so the rule is written twice. The second carries the :not() so it out-ranks the greys just above while the system asks.
