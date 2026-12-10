@@ -181,11 +181,42 @@ async function orMissing<T>(name: string, missing: string[], part: () => Promise
 
 type Logged = { entries: { text?: string; url?: string }[]; next: number; notes?: string[] };
 
+/** Where a tab's log ends now, so a later read with `since` returns only what the page wrote after this point.
+ *  `undefined` when the log cannot be read: the later read then reports that itself. */
+async function logEnd(read: (since: number) => Promise<Logged>): Promise<number | undefined> {
+  try {
+    let next = 0;
+    // A page can hold more than one read returns, so keep going until a read comes back empty.
+    for (let i = 0; i < 10; i++) {
+      const r = await read(next);
+      next = Math.max(next, r.next ?? 0);
+      if (!r.entries?.length) break;
+    }
+    return next;
+  } catch { return undefined; }
+}
+
 async function checkUrlAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean; timeoutSec?: number }) {
   const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
   if (!url || !isLocalAddress(url)) throw new MiniApiError("invalid_input", "url must be a web address on this computer, such as http://localhost:3000. Use browser.navigate.v1 for other sites.");
+  // A tab that is reused still holds the console and network entries of its earlier pages. Note where its logs end
+  // before the visit, so only what this load wrote is reported.
+  let before: { tabId: string; console?: number; network?: number } | null = null;
+  if (!input.newTab) {
+    const reused = await pickTab(input).catch(() => undefined);
+    if (reused) {
+      const at = { tabId: reused.id, ...(input.runId ? { runId: input.runId } : {}) };
+      before = {
+        tabId: reused.id,
+        console: await logEnd((since) => consoleAction({ ...at, since, limit: 200 }) as Promise<Logged>),
+        network: await logEnd((since) => networkAction({ ...at, since, limit: 200 }) as Promise<Logged>),
+      };
+    }
+  }
   const nav = await navigateAction({ ...input, url });
   const on = { tabId: nav.tabId, ...(input.runId ? { runId: input.runId } : {}) };
+  // The cursors belong to the tab they were read from; a visit that opened another tab starts from its own empty log.
+  const since = before?.tabId === nav.tabId ? before : null;
   let settled = true;
   try {
     await AUTOMATION_ACTIONS["browser.wait_for.v1"]!({ ...on, networkIdle: true, timeoutSec: input.timeoutSec ?? 10 });
@@ -194,8 +225,8 @@ async function checkUrlAction(input: { url?: string; newTab?: boolean; tabId?: s
     settled = false;
   }
   const missing: string[] = [];
-  const log = await orMissing("console", missing, () => consoleAction({ ...on, levels: ["error"], limit: 50 }) as Promise<Logged>);
-  const failed = await orMissing("network", missing, () => networkAction({ ...on, failedOnly: true, limit: 50 }) as Promise<Logged>);
+  const log = await orMissing("console", missing, () => consoleAction({ ...on, ...(since?.console !== undefined ? { since: since.console } : {}), levels: ["error"], limit: 50 }) as Promise<Logged>);
+  const failed = await orMissing("network", missing, () => networkAction({ ...on, ...(since?.network !== undefined ? { since: since.network } : {}), failedOnly: true, limit: 50 }) as Promise<Logged>);
   const shot = await orMissing("screenshot", missing, () => screenshotAction(on));
   const errors = log?.entries ?? [];
   const failedRequests = failed?.entries ?? [];
