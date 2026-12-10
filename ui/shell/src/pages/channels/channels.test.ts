@@ -149,6 +149,19 @@ describe("Channels settings", () => {
     expect(field("Bot token").value).toBe("");
   });
 
+  it("offers Remove again when a removal left something behind", async () => {
+    // What the host lists after a removal that could not reach the portal: no credential, the inbox still there.
+    channels = [telegram({ webhook: { url: "https://portal.example/portal/v1/hooks/abc", verifyToken: "whv_secret" } })];
+    await mount();
+    expect(field("Bot token").value).toBe("");
+    expect(root.textContent).toContain("Removing Telegram did not finish");
+    await click("Remove");
+    await click("Remove Telegram", dialog());
+    expect(api.removeChannel).toHaveBeenCalledWith("telegram");
+    // Finished: nothing left, so nothing to remove.
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Save"]);
+  });
+
   it("shows a pairing code with its expiry, and drops it once a pending account appears", async () => {
     channels = [ready()];
     await mount();

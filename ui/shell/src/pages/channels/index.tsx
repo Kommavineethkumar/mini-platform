@@ -103,12 +103,22 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   const kept = channel.enabled || (fields.length > 0 && channel.hasToken) || !!channel.webhook || channel.accounts.length > 0;
   if (!usable && !kept) return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>{notice}</SettingGroup>;
 
+  const confirm = asking && (
+    <ConfirmDialog title={`Remove ${channel.name}?`} sub={fields.length === 0 ? "This disconnects every account and ends their conversations." : `This deletes the ${secret(channel)} from this Mac, disconnects every account and ends their conversations.`} confirm={`Remove ${channel.name}`} danger busy={act.busy}
+      onClose={() => setAsking(false)} onConfirm={() => void remove()} />
+  );
+
   if (usable && !channel.hasToken) {
     return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>
+      {/* No credential and still something kept: a removal that could not finish (the portal was out of reach). */}
+      {kept && <Setting id={`channel-${channel.id}-unfinished`} title={`Removing ${channel.name} did not finish`}
+        sub="Something made for it is still kept outside this computer. Remove it again to finish."
+        control={<Button disabled={disabled} onClick={() => setAsking(true)}>Remove</Button>} />}
       <div class="set-row" style={stacked}>
         {credentialFields}
         <ErrorNote error={act.error} />
       </div>
+      {confirm}
     </SettingGroup>;
   }
 
@@ -158,9 +168,6 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
         sub={<>{identity(channel, account)} · Connected {when(account.since)}</>}
         control={<Button disabled={disabled} onClick={() => void run(() => api.disconnectChannelAccount(channel.id, account.id))}>Disconnect</Button>} />
     ))}
-    {asking && (
-      <ConfirmDialog title={`Remove ${channel.name}?`} sub={fields.length === 0 ? "This disconnects every account and ends their conversations." : `This deletes the ${secret(channel)} from this Mac, disconnects every account and ends their conversations.`} confirm={`Remove ${channel.name}`} danger busy={act.busy}
-        onClose={() => setAsking(false)} onConfirm={() => void remove()} />
-    )}
+    {confirm}
   </SettingGroup>;
 }
