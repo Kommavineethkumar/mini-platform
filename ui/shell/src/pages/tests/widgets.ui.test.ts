@@ -14,7 +14,8 @@ import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience
 import { protection } from "../../state/lock";
 import { readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
-import { SidebarWidgets } from "../../frame/sidebar/Widgets";
+import { SidebarWidgets, runWidgetButton } from "../../frame/sidebar/Widgets";
+import { usageInfo, widgetTaps } from "../../state/usage";
 import { WidgetsPage } from "../widgets";
 
 const metric = (value: string, caption: string) => ({ kind: "metric", value, caption });
@@ -291,6 +292,40 @@ describe("the sidebar widget block", () => {
       await act(async () => { button(root, "Details")!.click(); });
       expect(detail).toHaveBeenCalledWith(NOTES.id, "recent", undefined);
     } finally { presenting.value = false; orgAudience.value = {}; protection.value = null; widgetsWhenLocked.value = "redact"; }
+  });
+
+  it("tells this device's listeners when a widget is used: expanded, its details opened, a button run (Apps that grow)", async () => {
+    apps.value = [app(NOTES.id, "Notes", [def("recent", "Recent notes", { detailAction: "recent.detail" })])];
+    vi.spyOn(api, "widgetDetail").mockResolvedValue({ data: null } as never);
+    const counted = vi.spyOn(api, "usageRecord");
+    const usedBy: string[] = [];
+    const tap = (id: string) => { usedBy.push(id); };
+    widgetTaps.add(tap);
+    try {
+      await mountBlock(st({}));
+      const toggle = root.querySelector<HTMLButtonElement>(".sw-title")!;
+      await act(async () => { toggle.click(); });
+      expect(usedBy).toEqual([NOTES.id]);
+      // Folding it again is not a use.
+      await act(async () => { toggle.click(); });
+      expect(usedBy).toEqual([NOTES.id]);
+      await act(async () => { toggle.click(); });
+      await act(async () => { button(root, "Details")!.click(); });
+      expect(usedBy).toEqual([NOTES.id, NOTES.id, NOTES.id]);
+      await runWidgetButton(NOTES.id, { id: "recent.read", label: "Go" } as never, () => undefined);
+      expect(usedBy).toHaveLength(4);
+      // A button the host denied, or one its app does not declare, ran nothing and is not a use.
+      invoke.mockResolvedValueOnce({ status: "denied", error: { message: "no" } });
+      await runWidgetButton(NOTES.id, { id: "recent.read", label: "Go" } as never, () => undefined);
+      await runWidgetButton(NOTES.id, { id: "other.thing", label: "Go" } as never, () => undefined);
+      expect(usedBy).toHaveLength(4);
+      // With app use counting off, nothing is told.
+      usageInfo.value = { enabled: false, proactive: true, windowDays: 7, apps: [] };
+      await runWidgetButton(NOTES.id, { id: "recent.read", label: "Go" } as never, () => undefined);
+      expect(usedBy).toHaveLength(4);
+      // Nothing about a widget use goes to the host's usage counters.
+      expect(counted).not.toHaveBeenCalled();
+    } finally { widgetTaps.delete(tap); usageInfo.value = null; }
   });
 
   it("draws the data compactly with no frame", async () => {
