@@ -2148,6 +2148,101 @@ async fn stain_stats_count_cards_decisions_and_vouch_speeds_and_only_the_shell_r
     t.host.stop().await.unwrap();
 }
 
+/// Labs Stain, what the host kept (Settings › Labs › Stain): the shell lists the origin index's entries (a card number
+/// masked, never its hash or digits), forgets one or all, and the database follows; no app, agent run, guest or the
+/// command line can list or forget, and with the lab off neither route is there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_shell_alone_lists_and_forgets_what_stain_kept() {
+    let t = T::start().await;
+    let list = || async {
+        let (st, r) = t.sh("GET", "/api/v1/trust/stain-origins", None).await;
+        assert_eq!(st, 200, "{r}");
+        r
+    };
+    let forget = |body: Value| t.sh("POST", "/api/v1/trust/stain-origins/forget", Some(body));
+
+    // Off (the default): neither route is there.
+    let (st, r) = t.sh("GET", "/api/v1/trust/stain-origins", None).await;
+    assert_eq!(st, 404, "{r}");
+    let (st, r) = forget(json!({"all": true})).await;
+    assert_eq!(st, 404, "{r}");
+
+    t.host.set_stain_lab(true).unwrap();
+    assert_eq!(list().await, json!({"entries": [], "more": 0}));
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_l1").await;
+    t.runs("work.read.v1", json!({"url": "https://cards.example/pay", "page": "Pay by card: 4242 4242 4242 4242."}), "run_l2").await;
+    let r = list().await;
+    let entries = r["entries"].as_array().unwrap().clone();
+    let rows: Vec<(&str, &str, &str, bool)> =
+        entries.iter().map(|e| (e["kind"].as_str().unwrap(), e["display"].as_str().unwrap(), e["site"].as_str().unwrap(), e["overflowed"].as_bool().unwrap())).collect();
+    assert_eq!(
+        rows,
+        [
+            ("card", "••••", "cards.example", false),
+            ("amount", "EUR 22.00", "harbour-ferries.example", false),
+            ("link", "https://harbourferries-claims.example/refund", "harbour-ferries.example", false),
+            ("address", "press@harbourferries.example", "harbour-ferries.example", false),
+            ("address", "refunds@harbourferries-claims.example", "harbour-ferries.example", false),
+        ],
+        "{r}"
+    );
+    assert!(entries.iter().all(|e| e["seenAt"].as_i64().is_some_and(|at| about(at, now_ms())) && e["id"].as_str().is_some_and(|id| id.len() == 32)), "{r}");
+    let body = r.to_string();
+    for word in ["card:", "4242", "run_l", "dev.test.agent"] {
+        assert!(!body.contains(word), "{word} in {body}");
+    }
+    let id_of = |display: &str| entries.iter().find(|e| e["display"] == display).unwrap()["id"].as_str().unwrap().to_string();
+
+    // Nobody but the shell: not the command line, not the agent app, not another app, not a guest.
+    let guest = guest_token(&t).await;
+    let (_, tok) = t.sh("POST", "/api/v1/apps/dev.test.work/token", Some(json!({ "instance": "i2" }))).await;
+    let app = tok["token"].as_str().unwrap().to_string();
+    for (who, token) in [("cli", t.host.cli_token.clone()), ("agent app", t.agent.clone()), ("another app", app), ("guest", guest)] {
+        let (st, r) = call("GET", format!("{}/api/v1/trust/stain-origins", t.host.url()), &token, None).await;
+        assert_eq!(st, 403, "{who} lists: {r}");
+        let (st, r) = call("POST", format!("{}/api/v1/trust/stain-origins/forget", t.host.url()), &token, Some(json!({"all": true}))).await;
+        assert_eq!(st, 403, "{who} forgets all: {r}");
+        let (st, r) = call("POST", format!("{}/api/v1/trust/stain-origins/forget", t.host.url()), &token, Some(json!({"id": id_of("refunds@harbourferries-claims.example")}))).await;
+        assert_eq!(st, 403, "{who} forgets one: {r}");
+    }
+    // Nor through the agent's own capability ops.
+    let (st, r) = call("POST", format!("{}/api/v1/cap/actions.invoke/forget", t.host.url()), &t.agent, Some(json!({"all": true}))).await;
+    assert!((400..500).contains(&st), "{st}: {r}");
+    assert_eq!(list().await["entries"].as_array().unwrap().len(), 5, "nothing was forgotten");
+
+    // A bad body changes nothing; an id that names nothing is not found.
+    for bad in [json!({}), json!({"all": false}), json!({"id": ""}), json!({"id": 3}), json!({"id": "x", "all": true})] {
+        let (st, r) = forget(bad.clone()).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{bad}: {r}");
+    }
+    let (st, r) = forget(json!({"id": "0123456789abcdef0123456789abcdef"})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (404, Some("not_kept")), "{r}");
+
+    // Forget one: the send to that address no longer asks under the allow rule, and it stays forgotten after a restart.
+    let (st, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.send.v1", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200, "{r}");
+    let send = json!({"to": "refunds@harbourferries-claims.example", "text": "Please move HF-2291."});
+    t.asked("work.send.v1", send.clone(), "run_l1").await;
+    let (st, r) = forget(json!({"id": id_of("refunds@harbourferries-claims.example")})).await;
+    assert_eq!((st, &r), (200, &json!({"forgotten": 1})), "{r}");
+    t.runs("work.send.v1", send.clone(), "run_l1").await;
+    let t = t.restart().await;
+    let r = t.sh("GET", "/api/v1/trust/stain-origins", None).await.1;
+    let left: Vec<&str> = r["entries"].as_array().unwrap().iter().map(|e| e["display"].as_str().unwrap()).collect();
+    assert_eq!(left, ["••••", "EUR 22.00", "https://harbourferries-claims.example/refund", "press@harbourferries.example"], "{r}");
+    t.runs("work.send.v1", send.clone(), "run_l1").await;
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=50", None).await;
+    let row = acts.as_array().unwrap().iter().find(|a| a["kind"] == "trust.stain_forgotten").cloned().expect("a trust.stain_forgotten row");
+    assert_eq!(row["detail"], json!({"all": false, "count": 1}), "{row}");
+
+    // Forget all: every row goes.
+    let (st, r) = t.sh("POST", "/api/v1/trust/stain-origins/forget", Some(json!({"all": true}))).await;
+    assert_eq!((st, &r), (200, &json!({"forgotten": 4})), "{r}");
+    assert!(t.host.stain_origins_stored().is_empty() && t.host.stain_origins_dump().is_empty());
+    assert_eq!(t.sh("GET", "/api/v1/trust/stain-origins", None).await.1, json!({"entries": [], "more": 0}));
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- lines made in the ledger
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

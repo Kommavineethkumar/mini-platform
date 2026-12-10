@@ -1,0 +1,122 @@
+// Settings › Labs, under Stain while it is on: what Stain's origin index keeps (`GET /api/v1/trust/stain-origins`, shell
+// only). The addresses, amounts and numbers the Agent or a guest read on web pages, for a day, by the site they came from,
+// so a send that carries one later is marked. The person can see them and forget one, or all after a confirm
+// (`POST /api/v1/trust/stain-origins/forget`). A card or routing number is never shown by its digits: the host keeps only
+// their hash, so it lists them masked.
+import { useState } from "preact/hooks";
+import type { StainKept, StainKeptList } from "@mini/types";
+import { Button, Empty, ErrorNote, Sheet } from "@mini/kit";
+import { api } from "../../api/client";
+import { humanError } from "../common/errors";
+import { useLoad } from "../common/hooks";
+import { Cap, ConfirmDialog, ListRow } from "../common/ui";
+import { agoText } from "./runningModel";
+
+type Kind = StainKept["kind"];
+
+const KIND_NAMES: Record<Kind, { one: string; many: string }> = {
+  address: { one: "Email address", many: "email addresses and links" },
+  link: { one: "Link", many: "links" },
+  amount: { one: "Amount", many: "amounts" },
+  iban: { one: "Bank account", many: "bank account numbers" },
+  phone: { one: "Phone number", many: "phone numbers" },
+  card: { one: "Card number", many: "card numbers" },
+  routing: { one: "Routing number", many: "routing numbers" },
+};
+
+/** The row's main words: the value as the host shows it, or, for a site's overflow, what it means. */
+export function keptTitle(e: StainKept): string {
+  return e.display ?? `More ${KIND_NAMES[e.kind].many} than Stain keeps`;
+}
+
+/** The row's second line: its kind, when it was seen, and whether its page showed more of its kind than is kept. */
+export function keptSub(e: StainKept, now: number): string {
+  if (e.display === null) return `Any of them sent on is marked · ${agoText(e.seenAt, now)}`;
+  const parts = [KIND_NAMES[e.kind].one, agoText(e.seenAt, now)];
+  if (e.overflowed) parts.push(`The page had more ${KIND_NAMES[e.kind].many}`);
+  return parts.join(" · ");
+}
+
+/** The entries by site, in the order the host gave them (by site, then the latest seen first). */
+export function keptBySite(entries: readonly StainKept[]): [string, StainKept[]][] {
+  const out = new Map<string, StainKept[]>();
+  for (const e of entries) {
+    const list = out.get(e.site);
+    if (list) list.push(e);
+    else out.set(e.site, [e]);
+  }
+  return [...out];
+}
+
+/** The sheet itself: entries by site, Forget on each row, and Forget all behind a confirm. */
+export function StainKeptSheet({ onClose }: { onClose: () => void }) {
+  const load = useLoad(() => api.stainKept(), []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [confirming, setConfirming] = useState(false);
+  const [said, setSaid] = useState("");
+  const list: StainKeptList = load.data ?? { entries: [], more: 0 };
+  const now = Date.now();
+
+  const forget = async (which: { id: string } | "all", words: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.forgetStainKept(which);
+      load.set(which === "all" ? { entries: [], more: 0 } : { ...list, entries: list.entries.filter((e) => e.id !== which.id) });
+      setSaid(words);
+      setConfirming(false);
+    } catch (e) {
+      setError(`${which === "all" ? "Nothing was forgotten." : "It was not forgotten."} ${humanError(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const empty = !load.loading && !load.error && list.entries.length === 0;
+  return (
+    <>
+      <Sheet title="What Stain kept" label="What Stain kept" onClose={onClose}
+        sub="What the Agent read on web pages in the last day. A request that sends one of these on says which page it came from."
+        footer={<>
+          <Button onClick={onClose}>Close</Button>
+          <Button kind="danger" disabled={busy || list.entries.length === 0} onClick={() => setConfirming(true)}>Forget all</Button>
+        </>}>
+        <div data-stain-kept style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+          {load.loading && !load.data && <div class="muted" role="status">Loading…</div>}
+          {load.error && <ErrorNote error={load.error} />}
+          {empty && <Empty icon="shield" title="Stain has kept nothing" sub="When the Agent reads a web page, its addresses, amounts and numbers show here for a day." />}
+          {keptBySite(list.entries).map(([site, rows]) => (
+            <section key={site} aria-label={site} data-stain-site={site}>
+              <Cap>{site}</Cap>
+              {rows.map((e) => (
+                <ListRow key={e.id} title={keptTitle(e)} sub={keptSub(e, now)}
+                  right={<Button size="sm" disabled={busy} label={`Forget ${keptTitle(e)} from ${site}`} onClick={() => void forget({ id: e.id }, `Forgot ${keptTitle(e)}.`)}>Forget</Button>} />
+              ))}
+            </section>
+          ))}
+          {list.more > 0 && <div class="muted">And {list.more} more not shown. Forget all forgets them too.</div>}
+          {error && !confirming && <ErrorNote error={error} />}
+          <div role="status" class="muted" data-stain-kept-said>{said}</div>
+        </div>
+      </Sheet>
+      {confirming && (
+        <ConfirmDialog title="Forget everything Stain kept?" danger confirm="Forget all" busy={busy} error={error}
+          sub="Sends that carry these values are no longer marked as coming from a web page. This can't be undone."
+          onConfirm={() => void forget("all", "Forgot everything Stain kept.")} onClose={() => { setConfirming(false); setError(undefined); }} />
+      )}
+    </>
+  );
+}
+
+/** The row under the Stain lab that opens the sheet. */
+export function StainKeptOpener() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-stain-kept-opener style={{ margin: "0 0 var(--sp-25)" }}>
+      <Button size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={() => setOpen(true)}>See what Stain kept</Button>
+      {open && <StainKeptSheet onClose={() => setOpen(false)} />}
+    </div>
+  );
+}

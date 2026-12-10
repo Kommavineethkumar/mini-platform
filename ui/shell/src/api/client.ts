@@ -2,7 +2,7 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats, StainKeptList,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
@@ -676,6 +676,13 @@ export const api = {
     try { return await req<StainStats>("GET", "/api/v1/trust/stain-stats"); }
     catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
   },
+  /** What Stain's origin index keeps (Labs "Stain", Settings › Labs › Stain). The lab off, or an older host (404): `null`. */
+  stainKept: async (): Promise<StainKeptList | null> => {
+    try { return await req<StainKeptList>("GET", "/api/v1/trust/stain-origins"); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+  },
+  /** Forget one entry `stainKept` listed, in every run that kept it, or everything Stain kept (`"all"`). */
+  forgetStainKept: (which: { id: string } | "all") => req<{ forgotten: number }>("POST", "/api/v1/trust/stain-origins/forget", which === "all" ? { all: true } : { id: which.id }),
   /** Every line as `mini-trust.v1` JSON from the host (spec 6.10, TRUST-HOST.md Part 6). An older host without it (404): `null`. */
   trustExport: async (): Promise<TrustExport | null> => {
     try { return await req<TrustExport>("GET", "/api/v1/trust/export"); }

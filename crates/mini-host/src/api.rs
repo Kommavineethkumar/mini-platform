@@ -139,6 +139,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/trust/keep", post(keep_trust))
         .route("/trust/export", get(export_trust))
         .route("/trust/stain-stats", get(stain_stats))
+        .route("/trust/stain-origins", get(stain_origins_list))
+        .route("/trust/stain-origins/forget", post(stain_origins_forget))
         .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
@@ -1934,6 +1936,45 @@ async fn export_trust(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
 async fn stain_stats(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     ok(off_worker(move || Ok(crate::stain_stats::summary(&s, mini_contract::now_ms())?)).await?)
+}
+
+/// `GET /api/v1/trust/stain-origins` (Labs "Stain", Settings › Labs › Stain): what the host's origin index keeps, one
+/// entry for each token and site and for each site's overflow, a card or routing number masked (stain_origins.rs
+/// `Index::kept`): `{ entries: [{id, kind, display, site, seenAt, overflowed}], more }`. Shell only, never an app, an
+/// agent run, a guest or the command line; `not_found` with the lab off.
+async fn stain_origins_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || {
+        let (entries, more) = crate::stain_origins::list(&s)?;
+        Ok(json!({ "entries": entries, "more": more }))
+    })
+    .await?)
+}
+
+/// `POST /api/v1/trust/stain-origins/forget {id} | {all: true}` (Labs "Stain"): the person forgets one entry the list gave,
+/// in every run that kept it, or everything, and the host's database is written to match → `{forgotten}`. Logs
+/// `trust.stain_forgotten` with counts only. Shell only, as the list; `not_found` with the lab off or for an id that names
+/// nothing kept (`reason: "not_kept"`), `invalid_input` (`reason: "bad_request"`) unless the body is exactly one of the two.
+async fn stain_origins_forget(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let bad = || ApiError(MiniError::invalid("Send {id} or {all: true}.").with_detail(json!({ "reason": "bad_request" })));
+    let o = b.as_object().ok_or_else(bad)?;
+    let id = match (o.get("id"), o.get("all")) {
+        (Some(Value::String(id)), None) if !id.is_empty() && id.len() <= 64 => Some(id.clone()),
+        (None, Some(Value::Bool(true))) => None,
+        _ => return Err(bad()),
+    };
+    if o.len() != 1 {
+        return Err(bad());
+    }
+    ok(off_worker(move || {
+        let all = id.is_none();
+        let n = crate::stain_origins::forget_kept(&s, id.as_deref())?;
+        let summary = if all { "Forgot everything Stain kept from web pages" } else { "Forgot one thing Stain kept from a web page" };
+        s.log(&Actor::User, None, "trust.stain_forgotten", None, summary, "ok", json!({ "all": all, "count": n }), None, None);
+        Ok(json!({ "forgotten": n }))
+    })
+    .await?)
 }
 
 /// Renew and keep (TRUST-HOST.md Part 6): only the person, in the shell. A remote (phone) session and a surface token are
