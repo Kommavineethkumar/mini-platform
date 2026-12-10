@@ -9,12 +9,14 @@
 //   Presenting      the Presenting switch (state/audience.ts, core setting `privacy.presenting`)
 //   Pause all       each working Agent run through the Agent's own `agent.run.pause.v1`; Resume all resumes exactly the runs
 //                   paused from here, and nothing else. It never approves, and never resumes a run someone paused elsewhere.
+import { ISLAND_HOLD } from "@mini/sdk/island";
 import { AGENT_APP, type TailRun } from "./pointerTail";
 
-/** Press and hold the island this long for the control centre (a shorter press is a click: the card). */
-export const CC_HOLD_MS = 500;
+/** Press and hold the island this long for the control centre (a shorter press is a click: the card). The Island app's pill
+ *  times its hold by the same rule (`ISLAND_HOLD`, @mini/sdk/island). */
+export const CC_HOLD_MS = ISLAND_HOLD.ms;
 /** Moving more than this while pressing is a drag, not a hold. */
-export const CC_SLOP = 8;
+export const CC_SLOP = ISLAND_HOLD.slop;
 /** The visible hint (command.html: "Long-press is hidden; Enter-hold and a visible hint cover it"). */
 export const CC_HINT = "Hold for controls";
 

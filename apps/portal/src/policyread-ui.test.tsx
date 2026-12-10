@@ -135,6 +135,12 @@ describe("Policies editor with the lab on", () => {
       expect(decision.value).toBe("admin");
       expect(route()?.value).toBe("admins");
       expect(sla()?.value).toBe("15");
+      // Three controls are wider than a narrow pane: the row lets them drop under its text, which keeps room for itself, and
+      // the controls wrap among themselves. (Widths are measured in the live script; here, that the row is laid out to wrap.)
+      const row = need(decision.closest<HTMLElement>("[data-policy-row]"));
+      expect(row.style.flexWrap).toBe("wrap");
+      expect(need(row.firstElementChild as HTMLElement).style.flex).toContain("16em");
+      expect(need(sla()?.closest<HTMLElement>("span[style*='inline-flex']")).style.flexWrap).toBe("wrap");
       expect(root.textContent).not.toContain("[object Object]");
       expect(line("agent.stain")?.textContent).toContain("an admin must approve it first");
       expect(line("agent.stain")?.textContent).toContain("aim to answer within 15 minutes");
@@ -144,8 +150,29 @@ describe("Policies editor with the lab on", () => {
       await type("0");
       await act(() => { save().click(); });
       await flush();
-      expect(root.textContent).toContain("The SLA must be between 1 minute and 7 days.");
+      expect(root.textContent).toContain("The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).");
       expect(state.writes).toEqual([]);
+      // An emptied field stays empty (it does not turn into 0) and is still refused.
+      await type("");
+      expect(sla()?.value).toBe("");
+      // ...and the plain words never read the empty field out: they say the wait the host falls back to.
+      expect(line("agent.stain")?.textContent).not.toContain("NaN");
+      expect(line("agent.stain")?.textContent).toContain("aim to answer within 30 minutes");
+      await act(() => { save().click(); });
+      await flush();
+      // Refused twice running: one note to fix the fields, not a stack of the same one.
+      expect(root.textContent?.split("Fix the highlighted fields first.").length).toBe(2);
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("from 10 minutes to 24 hours");
+      expect(sla()?.getAttribute("aria-invalid")).toBe("true");
+      expect(state.writes).toEqual([]);
+      // Member decides and back: the route and the SLA come back as they were left.
+      await type("45");
+      await act(() => { decision.value = "member"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(route()).toBeNull();
+      await act(() => { decision.value = "admin"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(route()?.value).toBe("admins");
+      expect(sla()?.value).toBe("45");
+      expect(line("agent.stain")?.textContent).toContain("aim to answer within 45 minutes");
 
       await type("30");
       await act(() => { const el = need(route()); el.value = "approvers"; el.dispatchEvent(new Event("change", { bubbles: true })); });

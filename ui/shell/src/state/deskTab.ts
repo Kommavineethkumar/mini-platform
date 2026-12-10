@@ -8,7 +8,8 @@
 // (`tapActionsSeen`) and the desk watcher it records pages from (`createDeskWatch`), both in state/recdoStore.ts, as the same
 // `RecEvent`s, already stripped of passwords, card numbers, codes and private tabs. Nothing is kept beyond the session (the store
 // holds it in memory only), nothing is guessed by a model, and a value is only ever carried on the way the person's own two
-// steps carried it: the same, one step further along a number or a date, or the next row of a list the shell already shows.
+// steps carried it: the same, one step further along a number, a date, a letter or a weekday, or the next row of a list the shell
+// already shows.
 //
 // Never suggested: a step whose action sends, posts, deletes or approves anything, or anything like it (an action marked
 // `external` or `destructive`, or whose name or title says send, post, delete, approve, pay and the like), and a page whose
@@ -111,8 +112,42 @@ const dayString = (n: number): string => new Date(n * 86_400_000).toISOString().
 
 /** How many decimal places a number is written with (NaN when it is written with an exponent, which is left as it comes). */
 const decimalsOf = (n: number): number => { const t = String(n); return /e/i.test(t) ? Number.NaN : (t.split(".")[1] ?? "").length; };
-/** Text cut into runs of digits and runs of everything else. */
-const runs = (s: string): string[] => s.match(/\d+|\D+/g) ?? [];
+/** Text cut into runs of digits, runs of letters and runs of everything else. */
+const runs = (s: string): string[] => s.match(/\d+|\p{L}+|[^\d\p{L}]+/gu) ?? [];
+
+const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+/** A weekday as written: its place in the week (Monday 0), and whether it is the short form ("Mon") or the full name. */
+function weekdayOf(s: string): { day: number; short: boolean } | null {
+  const w = s.toLowerCase();
+  const full = WEEKDAYS.indexOf(w);
+  if (full >= 0) return { day: full, short: false };
+  const short = w.length === 3 ? WEEKDAYS.findIndex((d) => d.startsWith(w)) : -1;
+  return short >= 0 ? { day: short, short: true } : null;
+}
+/** `word` written the way `like` is: all lower case, all capitals, or with a capital first. */
+function caseLike(word: string, like: string): string {
+  if (like === like.toLowerCase()) return word;
+  if (like === like.toUpperCase() && like.length > 1) return word.toUpperCase();
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/**
+ * The next word after `a` then `b` along a sequence the person can see they moved along, or undefined:
+ * - one letter to another of the same case (a, b gives c; A, C gives E), by the same step, and nothing past z or before a;
+ * - a weekday to another written the same way (Mon, Tue gives Wed; Monday, Wednesday gives Friday), round the week.
+ */
+export function nextWord(a: string, b: string): string | undefined {
+  if ((/^[a-z]$/.test(a) && /^[a-z]$/.test(b)) || (/^[A-Z]$/.test(a) && /^[A-Z]$/.test(b))) {
+    const base = a === a.toLowerCase() ? 97 : 65;
+    const n = b.charCodeAt(0) + (b.charCodeAt(0) - a.charCodeAt(0)) - base;
+    return n >= 0 && n < 26 ? String.fromCharCode(base + n) : undefined;
+  }
+  const da = weekdayOf(a);
+  const db = weekdayOf(b);
+  if (!da || !db || da.short !== db.short) return undefined;
+  const day = WEEKDAYS[(((db.day + (db.day - da.day)) % 7) + 7) % 7] as string;
+  return caseLike(db.short ? day.slice(0, 3) : day, b);
+}
 
 /**
  * The next value after `a` then `b`, carried the way the person carried it, or undefined when it cannot be known.
@@ -121,6 +156,8 @@ const runs = (s: string): string[] => s.match(/\d+|\D+/g) ?? [];
  * - two days (YYYY-MM-DD): as many days further;
  * - two texts that differ in one number only ("Row 9", "Row 10"; ".../issues/41", ".../issues/42"): that number one step further,
  *   keeping its leading zeros;
+ * - one letter or one weekday, alone or as the one word that changed in a text ("Part A", "Part B"; "Standup Mon", "Standup Tue"):
+ *   one step further along the alphabet (never past its end) or round the week (`nextWord`);
  * - two texts that stand one after the other in a list the shell shows (`lists`, e.g. a sidebar's rows): the row after, and
  *   nothing once the list has no more rows.
  * Anything else (a value that changed in a way Mini cannot follow) is unknown, and then nothing is offered.
@@ -151,10 +188,15 @@ export function nextValue(a: unknown, b: unknown, lists: readonly (readonly stri
   let at = -1;
   for (let i = 0; i < ra.length; i++) {
     if (ra[i] === rb[i]) continue;
-    if (at >= 0 || !/^\d+$/.test(ra[i] ?? "") || !/^\d+$/.test(rb[i] ?? "")) return undefined;
+    if (at >= 0) return undefined;
     at = i;
   }
   if (at < 0) return undefined;
+  if (!/^\d+$/.test(ra[at] ?? "") || !/^\d+$/.test(rb[at] ?? "")) {
+    // The one word that changed is a letter or a weekday moving along: that word one step further, the rest as it was.
+    const w = nextWord(ra[at] ?? "", rb[at] ?? "");
+    return w === undefined ? undefined : [...rb.slice(0, at), w, ...rb.slice(at + 1)].join("");
+  }
   const x = Number(ra[at]);
   const y = Number(rb[at]);
   const n = y + (y - x);

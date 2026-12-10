@@ -1,7 +1,7 @@
 // Tab for the desk (labs.desktab), the pure part: what counts as the same move done twice, what the next one is, and which steps
 // are never suggested.
 import { describe, expect, it } from "vitest";
-import { FRESH_MS, MAX_LOG, SPAN_MS, emptyLog, findMove, logStep, moveWords, nextValue, pageWords, refusal, stepWords, type DeskLog, type DeskStep } from "./deskTab";
+import { FRESH_MS, MAX_LOG, SPAN_MS, emptyLog, findMove, logStep, moveWords, nextValue, nextWord, pageWords, refusal, stepWords, type DeskLog, type DeskStep } from "./deskTab";
 
 const T0 = Date.UTC(2026, 11, 9, 9, 0);
 const NOTES = "dev.mini.notes";
@@ -33,6 +33,36 @@ describe("carrying a value one step further", () => {
     expect(nextValue("2026-02-30", "2026-02-31")).toBeUndefined();
     expect(nextValue(1, "2")).toBeUndefined();
     expect(nextValue({ a: 1 }, { a: 2 })).toBeUndefined();
+  });
+
+  it("moves a letter along the alphabet, in the same case and by the same step, and never past its end", () => {
+    expect(nextValue("a", "b")).toBe("c");
+    expect(nextValue("A", "B")).toBe("C");
+    expect(nextValue("A", "C")).toBe("E");
+    expect(nextValue("c", "b")).toBe("a");
+    expect(nextValue("y", "z")).toBeUndefined();
+    expect(nextValue("b", "a")).toBeUndefined();
+    expect(nextValue("a", "B")).toBeUndefined();
+    expect(nextValue("Part A", "Part B")).toBe("Part C");
+    expect(nextValue("https://ex.com/section/a", "https://ex.com/section/b")).toBe("https://ex.com/section/c");
+    expect(nextValue("Row a col 1", "Row b col 1")).toBe("Row c col 1");
+  });
+
+  it("moves a weekday round the week, written the way the person wrote it", () => {
+    expect(nextValue("Mon", "Tue")).toBe("Wed");
+    expect(nextValue("Monday", "Tuesday")).toBe("Wednesday");
+    expect(nextValue("monday", "wednesday")).toBe("friday");
+    expect(nextValue("SAT", "SUN")).toBe("MON");
+    expect(nextValue("Sunday", "Saturday")).toBe("Friday");
+    expect(nextValue("Standup Mon", "Standup Tue")).toBe("Standup Wed");
+    expect(nextValue("Mon", "Tuesday")).toBeUndefined();
+  });
+
+  it("is unknown when a word changed that is not a letter or a weekday, or two words changed", () => {
+    expect(nextValue("ab", "ac")).toBeUndefined();
+    expect(nextValue("Part A, Mon", "Part B, Tue")).toBeUndefined();
+    expect(nextValue("Plan Mon", "Plan Moon")).toBeUndefined();
+    expect(nextWord("Jan", "Feb")).toBeUndefined();
   });
 
   it("takes the next row of a list the shell shows, and nothing past its end", () => {

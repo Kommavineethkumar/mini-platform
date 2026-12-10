@@ -19,7 +19,7 @@ const KNOWN = {
   "request.review": true, "question.answer": true, "question.answer.result": true,
   "mic.start": true, "mic.stop": true, "mic.cancel": true, "mic.devices": true, "mic.pending": true, "mic.started": true,
   "mic.level": true, "mic.clip": true, "mic.error": true,
-  "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true,
+  "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true, "island.hold": true,
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
   "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true, "app.error": true,

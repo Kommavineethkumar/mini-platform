@@ -21,7 +21,7 @@ import { IslandCard, IslandView } from "./Island";
 import { CC_COMMANDS, CC_OPEN, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 import { labIslandControls, labPointerTail } from "../state/labSignals";
 import { CC_HOLD_MS, CC_SLOP } from "../state/islandControls";
-import { ccNote, ccOpen, ccPaused, resetIslandControlsForTest, setCcDepsForTest, wireIslandControls, type CcDeps } from "../state/islandControlsStore";
+import { APP_PRESS_MAX_MS, appHold, ccNote, ccOpen, ccPaused, ccPress, resetIslandControlsForTest, setCcDepsForTest, wireIslandControls, type CcDeps } from "../state/islandControlsStore";
 import { AGENT_APP, type TailRun } from "../state/pointerTail";
 import { resetPointerTailForTest, setTailDepsForTest, tailFocused } from "../state/pointerTailStore";
 import { activityState } from "../state/islandActivities";
@@ -320,6 +320,45 @@ describe("One island as a controller", () => {
     act(() => { must(CC_COMMANDS[CC_OPEN])(); }); wait(1);
     expect(cc()).not.toBeNull();
     act(() => { labIslandControls.value = false; });
+    expect(cc()).toBeNull();
+  });
+
+  it("the Island app's own pill: a hold it reports (island.hold) opens the control centre, only with the lab on", () => {
+    apps.value = [...apps.value, app("dev.mini.voice", "Voice")];
+    act(() => { presenter.value = "app"; dock.value = { w: 140, h: 30 }; });
+    // Off: nothing at all.
+    act(() => { appHold("start"); appHold("held"); appHold("end"); });
+    expect(ccPress.value).toBe("idle");
+    expect(cc()).toBeNull();
+    lab(true);
+    act(() => { labPointerTail.value = true; tailFocused.value = true; });
+    // The tail is the status, so the shell's quiet Voice pill stands in for the app's; pressing the app's pill keeps it in place.
+    expect(q('[data-testid="island-rest"]')).not.toBeNull();
+    act(() => { appHold("start"); });
+    expect(ccPress.value).toBe("pressing");
+    expect(q('[data-testid="island-rest"]')).toBeNull();
+    act(() => { appHold("held"); });
+    expect(cc()).not.toBeNull();
+    expect(ccOpen.value).toBe(true);
+    expect(document.activeElement).toBe(ctl("mic"));
+    act(() => { appHold("end"); });
+    expect(cc()).not.toBeNull(); // letting go leaves it open, as with the shell's own island
+    // Every control is still only its own switch: opening approved, paused and answered nothing.
+    expect(deps.pause).not.toHaveBeenCalled();
+    fire(ctl("mic"), "keydown", { key: "Escape" });
+    expect(cc()).toBeNull();
+    // A short press is the app's own click (its card): the shell lets go and opens nothing.
+    act(() => { appHold("start"); appHold("end"); });
+    expect(ccPress.value).toBe("idle");
+    expect(cc()).toBeNull();
+  });
+
+  it("lets go of an app press that never ended (its frame went away mid-press)", () => {
+    lab(true);
+    act(() => { presenter.value = "app"; appHold("start"); });
+    expect(ccPress.value).toBe("pressing");
+    wait(APP_PRESS_MAX_MS);
+    expect(ccPress.value).toBe("idle");
     expect(cc()).toBeNull();
   });
 });

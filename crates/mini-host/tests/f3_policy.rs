@@ -523,6 +523,29 @@ async fn agent_stain_blocks_or_routes_text_from_a_web_page_in_the_org() {
     assert_eq!(req["detail"]["policy"]["policy"], "agent.highRisk", "{req}");
     assert_eq!(offers(&req), ["deny", "once"], "{req}");
 
+    // The longer form, as the Portal saves it: the route and the wait come from the rule. The rule keeps the number it was
+    // given; the request is held between 10 minutes and 24 hours whatever it says (the Portal's editor offers that range).
+    for (sla, held_minutes) in [(45_i64, 45_i64), (5, 10), (10_080, 1_440)] {
+        set(json!({"stain": {"decision": "admin", "routeTo": "admins", "slaMinutes": sla}})).await;
+        let sent_before = state.routed.lock().unwrap().len();
+        let r = note(&format!("admins in {sla}"), true).await;
+        assert_eq!(r["status"], "pending", "{r}");
+        let req = request(r["request"].as_str().unwrap().to_string()).await;
+        assert_eq!(req["routedTo"], "org:org_1", "{req}");
+        assert_eq!(req["detail"]["policy"], json!({"policy": "agent.stain", "routeTo": "admins", "slaMinutes": sla}), "{req}");
+        assert_eq!(req["expiresAt"].as_i64().unwrap() - req["createdAt"].as_i64().unwrap(), held_minutes * 60_000, "an SLA of {sla} is held {held_minutes} minutes: {req}");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(sent) = state.routed.lock().unwrap().get(sent_before) {
+                assert_eq!(sent["routedToRole"], "admin", "{sent}");
+                assert_eq!(sent["detail"]["policy"]["slaMinutes"], sla, "{sent}");
+                break;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "the request reaches the portal");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     // Outside the org nothing applies.
     set(json!({"stain": "blocked"})).await;
     let local = t.sh("GET", "/api/v1/contexts", None).await.1["local"][0]["id"].as_str().unwrap().to_string();

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { PresentedActivity } from "@mini/sdk/island";
 import {
   AGENT_APP, BRAID_MAX, CARET_GAP, EDGE, GAP, KIND_TINT, braid, caretAt, coversCaret, followAt, isRunning, kindOf, nearestEdge, paneFor, parkAt, reaching,
-  runsFrom, tailItems, tailSummary, type Box,
+  runsFrom, tailItems, tailSummary, whereOf, type Box, type TailItem,
 } from "./pointerTail";
 import type { SbEntry } from "./sidebarModel";
 import { must } from "../testSupport";
@@ -86,6 +86,23 @@ describe("what the tail shows", () => {
     expect(braid([])).toEqual({ tints: [], more: 0 });
     expect(tailSummary(items)).toBe("Timer: a, and 3 more");
     expect(tailSummary([])).toBe("Nothing is running");
+  });
+});
+
+describe("the pane an item belongs to", () => {
+  const names: Record<string, string> = { "dev.mini.notes": "Notes", "dev.mini.browser": "Browser", [AGENT_APP]: "Agent" };
+  const name = (id: string) => names[id] ?? id;
+  const item = (o: Partial<TailItem>): TailItem => ({ key: "k", kind: "download", label: "Download", line: "x", appId: "dev.mini.browser", ...o });
+  it("names the app whose pane Open lands in", () => {
+    expect(whereOf(item({}), name)).toBe("Browser");
+    expect(whereOf(item({ kind: "agent", label: "Agent run", appId: "dev.mini.notes" }), name)).toBe("Notes");
+  });
+  it("says nothing when the label already names the app, for Mini's own entries, or for an approval (its card is not a pane)", () => {
+    expect(whereOf(item({ kind: "work", label: "Browser" }), name)).toBe("");
+    expect(whereOf(item({ kind: "agent", label: "Agent run", appId: AGENT_APP }), name)).toBe("");
+    expect(whereOf(item({ appId: "core.downloads" }), name)).toBe("");
+    expect(whereOf(item({ kind: "approval", label: "Needs you" }), name)).toBe("");
+    expect(whereOf(item({}), () => "  ")).toBe("");
   });
 });
 

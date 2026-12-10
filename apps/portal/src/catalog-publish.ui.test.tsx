@@ -6,13 +6,26 @@ import { Catalog } from "./sections/Catalog";
 
 const fixture = vi.hoisted(() => ({ publish: vi.fn(), upload: vi.fn(), refreshBadges: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: "fixture", org: { id: "fixture-org", name: "Fixture", workspaces: [{ id: "w", name: "Test team", projects: [{ id: "p1", name: "First" }, { id: "p2", name: "Second" }] }] }, nav: { params: {} },
+  account: "fixture", org: { id: "fixture-org", name: "Fixture", workspaces: [
+    { id: "w1", slug: "design", name: "Team", projects: [{ id: "p1", slug: "release", name: "Release" }] },
+    { id: "w2", slug: "delivery", name: "Team", projects: [{ id: "p2", slug: "release", name: "Release" }, { id: "p3", name: "Unique" }] },
+  ] }, nav: { params: {} },
   role: "owner", isAdmin: false, refreshBadges: fixture.refreshBadges,
 }) }));
 vi.mock("./host", async original => ({
   ...await original<typeof import("./host")>(),
-  mini: { context: { workspace: "fixture-workspace" }, portal: { request: async () => ({}) } },
+  mini: { context: { workspace: "fixture-workspace" } },
   publishPackage: fixture.publish, uploadPackage: fixture.upload,
+}));
+
+vi.mock("./portal", async original => ({
+  ...await original<typeof import("./portal")>(),
+  workspaces: async () => [
+    { id: "w1", slug: "design", name: "Team" },
+    { id: "w2", slug: "delivery", name: "Team" },
+    { id: "w3", slug: "support", name: "Support" },
+  ],
+  pendingListings: async () => [],
 }));
 
 beforeEach(() => { fixture.publish.mockReset(); fixture.upload.mockReset(); });
@@ -92,6 +105,14 @@ it("does not publish to the old audience or pick a project implicitly", async ()
     expect(field("Project").value).toBe("");
     await act(async () => button("Publish").click());
     expect(fixture.publish).not.toHaveBeenCalled();
+    expect([...field("Project").options].map(option => option.textContent)).toEqual([
+      "Choose…", "Team › Release · design/release", "Team › Release · delivery/release", "Team › Unique",
+    ]);
+    await act(() => change(field("Who gets it"), "workspace"));
+    await vi.waitFor(() => expect([...field("Workspace").options].map(option => option.textContent)).toEqual([
+      "Choose…", "Team · design", "Team · delivery", "Support",
+    ]));
+    await act(() => change(field("Who gets it"), "project"));
     await act(() => change(field("Project"), "p2"));
     await act(async () => button("Publish").click());
     expect(fixture.publish).toHaveBeenCalledExactlyOnceWith({
