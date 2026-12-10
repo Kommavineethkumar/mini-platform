@@ -474,7 +474,7 @@ A mind map is copied as a flowchart of boxes and connectors. It does not come ou
 | Mind map depth | 100 levels. Deeper levels are flattened and a warning is shown. |
 | Characters in one label | 4000. Longer labels are cut without a message. |
 | Warnings shown | 50. Further warnings are not kept. |
-| Shapes on the board | 2000 in total. |
+| Shapes and connectors on the board | 1999 in total. |
 
 Each node becomes one shape, each connector becomes one shape and each subgraph becomes one frame. A diagram is added only if all of it fits. When it does not, the dialog says `This diagram needs {needed} shapes and the canvas has room for {free} (it holds 1999). Delete some shapes or import a smaller diagram.` and nothing is added. The same applies to a paste. A diagram with no nodes gives `There is nothing to add: the diagram has no nodes.` Because every mind map node needs a node shape and a connector, a mind map on an empty board can have at most 1000 nodes.
 
