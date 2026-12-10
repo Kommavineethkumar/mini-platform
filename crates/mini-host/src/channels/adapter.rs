@@ -140,6 +140,16 @@ pub trait ChannelAdapter: Send + Sync {
         format!("{} ID", self.name())
     }
 
+    /// True when the channel is a person's own account, not a bot (iMessage on the owner's Apple ID):
+    /// everyone who writes to that person would otherwise get an automatic reply in the person's name.
+    ///
+    /// The bridge then says nothing at all to a sender who is not connected: no "this bot is private", no
+    /// lockout notice, nothing to a wrong code. The one exception is the reply to a message that is itself
+    /// a live pairing code. Connected accounts are answered as on any channel. The default is `false`.
+    fn silent_to_strangers(&self) -> bool {
+        false
+    }
+
     /// Who the credential signs in as. `Unauthorized` when the platform refuses it.
     ///
     /// Called when a credential is saved for a channel that is on (to refuse a wrong one before it is
@@ -224,6 +234,7 @@ mod tests {
         assert_eq!(bare.unavailable(), None);
         assert_eq!(bare.setup_help(), "");
         assert_eq!(bare.account_label(), "Bare ID");
+        assert!(!bare.silent_to_strangers());
         bare.session_ended();
     }
 

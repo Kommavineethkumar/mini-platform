@@ -398,7 +398,10 @@ enum Step {
 
 /// The rules of the inbound flow, in one place and without I/O. Only a connected sender's private
 /// message ever leaves here as `Queued` or `Decide`.
-fn route(inner: &mut Inner, message: Inbound, now: i64) -> Step {
+///
+/// `quiet` is [`ChannelAdapter::silent_to_strangers`]: a sender who is not connected is then never replied
+/// to, whatever they sent, unless it was a live pairing code.
+fn route(inner: &mut Inner, message: Inbound, now: i64, quiet: bool) -> Step {
     if !message.private {
         return Step::Ignore;
     }
@@ -406,7 +409,7 @@ fn route(inner: &mut Inner, message: Inbound, now: i64) -> Step {
         return Step::Ignore;
     }
     if inner.state.connected(&message.sender.id).is_none() {
-        return stranger(inner, &message, now);
+        return stranger(inner, &message, now, quiet);
     }
     // Anything said in the chat that is not a YES or NO moves the conversation on from what was offered.
     let decision = yes_or_no(&message.text);
@@ -458,8 +461,8 @@ fn route(inner: &mut Inner, message: Inbound, now: i64) -> Step {
 }
 
 /// A sender who is not connected: a live pairing code makes them pending; anything else is refused, at
-/// most once an hour, and goes no further.
-fn stranger(inner: &mut Inner, message: &Inbound, now: i64) -> Step {
+/// most once an hour, and goes no further. On a `quiet` channel anything else is not answered at all.
+fn stranger(inner: &mut Inner, message: &Inbound, now: i64, quiet: bool) -> Step {
     let sender = &message.sender.id;
     // A code is tried only when it could be honoured, so a full channel never spends one.
     let room = inner.state.accounts.len() < MAX_ACCOUNTS || inner.state.accounts.iter().any(|account| &account.id == sender);
@@ -469,6 +472,11 @@ fn stranger(inner: &mut Inner, message: &Inbound, now: i64) -> Step {
         Redeem::LockedOut => Refusal::LockedOut,
         Redeem::Ok | Redeem::Wrong => Refusal::Private,
     };
+    // The channel is a person's own account: the people who write to them must not hear from Mini. That is
+    // every refusal there is (not connected, wrong code, locked out, no room for another account).
+    if quiet {
+        return Step::Ignore;
+    }
     inner.refused.retain(|_, at| now.saturating_sub(*at) < HOUR_MS);
     let key = (sender.clone(), kind);
     if inner.refused.contains_key(&key) || inner.refused.len() >= MAX_REFUSED {
@@ -519,7 +527,7 @@ pub(crate) async fn accept(link: &Link, batch: Batch) {
 
 async fn inbound(link: &Link, message: Inbound) {
     let (chat_id, sender_id) = (message.chat_id.clone(), message.sender.id.clone());
-    let step = route(&mut lock(&link.slot.inner), message, link.core.now());
+    let step = route(&mut lock(&link.slot.inner), message, link.core.now(), link.slot.adapter.silent_to_strangers());
     match step {
         Step::Ignore => {}
         Step::Reply(text) => link.reply(&chat_id, text).await,
@@ -835,6 +843,8 @@ mod tests {
         identified: Mutex<Vec<String>>,
         /// How many sessions the engine has said are over.
         ended: AtomicUsize,
+        /// The channel is a person's own account: strangers are never answered.
+        quiet: bool,
     }
 
     const ONE: &[CredentialField] = &[CredentialField { key: "token", label: "Bot token", help: "" }];
@@ -873,6 +883,9 @@ mod tests {
         }
         fn setup_help(&self) -> &'static str {
             "1. Make a bot.\n2. Paste its token here."
+        }
+        fn silent_to_strangers(&self) -> bool {
+            self.quiet
         }
         fn session_ended(&self) {
             self.ended.fetch_add(1, Ordering::SeqCst);
@@ -1954,5 +1967,96 @@ mod tests {
         assert_eq!(lock(&rig.link.slot.inner).state.accounts.len(), 1, "still saved until a poll comes back");
         accept(&rig.link, Batch::default()).await;
         assert!(lock(&rig.link.slot.inner).state.accounts.is_empty());
+    }
+
+    /// A channel on a person's own account (`silent_to_strangers`), on, with nobody connected.
+    async fn quiet_rig() -> Rig {
+        let rig = rig_of(Fake { quiet: true, ..Fake::default() }, FakeRunner::default());
+        rig.channels.configure("fake", Some(TOKEN.into()), Some(true)).await.unwrap();
+        rig
+    }
+
+    const NOTHING: Vec<String> = Vec::new();
+
+    #[tokio::test]
+    async fn a_quiet_channel_says_nothing_to_an_unpaired_sender() {
+        let rig = quiet_rig().await;
+        accept(&rig.link, batch([message("1", "bank", "Your code is 493021"), message("2", "bank", "/start"), message("3", "friend", "dinner tonight?")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent(), NOTHING, "the owner's own account answered someone who is not connected");
+        assert!(rig.runner.asked().is_empty());
+        assert!(rig.channels.snapshot()[0].accounts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_quiet_channel_says_nothing_to_a_wrong_code_or_a_locked_out_sender() {
+        let rig = quiet_rig().await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        // Five wrong codes lock the sender out; on a bot each would be refused and the fifth told so.
+        for i in 0..5 {
+            accept(&rig.link, batch([message(&format!("w{i}"), "eve", "MINI-AAAA-BBBB")])).await;
+        }
+        assert_eq!(rig.adapter.sent(), NOTHING, "a wrong code was answered");
+        // Locked out: the right code is now refused too, and still nothing is said.
+        accept(&rig.link, batch([message("right", "eve", &code)])).await;
+        assert_eq!(rig.adapter.sent(), NOTHING, "a locked-out sender was answered");
+        assert!(rig.channels.snapshot()[0].accounts.is_empty(), "the lockout did not hold");
+        assert!(rig.channels.snapshot()[0].pairing_expires_ms.is_some(), "the code was spent on a locked-out sender");
+    }
+
+    #[tokio::test]
+    async fn a_quiet_channel_says_nothing_when_it_has_too_many_accounts() {
+        let rig = quiet_rig().await;
+        for i in 1..MAX_ACCOUNTS {
+            let code = rig.channels.mint_code("fake").unwrap().display;
+            accept(&rig.link, batch([message(&format!("p{i}"), &format!("u{i}"), &code)])).await;
+        }
+        assert_eq!(rig.adapter.sent().len(), MAX_ACCOUNTS - 1);
+        // A code is minted while there is room, and the last place goes before it is typed.
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        let last = Sender { id: "u0".into(), ..Default::default() };
+        lock(&rig.link.slot.inner).state.add_pending(&last, "chat-u0", rig.link.core.now()).unwrap();
+        accept(&rig.link, batch([message("late", "sixth", &code)])).await;
+        assert_eq!(rig.adapter.sent().len(), MAX_ACCOUNTS - 1, "a sender there is no room for was answered");
+        assert_eq!(rig.channels.snapshot()[0].accounts.len(), MAX_ACCOUNTS);
+        assert!(rig.channels.snapshot()[0].pairing_expires_ms.is_some(), "a full channel spent the code");
+    }
+
+    #[tokio::test]
+    async fn a_quiet_channel_says_nothing_to_a_group_or_to_a_sender_who_is_only_pending() {
+        let rig = quiet_rig().await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        let mut group = message("g1", "owner", &code);
+        group.private = false;
+        accept(&rig.link, batch([group])).await;
+        assert_eq!(rig.adapter.sent(), NOTHING, "a code typed in a group was answered");
+        assert!(rig.channels.snapshot()[0].accounts.is_empty());
+
+        accept(&rig.link, batch([message("1", "owner", &code)])).await;
+        let accepted = vec![code_accepted("Fake ID", "owner")];
+        assert_eq!(rig.adapter.sent(), accepted);
+        // Pending is not connected: what they say next is neither answered nor refused.
+        accept(&rig.link, batch([message("2", "owner", "what is on my calendar?"), message("3", "owner", "/help")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent(), accepted, "a pending sender was answered");
+        assert!(rig.runner.asked().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_quiet_channel_answers_a_live_pairing_code_and_then_the_connected_account_as_usual() {
+        let rig = quiet_rig().await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("1", "owner", &code)])).await;
+        assert_eq!(rig.adapter.sent(), vec![code_accepted("Fake ID", "owner")]);
+        rig.channels.connect_account("fake", "owner").unwrap();
+
+        accept(&rig.link, batch([message("2", "owner", "/help"), message("3", "owner", "hello")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent()[1..], [HELP.to_owned(), "re: hello".to_owned()]);
+        assert_eq!(rig.runner.asked(), vec![("hello".to_owned(), None)]);
+        // Someone else writing in meanwhile still hears nothing.
+        accept(&rig.link, batch([message("4", "eve", "hello")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().len(), 3);
     }
 }
