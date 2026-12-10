@@ -887,13 +887,32 @@ function whoName(who: HostTrustLine["who"]): string {
   return who.name || "an app";
 }
 
+/** What the person did on a vouch record's send: "Vouched", "Washed" (a wash only, no vouch count) or "Vouched and washed". */
+export function vouchVerb(v: NonNullable<HostTrustLine["vouch"]>): string {
+  const vouched = typeof v.count === "number";
+  if (v.washed && vouched) return "Vouched and washed";
+  return v.washed ? "Washed" : "Vouched";
+}
+
 /**
  * A vouch record's sentence (Labs Stain, moonshots.html#stain): "Vouched by you from harbourferries.example: the agent's send to
- * claims.example". A record of one send, not a yes, so it never starts with "Let".
+ * claims.example", "Washed by you from …" for a wash, or "Vouched and washed by you from …" for both. A record of one send,
+ * not a yes, so it never starts with "Let".
  */
 export function vouchSentence(v: NonNullable<HostTrustLine["vouch"]>, who: string, whereLabel: string): string {
   const to = v.to ?? (whereLabel === "Anywhere" ? "another site" : whereLabel);
-  return `Vouched by you from ${v.from.join(", ")}: ${who}'s send to ${to}`;
+  return `${vouchVerb(v)} by you from ${v.from.join(", ")}: ${who}'s send to ${to}`;
+}
+
+/**
+ * A vouch record's counts in words, for its details: "You vouched for 1 of its 2 marked values" and "You washed 2 of its 2
+ * marked values", each only when the record has it.
+ */
+export function vouchCountRows(v: NonNullable<HostTrustLine["vouch"]>): [string, string][] {
+  const rows: [string, string][] = [];
+  if (typeof v.count === "number" && typeof v.of === "number") rows.push(["Vouched for", `You vouched for ${v.count} of its ${v.of} marked values`]);
+  if (v.washed) rows.push(["Washed", `You washed ${v.washed.count} of its ${v.washed.of} marked values`]);
+  return rows;
 }
 
 /** A ledger line from the host's read model (TRUST-HOST.md). The status is worked out again against `now`. */

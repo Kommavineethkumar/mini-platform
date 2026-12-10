@@ -731,7 +731,7 @@ async fn a_vouched_send_allowed_once_leaves_a_one_day_record_that_covers_nothing
     let line_id = format!("vouch:{id}");
     let l = t.line(&line_id).await.expect("a vouch record in the ledger");
     assert_eq!((l["source"].as_str(), l["decision"].as_str(), l["scope"]["kind"].as_str()), (Some("vouch"), Some("allow"), Some("once")), "{l}");
-    assert_eq!(l["vouch"], json!({"from": ["mail.example"], "to": "evil.example", "count": 2, "of": 3}), "{l}");
+    assert_eq!(l["vouch"], json!({"from": ["mail.example"], "to": "evil.example", "count": 2, "of": 3, "washed": {"count": 1, "of": 3}}), "{l}");
     assert_eq!((l["where"].as_str(), l["who"]["kind"].as_str(), l["endsWith"].as_str()), (Some("evil.example"), Some("agent"), Some("time")), "{l}");
     assert!(about(l["expiresAt"].as_i64().unwrap(), now_ms() + DAY), "{l}");
     assert_eq!(l["createdFrom"]["requestId"], json!(id), "{l}");
@@ -778,6 +778,68 @@ async fn a_vouched_send_allowed_once_leaves_a_one_day_record_that_covers_nothing
         let (st, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", bad.clone()).await;
         assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "{bad}: {r}");
     }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_washed_send_allowed_once_leaves_the_same_one_day_record_that_covers_nothing() {
+    let t = T::start().await;
+    let input = json!({"path": "/w/x.txt", "text": "a name from the mail"});
+    let washed = json!({"from": ["mail.example"], "to": "evil.example", "washed": {"count": 2, "of": 2}});
+
+    // Don't allow leaves no record.
+    let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", washed.clone()).await;
+    let id = r["request"].as_str().expect("a washed send still asks").to_string();
+    let (st, _) = t.decide(&id, json!({"decision": "deny"})).await;
+    assert_eq!(st, 200);
+    assert!(t.line(&format!("vouch:{id}")).await.is_none());
+
+    // Allow once with only a wash: "Washed by you from mail.example", this send only, for a day, with no vouch count.
+    let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", washed.clone()).await;
+    let id = r["request"].as_str().unwrap().to_string();
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200, "{r}");
+    let line_id = format!("vouch:{id}");
+    let l = t.line(&line_id).await.expect("a wash record in the ledger");
+    assert_eq!((l["source"].as_str(), l["decision"].as_str(), l["scope"]["kind"].as_str()), (Some("vouch"), Some("allow"), Some("once")), "{l}");
+    assert_eq!(l["vouch"], json!({"from": ["mail.example"], "to": "evil.example", "washed": {"count": 2, "of": 2}}), "{l}");
+    assert_eq!((l["where"].as_str(), l["who"]["kind"].as_str(), l["endsWith"].as_str()), (Some("evil.example"), Some("agent"), Some("time")), "{l}");
+    assert!(about(l["expiresAt"].as_i64().unwrap(), now_ms() + DAY), "{l}");
+    assert_eq!(l["createdFrom"]["requestId"], json!(id), "{l}");
+    // The activity log says what happened.
+    let (_, log) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+    let e = log.as_array().unwrap().iter().find(|e| e["kind"] == "trust.vouched").cloned().expect("the record is logged");
+    assert!(e["summary"].as_str().unwrap().starts_with("Washed by you from mail.example: "), "{e}");
+    assert_eq!((e["detail"]["washed"].clone(), e["detail"]["count"].clone()), (json!({"count": 2, "of": 2}), Value::Null), "{e}");
+
+    // It covers nothing: the once is used by the very call, and the next stained call asks again.
+    let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", washed.clone()).await;
+    assert_eq!(r["status"], "ok", "the once covers the very call: {r}");
+    let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", washed.clone()).await;
+    assert_eq!(r["status"], "pending", "a wash never covers a later call: {r}");
+    let next = r["request"].as_str().unwrap().to_string();
+    assert!(t.line(&format!("vouch:{next}")).await.is_none(), "a waiting request makes no record");
+
+    // An app calling as itself (no task) is not an agent: its wash count is dropped, and its once leaves no record.
+    let (_, r) = call(
+        "POST",
+        format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()),
+        &t.agent,
+        Some(json!({ "action": "work.edit.v1", "input": {"path": "/w/y.txt", "text": "x"}, "stain": {"from": ["mail.example"], "washed": {"count": 1, "of": 1}} })),
+    )
+    .await;
+    let app_id = r["request"].as_str().expect("an app's stained call asks").to_string();
+    let (st, _) = t.decide(&app_id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200);
+    assert!(t.line(&format!("vouch:{app_id}")).await.is_none());
+
+    // Struck like a vouch: it stays listed as struck, cannot come back and is not renewed.
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/revoke"), None).await;
+    assert_eq!((st, r["line"]["status"].as_str()), (200, Some("revoked")), "{r}");
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/restore"), None).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("vouch_cannot_restore")), "{r}");
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/renew"), Some(json!({}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_renewable")), "{r}");
     t.host.stop().await.unwrap();
 }
 

@@ -425,7 +425,7 @@ async fn agent_stain_blocks_or_routes_text_from_a_web_page_in_the_org() {
     let (st, tok) = t.sh("POST", "/api/v1/apps/dev.test.agent/token", Some(json!({ "instance": "org-view" }))).await;
     assert_eq!(st, 200, "{tok}");
     let agent = tok["token"].as_str().unwrap().to_string();
-    let stain = json!({"from": ["web.example"], "to": "shop.example", "vouched": {"count": 1, "of": 1}});
+    let stain = json!({"from": ["web.example"], "to": "shop.example", "washed": {"count": 1, "of": 2}, "vouched": {"count": 1, "of": 2}});
     let note = |text: &str, stained: bool| {
         let (t, agent) = (&t, agent.clone());
         let mut body = json!({"action": "shop.note.v1", "input": {"text": text}, "task": "run_1"});
@@ -515,7 +515,7 @@ async fn agent_stain_blocks_or_routes_text_from_a_web_page_in_the_org() {
         assert_eq!(sent["detail"]["policy"]["policy"], "agent.stain", "{sent}");
     }
     assert_eq!(note("admin", true).await["status"], "ok", "the admins' once covers the call");
-    assert!(!vouches().await.contains(&format!("vouch:{id}")), "an admin's yes is not a vouch");
+    assert!(!vouches().await.contains(&format!("vouch:{id}")), "an admin's yes is not a vouch or a wash");
     *state.admins_say.lock().unwrap() = String::new();
     // A route a high-risk rule chose stays.
     set(json!({"stain": "admin", "highRisk": [{"action": "shop.note", "decision": "admin", "routeTo": "admins", "slaMinutes": 15}]})).await;
