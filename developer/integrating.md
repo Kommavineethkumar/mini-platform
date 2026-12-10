@@ -228,6 +228,7 @@ Items and the clickable parts:
 | `badge?` | `string` | A short label at the right, such as a count. |
 | `time?` | `number` | Time the row refers to, in milliseconds since the epoch (used by `timeline`). |
 | `tint?` | `WidgetTint` | Colour meaning: `accent`, `agent`, `ok`, `warn` or `danger`. |
+| `avatar?` | `WidgetAvatar` | Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked `private` loses it when the widget is redacted. |
 | `open?` | `WidgetOpen` | Click opens a view. |
 | `action?` | `WidgetAction` | Button runs an action (normal rules apply). |
 | `private?` | `boolean` | `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). |
