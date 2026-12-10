@@ -1,4 +1,5 @@
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
+import { readerFinder } from "../typesetFind";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
 import { isReadable, type Article } from "../core/reader";
@@ -30,6 +31,8 @@ import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
 import { historyFor, identityOf, labelOf, linkOfIntent, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
+import { openedByOf, type OpenedBy } from "../core/kinOpened";
+import { APP_ID } from "../widgets";
 import { heldTabs as profileHeld, newTabIdentity, profiles } from "../profileState";
 import { Omnibox, type OmniApi } from "./Omnibox";
 import type { ReaderPrefs } from "./Reader";
@@ -67,6 +70,7 @@ import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PageActions } from "./PageActions";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
+import { chipCount } from "../core/lookAgainSeen";
 import { LookAgainLinksChip, LookAgainLinksPanel } from "./LookAgainLinks";
 import { dismissLookAgain, openAtChange, openNewTabAtChange, reloadOrLookAgain } from "../lookAgainReload";
 import { bandRowChanges, showTabChanges } from "../lookAgainBar";
@@ -108,6 +112,8 @@ const readerFor = (id: string): ReaderState | undefined => {
 
 // Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
+/** Typeset Reader (Labs): the finder of the typeset article shown for this tab, or null when the page itself is searched. */
+const typesetFinder = (id: string) => (settings.peek().labsTypeset === true && readerFor(id)?.state === "ready" ? readerFinder.peek() : null);
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
 const activeEngine = computed(() => { const t = activeTab.value; return t ? engineInfoOfTab(t.id) : undefined; });
@@ -147,7 +153,7 @@ export function Main() {
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
   const packetRevision = incomingPacketRevision.value;
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
-  const [profileDialog, setProfileDialog] = useState<null | { kind: "add" } | { kind: "clear"; key: string } | { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"] }>(null);
+  const [profileDialog, setProfileDialog] = useState<null | { kind: "add" } | { kind: "clear"; key: string } | { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"]; openedBy?: OpenedBy }>(null);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; composing?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
@@ -276,7 +282,9 @@ export function Main() {
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => {
       const url = openUrlOf(i); if (!url) return;
       const plan = planFor(linkOfIntent((i as { data?: unknown }).data, url));
-      if ("open" in plan) void openIn(url, plan.open); else setProfileDialog({ kind: "ask", url, ask: plan.ask });
+      // Kin: the row in the sending app the link was followed from (host-stamped sender), kept on the new tab.
+      const openedBy = openedByOf(i, APP_ID);
+      if ("open" in plan) void (openedBy ? openIn(url, plan.open, { openedBy }) : openIn(url, plan.open)); else setProfileDialog({ kind: "ask", url, ask: plan.ask, ...(openedBy ? { openedBy } : {}) });
     });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list.
     let statusShown = false;
@@ -294,7 +302,7 @@ export function Main() {
     onResize();
     addEventListener("resize", onResize);
     mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => {
-      if (p && p.font && p.theme && p.size) { const { justify, ...rest } = p; setPrefsState({ ...DEFAULT_READER, ...rest, ...(typeof justify === "boolean" ? { justify } : {}) }); }
+      if (p && p.font && p.theme && p.size) { const { justify, paged, ...rest } = p; setPrefsState({ ...DEFAULT_READER, ...rest, ...(typeof justify === "boolean" ? { justify } : {}), ...(typeof paged === "boolean" ? { paged } : {}) }); }
     }).catch(() => {});
     void loadClosed().catch(() => {});
     if (standalone) demoFromQuery();
@@ -506,7 +514,9 @@ export function Main() {
     findTimer.current = null;
     const seq = ++findSeq.current;
     try {
-      const r = await findIn(tab.id, text, backwards);
+      // Typeset Reader (Labs): with the typeset article in front, find searches the article and lands on its page.
+      const local = typesetFinder(tab.id);
+      const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
       if (seq !== findSeq.current || activeTab.peek()?.id !== tab.id) return;
       // Selecting a match can pull keyboard focus into the page; keep typing in the find field.
       if (document.activeElement !== findInput.current) findInput.current?.focus({ preventScroll: true });
@@ -533,12 +543,14 @@ export function Main() {
     findTab.current = tab?.id;
     if (previous && previous !== tab?.id && find.open) {
       clearFind();
+      readerFinder.peek()?.("", false);
       void findIn(previous, "").catch(() => {});
     }
   }, [tab?.id]);
   function closeFind() {
     clearFind();
     if (!tab) return;
+    typesetFinder(tab.id)?.("", false);
     void findIn(tab.id, "").catch(() => {});
     setTimeout(() => {
       if (activeTab.peek()?.id === tab.id) focusSurface(pages.value[tab.id]?.wvId);
@@ -615,7 +627,7 @@ export function Main() {
     lookAgain: !!tab && web && hasKeptReading(tab),
     lens: lens ? { kind: lens.kind, name: lens.name, label: lensLabel(lens), site: !!lens.remembered } : undefined,
     extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
-    changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: changeNote.added + changeNote.removed + changeNote.changed, open: changePanel.value === tab.id } : undefined,
+    changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: chipCount(changeNote), open: changePanel.value === tab.id } : undefined,
   };
   const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
   useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
@@ -865,7 +877,7 @@ export function Main() {
 
       {profileDialog?.kind === "add" && <LazyAddProfileDialog onClose={() => setProfileDialog(null)} />}
       {profileDialog?.kind === "clear" && <LazyClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
-      {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} onClose={() => setProfileDialog(null)} />}
+      {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} openedBy={profileDialog.openedBy} onClose={() => setProfileDialog(null)} />}
       {packetChecksOpen && !packetOpen && !packetRevision && <LazyPacketSendChecks onClose={() => setPacketChecksOpen(false)} />}
       {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)} />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}

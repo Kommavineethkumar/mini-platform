@@ -11,7 +11,7 @@ import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { labKin, labLanes } from "../../state/labs";
 import { lanesPeek, showsLanes, toggleLanes, togglePeek } from "../../state/lanesStore";
-import { hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
+import { closedName, hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
   placeRooms, roomEntries, roomFromStack, rooms, saveAsRoom, suggestion, toggleKin, unplaceRoom,
@@ -380,9 +380,12 @@ export function focusRowOf(k: string) {
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rm-body ${at}, .th-list ${at}`)?.focus());
 }
 
-/** What a relative is called: its title, "A private tab" for a private row, "A closed tab" when nothing is known. */
+/** What a relative is called: its title, "A private tab" for a private row, "A closed tab" (or, for another app's row, "Something now closed") when nothing is known. */
 export function kinName(r: KinRelative): string {
-  return r.private ? "A private tab" : r.title ?? "A closed tab";
+  if (r.private) return "A private tab";
+  if (r.title) return r.title;
+  const closed = closedName(r);
+  return closed.charAt(0).toUpperCase() + closed.slice(1);
 }
 
 /** How far a relative in the thread list is indented, at most this many steps. */

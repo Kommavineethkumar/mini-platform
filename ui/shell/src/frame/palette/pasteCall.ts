@@ -4,7 +4,7 @@
 // palette always shows its confirm step for a pasted line, even for an action the person could run without one, because the
 // line came from outside Mini. Pure: no DOM, no store.
 //
-// Only one plain call is read: `mini call <action> ['<json>'] [--as-agent NAME] [--no-wait]`, quoted the way a POSIX shell
+// Only one plain call is read: `mini call <action> ['<json>'] [--as-agent NAME] [--profile NAME] [--no-wait]`, quoted the way a POSIX shell
 // quotes it. A line that chains commands, pipes or substitutes (`;`, `|`, `&`, `>`, `<`, a backquote or `$(`) is refused with a
 // reason, so Mini never pretends to perform the rest of a script. Placeholders the copy side writes (`"<title>"`, `<count>`)
 // read as unfilled, so a line copied from Mini and pasted back opens with those fields empty.
@@ -109,26 +109,34 @@ export function parseCallLine(text: string): PastedCall | null {
   if (t.length > MAX_CALL_LINE) return { actionId: "", input: {}, ignored: [], error: "This line is too long for Mini to read as a mini call." };
   const split = shellWords(t);
   if (!split) return { actionId: "", input: {}, ignored: [], error: "This line has a quote that is never closed." };
-  const [, , actionId = "", ...rest] = split.words;
-  if (split.script) return { actionId, input: {}, ignored: [], error: "This line does more than one thing. Mini performs only a single mini call line." };
-  if (!actionId) return { actionId, input: {}, ignored: [], error: "This line does not name an action." };
-  if (!ACTION_ID.test(actionId)) return { actionId, input: {}, ignored: [], error: "This line's action name is not one Mini can read." };
-  const call: PastedCall = { actionId, input: {}, ignored: [] };
-  let json: string | null = null;
-  for (let i = 0; i < rest.length; i++) {
-    const w = rest[i];
+  // Options may stand before the action as well as after it (the CLI reads them anywhere), so the action is the first word
+  // that is neither an option nor an option's value, and the input is the next.
+  const call: PastedCall = { actionId: "", input: {}, ignored: [] };
+  const plain: string[] = [];
+  const words = split.words.slice(2);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
     if (w === undefined) continue;
     if (w === "--as-agent" || w.startsWith("--as-agent=")) {
-      const name = w === "--as-agent" ? rest[++i] : w.slice("--as-agent=".length);
+      const name = w === "--as-agent" ? words[++i] : w.slice("--as-agent=".length);
       if (name) call.asAgent = name;
+    } else if (w === "--profile" || w.startsWith("--profile=")) {
+      // The CLI's `--profile NAME` takes a value, so the value is not the line's input. Here the call runs in this window's Mini.
+      const name = w === "--profile" ? words[++i] : w.slice("--profile=".length);
+      call.ignored.push(name ? `--profile ${name}` : "--profile");
     } else if (w.startsWith("--")) {
       call.ignored.push(w);
-    } else if (json === null) {
-      json = w;
     } else {
-      return { ...call, error: "This line gives more than one input. A mini call takes one JSON object." };
+      plain.push(w);
     }
   }
+  const [actionId = "", json = null, ...more] = plain;
+  call.actionId = actionId;
+  if (split.script) return { actionId, input: {}, ignored: [], error: "This line does more than one thing. Mini performs only a single mini call line." };
+  if (!actionId) return { ...call, error: "This line does not name an action." };
+  if (!ACTION_ID.test(actionId)) return { ...call, error: "This line's action name is not one Mini can read." };
+  if (json === "-") return { ...call, error: "This line reads its input from the terminal, which Mini cannot see. Put the JSON in the line instead." };
+  if (more.length) return { ...call, error: "This line gives more than one input. A mini call takes one JSON object." };
   if (json !== null) {
     let v: unknown;
     try { v = parseLooseJson(json); } catch { return { ...call, error: "This line's input is not valid JSON." }; }

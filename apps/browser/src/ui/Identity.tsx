@@ -7,6 +7,7 @@ import { Button, Checkbox, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@min
 import { Popup } from "./common";
 import { identityOf, labelOf, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity, type PickerState } from "../core/identity";
 import type { Tab } from "../core/types";
+import type { OpenedBy } from "../core/kinOpened";
 import { mini } from "../mini";
 import { projectChoices, type ProjectChoice } from "../portalShare";
 import { chooseNewTabIdentity, clearProfile, ensureProfile, openIn } from "../profiles";
@@ -132,7 +133,7 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
 }
 
 /** A deep link for a project that has no profile here (or a computer that cannot keep one apart): ask, never guess. */
-export function LinkAskDialog({ ask, url, onClose }: { ask: { projectId: string; projectName?: string; reason: "no_profile" | "unsupported" }; url: string; onClose: () => void }) {
+export function LinkAskDialog({ ask, url, openedBy, onClose }: { ask: { projectId: string; projectName?: string; reason: "no_profile" | "unsupported" }; url: string; openedBy?: OpenedBy; onClose: () => void }) {
   useOcclusion(true, "profile-ask");
   const name = ask.projectName || "this project";
   const [error, setError] = useState<string | null>(null);
@@ -158,7 +159,8 @@ export function LinkAskDialog({ ask, url, onClose }: { ask: { projectId: string;
     try {
       const profile = project ? await ensureProfile({ id: ask.projectId, name: ask.projectName || ask.projectId }) : undefined;
       if (!current()) return;
-      await openIn(url, profile ? { kind: "project", key: profile.key } : { kind: "personal" });
+      const where: Identity = profile ? { kind: "project", key: profile.key } : { kind: "personal" };
+      await (openedBy ? openIn(url, where, { openedBy }) : openIn(url, where));
       if (current()) onClose();
     } catch (e) {
       if (current()) setError(e instanceof Error ? e.message : String(e));

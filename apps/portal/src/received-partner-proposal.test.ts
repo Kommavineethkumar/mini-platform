@@ -386,7 +386,9 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
   await vi.waitFor(() => expect(topic()).toContain(revision === 1 ? "The recipient accepted these terms." : "The sender accepted the revised terms."));
   expect(topic()).not.toContain("Launch packet");
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status"))).toHaveLength(0);
-  await click("Check attached result");
+  const check = button("Check attached result");
+  if (!check || check.disabled) throw new Error("Missing result status check");
+  await act(() => { check.click(); check.click(); });
   if (mode === "unavailable-v2") {
     await vi.waitFor(() => expect(topic()).toContain("The attached result is no longer available. The agreement is unchanged."));
     expect(topic()).not.toContain("Launch packet");
@@ -398,9 +400,16 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
   }
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-open"))).toHaveLength(0);
   if (mode === "available-v2") {
-    await click("Open attached artifact");
+    const open = button("Open attached artifact");
+    if (!open || open.disabled) throw new Error("Missing available result");
+    await act(() => { open.click(); open.click(); });
     await vi.waitFor(() => expect(topic()).toContain("Only the approved fixture result"));
     expect(topic()).toContain("Read-only attached artifact");
+    expect(topic()).toContain("This result has not been accepted.");
+    const opens = request.mock.calls.filter(([, , p]) => p.endsWith("/result-open"));
+    expect(opens.map(([a, m, , body]) => [a, m, body])).toEqual([
+      ["recipient", "POST", { conversationId, messageId, resultDigest: expect.stringMatching(/^[a-f0-9]{64}$/) }],
+    ]);
   }
   expect(topic()).toContain("Review the same release");
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status")).map(([a,m,,b]) => [a,m,b])).toEqual([
@@ -411,7 +420,7 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
   expect(topic()).not.toContain("Only the approved fixture result");
 });
 
-it("a delayed artifact response cannot repaint content after the result is closed", async () => {
+it("opens a delayed artifact once and never repaints it after the result is closed", async () => {
   const v = verified(); v.proposal.accepted = true;
   let release!: (value: unknown) => void;
   const agreement = { revision: 1, digest: v.proposal.reviewDigest };
@@ -429,11 +438,23 @@ it("a delayed artifact response cannot repaint content after the result is close
   });
   await show();
   await click("Check for partner proposal");
-  await click("Check attached result");
-  await click("Open attached artifact");
-  await click("Close result details");
+  const check = button("Check attached result");
+  if (!check || check.disabled) throw new Error("Missing result status check");
+  await act(() => { check.click(); check.click(); });
+  expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status")).map(c => c[3])).toEqual([{ conversationId, messageId }]);
+  await vi.waitFor(() => expect(button("Open attached artifact")?.disabled).toBe(false));
+  const open = button("Open attached artifact");
+  if (!open) throw new Error("Missing attached artifact button");
+  await act(() => { open.click(); open.click(); });
+  expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-open")).map(c => c[3])).toEqual([{ conversationId, messageId, resultDigest }]);
+  const close = button("Close result details");
+  if (!close) throw new Error("Missing close result button");
+  await act(() => { close.focus(); close.click(); });
+  expect(document.activeElement).toBe(check);
   await act(async () => { release({ messageId, agreement, resultDigest, readOnly: true, resultAccepted: false, workStarted: false,
     artifact: { ...artifact, content: "<strong>Hidden fixture bytes</strong>" } }); });
+  expect(document.activeElement).toBe(check);
+  expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status"))).toHaveLength(1);
   expect(topic()).not.toContain("Hidden fixture bytes");
   expect(topic()).not.toContain("Checked fixture result");
   expect(topic()).toContain("The recipient accepted these terms.");
@@ -479,10 +500,16 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
   expect(topic()).toContain("Launch packet");
   expect(topic()).not.toContain(exactBytes);
   expect(button("Open attached artifact")).toBeUndefined();
-  await click("Open revised artifact");
+  const open = button("Open revised artifact");
+  if (!open || open.disabled) throw new Error("Missing available revised result");
+  await act(() => { open.click(); open.click(); });
   await vi.waitFor(() => expect(topic()).toContain(exactBytes));
+  expect(topic()).toContain("Read-only revised artifact");
+  expect(topic()).toContain("This revision has not been approved.");
   const opens = request.mock.calls.filter(([, , p]) => p.endsWith("/result-version-open"));
-  expect(opens.map(c => c[3])).toEqual([{ conversationId, messageId, version: 2, resultDigest: revisedDigest }]);
+  expect(opens.map(([a, m, , body]) => [a, m, body])).toEqual([
+    ["recipient", "POST", { conversationId, messageId, version: 2, resultDigest: revisedDigest }],
+  ]);
   if (!base) {
     await act(async () => { release({ messageId, agreement, resultDigest, readOnly: true, resultAccepted: false,
       workStarted: false, artifact: { ...artifact, content: "Original same-title artifact must not return" } }); });

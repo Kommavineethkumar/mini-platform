@@ -87,44 +87,63 @@ const PANE_CSS = "position:absolute;left:0;top:0;width:0;height:0;pointer-events
 // style-ok: colours and sizes drawn inside third-party pages, where Mini's tokens do not exist
 const RING_CSS = `position:absolute;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28),${ASK_VEIL_SHADOW};pointer-events:none`;
 // style-ok: the outline's host must sit above the page's own layers
-const HOST_CSS = "position:fixed;left:0;top:0;width:0;height:0;margin:0;padding:0;border:0;pointer-events:none;z-index:2147483647";
+export const HOST_CSS = "position:fixed;left:0;top:0;width:0;height:0;margin:0;padding:0;border:0;pointer-events:none;z-index:2147483647";
 
 /**
  * The script that finds what asked for `origin`'s request and, with `draw`, outlines it on the page. `gesture` is false for a
- * request that is not fresh any more: then only an embedded frame is looked for. Removes any outline an earlier request left.
+ * request that is not fresh any more: then only an embedded frame is looked for. With `draw`, removes any outline an earlier
+ * request left (looking without drawing, as askEarly.ts does when a request arrives, leaves every outline as it is).
+ * Round thirty-four, `at`: the control that was found when the request arrived (askEarly.ts), for a card drawn later. The control
+ * is found again at that box, or else as the one control on screen with that name, and only when its name still matches, so a
+ * page that moved or changed since outlines nothing rather than the wrong thing. It needs no gesture: the gesture was checked
+ * when the request arrived.
  * Answers `{kind: "element" | "frame" | "none", box?, name?, vw, vh}` with `box` in the page's viewport CSS pixels.
  */
-export function locateScript(origin: string, requestId: string, opts: { gesture: boolean; draw: boolean; hold?: boolean }): string {
+export function locateScript(origin: string, requestId: string, opts: { gesture: boolean; draw: boolean; hold?: boolean; at?: Pick<AskAnchor, "box" | "name"> }): string {
+  const at = opts.at ? { x: opts.at.box.x, y: opts.at.box.y, w: opts.at.box.w, h: opts.at.box.h, name: opts.at.name } : null;
   return `(function(){
-var WANT=${lit(normaliseOrigin(origin))},ID=${lit(requestId)},GESTURE=${opts.gesture ? "true" : "false"},DRAW=${opts.draw ? "true" : "false"},HOLD=${opts.draw && opts.hold ? "true" : "false"},ATTR=${lit(ASK_ATTR)},TTL=${ASK_RING_TTL_MS};
+var WANT=${lit(normaliseOrigin(origin))},ID=${lit(requestId)},GESTURE=${opts.gesture ? "true" : "false"},DRAW=${opts.draw ? "true" : "false"},HOLD=${opts.draw && opts.hold ? "true" : "false"},AT=${lit(at)},ATTR=${lit(ASK_ATTR)},TTL=${ASK_RING_TTL_MS};
 var vw=window.innerWidth||0,vh=window.innerHeight||0;
-var old=document.querySelectorAll('['+ATTR+']');for(var i=0;i<old.length;i++)old[i].remove();
+if(DRAW){var old=document.querySelectorAll('['+ATTR+']');for(var i=0;i<old.length;i++)old[i].remove();}
 function box(el){var r=el.getBoundingClientRect();return{x:r.left,y:r.top,w:r.width,h:r.height};}
 function seen(b){return b.w>0&&b.h>0&&b.x<vw&&b.y<vh&&b.x+b.w>0&&b.y+b.h>0;}
 function originOf(s){try{return new URL(s,location.href).origin;}catch(e){return '';}}
+function nameOf(el){
+  var t=(el.getAttribute('type')||'').toLowerCase(),tag=el.tagName;
+  var own=tag==='INPUT'?(t==='button'||t==='submit'||t==='reset'?el.value:''):tag==='SELECT'?'':el.innerText||el.textContent;
+  return String(el.getAttribute('aria-label')||own||el.getAttribute('title')||'').replace(/\\s+/g,' ').trim().slice(0,200);
+}
+var C='button,a[href],input,select,summary,label,[role=button],[role=link],[role=menuitem],[role=switch],[role=checkbox],[role=tab]';
+var pick=function(n){return n&&n.closest&&n!==document.body&&n!==document.documentElement?n.closest(C):null;};
 var el=null,kind='none';
 if(!WANT)return{kind:kind,vw:vw,vh:vh};
 if(WANT!==location.origin){
   var fs=document.querySelectorAll('iframe,frame'),hit=[];
   for(var j=0;j<fs.length;j++){if(originOf(fs[j].getAttribute('src')||'')===WANT&&seen(box(fs[j])))hit.push(fs[j]);}
   if(hit.length===1){el=hit[0];kind='frame';}
+}else if(AT){
+  var fold=function(s){return String(s||'').replace(/\\s+/g,' ').trim().toLowerCase();};
+  var want=fold(AT.name),cut=want.slice(-1)==='\\u2026';
+  if(cut)want=want.slice(0,-1).replace(/[\\s,.:;-]+$/,'');
+  var same=function(n){var a=fold(n);return cut?a.indexOf(want)===0:a===want;};
+  var stack=[];
+  try{stack=document.elementsFromPoint?document.elementsFromPoint(AT.x+AT.w/2,AT.y+AT.h/2):[document.elementFromPoint(AT.x+AT.w/2,AT.y+AT.h/2)];}catch(e){stack=[];}
+  for(var s=0;s<stack.length&&!el;s++){var c=pick(stack[s]);if(c&&seen(box(c))&&same(nameOf(c))){el=c;kind='element';}}
+  if(!el&&want){
+    var all=document.querySelectorAll(C),one=null,n=0;
+    for(var k=0;k<all.length&&k<2000&&n<2;k++){if(seen(box(all[k]))&&same(nameOf(all[k]))){one=all[k];n++;}}
+    if(n===1){el=one;kind='element';}
+  }
 }else if(GESTURE){
   var ua=navigator.userActivation;
   if(!ua||ua.isActive){
-    var C='button,a[href],input,select,summary,label,[role=button],[role=link],[role=menuitem],[role=switch],[role=checkbox],[role=tab]';
-    var pick=function(n){return n&&n.closest&&n!==document.body&&n!==document.documentElement?n.closest(C):null;};
     var a=pick(document.activeElement);
     if(!a){try{var hv=document.querySelectorAll(':hover');a=pick(hv[hv.length-1]);}catch(e){a=null;}}
     if(a&&seen(box(a))){el=a;kind='element';}
   }
 }
 if(!el)return{kind:'none',vw:vw,vh:vh};
-var name='';
-if(kind==='element'){
-  var t=(el.getAttribute('type')||'').toLowerCase(),tag=el.tagName;
-  var own=tag==='INPUT'?(t==='button'||t==='submit'||t==='reset'?el.value:''):tag==='SELECT'?'':el.innerText||el.textContent;
-  name=String(el.getAttribute('aria-label')||own||el.getAttribute('title')||'').replace(/\\s+/g,' ').trim().slice(0,200);
-}
+var name=kind==='element'?nameOf(el):'';
 if(DRAW){
   var host=document.createElement('div');host.setAttribute(ATTR,ID);host.setAttribute('aria-hidden','true');
   host.style.cssText=${lit(HOST_CSS)};
@@ -235,7 +254,7 @@ export const markClearKey = (ringKey: string): string => `mark:${ringKey}`;
 
 // Drawn inside web pages, so no Mini token exists there: a small quiet chip in the focus blue, on the button's top right corner.
 // style-ok: colours and sizes drawn inside third-party pages, where Mini's tokens do not exist
-const MARK_CSS = "position:absolute;left:0;top:0;display:flex;gap:1px;align-items:center;padding:2px 3px;border-radius:999px;background:rgba(255,255,255,.94);color:rgba(10,132,255,.95);box-shadow:0 0 0 1px rgba(10,132,255,.45),0 1px 3px rgba(0,0,0,.18);pointer-events:none;line-height:0";
+export const MARK_CSS = "position:absolute;left:0;top:0;display:flex;gap:1px;align-items:center;padding:2px 3px;border-radius:999px;background:rgba(255,255,255,.94);color:rgba(10,132,255,.95);box-shadow:0 0 0 1px rgba(10,132,255,.45),0 1px 3px rgba(0,0,0,.18);pointer-events:none;line-height:0";
 
 /**
  * The script that leaves the mark on the button the outline of `requestId` is on, after a yes: a small chip with one glyph per
@@ -345,9 +364,14 @@ export function cardAt(tip: number, frameWidth: number, cardWidth: number, lead 
   return { left, tip: Math.max(lead / 2, Math.round(tip - left)) };
 }
 
-/** The card's line about what asked. `who` is "you" on the person's own tab, "the agent" on a tab a run drives. */
-export function anchorLine(a: AskAnchor, who: "you" | "the agent"): string {
+/**
+ * The card's line about what asked. `who` is "you" on the person's own tab, "the agent" on a tab a run drives. Round thirty-four:
+ * `outlined` is false when the control was found as the request arrived but can't be found on the page any more (askEarly.ts):
+ * the card still says what was used, and makes no claim about an outline.
+ */
+export function anchorLine(a: AskAnchor, who: "you" | "the agent", outlined = true): string {
   if (a.kind === "frame") return "The frame is outlined on the page.";
+  if (!outlined) return a.name ? `Asked right after ${who} used “${a.name}”. It has moved or left the page since.` : `Asked right after ${who} used a control that has moved or left the page since.`;
   return a.name ? `Asked right after ${who} used “${a.name}”, outlined on the page.` : `Asked right after ${who} used the control outlined on the page.`;
 }
 

@@ -104,6 +104,11 @@ function ChangesChip({ view }: { view: BandView }) {
 /** Which engine draws the page, when the band should ring the address for it: a web page whose app says so. */
 export const lensOf = (s: BandView["state"]) => (s.web ? s.lens : undefined);
 
+/** The mark's accessible name and tooltip: the app's sentence, led by the engine's name when the sentence leaves it out, so the name
+ *  is always said (an app's sentence is its own words; the name is what the colour means). */
+export const lensSentence = (l: Pick<NonNullable<BandView["state"]["lens"]>, "name" | "label">): string =>
+  l.label.toLowerCase().includes(l.name.trim().toLowerCase()) ? l.label : `Engine lens: ${l.name.trim()}. ${l.label}`;
+
 /**
  * The Browser's engine lens mark, drawn in the pill because the address field that wears it stepped aside for the band. The pill
  * takes the ring in the engine's colour; the mark is a dot in that colour with the engine's name beside it (the name stays while
@@ -113,8 +118,9 @@ export const lensOf = (s: BandView["state"]) => (s.web ? s.lens : undefined);
 function LensMark({ view, named }: { view: BandView; named: boolean }) {
   const l = lensOf(view.state);
   if (!l) return null;
+  const said = lensSentence(l);
   return (
-    <button type="button" class="bb-lens" aria-label={l.label} title={l.label} aria-haspopup="dialog" data-testid="band-lens"
+    <button type="button" class="bb-lens" aria-label={said} title={said} aria-haspopup="dialog" data-testid="band-lens"
       onClick={(e) => press(view, l.id, e.currentTarget as Element)}>
       <i class="bb-lens-dot" aria-hidden="true" />
       {named && <span>{l.name}</span>}
@@ -167,6 +173,7 @@ export function BandLeft(props: BandLeftProps) {
 function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }: BandLeftProps) {
   const s = view.state;
   const [open, setOpen] = useState(false);
+  const [selectRequest, setSelectRequest] = useState(0);
   const pillRef = useRef<HTMLDivElement>(null);
   const seen = useRef(addressRequest.peek());
   const req = addressRequest.value;
@@ -174,7 +181,7 @@ function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }
     // The navigation alone has no address panel to open (and would keep `open` set); the address instance answers the request.
     if (part === "nav" || req === seen.current) return;
     seen.current = req;
-    if (req.itemId === null || req.itemId === view.itemId) setOpen(true);
+    if (req.itemId === null || req.itemId === view.itemId) { setOpen(true); setSelectRequest(req.n); }
   }, [req]);
   const forward = fit?.forward ?? true;
   const pillW = fit?.pill ?? 260;
@@ -210,7 +217,7 @@ function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }
         </div>}
         {part !== "nav" && <ChangesChip view={view} />}
       </div>
-      {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
+      {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} selectRequest={selectRequest} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
   );
 }
@@ -249,7 +256,7 @@ function addressGeometry(pill: HTMLElement | null): { left: number; width: numbe
   return width >= 320 ? { left, width } : null;
 }
 
-function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject<HTMLElement>; onClose: (focusPage: boolean) => void }) {
+function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; pill: RefObject<HTMLElement>; selectRequest: number; onClose: (focusPage: boolean) => void }) {
   const s = view.state;
   const blank = !s.url || s.url === "mini://newtab";
   const box = useRef<HTMLDivElement>(null);
@@ -262,6 +269,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
   const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const currentText = useRef(text);
   const composing = useRef(false);
+  const [composingText, setComposingText] = useState(false);
   const suggestedFor = useRef<string>();
   const closed = useRef(false);
   const moved = useRef(false);
@@ -284,17 +292,21 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     const release = occlude("address");
     return () => { closed.current = true; release(); };
   }, []);
-  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
   useEffect(() => {
-    if (!edited || !text.trim()) { seq.current++; setRows([]); return; }
+    if (closed.current || composing.current) return;
+    input.current?.focus(); input.current?.select();
+  }, [selectRequest]);
+  useEffect(() => {
+    if (composingText || !edited || !text.trim()) { seq.current++; setRows([]); return; }
     const n = ++seq.current;
     const t = setTimeout(async () => {
+      if (closed.current || composing.current || n !== seq.current) return;
       const out = await toolbarCall(view.itemId, "toolbar.suggest", { text });
       if (!closed.current && n === seq.current) { suggestedFor.current = text; setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
     }, 50);
     return () => clearTimeout(t);
-  }, [text, edited]);
-  useEffect(() => {
+  }, [text, edited, composingText]);
+  useLayoutEffect(() => {
     const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(false); };
     // A click inside an app frame or a native Browser surface is not a pointer event in the shell document.
     const blur = () => close(false);
@@ -347,7 +359,19 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
           aria-activedescendant={rows.length ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
           onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey}
-          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
+          onCompositionStart={() => {
+            composing.current = true;
+            seq.current++;
+            suggestedFor.current = undefined;
+            moved.current = false;
+            setRows([]);
+            setSel(0);
+            setComposingText(true);
+          }} onCompositionEnd={(e) => {
+            composing.current = false;
+            setComposingText(false);
+            if (e.currentTarget.value !== currentText.current) change(e.currentTarget.value);
+          }} />
       </div>
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>

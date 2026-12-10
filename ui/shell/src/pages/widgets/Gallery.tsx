@@ -10,7 +10,8 @@ import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { hasMenubarWidget, menubarPrefs, menubarWidgetsFull } from "../../state/menubarPrefs";
-import { galleryWidgets, prerequisite, targetsFor, type GalleryWidget, type Target } from "../../state/widgetsModel";
+import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
+import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target } from "../../state/widgetsModel";
 import { useContexts } from "../common/data";
 import { useLoad } from "../common/hooks";
 import { shellToast } from "../common/shell";
@@ -18,14 +19,24 @@ import { AppIcon } from "../common/ui";
 import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
 import { installSource, type RichEntry } from "../library/logic";
 
+/** Whether Schedule's River lab is on, which turns its Up next widget into the next two islands. Off when Schedule is not here. */
+async function riverOn(): Promise<boolean> {
+  const lab = labById("river");
+  if (!lab || !(appsSignal.peek() ?? []).some((a) => a.id === SCHEDULE_APP)) return false;
+  return readLab(lab).catch(() => false);
+}
+
 /** Everything the gallery can offer in this context: installed apps' widgets, switched-off apps' and the Library's. */
 export function useGallery() {
   const tree = useContexts();
   const data = useLoad(async () => {
-    const [listed, catalog] = await Promise.all([api.widgets().catch(() => []), api.catalog().catch(() => [] as CatalogEntry[])]);
-    return { listed, catalog };
+    const [listed, catalog, river] = await Promise.all([api.widgets().catch(() => []), api.catalog().catch(() => [] as CatalogEntry[]), riverOn()]);
+    return { listed, catalog, river };
   }, [appsSignal.value, catalogVersion.value]);
-  const widgets = useMemo(() => galleryWidgets(appsSignal.value ?? [], data.data?.listed ?? [], data.data?.catalog ?? []), [appsSignal.value, data.data]);
+  const widgets = useMemo(
+    () => withLabPreviews(galleryWidgets(appsSignal.value ?? [], data.data?.listed ?? [], data.data?.catalog ?? []), { river: data.data?.river === true }),
+    [appsSignal.value, data.data],
+  );
   return { widgets, loading: data.loading && !data.data, error: data.error && !data.data ? data.error : undefined, cause: data.error && !data.data ? data.cause : undefined, reload: data.reload, tree: tree.data };
 }
 
@@ -40,7 +51,7 @@ export function PreviewCard({ w, size, width = 272 }: { w: GalleryWidget; size: 
   return (
     <div class="wg-pv" style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="wg-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
-        <WidgetCard size={size} title={w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={16} />}
+        <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={16} />}
           preset={widgetPreset("glass")} data={(w.preview ?? null) as WgData | null} body={w.preview ? undefined : <span class="none">No preview.</span>} />
       </div>
     </div>

@@ -78,6 +78,7 @@ import { reviewRequest } from "./askBridge";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
 import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
+import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackDone, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
@@ -1596,13 +1597,13 @@ export class Controller {
   /** Preview what a run of `text` (and the composer's chips) would read, before launching it. */
   reviewContext(text: string): Promise<void> { return this.reviewStep(undefined, (m, h) => m.openReview(h, text)); }
   /** Take an item out of the reviewed run, or put it back. */
-  toggleReviewItem(id: string): Promise<void> { return this.reviewStep(undefined, (m, h) => m.toggleItem(h, id)); }
+  toggleReviewItem(id: string, expected?: UiState["contextReview"]): Promise<void> { return this.reviewStep(undefined, (m, h) => m.toggleItem(h, id, expected)); }
   /** Review again against what a run would read now. */
-  refreshReview(): Promise<void> { return this.reviewStep(undefined, (m, h) => m.refreshReview(h)); }
+  refreshReview(expected?: UiState["contextReview"]): Promise<void> { return this.reviewStep(undefined, (m, h) => m.refreshReview(h, expected)); }
   /** Launch the reviewed message; `omit` leaves out (and records) reviewed items that changed instead of blocking. */
-  launchReview(onProblem?: ContextReview["onProblem"]): Promise<boolean> { return this.reviewStep(false, (m, h) => m.launchReview(h, onProblem)); }
+  launchReview(onProblem?: ContextReview["onProblem"], expected?: UiState["contextReview"]): Promise<boolean> { return this.reviewStep(false, (m, h) => m.launchReview(h, onProblem, expected)); }
   /** Close the review and forget its saved draft. */
-  discardReview(): Promise<void> { return this.reviewStep(undefined, (m, h) => m.discardReview(h)); }
+  discardReview(expected?: UiState["contextReview"]): Promise<void> { return this.reviewStep(undefined, (m, h) => m.discardReview(h, expected)); }
   /** Reopen the review of a run that a review blocked. */
   reviewRunAgain(run: Run): Promise<void> { return this.reviewStep(undefined, (m, h) => m.reviewRunAgain(h, run)); }
 
@@ -3666,6 +3667,36 @@ export class Controller {
     return true;
   }
 
+  /** Undos the host is being asked for (by request), so one request is asked about once at a time. */
+  private readonly stainUnswapFlight = new Set<string>();
+
+  /**
+   * Stain (labs): the person's Undo swap on a swapped address of a waiting step: ask the host to put the request back as it
+   * was asked (`actions.invoke/unswap`), in one step however many swaps the card made on it. The host restores the call's
+   * input, its card and what an Allow once binds to, and still asks; the card then shows the marked addresses again with
+   * their Swap for… and drop offers. Only from the card (StainValues); no action, tool, command or worker path calls it.
+   * False when nothing was undone (no swap on this waiting step, the lab off, or the host refused).
+   */
+  async unswapStain(runId: string, stepId: string): Promise<boolean> {
+    if (!stainOn(this.mini.settings)) return false;
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    const request = step?.request;
+    if (!request || step.status !== "waiting" || !this.stainSwapsOf(request).length) return false;
+    if (this.stainUnswapFlight.has(request)) return false;
+    this.stainUnswapFlight.add(request);
+    try {
+      await this.mini.cap("actions.invoke", "unswap", { request });
+    } catch {
+      return false;
+    } finally {
+      this.stainUnswapFlight.delete(request);
+    }
+    if (this.disposed) return false;
+    const { [request]: _undone, ...rest } = this.state.stainSwapped ?? {};
+    this.set({ stainSwapped: rest });
+    return true;
+  }
+
   /**
    * Stain (labs): tell the host, for each waiting stained step of the run, how many of its marked values the person washed
    * and vouched for, so its card says so and, once they allow a vouched send once, the ledger keeps "Vouched by you" for a
@@ -4631,25 +4662,47 @@ export class Controller {
    * Replay's "Rewind files to here" at a step, checked first: every file a later step of the chat changed, as it was
    * right after that step, and what stays (outside Mini, no kept copy, files changed since). Reads only.
    */
-  async replayToStepCheck(conv: Conversation, stepId: string): Promise<{ ok: true; scope: RewindToStep; plan: RewindFilesResult } | { ok: false; reason: string }> {
+  async replayToStepCheck(conv: Conversation, stepId: string): Promise<{ ok: true; scope: RewindToStep; plan: RewindFilesResult; apps: AppTakeBackCheck } | { ok: false; reason: string }> {
     if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
     const r = rewindToStepScope(conv, this.state.runs, stepId);
     if (!r.ok) return r;
-    return { ok: true, scope: r.scope, plan: await checkRewindToStep(this.platform, conv, r.scope) };
+    const plan = await checkRewindToStep(this.platform, conv, r.scope);
+    return { ok: true, scope: r.scope, plan, apps: await checkAppTakeBacks(this.platform, conv, this.state.runs, r.scope) };
   }
 
   /**
    * Put the chat's files back as they were right after a step, on the person's press: each file checked on disk first
    * and left alone if it changed since. The chat and its turns stay as they are.
    */
-  async replayToStep(conv: Conversation, stepId: string): Promise<{ ok: true; scope: RewindToStep; result: RewindFilesResult } | { ok: false; reason: string }> {
+  async replayToStep(conv: Conversation, stepId: string, choice: { apps?: readonly string[] } = {}): Promise<{ ok: true; scope: RewindToStep; result: RewindFilesResult; apps?: AppTakeBackRun } | { ok: false; reason: string }> {
     if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
     if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
     if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
-    const r = rewindToStepScope(this.state.conv, this.state.runs, stepId);
+    const open = this.state.conv;
+    const r = rewindToStepScope(open, this.state.runs, stepId);
     if (!r.ok) return r;
-    if (!r.scope.files.length) return { ok: false, reason: "No file a later step changed can go back." };
-    return { ok: true, scope: r.scope, result: await rewindToStep(this.platform, this.state.conv, r.scope) };
+    // Only steps the person left ticked, checked again now: a step its app can no longer take back is not run.
+    const want = new Set(choice.apps ?? []);
+    const apps = want.size ? (await checkAppTakeBacks(this.platform, open, this.state.runs, r.scope)).ready.filter((a) => want.has(a.id)) : [];
+    if (!r.scope.files.length && !apps.length) return { ok: false, reason: want.size ? "No later step can go back through its app any more." : "No file a later step changed can go back." };
+    const result: RewindFilesResult = r.scope.files.length
+      ? await rewindToStep(this.platform, open, r.scope)
+      : { checkpointId: `replay-to-step:${stepId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], changed: [] };
+    if (!apps.length) return { ok: true, scope: r.scope, result };
+    return { ok: true, scope: r.scope, result, apps: await runAppTakeBacks(this.platform, open, apps, () => this.replayStopReason(open.id)) };
+  }
+
+  /** Why a run of take-backs or undos must stop before its next step, or undefined to go on. */
+  private replayStopReason(convId: string): string | undefined {
+    if (!this.replayEnabled()) return "Replay was turned off.";
+    if (this.state.conv?.id !== convId) return "The chat was closed.";
+    if (replayLocked(this.state)) return "Wait for the run to finish first.";
+    return undefined;
+  }
+
+  /** Undo the app take-backs of a rewind to a step (`done`), last taken back first, each on the app's own way back. */
+  async replayUndoToStepApps(conv: Conversation, done: readonly AppTakeBackDone[]): Promise<AppUndoRun> {
+    return undoAppTakeBacks(this.platform, conv, done, () => this.replayStopReason(conv.id));
   }
 
   /** Undo a rewind to a step: the files it put back (`changed`) are written again as the chat left them, if still untouched. */

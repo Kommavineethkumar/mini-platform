@@ -120,3 +120,26 @@ export function spokenKeys(id: CommandId, platform: PlatformKind = platformKind(
     return [...mods.filter(Boolean), key].join(" ");
   });
 }
+
+/** The view a view-only binding works in, as the shortcuts sheet names it after the binding's label. */
+export const VIEW_NAME: Record<NonNullable<KeyBinding["view"]>, string> = { page: "Page view", reflow: "Reading view" };
+
+/**
+ * The bindings the shortcuts sheet's "Find a shortcut" field keeps for `query`, in table order: every word of the query
+ * must be in the binding's label, its group, the view it works in, or one of its keys, as the platform draws it ("⌘F",
+ * "Ctrl+F", "→") or says it ("Command F", "Right arrow", "question mark"). Case is ignored. A word of one character is a key,
+ * not the start of a word: it must be a whole word or key there, so "p" finds what P does (Previous page, Print, Present)
+ * and not every label with a p in it, and "command i" finds Properties alone. A binding with no keys is never on the sheet,
+ * so never found; an empty query keeps every binding that has keys.
+ */
+export function findBindings(query: string, platform: PlatformKind = platformKind()): KeyBinding[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return BINDINGS.filter((b) => {
+    if (!b.keys.length) return false;
+    if (!words.length) return true;
+    const parts = [b.label, b.group, b.view ? VIEW_NAME[b.view] : "", ...b.keys, ...shownKeys(b.id, platform), ...spokenKeys(b.id, platform)].map((t) => t.toLowerCase());
+    const hay = parts.join("\n");
+    const whole = new Set(parts.flatMap((t) => [t, ...t.split(/\s+/)]));
+    return words.every((w) => ([...w].length === 1 ? whole.has(w) : hay.includes(w)));
+  });
+}

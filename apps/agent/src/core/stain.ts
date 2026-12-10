@@ -38,6 +38,11 @@ export interface StainMatch {
    * never sent to the host.
    */
   page?: StainSource;
+  /**
+   * The app the value passed through on its way here, when it is a value the agent copied from a page into one of Mini's own
+   * apps earlier (a note) and this task read back from there (./stain-carry.ts): "Notes". Words for the card only.
+   */
+  via?: string;
 }
 
 /** A short piece of page text with the stained value in it: `before` + `text` + `after`, each normalised. */
@@ -49,6 +54,9 @@ export interface StainSource {
   /** Words after the value (" …" last when cut). */
   after: string;
 }
+
+/** Whole carried values a table keeps for verbatim matching (./stain-carry.ts). */
+const MAX_CARRIED_TEXTS = 2_000;
 
 /** Characters of page text kept on each side of a value for its source. */
 export const SOURCE_SIDE = 90;
@@ -152,6 +160,10 @@ export class StainTable {
   private tokens = new Map<string, string>();
   private texts: { origin: string; text: string }[] = [];
   private textChars = 0;
+  /** For a token kept only because a value came back from one of Mini's own apps: that app (./stain-carry.ts). */
+  private vias = new Map<string, string>();
+  /** Whole values that came back that way, for a verbatim copy inside longer text. Never a value's page source. */
+  private carried: { origin: string; text: string; via: string }[] = [];
 
   /** Distinct value-like tokens held. */
   get size(): number {
@@ -173,6 +185,8 @@ export class StainTable {
       const amounts = amountsIn(t);
       for (const a of amounts) {
         for (const key of recordKeys(a)) {
+          // A page read in this task itself shows it: no longer only a value that came back through an app.
+          this.vias.delete(key);
           if (this.tokens.has(key)) continue;
           this.tokens.set(key, origin);
           added++;
@@ -180,6 +194,7 @@ export class StainTable {
       }
       if (t.length < MIN_ADDRESS && !amounts.length) continue;
       for (const tok of stainTokens(t)) {
+        this.vias.delete(tok);
         if (this.tokens.has(tok)) continue;
         this.tokens.set(tok, origin);
         added++;
@@ -192,22 +207,67 @@ export class StainTable {
         added++;
       }
     }
-    // Forget the oldest first.
-    while (this.tokens.size > MAX_TOKENS) this.tokens.delete(this.tokens.keys().next().value as string);
+    this.forgetOldest();
+    return added;
+  }
+
+  /**
+   * Remember a value the agent copied from a page into one of Mini's own apps earlier, now read back from there (`via`, the
+   * app: "Notes"). It keeps its page's site. Only the value itself is kept, never the app's text around it, so it has no page
+   * source and offers no Vouch. A token this task already holds from a page itself is left as it is. Returns the spans added.
+   */
+  recordCarried(source: string, value: string, via: string): number {
+    const origin = originOf(source);
+    const t = normalizeStain(value);
+    const amounts = amountsIn(t);
+    if (!t || (t.length < MIN_ADDRESS && !amounts.length)) return 0;
+    const keys = new Set<string>(stainTokens(t));
+    for (const a of amounts) for (const k of recordKeys(a)) keys.add(k);
+    if (t.length >= MIN_ADDRESS && t.length <= MAX_WHOLE_CHECK) keys.add(hasAddress(t) && !/\s/.test(t) ? t.toLowerCase() : t);
+    let added = 0;
+    for (const k of keys) {
+      if (this.tokens.has(k)) continue;
+      this.tokens.set(k, origin);
+      this.vias.set(k, via);
+      added++;
+    }
+    if (t.length >= MIN_SPAN && t.length <= MAX_WHOLE_CHECK && !this.carried.some((c) => c.text === t && c.origin === origin)) {
+      this.carried.push({ origin, text: t, via });
+      if (this.carried.length > MAX_CARRIED_TEXTS) this.carried.shift();
+      added++;
+    }
+    this.forgetOldest();
+    return added;
+  }
+
+  /** Forget the oldest first. */
+  private forgetOldest(): void {
+    while (this.tokens.size > MAX_TOKENS) {
+      const k = this.tokens.keys().next().value as string;
+      this.tokens.delete(k);
+      this.vias.delete(k);
+    }
     while (this.textChars > MAX_TEXT_CHARS) {
       const gone = this.texts.shift();
       if (!gone) break;
       this.textChars -= gone.text.length;
     }
-    return added;
   }
 
-  /** The origin of a normalised value, if it is stained: a known token, or (MIN_SPAN and up) a verbatim part of page text. */
-  private originOfValue(n: string): string | undefined {
-    const tok = this.tokens.get(n) ?? (n.includes("@") ? this.tokens.get(n.toLowerCase()) : undefined);
-    if (tok) return tok;
+  /**
+   * Where a normalised value came from, if it is stained: a known token, or (MIN_SPAN and up) a verbatim part of page text,
+   * with the app it came back through when it is a carried value.
+   */
+  private hitOf(n: string): { origin: string; via?: string } | undefined {
+    const key = this.tokens.has(n) ? n : n.includes("@") && this.tokens.has(n.toLowerCase()) ? n.toLowerCase() : undefined;
+    const tok = key === undefined ? undefined : this.tokens.get(key);
+    if (key !== undefined && tok) {
+      const via = this.vias.get(key);
+      return via ? { origin: tok, via } : { origin: tok };
+    }
     if (n.length < MIN_SPAN || n.length > MAX_WHOLE_CHECK) return undefined;
-    for (const t of this.texts) if (t.text.includes(n)) return t.origin;
+    for (const t of this.texts) if (t.text.includes(n)) return { origin: t.origin };
+    for (const c of this.carried) if (c.text.includes(n)) return { origin: c.origin, via: c.via };
     return undefined;
   }
 
@@ -254,10 +314,11 @@ export class StainTable {
   }
 
   /** The origin of an amount, if a page showed the same amount (./stain-amount.ts). */
-  private originOfAmount(a: Parameters<typeof lookupKeys>[0]): string | undefined {
+  private originOfAmount(a: Parameters<typeof lookupKeys>[0]): { origin: string; via?: string } | undefined {
     for (const key of lookupKeys(a)) {
       const o = this.tokens.get(key);
-      if (o) return o;
+      const via = this.vias.get(key);
+      if (o) return via ? { origin: o, via } : { origin: o };
     }
     return undefined;
   }
@@ -269,14 +330,14 @@ export class StainTable {
     stringsWithPaths(input, strings);
     const out: StainMatch[] = [];
     const seen = new Set<string>();
-    const hit = (field: string, value: string, origin: string) => {
+    const hit = (field: string, value: string, from: { origin: string; via?: string }) => {
       const k = `${field}\n${value}`;
       if (seen.has(k) || out.length >= 20) return;
       seen.add(k);
-      out.push({ origin, value: short(value), field: field || "input" });
+      out.push({ origin: from.origin, value: short(value), field: field || "input", ...(from.via ? { via: from.via } : {}) });
     };
     const check = (field: string, n: string, depth: number): void => {
-      const whole = n.length < MIN_ADDRESS ? undefined : this.originOfValue(n);
+      const whole = n.length < MIN_ADDRESS ? undefined : this.hitOf(n);
       // A stained URL under `linksOk` is a link the page offered: no match, and nothing inside it to check.
       if (whole) {
         if (!(opts.linksOk && isUrl(n))) hit(field, n, whole);
@@ -292,7 +353,7 @@ export class StainTable {
       if (n.length < MIN_ADDRESS) return;
       for (const tok of stainTokens(n)) {
         if (isUrl(tok)) {
-          const o = this.originOfValue(tok);
+          const o = this.hitOf(tok);
           if (o) {
             if (!opts.linksOk) hit(field, tok, o);
             continue;
@@ -302,7 +363,7 @@ export class StainTable {
           continue;
         }
         if (tok === n) continue;
-        const o = this.originOfValue(tok);
+        const o = this.hitOf(tok);
         if (o) hit(field, tok, o);
       }
     };
@@ -362,7 +423,7 @@ export function untrustedBlocks(text: string): { source: string; content: unknow
 }
 
 /** The texts of the tool results in a history (where Mini puts web results), oldest first. */
-function toolResultTexts(history: readonly ModelMessage[]): string[] {
+export function toolResultTexts(history: readonly ModelMessage[]): string[] {
   const out: string[] = [];
   for (const msg of history ?? []) {
     if (msg?.role !== "user" || !Array.isArray(msg.content)) continue;

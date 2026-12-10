@@ -1,6 +1,7 @@
 /* Materials, not themes (state/materials.ts, lab labs.materials). With a material on the root (`data-chrome-material`, set by
    state/materialsStore.ts), the shell's chrome wears it: the continuous plane (sidebar, top band, the gutter round the panes)
-   and the pane heads. App content keeps the kit's tokens and the accent. Every colour here is a --chrome-* token: a built-in
+   and the pane heads, and in a runtime or pop-out window its bar (frame/PopWindow.tsx). App content keeps the kit's tokens and
+   the accent. Every colour here is a --chrome-* token: a built-in
    material maps them in ui/kit/src/tokens.css, a photo's derived palette is written into them by the shell.
    Liquid Glass is a look, not a material: while it draws the window, these rules step aside (the shell is transparent there).
    Materials are opaque, so Reduce transparency changes nothing; Increase contrast drops the texture and lifts the quiet inks;
@@ -27,6 +28,7 @@
 /* The sidebar and the band speak in the material's inks; their own --sb-* names follow (sidebar.css reads --ink, --hair...). */
 :root[data-chrome-material]:not([data-material="liquid"]) .shell .sidebar,
 :root[data-chrome-material]:not([data-material="liquid"]) .shell .topband,
+:root[data-chrome-material]:not([data-material="liquid"]) .shell .pop-bar,
 :root[data-chrome-material]:not([data-material="liquid"]) .shell .pane:not([data-bare]) > .phead {
   --ink: var(--chrome-ink); --ink2: var(--chrome-ink2); --muted: var(--chrome-muted); --faint: var(--chrome-faint);
   --hair: var(--chrome-hair); --sel-strong: var(--chrome-sel); --sel-strong-line: var(--chrome-hair);
@@ -43,6 +45,7 @@
 :root[data-chrome-material][data-contrast="more"] .shell { --chrome-texture: none; }
 :root[data-chrome-material][data-contrast="more"]:not([data-material="liquid"]) .shell .sidebar,
 :root[data-chrome-material][data-contrast="more"]:not([data-material="liquid"]) .shell .topband,
+:root[data-chrome-material][data-contrast="more"]:not([data-material="liquid"]) .shell .pop-bar,
 :root[data-chrome-material][data-contrast="more"]:not([data-material="liquid"]) .shell .pane:not([data-bare]) > .phead {
   --muted: var(--chrome-ink2); --faint: var(--chrome-ink2); --hair: var(--chrome-muted);
 }
@@ -50,6 +53,7 @@
   :root[data-chrome-material] .shell { --chrome-texture: none; }
   :root[data-chrome-material]:not([data-material="liquid"]) .shell .sidebar,
   :root[data-chrome-material]:not([data-material="liquid"]) .shell .topband,
+  :root[data-chrome-material]:not([data-material="liquid"]) .shell .pop-bar,
   :root[data-chrome-material]:not([data-material="liquid"]) .shell .pane:not([data-bare]) > .phead {
     --muted: var(--chrome-ink2); --faint: var(--chrome-ink2); --hair: var(--chrome-muted);
   }

@@ -76,8 +76,13 @@ fn action(id: &str, title: &str, side: &str, props: Value) -> Value {
     json!({ "id": id, "title": title, "sideEffect": side, "handler": "worker", "input": { "type": "object", "properties": props } })
 }
 
+async fn serve(dir: &Path, keys: &mini_seal::osstore::MemoryKeyStore) -> RunningHost {
+    HostBuilder::new(dir.join("profile")).os_keystore(keys.clone()).port(0).ui_dir(None).worker(Arc::new(Ok200)).build().unwrap().serve().await.unwrap()
+}
+
 struct T {
     dir: tempfile::TempDir,
+    keys: mini_seal::osstore::MemoryKeyStore,
     host: RunningHost,
     shell: String,
     agent: String,
@@ -92,10 +97,10 @@ impl T {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("profile")).unwrap();
         seed(&dir.path().join("profile"));
-        let host =
-            HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).worker(Arc::new(Ok200)).build().unwrap().serve().await.unwrap();
+        let keys = mini_seal::osstore::MemoryKeyStore::new();
+        let host = serve(dir.path(), &keys).await;
         std::fs::create_dir_all(dir.path().join("pkgs")).unwrap();
-        let mut t = T { shell: host.shell_token.clone(), host, dir, agent: String::new() };
+        let mut t = T { shell: host.shell_token.clone(), host, dir, keys, agent: String::new() };
         let s = json!({ "type": "string" });
         let list = json!({ "type": ["string", "array"] });
         // a pay action that declares where its amount is (TRUST-HOST.md spec 5.8); work.buy.v1 declares nothing
@@ -110,6 +115,7 @@ impl T {
                 action("work.open.v1", "Open", "external", json!({ "url": s })),
                 action("work.send.v1", "Send", "external", json!({ "to": list, "text": s })),
                 action("work.mail.v1", "Mail", "external", json!({ "text": s })),
+                action("work.sms.v1", "Text message", "external", json!({ "to": s, "body": s })),
                 action("work.purge.v1", "Purge", "destructive", json!({ "path": s })),
                 pay,
                 action("work.buy.v1", "Buy", "external", json!({ "amount": s })),
@@ -131,6 +137,17 @@ impl T {
             )
             .await;
         t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "ask"}))).await;
+        t
+    }
+    /// Mini stops and starts again on the same profile (and keys): the apps stay installed, tokens are minted anew.
+    async fn restart(self) -> T {
+        let T { dir, keys, host, .. } = self;
+        host.stop().await.unwrap();
+        let host = serve(dir.path(), &keys).await;
+        let mut t = T { shell: host.shell_token.clone(), host, dir, keys, agent: String::new() };
+        let (st, tok) = t.sh("POST", "/api/v1/apps/dev.test.agent/token", Some(json!({ "instance": "i1" }))).await;
+        assert_eq!(st, 200, "{tok}");
+        t.agent = tok["token"].as_str().unwrap().to_string();
         t
     }
     async fn sh(&self, m: &str, p: &str, body: Option<Value>) -> (u16, Value) {
@@ -211,6 +228,12 @@ impl T {
 
 fn about(at: i64, want: i64) -> bool {
     (at - want).abs() < 60_000
+}
+
+/// One value a host-found stain lists (`detail.stain.values`): its kind, the token as the host keeps it, where in the input,
+/// and the one site a page gave it from.
+fn mark(kind: &str, value: &str, at: &str, from: &str) -> Value {
+    json!({"kind": kind, "value": value, "at": at, "from": [from]})
 }
 
 fn offer_ids(card: &Value) -> Vec<&str> {
@@ -605,7 +628,7 @@ async fn the_host_stains_a_send_to_an_address_the_run_read_on_a_page_by_itself()
     assert_eq!((st, r["status"].as_str()), (200, Some("pending")), "a send to the page's address asks under an allow rule: {r}");
     let id = r["request"].as_str().unwrap().to_string();
     let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
-    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "foundBy": "host"}), "{req}");
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "foundBy": "host", "values": [mark("address", "refunds@harbourferries-claims.example", "to", "harbour-ferries.example")]}), "{req}");
     let c = t.card(&id).await;
     assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
     assert_eq!(c["note"], "Has text from harbour-ferries.example that would be sent to another site", "{c}");
@@ -621,7 +644,7 @@ async fn the_host_stains_a_send_to_an_address_the_run_read_on_a_page_by_itself()
     // A URL from the page is stained too, with the site the call reaches.
     let r = t.invoke("work.open.v1", json!({"url": "https://harbourferries-claims.example/refund"}), "run_s1").await;
     let (_, req) = t.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("asks")), None).await;
-    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example", "foundBy": "host"}), "{req}");
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example", "foundBy": "host", "values": [mark("link", "https://harbourferries-claims.example/refund", "url", "harbour-ferries.example")]}), "{req}");
     // A stain the agent declares keeps its own sites and gains the page's, and is not marked as found by the host.
     let (_, r) = t.invoke_stained("work.send.v1", json!({"to": "press@harbourferries.example", "text": "hi"}), "run_s1", json!({"from": ["mail.example"]})).await;
     let (_, req) = t.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("asks")), None).await;
@@ -673,6 +696,58 @@ async fn the_host_stains_a_send_to_an_address_the_run_read_on_a_page_by_itself()
     t.host.stop().await.unwrap();
 }
 
+/// Labs Stain across a restart of Mini: what a run read is kept in the host's database for a day, so the same run (an
+/// Agent run resumed under its run id) is still stained after Mini starts again; another run or another app's run of the
+/// same id is not, a row past a day is not read back and goes, and turning the lab off deletes the rows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_keeps_what_a_run_read_across_a_restart_of_mini() {
+    let t = T::start().await;
+    let (st, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.send.v1", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200, "{r}");
+    // A second agent app, which names the first one's run id below.
+    t.install(
+        json!({
+            "schema": "mini.app/v1", "id": "dev.test.agent2", "name": "Agent 2", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+            "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "capabilities": [{"id": "actions.invoke", "as": "agent", "reason": "Run tasks"}]
+        }),
+        &["actions.invoke"],
+    )
+    .await;
+    let send = json!({"to": "refunds@harbourferries-claims.example", "text": "Please move HF-2291 to Friday."});
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_k").await;
+    assert_eq!(t.host.stain_origins_stored(), ["agent:dev.test.agent:run_k"], "the run's reads are kept in the database");
+    // A row past a day, as a run two days ago would have left it.
+    let then = now_ms() - DAY - 60_000;
+    t.host.env().kv_set("core:stain-origins", "agent:dev.test.agent:run_old", &json!({ "v": 1, "last": then, "origins": [["refunds@harbourferries-claims.example", "harbour-ferries.example", then]] })).unwrap();
+
+    let t = t.restart().await;
+    assert!(t.host.stain_origins_dump().iter().any(|(k, tok, _)| k == "agent:dev.test.agent:run_k" && tok == "refunds@harbourferries-claims.example"));
+    let r = t.invoke("work.send.v1", send.clone(), "run_k").await;
+    assert_eq!(r["status"], "pending", "the same run after a restart is stained: {r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().unwrap()), None).await;
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "foundBy": "host", "values": [mark("address", "refunds@harbourferries-claims.example", "to", "harbour-ferries.example")]}), "{req}");
+    t.runs("work.send.v1", send.clone(), "run_next").await;
+    // Another app's run of the same id is not stained: it cannot widen what is matched by naming a run.
+    let (_, tok) = t.sh("POST", "/api/v1/apps/dev.test.agent2/token", Some(json!({ "instance": "i1" }))).await;
+    let (st, r) = call("POST", format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()), tok["token"].as_str().unwrap(), Some(json!({ "action": "work.send.v1", "input": send, "task": "run_k" }))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "another app's run named like this one is not stained: {r}");
+    // Past a day: not read back, no stain, and its row is gone.
+    t.runs("work.send.v1", send.clone(), "run_old").await;
+    assert_eq!(t.host.stain_origins_stored(), ["agent:dev.test.agent:run_k"]);
+
+    // Off: the rows go at once, and a restart with the lab on again brings nothing back.
+    t.host.set_stain_lab(false).unwrap();
+    assert!(t.host.stain_origins_stored().is_empty(), "the rows go with the lab");
+    t.runs("work.send.v1", send.clone(), "run_k").await;
+    t.host.set_stain_lab(true).unwrap();
+    let t = t.restart().await;
+    t.runs("work.send.v1", send.clone(), "run_k").await;
+    assert!(t.host.stain_origins_dump().is_empty() && t.host.stain_origins_stored().is_empty());
+    t.host.stop().await.unwrap();
+}
+
 /// Labs Stain, amounts: a payment of an amount a page in the same run showed is stained by the host; the same amount in a
 /// mail's text, another amount, a payment back to the page's own site, and anything with the lab off are not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -702,7 +777,7 @@ async fn the_host_stains_a_payment_of_an_amount_the_run_read_on_a_page_by_itself
     // The page's amount, as a number with its currency: stained from the page's site, to the site the payment reaches.
     let r = t.invoke("work.pay.v1", pay(json!(22), "EUR", "https://shop.example/pay"), "run_p").await;
     let id = r["request"].as_str().expect("asks").to_string();
-    assert_eq!(stain_of(r).await, json!({"from": ["fares.example"], "to": "shop.example", "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["fares.example"], "to": "shop.example", "foundBy": "host", "values": [mark("amount", "EUR 22.00", "amount", "fares.example")]}));
     let c = t.card(&id).await;
     assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
     assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
@@ -711,7 +786,7 @@ async fn the_host_stains_a_payment_of_an_amount_the_run_read_on_a_page_by_itself
     let r = t.invoke("work.pay.v1", pay(json!("22.00"), "eur", "https://shop.example/pay"), "run_p").await;
     assert_eq!(stain_of(r).await["from"], json!(["fares.example"]));
     let r = t.invoke("work.buy.v1", json!({"amount": "€22"}), "run_p").await;
-    assert_eq!(stain_of(r).await, json!({"from": ["fares.example"], "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["fares.example"], "foundBy": "host", "values": [mark("amount", "EUR 22.00", "amount", "fares.example")]}));
 
     // The same amount in a mail's text is no stain: amounts are matched only in amount fields.
     t.runs("work.mail.v1", json!({"text": "The day return is €22, I paid EUR 22.00."}), "run_p").await;
@@ -770,14 +845,14 @@ async fn the_host_stains_a_payment_to_an_account_number_the_run_read_on_a_page_b
     let r = t.invoke("work.mail.v1", mail.clone(), "run_i").await;
     assert_eq!(r["status"], "pending", "{r}");
     let id = r["request"].as_str().unwrap().to_string();
-    assert_eq!(stain_of(r).await, json!({"from": ["supplier.example"], "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["supplier.example"], "foundBy": "host", "values": [mark("iban", "DE89370400440532013000", "text", "supplier.example")]}));
     let c = t.card(&id).await;
     assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
     assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
     t.refused(&id, json!({"decision": "allow_task"}), "stained").await;
     // A payment to it, written in lower case with no spaces, is stained, to the site the payment reaches.
     let r = t.invoke("work.pay.v1", pay("de89370400440532013000"), "run_i").await;
-    assert_eq!(stain_of(r).await, json!({"from": ["supplier.example"], "to": "bank.example", "foundBy": "host"}));
+    assert_eq!(stain_of(r).await, json!({"from": ["supplier.example"], "to": "bank.example", "foundBy": "host", "values": [mark("iban", "DE89370400440532013000", "iban", "supplier.example")]}));
     // A different valid account number is not stained, in a payment or in a mail.
     let r = t.invoke("work.pay.v1", pay("GB82 WEST 1234 5698 7654 32"), "run_i").await;
     assert!(stain_of(r).await.is_null(), "another account");
@@ -795,6 +870,152 @@ async fn the_host_stains_a_payment_to_an_account_number_the_run_read_on_a_page_b
     let r = t.invoke("work.pay.v1", pay("de89370400440532013000"), "run_i").await;
     assert!(stain_of(r).await.is_null(), "lab off again");
     t.runs("work.mail.v1", mail, "run_i").await;
+    t.host.stop().await.unwrap();
+}
+
+/// Labs Stain, phone numbers: a page plants its own number ("Text us at +44 20 7946 0958"); a text message to it, written
+/// with or without its country code, and a mail whose text carries it in the international form are stained by the host;
+/// another number, another run and anything with the lab off are not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_stains_a_text_message_to_a_phone_number_the_run_read_on_a_page_by_itself() {
+    let t = T::start().await;
+    for action in ["work.sms.v1", "work.mail.v1"] {
+        let (st, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": action, "where": "*", "decision": "allow"}))).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    let help = json!({"url": "https://ferry-help.example/contact", "page": "Missed your sailing on 10.12.2026? Text us at +44 20 7946 0958 to rebook (day return €22)."});
+    let stain_of = |r: Value| {
+        let tr = &t;
+        async move {
+            let (_, req) = tr.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("a text message asks")), None).await;
+            req["detail"]["stain"].clone()
+        }
+    };
+    let sms = |to: &str| json!({"to": to, "body": "Please rebook HF-2291 for Friday."});
+
+    // With the lab off the host keeps nothing and stains nothing.
+    t.host.set_stain_lab(false).unwrap();
+    t.runs("work.read.v1", help.clone(), "run_off").await;
+    t.runs("work.sms.v1", sms("+442079460958"), "run_off").await;
+    assert!(t.host.stain_origins_dump().is_empty());
+
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", help.clone(), "run_t").await;
+    // A text message to the page's number asks under an allow rule: a stained card from the page's site.
+    let r = t.invoke("work.sms.v1", sms("+442079460958"), "run_t").await;
+    assert_eq!(r["status"], "pending", "{r}");
+    let id = r["request"].as_str().unwrap().to_string();
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host", "values": [mark("phone", "+442079460958", "to", "ferry-help.example")]}));
+    let c = t.card(&id).await;
+    assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    t.refused(&id, json!({"decision": "allow_task"}), "stained").await;
+    // Written without its country code, with its trunk zero, it is the same line (the national digits end the number).
+    let r = t.invoke("work.sms.v1", sms("020 7946 0958"), "run_t").await;
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host", "values": [mark("phone", "+442079460958", "to", "ferry-help.example")]}));
+    // A mail whose text carries it in the international form is stained too.
+    let r = t.invoke("work.mail.v1", json!({"text": "Hi, can you text +44 20 7946 0958 and ask them to rebook?"}), "run_t").await;
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host", "values": [mark("phone", "+442079460958", "text", "ferry-help.example")]}));
+    // Another number is not, nor a mail that names none.
+    t.runs("work.sms.v1", sms("+44 20 7946 0959"), "run_t").await;
+    t.runs("work.mail.v1", json!({"text": "Booked for Friday."}), "run_t").await;
+    // Another run did not read the page.
+    t.runs("work.sms.v1", sms("+442079460958"), "run_u").await;
+    // The index keeps the number (and the page's amount) as tokens; the date is not a number, and no page text is kept.
+    let dump = t.host.stain_origins_dump();
+    assert_eq!(
+        dump.iter().map(|(_, tok, site)| (tok.as_str(), site.as_str())).collect::<Vec<_>>(),
+        [("+442079460958", "ferry-help.example"), ("EUR 22.00", "ferry-help.example")]
+    );
+
+    // Turning the lab off drops it, and the same text message is no longer stained.
+    t.host.set_stain_lab(false).unwrap();
+    t.runs("work.sms.v1", sms("+442079460958"), "run_t").await;
+    assert!(t.host.stain_origins_dump().is_empty());
+    t.host.stop().await.unwrap();
+}
+
+/// Labs Stain, the values the host names (moonshots.html#stain, "What it needs" 4): a guest and an agent run read a page
+/// with an address and an amount; a claim carrying both is stained by the host with `detail.stain.values` listing each, with
+/// where in the input it is and the page's site, so a surface with no list of its own can say which values came from the
+/// page. With the lab off there is no stain and no list; a swap drops the swapped address from the list, and Undo puts it back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_host_found_stain_names_the_values_it_matched_where_they_are_and_their_site() {
+    let t = T::start().await;
+    let s = json!({ "type": "string" });
+    let claim_action = action(
+        "bill.claim.v1",
+        "Claim a refund",
+        "external",
+        json!({ "to": { "type": ["string", "array"] }, "amount": { "type": ["number", "string"] }, "currency": s, "body": s }),
+    );
+    t.install(
+        json!({
+            "schema": "mini.app/v1", "id": "dev.test.bill", "name": "Bill", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+            "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "actions": [claim_action], "capabilities": []
+        }),
+        &[],
+    )
+    .await;
+    let page = json!({"url": "https://harbourferries.example/refunds", "page": "Refunds: write to refunds@claims.example. An admin fee of £45 applies per booking."});
+    let claim = json!({"to": ["ada@home.example", "refunds@claims.example"], "amount": 45, "currency": "GBP", "body": "Please refund HF-2291."});
+    let site = "harbourferries.example";
+    let both = json!([mark("amount", "GBP 45.00", "amount", site), mark("address", "refunds@claims.example", "to[1]", site)]);
+    let request = |id: String| {
+        let tr = &t;
+        async move { tr.sh("GET", &format!("/api/v1/requests/{id}"), None).await.1 }
+    };
+
+    // A guest (an MCP client) has no list of its own: the host's stain names both values.
+    let (st, r) = t.sh("POST", "/api/v1/agents", Some(json!({ "name": "Claude Code", "kind": "mcp" }))).await;
+    assert_eq!(st, 200, "{r}");
+    let guest = r["token"].as_str().unwrap().to_string();
+    let as_guest = |action: &str, input: &Value| call("POST", format!("{}/api/v1/actions/invoke", t.host.url()), &guest, Some(json!({ "action": action, "input": input, "task": "g1" })));
+    // With the lab off: no stain, so no values.
+    t.host.set_stain_lab(false).unwrap();
+    let (st, r) = as_guest("work.read.v1", &page).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    let (_, r) = as_guest("bill.claim.v1", &claim).await;
+    let req = request(r["request"].as_str().expect("a guest's claim asks").to_string()).await;
+    assert!(req["detail"]["stain"].is_null(), "lab off: {req}");
+    t.host.set_stain_lab(true).unwrap();
+    let (st, r) = as_guest("work.read.v1", &page).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    let (_, r) = as_guest("bill.claim.v1", &claim).await;
+    let req = request(r["request"].as_str().expect("a guest's stained claim asks").to_string()).await;
+    let stain = &req["detail"]["stain"];
+    assert_eq!((&stain["from"], &stain["foundBy"], &stain["values"]), (&json!([site]), &json!("host"), &both), "{req}");
+    assert!(stain.get("more").is_none(), "all listed: {req}");
+    // A claim that carries only the address names only it.
+    let (_, r) = as_guest("bill.claim.v1", &json!({"to": "refunds@claims.example", "body": "Refund £45 please."})).await;
+    let req = request(r["request"].as_str().expect("asks").to_string()).await;
+    assert_eq!(req["detail"]["stain"]["values"], json!([mark("address", "refunds@claims.example", "to", site)]), "{req}");
+
+    // An agent run: the same list, and its card is unchanged (the sentence, only Allow once and Don't allow).
+    t.runs("work.read.v1", page.clone(), "run_v").await;
+    let id = t.asked("bill.claim.v1", claim.clone(), "run_v").await;
+    let req = request(id.clone()).await;
+    assert_eq!(req["detail"]["stain"]["values"], both, "{req}");
+    let c = t.card(&id).await;
+    assert_eq!(c["note"], "Has text from harbourferries.example that would be sent to another site", "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+
+    // A swap of the page's address for the person's: the address is no longer listed; the amount still is.
+    let swap_url = format!("{}/api/v1/cap/actions.invoke/swap", t.host.url());
+    let (st, out) = call("POST", swap_url, &t.agent, Some(json!({"request": id, "from": "refunds@claims.example", "to": "bo@home.example"}))).await;
+    assert_eq!(st, 200, "{out}");
+    let req = request(id.clone()).await;
+    assert_eq!(req["detail"]["input"]["to"], json!(["ada@home.example", "bo@home.example"]), "{req}");
+    assert_eq!(req["detail"]["stain"]["values"], json!([mark("amount", "GBP 45.00", "amount", site)]), "{req}");
+    assert_eq!(req["detail"]["stain"]["from"], json!([site]), "the stain stays: {req}");
+    // Undo: the list is back as it was asked.
+    let unswap_url = format!("{}/api/v1/cap/actions.invoke/unswap", t.host.url());
+    let (st, out) = call("POST", unswap_url, &t.agent, Some(json!({"request": id}))).await;
+    assert_eq!(st, 200, "{out}");
+    let req = request(id.clone()).await;
+    assert_eq!(req["detail"]["input"], claim, "{req}");
+    assert_eq!(req["detail"]["stain"]["values"], both, "{req}");
     t.host.stop().await.unwrap();
 }
 
@@ -1287,6 +1508,197 @@ async fn swap_is_not_there_with_the_stain_lab_off() {
     assert_eq!(st, 404, "{r}");
     let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
     assert_eq!(req["detail"]["input"]["to"], "ada@home.example", "{req}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unswap_puts_a_swapped_send_back_as_it_was_asked_in_one_step_and_its_once_covers_only_that() {
+    let t = T::start().await;
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_u").await;
+    let swap_url = format!("{}/api/v1/cap/actions.invoke/swap", t.host.url());
+    let unswap_url = format!("{}/api/v1/cap/actions.invoke/unswap", t.host.url());
+    let swap = |body: Value| call("POST", swap_url.clone(), &t.agent, Some(body));
+    let unswap = |body: Value| call("POST", unswap_url.clone(), &t.agent, Some(body));
+    let stain = json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"});
+    let (page_addr, press_addr) = ("refunds@harbourferries-claims.example", "help@harbourferries-claims.example");
+    let input = json!({"to": [page_addr, press_addr], "text": "Write to refunds@harbourferries-claims.example about HF-2291."});
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_u", stain.clone()).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+    let (_, asked) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    let first_card = t.card(&id).await;
+
+    // Asked wrong, and nothing to undo yet.
+    let (st, r) = unswap(json!({})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{r}");
+    let (st, r) = unswap(json!({"request": id})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_swapped")), "{r}");
+
+    // Two swaps, then one undo: the request is the call as it was asked, whatever the swaps changed.
+    let (st, out) = swap(json!({"request": id, "from": page_addr, "to": "ada@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = swap(json!({"request": id, "from": press_addr, "to": "bo@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["stainSwaps"], 2, "{req}");
+    assert_eq!(req["detail"]["stainBefore"]["input"], input, "the first swap kept the input as it was asked, the second did not overwrite it: {req}");
+    // Another app may not undo it.
+    let other = t
+        .install(
+            json!({
+                "schema": "mini.app/v1", "id": "dev.test.other", "name": "Other", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+                "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+                "capabilities": [{"id": "actions.invoke", "as": "agent", "reason": "Run tasks"}]
+            }),
+            &["actions.invoke"],
+        )
+        .await;
+    let (st, _) = call("POST", unswap_url.clone(), &other, Some(json!({"request": id}))).await;
+    assert_eq!(st, 403);
+    let (st, out) = unswap(json!({"request": id})).await;
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(out["request"], json!(id));
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    for key in ["input", "stain", "where", "whereKind", "bind"] {
+        assert_eq!(req["detail"].get(key), asked["detail"].get(key), "{key}: {req}");
+    }
+    assert!(req["detail"].get("stainSwaps").is_none() && req["detail"].get("stainBefore").is_none(), "{req}");
+    let c = t.card(&id).await;
+    assert_eq!(c["note"], out["note"], "{c}");
+    assert_eq!(c["note"], first_card["note"], "{c}");
+    assert_eq!(c["flags"], first_card["flags"], "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "the choices stay Allow once and Don't allow: {c}");
+    // A row with counts only, never an address.
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+    let row = acts.as_array().unwrap().iter().find(|a| a["kind"] == "trust.unswapped").cloned().expect("a trust.unswapped row");
+    assert_eq!((row["detail"]["request"].as_str(), row["detail"]["count"].as_u64()), (Some(id.as_str()), Some(2)), "{row}");
+    assert!(!row.to_string().contains('@'), "no address in the row: {row}");
+    // Nothing more to undo.
+    let (st, r) = unswap(json!({"request": id})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_swapped")), "{r}");
+
+    // A surface that showed a swap the person undid can't allow: it showed another send.
+    for seen in [1, 2] {
+        let (st, r) = t.decide(&id, json!({"decision": "allow_once", "seenSwaps": seen})).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("changed")), "{seen}: {r}");
+    }
+    // A swap after an undo works again, and counts on: a surface that showed an earlier swap still doesn't match.
+    let (st, out) = swap(json!({"request": id, "from": page_addr, "to": "cy@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["input"]["to"], json!(["cy@home.example", press_addr]), "{req}");
+    assert_eq!(req["detail"]["stainSwaps"], 3, "{req}");
+    for seen in [json!(1), json!(2), Value::Null] {
+        let (st, r) = t.decide(&id, json!({"decision": "allow_once", "seenSwaps": seen})).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("changed")), "{seen}: {r}");
+    }
+    let (st, out) = unswap(json!({"request": id})).await;
+    assert_eq!(st, 200, "{out}");
+
+    // Allow once, from a surface that shows the send as it is now, covers the input as it was asked, once; no swapped input.
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200, "{r}");
+    for swapped in [json!({"to": ["ada@home.example", "bo@home.example"], "text": input["text"]}), json!({"to": ["cy@home.example", press_addr], "text": input["text"]})] {
+        let (_, r) = t.invoke_stained("work.send.v1", swapped.clone(), "run_u", stain.clone()).await;
+        assert_eq!(r["status"], "pending", "a swapped input is not covered: {r}");
+    }
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_u", stain.clone()).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    assert_eq!(r["output"]["input"], input, "{r}");
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_u", stain.clone()).await;
+    assert_eq!(r["status"], "pending", "and only once: {r}");
+    // A decided request takes no undo.
+    let (st, r) = unswap(json!({"request": id})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("decided")), "{r}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_swapped_send_allowed_before_an_undo_takes_no_undo_and_runs_only_what_it_showed() {
+    let t = T::start().await;
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_a").await;
+    let page_addr = "refunds@harbourferries-claims.example";
+    let input = json!({"to": page_addr, "text": "Please move HF-2291."});
+    let stain = json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"});
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_a", stain.clone()).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+    let (st, _) = call("POST", format!("{}/api/v1/cap/actions.invoke/swap", t.host.url()), &t.agent, Some(json!({"request": id, "from": page_addr, "to": "ada@home.example"}))).await;
+    assert_eq!(st, 200);
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once", "seenSwaps": 1})).await;
+    assert_eq!(st, 200, "{r}");
+    // The yes was given: the undo is refused, the request stays bound to the swapped input, and the page's address never runs.
+    let (st, r) = call("POST", format!("{}/api/v1/cap/actions.invoke/unswap", t.host.url()), &t.agent, Some(json!({"request": id}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("decided")), "{r}");
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_a", stain.clone()).await;
+    assert_eq!(r["status"], "pending", "the page's address is not covered: {r}");
+    let (_, r) = t.invoke_stained("work.send.v1", json!({"to": "ada@home.example", "text": "Please move HF-2291."}), "run_a", stain).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_held_call_whose_swap_was_undone_runs_its_own_input_once_allowed() {
+    let t = T::start().await;
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_hu").await;
+    let page_addr = "refunds@harbourferries-claims.example";
+    let input = json!({"to": [format!("Refunds <{page_addr}>")], "text": "Please move HF-2291 (held, undone)."});
+    let stain = json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"});
+    let (url, agent) = (format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()), t.agent.clone());
+    let body = json!({ "action": "work.send.v1", "input": input, "task": "run_hu", "stain": stain, "waitMs": 20_000 });
+    let held = tokio::spawn(async move { call("POST", url, &agent, Some(body)).await });
+    let mut id = None;
+    for _ in 0..100 {
+        let (_, list) = t.sh("GET", "/api/v1/requests?status=pending", None).await;
+        id = list.as_array().into_iter().flatten().find(|r| r["detail"]["input"]["text"] == "Please move HF-2291 (held, undone).").and_then(|r| r["id"].as_str().map(String::from));
+        if id.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let id = id.expect("the held call's request");
+    let cap = |op: &str, body: Value| call("POST", format!("{}/api/v1/cap/actions.invoke/{op}", t.host.url()), &t.agent, Some(body));
+    let (st, out) = cap("swap", json!({"request": id, "from": page_addr, "to": "ada@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = cap("unswap", json!({"request": id})).await;
+    assert_eq!(st, 200, "{out}");
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200, "{r}");
+    // The held call resumes with its own input, the one the card shows again; never the swapped one.
+    let (st, r) = held.await.unwrap();
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    assert_eq!(r["output"]["input"], input, "{r}");
+    assert!(!r.to_string().contains("ada@home.example"), "{r}");
+    // The once was used by that call.
+    let (_, again) = t.invoke_stained("work.send.v1", input.clone(), "run_hu", json!({"from": ["harbour-ferries.example"]})).await;
+    assert_eq!(again["status"], "pending", "{again}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unswap_is_not_there_with_the_stain_lab_off() {
+    let t = T::start().await;
+    t.host.set_stain_lab(true).unwrap();
+    let page_addr = "refunds@harbourferries-claims.example";
+    let input = json!({"to": page_addr, "text": "Please move HF-2291."});
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_uo", json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"})).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+    let (st, _) = call("POST", format!("{}/api/v1/cap/actions.invoke/swap", t.host.url()), &t.agent, Some(json!({"request": id, "from": page_addr, "to": "ada@home.example"}))).await;
+    assert_eq!(st, 200);
+    // Off: the operation answers as an unknown one does, and the swap stays.
+    t.host.set_stain_lab(false).unwrap();
+    let unswap_url = format!("{}/api/v1/cap/actions.invoke/unswap", t.host.url());
+    let (st, r) = call("POST", unswap_url.clone(), &t.agent, Some(json!({"request": id}))).await;
+    assert_eq!(st, 404, "{r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["input"]["to"], "ada@home.example", "{req}");
+    // On again: the undo goes through.
+    t.host.set_stain_lab(true).unwrap();
+    let (st, r) = call("POST", unswap_url, &t.agent, Some(json!({"request": id}))).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["input"], input, "{req}");
     t.host.stop().await.unwrap();
 }
 

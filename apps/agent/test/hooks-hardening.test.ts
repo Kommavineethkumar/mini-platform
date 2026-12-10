@@ -215,8 +215,39 @@ describe("broken hooks config", () => {
     const r = await runTurn(p, { text: "go", options: opts({ mode: "full" }) });
     expect(r.run.status).toBe("done");
     expect(p.invocations.map((i) => i.action)).toEqual(["files.read.v1"]);
-    expect(r.run.steps.find((s) => s.action === "files.write.v1")?.error).toMatch(/hooks configuration could not be loaded/);
+    const error = r.run.steps.find((s) => s.action === "files.write.v1")?.error;
+    expect(error).toMatch(/hooks configuration could not be loaded/);
+    expect(error).toMatch(/personal hooks.*invalid JSON/i);
+    expect(error).toContain("Agent settings");
+    expect(error).toContain("This turn stays read-only");
+    expect(error).toContain("start a new turn");
+    expect(error).not.toContain("{ not json");
   });
+});
+
+it("reloads repaired personal hooks only on the next turn", async () => {
+  const p = new FakePlatform({
+    actions: [action("notes.create.v1", "local"), action("notes.edit.v1", "local")],
+    script: [
+      [tool("before", "notes__create__v1", {}), done("tool_use")], [done()],
+      [tool("after", "notes__create__v1", {}), tool("denied", "notes__edit__v1", {}), done("tool_use")], [done()],
+    ],
+  });
+  let currentSettings = "{invalid personal fixture";
+  const readSettings = vi.fn(async () => currentSettings);
+  Object.assign(p, { hookSettings: readSettings });
+  const before = await runTurn(p, { text: "Save the draft", options: opts({ mode: "full" }) });
+  expect(before.run.steps.find(s => s.action === "notes.create.v1")?.error).toMatch(/This turn stays read-only/);
+  expect(p.invocations).toEqual([]);
+
+  currentSettings = JSON.stringify({ version: 1, events: {
+    PreToolUse: [{ id: "keep-original", actionPattern: "notes.edit.v1", handler: { kind: "builtin", name: "deny" } }],
+  } });
+  const after = await runTurn(p, { text: "Save a new fixture draft", options: opts({ mode: "full" }) });
+  expect(after.run.steps.find(s => s.action === "notes.create.v1")?.status).toBe("ok");
+  expect(after.run.steps.find(s => s.action === "notes.edit.v1")?.error).toMatch(/deny builtin/);
+  expect(p.invocations.map(call => call.action)).toEqual(["notes.create.v1"]);
+  expect(readSettings).toHaveBeenCalledTimes(2);
 });
 
 describe("hook review fixes", () => {
@@ -308,7 +339,12 @@ describe("hook review fixes", () => {
       PreToolUse: [{ id: "keep-note-private", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
     } }) });
     const r = await runTurn(p, { text: "review notes", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
-    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.error).toMatch(/hooks configuration could not be loaded/);
+    const error = r.run.steps.find(s => s.action === "notes.create.v1")?.error;
+    expect(error).toMatch(/hooks configuration could not be loaded/);
+    if (failure === "malformed") {
+      expect(error).toMatch(/project hooks.*\.mini\/hooks\.json.*invalid JSON/i);
+      expect(error).not.toContain("{broken json");
+    }
     expect(r.run.steps.find(s => s.action === "notes.read.v1")?.error).toMatch(/deny builtin/);
     expect(r.run.steps.find(s => s.action === "notes.list.v1")?.status).toBe("ok");
     expect(p.invocations.filter(i => i.action.startsWith("notes.")).map(i => i.action)).toEqual(["notes.list.v1"]);
@@ -367,6 +403,26 @@ describe("hook review fixes", () => {
     expect(slots.map(i => p.invocations[i]?.task)).toEqual([r.run.id, r.run.id]);
     expect(r.run.steps.find(s => s.action === "notes.edit.v1")?.error).toMatch(/deny builtin/);
     expect(r.run.steps.find(s => s.action === "notes.create.v1")?.status).toBe("ok");
+  });
+  it("explains malformed project hooks after the approved read without making a second request", async () => {
+    const p = new FakePlatform({
+      actions: [action("editor.read.v1"), action("notes.create.v1", "local"), action("notes.list.v1")],
+      invoke: (id) => id === "editor.read.v1"
+        ? { status: "pending", invocation: "read-project", request: "review-hooks", expiresAt: 100_000 }
+        : { status: "ok", output: {}, invocation: "fixture-read" },
+      script: [[tool("w", "notes__create__v1", {}), tool("r", "notes__list__v1", {}), done("tool_use")], [done()]],
+    });
+    p.waitImpl = async () => ({
+      status: "allowed",
+      result: { status: "ok", invocation: "read-project", output: { content: "{invalid fixture JSON" } },
+    });
+    const r = await runTurn(p, { text: "review notes", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+    expect(p.waits).toEqual(["review-hooks"]);
+    expect(p.invocations.filter(i => (i.input as { path?: string }).path === ".mini/hooks.json")).toHaveLength(1);
+    expect(p.invocations.filter(i => i.action.startsWith("notes.")).map(i => i.action)).toEqual(["notes.list.v1"]);
+    const error = r.run.steps.find(s => s.action === "notes.create.v1")?.error;
+    expect(error).toMatch(/project hooks.*invalid JSON.*read-only/i);
+    expect(error).not.toContain("{invalid fixture JSON");
   });
   it.each(["denied", "expired", "unknown result", "wrong invocation", "workspace moved", "aborted"] as const)(
     "does not lift the read-only guard after %s", async (outcome) => {

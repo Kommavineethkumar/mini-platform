@@ -3,7 +3,7 @@
 // answer, and the SDK side: `mini.point.parts(map)` answers `point.at` with the named part there (keyed by `data-mini-region`), or
 // `part: null`; an app that named no parts answers nothing, so the frame stays one part.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanPointLabel, parsePointAt, parsePointList, parsePointPart, parsePointPartDef, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, POINT_HOVER_FRESH_MS, POINT_PARTS_MAX } from "@mini/types/pointParts";
+import { cleanPointLabel, parsePointAt, parsePointList, parsePointPart, parsePointPartDef, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, pointPartRows, POINT_HOVER_FRESH_MS, POINT_PART_ROWS_MAX, POINT_PARTS_MAX } from "@mini/types/pointParts";
 import { cleanPartMap, makePoint, partAt, partsIn } from "../src/pointParts";
 
 function must<T>(x: T | null | undefined): T {
@@ -35,6 +35,21 @@ describe("the shared checks", () => {
     expect(parsePointPart({ ...LIST, rect: null })).toBeNull();
     expect(parsePointPartDef({ label: "Notes", section: "settings", row: "bad row" })).toEqual({ label: "Notes", section: "settings" });
     expect(cleanPointLabel("  Notes list  ")).toBe("Notes list");
+  });
+
+  it("keeps a part's further rows, in order, and drops bad, repeated and extra ones", () => {
+    expect(parsePointPart({ ...LIST, rows: ["title", "pinned"] })).toEqual({ ...LIST, rows: ["title", "pinned"] });
+    // A bad key, `row` again, a repeat and anything past five rows in all are left out.
+    const def = parsePointPartDef({ label: "Screen", section: "settings", row: "fontSize", rows: ["bad row", "fontSize", "fontFamily", "fontFamily", 7, "cursorStyle", "cursorBlink", "scheme", "minContrast"] });
+    expect(def).toEqual({ label: "Screen", section: "settings", row: "fontSize", rows: ["fontFamily", "cursorStyle", "cursorBlink", "scheme"] });
+    expect(POINT_PART_ROWS_MAX).toBe(5);
+    expect(pointPartRows(must(def))).toEqual(["fontSize", "fontFamily", "cursorStyle", "cursorBlink", "scheme"]);
+    // Rows only mean something in the app's own settings; with no row the first good entry is the row.
+    expect(parsePointPartDef({ label: "Data", section: "data", row: "a", rows: ["b"] })).toEqual({ label: "Data", section: "data" });
+    expect(parsePointPartDef({ label: "Screen", section: "settings", rows: ["bad row", "fontSize", "scheme"] })).toEqual({ label: "Screen", section: "settings", row: "fontSize", rows: ["scheme"] });
+    expect(parsePointPartDef({ label: "Screen", section: "settings", row: "fontSize", rows: "scheme" })).toEqual({ label: "Screen", section: "settings", row: "fontSize" });
+    expect(pointPartRows({ section: "settings" })).toEqual([]);
+    expect(pointPartRows({ section: "settings", row: "sort" })).toEqual(["sort"]);
   });
 
   it("checks the messages both ways", () => {

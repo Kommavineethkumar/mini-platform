@@ -24,7 +24,8 @@
       } },
       "output": { "type": "object", "properties": { "sessionId": { "type": "string" } }, "required": ["sessionId"] },
       "sideEffect": "local",
-      "handler": "ui"
+      "handler": "ui",
+      "preview": { "kind": "text", "template": "Opens a new shell session in Terminal" }
     },
     {
       "id": "terminal.sessions.v1",
@@ -60,7 +61,8 @@
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "cleared": { "type": "boolean" } } },
       "sideEffect": "local",
-      "handler": "ui"
+      "handler": "ui",
+      "preview": { "kind": "text", "template": "Clears the active session's screen and scrollback; the shell keeps running" }
     },
     {
       "id": "terminal.input.v1",
@@ -82,7 +84,8 @@
         "required": ["ok", "sessionId", "bytes"]
       },
       "sideEffect": "local",
-      "handler": "worker"
+      "handler": "worker",
+      "preview": { "kind": "text", "template": "Types “{data}” into a terminal session" }
     }
   ],
   "topbar": {
@@ -135,7 +138,8 @@
     {"key": "persistHistory", "type": "boolean", "title": "Remember command history", "description": "Keep the commands you type across restarts, in Terminal's own storage on this computer. Lines that look like passwords, tokens or keys are never kept. Off: history is forgotten when Terminal closes.", "default": false},
     {"key": "fileLinks", "type": "boolean", "title": "Clickable file links", "description": "Cmd-click (Ctrl-click on Windows and Linux) a path like src/app.ts:12:4 in the output to open the file.", "default": true},
     {"key": "commandMarks", "type": "boolean", "title": "Command marks", "description": "With shell integration (OSC 133), mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.", "default": true},
-    {"key": "labsCopilot", "type": "boolean", "title": "Labs: Co-pilot terminal", "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings › Labs.", "default": false}
+    {"key": "labsCopilot", "type": "boolean", "title": "Labs: Co-pilot terminal", "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsTermDrop", "type": "boolean", "title": "Labs: Drop files to paste paths", "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings › Labs.", "default": false}
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

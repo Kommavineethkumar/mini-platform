@@ -455,6 +455,52 @@ it("no ring and no mark when the app says nothing (the switch is off) or the pag
   expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
 });
 
+it("says the engine's name in the mark's name and tooltip even when the app's sentence leaves it out", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ lens: { ...LENS, kind: "builtin", name: "Built-in", label: "This tab opened here." } }));
+  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
+  expect(b.getAttribute("aria-label")).toBe("Engine lens: Built-in. This tab opened here.");
+  expect(b.title).toBe(b.getAttribute("aria-label"));
+  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens-builtin")).toBe(true);
+});
+
+it("the mark is a real button in the pill: it takes focus, and Enter presses it like a click", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ lens: LENS }));
+  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
+  expect(b.tagName).toBe("BUTTON");
+  expect(b.getAttribute("type")).toBe("button");
+  expect(b.tabIndex).toBe(0);
+  expect(b.getAttribute("aria-haspopup")).toBe("dialog");
+  b.focus();
+  expect(document.activeElement).toBe(b);
+  // A native button turns Enter and Space into a click; the band answers the click by asking the app for its lens.
+  act(() => { b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
+  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
+  // The dot is drawn for the eye only: the name is in the mark's text and its accessible name.
+  expect(must(b.querySelector(".bb-lens-dot")).getAttribute("aria-hidden")).toBe("true");
+  expect(b.textContent).toContain("Chromium");
+});
+
+it("without a lens the pill is exactly as before, and it goes back to that when the lens goes", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const plain = must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML;
+  publish("b1", state({ lens: LENS }));
+  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).not.toBe(plain);
+  publish("b1");
+  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).toBe(plain);
+});
+
+it("an engine kind the shell does not know never rings the pill (the field is dropped, the rest of the bar stays)", () => {
+  show({ mode: 1, items: [web] });
+  act(() => { toolbarStates.value = { b1: must(parseToolbarState({ ...state(), lens: { ...LENS, kind: "gecko" } })) }; });
+  expect(q('[data-testid="band-lens"]')).toBeNull();
+  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
+  expect([...pill.classList].some((c) => c.startsWith("lens"))).toBe(false);
+  expect(must(q(".bb-pill .bb-t")).textContent).toBe("github.com");
+});
+
 // An app can say an item is an empty place (the Browser's extension-shaped hole, Labs): the band draws that one dashed, and only that one.
 it("draws a hollow item with the hollow class, keeps its name and press, and leaves every other item as it was", () => {
   show({ mode: 1, items: [web] });
@@ -592,8 +638,12 @@ it("does not navigate from the hosted address field while text is composing", as
   act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await tick();
   const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  act(() => { input.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
-  act(() => { must(q<HTMLElement>('[role="option"]')).click(); enter(); });
+  const staleOption = must(q<HTMLElement>('[role="option"]'));
+  act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    staleOption.click();
+    enter();
+  });
   expect(calls("toolbar.commit")).toHaveLength(0);
   expect(q('[data-testid="band-address"] input')).toBe(input);
   act(() => {
@@ -603,4 +653,100 @@ it("does not navigate from the hosted address field while text is composing", as
     enter();
   });
   expect(calls("toolbar.commit")).toEqual([expect.objectContaining({ args: expect.objectContaining({ text: "completed", row: null }) })]);
+});
+
+it("honors a native page press as soon as the hosted address field takes focus", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const focus = vi.fn();
+  const clickAtFocus = (e: FocusEvent) => {
+    if (e.target instanceof HTMLInputElement && e.target.closest('[data-testid="band-address"]')) {
+      handleNativePageFocus(focus, "b1");
+    }
+  };
+  document.addEventListener("focusin", clickAtFocus);
+  try {
+    act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+    await tick();
+    expect(focus).toHaveBeenCalledExactlyOnceWith("b1");
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(calls("toolbar.commit")).toHaveLength(0);
+    expect(calls("toolbar.item")).toHaveLength(0);
+  } finally {
+    document.removeEventListener("focusin", clickAtFocus);
+  }
+});
+
+it("uses the finished composition when Return beats the final input event", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "intermediate";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => {
+    input.value = "completed search";
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(calls("toolbar.commit")).toEqual([expect.objectContaining({ args: expect.objectContaining({ text: "completed search", row: null }) })]);
+});
+
+it("reselects the current hosted address draft on a deliberate address shortcut", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const shortcut = (itemId: string) => { addressRequest.value = { itemId, n: addressRequest.value.n + 1 }; };
+  await act(() => {
+    input.value = "unfinished";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.setSelectionRange(3, 3);
+    shortcut("other-view");
+  });
+  expect(input.selectionStart).toBe(3);
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    shortcut("b1");
+  });
+  expect(input.selectionStart).toBe(3);
+  await act(() => {
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    shortcut("b1");
+  });
+  expect(q('[data-testid="band-address"] input')).toBe(input);
+  expect(input.value).toBe("unfinished");
+  expect(input.selectionStart).toBe(0);
+  expect(input.selectionEnd).toBe(input.value.length);
+  expect(calls("toolbar.commit")).toHaveLength(0);
+});
+
+it("only requests hosted address suggestions after text composition finishes", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const address = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "history", title: "Fixture", url: "https://fixture.test/", label: "History" }];
+  act(() => {
+    address.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    address.value = "unfinished";
+    address.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await tick();
+  expect(calls("toolbar.suggest")).toHaveLength(0);
+  expect(q('[role="listbox"]')).toBeNull();
+  act(() => {
+    address.value = "finished address";
+    address.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await tick();
+  expect(calls("toolbar.suggest")).toHaveLength(0);
+  act(() => { address.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+  await tick();
+  expect(calls("toolbar.suggest").map(call => call.args)).toEqual([{ text: "finished address" }]);
+  expect(q('[role="listbox"]')).not.toBeNull();
+  expect(calls("toolbar.commit")).toHaveLength(0);
 });

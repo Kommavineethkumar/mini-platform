@@ -13,9 +13,12 @@ import {
 } from "./layout";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { lineCount, pastePreview } from "./paste";
+import { dropPlan, shellKind, type Dropped } from "./drop";
 import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
 import { PtyLink } from "./ptylink";
-import { type SessionView, dotState, endedAlert, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
+import { BarDryRunView, useBarDryRun } from "./BarDryRun";
+import { textLines } from "./barPreview";
+import { type SessionView, dotState, endedAlert, explainIntent, linkData, orderSessions, sidebarEntries, subline } from "./sessions";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
@@ -232,7 +235,8 @@ export function App() {
       const target = live.current.get(id);
       return () => Boolean(target) && live.current.get(id) === target && activeRef.current === id && lookingRef.current && pasteScope.current === epoch;
     },
-    onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); },
+    // Kin: the link names the session row it was followed from (`kinFrom`, the host stamps the Terminal as sender).
+    onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current) }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); },
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
     onCommand: (line) => { history.add(line); saveHistory(); },
@@ -249,6 +253,7 @@ export function App() {
     onCommandDone: () => metaRefresh(),
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
+    onDropped: (d, id) => { void dropInto(d, id); },
   }), []);
 
   const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
@@ -897,6 +902,11 @@ export function App() {
 
   const active = sessions?.find((s) => s.id === activeId);
   const tab = tabs.find((t) => t.key === activeTab);
+  // The bar knows the pane: a dry run of one of Terminal's actions, drawn while the person arrows onto it in the command bar.
+  const dryRun = useBarDryRun(() => ({
+    sessions: sessions === null ? null : sessionsRef.current, tabs: tabsRef.current, activeTab: activeTabRef.current, activeId: activeRef.current, profiles: profilesRef.current,
+    linesOf: (id) => textLines((live.current.get(id)?.term as { buffer?: { active?: Parameters<typeof textLines>[0] } } | undefined)?.buffer?.active),
+  }));
   useEffect(() => { try { mini.ui?.setTitle?.(active?.title || "Terminal", "Terminal"); } catch { /* the title is a nicety */ } }, [active?.title]);
   useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.forEach((s) => { if (s.shown) s.safeFit(); })); }, [compact, activeId]);
 
@@ -911,6 +921,23 @@ export function App() {
     catch { if (samePane()) mini.ui.toast(OS === "mac" ? "Press ⌘V to paste" : "Press Ctrl+Shift+V to paste"); }
     if (samePane()) target.focus();
   };
+  // ---- Labs: Drop files to paste paths. The pane dropped on takes the keyboard, then the quoted paths go in through the normal
+  // paste path (bracketed paste, the multi-line question), never followed by Enter.
+  const dropInto = async (d: Dropped, id: string) => {
+    if (!lookingRef.current || endedRef.current.has(id)) return;
+    focusPane(id);
+    arrange();
+    const s = live.current.get(id);
+    if (!s) return;
+    const plan = dropPlan(d, shellKind(sessionsRef.current.find((x) => x.id === id)?.shell, OS));
+    if (!plan.text) { if (plan.note) mini.ui.toast(plan.note); return; }
+    if (!s.accepting) { mini.ui.toast(s.ended ? "This shell has ended: nothing was pasted" : "Not connected to this shell: nothing was pasted"); return; }
+    const pasted = await s.pasteText(plan.text);
+    if (live.current.get(id) !== s) return;
+    s.focus();
+    if (pasted && plan.note) mini.ui.toast(plan.note);
+  };
+
   const finishPaste = (review: PasteAsk, approved: boolean) => {
     if (pendingPaste.current !== review) return;
     const current = review.valid();
@@ -1020,6 +1047,7 @@ export function App() {
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
             {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
+            {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
               // Placed like a live pane (live.ts `place`); the card sits on the terminal surface where the shell was.
               <section key={`ended-${id}`} class="overlay" aria-label="Session ended" data-ended-pane={id}

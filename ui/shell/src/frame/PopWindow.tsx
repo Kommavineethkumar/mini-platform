@@ -6,6 +6,9 @@
 // hidden and the bar carries that view's title, so a one-view window looks like the pop-out it replaces.
 //
 // `PopWindow` is the older single-view window, kept under its name until every import has moved.
+//
+// Both wear the chosen material (Materials, not themes; lab `labs.materials`) on their bar, like the main window's chrome
+// (frame/materials.css); Liquid Glass still draws the window where it is on.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { api } from "../api/client";
@@ -29,6 +32,7 @@ import { detachedSidebarScope, runtimeSidebarOpen, setDetachedSidebarScope, togg
 import { wireLayoutEdit } from "../state/layoutEdit";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { wireFrameLink } from "./layoutEdit/frameLink";
+import { wireMaterialsInWindow } from "../state/materialsStore";
 import "./pop.css";
 import "./magnet.css";
 
@@ -69,8 +73,9 @@ export function RuntimeWindow() {
   const nativeTitle = windowTitleText(name, live);
   useEffect(() => { document.title = `${nativeTitle} · Mini`; setNativeTitle(nativeTitle); }, [nativeTitle]);
   useEffect(() => { requestWindows(); }, []);
-  // My layout applies here too (the shell's chrome and every frame); editing happens in the main window.
-  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); }, []);
+  // My layout applies here too (the shell's chrome and every frame); editing happens in the main window. So does the chosen
+  // material (labs.materials): the bar, the gutter and the pane heads wear it, light and dark, as the main window does.
+  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); }, []);
   useEffect(() => (seed ? bindWebPopSelf(effectiveWebKey, seed.appId, seed.viewId, receivePopParams) : undefined), [effectiveWebKey, seed?.appId, seed?.viewId]);
   // Ctrl/Cmd+W closes the focused view (the last one takes the window); Mod+Shift+W always closes the window;
   // Mod+Shift+M / Ctrl+Alt+M toggles the runtime switcher symmetrically with the main window.
@@ -180,7 +185,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   useEffect(() => { document.title = `${nativeTitle} · Mini`; setNativeTitle(nativeTitle); }, [nativeTitle]);
   // The desktop tells every shell which pop-outs exist (it decides which window answers an app's UI actions).
   useEffect(() => { requestWindows(); }, []);
-  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); }, []);
+  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); }, []);
   useEffect(() => bindWebPopSelf(effectiveWebKey, appId, viewId, receivePopParams), [effectiveWebKey, appId, viewId]);
   // Ctrl/Cmd+W closes this window, like closing a view in the main one.
   useEffect(() => {

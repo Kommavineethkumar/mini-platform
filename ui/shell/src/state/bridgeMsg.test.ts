@@ -43,6 +43,13 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.busy", act: "click" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.busy" })).toBeNull();
   });
+  it("accepts a pane or room swipe from a frame by its direction alone (labs.phoneshell, labs.tabletrooms)", () => {
+    for (const dir of ["next", "prev"]) expect(ok({ mini: 1, type: "shell.swipe", dir })).toEqual({ type: "shell.swipe", dir });
+    // Anything else the frame sends along is dropped: the direction is all the shell keeps.
+    expect(ok({ mini: 1, type: "shell.swipe", dir: "next", x: 120, y: 300, target: "div.carousel" })).toEqual({ type: "shell.swipe", dir: "next" });
+    for (const dir of ["left", "up", "", 1, null, ["next"]]) expect(ok({ mini: 1, type: "shell.swipe", dir })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.swipe" })).toBeNull();
+  });
   it("accepts only the frame we created", () => {
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: {} }), win)).toBeNull();
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: null }), null)).toBeNull();
@@ -112,6 +119,18 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "commandResult", re: "c1", output: { a: 1 } })).toMatchObject({ re: "c1", output: { a: 1 } });
     expect(ok({ mini: 1, type: "commandResult", re: "c1", error: { code: "x", message: "bad" } })).toMatchObject({ error: { code: "x", message: "bad" } });
     expect(ok({ mini: 1, type: "commandResult" })).toBeNull();
+  });
+  it("toolbar.state keeps the engine lens the Browser names, and drops one it can't draw without dropping the state", () => {
+    const state = { v: 1, url: "https://huddle.example/", text: "huddle.example", security: "secure", web: true, items: [], menu: [] };
+    const lens = { id: "engine", kind: "webkit", name: "WebKit", label: "Engine lens: WebKit. WebKit is the engine new tabs use." };
+    const kept = ok({ mini: 1, type: "toolbar.state", state: { ...state, lens: { ...lens, pageTitle: "Secret plans" } } });
+    expect(kept).toMatchObject({ type: "toolbar.state", state: { lens } });
+    expect((kept as { state: { lens: object } }).state.lens).toEqual(lens); // a field the contract does not name never reaches the band
+    for (const bad of [{ ...lens, kind: "gecko" }, { ...lens, kind: "WEBKIT" }, { ...lens, name: "" }, { ...lens, id: "back" }]) {
+      const out = ok({ mini: 1, type: "toolbar.state", state: { ...state, lens: bad } }) as { state: { lens?: unknown; url: string } } | null;
+      expect(out?.state.url, JSON.stringify(bad)).toBe(state.url);
+      expect(out?.state.lens, JSON.stringify(bad)).toBeUndefined();
+    }
   });
   it("rejects oversized or non-string ids", () => {
     expect(ok({ mini: 1, type: "requestRect", id: 5 })).toBeNull();

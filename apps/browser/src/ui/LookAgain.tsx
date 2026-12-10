@@ -13,7 +13,9 @@
 // changed passages on the page itself and scrolls to the first. A small group of controls (Previous change, "2 of 4", Next change,
 // Clear marks) then sits in the panel, or beside the chip when the panel is closed; [ and ] step, Escape clears the marks (a second
 // Escape closes the panel). Each step is said to screen readers ("Change 2 of 4, added: …") and the current change is marked in the
-// panel's list too. Removed paragraphs are not on the page, so they are never marked.
+// panel's list too. Removed paragraphs are not on the page, so they are never marked. Marks kept from an earlier look
+// (src/lookAgainMarks.ts `startKeptMarks`) come back quietly: the controls say "3 marked", none is current, and Next or
+// Previous goes to the first or last change not seen yet.
 //
 // Look again in place of Reload (src/lookAgainReload.ts): ReloadControl is the toolbar's Reload button. On a page with a kept earlier
 // reading it reads "Look again" (a small dot on the reload icon says it is not a plain reload) and its press reloads and then shows
@@ -23,15 +25,23 @@
 // On the way back to a place (src/lookAgainPlace.ts): after going back to a pinned tab's place, the chip says "Changed since you
 // were here: 2 passages" and a Show changes button beside it marks the changed passages in the page and puts focus on the step
 // controls; with nothing changed, a short status says so where the chip would be, with Dismiss.
+//
+// "Show what it said before" (src/lookAgainBefore.ts, core/lookAgainBefore.ts): a toggle in the marks controls. With it on, a line
+// under them says what the current mark's passage said when the person last looked: the paragraph before its figure changed, the
+// paragraph it rewrote, or that it is new. In the panel the line sits under the controls; with the panel closed it is a strip under
+// the address bar, with a button to hide it. It is drawn here in Mini, never in the page, and the step line read to screen readers
+// adds it ("… Before: …"). A rewritten paragraph shown this way counts as seen.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
 import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
 import { markablePassages, stepLine } from "../core/lookAgainMarks";
 import { changeIds, rowsOnScreen } from "../core/lookAgainSeen";
 import { returnLabel, returnQuietText, returnTitle } from "../core/lookAgainPlace";
+import { NEW_LINE, NO_CURRENT_LINE, beforeOf, beforeSaid, beforeText } from "../core/lookAgainBefore";
+import { sawRewrote, showBefore, toggleBefore } from "../lookAgainBefore";
 import {
   acknowledgeChanges, changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, keepSiteAgain, lookingAgainFor, markChangesSeen, marksFor, neverKeepSite,
-  neverNotice, noteFor, openChanges, placeReturnFor, type LookingAgain, type PageMarks, type PlaceReturn,
+  neverNotice, noteFor, openChanges, placeReturnFor, type ChangeNote, type LookingAgain, type PageMarks, type PlaceReturn,
 } from "../lookAgain";
 import { clearMarks, showMarks, stepMarks } from "../lookAgainMarks";
 import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
@@ -129,10 +139,11 @@ function endMarks(tabId: string, where: "panel" | "chip") {
  * The controls for the marks on a tab's page: Previous change, "2 of 4", Next change, Clear marks. [ and ] step, Escape clears.
  * The live line says each step for screen readers.
  */
-function MarkSteps({ tabId, marks, where }: { tabId: string; marks: PageMarks; where: "panel" | "chip" }) {
+function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeNote; marks: PageMarks; where: "panel" | "chip" }) {
   const n = marks.passages.length;
-  const cur = marks.passages[marks.index];
-  const said = marks.busy || !cur ? "" : stepLine(cur, marks.index, n);
+  const cur = marks.quiet ? undefined : marks.passages[marks.index];
+  const before = showBefore.value && cur ? beforeSaid(beforeOf(note.entries, cur.entry, note.replaces)) : "";
+  const said = marks.busy ? "" : marks.quiet ? keptLine(n) : cur ? stepLine(cur, marks.index, n) + before : "";
   const missing = marks.total - n;
   return (
     <div class="la-steps" role="group" aria-label="Changes marked in the page"
@@ -141,14 +152,57 @@ function MarkSteps({ tabId, marks, where }: { tabId: string; marks: PageMarks; w
         else if (e.key === "[") { e.preventDefault(); void stepMarks(tabId, -1); }
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endMarks(tabId, where); }
       }}>
-      <IconButton icon="up" label="Previous change" title="Previous change ( [ )" onClick={() => void stepMarks(tabId, -1)} disabled={n < 2} />
-      <span class="num la-steps-n" aria-hidden="true">{marks.busy && !said ? "Marking…" : `${marks.index + 1} of ${n}`}</span>
-      <IconButton icon="down" label="Next change" title="Next change ( ] )" onClick={() => void stepMarks(tabId, 1)} disabled={n < 2} />
+      <IconButton icon="up" label="Previous change" title="Previous change ( [ )" onClick={() => void stepMarks(tabId, -1)} disabled={n < 2 && !marks.quiet} />
+      <span class="num la-steps-n" aria-hidden="true" title={marks.quiet ? keptLine(n) : undefined}>
+        {marks.busy && !said ? "Marking…" : marks.quiet ? `${n} marked` : `${marks.index + 1} of ${n}`}
+      </span>
+      <IconButton icon="down" label="Next change" title="Next change ( ] )" onClick={() => void stepMarks(tabId, 1)} disabled={n < 2 && !marks.quiet} />
+      <IconButton icon="history" label="Show what it said before" pressed={showBefore.value}
+        title={showBefore.value ? "Hide what each change said before" : "Show what each change said before, here in Mini (the page is not changed)"}
+        onClick={toggleBefore} />
       <IconButton icon="x" label="Clear marks" title="Clear marks (Esc)" onClick={() => endMarks(tabId, where)} />
       <span class="sr-only" aria-live="polite">{said}</span>
       {where === "panel" && missing > 0 && !marks.busy && <span class="la-steps-miss">{missing === 1 ? "1 change isn’t on the page any more." : `${missing} changes aren’t on the page any more.`}</span>}
     </div>
   );
+}
+
+/**
+ * What the current mark's passage said before, as a line under the marks controls: its old text, that it is new, or (with no
+ * current mark) how to get one. Showing a rewritten paragraph's old text counts that removed paragraph as seen.
+ */
+function BeforeLine({ tabId, note, marks }: { tabId: string; note: ChangeNote; marks: PageMarks }) {
+  const cur = marks.quiet || marks.busy ? undefined : marks.passages[marks.index];
+  const b = cur ? beforeOf(note.entries, cur.entry, note.replaces) : undefined;
+  const removed = b?.kind === "rewrote" ? b.removed : -1;
+  useEffect(() => { if (removed >= 0) sawRewrote(tabId, note.at, removed); }, [tabId, note.at, removed]);
+  if (!b) return <p class="la-before la-before-none">{NO_CURRENT_LINE}</p>;
+  if (b.kind === "new") return <p class="la-before la-before-new">{NEW_LINE}</p>;
+  const text = beforeText(b.text);
+  return (
+    <p class="la-before" title={text}>
+      <span class="la-before-k">{b.kind === "rewrote" ? "Before, in its place:" : "Before:"}</span> <span class="la-before-t">{text}</span>
+    </p>
+  );
+}
+
+/** With the panel closed: what the current change said before, as a strip under the address bar, with a button to hide it. */
+function BeforeStrip({ tab, note }: { tab: NonNullable<PageTab>; note: ChangeNote }) {
+  const marks = marksFor(tab);
+  if (!showBefore.value || !marks || marks.problem) return null;
+  return (
+    <section class="la-before-band" aria-label="What it said before"
+      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); toggleBefore(); setTimeout(() => chipOf()?.focus(), 0); } }}>
+      <Icon name="history" size={14} />
+      <BeforeLine tabId={tab.id} note={note} marks={marks} />
+      <IconButton icon="x" label="Hide what it said before" onClick={() => { toggleBefore(); setTimeout(() => chipOf()?.focus(), 0); }} />
+    </section>
+  );
+}
+
+/** What kept marks say (drawn again on a later look, none current yet). */
+export function keptLine(n: number): string {
+  return n === 1 ? "1 change is still marked in the page because you haven’t seen it yet." : `${n} changes are still marked in the page because you haven’t seen them all yet.`;
 }
 
 /** Where the marks controls would be, when nothing could be marked: why, with a way to put it away. */
@@ -195,7 +249,7 @@ export function LookAgainChip({ tab, now = Date.now }: { tab: PageTab; now?: () 
       else if (marks) { e.preventDefault(); e.stopPropagation(); endMarks(tab.id, "chip"); }
     }}>
       <Chip class="la-chip" size="sm" icon="eye" label={label} title={title} expanded={open} onClick={() => (open ? closeChanges() : openChanges(tab.id))}>{label}</Chip>
-      {!open && marks && (marks.problem ? <MarksProblem tabId={tab.id} marks={marks} where="chip" /> : <MarkSteps tabId={tab.id} marks={marks} where="chip" />)}
+      {!open && marks && (marks.problem ? <MarksProblem tabId={tab.id} marks={marks} where="chip" /> : <MarkSteps tabId={tab.id} note={note} marks={marks} where="chip" />)}
       {!open && !marks && back && (
         <span class="la-show"><Button size="sm" kind="ghost" title="Mark the changes in the page and step through them"
           onClick={() => (hasMarkable(note.entries) ? startMarks(tab.id, "chip") : openChanges(tab.id))}>Show changes</Button></span>
@@ -241,12 +295,13 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
     markChangesSeen(tab.id, items.flatMap((li, i) => (on[i] ? [ids[Number(li.dataset.change)]] : [])).filter((id): id is string => !!id));
   };
   useEffect(() => { if (open) look(); }, [open, tabId, at]);
-  if (!open || !note || !tab) return null;
+  // Closed: the strip with what the current mark said before, when that is on.
+  if (!open || !note || !tab) return note && tab ? <BeforeStrip tab={tab} note={note} /> : null;
 
   const t = now();
   const marks = marksFor(tab);
   const markable = hasMarkable(note.entries);
-  const current = marks && !marks.busy && !marks.problem ? marks.passages[marks.index]?.entry : undefined;
+  const current = marks && !marks.busy && !marks.problem && !marks.quiet ? marks.passages[marks.index]?.entry : undefined;
   const close = () => { closeChanges(); setTimeout(() => chipOf()?.focus(), 0); };
   const site = siteOf(tab.url);
   const never = async () => {
@@ -277,7 +332,8 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
         )}
         <IconButton icon="x" label="Close changes" onClick={close} />
       </div>
-      {marks && (marks.problem ? <MarksProblem tabId={tab.id} marks={marks} where="panel" /> : <MarkSteps tabId={tab.id} marks={marks} where="panel" />)}
+      {marks && (marks.problem ? <MarksProblem tabId={tab.id} marks={marks} where="panel" /> : <MarkSteps tabId={tab.id} note={note} marks={marks} where="panel" />)}
+      {marks && !marks.problem && showBefore.value && <BeforeLine tabId={tab.id} note={note} marks={marks} />}
       <ol class="la-list">
         {shown.map((e, i) => (
           <li key={i} data-change={i} class={`la-item la-${e.kind}${current === i ? " la-cur" : ""}${earlier?.has(ids[i]) ? " la-seen" : ""}`} aria-current={current === i ? "true" : undefined}>

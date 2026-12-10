@@ -1,7 +1,7 @@
 // The composer's context review (Prompt 35): preview what a run will read, remove items, launch; drafts are saved per
 // chat and re-checked against the current state when the chat is opened again. Nothing here refreshes or substitutes an
 // item: a draft that no longer matches has to be reviewed again before it can launch.
-import { clearContextDraft, draftKey, loadContextDraft, previewContext, recheckDraft, reviewFrom, saveContextDraft, type ContextDraft } from "../core/context-preview";
+import { draftKey, loadContextDraft, previewContext, recheckDraft, reviewFrom, saveContextDraft, type ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
 import type { AgentPlatform, ContextAttachment, Conversation, Run, RunOptions } from "../core/types";
 import type { ContextReviewState, UiState } from "./uiState";
@@ -59,9 +59,9 @@ export async function openReview(h: ContextReviewHost, text: string): Promise<vo
 }
 
 /** Take an item out of the run, or put it back. */
-export async function toggleItem(h: ContextReviewHost, id: string): Promise<void> {
+export async function toggleItem(h: ContextReviewHost, id: string, expected?: ContextReviewState): Promise<void> {
   const r = h.state.contextReview;
-  if (!r || !r.preview.items.some((x) => x.id === id)) return;
+  if (!r || (expected && expected !== r) || !r.preview.items.some((x) => x.id === id)) return;
   const removed = r.removed.includes(id) ? r.removed.filter((x) => x !== id) : [...r.removed, id];
   const next = { ...r, removed };
   h.set({ contextReview: next });
@@ -69,9 +69,9 @@ export async function toggleItem(h: ContextReviewHost, id: string): Promise<void
 }
 
 /** Review again against what a run would read now (the person accepts the changes by looking at them). */
-export async function refreshReview(h: ContextReviewHost): Promise<void> {
+export async function refreshReview(h: ContextReviewHost, expected?: ContextReviewState): Promise<void> {
   const r = h.state.contextReview;
-  if (!r) return;
+  if (!r || (expected && expected !== r)) return;
   const conv = h.state.conv;
   if (conv?.id !== r.convId) return;
   let shown = r;
@@ -88,9 +88,9 @@ export async function refreshReview(h: ContextReviewHost): Promise<void> {
 }
 
 /** Launch the reviewed message. A reopened draft that no longer matches must be reviewed again first. */
-export async function launchReview(h: ContextReviewHost, onProblem: ContextReview["onProblem"] = "block"): Promise<boolean> {
+export async function launchReview(h: ContextReviewHost, onProblem: ContextReview["onProblem"] = "block", expected?: ContextReviewState): Promise<boolean> {
   const r = h.state.contextReview;
-  if (!r || r.error || !r.text.trim() || launching.has(r)) return false;
+  if (!r || (expected && expected !== r) || r.error || !r.text.trim() || launching.has(r)) return false;
   if (r.recheck && !r.recheck.clean) { h.set({ contextReview: { ...r, notice: "Something changed since this review was saved. Review again before launching." } }); return false; }
   launching.add(r);
   const draft = persisted.get(r);
@@ -105,11 +105,14 @@ export async function launchReview(h: ContextReviewHost, onProblem: ContextRevie
 }
 
 /** Close the review and forget its draft. */
-export async function discardReview(h: ContextReviewHost): Promise<void> {
-  opening.delete(h.platform);
+export async function discardReview(h: ContextReviewHost, expected?: ContextReviewState): Promise<void> {
   const r = h.state.contextReview;
+  if (expected && expected !== r) return;
+  opening.delete(h.platform);
   h.set({ contextReview: undefined });
-  if (r) await clearContextDraft(h.platform, r.convId).catch(() => undefined);
+  const draft = r && persisted.get(r);
+  // Another view may have saved a replacement under this chat's key.
+  if (r && draft) await h.platform.store.compareExchange?.(draftKey(r.convId), draft, undefined).catch(() => undefined);
 }
 
 /**
@@ -132,7 +135,9 @@ export async function restoreReview(h: ContextReviewHost, convId: string | undef
   } catch (e) {
     // A check that failed for a chat since left says nothing about the one now shown.
     if (gone()) return;
-    h.set({ contextReview: { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, error: `Could not check the saved review: ${errText(e)}` } });
+    const failed = { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, error: `Could not check the saved review: ${errText(e)}` };
+    persisted.set(failed, draft);
+    h.set({ contextReview: failed });
   }
 }
 

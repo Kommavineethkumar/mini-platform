@@ -31,6 +31,7 @@ import { PASTED_GROUP_KEY, PASTED_ID, PASTED_MISS_ID, isPastedRow, parseCallLine
 import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey } from "./palette/callToggle";
 import { callsToggled, copyCallLine, hideCalls, toggleCalls, useCallsShown } from "./callView";
 import { findControl, showPastedHand } from "./PastedHand";
+import { openedFrom } from "./callOpen";
 import { controlSentence } from "./palette/pastedControl";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
 import { galleryList } from "../pages/themes/themesModel";
@@ -273,11 +274,11 @@ function ReelWord({ stops, source, dir, onRoll }: { stops: readonly ReelStop[]; 
 }
 
 /** What the palette did with a pasted line: where it came from, and anything in it that the form does not show or use. */
-function PastedNote({ call, fields, form }: { call: PastedCall; fields: Field[]; form: { unfilled: string[]; left: string[] } | null }) {
+function PastedNote({ call, fields, form, from }: { call: PastedCall; fields: Field[]; form: { unfilled: string[]; left: string[] } | null; from: string | null }) {
   const label = (k: string) => fields.find((f) => f.key === k)?.label ?? k;
   return (
     <div class="pal-pasted muted" role="note">
-      <div>From a pasted line. Check the values below and change any; Mini asks before it runs, even for something you could run without asking.</div>
+      <div>{from ? `From a line in ${from === "Agent" ? "the Agent" : from}.` : "From a pasted line."} Check the values below and change any; Mini asks before it runs, even for something you could run without asking.</div>
       {form && form.unfilled.length > 0 && <div>Fill in: {form.unfilled.map(label).join(", ")}.</div>}
       {call.asAgent && <div>The line asks to run as {call.asAgent}. From here it runs as you.</div>}
       {form && form.left.length > 0 && <div>Left out, since this action does not take them: {form.left.join(", ")}.</div>}
@@ -1220,7 +1221,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <>
             <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}</div>
             {a.description && <div class="muted" style={{ fontSize: textPx(12.5) }}>{a.description}</div>}
-            {pastedCur && <PastedNote call={pastedCur} fields={fields} form={pastedForm} />}
+            {pastedCur && <PastedNote call={pastedCur} fields={fields} form={pastedForm} from={standalone ? null : openedFrom(q)} />}
             <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
               {fields.map((f, i) => (
                 <FieldInput key={`${cur.id}:${f.key}`} f={f} value={values[f.key] ?? ""} error={errors[f.key]} inputRef={i === 0 ? (el) => { firstField.current = el; } : undefined}

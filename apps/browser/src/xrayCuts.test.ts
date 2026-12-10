@@ -24,7 +24,7 @@ vi.mock("./webview", () => ({
   },
 }));
 
-const { startXrayCuts, setCut, cutsForPage, cutUnsupported } = await import("./xrayCuts");
+const { startXrayCuts, setCut, setCuts, cutsForPage, cutUnsupported } = await import("./xrayCuts");
 const { settings } = (await import("./state")) as unknown as { settings: ReturnType<typeof signal<{ labsXray: boolean }>> };
 const emit = (e: unknown) => { for (const f of h.listeners) f(e); };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -61,6 +61,15 @@ describe("X-ray cuts", () => {
     await settle();
     expect(cutUnsupported.value.has("w3"), "an engine that cannot cut says so").toBe(true);
     expect(h.blocked, "lifting the cut tells the other page of that site").toEqual([["w1", []]]);
+
+    h.blocked.length = 0;
+    const before = h.saved.length;
+    setCuts("w3", ["doubleclick.net", "google-analytics.com"], true);
+    expect(h.blocked, "a company's sites go as one change: one call per page (w3's engine refuses)").toEqual([["w1", ["doubleclick.net", "google-analytics.com"]]]);
+    expect(h.saved.length - before, "and one save").toBe(1);
+    expect(h.saved.at(-1)).toEqual({ "news.test": ["ads.test"], "shop.test": ["doubleclick.net", "google-analytics.com"] });
+    setCuts("w3", ["doubleclick.net", "google-analytics.com"], false);
+    expect(h.saved.at(-1)).toEqual({ "news.test": ["ads.test"] });
 
     h.blocked.length = 0;
     settings.value = { labsXray: false };

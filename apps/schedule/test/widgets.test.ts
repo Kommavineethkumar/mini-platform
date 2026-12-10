@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KIND_ICON, type Person, type ScheduleEvent, type Stored } from "../src/model";
-import { APP_ID, MAX_ROWS, glanceOf, isPersonalContext, nextWidget, scheduleRooms, storedEvents } from "../src/widgets";
+import { APP_ID, MAX_ROWS, glanceOf, islandsWidget, isPersonalContext, nextWidget, scheduleRooms, storedEvents } from "../src/widgets";
 
 // February 2024 in local time: the 5th is a Monday.
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
@@ -108,5 +108,63 @@ describe("nextWidget", () => {
 
   it("does not look further ahead than a month", () => {
     expect(nextWidget([stored("far", { start: new Date(2024, 3, 1, 9).getTime(), end: new Date(2024, 3, 1, 10).getTime() })], at(5, 8)).kind).toBe("empty");
+  });
+});
+
+describe("islandsWidget (the River's compact form)", () => {
+  it("shows the next two islands of today and the water before and between them, in words that name no event", () => {
+    const w = islandsWidget([
+      stored("standup", { title: "Standup", start: at(5, 9), end: at(5, 9, 15) }),
+      stored("ping", { title: "Post check-in", start: at(5, 9, 50), end: at(5, 10) }),
+      stored("review", { title: "Design review", kind: "review", start: at(5, 10, 15), end: at(5, 11) }),
+      stored("oneone", { title: "1:1 with Ama", start: at(5, 11, 30), end: at(5, 12) }, true),
+      stored("sync", { title: "Release sync", start: at(5, 16), end: at(5, 17) }),
+    ], at(5, 9, 30));
+    expect(w).toMatchObject({ kind: "timeline", title: "Next two islands", updatedAt: at(5, 9, 30) });
+    expect((w.items ?? []).map((i) => [i.id, i.title, i.subtitle, i.time, i.private])).toEqual([
+      ["review", "Design review", "45 minutes free before the next island", at(5, 10, 15), false],
+      ["me:oneone", "1:1 with Ama", "30 minutes free between them", at(5, 11, 30), true],
+    ]);
+    // The words stay when rows are hidden, so they never carry a title.
+    for (const i of w.items ?? []) for (const t of ["Design review", "1:1 with Ama", "Standup", "Post check-in"]) expect(i.subtitle).not.toContain(t);
+    expect(w.items?.[0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main" } });
+    expect(w.footer).toEqual({ text: "Open Schedule", open: { app: APP_ID, view: "main" } });
+    expect(w.glance.text).toBe("Next in 45 min");
+  });
+
+  it("says when nothing is left on today's river, and never counts a check-in or tomorrow as an island", () => {
+    const w = islandsWidget([
+      stored("ping", { title: "Post check-in", start: at(5, 18), end: at(5, 18, 5) }),
+      stored("tomorrow", { title: "Standup", start: at(6, 9), end: at(6, 9, 15) }),
+    ], at(5, 17));
+    expect(w).toMatchObject({ kind: "empty", title: "Next two islands", empty: { text: "No islands left today. The rest of the river is yours." }, glance: { text: "Clear" } });
+  });
+
+  it("says when the one island left is the last of the day", () => {
+    const w = islandsWidget([stored("sync", { title: "Release sync", start: at(5, 16), end: at(5, 17) })], at(5, 16, 30));
+    expect((w.items ?? []).map((i) => i.subtitle)).toEqual(["In an island for 30 minutes more"]);
+    expect(w.footer?.text).toBe("Nothing after it today");
+    expect(w.glance.text).toBe("Live now");
+  });
+});
+
+describe("the widget action", () => {
+  const ctx = (settings: Record<string, unknown>, events: Record<string, unknown>) => ({
+    context: { workspace: "local:home" },
+    settings,
+    cap: async (_c: string, op: string, args: { key?: string }) => op === "list" ? { keys: Object.keys(events) } : { value: events[args.key ?? ""] },
+    invoke: async () => undefined,
+    log: () => {},
+  });
+
+  it("is Up next while the River lab is off, and the next two islands while it is on", async () => {
+    const { default: worker } = await import("../src/worker");
+    const start = Date.now() + 30 * 60_000;
+    const value = event({ title: "Design review", start, end: start + 60 * 60_000 });
+    const events = { [`${PERSONAL}/e/review`]: { value, seq: 1 } };
+    const off = await worker["schedule.widget.next.v1"](undefined, ctx({}, events) as never);
+    expect(off.title).toBe("Up next");
+    const on = await worker["schedule.widget.next.v1"](undefined, ctx({ labsRiver: true }, events) as never);
+    expect(on.title).toBe("Next two islands");
   });
 });

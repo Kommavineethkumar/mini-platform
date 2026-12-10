@@ -688,7 +688,8 @@ export function App() {
       observePage(page);
     },
     run: (action) => keyCommands.current[action](),
-    openUrl: (url) => mini.intents.send({ intent: "open.url", data: { url } }),
+    // Kin: a link followed in a pinned PDF names its row (`kinFrom`; the host stamps the Reader as sender).
+    openUrl: (url) => { const row = placesRef.current?.rowNow(); return mini.intents.send({ intent: "open.url", data: row ? { url, kinFrom: row } : { url } }); },
     copy: (text) => navigator.clipboard.writeText(text),
     toast: (text) => mini.ui.toast(text),
     notice: setNotice,

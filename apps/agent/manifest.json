@@ -3144,7 +3144,7 @@
   "settings": [
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
-    { "key": "hooks", "type": "string", "title": "Hooks", "description": "Version 1 hook configuration as JSON. User hooks run before .mini/hooks.json project hooks.", "default": "" },
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "Personal hooks as version 1 JSON. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",

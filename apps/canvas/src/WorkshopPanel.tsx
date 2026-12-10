@@ -4,7 +4,7 @@
 // Whoever starts a workshop facilitates it: only their own writes move it on or publish it (workshop.ts ignores a
 // stage change anyone else writes, so hiding the controls here is a courtesy, not the guard). View-only members follow
 // along and are told why they cannot add or vote.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, type Kv } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Radio, Spinner, type CollabRoomState } from "@mini/kit";
 import {
@@ -604,13 +604,35 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const [review, setReview] = useState(saved?.review ?? "");
   const [rows, setRows] = useState<FollowUpRow[]>(saved ? saved.followUps.map((f) => ({ title: f.title, assignee: f.assignee.id, due: f.due ?? "" })) : [blankRow()]);
   const [busy, setBusy] = useState(false);
+  const [checkingReceipt, setCheckingReceipt] = useState(false);
+  const receiptCheck = useRef<{ cancellable: boolean; controller: AbortController }>();
+  const publishingPanel = useRef<HTMLElement>(null);
+  const restoreReceiptFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (busy || !restoreReceiptFocus.current) return;
+    restoreReceiptFocus.current = false;
+    if (!document.activeElement || document.activeElement === document.body) {
+      publishingPanel.current?.querySelector<HTMLButtonElement>("button.wk-check-receipt")?.focus();
+    }
+  }, [busy]);
+  const stopChecking = (e: MouseEvent) => {
+    if (!receiptCheck.current?.cancellable) return;
+    restoreReceiptFocus.current = document.activeElement === e.currentTarget;
+    receiptCheck.current.controller.abort();
+    receiptCheck.current = undefined; sending.current = false;
+    setCheckingReceipt(false); setBusy(false);
+  };
   const [retryReady, setRetryReady] = useState<number>();
   const [retryReview, setRetryReview] = useState<symbol>();
   const retryToken = useRef<symbol>();
   const clearRetryReview = () => { retryToken.current = undefined; setRetryReview(undefined); };
   const active = useRef<WorkshopRoom | null>(p.room);
   active.current = p.room;
-  useEffect(() => () => { active.current = null; }, []);
+  useLayoutEffect(() => () => {
+    active.current = null;
+    if (receiptCheck.current?.cancellable) receiptCheck.current.controller.abort();
+    receiptCheck.current = undefined;
+  }, []);
   const people = p.people;
   const scopeKey = p.room.scope.key;
   const base = boardBase(p.room.scope);
@@ -625,6 +647,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
 
   const sending = useRef(false);
   const draftRevision = useRef(0);
+  const composingDraft = useRef(false);
   const freezing = useRef(false);
   const [freezingDraft, setFreezingDraft] = useState(false);
   const editDraft = (edit: () => void) => {
@@ -655,6 +678,8 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   };
   const check = async () => {
     if (sending.current || !base || !p.request || !pending || !saved) return;
+    const ticket = { cancellable: true, controller: new AbortController() };
+    receiptCheck.current = ticket; setCheckingReceipt(true);
     p.onProblem(null); sending.current = true; setBusy(true); setRetryReady(undefined); clearRetryReview();
     try {
       const start = current();
@@ -662,15 +687,22 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
           !start.session.decision || reviewKey(start.session.decision) !== reviewKey(saved)) {
         throw new Error("Reconnect to the exact workshop before checking publication.");
       }
-      const out = await checkPublication(p.request, base, start.session, start.session.decision);
+      const out = await checkPublication(p.request, base, start.session, start.session.decision, ticket.controller.signal);
+      if (receiptCheck.current !== ticket) return;
+      ticket.cancellable = false; setCheckingReceipt(false);
       if (out) await reconcile(start.entry.seq, out);
       else if (live() && current()?.entry.seq === start.entry.seq) setRetryReady(start.entry.seq);
     } catch (e) {
-      if (live()) p.onProblem(`Publication not confirmed: ${explain(e)}`);
-    } finally { sending.current = false; setBusy(false); }
+      if (receiptCheck.current === ticket && live()) p.onProblem(`Publication not confirmed: ${explain(e)}`);
+    } finally {
+      if (receiptCheck.current === ticket) {
+        receiptCheck.current = undefined; sending.current = false;
+        setCheckingReceipt(false); setBusy(false);
+      }
+    }
   };
   const publish = async (retry = false) => {
-    if (sending.current) return;
+    if (sending.current || (!retry && composingDraft.current)) return;
     if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
     if (retry) clearRetryReview();
     if (!base || !p.request) { p.onProblem("Publishing needs this board's Team board, on an organisation workspace."); return; }
@@ -719,10 +751,11 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const setRow = (i: number, patch: Partial<FollowUpRow>) => editDraft(() => setRows((current) => current.map((r, k) => (k === i ? { ...r, ...patch } : r))));
   if (pending && saved) {
     return (
-      <section class="wk-section" aria-labelledby="wk-decide">
+      <section ref={publishingPanel} class="wk-section" aria-labelledby="wk-decide">
         <h3 id="wk-decide">Publishing</h3>
         <p class="chat-note" role="status">{pending.by.id === me.id ? "You" : pending.by.name} started publishing "{saved.title}" with {plural(saved.followUps.length, "follow-up task")}. Checking does not send anything to Teamboard.</p>
-        <Button kind="primary" size="sm" disabled={busy} onClick={() => void check()}>Check publication</Button>
+        <Button class="wk-check-receipt" kind="primary" size="sm" disabled={busy} onClick={() => void check()}>Check publication</Button>
+        {checkingReceipt && <Button size="sm" onClick={stopChecking}>Stop checking</Button>}
         {retryReady !== undefined && retryReady === current()?.entry.seq && <>
           <p class="chat-note">Portal does not have a receipt for this decision. An earlier request could still arrive.</p>
           {retryReview ? <section aria-label="Confirm workshop publication retry">
@@ -738,7 +771,9 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   return (
     <section class="wk-section" aria-labelledby="wk-decide">
       <h3 id="wk-decide">Decision</h3>
-      <form class="wk-form" onSubmit={(e) => { e.preventDefault(); void publish(); }}>
+      <form class="wk-form" onSubmit={(e) => { e.preventDefault(); void publish(); }}
+        onCompositionStart={() => { composingDraft.current = true; draftRevision.current++; }}
+        onCompositionEnd={() => { composingDraft.current = false; }}>
         <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Chosen idea</legend>
           {results.map((r) => (

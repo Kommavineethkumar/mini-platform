@@ -838,7 +838,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
 /// [`decide_from`], told how many Stain swaps the deciding surface showed (`seen_swaps`). A swap rewrites a waiting send
 /// (`trust::swap_on_request`), so a yes is taken only from a surface that showed the send as it is now: when the request has
 /// been swapped, an allow must carry the same count, or it is refused with `conflict`, `reason: "changed"`, and nothing is
-/// decided. A surface that does not say (the island, the menu bar, the phone, an admin) can still say no.
+/// decided; so is an allow that carries a count when the person has since undone the swaps (`trust::unswap_on_request`). A
+/// surface that does not say (the island, the menu bar, the phone, an admin) can still say no.
 #[allow(clippy::too_many_arguments)]
 pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str, via: Option<&str>, seen_swaps: Option<u64>) -> MiniResult<ApprovalRequest> {
     if let Some(v) = via {
@@ -854,8 +855,10 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
         let message = if by == "user" { "An admin of your organization decides this request." } else { "This request is assigned to a different approver." };
         return Err(MiniError::forbidden(message).with_detail(json!({ "routedTo": r.routed_to })));
     }
+    // A surface that says it showed swaps must show the count the request has now: one that showed a swap the person then
+    // undid (`trust::unswap_on_request`) showed a send that is no longer the one asked about.
     let swaps = r.detail.get("stainSwaps").and_then(Value::as_u64).unwrap_or(0);
-    if swaps > 0 && decision != Decision::Deny && seen_swaps != Some(swaps) {
+    if (swaps > 0 || seen_swaps.is_some_and(|n| n > 0)) && decision != Decision::Deny && seen_swaps.unwrap_or(0) != swaps {
         return Err(MiniError::new(ErrorCode::Conflict, "This send changed since you saw it. Look at it again before you allow it.").with_detail(json!({ "reason": "changed" })));
     }
     let is_question = r.kind == RequestKind::Question;
@@ -1681,20 +1684,28 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
 
-    // Labs "Stain", found by the host (stain_origins.rs): a call that leaves Mini and carries an address or a bank account
-    // number the same run read on a web page, or that amount in an amount field, is stained even when the caller declared
-    // nothing. A declared stain gains the sites the host found (at most 8 in all) and is never taken away.
+    // Labs "Stain", found by the host (stain_origins.rs): a call that leaves Mini and carries an address, a bank account
+    // number or a phone number the same run read on a web page, or that amount in an amount field, is stained even when
+    // the caller declared nothing. A declared stain gains the sites the host found (at most 8 in all) and is never taken away.
     if def.side_effect == SideEffect::External {
         // A link followed exactly as the page wrote it (a navigation) and text going back to its own site are no stain,
         // as the Agent's own check has it (`stainFlag` in apps/agent/src/core/stain.ts).
         let site = site_for_action(&def, &req.input);
         // Its declared amount (`card.cost.money`) is read as an amount field, beside `amount` and `price`.
         let money = def.card.as_ref().and_then(|c| c.cost.as_ref()).and_then(|c| c.money.as_ref());
-        let found = crate::stain_origins::found(state, &actor, task, &req.input, def.id.starts_with("browser.navigate."), site.as_deref(), money);
-        if !found.is_empty() {
+        let links_ok = def.id.starts_with("browser.navigate.");
+        // A stain the host finds by itself also names the values it matched (`stain.values`, with `more` past the first 8),
+        // so a surface with no list of its own (a guest's card) can show which of them came from a page. A declared stain
+        // keeps the caller's own words: the host only adds its sites.
+        let found = if stain.is_none() {
+            crate::stain_origins::found_values(state, &actor, task, &req.input, links_ok, site.as_deref(), money)
+        } else {
+            crate::stain_origins::Found { sites: crate::stain_origins::found(state, &actor, task, &req.input, links_ok, site.as_deref(), money), ..Default::default() }
+        };
+        if !found.sites.is_empty() {
             match stain.as_mut() {
                 Some(st) => {
-                    for h in found {
+                    for h in found.sites {
                         if st.from.len() < mini_contract::card::MAX_STAIN_FROM && !st.from.contains(&h) {
                             st.from.push(h);
                         }
@@ -1702,7 +1713,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
                 None => {
                     let to = site_for_action(&def, &req.input).or_else(|| where_for_action(&def, &req.input)).filter(|h| mini_contract::card::is_lower_host(h));
-                    stain = Some(Stain { from: found, to, washed: None, vouched: None, found_by: Some(mini_contract::STAIN_FOUND_BY_HOST.into()) });
+                    let values = (!found.values.is_empty()).then_some(found.values);
+                    let more = (values.is_some() && found.more > 0).then_some(found.more);
+                    stain = Some(Stain { from: found.sites, to, washed: None, vouched: None, found_by: Some(mini_contract::STAIN_FOUND_BY_HOST.into()), values, more });
                 }
             }
         }
@@ -1983,7 +1996,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     match result {
         Ok(output) => {
             // Labs "Stain": page content an agent run or a guest gets back (the Browser's `untrusted` envelope) is indexed by
-            // its addresses, so a later call of the same run that carries one is stained by the host (stain_origins.rs).
+            // its addresses, amounts, account and phone numbers, so a later call of the same run that carries one is stained
+            // by the host (stain_origins.rs).
             crate::stain_origins::note_action_output(state, &actor, req.task.as_deref(), &output);
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
             // refreshes would fill the log (CR RC5). Writes, other actors and other apps' actions are always logged.

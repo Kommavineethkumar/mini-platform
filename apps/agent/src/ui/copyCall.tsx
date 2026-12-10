@@ -8,8 +8,14 @@
 // (`"<title>"`, `<count>`, `"<a|b>"`). Never a value the Agent sent, so a copied line holds no names, paths or secrets. A
 // step whose action is no longer in the catalog, a loop tool (ask, delegate, plan, review, hand-off) and a local agent's own
 // report show nothing: a line is never made up. Copying runs nothing.
+//
+// "Open in the bar" (the design's other direction, "paste a line into Mini"): beside Copy under a tool step, and on a code block
+// in a message that holds one `mini call` line (one the Agent wrote, or one the person pasted), a press asks the shell to put
+// the line in ⌘K's bar as if pasted (`calls.open {line}`, ui/shell/src/frame/callOpen.ts). The bar then opens the action's own
+// form with the line's values, and only its confirm step's own press runs it, as the person. Nothing here runs anything, and the
+// shell takes the line only while this frame has the keyboard, so only a press here opens the bar.
 import { useEffect, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, IconSwapButton, inShell } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import type { Step } from "../core/types";
 
@@ -94,6 +100,47 @@ export function stepCallLine(step: Step, actions: readonly Pick<ActionInfo, "id"
   return `mini call ${shellWord(id)}${input ? ` ${shellWord(input)}` : ""}`;
 }
 
+/** The message the shell reads (the same name as its `calls.open`). */
+export const CALLS_OPEN = "calls.open";
+/** The longest line the shell takes (its MAX_CALL_LINE). */
+export const CALL_LINE_MAX = 16_384;
+
+/**
+ * Is `text` one `mini call` line, as a code block would hold it? A copied `$ ` or `% ` prompt is fine, and so are lines joined
+ * with a backslash; anything else on another line (a second command, output) is not, since the bar performs only one call.
+ */
+export function isCallLine(text: string): boolean {
+  const t = text.trim();
+  if (!t || t.length > CALL_LINE_MAX) return false;
+  if (/\n/.test(t.replace(/\\\r?\n/g, " "))) return false;
+  return /^(?:[$%]\s+)?mini\s+call\s+\S/.test(t);
+}
+
+/** Ask the shell to put `line` in ⌘K's bar. False when this view is not in Mini's shell (nothing to ask) or it is not a line. */
+export function openInBar(line: string, target: Pick<Window, "postMessage"> | null = inShell() ? window.parent : null): boolean {
+  if (!target || !isCallLine(line)) return false;
+  try {
+    target.postMessage({ mini: 1, type: CALLS_OPEN, line: line.trim() }, "*");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The "Open in the bar" button on a message's code block: only while the lab is on, in the shell, and for a block that is one
+ * `mini call` line. Nothing otherwise.
+ */
+export function CodeCallOpen({ code }: { code: string }) {
+  const on = useCopyCall();
+  if (!on || !inShell() || !isCallLine(code)) return null;
+  return (
+    <IconSwapButton class="md-copy md-call-open" icon="term" activeIcon="check" size={13}
+      label="Open this line in the bar. Nothing runs until you confirm there." activeLabel="Asked Mini to open it in the bar"
+      onClick={() => { openInBar(code); }} />
+  );
+}
+
 /** Copy the line to the clipboard; true when it was copied. */
 async function copyLine(line: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(line); return true; } catch { return false; }
@@ -120,8 +167,14 @@ export function StepCallLine({ step, actions }: { step: Step; actions: readonly 
           onClick={() => void copyLine(line).then((ok) => setSaid(ok ? "Copied the call line." : "Mini could not copy that. Select the line and copy it."))}>
           Copy
         </Button>
+        {inShell() && (
+          <Button size="sm" kind="ghost" icon="term" label={`Open the call line for ${step.title} in the bar`} describedBy={id}
+            onClick={() => setSaid(openInBar(line) ? "Asked Mini to open it in the bar. Fill in the values there; nothing runs until you confirm." : "Mini could not open the bar. Copy the line and paste it there.")}>
+            Open in the bar
+          </Button>
+        )}
       </div>
-      <div class="step-call-note">Placeholders only, never what the Agent sent. Copying runs nothing.</div>
+      <div class="step-call-note">Placeholders only, never what the Agent sent. Copying or opening it runs nothing.</div>
       <div class="step-call-note" role="status">{said}</div>
     </div>
   );

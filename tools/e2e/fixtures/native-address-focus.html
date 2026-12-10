@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mini address focus fixture</title>
+<main>
+  <h1>Native address click-away check</h1>
+  <p>Click the box once after opening Mini's address field. Type <b>k</b> once.</p>
+  <label for="target">Page input</label>
+  <input id="target" type="text" autocomplete="off">
+  <p id="report" role="status">Waiting for a page click.</p>
+</main>
+<script>
+  const target = document.getElementById("target");
+  const report = document.getElementById("report");
+  let pointerCount = 0;
+  let firstKey = null;
+  target.addEventListener("pointerdown", (event) => {
+    if (!event.isTrusted || event.button !== 0) return;
+    pointerCount++;
+    report.textContent = pointerCount === 1 ? "Page click received. Waiting for the next key." : "Repeat the check with one click.";
+  });
+  target.addEventListener("keydown", (event) => {
+    if (!event.isTrusted || event.repeat || pointerCount !== 1 || firstKey !== null) return;
+    firstKey = event.key;
+    report.textContent = firstKey === "k" ? "Page received one click, then k." : "The first key was not k. Reload and try again.";
+  });
+</script>

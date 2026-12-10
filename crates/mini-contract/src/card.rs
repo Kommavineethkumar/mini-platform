@@ -290,6 +290,66 @@ pub struct Stain {
     /// origin index) rather than the caller declaring it. Set by the host only: a caller's `stain` that names it is refused.
     #[serde(default, rename = "foundBy", skip_serializing_if = "Option::is_none")]
     pub found_by: Option<String>,
+    /// The values in the call's input the host matched to a page the run read (Labs Stain, a host-found stain only): at most
+    /// [`MAX_STAIN_LISTED`], in input order. Words for the person's approval surface only: they are already in the input the
+    /// person approves, and they never change what the card offers or whether the call asks. Set by the host only: a caller's
+    /// `stain` that names them is refused. Absent on requests made before the host listed them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<StainValue>>,
+    /// How many more matched values there were than `values` lists (absent when it lists them all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<u32>,
+}
+
+/// The most matched values a host-found stain lists (`Stain::values`); the rest are counted in `Stain::more`.
+pub const MAX_STAIN_LISTED: usize = 8;
+
+/// The longest value or input path a listed value keeps (characters); a longer one is cut and ends in `…`.
+pub const MAX_STAIN_VALUE_CHARS: usize = 120;
+
+/// What kind of token a listed value is.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum StainValueKind {
+    /// An email address.
+    Address,
+    /// An http(s) link.
+    Link,
+    /// An amount with its currency (`EUR 22.00`).
+    Amount,
+    /// A bank account number.
+    Iban,
+    /// A phone number.
+    Phone,
+}
+
+/// One value the host matched: its kind, the token as the host keeps it, the input path where it is (`to`, `body`,
+/// `recipients[1]`), and the site or sites (at most [`MAX_STAIN_FROM`]) whose page gave it to the run.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StainValue {
+    pub kind: StainValueKind,
+    pub value: String,
+    pub at: String,
+    pub from: Vec<String>,
+}
+
+impl StainValue {
+    fn parse(v: &Value) -> Result<StainValue, String> {
+        let bad = || "each of stain.values must be { kind, value, at, from }".to_string();
+        let o = v.as_object().ok_or_else(bad)?;
+        if o.keys().any(|k| !matches!(k.as_str(), "kind" | "value" | "at" | "from")) {
+            return Err(bad());
+        }
+        let kind: StainValueKind = serde_json::from_value(o.get("kind").cloned().unwrap_or(Value::Null)).map_err(|_| bad())?;
+        let text = |k: &str| o.get(k).and_then(Value::as_str).filter(|s| s.chars().count() <= MAX_STAIN_VALUE_CHARS).map(str::to_string);
+        let (Some(value), Some(at)) = (text("value"), text("at")) else { return Err(bad()) };
+        let from = o.get("from").and_then(Value::as_array).ok_or_else(bad)?;
+        if from.is_empty() || from.len() > MAX_STAIN_FROM {
+            return Err(bad());
+        }
+        let from = from.iter().map(|h| h.as_str().filter(|h| is_lower_host(h)).map(str::to_string).ok_or_else(bad)).collect::<Result<Vec<_>, _>>()?;
+        Ok(StainValue { kind, value, at, from })
+    }
 }
 
 /// The only value of [`Stain::found_by`]: the host noticed the stain by itself.
@@ -326,7 +386,7 @@ impl Stain {
 
     fn parse_with(v: &Value, stored: bool) -> Result<Stain, String> {
         let o = v.as_object().ok_or("stain must be an object")?;
-        if let Some(k) = o.keys().find(|k| !(matches!(k.as_str(), "from" | "to" | "washed" | "vouched") || stored && k.as_str() == "foundBy")) {
+        if let Some(k) = o.keys().find(|k| !(matches!(k.as_str(), "from" | "to" | "washed" | "vouched") || stored && matches!(k.as_str(), "foundBy" | "values" | "more"))) {
             return Err(format!("stain has an unknown field {k}"));
         }
         let list = o.get("from").and_then(Value::as_array).ok_or("stain.from must be a list of sites")?;
@@ -367,7 +427,16 @@ impl Stain {
             Some(Value::String(f)) if f == STAIN_FOUND_BY_HOST => Some(f.clone()),
             Some(_) => return Err("stain.foundBy must be \"host\"".into()),
         };
-        Ok(Stain { from, to, washed, vouched, found_by })
+        let values = match o.get("values") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(list)) if list.len() <= MAX_STAIN_LISTED => Some(list.iter().map(StainValue::parse).collect::<Result<Vec<_>, _>>()?),
+            Some(_) => return Err(format!("stain.values must list at most {MAX_STAIN_LISTED} values")),
+        };
+        let more = match o.get("more") {
+            None | Some(Value::Null) => None,
+            Some(n) => Some(n.as_u64().filter(|n| *n >= 1 && *n <= u64::from(u32::MAX)).ok_or("stain.more must be a count of at least 1")? as u32),
+        };
+        Ok(Stain { from, to, washed, vouched, found_by, values, more })
     }
 }
 
@@ -422,7 +491,10 @@ mod tests {
     #[test]
     fn a_stain_takes_one_to_eight_lower_case_hosts_and_nothing_else() {
         let s = Stain::parse(&json!({ "from": ["mail.example", "docs.example", "mail.example"], "to": "evil.example" })).unwrap();
-        assert_eq!(s, Stain { from: vec!["mail.example".into(), "docs.example".into()], to: Some("evil.example".into()), washed: None, vouched: None, found_by: None });
+        assert_eq!(
+            s,
+            Stain { from: vec!["mail.example".into(), "docs.example".into()], to: Some("evil.example".into()), washed: None, vouched: None, found_by: None, values: None, more: None }
+        );
         assert!(Stain::parse(&json!({ "from": ["a.example"] })).unwrap().to.is_none());
         let w = Stain::parse(&json!({ "from": ["a.example"], "washed": { "count": 2, "of": 3 } })).unwrap();
         assert_eq!(w.washed, Some(StainWashed { count: 2, of: 3 }));
@@ -438,6 +510,8 @@ mod tests {
             json!({ "from": ["a.example"], "to": "B.example" }),
             json!({ "from": ["a.example"], "why": "x" }),
             json!({ "from": ["a.example"], "foundBy": "host" }),
+            json!({ "from": ["a.example"], "values": [] }),
+            json!({ "from": ["a.example"], "more": 1 }),
             json!({ "from": ["a.example"], "washed": { "count": 0, "of": 3 } }),
             json!({ "from": ["a.example"], "washed": { "count": 4, "of": 3 } }),
             json!({ "from": ["a.example"], "washed": { "count": 1, "of": 65 } }),
@@ -466,6 +540,39 @@ mod tests {
         let plain = Stain::parse_stored(&json!({ "from": ["a.example"] })).unwrap();
         assert!(plain.found_by.is_none());
         assert_eq!(serde_json::to_value(&plain).unwrap(), json!({ "from": ["a.example"] }), "no foundBy when the caller declared it");
+    }
+
+    #[test]
+    fn a_stored_stain_may_list_the_values_the_host_matched() {
+        let v = json!({ "kind": "address", "value": "refunds@claims.example", "at": "to", "from": ["harbourferries.example"] });
+        let stored = json!({ "from": ["harbourferries.example"], "foundBy": "host", "values": [v.clone()], "more": 3 });
+        assert!(Stain::parse(&stored).is_err(), "a caller cannot list the host's values");
+        let s = Stain::parse_stored(&stored).unwrap();
+        let listed = s.values.as_ref().unwrap();
+        assert_eq!((listed[0].kind, listed[0].at.as_str(), s.more), (StainValueKind::Address, "to", Some(3)));
+        assert_eq!(serde_json::to_value(&s).unwrap(), stored, "it round-trips");
+        // A request made before the host listed values reads as none, and writes none.
+        let old = Stain::parse_stored(&json!({ "from": ["a.example"], "foundBy": "host" })).unwrap();
+        assert_eq!((old.values.is_none(), old.more), (true, None));
+        assert!(serde_json::to_value(&old).unwrap().get("values").is_none());
+        for kind in ["link", "amount", "iban", "phone"] {
+            assert!(Stain::parse_stored(&json!({ "from": ["a.example"], "values": [{ "kind": kind, "value": "x", "at": "body", "from": ["a.example"] }] })).is_ok());
+        }
+        let long = "x".repeat(MAX_STAIN_VALUE_CHARS + 1);
+        for bad in [
+            json!({ "from": ["a.example"], "values": [{ "kind": "email", "value": "x", "at": "to", "from": ["a.example"] }] }),
+            json!({ "from": ["a.example"], "values": [{ "kind": "address", "value": long, "at": "to", "from": ["a.example"] }] }),
+            json!({ "from": ["a.example"], "values": [{ "kind": "address", "value": "x", "at": "to", "from": [] }] }),
+            json!({ "from": ["a.example"], "values": [{ "kind": "address", "value": "x", "at": "to", "from": ["A.example"] }] }),
+            json!({ "from": ["a.example"], "values": [{ "kind": "address", "value": "x", "from": ["a.example"] }] }),
+            json!({ "from": ["a.example"], "values": [{ "kind": "address", "value": "x", "at": "to", "from": ["a.example"], "why": 1 }] }),
+            json!({ "from": ["a.example"], "values": (0..9).map(|_| v.clone()).collect::<Vec<_>>() }),
+            json!({ "from": ["a.example"], "values": "x" }),
+            json!({ "from": ["a.example"], "more": 0 }),
+            json!({ "from": ["a.example"], "more": "3" }),
+        ] {
+            assert!(Stain::parse_stored(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

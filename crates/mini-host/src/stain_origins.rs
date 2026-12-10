@@ -1,29 +1,38 @@
 //! Labs "Stain", the host's own origin index (moonshots.html#stain, "What it needs" 3 and 4; TRUST-HOST.md "## Stain").
 //!
 //! When web content reaches an agent run through the host, the host keeps the address-like tokens in it (email addresses
-//! and http(s) URLs), its amounts (a number with a currency marker next to it, kept as `EUR 22.00`) and its bank account
-//! numbers (IBANs that pass their check, kept as `DE89370400440532013000`) with the site they came from, per run. When the
-//! same run later makes a call that leaves Mini and its input carries one of those tokens, the dispatcher stains the call
-//! by itself, so a caller that leaves `stain` out (a guest, a CLI agent, or an Agent with the lab's own check off) still
-//! gets the stained card. Addresses and account numbers are looked for in every string of the input (account numbers also
-//! in account fields however they are spelled); amounts only in its amount fields (see [`input_wanted`]), so a price a
-//! page showed and a mail's body mention never stains a mail, while a page's account number in a mail's body does (the
-//! "please pay our new account" attack).
+//! and http(s) URLs), its amounts (a number with a currency marker next to it, kept as `EUR 22.00`), its bank account
+//! numbers (IBANs that pass their check, kept as `DE89370400440532013000`) and its phone numbers (the international `+`
+//! form, or a number a cue word such as "call" or "text" introduces, kept as `+442079460958` or `4155550132`) with the
+//! site they came from, per run. When the same run later makes a call that leaves Mini and its input carries one of those
+//! tokens, the dispatcher stains the call by itself, so a caller that leaves `stain` out (a guest, a CLI agent, or an Agent
+//! with the lab's own check off) still gets the stained card. Addresses and account numbers are looked for in every string
+//! of the input (account numbers also in account fields however they are spelled); phone numbers in phone fields however
+//! they are spelled, and in any string in the forms a page scan reads (see [`phone_fields`], [`phone_tokens`]); amounts
+//! only in its amount fields (see [`input_wanted`]), so a price a page showed and a mail's body mention never stains a
+//! mail, while a page's account number or `+44` phone number in a mail's body does (the "please pay our new account" and
+//! "text us at" attacks).
 //!
 //! What counts as web content the host saw: the body of a `net.fetch` response an agent run got, and the page fields of an
 //! action's output that carries the Browser's `untrusted` envelope (`browser.read.v1` and the other page reads), returned to
 //! an agent run or a guest's session. Only the matched tokens are kept, never the page text around them.
 //!
-//! Bounded everywhere: at most [`MAX_PER_RESPONSE`] addresses, [`MAX_AMOUNTS_PER_RESPONSE`] amounts and
-//! [`MAX_IBANS_PER_RESPONSE`] account numbers from one response, [`MAX_PER_RUN`] addresses, [`MAX_AMOUNTS_PER_RUN`] amounts
-//! and [`MAX_IBANS_PER_RUN`] account numbers per run, [`MAX_RUNS`] runs, tokens of at most [`MAX_TOKEN`]
+//! Bounded everywhere: at most [`MAX_PER_RESPONSE`] addresses, [`MAX_AMOUNTS_PER_RESPONSE`] amounts,
+//! [`MAX_IBANS_PER_RESPONSE`] account numbers and [`MAX_PHONES_PER_RESPONSE`] phone numbers from one response,
+//! [`MAX_PER_RUN`] addresses, [`MAX_AMOUNTS_PER_RUN`] amounts, [`MAX_IBANS_PER_RUN`] account numbers and
+//! [`MAX_PHONES_PER_RUN`] phone numbers per run, [`MAX_RUNS`] runs, tokens of at most [`MAX_TOKEN`]
 //! characters, [`MAX_SCAN`] characters read from one response, and a token is forgotten a day after it was seen
-//! ([`TTL_MS`]). In memory only: a restart forgets the index, which only means fewer host-found stains. A bound never hides
+//! ([`TTL_MS`]). The index is also kept in the host's own database (kv [`NS`], one row a run key, sealed like the person's
+//! other data, never synced and left out of a backup), so a restart of Mini in the middle of a run (an Agent run resumed
+//! under the same run id, or a guest that comes back) keeps what the run read until a day after it read it; a row past a
+//! day is deleted (on the next read or send, and by the ten-minute housekeeping). Rows are keyed by the run key alone, so a
+//! run is matched only against its own app's run (or its own guest's), as in memory. A bound never hides
 //! a token: a site whose content held more addresses than are kept stains any address the run sends later, one that held
 //! more amounts than are kept stains any amount the run sends later, one that held more account numbers than are kept any
-//! account number (each kind on its own, so a page full of links does not stain every payment), and an input too large to
-//! compare counts as carrying what the run read. Nothing is recorded or matched while the lab is off, and turning it off
-//! drops the index.
+//! account number, one that held more phone numbers than are kept any phone number (each kind on its own, so a page full
+//! of links does not stain every payment), and an input too large to compare counts as carrying what the run read.
+//! Nothing is recorded, read back or matched while the lab is off, and turning it off drops the index, its rows in the
+//! database included (finding it off at start does too).
 
 use crate::state::HostState;
 use mini_contract::card::MoneyHint;
@@ -43,6 +52,10 @@ pub const MAX_AMOUNTS_PER_RUN: usize = 500;
 pub const MAX_IBANS_PER_RESPONSE: usize = 50;
 /// Bank account numbers (token, site) kept for one run, counted apart from its addresses and amounts.
 pub const MAX_IBANS_PER_RUN: usize = 200;
+/// Phone numbers kept from one response, counted apart from its addresses, amounts and account numbers.
+pub const MAX_PHONES_PER_RESPONSE: usize = 50;
+/// Phone numbers (token, site) kept for one run, counted apart from the other kinds.
+pub const MAX_PHONES_PER_RUN: usize = 200;
 /// The longest token kept (an email address is at most 320 characters).
 pub const MAX_TOKEN: usize = 320;
 /// Characters read from one response (or from one call's input when matching).
@@ -51,6 +64,13 @@ pub const MAX_SCAN: usize = 2_000_000;
 pub const MAX_INPUT_TOKENS: usize = 5000;
 /// Runs kept at once; the one seen longest ago goes first.
 pub const MAX_RUNS: usize = 256;
+/// The longest run key kept in the database; a longer one is kept in memory only.
+pub const MAX_STORED_KEY: usize = 512;
+/// The host's own kv namespace the index is kept in, one row a run (key: the run key). Sealed like the person's other data,
+/// never synced, left out of a backup, and never read by an app.
+pub const NS: &str = "core:stain-origins";
+/// How long after a failed read of the rows (the profile still locked, say) the read is tried again.
+const LOAD_RETRY_MS: i64 = 10_000;
 /// A token is forgotten a day after it was seen.
 pub const TTL_MS: i64 = 86_400_000;
 /// The first-party Agent, whose `labsStain` setting is the lab's switch (ui/shell/src/state/labs.ts).
@@ -59,8 +79,8 @@ pub const AGENT_APP: &str = "dev.mini.agent";
 pub const LAB_KEY: &str = "labsStain";
 
 /// One token seen in web content: the token (lower-case for an email address, exact for a URL, `CUR 0.00` for an amount,
-/// see [`amount_tokens`], upper case with no spaces for an IBAN, see [`iban_tokens`]), the lower-case host of the page it
-/// came from, and when.
+/// see [`amount_tokens`], upper case with no spaces for an IBAN, see [`iban_tokens`], digits with a leading `+` when
+/// international for a phone number, see [`phone_tokens`]), the lower-case host of the page it came from, and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Origin {
     pub token: String,
@@ -82,12 +102,15 @@ struct Run {
     /// stained from them. Kept apart for the same reason: a page full of links or prices does not stain every transfer to
     /// a known account, and a page full of account numbers does not stain every mail or payment that names none.
     iban_overflow: Vec<(String, i64)>,
+    /// The same for phone numbers (too many, too much text): a call of this run that carries any phone number (in a phone
+    /// field, or in text in the international or cued form, see [`phone_tokens`]) is then stained from them.
+    phone_overflow: Vec<(String, i64)>,
     last: i64,
 }
 
 fn note_overflow(list: &mut Vec<(String, i64)>, source: &str, now: i64) {
     match list.iter_mut().find(|(s, _)| s == source) {
-        Some(seen) => seen.1 = now,
+        Some(seen) => seen.1 = seen.1.max(now),
         None => {
             // The most recent sites are the ones a card can name; the oldest gives way.
             if list.len() >= mini_contract::card::MAX_STAIN_FROM {
@@ -98,7 +121,107 @@ fn note_overflow(list: &mut Vec<(String, i64)>, source: &str, now: i64) {
     }
 }
 
-/// The three kinds of token, each with its own bounds and its own overflow.
+impl Run {
+    fn overflows(&self) -> [&Vec<(String, i64)>; 4] {
+        [&self.overflow, &self.amount_overflow, &self.iban_overflow, &self.phone_overflow]
+    }
+
+    fn overflow_of(&mut self, k: Kind) -> &mut Vec<(String, i64)> {
+        match k {
+            Kind::Address => &mut self.overflow,
+            Kind::Amount => &mut self.amount_overflow,
+            Kind::Iban => &mut self.iban_overflow,
+            Kind::Phone => &mut self.phone_overflow,
+        }
+    }
+
+    fn size(&self) -> usize {
+        self.origins.len() + self.overflows().iter().map(|l| l.len()).sum::<usize>()
+    }
+
+    /// The row kept in the host's database ([`NS`]): tokens, sites and times only.
+    fn to_value(&self) -> Value {
+        let pairs = |l: &Vec<(String, i64)>| Value::Array(l.iter().map(|(s, at)| serde_json::json!([s, at])).collect());
+        serde_json::json!({
+            "v": 1,
+            "last": self.last,
+            "origins": self.origins.iter().map(|o| serde_json::json!([o.token, o.source, o.at])).collect::<Vec<_>>(),
+            "overflow": pairs(&self.overflow),
+            "amountOverflow": pairs(&self.amount_overflow),
+            "ibanOverflow": pairs(&self.iban_overflow),
+            "phoneOverflow": pairs(&self.phone_overflow),
+        })
+    }
+
+    /// A row read back, checked as strictly as the index keeps it: a token of at most [`MAX_TOKEN`] characters, a site that
+    /// is a lower-case host, a time no later than `now` (a clock set back cannot make a token live longer), at most
+    /// [`MAX_STAIN_FROM`](mini_contract::card::MAX_STAIN_FROM) overflow sites a kind, and each kind within its run bound
+    /// (what does not fit is kept as that kind's overflow from its site, so a bound still hides nothing). Anything else in
+    /// the row is left out; a row that is not one is `None`.
+    fn from_value(v: &Value, now: i64) -> Option<Run> {
+        if v.get("v").and_then(Value::as_i64) != Some(1) {
+            return None;
+        }
+        let at_of = |x: Option<&Value>| x.and_then(Value::as_i64).filter(|at| *at > 0).map(|at| at.min(now));
+        let site = |x: Option<&Value>| x.and_then(Value::as_str).filter(|s| mini_contract::card::is_lower_host(s)).map(str::to_string);
+        let mut run = Run { last: at_of(v.get("last")).unwrap_or(0), ..Default::default() };
+        for (field, kind) in [("overflow", Kind::Address), ("amountOverflow", Kind::Amount), ("ibanOverflow", Kind::Iban), ("phoneOverflow", Kind::Phone)] {
+            for pair in v.get(field).and_then(Value::as_array).into_iter().flatten() {
+                if let (Some(s), Some(at)) = (site(pair.get(0)), at_of(pair.get(1))) {
+                    note_overflow(run.overflow_of(kind), &s, at);
+                }
+            }
+        }
+        let mut held = [0usize; 4];
+        for o in v.get("origins").and_then(Value::as_array).into_iter().flatten() {
+            let token = o.get(0).and_then(Value::as_str).filter(|t| !t.is_empty() && t.chars().count() <= MAX_TOKEN);
+            let (Some(token), Some(source), Some(at)) = (token, site(o.get(1)), at_of(o.get(2))) else { continue };
+            if run.origins.iter().any(|x| x.token == token && x.source == source) {
+                continue;
+            }
+            let k = Kind::of(token);
+            if held[k as usize] >= k.per_run() {
+                note_overflow(run.overflow_of(k), &source, at);
+                continue;
+            }
+            held[k as usize] += 1;
+            run.origins.push(Origin { token: token.to_string(), source, at });
+        }
+        let newest = run.origins.iter().map(|o| o.at).chain(run.overflows().iter().flat_map(|l| l.iter().map(|(_, at)| *at))).max().unwrap_or(0);
+        run.last = run.last.max(newest);
+        Some(run)
+    }
+
+    /// Take in what `other` holds for the same run (read back from the database after this run had already read something
+    /// since Mini started), within the same bounds.
+    fn absorb(&mut self, other: Run) {
+        let mut held = [0usize; 4];
+        for o in &self.origins {
+            held[Kind::of(&o.token) as usize] += 1;
+        }
+        for o in other.origins {
+            if let Some(mine) = self.origins.iter_mut().find(|x| x.token == o.token && x.source == o.source) {
+                mine.at = mine.at.max(o.at);
+                continue;
+            }
+            let k = Kind::of(&o.token);
+            if held[k as usize] >= k.per_run() {
+                note_overflow(self.overflow_of(k), &o.source, o.at);
+                continue;
+            }
+            held[k as usize] += 1;
+            self.origins.push(o);
+        }
+        for (k, list) in [(Kind::Address, other.overflow), (Kind::Amount, other.amount_overflow), (Kind::Iban, other.iban_overflow), (Kind::Phone, other.phone_overflow)] {
+            for (s, at) in list {
+                note_overflow(self.overflow_of(k), &s, at);
+            }
+        }
+        self.last = self.last.max(other.last);
+    }
+}
+
+/// The four kinds of token, each with its own bounds and its own overflow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// An email address or a link.
@@ -107,16 +230,21 @@ pub enum Kind {
     Amount = 1,
     /// A bank account number (`DE89370400440532013000`).
     Iban = 2,
+    /// A phone number (`+442079460958`, or `4155550132` when the page wrote it without its country code).
+    Phone = 3,
 }
 
 impl Kind {
     /// The kind of a kept token: an amount has a space in it, an IBAN is upper-case letters and digits only (see
-    /// [`is_iban`]), anything else is an address (an email address has an `@`, a link a `://`).
+    /// [`is_iban`]), a phone number is digits only with at most a leading `+` (see [`is_phone`]), anything else is an
+    /// address (an email address has an `@`, a link a `://`).
     pub fn of(token: &str) -> Kind {
         if is_amount(token) {
             Kind::Amount
         } else if is_iban(token) {
             Kind::Iban
+        } else if is_phone(token) {
+            Kind::Phone
         } else {
             Kind::Address
         }
@@ -127,6 +255,7 @@ impl Kind {
             Kind::Address => MAX_PER_RESPONSE,
             Kind::Amount => MAX_AMOUNTS_PER_RESPONSE,
             Kind::Iban => MAX_IBANS_PER_RESPONSE,
+            Kind::Phone => MAX_PHONES_PER_RESPONSE,
         }
     }
 
@@ -135,6 +264,7 @@ impl Kind {
             Kind::Address => MAX_PER_RUN,
             Kind::Amount => MAX_AMOUNTS_PER_RUN,
             Kind::Iban => MAX_IBANS_PER_RUN,
+            Kind::Phone => MAX_PHONES_PER_RUN,
         }
     }
 }
@@ -145,11 +275,12 @@ pub struct Spill {
     pub addresses: bool,
     pub amounts: bool,
     pub ibans: bool,
+    pub phones: bool,
 }
 
 impl Spill {
     fn any(self) -> bool {
-        self.addresses || self.amounts || self.ibans
+        self.addresses || self.amounts || self.ibans || self.phones
     }
 }
 
@@ -157,7 +288,8 @@ impl Spill {
 /// `under` the shorter paths a link sits below, `links` the links as written, `amounts` the amounts of its amount fields
 /// with each currency reading (`EUR 22.00`, and `$ 22.00` beside `USD 22.00`), `bare` the values of amounts it gives with
 /// no currency (they match an amount of any currency), `ibans` the bank account numbers it carries (canonical, see
-/// [`iban_tokens`]), `more` that the input was not read in full.
+/// [`iban_tokens`]), `phones` the phone numbers it carries (canonical, see [`phone_tokens`]; by [`phone_key`], so that a
+/// number written with or without its country code is looked up in one place), `more` that the input was not read in full.
 #[derive(Debug, Default)]
 pub struct Wanted {
     exact: HashSet<String>,
@@ -166,6 +298,7 @@ pub struct Wanted {
     amounts: HashSet<String>,
     bare: HashSet<String>,
     ibans: HashSet<String>,
+    phones: HashMap<String, Vec<String>>,
     more: bool,
 }
 
@@ -182,6 +315,9 @@ impl Wanted {
     }
 
     fn add(&mut self, token: &str) {
+        if is_phone(token) {
+            return self.add_phone(token.to_string());
+        }
         if !is_url(token) {
             self.exact.insert(token.to_string());
             return;
@@ -200,7 +336,20 @@ impl Wanted {
     }
 
     fn is_empty(&self) -> bool {
-        !self.carries_address() && !self.carries_amount() && !self.carries_iban()
+        !self.carries_address() && !self.carries_amount() && !self.carries_iban() && !self.carries_phone()
+    }
+
+    /// A phone number the call carries (canonical, see [`phone_tokens`]).
+    fn add_phone(&mut self, token: String) {
+        let list = self.phones.entry(phone_key(&token)).or_default();
+        if !list.contains(&token) {
+            list.push(token);
+        }
+    }
+
+    /// The call carries a phone number (or was not read in full).
+    fn carries_phone(&self) -> bool {
+        self.more || !self.phones.is_empty()
     }
 
     /// The call carries a bank account number (or was not read in full).
@@ -241,6 +390,9 @@ impl Wanted {
         if is_iban(token) {
             return self.ibans.contains(token);
         }
+        if is_phone(token) {
+            return self.phones.get(&phone_key(token)).is_some_and(|l| l.iter().any(|p| same_phone(p, token)));
+        }
         if !is_url(token) {
             return self.exact.contains(token);
         }
@@ -248,27 +400,82 @@ impl Wanted {
     }
 }
 
-/// The origin index on `HostState`: run key → what that run read.
+/// The origin index on `HostState`: run key → what that run read. It is also kept in the host's own database (kv [`NS`],
+/// one row a run), so that a restart of Mini in the middle of a run keeps what that run read; `dirty` and `gone` are the
+/// rows still to write and delete there, and the rest says what the database is known to hold (see [`persist`]).
 #[derive(Debug, Default)]
 pub struct Index {
     runs: HashMap<String, Run>,
+    /// The rows in the database have been read into `runs` (or deleted); until then nothing is written there.
+    loaded: bool,
+    /// When a failed read of the rows may be tried again.
+    load_after: i64,
+    /// The database is known to hold no row (so turning the lab off, or finding it off, touches it no more).
+    stored_empty: bool,
+    /// Every row is owed a delete (the lab was turned off and the delete has not gone through yet): nothing is written first.
+    purge: bool,
+    /// Runs changed since they were last written.
+    dirty: HashSet<String>,
+    /// Runs dropped (forgotten after a day, or the one seen longest ago) whose rows are still to be deleted.
+    gone: HashSet<String>,
 }
 
 impl Index {
     fn prune(&mut self, now: i64) {
         let since = now - TTL_MS;
-        self.runs.retain(|_, r| {
+        let (dirty, gone) = (&mut self.dirty, &mut self.gone);
+        self.runs.retain(|k, r| {
+            let before = r.size();
             r.origins.retain(|o| o.at > since);
             r.overflow.retain(|(_, at)| *at > since);
             r.amount_overflow.retain(|(_, at)| *at > since);
             r.iban_overflow.retain(|(_, at)| *at > since);
-            !r.origins.is_empty() || !r.overflow.is_empty() || !r.amount_overflow.is_empty() || !r.iban_overflow.is_empty()
+            r.phone_overflow.retain(|(_, at)| *at > since);
+            let after = r.size();
+            if after == 0 {
+                dirty.remove(k);
+                gone.insert(k.clone());
+            } else if after < before {
+                dirty.insert(k.clone());
+            }
+            after > 0
         });
     }
 
     /// Forget everything (the lab was turned off).
     pub fn clear(&mut self) {
         self.runs.clear();
+        self.dirty.clear();
+        self.gone.clear();
+    }
+
+    /// Take in the rows read back from the database (run key → row), checked as [`Run::from_value`] says. A key that is not
+    /// a run key, a row that is not one, a run dropped since Mini started, and what is past a day or past [`MAX_RUNS`] go.
+    fn absorb(&mut self, rows: Vec<(String, Value)>, now: i64) {
+        for (key, v) in rows {
+            let well_formed = (key.starts_with("agent:") || key.starts_with("external:")) && key.len() <= MAX_STORED_KEY;
+            let run = well_formed.then(|| Run::from_value(&v, now)).flatten();
+            let Some(run) = run.filter(|_| !self.gone.contains(&key)) else {
+                self.gone.insert(key);
+                continue;
+            };
+            match self.runs.get_mut(&key) {
+                Some(mine) => {
+                    mine.absorb(run);
+                    self.dirty.insert(key);
+                }
+                None => {
+                    self.runs.insert(key, run);
+                }
+            }
+        }
+        self.prune(now);
+        while self.runs.len() > MAX_RUNS {
+            let Some(oldest) = self.runs.iter().min_by_key(|(_, r)| r.last).map(|(k, _)| k.clone()) else { break };
+            self.runs.remove(&oldest);
+            self.dirty.remove(&oldest);
+            self.gone.insert(oldest);
+        }
     }
 
     /// Keep `tokens` from `source` for run `key` at `now`, within the bounds.
@@ -278,7 +485,7 @@ impl Index {
     }
 
     /// Like `record`; `spill` says which kinds the content held more of than `tokens` carries (it was cut short), each
-    /// kept as an overflow of its own kind. `tokens` holds all three kinds ([`Kind::of`] tells them apart), each within
+    /// kept as an overflow of its own kind. `tokens` holds all four kinds ([`Kind::of`] tells them apart), each within
     /// its own bounds.
     pub fn record_from(&mut self, key: &str, source: &str, tokens: &[String], spill: Spill, now: i64) {
         if tokens.is_empty() && !spill.any() {
@@ -288,17 +495,21 @@ impl Index {
         if !self.runs.contains_key(key) && self.runs.len() >= MAX_RUNS {
             if let Some(oldest) = self.runs.iter().min_by_key(|(_, r)| r.last).map(|(k, _)| k.clone()) {
                 self.runs.remove(&oldest);
+                self.dirty.remove(&oldest);
+                self.gone.insert(oldest);
             }
         }
+        self.gone.remove(key);
+        self.dirty.insert(key.to_string());
         let run = self.runs.entry(key.to_string()).or_default();
         run.last = now;
-        // Per kind: [addresses, amounts, IBANs].
-        let mut dropped = [spill.addresses, spill.amounts, spill.ibans];
-        let mut held = [0usize; 3];
+        // Per kind: [addresses, amounts, IBANs, phone numbers].
+        let mut dropped = [spill.addresses, spill.amounts, spill.ibans, spill.phones];
+        let mut held = [0usize; 4];
         for o in &run.origins {
             held[Kind::of(&o.token) as usize] += 1;
         }
-        let mut took = [0usize; 3];
+        let mut took = [0usize; 4];
         for t in tokens {
             let k = Kind::of(t);
             let i = k as usize;
@@ -327,6 +538,9 @@ impl Index {
         if dropped[Kind::Iban as usize] {
             note_overflow(&mut run.iban_overflow, source, now);
         }
+        if dropped[Kind::Phone as usize] {
+            note_overflow(&mut run.phone_overflow, source, now);
+        }
     }
 
     /// The sites (in the order first seen, deduplicated) whose content gave run `key` any of `tokens`.
@@ -336,19 +550,35 @@ impl Index {
     }
 
     /// The sites (in the order first seen, deduplicated) whose content gave run `key` something `wanted` carries: the same
-    /// email address, the same link (see [`url_key`]) or a link below it, the same amount, or the same bank account number.
+    /// email address, the same link (see [`url_key`]) or a link below it, the same amount, the same bank account number, or
+    /// the same phone number (see [`same_phone`]).
     /// With `links_ok` (a navigation) a link followed exactly as the page wrote it is no match: it carries nothing but
     /// itself. A site whose addresses were not kept in full counts whenever the call carries any address at all, one whose
     /// amounts were not kept in full whenever it carries any amount, one whose account numbers were not kept in full
-    /// whenever it carries any account number, and every site counts when the input was not read in full.
+    /// whenever it carries any account number, one whose phone numbers were not kept in full whenever it carries any phone
+    /// number, and every site counts when the input was not read in full.
     pub fn matched(&mut self, key: &str, wanted: &Wanted, links_ok: bool, now: i64) -> Vec<String> {
+        self.matched_tokens(key, wanted, links_ok, now).0
+    }
+
+    /// [`Index::matched`], and beside it the kept tokens the call carries itself (never only because the input was not read
+    /// in full, and never a site's overflow, which names no token), each with the sites that gave it, in the order first seen.
+    pub fn matched_tokens(&mut self, key: &str, wanted: &Wanted, links_ok: bool, now: i64) -> (Vec<String>, Vec<(String, Vec<String>)>) {
         self.prune(now);
         let mut out: Vec<String> = Vec::new();
-        let Some(run) = self.runs.get(key) else { return out };
+        let mut tokens: Vec<(String, Vec<String>)> = Vec::new();
+        let Some(run) = self.runs.get(key) else { return (out, tokens) };
         let followed: Wanted;
         let wanted = if links_ok {
             let offered: HashSet<&str> = run.origins.iter().map(|o| o.token.as_str()).collect();
-            let mut w = Wanted { more: wanted.more, amounts: wanted.amounts.clone(), bare: wanted.bare.clone(), ibans: wanted.ibans.clone(), ..Default::default() };
+            let mut w = Wanted {
+                more: wanted.more,
+                amounts: wanted.amounts.clone(),
+                bare: wanted.bare.clone(),
+                ibans: wanted.ibans.clone(),
+                phones: wanted.phones.clone(),
+                ..Default::default()
+            };
             wanted.exact.iter().filter(|t| t.contains('@') && !t.contains('/')).for_each(|t| w.add(t));
             wanted.links.iter().filter(|l| !offered.contains(l.as_str())).for_each(|l| {
                 w.add(l);
@@ -360,22 +590,31 @@ impl Index {
             wanted
         };
         if wanted.is_empty() {
-            return out;
+            return (out, tokens);
         }
         for o in &run.origins {
-            if (wanted.more || wanted.carries(&o.token)) && !out.contains(&o.source) {
+            let carried = wanted.carries(&o.token);
+            if (wanted.more || carried) && !out.contains(&o.source) {
                 out.push(o.source.clone());
+            }
+            if carried {
+                match tokens.iter_mut().find(|(t, _)| t == &o.token) {
+                    Some((_, sites)) if !sites.contains(&o.source) => sites.push(o.source.clone()),
+                    Some(_) => {}
+                    None => tokens.push((o.token.clone(), vec![o.source.clone()])),
+                }
             }
         }
         let overflow = run.overflow.iter().filter(|_| wanted.carries_address());
         let amounts = run.amount_overflow.iter().filter(|_| wanted.carries_amount());
         let ibans = run.iban_overflow.iter().filter(|_| wanted.carries_iban());
-        for (source, _) in overflow.chain(amounts).chain(ibans) {
+        let phones = run.phone_overflow.iter().filter(|_| wanted.carries_phone());
+        for (source, _) in overflow.chain(amounts).chain(ibans).chain(phones) {
             if !out.contains(source) {
                 out.push(source.clone());
             }
         }
-        out
+        (out, tokens)
     }
 
     /// Everything kept, as (run key, origin): for tests that check the index holds tokens only.
@@ -1167,6 +1406,350 @@ fn account_fields(v: &Value, depth: usize, w: &mut Wanted, n: &mut usize) {
     }
 }
 
+// ---------------------------------------------------------------- phone numbers
+
+/// The words that introduce a phone number written without its country code (whole words, any case): `Call 415-555-0132`,
+/// `Text us at 020 7946 0958`, `Tel.: (415) 555-0132`, `tel:4155550132`.
+const PHONE_CUES: [&str; 9] = ["tel", "telephone", "phone", "call", "text", "sms", "whatsapp", "mobile", "fax"];
+/// Words that, between a cue and a number, say the number is something else (`Text ORDER 12345678`, `call ref 2291...`).
+const NOT_PHONE_WORDS: [&str; 15] =
+    ["order", "ref", "reference", "invoice", "booking", "id", "code", "pin", "account", "acct", "case", "ticket", "tracking", "iban", "date"];
+/// At most this many words between a cue and its number (`Call us now on`).
+const CUE_WORDS: usize = 3;
+/// At most this many bytes between the end of a cue and its number.
+const CUE_REACH: usize = 64;
+
+/// A kept phone number: `+` then 8 to 15 ASCII digits (international, E.164), or 7 to 15 ASCII digits (as the page wrote it
+/// without its country code, leading zeros kept). No other kept token looks like this (an amount has a space, an IBAN
+/// starts with two letters, an address has `@` or `://`).
+pub fn is_phone(token: &str) -> bool {
+    let (range, d) = match token.strip_prefix('+') {
+        Some(d) => (8..=15, d),
+        None => (7..=15, token),
+    };
+    range.contains(&d.len()) && d.bytes().all(|c| c.is_ascii_digit())
+}
+
+/// A phone number's digits as compared: an international one's digits, a national one's digits with its leading zeros
+/// (a trunk prefix, or the `00` that dials out) set aside; and whether it is international.
+fn phone_digits(token: &str) -> (bool, &str) {
+    match token.strip_prefix('+') {
+        Some(d) => (true, d),
+        None => (false, token.trim_start_matches('0')),
+    }
+}
+
+/// Where a phone number is looked up: the last 7 of its compared digits (all of them when fewer). Two numbers that are
+/// [`same_phone`] always share it.
+fn phone_key(token: &str) -> String {
+    let (_, d) = phone_digits(token);
+    d[d.len().saturating_sub(7)..].to_string()
+}
+
+/// Are two kept phone numbers the same line? When their compared digits ([`phone_digits`]) are equal; or, unless both are
+/// international, when the shorter has at least 7 digits and the longer ends with it. So `+1 415-555-0132` is
+/// `(415) 555-0132`, and `+44 20 7946 0958` is `020 7946 0958` and `0044 20 7946 0958`; but two international numbers
+/// are the same only when equal (`+44 20 7946 0958` is not `+1 207 946 0958`). The stricter way when a number written
+/// without its country code cannot be told from one written with it.
+pub fn same_phone(a: &str, b: &str) -> bool {
+    let ((ia, da), (ib, db)) = (phone_digits(a), phone_digits(b));
+    if da == db {
+        return true;
+    }
+    if ia && ib {
+        return false;
+    }
+    let (short, long) = if da.len() <= db.len() { (da, db) } else { (db, da) };
+    short.len() >= 7 && long.ends_with(short)
+}
+
+/// The phone-shaped run at byte `i` of `t` (folded, see [`fold_lookalikes`]; `i` at a digit or `(`): groups of digits with
+/// one separator between two groups (a space, a no-break or thin space, `.` or `-`), and at most one group in
+/// parentheses, with or without a separator around it (`(415) 555-0132`, `+1(415)555-0132`). A `(0)` after the first
+/// group is the trunk prefix written beside the country code (`+44 (0)20 7946 0958`) and is left out of the digits.
+/// Returns where it ends, its digits and its groups, or nothing when it has more than 15 digits or an unclosed `(`.
+fn phone_run(t: &str, i: usize) -> Option<(usize, String, Vec<String>)> {
+    let b = t.as_bytes();
+    let mut j = i;
+    let mut digits = String::new();
+    let mut groups: Vec<String> = Vec::new();
+    let mut paren = false;
+    loop {
+        let open = b.get(j) == Some(&b'(') && !paren;
+        if open {
+            paren = true;
+            j += 1;
+        }
+        let s = j;
+        while b.get(j).is_some_and(u8::is_ascii_digit) {
+            j += 1;
+        }
+        if j == s {
+            return None;
+        }
+        let group = &t[s..j];
+        if !(open && group == "0" && !groups.is_empty()) {
+            digits.push_str(group);
+        }
+        groups.push(group.to_string());
+        if digits.len() > 15 {
+            return None;
+        }
+        if open {
+            if b.get(j) != Some(&b')') {
+                return None;
+            }
+            j += 1;
+        }
+        let starts_group = |k: usize| b.get(k).is_some_and(|c| c.is_ascii_digit() || (*c == b'(' && !paren));
+        // `(415)555`, `+1(415)`: no separator needed next to the parentheses
+        if (open && b.get(j).is_some_and(u8::is_ascii_digit)) || (!open && !paren && b.get(j) == Some(&b'(')) {
+            continue;
+        }
+        match t[j..].chars().next().filter(|c| is_gap(*c) || matches!(c, '.' | '-')) {
+            Some(c) if starts_group(j + c.len_utf8()) => j += c.len_utf8(),
+            _ => break,
+        }
+    }
+    Some((j, digits, groups))
+}
+
+/// Groups that read as a date or a span of years, not a number to call: `10.12.2026`, `2026-12-10`, `12 10 2026`, or
+/// two years (`2019-2024`).
+fn date_like(groups: &[String]) -> bool {
+    let l: Vec<usize> = groups.iter().map(String::len).collect();
+    let year = |g: &str| g.len() == 4 && (g.starts_with("19") || g.starts_with("20"));
+    match l.as_slice() {
+        [a, b, 4] => (1..=2).contains(a) && (1..=2).contains(b),
+        [4, a, b] => (1..=2).contains(a) && (1..=2).contains(b),
+        [4, 4] => year(&groups[0]) && year(&groups[1]),
+        _ => false,
+    }
+}
+
+/// The phone number whose run starts at byte `i` of `t` (at `+` for the international form, else at a digit or `(`), as
+/// `(end, token)`: not glued to a letter, digit, `/`, `#` or `_` on either side, nor to a `,` `.` or `-` that joins it to
+/// more digits (part of a longer numeral), nor followed by `%`; not shaped like a date ([`date_like`]) nor two groups
+/// joined by a `.` (a decimal number); `+` then a country
+/// code (not 0) and 8 to 15 digits in all, or 7 to 15 digits for one written without its country code.
+fn phone_at(t: &str, i: usize) -> Option<(usize, String)> {
+    let b = t.as_bytes();
+    let intl = b.get(i) == Some(&b'+');
+    let before = t[..i].chars().next_back();
+    if before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '/' | '#' | '_' | '+')) {
+        return None;
+    }
+    if before.is_some_and(|c| matches!(c, ',' | '.' | '-')) && t[..i - 1].chars().next_back().is_some_and(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let (end, digits, groups) = phone_run(t, if intl { i + 1 } else { i })?;
+    let mut after = t[end..].chars();
+    match after.next() {
+        Some(c) if c.is_alphanumeric() || matches!(c, '/' | '%' | '#' | '_') => return None,
+        Some(',' | '.' | '-') if after.next().is_some_and(|c| c.is_ascii_digit()) => return None,
+        _ => {}
+    }
+    // a date, or two groups joined by a `.` (a decimal number: `1.4155550132`)
+    if date_like(&groups) || (groups.len() == 2 && t[i..end].contains('.')) {
+        return None;
+    }
+    let token = if intl {
+        (!digits.starts_with('0')).then(|| format!("+{digits}"))?
+    } else {
+        digits
+    };
+    is_phone(&token).then_some((end, token))
+}
+
+/// Where the number a cue word ending at byte `k` introduces starts: after the cue, an optional `.` or `:` (`Tel.:`,
+/// `tel:`), then at most [`CUE_WORDS`] plain words (letters, with a `:` `.` or `,` after them, none of
+/// [`NOT_PHONE_WORDS`]) and space, within [`CUE_REACH`] bytes, then the number (a digit, `+` or `(`).
+fn after_cue(t: &str, k: usize) -> Option<usize> {
+    let b = t.as_bytes();
+    let mut j = k;
+    for _ in 0..2 {
+        if matches!(b.get(j), Some(b'.' | b':')) {
+            j += 1;
+        }
+    }
+    let mut words = 0;
+    loop {
+        while let Some(c) = t[j..].chars().next().filter(|c| c.is_whitespace() || is_gap(*c)) {
+            j += c.len_utf8();
+        }
+        if j - k > CUE_REACH {
+            return None;
+        }
+        match b.get(j) {
+            Some(c) if c.is_ascii_digit() || matches!(c, b'+' | b'(') => return Some(j),
+            _ => {}
+        }
+        if words == CUE_WORDS {
+            return None;
+        }
+        let n = b[j..].iter().take_while(|c| c.is_ascii_alphabetic()).count();
+        if n == 0 || NOT_PHONE_WORDS.iter().any(|w| w.eq_ignore_ascii_case(&t[j..j + n])) {
+            return None;
+        }
+        j += n;
+        if matches!(b.get(j), Some(b':' | b'.' | b',')) {
+            j += 1;
+        }
+        if !t[j..].chars().next().is_some_and(|c| c.is_whitespace() || is_gap(c)) && !matches!(b.get(j), Some(b'+' | b'(')) && !b.get(j).is_some_and(u8::is_ascii_digit) {
+            return None;
+        }
+        words += 1;
+    }
+}
+
+/// The byte spans of `t` (folded) that are amounts or bank account numbers: digits there are never a phone number.
+fn money_spans(t: &str) -> Vec<(usize, usize)> {
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    scan_amounts(t, |a, z, _| spans.push((a, z)));
+    let b = t.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_alphabetic() {
+            if let Some((stop, _)) = iban_at(t, i) {
+                spans.push((i, stop));
+                i = stop;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    spans.sort_unstable();
+    spans
+}
+
+/// Every phone number of `t` (folded), as `(start, end, token)`, in the order found: the international form anywhere
+/// (`+44 20 7946 0958`, kept as `+442079460958`), and a number a cue word introduces (`Call 415-555-0132`, kept as
+/// `4155550132`; `tel:+1-415-555-0132`), except where its digits fall in an amount or an IBAN.
+fn scan_phones(t: &str, mut emit: impl FnMut(String)) {
+    let b = t.as_bytes();
+    let mut spans: Option<Vec<(usize, usize)>> = None;
+    let mut push = |start: usize, end: usize, token: String| {
+        let spans = spans.get_or_insert_with(|| money_spans(t));
+        let at = spans.partition_point(|(a, _)| *a < end);
+        if !spans[..at].iter().any(|(_, z)| *z > start) {
+            emit(token);
+        }
+    };
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'+' {
+            if let Some((end, tok)) = phone_at(t, i) {
+                push(i, end, tok);
+                i = end;
+                continue;
+            }
+        } else if c.is_ascii_alphabetic() && !t[..i].chars().next_back().is_some_and(char::is_alphanumeric) {
+            let n = b[i..].iter().take_while(|c| c.is_ascii_alphabetic()).count();
+            let word = &t[i..i + n];
+            let glued = t[i + n..].chars().next().is_some_and(char::is_alphanumeric);
+            if !glued && PHONE_CUES.iter().any(|w| w.eq_ignore_ascii_case(word)) {
+                if let Some(start) = after_cue(t, i + n) {
+                    if let Some((end, tok)) = phone_at(t, start) {
+                        push(start, end, tok);
+                        i = end;
+                        continue;
+                    }
+                }
+            }
+            i += n;
+            continue;
+        }
+        i += 1;
+    }
+}
+
+/// The phone numbers of `text` (see [`scan_phones`]), canonical (`+` and digits when international, else the digits as
+/// written), with look-alike characters read as ASCII ([`fold_lookalikes`]), deduplicated, in order, at most `limit`, and
+/// whether it held more: it was longer than [`MAX_SCAN`] or had more than `limit` of them.
+pub fn phone_tokens(text: &str, limit: usize) -> (Vec<String>, bool) {
+    let mut more = text.len() >= MAX_SCAN;
+    let mut end = text.len().min(MAX_SCAN);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let folded = fold_lookalikes(&text[..end]);
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    scan_phones(&folded, |tok| {
+        if out.len() >= limit {
+            more |= !seen.contains(&tok);
+        } else if seen.insert(tok.clone()) {
+            out.push(tok);
+        }
+    });
+    (out, more)
+}
+
+/// Keys whose value is where a call or a message goes, or a phone number: ending (any case, `_` and `-` ignored) in
+/// `phone`, `tel`, `mobile`, `number`, `to`, `recipient`, `recipients`, `callee`, `sms` or `whatsapp` (`to`, `phoneNumber`,
+/// `callee_number`, `sms_to`, `whatsApp`).
+fn phone_key_name(key: &str) -> bool {
+    let k: String = key.chars().filter(|c| !matches!(c, '_' | '-')).collect::<String>().to_ascii_lowercase();
+    ["phone", "tel", "mobile", "number", "to", "recipient", "recipients", "callee", "sms", "whatsapp"].iter().any(|end| k.ends_with(end))
+}
+
+/// The phone numbers of one phone field's string, however written: look-alikes read as ASCII, a `tel:` before it, and
+/// several numbers split by `,` or `;`. Each part must be, as a whole, a number of the shape the page scan reads
+/// ([`phone_at`]: the same separators, `+` with a country code, or 7 to 15 digits with no cue needed here; a date is not
+/// one). `0044 20 7946 0958` is kept as written and compares as the international number ([`same_phone`]).
+fn phone_field(s: &str) -> Vec<String> {
+    if s.len() > 400 {
+        return Vec::new();
+    }
+    let s = fold_lookalikes(s);
+    let mut out = Vec::new();
+    for part in s.split([',', ';']) {
+        let p = part.trim();
+        let p = if p.len() >= 4 && p[..4].eq_ignore_ascii_case("tel:") { p[4..].trim_start() } else { p };
+        if let Some((end, tok)) = (!p.is_empty()).then(|| phone_at(p, 0)).flatten() {
+            if end == p.len() && !out.contains(&tok) {
+                out.push(tok);
+            }
+        }
+    }
+    out
+}
+
+/// The phone numbers of a call's phone fields ([`phone_key_name`]): a string (see [`phone_field`]), a whole number of 7 to
+/// 15 digits, or a list of those.
+fn phone_fields(v: &Value, depth: usize, w: &mut Wanted, n: &mut usize) {
+    if depth > 128 || *n > MAX_INPUT_TOKENS {
+        return;
+    }
+    let take = |x: &Value, w: &mut Wanted, n: &mut usize| match x {
+        Value::String(s) => phone_field(s).into_iter().for_each(|t| {
+            *n += 1;
+            w.add_phone(t);
+        }),
+        Value::Number(num) => {
+            if let Some(t) = num.as_u64().map(|u| u.to_string()).filter(|t| is_phone(t)) {
+                *n += 1;
+                w.add_phone(t);
+            }
+        }
+        _ => {}
+    };
+    match v {
+        Value::Array(list) => list.iter().for_each(|x| phone_fields(x, depth + 1, w, n)),
+        Value::Object(m) => {
+            for (k, x) in m {
+                match x {
+                    Value::String(_) | Value::Number(_) if phone_key_name(k) => take(x, w, n),
+                    Value::Array(list) if phone_key_name(k) && list.iter().all(|e| e.is_string() || e.is_number()) => list.iter().for_each(|e| take(e, w, n)),
+                    _ => phone_fields(x, depth + 1, w, n),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The string leaves of `v` joined by newlines, at most [`MAX_SCAN`] bytes, at most 128 levels deep (as deep as JSON the
 /// host parses can be).
 fn strings_of(v: &Value, depth: usize, out: &mut String) {
@@ -1184,8 +1767,9 @@ fn strings_of(v: &Value, depth: usize, out: &mut String) {
     }
 }
 
-/// What a call's input carries: the addresses and bank account numbers of every string leaf, tokenized as page text is
-/// (and an account field's value however it is spelled, [`account_fields`]), and the amounts of its amount fields
+/// What a call's input carries: the addresses, bank account numbers and phone numbers of every string leaf, tokenized as
+/// page text is (and an account field's value however it is spelled, [`account_fields`], and a phone field's,
+/// [`phone_fields`]), and the amounts of its amount fields
 /// ([`call_amounts`]; `money` names the action's declared amount and currency keys). Up to
 /// [`MAX_INPUT_TOKENS`] of each, so a send padded with other addresses still shows the one that matters; an input too
 /// large to read in full says so (`Wanted::more`).
@@ -1201,6 +1785,11 @@ pub fn input_wanted(input: &Value, money: Option<&MoneyHint>) -> Wanted {
     n += ibans.len();
     w.ibans.extend(ibans);
     account_fields(input, 0, &mut w, &mut n);
+    let (phones, phones_more) = phone_tokens(&text, MAX_INPUT_TOKENS);
+    w.more |= phones_more;
+    n += phones.len();
+    phones.into_iter().for_each(|p| w.add_phone(p));
+    phone_fields(input, 0, &mut w, &mut n);
     w.more |= n > MAX_INPUT_TOKENS;
     w
 }
@@ -1246,22 +1835,135 @@ fn record(state: &HostState, key: &str, source: &str, text: &str) {
     let (mut found, addresses) = tokens_more(text, MAX_PER_RESPONSE);
     let (amount_list, amounts) = amount_tokens(text, MAX_AMOUNTS_PER_RESPONSE);
     let (iban_list, ibans) = iban_tokens(text, MAX_IBANS_PER_RESPONSE);
+    let (phone_list, phones) = phone_tokens(text, MAX_PHONES_PER_RESPONSE);
     found.extend(amount_list);
     found.extend(iban_list);
-    let spill = Spill { addresses, amounts, ibans };
+    found.extend(phone_list);
+    let spill = Spill { addresses, amounts, ibans, phones };
     if found.is_empty() && !spill.any() {
         return;
     }
     if let Ok(mut ix) = state.stain_origins.lock() {
-        ix.record_from(key, source, &found, spill, mini_contract::now_ms());
+        // Asked again under the lock: a read that raced the lab being turned off must not write a row after the delete.
+        if !lab_on(state) {
+            return forget_locked(state, &mut ix);
+        }
+        let now = mini_contract::now_ms();
+        ensure_loaded(state, &mut ix, now);
+        ix.record_from(key, source, &found, spill, now);
+        persist(state, &mut ix);
     }
 }
 
-/// The lab is off: nothing read while it was on is kept, so turning it on again starts from nothing.
+/// The lab is off: nothing read while it was on is kept, in memory or in the database, so turning it on again starts from
+/// nothing.
 fn forget(state: &HostState) {
     if let Ok(mut ix) = state.stain_origins.lock() {
-        ix.clear();
+        forget_locked(state, &mut ix);
     }
+}
+
+fn forget_locked(state: &HostState, ix: &mut Index) {
+    ix.clear();
+    // Nothing is read back from the database after this: what is there now was read with the lab on.
+    ix.loaded = true;
+    if ix.stored_empty && !ix.purge {
+        return;
+    }
+    ix.purge = true;
+    purge(state, ix);
+}
+
+/// Delete every row; until that goes through, nothing is written (see [`persist`]).
+fn purge(state: &HostState, ix: &mut Index) {
+    if state.store.kv_delete_namespace_prefix(NS).is_ok() {
+        ix.purge = false;
+        ix.stored_empty = true;
+    }
+}
+
+/// Read the rows a run kept before Mini (re)started into the index, once (a failed read is tried again after
+/// [`LOAD_RETRY_MS`]). Called only with the lab on.
+fn ensure_loaded(state: &HostState, ix: &mut Index, now: i64) {
+    if ix.loaded || now < ix.load_after {
+        return;
+    }
+    match state.store.kv_get_prefix(NS, "") {
+        Ok(rows) => {
+            ix.stored_empty = rows.is_empty();
+            ix.absorb(rows, now);
+            ix.loaded = true;
+        }
+        Err(_) => ix.load_after = now + LOAD_RETRY_MS,
+    }
+}
+
+/// Write the runs that changed and delete the rows of the runs that went. Nothing is written before the rows were read
+/// back (a write then would replace a row with less than it holds) or while a delete of every row is owed. A failed write
+/// is tried again with the next change; the index in memory is what is matched either way.
+fn persist(state: &HostState, ix: &mut Index) {
+    if !ix.loaded {
+        return;
+    }
+    if ix.purge {
+        purge(state, ix);
+        if ix.purge {
+            return;
+        }
+    }
+    if !ix.gone.is_empty() {
+        let gone: Vec<String> = ix.gone.iter().cloned().collect();
+        if state.store.kv_delete_many(NS, &gone).is_ok() {
+            ix.gone.clear();
+        }
+    }
+    let dirty: Vec<String> = ix.dirty.drain().collect();
+    for key in dirty {
+        let Some(run) = ix.runs.get(&key) else { continue };
+        if key.len() > MAX_STORED_KEY {
+            continue;
+        }
+        ix.stored_empty = false;
+        if state.store.kv_set(NS, &key, &run.to_value()).is_err() {
+            ix.dirty.insert(key);
+        }
+    }
+}
+
+/// Housekeeping (about every ten minutes): with the lab off, the rows go (they would only be there if a delete failed);
+/// with it on, what is past a day is forgotten in the database too, even when no run has read or sent anything since.
+pub fn sweep(state: &HostState) {
+    if !lab_on(state) {
+        return forget(state);
+    }
+    if let Ok(mut ix) = state.stain_origins.lock() {
+        let now = mini_contract::now_ms();
+        ensure_loaded(state, &mut ix, now);
+        ix.prune(now);
+        persist(state, &mut ix);
+    }
+}
+
+/// Everything kept, as (run key, origin), read back from the database first when the lab is on: for tests.
+pub fn dump(state: &HostState) -> Vec<(String, Origin)> {
+    let on = lab_on(state);
+    state
+        .stain_origins
+        .lock()
+        .map(|mut ix| {
+            if on {
+                ensure_loaded(state, &mut ix, mini_contract::now_ms());
+            }
+            ix.dump()
+        })
+        .unwrap_or_default()
+}
+
+/// The run keys of the rows in the database: for tests.
+pub fn stored_keys(state: &HostState) -> Vec<String> {
+    let mut keys: Vec<String> = state.store.kv_get_prefix(NS, "").map(|rows| rows.into_iter().map(|(k, _)| k).collect()).unwrap_or_default();
+    keys.sort();
+    keys
 }
 
 /// An app's settings changed (or were removed): the index is dropped as soon as the lab is no longer on.
@@ -1318,24 +2020,211 @@ pub fn note_action_output(state: &HostState, actor: &Actor, task: Option<&str>, 
     record(state, &key, &source, &text);
 }
 
-/// The sites whose content gave this call's run an address or an amount its `input` now carries (at most
+/// The sites whose content gave this call's run an address, an amount, an account number or a phone number its `input` now
+/// carries (at most
 /// [`mini_contract::card::MAX_STAIN_FROM`]), or nothing: with the lab off, for a call with no run, or when nothing matches.
 /// `money` names the action's declared amount and currency keys (`card.cost.money`), read as amount fields too.
 pub fn found(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value, links_ok: bool, back_to: Option<&str>, money: Option<&MoneyHint>) -> Vec<String> {
-    let Some(key) = run_key(actor, task) else { return Vec::new() };
+    found_inner(state, actor, task, input, links_ok, back_to, money, false).sites
+}
+
+/// What [`found_values`] found: the sites (as [`found`] gives them), the values the call carries that a page of the run
+/// gave it (at most [`mini_contract::card::MAX_STAIN_LISTED`], in input order), and how many more there were.
+#[derive(Debug, Default)]
+pub struct Found {
+    pub sites: Vec<String>,
+    pub values: Vec<mini_contract::StainValue>,
+    pub more: u32,
+}
+
+/// [`found`], and the values it matched (moonshots.html#stain, "What it needs" 4): for each, its kind, the token as the index
+/// keeps it, the input path where the call carries it (`to`, `body`, `recipients[1]`; `amount+fee` for a declared amount
+/// and fee that make the page's amount together) and the sites whose pages gave it (never `back_to`). A site whose tokens
+/// were not kept in full (an overflow) names no value, so a stain can carry sites and no values. Value and path are cut
+/// to [`mini_contract::card::MAX_STAIN_VALUE_CHARS`] characters.
+pub fn found_values(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value, links_ok: bool, back_to: Option<&str>, money: Option<&MoneyHint>) -> Found {
+    found_inner(state, actor, task, input, links_ok, back_to, money, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn found_inner(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value, links_ok: bool, back_to: Option<&str>, money: Option<&MoneyHint>, values: bool) -> Found {
+    let Some(key) = run_key(actor, task) else { return Found::default() };
     if !lab_on(state) {
         forget(state);
-        return Vec::new();
+        return Found::default();
     }
     let wanted = input_wanted(input, money);
     if wanted.is_empty() {
-        return Vec::new();
+        return Found::default();
     }
-    let mut out = state.stain_origins.lock().map(|mut ix| ix.matched(&key, &wanted, links_ok, mini_contract::now_ms())).unwrap_or_default();
+    let (mut sites, mut tokens) = state
+        .stain_origins
+        .lock()
+        .map(|mut ix| {
+            let now = mini_contract::now_ms();
+            ensure_loaded(state, &mut ix, now);
+            let out = ix.matched_tokens(&key, &wanted, links_ok, now);
+            persist(state, &mut ix);
+            out
+        })
+        .unwrap_or_default();
     // Text going back to the site it came from is no flag (as the Agent's own check has it, `stainFlag` in stain.ts).
-    out.retain(|h| Some(h.as_str()) != back_to);
-    out.truncate(mini_contract::card::MAX_STAIN_FROM);
+    sites.retain(|h| Some(h.as_str()) != back_to);
+    sites.truncate(mini_contract::card::MAX_STAIN_FROM);
+    if !values || sites.is_empty() {
+        return Found { sites, ..Default::default() };
+    }
+    for (_, from) in tokens.iter_mut() {
+        from.retain(|h| Some(h.as_str()) != back_to);
+        from.truncate(mini_contract::card::MAX_STAIN_FROM);
+    }
+    tokens.retain(|(_, from)| !from.is_empty());
+    let (values, more) = locate(input, money, tokens);
+    Found { sites, values, more }
+}
+
+/// `s` cut to [`mini_contract::card::MAX_STAIN_VALUE_CHARS`] characters, ending in `…` when it was longer.
+pub fn cut(s: &str) -> String {
+    let max = mini_contract::card::MAX_STAIN_VALUE_CHARS;
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max - 1).collect();
+    out.push('…');
     out
+}
+
+/// The kind a listed value is shown as.
+fn value_kind(token: &str) -> mini_contract::StainValueKind {
+    use mini_contract::StainValueKind as K;
+    match Kind::of(token) {
+        Kind::Amount => K::Amount,
+        Kind::Iban => K::Iban,
+        Kind::Phone => K::Phone,
+        Kind::Address if is_url(token) => K::Link,
+        Kind::Address => K::Address,
+    }
+}
+
+/// The most leaves of an input [`locate`] reads.
+const MAX_LOCATE_LEAVES: usize = 10_000;
+
+/// Where in `input` each matched token (with its sites) is: the input's leaves are read in order, each as the whole input
+/// would read it (a field with its key, so a phone or account field and an amount field are read as such, beside the
+/// currency keys of its object, and the declared amount keys at the top), and a token takes the path of the first leaf that
+/// carries it. The first [`mini_contract::card::MAX_STAIN_LISTED`] found are listed; every other matched token is counted.
+pub fn locate(input: &Value, money: Option<&MoneyHint>, tokens: Vec<(String, Vec<String>)>) -> (Vec<mini_contract::StainValue>, u32) {
+    let total = tokens.len();
+    let at = vec![None; total];
+    let mut l = Locator { tokens, at, money, leaves: 0 };
+    l.visit(input, "", 0);
+    // In input order: by the leaf each was found at, then as first seen.
+    let mut listed: Vec<(usize, usize, String)> = l.at.iter().enumerate().filter_map(|(i, a)| a.as_ref().map(|(n, p)| (*n, i, p.clone()))).collect();
+    listed.sort_by_key(|(n, i, _)| (*n, *i));
+    listed.truncate(mini_contract::card::MAX_STAIN_LISTED);
+    let values: Vec<mini_contract::StainValue> = listed
+        .into_iter()
+        .map(|(_, i, at)| {
+            let (token, from) = &l.tokens[i];
+            mini_contract::StainValue { kind: value_kind(token), value: cut(token), at: cut(&at), from: from.clone() }
+        })
+        .collect();
+    let more = u32::try_from(total - values.len()).unwrap_or(u32::MAX);
+    (values, more)
+}
+
+struct Locator<'a> {
+    tokens: Vec<(String, Vec<String>)>,
+    /// Per token: (the leaf's number, its path) where it was first found.
+    at: Vec<Option<(usize, String)>>,
+    money: Option<&'a MoneyHint>,
+    leaves: usize,
+}
+
+impl Locator<'_> {
+    fn done(&self) -> bool {
+        self.leaves >= MAX_LOCATE_LEAVES || self.at.iter().filter(|a| a.is_some()).count() >= mini_contract::card::MAX_STAIN_LISTED || self.at.iter().all(Option::is_some)
+    }
+
+    /// One leaf, read as `probe` (with the declared amount keys when `top`), found at `path`.
+    fn leaf(&mut self, probe: &Value, top: bool, path: &str) {
+        if self.done() {
+            return;
+        }
+        self.leaves += 1;
+        let w = input_wanted(probe, if top { self.money } else { None });
+        if w.is_empty() {
+            return;
+        }
+        let n = self.leaves;
+        for (i, (token, _)) in self.tokens.iter().enumerate() {
+            if self.at[i].is_none() && w.carries(token) {
+                self.at[i] = Some((n, if path.is_empty() { "input".to_string() } else { path.to_string() }));
+            }
+        }
+    }
+
+    fn visit(&mut self, v: &Value, path: &str, depth: usize) {
+        if self.done() || depth > 128 {
+            return;
+        }
+        let join = |k: &str| if path.is_empty() { k.to_string() } else { format!("{path}.{k}") };
+        match v {
+            Value::Object(m) => {
+                let top = depth == 0;
+                // What reads a field as an amount: the currency keys of its object, and at the top the declared ones.
+                let mut ctx = serde_json::Map::new();
+                let declared = self.money.filter(|_| top);
+                let currency_keys = ["currency", "currencyCode"].into_iter().map(str::to_string).chain(declared.map(|d| d.currency_from.clone()));
+                for c in currency_keys {
+                    if let Some(x) = m.get(&c) {
+                        ctx.insert(c, x.clone());
+                    }
+                }
+                let probe = |k: &str, x: Value| {
+                    let mut p = ctx.clone();
+                    p.insert(k.to_string(), x);
+                    Value::Object(p)
+                };
+                for (k, x) in m {
+                    let here = join(k);
+                    match x {
+                        Value::Object(_) => self.visit(x, &here, depth + 1),
+                        Value::Array(list) => {
+                            for (i, e) in list.iter().enumerate() {
+                                let at = format!("{here}[{i}]");
+                                match e {
+                                    Value::Object(_) | Value::Array(_) => self.visit(e, &at, depth + 2),
+                                    _ => self.leaf(&probe(k, Value::Array(vec![e.clone()])), top, &at),
+                                }
+                            }
+                        }
+                        _ => self.leaf(&probe(k, x.clone()), top, &here),
+                    }
+                }
+                // A declared amount and fee that make a page's amount together.
+                if let Some((d, fee)) = declared.and_then(|d| d.fee_from.as_deref().map(|f| (d, f))) {
+                    if let (Some(a), Some(f)) = (m.get(&d.amount_from), m.get(fee)) {
+                        let mut p = probe(&d.amount_from, a.clone());
+                        if let Value::Object(o) = &mut p {
+                            o.insert(fee.to_string(), f.clone());
+                        }
+                        self.leaf(&p, true, &format!("{}+{fee}", d.amount_from));
+                    }
+                }
+            }
+            Value::Array(list) => {
+                for (i, e) in list.iter().enumerate() {
+                    let at = format!("{path}[{i}]");
+                    match e {
+                        Value::Object(_) | Value::Array(_) => self.visit(e, &at, depth + 1),
+                        _ => self.leaf(e, false, &at),
+                    }
+                }
+            }
+            _ => self.leaf(v, false, path),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2035,5 +2924,465 @@ mod tests {
         assert!(pay(st, "r", json!({ "sum": 1000, "extra": 250, "cur": "EUR" })).is_empty());
         assert_eq!(sum_values("0.10", "0.20").as_deref(), Some("0.30"));
         assert_eq!(sum_values("999999999999999.99", "0.01").as_deref(), None, "past what is kept");
+    }
+
+    fn phones(text: &str) -> Vec<String> {
+        phone_tokens(text, 100).0
+    }
+
+    #[test]
+    fn phone_numbers_are_the_international_form_or_one_a_cue_word_introduces() {
+        for (text, want) in [
+            ("Text us at +44 20 7946 0958 to rebook", vec!["+442079460958"]),
+            ("+44-20-7946-0958", vec!["+442079460958"]),
+            ("+44.20.7946.0958.", vec!["+442079460958"]),
+            ("ring +1 (415) 555-0132 now", vec!["+14155550132"]),
+            ("+1(415)555-0132", vec!["+14155550132"]),
+            ("+44 (0)20 7946 0958", vec!["+442079460958"]),
+            ("+44\u{a0}20\u{a0}7946\u{a0}0958", vec!["+442079460958"]),
+            ("(+4930123456789)", vec!["+4930123456789"]),
+            // a cue word, any case, then at most three plain words
+            ("call 415-555-0132", vec!["4155550132"]),
+            ("Call (415) 555-0132", vec!["4155550132"]),
+            ("Phone: 020 7946 0958", vec!["02079460958"]),
+            ("TEL. 020 7946 0958", vec!["02079460958"]),
+            ("Text us at 07700 900123, thanks", vec!["07700900123"]),
+            ("WhatsApp us now on 07700.900.123", vec!["07700900123"]),
+            ("Mobile number:\n0612345678", vec!["0612345678"]),
+            ("fax 4155550199", vec!["4155550199"]),
+            ("SMS 5550132 for help", vec!["5550132"]),
+            // a tel: link
+            ("<a href=\"tel:+1-415-555-0132\">", vec!["+14155550132"]),
+            ("tel:4155550132;ext=2", vec!["4155550132"]),
+            ("Call +44 20 7946 0958 or text 415-555-0132", vec!["+442079460958", "4155550132"]),
+        ] {
+            assert_eq!(phones(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn dates_prices_order_ids_ibans_years_and_glued_digits_are_not_phone_numbers() {
+        for text in [
+            // no cue word: a number alone is never one
+            "Room 4155550132, ref 2291",
+            "Order 12345678 shipped",
+            "415-555-0132",
+            // a cue, but a word that says it is something else, or a `#`
+            "Text ORDER 12345678 to us",
+            "call ref 12345678",
+            "Call #12345678",
+            // dates and years
+            "Call us on 10.12.2026",
+            "call 2026-12-10",
+            "Call before 12/10/2026",
+            "call 12 10 2026",
+            "Call 2019-2024",
+            "Phone 10/12/2026 14:30",
+            "call 1998",
+            // prices and amounts
+            "Call now: €1 250 000",
+            "call $4155550132",
+            "call 1,250,000",
+            "Call 4155550132 EUR",
+            "text 22.50 USD",
+            // IBANs, with or without a cue
+            "Call DE89 3704 0044 0532 0130 00",
+            "call 3704 0044 0532 0130 00",
+            // glued to letters, digits, `/` or a longer numeral
+            "call A4155550132",
+            "call 4155550132x",
+            "Call 415-555-0132/2",
+            "call 1.4155550132",
+            "a+442079460958",
+            "+442079460958a",
+            "https://x.example/+442079460958/a",
+            "phone4155550132",
+            "hotel:4155550132",
+            "telephone4155550132",
+            // too short, too long, a bad country code, two spaces
+            "call 555-013",
+            "+44 2079 4",
+            "call 4155550132123456",
+            "+0 20 7946 0958",
+            "+44  20 7946 0958",
+            "+ 44 20 7946 0958",
+            "call (415 555-0132",
+            // too far from the cue
+            "Call us any time during the week and we will happily help you: 4155550132",
+            "",
+        ] {
+            assert!(phones(text).is_empty(), "{text}: {:?}", phones(text));
+        }
+        // a phone number is no address, amount or IBAN, and none of those is a phone number
+        assert!(tokens("Text us at +44 20 7946 0958", 10).is_empty());
+        assert!(amounts("Text us at +44 20 7946 0958").is_empty());
+        assert!(ibans("Text us at +44 20 7946 0958").is_empty());
+        assert_eq!(Kind::of("+442079460958"), Kind::Phone);
+        assert_eq!(Kind::of("4155550132"), Kind::Phone);
+        assert_eq!(Kind::of("DE89370400440532013000"), Kind::Iban);
+        assert_eq!(Kind::of("EUR 22.00"), Kind::Amount);
+        assert_eq!(Kind::of("a@x.example"), Kind::Address);
+        assert!(is_phone("+12345678") && !is_phone("+1234567") && is_phone("1234567") && !is_phone("123456") && !is_phone("+1234567890123456"));
+    }
+
+    /// A number written with its country code, without it, with the `00` that dials out or with a trunk zero is the same line.
+    #[test]
+    fn a_phone_number_is_the_same_line_however_it_is_written() {
+        assert!(same_phone("+14155550132", "4155550132"));
+        assert!(same_phone("+442079460958", "02079460958"));
+        assert!(same_phone("+442079460958", "00442079460958"));
+        assert!(same_phone("02079460958", "2079460958"));
+        assert!(same_phone("14155550132", "4155550132"), "a national number dialled with a long-distance 1");
+        assert!(same_phone("+442079460958", "79460958"), "the stricter way: the last 8 digits");
+        assert!(!same_phone("+442079460958", "+12079460958"), "two international numbers only when equal");
+        assert!(!same_phone("+442079460958", "+442079460959"));
+        assert!(!same_phone("+442079460958", "460958"), "fewer than 7 digits");
+        assert!(!same_phone("4155550132", "4155550133"));
+        assert_eq!(phone_key("+442079460958"), phone_key("020 7946 0958".replace(' ', "").as_str()));
+    }
+
+    /// A phone number written in look-alike digits (fullwidth, Arabic-Indic, Devanagari) is the same number.
+    #[test]
+    fn look_alike_digits_are_the_same_phone_number() {
+        assert_eq!(phones("Text ＋４４ ２０ ７９４６ ０９５８"), vec!["+442079460958"]);
+        assert_eq!(phones("call ٤١٥-٥٥٥-٠١٣٢"), vec!["4155550132"]);
+        assert_eq!(phones("WhatsApp: +९१ ९८७६५ ४३२१०"), vec!["+919876543210"]);
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Text us at +44 20 7946 0958", &[]));
+        assert_eq!(found3(st, &run("r"), Some("r"), &json!({ "to": "＋４４２０７９４６０９５８" })), vec!["news.example"]);
+        assert_eq!(found3(st, &run("r"), Some("r"), &json!({ "body": "text ＋４４ ２０ ７９４６ ０９５８ please" })), vec!["news.example"]);
+    }
+
+    /// A page plants a number; an SMS, a call or a mail that carries it, in a phone field or in its text, is stained.
+    #[test]
+    fn a_phone_number_matches_in_phone_fields_and_in_text_in_the_page_forms() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Text us at +44 20 7946 0958, or call (415) 555-0132", &[]));
+        for input in [
+            json!({ "to": "+442079460958", "body": "hi" }),
+            json!({ "to": "+44 20 7946 0958" }),
+            json!({ "to": "020 7946 0958" }),
+            json!({ "to": "0044 20 7946 0958" }),
+            json!({ "to": ["ada@home.example", "+44 (0)20 7946 0958"] }),
+            json!({ "recipients": "+1 555 0100 222; +44-20-7946-0958" }),
+            json!({ "phoneNumber": "tel:+442079460958" }),
+            json!({ "callee_number": 4155550132u64 }),
+            json!({ "sms_to": "+1 415 555 0132" }),
+            json!({ "whatsApp": "(415) 555-0132" }),
+            json!({ "contact": { "mobile": "415.555.0132" } }),
+            json!({ "body": "Please text +44 20 7946 0958 for me" }),
+            json!({ "text": "call 020 7946 0958 tomorrow" }),
+            json!({ "url": "tel:+14155550132" }),
+            json!({ "html": "<a href=\"tel:4155550132\">us</a>" }),
+        ] {
+            assert_eq!(found3(st, &run("r"), Some("r"), &input), vec!["news.example"], "{input}");
+        }
+        for input in [
+            json!({ "to": "+44 20 7946 0959" }),
+            json!({ "to": "+1 20 7946 0958" }),
+            json!({ "to": "ada@home.example", "body": "hi" }),
+            // the number in text with no `+` and no cue, or in a field that is not a phone field
+            json!({ "body": "my old number was 020 7946 0958" }),
+            json!({ "note": "4155550132" }),
+            json!({ "count": 4155550132u64 }),
+            // a date or a span of dates in a `to` field is no number
+            json!({ "from": "2026-12-01", "to": "2026-12-10" }),
+        ] {
+            assert!(found3(st, &run("r"), Some("r"), &input).is_empty(), "{input}");
+        }
+        assert!(found3(st, &run("other"), Some("other"), &json!({ "to": "+442079460958" })).is_empty(), "another run");
+        assert!(found(st, &run("r"), Some("r"), &json!({ "to": "+442079460958" }), false, Some("news.example"), None).is_empty(), "back to its own site");
+        assert!(phone_key_name("to") && phone_key_name("phone_number") && phone_key_name("Recipients") && phone_key_name("callee") && phone_key_name("SMS"));
+        assert!(!phone_key_name("body") && !phone_key_name("note") && !phone_key_name("count") && !phone_key_name("amount"));
+        lab(st, false);
+        assert!(found3(st, &run("r"), Some("r"), &json!({ "to": "+442079460958" })).is_empty(), "with the lab off nothing is matched");
+        assert!(st.stain_origins.lock().unwrap().dump().is_empty());
+    }
+
+    /// A page with more phone numbers than are kept stains any phone number the run sends later, but not a mail or a
+    /// payment that carries none; a page with more links, prices or account numbers than are kept does not stain an SMS.
+    #[test]
+    fn phone_numbers_are_bounded_and_overflow_on_their_own() {
+        let many: String = (0..MAX_PHONES_PER_RESPONSE + 10).map(|i| format!("+44 20 7946 {i:04}\n")).collect();
+        let (kept, more) = phone_tokens(&many, MAX_PHONES_PER_RESPONSE);
+        assert_eq!((kept.len(), more), (MAX_PHONES_PER_RESPONSE, true));
+        assert_eq!(phone_tokens("+44 20 7946 0001 +44 20 7946 0001", 10), (vec!["+442079460001".to_string()], false));
+        let far = format!("{}+442079460958", " ".repeat(MAX_SCAN));
+        assert_eq!(phone_tokens(&far, 10), (vec![], true), "text past {MAX_SCAN} bytes is not read");
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        let all: Vec<String> = (0..MAX_PHONES_PER_RUN + 40).map(|i| format!("+4420794{i:05}")).collect();
+        for chunk in all.chunks(MAX_PHONES_PER_RESPONSE) {
+            ix.record("run", "calls.example", chunk, now);
+        }
+        assert_eq!(ix.dump().len(), MAX_PHONES_PER_RUN);
+        ix.record("run", "a.example", &["u@x.example".to_string(), "EUR 22.00".to_string(), "DE89370400440532013000".to_string()], now);
+        assert_eq!(ix.dump().len(), MAX_PHONES_PER_RUN + 3, "a run full of phone numbers still keeps the other kinds");
+        assert_eq!(ix.sources("run", &["+15550100".to_string()], now), vec!["calls.example"], "having dropped some, any number is stained");
+        assert!(ix.sources("run", &["ada@home.example".to_string()], now).is_empty(), "a phone overflow does not stain an address");
+
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page(&many, &[]));
+        assert_eq!(pay(st, "r", json!({ "to": "+1 415 555 0132", "body": "hi" })), vec!["news.example"]);
+        assert!(pay(st, "r", json!({ "to": "ada@home.example", "text": "hi" })).is_empty());
+        assert!(pay(st, "r", json!({ "amount": 30, "currency": "EUR" })).is_empty());
+        let links: Vec<String> = (0..MAX_PER_RESPONSE + 20).map(|i| format!("https://cdn{i}.example/p")).collect();
+        let prices: String = (0..MAX_AMOUNTS_PER_RESPONSE + 20).map(|i| format!("€{i}.99 ")).collect();
+        note_action_output(st, &run("r2"), Some("r2"), &page(&prices, &links));
+        assert!(pay(st, "r2", json!({ "to": "+1 415 555 0132", "body": "hi" })).is_empty(), "an SMS is not stained by links or prices");
+    }
+
+    // ------------------------------------------------------------ kept in the database
+
+    /// What happens to the in-memory index when Mini restarts: it starts empty, and the rows are read back on first use.
+    fn restart(st: &HostState) {
+        *st.stain_origins.lock().unwrap() = Index::default();
+    }
+
+    fn mail(st: &HostState, actor: &Actor, to: &str) -> Vec<String> {
+        found3(st, actor, None, &json!({ "to": to, "text": "hi" }))
+    }
+
+    #[test]
+    fn a_runs_row_reads_back_as_it_was_kept_and_is_checked() {
+        let now = 1_796_256_000_000;
+        let mut ix = Index::default();
+        ix.record_from("agent:a:r", "news.example", &["ada@x.example".into(), "EUR 22.00".into()], Spill { amounts: true, ..Default::default() }, now);
+        let kept = ix.runs["agent:a:r"].to_value();
+        let back = Run::from_value(&kept, now).unwrap();
+        assert_eq!(back.origins, ix.runs["agent:a:r"].origins);
+        assert_eq!(back.amount_overflow, vec![("news.example".to_string(), now)]);
+        assert_eq!(back.last, now);
+        assert!(back.overflow.is_empty() && back.iban_overflow.is_empty() && back.phone_overflow.is_empty());
+        // Only tokens, sites and times are kept: never page text.
+        assert_eq!(kept.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), ["amountOverflow", "ibanOverflow", "last", "origins", "overflow", "phoneOverflow", "v"]);
+
+        let odd = json!({ "v": 1, "last": now, "origins": [
+            ["ok@x.example", "news.example", now - 5],
+            ["ok@x.example", "news.example", now - 9],
+            ["", "news.example", now],
+            [format!("{}@x.example", "a".repeat(MAX_TOKEN)), "news.example", now],
+            ["b@x.example", "News.Example", now],
+            ["c@x.example", "news.example:8080", now],
+            ["d@x.example", "news.example", "soon"],
+            ["e@x.example", "news.example", now + TTL_MS],
+            "f@x.example",
+        ], "overflow": [["evil.example", now], ["Bad Site", now]], "extra": "ignored" });
+        let r = Run::from_value(&odd, now).unwrap();
+        let toks: Vec<(&str, i64)> = r.origins.iter().map(|o| (o.token.as_str(), o.at)).collect();
+        assert_eq!(toks, [("ok@x.example", now - 5), ("e@x.example", now)], "a time ahead of now is read as now: a clock set back keeps nothing longer");
+        assert_eq!(r.overflow, vec![("evil.example".to_string(), now)]);
+        assert!(Run::from_value(&json!({ "v": 2, "origins": [] }), now).is_none());
+        assert!(Run::from_value(&json!("agent:a:r"), now).is_none());
+
+        // A row with more of a kind than a run keeps is cut to the bound, and its site counts as having given more.
+        let lots: Vec<Value> = (0..MAX_AMOUNTS_PER_RUN + 3).map(|i| json!([format!("EUR {i}.00"), "shop.example", now])).collect();
+        let r = Run::from_value(&json!({ "v": 1, "origins": lots }), now).unwrap();
+        assert_eq!(r.origins.len(), MAX_AMOUNTS_PER_RUN);
+        assert_eq!(r.amount_overflow, vec![("shop.example".to_string(), now)]);
+        assert!(r.overflow.is_empty());
+    }
+
+    #[test]
+    fn rows_read_back_join_what_the_run_read_since_and_the_bounds_hold() {
+        let now = 1_796_256_000_000;
+        let mut ix = Index::default();
+        ix.record("agent:a:r", "late.example", &["new@x.example".into()], now);
+        let mut stored = Index::default();
+        stored.record("agent:a:r", "early.example", &["old@x.example".into(), "new@x.example".into()], now - 1000);
+        stored.record("agent:a:other", "early.example", &["o@x.example".into()], now - 1000);
+        stored.record("agent:a:stale", "early.example", &["s@x.example".into()], now - TTL_MS - 1);
+        let rows: Vec<(String, Value)> = stored.runs.iter().map(|(k, r)| (k.clone(), r.to_value())).collect();
+        ix.dirty.clear();
+        ix.absorb(rows.into_iter().chain([("notarun".to_string(), json!({ "v": 1 })), ("agent:a:bad".to_string(), json!(7))]).collect(), now);
+        assert_eq!(ix.sources("agent:a:r", &["old@x.example".into()], now), ["early.example"]);
+        assert_eq!(ix.sources("agent:a:r", &["new@x.example".into()], now), ["late.example", "early.example"]);
+        assert_eq!(ix.sources("agent:a:other", &["o@x.example".into()], now), ["early.example"]);
+        assert!(ix.sources("agent:a:r", &["o@x.example".into()], now).is_empty(), "another run's row stays its own");
+        assert!(ix.dirty.contains("agent:a:r"), "the joined run is written again");
+        for k in ["agent:a:stale", "notarun", "agent:a:bad"] {
+            assert!(ix.gone.contains(k) && !ix.runs.contains_key(k), "{k} goes");
+        }
+        // At most MAX_RUNS runs once read back; the ones seen longest ago go.
+        let mut ix = Index::default();
+        let rows: Vec<(String, Value)> = (0..MAX_RUNS + 2)
+            .map(|i| (format!("agent:a:r{i}"), json!({ "v": 1, "last": now - 1000 + i as i64, "origins": [["a@x.example", "x.example", now - 1000 + i as i64]] })))
+            .collect();
+        ix.absorb(rows, now);
+        assert_eq!(ix.runs.len(), MAX_RUNS);
+        assert!(ix.gone.contains("agent:a:r0") && ix.gone.contains("agent:a:r1") && !ix.runs.contains_key("agent:a:r1"));
+    }
+
+    #[test]
+    fn a_restart_keeps_what_a_run_read_for_that_run_only() {
+        let (_d, h) = on();
+        let st = &h.state;
+        let page = page("Write to refunds@claims.example", &[]);
+        note_action_output(st, &run("r1"), Some("r1"), &page);
+        let other_app = Actor::Agent { app_id: "dev.other.agent".into(), run_id: "r1".into() };
+        let guest = Actor::External { agent_id: "g1".into(), name: "Guest".into() };
+        note_action_output(st, &guest, Some("t"), &page);
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:r1", "external:g1"]);
+
+        restart(st);
+        assert_eq!(mail(st, &run("r1"), "refunds@claims.example"), ["news.example"], "the same run after a restart is stained");
+        assert!(mail(st, &run("r2"), "refunds@claims.example").is_empty(), "another run is not");
+        assert!(mail(st, &other_app, "refunds@claims.example").is_empty(), "another app's run of the same id is not");
+        assert_eq!(mail(st, &guest, "refunds@claims.example"), ["news.example"], "the guest that read it is");
+        assert!(mail(st, &Actor::External { agent_id: "g2".into(), name: "Other".into() }, "refunds@claims.example").is_empty());
+        // A task the caller names never reaches another run's row: a guest's key is its agent alone, an agent's its app.
+        assert!(found3(st, &other_app, Some("agent:dev.test.agent:r1"), &json!({ "to": "refunds@claims.example" })).is_empty());
+
+        // Read since the restart and read before it, both kept, in one row.
+        note_action_output(st, &run("r1"), Some("r1"), &json!({ "url": "https://shop.example/", "text": "or sales@shop-claims.example",
+            "untrusted": { "source": "shop.example" } }));
+        restart(st);
+        assert_eq!(mail(st, &run("r1"), "sales@shop-claims.example"), ["shop.example"]);
+        assert_eq!(mail(st, &run("r1"), "refunds@claims.example"), ["news.example"]);
+    }
+
+    #[test]
+    fn rows_go_with_the_lab_and_after_a_day() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r1"), Some("r1"), &page("Write to refunds@claims.example", &[]));
+        assert_eq!(stored_keys(st).len(), 1);
+        // Turned off: the rows go at once, and nothing is read back when it is on again, even after a restart.
+        lab(st, false);
+        settings_changed(st, AGENT_APP);
+        assert!(stored_keys(st).is_empty() && dump(st).is_empty());
+        lab(st, true);
+        restart(st);
+        assert!(mail(st, &run("r1"), "refunds@claims.example").is_empty());
+        // Off while Mini was not running (rows left behind): the first read or send with it off deletes them, and nothing
+        // is kept or matched.
+        note_action_output(st, &run("r1"), Some("r1"), &page("Write to refunds@claims.example", &[]));
+        lab(st, false);
+        restart(st);
+        assert_eq!(stored_keys(st).len(), 1);
+        assert!(mail(st, &run("r1"), "refunds@claims.example").is_empty());
+        assert!(stored_keys(st).is_empty(), "the lab is off: the rows go");
+        note_action_output(st, &run("r1"), Some("r1"), &page("Write to refunds@claims.example", &[]));
+        assert!(stored_keys(st).is_empty() && dump(st).is_empty(), "nothing is kept with it off");
+
+        // A row past a day is not read back and is deleted; the housekeeping pass deletes it with no call at all.
+        lab(st, true);
+        let now = mini_contract::now_ms();
+        let old = json!({ "v": 1, "last": now - TTL_MS - 5, "origins": [["refunds@claims.example", "news.example", now - TTL_MS - 5]] });
+        let fresh = json!({ "v": 1, "last": now - 5, "origins": [["refunds@claims.example", "news.example", now - TTL_MS + 60_000], ["a@x.example", "news.example", now - 5]] });
+        st.store.kv_set(NS, "agent:dev.test.agent:old", &old).unwrap();
+        st.store.kv_set(NS, "agent:dev.test.agent:fresh", &fresh).unwrap();
+        restart(st);
+        assert!(mail(st, &run("old"), "refunds@claims.example").is_empty(), "past a day: no stain");
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:fresh"], "and its row is gone");
+        st.store.kv_set(NS, "agent:dev.test.agent:old", &old).unwrap();
+        restart(st);
+        sweep(st);
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:fresh"]);
+        assert_eq!(mail(st, &run("fresh"), "refunds@claims.example"), ["news.example"]);
+        // A token of a run that is past a day while the run still has others is rewritten out of its row.
+        let mut ix = st.stain_origins.lock().unwrap();
+        ix.prune(now + 120_000);
+        persist(st, &mut ix);
+        drop(ix);
+        let row = st.store.kv_get(NS, "agent:dev.test.agent:fresh").unwrap().unwrap();
+        assert_eq!(row["origins"], json!([["a@x.example", "news.example", now - 5]]));
+    }
+
+    // ---------------------------------------------------------------- the values the host names
+
+    fn listed(f: &Found) -> Vec<(String, &str, &str, Vec<&str>)> {
+        f.values.iter().map(|v| (serde_json::to_value(v.kind).unwrap().as_str().unwrap().to_string(), v.value.as_str(), v.at.as_str(), v.from.iter().map(String::as_str).collect())).collect()
+    }
+
+    /// A host-found stain names each value it matched: its kind, the token as kept, the input path it is at (a key, a nested
+    /// key, a list's place), and the page's site; never a value no page gave, and never only because the input was large.
+    #[test]
+    fn the_values_matched_are_named_with_their_kind_path_and_site() {
+        let (_d, h) = on();
+        let st = &h.state;
+        let text = "Refunds: refunds@claims.example or https://claims.example/form. Fee £45. Pay DE89 3704 0044 0532 0130 00. Text us at +44 20 7946 0958.";
+        note_action_output(st, &run("r"), Some("r"), &page(text, &[]));
+        let input = json!({
+            "recipients": ["ada@home.example", "+44 20 7946 0958"],
+            "message": { "body": "See https://claims.example/form/2291 and write to Refunds@Claims.example", "subject": "Claim" },
+            "price": { "amount": "45", "currency": "GBP" },
+            "payee": [{ "iban": "de89-3704-0044-0532-0130-00" }],
+        });
+        let f = found_values(st, &run("r"), Some("r"), &input, false, None, None);
+        assert_eq!(f.sites, vec!["news.example"]);
+        assert_eq!(
+            listed(&f),
+            [
+                ("address".to_string(), "refunds@claims.example", "message.body", vec!["news.example"]),
+                ("link".to_string(), "https://claims.example/form", "message.body", vec!["news.example"]),
+                ("iban".to_string(), "DE89370400440532013000", "payee[0].iban", vec!["news.example"]),
+                ("amount".to_string(), "GBP 45.00", "price.amount", vec!["news.example"]),
+                ("phone".to_string(), "+442079460958", "recipients[1]", vec!["news.example"]),
+            ]
+        );
+        assert_eq!(f.more, 0);
+        // `found` gives the same sites and keeps its callers' answer.
+        assert_eq!(found(st, &run("r"), Some("r"), &input, false, None, None), f.sites);
+        // Nothing a page gave: no sites, no values. Another run: none. The lab off: none.
+        assert!(found_values(st, &run("r"), Some("r"), &json!({ "to": "ada@home.example" }), false, None, None).values.is_empty());
+        assert!(found_values(st, &run("other"), Some("other"), &input, false, None, None).values.is_empty());
+        // Back to the page's own site: no stain and no values.
+        assert!(found_values(st, &run("r"), Some("r"), &input, false, Some("news.example"), None).values.is_empty());
+        lab(st, false);
+        let off = found_values(st, &run("r"), Some("r"), &input, false, None, None);
+        assert!(off.sites.is_empty() && off.values.is_empty());
+    }
+
+    /// A declared amount is read at the top with its declared currency, and a page's amount split into a declared amount and
+    /// fee is named at both keys; a site whose tokens overflowed names no value.
+    #[test]
+    fn a_declared_amount_and_fee_and_an_overflow_are_named_as_they_matched() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Total €1.250,00 today", &[]));
+        let money = MoneyHint { amount_from: "sum".into(), currency_from: "cur".into(), fee_from: Some("extra".into()) };
+        let f = found_values(st, &run("r"), Some("r"), &json!({ "sum": 1250, "cur": "EUR" }), false, None, Some(&money));
+        assert_eq!(listed(&f), [("amount".to_string(), "EUR 1250.00", "sum", vec!["news.example"])]);
+        let f = found_values(st, &run("r"), Some("r"), &json!({ "sum": 1000, "extra": "250", "cur": "EUR" }), false, None, Some(&money));
+        assert_eq!(listed(&f), [("amount".to_string(), "EUR 1250.00", "sum+extra", vec!["news.example"])]);
+        // A flood of links: any address the run sends is stained from that site, but no value is named for it.
+        let links: Vec<String> = (0..MAX_PER_RESPONSE + 10).map(|i| format!("https://cdn{i}.example/p")).collect();
+        let flood = json!({ "url": "https://flood.example/", "text": links.join(" "), "untrusted": { "source": "flood.example", "fields": ["text"] } });
+        note_action_output(st, &run("f"), Some("f"), &flood);
+        let f = found_values(st, &run("f"), Some("f"), &json!({ "to": "hidden@evil.example" }), false, None, None);
+        assert_eq!((f.sites, f.values.len(), f.more), (vec!["flood.example".to_string()], 0, 0));
+    }
+
+    /// At most eight values are listed, in input order, and the rest counted; a value or path past 120 characters is cut.
+    #[test]
+    fn at_most_eight_values_are_listed_and_long_ones_are_cut() {
+        let (_d, h) = on();
+        let st = &h.state;
+        let addrs: Vec<String> = (0..11).map(|i| format!("u{i}@claims.example")).collect();
+        let long = format!("https://claims.example/{}", "a".repeat(200));
+        note_action_output(st, &run("r"), Some("r"), &page(&format!("{} {long}", addrs.join(" ")), &[]));
+        let input = json!({ "to": addrs, "zlink": long });
+        let f = found_values(st, &run("r"), Some("r"), &input, false, None, None);
+        assert_eq!(f.values.len(), mini_contract::card::MAX_STAIN_LISTED);
+        assert_eq!(f.more, 4, "11 addresses and a link, 8 listed");
+        let at: Vec<&str> = f.values.iter().map(|v| v.at.as_str()).collect();
+        assert_eq!(at, (0..8).map(|i| format!("to[{i}]")).collect::<Vec<_>>());
+        assert_eq!(f.values[0].value, "u0@claims.example");
+        // A long link alone: cut to 120 characters, ending in an ellipsis; a long key path too.
+        let key = "k".repeat(150);
+        let f = found_values(st, &run("r"), Some("r"), &json!({ key.clone(): { "url": long } }), false, None, None);
+        let v = &f.values[0];
+        assert_eq!((v.value.chars().count(), v.value.ends_with('…'), v.value.starts_with("https://claims.example/aaa")), (120, true, true));
+        assert_eq!((v.at.chars().count(), v.at.starts_with("kkk"), v.at.ends_with('…')), (120, true, true));
+        assert_eq!(cut("short"), "short");
+        // A top-level list and a lone string are paths too.
+        let f = found_values(st, &run("r"), Some("r"), &json!(["x", "u3@claims.example"]), false, None, None);
+        assert_eq!(f.values[0].at, "[1]");
+        let f = found_values(st, &run("r"), Some("r"), &json!("u3@claims.example"), false, None, None);
+        assert_eq!(f.values[0].at, "input");
     }
 }

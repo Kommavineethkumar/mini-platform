@@ -11,6 +11,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   agreement: api.PartnerResultAgreement; workspace?: string;
 }) {
   const version = useRef(0);
+  const checkControl = useRef<HTMLSpanElement>(null);
+  const returnCheckFocus = useRef(false);
   const [result, setResult] = useState<api.ReceivedPartnerResult>();
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -47,8 +49,15 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   const sameWorkspace = () => !!workspace && mini.context?.workspace === workspace;
 
 
-  function clear() {
+  useLayoutEffect(() => {
+    if (!returnCheckFocus.current) return;
+    returnCheckFocus.current = false;
+    checkControl.current?.querySelector("button")?.focus();
+  });
+
+  function clear(event: MouseEvent) {
     if (actionLock.current) return;
+    returnCheckFocus.current = event.currentTarget === document.activeElement;
     version.current++;
     setBusy(false); setOpening(false); setDeciding(false); setResult(undefined); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     setRevised(undefined); setRevisedOpen(undefined); setOriginalFeedback(undefined);
@@ -89,7 +98,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     seenRevision.current = r.resultDigest;
     setRevised(r);
   }
-  async function check() {
+  async function check(reviewed: number) {
+    if (reviewed !== version.current) return;
     const current = ++version.current;
     setBusy(true); setResult(undefined); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     setRevised(undefined); setRevisedOpen(undefined); setOriginalFeedback(undefined);
@@ -126,7 +136,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setBusy(false);
     }
   }
-  async function open(expected: Extract<api.ReceivedPartnerResult, { state: "available" }>) {
+  async function open(expected: Extract<api.ReceivedPartnerResult, { state: "available" }>, reviewed: number) {
+    if (reviewed !== version.current) return;
     const current = ++version.current;
     setOpening(true); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     try {
@@ -154,9 +165,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setOpening(false);
     }
   }
-  async function openRevision(expected: api.PartnerResultVersion) {
+  async function openRevision(expected: api.PartnerResultVersion, reviewed: number) {
     const summary = expected.artifact;
-    if (opening || !summary || !expected.available || seenRevision.current !== expected.resultDigest) return;
+    if (reviewed !== version.current || opening || !summary || !expected.available || seenRevision.current !== expected.resultDigest) return;
     const current = ++version.current;
     setOpening(true); setRevisedOpen(undefined); setProblem("");
     try {
@@ -493,8 +504,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
   }
   const shownFeedback = originalFeedback ?? changes;
+  const reviewed = version.current;
   return <div>
-    <Button size="sm" disabled={busy || opening || deciding} onClick={() => void check()}>{busy ? "Checking attached result…" : "Check attached result"}</Button>{" "}
+    <span ref={checkControl}><Button size="sm" disabled={busy || opening || deciding} onClick={() => void check(reviewed)}>{busy ? "Checking attached result…" : "Check attached result"}</Button></span>{" "}
     {(busy || result || revised || problem) && <Button size="sm" disabled={deciding} onClick={clear}>Close result details</Button>}
     {!pendingChanges && (!seenRevision.current || stored) && <Button size="sm" disabled={busy || opening || deciding || pending === "loading"} onClick={() => void readDecision()}>{stored ? seenRevision.current ? "Check original result approval" : "Check recorded approval" : "Check result approval"}</Button>}
     {(pendingChanges || opened && !stored && !changes) && <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readChanges()}>{seenRevision.current ? "Check changes to original result" : "Check recorded changes"}</Button>}
@@ -521,7 +533,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readOriginalFeedback(revised)}>Read original feedback</Button>
       {revised.artifact ? <>
         <KV rows={[[ "Title", revised.artifact.title ], [ "Kind", revised.artifact.kind ], [ "Expires", fmtTime(revised.artifact.expiresAt) ]]} />
-        <Button size="sm" disabled={busy || opening || deciding} onClick={() => void openRevision(revised)}>
+        <Button size="sm" disabled={busy || opening || deciding} onClick={() => void openRevision(revised, reviewed)}>
           {opening ? "Opening revised artifact…" : "Open revised artifact"}
         </Button>
         {revisedOpen && <Section title="Read-only revised artifact" sub="Revocation stops future opens but cannot recall copies already made.">
@@ -538,7 +550,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     {result?.state === "available" && <Section title={`Attached result · Agreement revision ${result.agreement.revision}`}
       sub={changes ? "Changes were requested for this result." : result.accepted || opened?.resultAccepted || decision ? "The recipient accepted the result." : "Result details only. This result has not been accepted."}>
       <KV rows={[["Title", result.artifact.title], ["Kind", result.artifact.kind], ["Expires", fmtTime(result.artifact.expiresAt)]]} />
-      <Button size="sm" disabled={opening || deciding} onClick={() => void open(result)}>{opening ? "Opening attached artifact…" : "Open attached artifact"}</Button>
+      <Button size="sm" disabled={opening || deciding} onClick={() => void open(result, reviewed)}>{opening ? "Opening attached artifact…" : "Open attached artifact"}</Button>
       {opened && <Section title="Read-only attached artifact" sub="Revocation stops future opens but cannot recall copies already made.">
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{opened.artifact.content}</pre>
         {!opened.resultAccepted && !decision && !changes && !pending && (changeNote === undefined ? <>

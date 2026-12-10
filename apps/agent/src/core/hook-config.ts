@@ -25,6 +25,14 @@ export function parseHookConfig(raw: unknown): HookConfig {
   }
   return { version: 1, events };
 }
+function parseHooksAt(raw: unknown, source: string): HookConfig {
+  try {
+    return parseHookConfig(raw);
+  } catch (error) {
+    const reason = error instanceof SyntaxError ? "Invalid JSON" : (error instanceof Error ? error.message : "Invalid configuration");
+    throw new Error(`${source}: ${reason}`);
+  }
+}
 export type SourcedHook = { event: HookEvent; spec: HookSpec; source: "user" | "project" };
 export function mergeHookConfigs(user?: HookConfig, project?: HookConfig): SourcedHook[] {
   return ([{ config: user, source: "user" }, { config: project, source: "project" }] as const).flatMap(({ config, source }) => HOOK_EVENTS.flatMap((event) => (config?.events[event] ?? []).map((spec) => ({ event, spec, source }))));
@@ -102,13 +110,13 @@ class ProjectHooksReadOnly extends Error {
 }
 
 const configurationError = (error: unknown) =>
-  `The hooks configuration could not be loaded (${error instanceof Error ? error.message : String(error)}), so only read-only tools run until it is fixed.`;
+  `The hooks configuration could not be loaded (${error instanceof Error ? error.message : String(error)}). This turn stays read-only. Fix the configuration issue, then start a new turn.`;
 
 export async function loadHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks,
   waitForProjectApproval = false,
 ): Promise<AgentHooks | undefined> {
   const userRaw = await p.hookSettings?.();
-  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHookConfig(userRaw);
+  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHooksAt(userRaw, "Personal hooks (Agent settings > Hooks)");
   const personalOnly = (reason: string) => {
     const personal = mergeHookConfigs(user);
     return new ProjectHooksReadOnly(personal.length ? configuredHooks(personal, p, context, existing) : existing, reason);
@@ -192,13 +200,7 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
         if (res?.status === "ok") {
           const text = contentOf(res.output);
           if (deferred && text === undefined) throw personalOnly("Mini did not receive a valid project hooks file result.");
-          if (text?.trim()) {
-            try { project = parseHookConfig(text); }
-            catch (e) {
-              if (deferred) throw personalOnly("Mini did not receive a valid project hooks file result.");
-              throw e;
-            }
-          }
+          if (text?.trim()) project = parseHooksAt(text, "Project hooks (.mini/hooks.json)");
         } else if (res?.status === "denied" && !missing(res.error)) {
           if (deferred) throw personalOnly("Mini could not finish the approved project hooks read.");
           throw new Error(`Could not read ${path}: ${res.error?.message ?? "denied"}`);

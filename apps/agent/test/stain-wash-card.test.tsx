@@ -536,6 +536,59 @@ describe("Swap for one of your addresses (Labs: Stain)", () => {
     expect(swapCalls(calls)).toEqual([]);
   });
 
+  it("Undo swap asks the host to put the request back, then the Swap menu is offered again", async () => {
+    const TO = "refund@harbourferries-claims.example";
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    const unswapCalls = () => calls.filter((a) => a[0] === "actions.invoke" && a[1] === "unswap");
+    // nothing to undo yet
+    expect(await c.unswapStain("r1", "s1")).toBe(false);
+    expect(unswapCalls()).toEqual([]);
+    expect(await c.swapStain("r1", "s1", PAGE, TO)).toBe(true);
+    await show(c, step);
+    const row = () => root.querySelector(".stain-item")?.textContent ?? "";
+    expect(row()).toContain(`Swapped for ${TO} on this send. Mini still asks you to allow it.`);
+    expect(byText("Swap for…")).toBeUndefined();
+    await press(c, step, byText("Undo swap"));
+    await settle();
+    await show(c, step);
+    expect(unswapCalls()).toEqual([["actions.invoke", "unswap", { request: "req_1" }]]);
+    expect(row()).not.toContain("Swapped for");
+    expect(byText("Undo swap")).toBeUndefined();
+    expect(byText("Swap for…")).toBeTruthy();
+    expect(c.stainSwapChoices("r1", "s1", PAGE)).toContain(TO);
+    // a swap after the undo asks the host again
+    expect(await c.swapStain("r1", "s1", PAGE, TO)).toBe(true);
+    expect(swapCalls(calls)).toHaveLength(2);
+  });
+
+  it("names every swap an undo puts back, and offers no undo once the step stops waiting or with the lab off", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    c.set({ stainSwapped: { req_1: [{ from: PAGE, to: "refund@harbourferries-claims.example" }, { from: "other@harbourferries-claims.example", to: "ops@harbourferries-claims.example" }] } });
+    await show(c, step);
+    const undo = must(byText("Undo swaps"), "Undo swaps");
+    expect(undo.getAttribute("aria-label")).toBe("Undo all 2 swaps on this send");
+
+    const doneStep = stained({ status: "ok" });
+    const done = await setup({ labsStain: true }, run([...CLEAN.map(sent), doneStep], { prompt: "Change my sailing" }));
+    record(done, calls);
+    done.set({ stainSwapped: { req_1: [{ from: PAGE, to: "refund@harbourferries-claims.example" }] } });
+    await show(done, doneStep);
+    expect(byText("Undo swap")).toBeUndefined();
+    expect(await done.unswapStain("r1", "s1")).toBe(false);
+
+    const off = await setup({}, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    record(off, calls);
+    off.set({ stainSwapped: { req_1: [{ from: PAGE, to: "refund@harbourferries-claims.example" }] } });
+    expect(await off.unswapStain("r1", "s1")).toBe(false);
+    expect(calls.filter((a) => a[1] === "unswap")).toEqual([]);
+  });
+
   it("offers nothing for a washable address, and nothing with the lab off", async () => {
     // the address is in the person's own message: Wash, not Swap
     const step = stained();

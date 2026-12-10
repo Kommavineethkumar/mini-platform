@@ -2,6 +2,7 @@ import { render } from "preact";
 import "@mini/kit";
 import { boot, mini, plainError } from "./host";
 import { watchPremended } from "./premended";
+import { watchTouch } from "./touch";
 import { Empty } from "@mini/kit";
 
 const root = document.getElementById("app")!;
@@ -10,6 +11,8 @@ document.documentElement.style.height = "100%";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
 watchPremended(mini);
+// The same for What it can touch (touch.ts): a listing's access drawn as the map.
+watchTouch(mini);
 
 // Each view is its own chunk, fetched once the shell says which view this is: the topbar island never loads the sections.
 async function start() {

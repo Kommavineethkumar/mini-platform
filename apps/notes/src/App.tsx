@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type MiniCollab } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
+import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, MenuItem, Popover, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { CURRENT_REVISION, KEY_PREFIX, type Note, type NoteView, type PlaceState, type RevisionView, type SearchHit, backlinksFor, sidebarEntries, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
 import { ConflictBanner, type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
-import { isSpot, resolveSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
+import { addMorePlace, forgetMorePlace, isSpot, placeStateOf, MAX_MORE_PLACES, morePlacesIn, morePlaceStates, placesKey, resolveSpot, restoreMorePlace, sameSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
 import { readSpotPosition, showSpot } from "./placeView";
 import { NoteRow } from "./NoteRow";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -16,8 +16,8 @@ import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine, 
 import { INK_AT, INK_CUT, INK_FOLLOW, INK_FOLLOW_READ, INK_PICK, INK_UNCUT } from "./ink";
 import { makeInkActs } from "./inkView";
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
-import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep } from "@mini/types/oneSurface";
-import { BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG, deleteWords, separateWords, surfaceRefusal, tooLongForSticky } from "./surface";
+import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer } from "@mini/types/oneSurface";
+import { BOARD_APP, CANVAS_APP, NOTES_APP, NOTES_WHERE, TOO_LONG, deleteWords, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "./surface";
 import { createLandings, createSources, landedEdit, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamUndoRefusal, sourceChangedSeam, sourceSeams, swapLanding, undoLanding } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
@@ -463,7 +463,7 @@ export function App() {
     // Pinned notes in Mini's sidebar: clicking one opens it here; "Unpin" from its menu unpins it.
     const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await openNote(id) })) ?? (() => {});
     const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
-      if (action === "place" || action === "spot" || action === "forgetSpot") return placeActs.current(id, action);
+      if (action === "place" || action === "spot" || action === "forgetSpot" || action === "addPlace" || /^(place|movedPlace|forgetPlace|restorePlace):[a-z0-9]{1,40}$/i.test(action)) return placeActs.current(id, action);
       if (action !== "unpin") return { done: false };
       if (readOnlyRef.current) { denied(); return { done: false }; }
       try { upsert(await store.current.update(id, { pinned: false }, mini.context?.workspace)); } catch (e) { setError(explain(e)); return { done: false }; }
@@ -600,37 +600,97 @@ export function App() {
     try { await mini.kv.set(spotKey(id), spot, workspace.current); return spot; } catch { return null; }
   }
   /** Show the sidebar entry's new place state without waiting for the next save (the worker republishes on every change). */
-  async function republishPlace(id: string, state: PlaceState) {
+  async function republishPlace(id: string, state?: PlaceState, places?: unknown) {
     try {
       const n = notesRef.current?.find((x) => x.id === id);
       const cur = n && (await mini.sidebar.list()).find((e) => e.id === id);
       if (!n || !cur) return;
-      const fresh = sidebarEntries([{ ...n, text: selRef.current.kind === "note" && selRef.current.id === id ? draftRef.current : n.text }], () => state)[0];
+      const text = selRef.current.kind === "note" && selRef.current.id === id ? draftRef.current : n.text;
+      // The first spot's state when the caller did not say it (a change to another place in the note), and the more places
+      // (place.ts) unless the caller just wrote them.
+      let first: PlaceState = state ?? null;
+      if (state === undefined) { try { first = keepsSpots() ? placeStateOf(text, await mini.kv.get(spotKey(id), workspace.current)) : null; } catch { first = null; } }
+      const more = places !== undefined ? places : await readPlaces(id, workspace.current);
+      const fresh = sidebarEntries([{ ...n, text }], () => first, () => morePlaceStates(titleOf(text), text, more))[0];
       if (!fresh) return;
       const { subtitle: _old, ...rest } = cur;
       await mini.sidebar.upsert([{ ...rest, ...(fresh.subtitle ? { subtitle: fresh.subtitle } : {}), actions: fresh.actions }]);
     } catch { /* the sidebar is a view: the next save republishes it */ }
   }
+  /** The more places kept in note `id` (place.ts), as storage holds them; null when none could be read. */
+  const readPlaces = async (id: string, ws: string | undefined): Promise<unknown> => {
+    try { return keepsSpots() ? await mini.kv.get(placesKey(id), ws) : null; } catch { return null; }
+  };
   placeActs.current = async (id, action) => {
     const ws = workspace.current;
-    if (action === "place") {
+    const moreId = /^place:/.test(action) ? action.slice("place:".length) : null;
+    if (action === "place" || moreId) {
       if (!(selRef.current.kind === "note" && selRef.current.id === id) && !await openNote(id)) return { done: false };
       let spot: unknown = null;
       try { spot = keepsSpots() ? await mini.kv.get(spotKey(id), ws) : null; } catch { spot = null; }
+      // Another place in the note: its own spot, from the more places kept beside the first.
+      const places = moreId ? await readPlaces(id, ws) : undefined;
+      if (moreId) spot = morePlacesIn(places).find((p) => p.id === moreId)?.spot ?? null;
       // Let the opened note's text reach the text box and the preview first (a render, usually the next task).
       const drawn = () => shownSel.current.kind === "note" && shownSel.current.id === id;
       for (let i = 0; i < 40 && !drawn(); i++) await new Promise((r) => setTimeout(r, 25));
       if (ws !== workspace.current || selRef.current.kind !== "note" || selRef.current.id !== id || !drawn()) return { done: false };
-      if (!isSpot(spot)) return { done: true, found: "none" };
+      if (!isSpot(spot)) {
+        if (moreId) { const gone = "This place is no longer kept in this note."; mini.ui.toast(gone); announce(gone); }
+        return { done: true, found: "none" };
+      }
       const text = draftRef.current;
       const r = resolveSpot(text, spot);
       showSpot(text, r.pos, r.end, taRef.current, previewRef.current);
       const note = spotNote(r, spot);
       if (note) { mini.ui.toast(note); announce(note); }
-      if (r.found === "moved") void republishPlace(id, "moved");
+      if (r.found === "moved") void republishPlace(id, moreId ? undefined : "moved", places);
       return { done: true, found: r.found };
     }
     if (!keepsSpots()) throw new Error("Notes keeps places only for notes in your own workspace.");
+    if (action === "addPlace") {
+      if (selRef.current.kind !== "note" || selRef.current.id !== id) throw new Error("Open this note first, then keep another place in it.");
+      if (!notesRef.current?.find((x) => x.id === id)?.pinned) throw new Error("Pin this note first: a pin is a place.");
+      let first: unknown = null;
+      try { first = await mini.kv.get(spotKey(id), ws); } catch { first = null; }
+      if (!isSpot(first)) throw new Error("Remember a spot in this note first, then keep another place.");
+      const had = await readPlaces(id, ws);
+      const more = morePlacesIn(had);
+      if (more.length >= MAX_MORE_PLACES) throw new Error(`This note already keeps ${MAX_MORE_PLACES + 1} places. Forget one to keep another.`);
+      const text = draftRef.current;
+      const at = readSpotPosition(text, taRef.current, previewRef.current);
+      const spot = spotAt(text, at.pos, at.end);
+      if (sameSpot(spot, first) || more.some((p) => sameSpot(spot, p.spot))) {
+        const same = "This note already keeps a place here.";
+        mini.ui.toast(same); announce(same);
+        return { done: false };
+      }
+      const placeId = Math.random().toString(36).slice(2, 10) || "p";
+      const next = addMorePlace(had, placeId, spot);
+      if (morePlacesIn(next).length === more.length) throw new Error("Couldn't keep another place in this note. Try again.");
+      try { await mini.kv.set(placesKey(id), next, ws); } catch (e) { throw new Error(explain(e)); }
+      const name = morePlaceStates(titleOf(text), text, next).find((p) => p.id === placeId)?.name ?? titleOf(text);
+      const kept = `Mini will bring you back here too, as ${name}`;
+      mini.ui.toast(kept); announce(kept);
+      void republishPlace(id, undefined, next);
+      return { done: true, placeId };
+    }
+    const forget = /^(movedPlace|forgetPlace):/.exec(action);
+    if (forget) {
+      const placeId = action.slice(forget[0].length);
+      const next = forgetMorePlace(await readPlaces(id, ws), placeId, Date.now());
+      if (!next) throw new Error("This place is no longer kept in this note.");
+      try { await mini.kv.set(placesKey(id), next, ws); } catch (e) { throw new Error(explain(e)); }
+      void republishPlace(id, undefined, next);
+      return { done: true };
+    }
+    if (action.startsWith("restorePlace:")) {
+      const next = restoreMorePlace(await readPlaces(id, ws), action.slice("restorePlace:".length), Date.now());
+      if (!next) throw new Error("That place can't be brought back now.");
+      try { await mini.kv.set(placesKey(id), next, ws); } catch (e) { throw new Error(explain(e)); }
+      void republishPlace(id, undefined, next);
+      return { done: true };
+    }
     if (action === "spot") {
       if (selRef.current.kind !== "note" || selRef.current.id !== id) throw new Error("Open this note first, then remember a spot in it.");
       if (!notesRef.current?.find((x) => x.id === id)?.pinned) throw new Error("Pin this note first: a pin is a place.");
@@ -641,7 +701,7 @@ export function App() {
       void republishPlace(id, "kept");
       return { done: true };
     }
-    // forgetSpot
+    if (action !== "forgetSpot") return { done: false };
     try { await mini.kv.delete(spotKey(id), ws); } catch (e) { throw new Error(explain(e)); }
     void republishPlace(id, null);
     return { done: true };
@@ -873,12 +933,33 @@ export function App() {
     return link.elsewhere.map((e) => e.where);
   };
   const stillOn = (stays: string[], done: string) => (stays.length ? `${done}. Still on ${stays.join(", ")}.` : done);
+  /**
+   * A sticky or a card the person put in Notes from its side (`surface.take`): a new note on this device with its words, the
+   * same object, not a copy. Only notes on this device take one, as for "Put on …" from here; anything else is said in words.
+   */
+  const surfaceTake = useRef(async (_t: { id: string; text: string }): Promise<SurfaceTakeAnswer> => ({ refused: "Notes is not open yet." }));
+  surfaceTake.current = async ({ id, text }) => {
+    const no = takeRefusal({ onDevice: store.current === api && !team, readOnly: readOnlyRef.current, loaded: notesRef.current !== null });
+    const ws = workspace.current;
+    if (no || !ws || ws !== mini.context?.workspace) return { refused: no ?? "Notes is not open yet." };
+    const r = await store.current.create(text, false, ws);
+    if (ws === workspace.current) upsert(r.note);
+    surfSync.current.base.set(id, r.note.text);
+    announce(takenWords(titleOf(r.note.text)));
+    if (selRef.current.kind === "none" && ws === workspace.current) void openNote(r.id);
+    return { place: { scope: ws, item: r.id, where: NOTES_WHERE, params: { noteId: r.id } } };
+  };
   useEffect(() => {
     const sf = surfaceApi();
     if (!sf) return;
     const off = sf.onState((st) => setSurf(st));
+    const offTake = sf.onTake(async (t) => {
+      // Notes that are still loading get a moment; anything else that stands in the way is said, never worked around.
+      for (let i = 0; i < 20 && notesRef.current === null; i++) await new Promise((res) => setTimeout(res, 250));
+      return surfaceTake.current(t);
+    });
     sf.hello();
-    return off;
+    return () => { off(); offTake(); };
   }, []);
   const surfaceWs = ctx?.workspace ?? "";
   const surfaceNow = (): string | null => {
@@ -941,6 +1022,8 @@ export function App() {
       announce(to === CANVAS_APP ? "Putting this note on a canvas. It stays one note: edit it in either place." : "Putting this note on a board. Pick its column on the Team board. It stays one note: edit it in any place.");
     }
   };
+  /** "Also on…": the places this note can be put, as the shell offers them, at the button that opened it. */
+  const [alsoMenu, setAlsoMenu] = useState<{ x: number; y: number } | null>(null);
   const separateCopy = () => {
     const link = openLink;
     if (!link || !surfaceApi()?.unlink(link.id, "copy")) return;
@@ -1281,7 +1364,11 @@ export function App() {
     const nav = ++navigation.current;
     if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return;
     try {
-      const r = await store.current.create(`${title}\n\n`, false, ws);
+      const text = `${title}\n\n`;
+      const r = await store.current.create(text, false, ws);
+      // Recipes by doing (labs): the person pressed Create note here, so a recipe being recorded may keep it as a step, with the
+      // same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
+      mini.actions?.did?.("notes.create.v1", { text });
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
       upsert(r.note);
       if (nav !== navigation.current) return;
@@ -1731,6 +1818,11 @@ export function App() {
                     <Icon name="history" size={13} /><span class="hist-label">History</span>
                   </button>
                   <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
+                  {surf.on && sel.kind === "note" && (
+                    <Button size="sm" kind="ghost" icon="link" haspopup="menu" expanded={!!alsoMenu} disabled={!current}
+                      title="Show this note on a canvas or your personal board too, as the same note"
+                      onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAlsoMenu(alsoMenu ? null : { x: b.left, y: b.bottom + 4 }); }}>Also on…</Button>
+                  )}
                   {team && personalCopy && current && (
                     <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}>Share as project brief…</Button>
                   )}
@@ -1741,7 +1833,9 @@ export function App() {
                 const no = surfaceNow();
                 const putCanvasButton = <Button size="sm" kind="ghost" icon="link" onClick={() => void putOnOther(CANVAS_APP)} disabled={!current} title="The same note as a sticky on a canvas, not a copy: edit it in either place">Put on a canvas</Button>;
                 const putBoardButton = <Button size="sm" kind="ghost" icon="kanban" onClick={() => void putOnOther(BOARD_APP)} disabled={!current} title="The same note as a card on your personal Team board, not a copy: edit it in any place. Team boards are not offered: a linked card stays on this device.">Put on a board</Button>;
-                if (openLink) {
+                // linked and shown somewhere else (or on its way): a link whose other place was deleted there and may come back
+                // by that app's Undo shows nothing linked here
+                if (openLink && (openLink.elsewhere.length > 0 || openLink.pending)) {
                   const long = tooLongForSticky(draft);
                   return (
                     <fieldset class="surface-strip" aria-label="Where else this note lives" data-mini-region="editor/surface" data-mini-region-label="Also on">
@@ -1766,6 +1860,20 @@ export function App() {
                     {putCanvasButton}
                     {putBoardButton}
                   </fieldset>
+                );
+              })()}
+              {alsoMenu && surf.on && sel.kind === "note" && (() => {
+                const no = surfaceNow();
+                const shown = openLink && (openLink.elsewhere.length > 0 || openLink.pending) ? openLink : undefined;
+                const close = () => setAlsoMenu(null);
+                return (
+                  <Popover x={alsoMenu.x} y={alsoMenu.y} width={280} label="Also on" onClose={close}>
+                    {surfaceTargets(NOTES_APP, shown).map((t) => t.where
+                      ? <MenuItem key={t.app} icon="link" check onClick={() => { close(); if (shown) surfaceApi()?.open(shown.id, t.app); }}>{`Open on ${t.where}`}</MenuItem>
+                      : <MenuItem key={t.app} icon={t.app === BOARD_APP ? "kanban" : "link"} disabled={!!no || !!t.pending || !!shown?.pending}
+                          sub={no ?? (t.pending ? "On its way…" : shown?.pending ? `Still on its way to ${shown.pending.appName}` : t.app === BOARD_APP ? "A card on your personal board, on this device" : "A sticky on a canvas on this device")}
+                          onClick={() => { close(); void putOnOther(t.app as typeof CANVAS_APP | typeof BOARD_APP); }}>{t.put}</MenuItem>)}
+                  </Popover>
                 );
               })()}
               {batonShown && <BatonStrip holder={holder} waiting={held.length} open={batonReview} onHand={() => void batonHand()} onTakeBack={batonTakeBack} onReview={() => setBatonReview((o) => !o)} />}

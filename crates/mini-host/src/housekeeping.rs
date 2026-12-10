@@ -1,5 +1,5 @@
-//! Host housekeeping: pending approval requests expire on time, and about every ten minutes portals refresh and
-//! expired tokens are purged.
+//! Host housekeeping: pending approval requests expire on time, and about every ten minutes portals refresh,
+//! expired tokens are purged and Labs Stain's origin index forgets in the database what is past a day.
 //!
 //! Event-driven: one task sleeps until the earliest pending request expires or the next refresh is due, and is woken
 //! early only when a request is created (its deadline may be the new earliest). With nothing pending it wakes once per
@@ -79,7 +79,11 @@ pub fn spawn(state: S, mut stop: watch::Receiver<bool>) {
             }
             if Instant::now() >= next_refresh {
                 let s2 = state.clone();
-                let _ = tokio::task::spawn_blocking(move || s2.store.tokens_delete_expired()).await;
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = s2.store.tokens_delete_expired();
+                    crate::stain_origins::sweep(&s2);
+                })
+                .await;
                 portal::refresh_all(&state).await;
                 next_refresh = Instant::now() + period;
             }

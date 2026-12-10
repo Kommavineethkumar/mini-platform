@@ -19,10 +19,14 @@
 // from the typed words; a thing picked there comes back as `recall:thing:<id>/<n>` and opens the same way.
 // Open here: Shift+Return on a "Things I had" row, or "Open here" (Shift+Return) in the sketch, adds `@here`, and the thing
 // takes the focused column's place instead of opening beside it (`openRecalledThing` "here"), with Undo on the toast.
+// How sure, on a "beside" search: how-sure words typed there ("the PDF definitely left of Notes", "I think Tuesday") mark
+// the thing, the neighbour or the time. A sure one leaves out things that miss it, and the row says "Sure: left of Notes.
+// Maybe, fits: Tuesday." When the sure clues leave nothing, one row names the clue to loosen ("Nothing fits “left of
+// Notes” for sure"); it only opens the sketch, seeded with the same levels, where one press loosens it with Put it back.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
 import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
-import { besideRecall } from "../state/recallBeside";
+import { besideLoosening, besideRecall } from "../state/recallBeside";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
 import { shapeLabel } from "../state/savedLayouts";
 import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, withRecallPresence } from "../state/layoutRecallStore";
@@ -40,8 +44,10 @@ export const RECALL_CLUE = "recallClue";
 export const RECALL_SKETCH_THING = "thing:";
 /** Added to a thing's command (`recallThing:<id>/<n>@here`, `recall:thing:<id>/<n>@here`): open it in the focused pane's place. */
 export const RECALL_HERE = "@here";
+/** The row that names a sure clue to loosen when a "beside" search finds nothing for sure; it opens the clue form (the sketch). */
+export const RECALL_LOOSEN_ROW = "command:recallLoosen";
 /** Is this palette row one of Half-remembered's (a layout, a thing, or the "Layouts I had…" row)? Tab opens the clue form. */
-export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`) || it.id === `command:${RECALL_CLUE}`);
+export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`) || it.id === `command:${RECALL_CLUE}` || it.id === RECALL_LOOSEN_ROW);
 /** At most this many rows, one per distinct layout. */
 export const RECALL_ROWS = 5;
 
@@ -123,11 +129,28 @@ export function recallThingItems(query: string, now = Date.now()): PaletteItem[]
   const record = recallRecord(now);
   if (!record.entries.length) return [];
   const typed = clueWords(query);
-  return besideRecall(record, query, now, { limit: RECALL_THING_ROWS, appName: recallAppName }).map((hit) => ({
+  const hits = besideRecall(record, query, now, { limit: RECALL_THING_ROWS, appName: recallAppName });
+  if (!hits.length) {
+    // Nothing fits what was typed as sure: name the one clue whose loosening brings something back. Nothing is loosened
+    // here; the row opens the sketch, seeded with the same levels, where the person's press loosens it.
+    const loose = besideLoosening(record, query, now, { appName: recallAppName });
+    if (!loose) return [];
+    return [{
+      id: RECALL_LOOSEN_ROW,
+      kind: "view" as const,
+      title: `Nothing fits “${loose.name}” for sure`,
+      sub: `Things I had · As a maybe, ${loose.back === 1 ? "1 thing comes" : `${loose.back} things come`} back. Open the sketch to loosen it`,
+      keywords: ["things i had", "beside", "loosen", ...typed],
+      icon: "history",
+      data: { command: RECALL_CLUE },
+    }];
+  }
+  return hits.map((hit) => ({
     id: `command:${RECALL_THING_PREFIX}${hit.entry.id}/${hit.index}`,
     kind: "view" as const,
     title: `Open again: ${hit.label}`,
-    sub: ["Things I had", hit.misses.length ? `${hit.reason}, ${hit.misses.join(", ")}` : hit.reason, hit.entry.room ? `Room ${hit.entry.room}` : "", hit.entry.workspaceName ?? ""].filter(Boolean).join(" · "),
+    // How sure, typed ("definitely left of Notes"): the row says it the way a pressed chip does.
+    sub: ["Things I had", hit.howSure ? `${hit.reason}. ${clueLine(hit)}` : hit.misses.length ? `${hit.reason}, ${hit.misses.join(", ")}` : hit.reason, hit.entry.room ? `Room ${hit.entry.room}` : "", hit.entry.workspaceName ?? ""].filter(Boolean).join(" · "),
     keywords: ["things i had", "beside", "open again", ...typed],
     icon: "history",
     data: { command: `${RECALL_THING_PREFIX}${hit.entry.id}/${hit.index}` },

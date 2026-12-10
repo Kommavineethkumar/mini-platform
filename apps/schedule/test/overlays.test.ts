@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  DEFAULT_SHOWN, boardOverlays, capitalOverlays, focusOverlays, gatherOverlays, installedApps, isTimed, overlaysOnDay, parseShown,
+  DEFAULT_SHOWN, boardOverlays, dueMinuteOf, capitalOverlays, focusOverlays, gatherOverlays, installedApps, isTimed, overlaysOnDay, parseShown,
   type OverlayClient, type OverlayItem, type Shown,
 } from "../src/overlays";
 
@@ -39,6 +39,23 @@ describe("boardOverlays", () => {
     expect(out.map((i) => i.id)).toEqual(["board:t1", "board:t6"]);
     expect(out[0]).toEqual({ id: "board:t1", source: "board", title: "Ship it now", day: "2024-02-07", detail: "To do", open: { app: "dev.mini.teamboard", view: "main", params: { task: "t1" } } });
     expect(out[1]).toMatchObject({ day: "2024-02-08", detail: "Doing" });
+    expect(out.some(isTimed)).toBe(false);
+  });
+
+  it("keeps the time of day a due date gives, and reads a date alone or midnight as a date only", () => {
+    expect(dueMinuteOf("2024-02-05")).toBeUndefined();
+    expect(dueMinuteOf("2024-02-05T15:30")).toBe(15 * 60 + 30);
+    expect(dueMinuteOf("2024-02-05 09:05:00")).toBe(9 * 60 + 5);
+    expect(dueMinuteOf("2024-02-05T00:00:00")).toBeUndefined();
+    expect(dueMinuteOf("2024-02-05T25:00")).toBeUndefined();
+    expect(dueMinuteOf("soon")).toBeUndefined();
+    // A zone is turned into local time, and kept only while it stays on the same local day as the date written.
+    const local = new Date(2024, 1, 5, 14, 45);
+    expect(dueMinuteOf(local.toISOString())).toBe(14 * 60 + 45);
+    const out = boardOverlays({ tasks: [{ id: "a", title: "Docs", due: "2024-02-05T15:30" }, { id: "b", title: "Bare", due: "2024-02-05" }] }) ?? [];
+    expect(out[0]).toMatchObject({ day: "2024-02-05", dueMinute: 15 * 60 + 30 });
+    expect(out[1]).not.toHaveProperty("dueMinute");
+    // Still a date, not a timed item.
     expect(out.some(isTimed)).toBe(false);
   });
 

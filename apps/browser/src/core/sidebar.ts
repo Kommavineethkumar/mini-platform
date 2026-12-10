@@ -10,6 +10,7 @@ import { hostOf, pageTitle } from "./url";
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
+import { openedByLinkOf } from "./kinOpened";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
 
@@ -54,8 +55,8 @@ export interface SidebarEntry {
   group?: { id: string; title: string; color?: string };
   parentId?: string;
   /**
-   * Kin (CONTRACT § 3.4 `from`): the tab this one was opened from, as `opened`, and for an agent tab the chat whose run opened
-   * it, as `found`. Never on or to a private tab.
+   * Kin (CONTRACT § 3.4 `from`): the tab this one was opened from, as `opened`, the row in another app whose link opened it,
+   * as `opened` with that app, and for an agent tab the chat whose run opened it, as `found`. Never on or to a private tab.
    */
   from?: KinLink[];
   pinned?: boolean;
@@ -201,7 +202,13 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   const opener = parent ? ix.tabs.get(parent) : undefined;
   // An agent tab also names the chat whose run opened it (`found`, core/kinFound.ts), after its opener.
   const found = foundLinkOf(t);
-  const from: KinLink[] = [...(opener && !t.private && !opener.private ? [{ rel: "opened" as const, id: opener.id }] : []), ...(found ? [found] : [])];
+  // A tab opened from a link in another app (`open.url`) names that app's row, as `opened` with its app (core/kinOpened.ts).
+  const openedBy = openedByLinkOf(t);
+  const from: KinLink[] = [
+    ...(opener && !t.private && !opener.private ? [{ rel: "opened" as const, id: opener.id }] : []),
+    ...(openedBy ? [openedBy] : []),
+    ...(found ? [found] : []),
+  ];
   if (from.length) e.from = from;
   if (t.pinned) e.pinned = true;
   if (t.snoozedUntil) e.snoozedUntil = t.snoozedUntil;

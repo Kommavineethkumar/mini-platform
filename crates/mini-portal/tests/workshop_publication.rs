@@ -96,6 +96,30 @@ fn competing_decisions_cannot_mix_follow_ups_and_text() {
 #[test]
 #[ignore = "requires Corepack and Canvas JS dependencies"]
 fn rendered_workshop_publication() {
+    run_rendered_workshop_publication(WorkshopScenario::LostReply);
+}
+
+#[test]
+#[ignore = "requires Corepack and Canvas JS dependencies"]
+fn rendered_workshop_cancelled_retry() {
+    run_rendered_workshop_publication(WorkshopScenario::CancelledRetry);
+}
+
+#[test]
+#[ignore = "requires Corepack and Canvas JS dependencies"]
+fn rendered_workshop_stopped_receipt_check() {
+    run_rendered_workshop_publication(WorkshopScenario::StoppedCheck);
+}
+
+#[test]
+#[ignore = "requires Corepack and Canvas JS dependencies"]
+fn rendered_workshop_waits_for_composition() {
+    run_rendered_workshop_publication(WorkshopScenario::Composition);
+}
+
+enum WorkshopScenario { LostReply, CancelledRetry, StoppedCheck, Composition }
+
+fn run_rendered_workshop_publication(scenario: WorkshopScenario) {
     let p = start();
     let c = crew(&p);
     let status = std::process::Command::new("corepack")
@@ -105,6 +129,9 @@ fn rendered_workshop_publication() {
         .env("MINI_P44_FACILITATOR", &c.priya)
         .env("MINI_P44_REVIEWER", &c.rahul)
         .env("MINI_P44_WORKSPACE", &c.w.eng)
+        .env("MINI_P499_CANCEL_RETRY", if matches!(scenario, WorkshopScenario::CancelledRetry | WorkshopScenario::StoppedCheck) { "1" } else { "0" })
+        .env("MINI_P712_STOP_RECEIPT_CHECK", if matches!(scenario, WorkshopScenario::StoppedCheck) { "1" } else { "0" })
+        .env("MINI_P717_COMPOSITION", if matches!(scenario, WorkshopScenario::Composition) { "1" } else { "0" })
         .status().unwrap();
     assert!(status.success());
 }

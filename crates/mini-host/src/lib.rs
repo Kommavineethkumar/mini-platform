@@ -750,7 +750,17 @@ impl RunningHost {
     /// For tests: everything Labs Stain's origin index keeps, as `(run key, token, site)` (stain_origins.rs).
     #[doc(hidden)]
     pub fn stain_origins_dump(&self) -> Vec<(String, String, String)> {
-        self.state.stain_origins.lock().map(|ix| ix.dump().into_iter().map(|(k, o)| (k, o.token, o.source)).collect()).unwrap_or_default()
+        stain_origins::dump(&self.state).into_iter().map(|(k, o)| (k, o.token, o.source)).collect()
+    }
+    /// For tests: the run keys Labs Stain's origin index keeps in the database (kv `core:stain-origins`).
+    #[doc(hidden)]
+    pub fn stain_origins_stored(&self) -> Vec<String> {
+        stain_origins::stored_keys(&self.state)
+    }
+    /// For tests: the housekeeping pass of Labs Stain's origin index (forgets in the database what is past a day).
+    #[doc(hidden)]
+    pub fn stain_origins_sweep(&self) {
+        stain_origins::sweep(&self.state)
     }
     pub fn env(&self) -> Arc<dyn HostEnv> {
         env::host_env(&self.state)

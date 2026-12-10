@@ -7,6 +7,9 @@
 import { SURFACE_TEXT_MAX } from "@mini/types/oneSurface";
 
 export const NOTES_APP = "dev.mini.notes";
+export const BOARD_APP = "dev.mini.teamboard";
+/** What the board says when the person puts a card in Notes. */
+export const puttingWords = "Putting this card in Notes. It stays one card: edit it in either place.";
 /** What the personal board is called on the other side ("Also on: Personal board"). */
 export const BOARD_WHERE = "Personal board";
 /**
@@ -64,6 +67,7 @@ export const asCard = (text: string): string => textOfCard(cardOfText(text));
 
 /** The longest text a linked card carries. */
 export const tooLong = (c: CardText): boolean => textOfCard(c).length > SURFACE_TEXT_MAX;
+export const TOO_LONG_CARD = `Too long for a note that follows a card (${SURFACE_TEXT_MAX.toLocaleString("en")} characters at most). Shorten its notes first.`;
 
 export interface SurfaceBoardState { personal: boolean; loaded: boolean; canWrite: boolean }
 

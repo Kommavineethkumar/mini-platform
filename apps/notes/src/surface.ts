@@ -4,6 +4,7 @@
 // notes on this device: a team note would carry the canvas's words to the team, and a canvas edit into a team note.
 import { SURFACE_TEXT_MAX } from "@mini/types/oneSurface";
 
+export const NOTES_APP = "dev.mini.notes";
 export const CANVAS_APP = "dev.mini.canvas";
 export const BOARD_APP = "dev.mini.teamboard";
 /** What a note's place is called on the other side ("Also in Notes"). */
@@ -20,6 +21,22 @@ export function surfaceRefusal(s: SurfaceNoteState): string | null {
   if (s.locked) return "This note is being deleted.";
   return null;
 }
+
+export interface SurfaceTakeState { onDevice: boolean; readOnly: boolean; loaded: boolean }
+
+/**
+ * Why Notes cannot take a sticky or a card the person put in Notes from its side, in words the shell shows, or null when it
+ * can: only as a note on this device, never in a team's notes (that would carry the sticky's words to the team).
+ */
+export function takeRefusal(s: SurfaceTakeState): string | null {
+  if (!s.onDevice) return "These are your team's notes, and a linked note stays on this device. Only notes on this device can hold one.";
+  if (s.readOnly) return "These notes are view only.";
+  if (!s.loaded) return "Notes is not open yet.";
+  return null;
+}
+
+/** What Notes says when it took a sticky or a card as a note. */
+export const takenWords = (title: string): string => `${title || "A new note"} is in Notes now, the same as on its board, not a copy. Edit it in either place.`;
 
 /** The note is longer than a sticky holds: the strip says so and nothing is sent until it is shorter. */
 export const tooLongForSticky = (text: string): boolean => text.length > SURFACE_TEXT_MAX;

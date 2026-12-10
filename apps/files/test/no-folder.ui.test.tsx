@@ -1,0 +1,168 @@
+// @vitest-environment happy-dom
+// No folder yet (APP-FILES-07): Files opened in a workspace with no folder shows why, offers Choose folder (the existing
+// pick in Settings › Workspaces) with focus on it, and loads the tree without a reload once a folder is chosen.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { App } from "../src/App";
+import { FOLDER_SEEN_KEY } from "../src/noFolder";
+
+const NO_FOLDER = Object.assign(new Error("no folder is available for this app (the workspace has no folder, or the granted folders do not exist)"), {
+  code: "forbidden", detail: { detail: { reason: "no_workspace_folder" } },
+});
+const entry = (path: string) => ({ path, name: path, kind: "file", size: 3, mtime: 1, hidden: false, blocked: false });
+const apiMocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  read: vi.fn(async () => ({ preview: { kind: "markdown", content: "# Harbour", outline: [], size: 9 }, revision: "0123456789abcdef" })),
+  recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
+  checkpoints: vi.fn(async () => ({ checkpoints: [] })), search: vi.fn(async () => ({ results: [] })),
+}));
+vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
+const sdk = vi.hoisted(() => ({
+  workspace: "local:ws_1",
+  kv: new Map<string, unknown>(),
+  tick: undefined as (() => void) | undefined,
+  openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn(),
+}));
+vi.mock("@mini/sdk", () => ({
+  mini: {
+    get context() { return { workspace: sdk.workspace }; },
+    view: { params: {}, slot: "full-page" },
+    on: () => () => {}, handle: () => () => {},
+    activeInterval: (fn: () => void) => { sdk.tick = fn; return () => { if (sdk.tick === fn) sdk.tick = undefined; }; },
+    kv: {
+      get: async (key: string, workspace?: string) => sdk.kv.get(`${workspace}:${key}`),
+      set: async (key: string, value: unknown, workspace?: string) => { sdk.kv.set(`${workspace}:${key}`, value); },
+    },
+    ui: { setTitle: sdk.setTitle, toast: sdk.toast, openView: sdk.openView },
+    intents: { send: vi.fn() },
+  },
+}));
+
+const host = document.createElement("div");
+document.body.append(host);
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
+
+beforeEach(() => {
+  sdk.workspace = "local:ws_1"; sdk.kv.clear(); sdk.tick = undefined;
+  apiMocks.list.mockReset();
+  sdk.openView.mockReset(); sdk.toast.mockReset();
+});
+afterEach(() => render(null, host));
+
+const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+async function mount() {
+  await act(async () => { render(<App />, host); });
+  await settle();
+}
+const panel = () => host.querySelector<HTMLElement>("[data-no-folder]");
+const chooseButton = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Choose folder");
+
+describe("Files with no folder", () => {
+  it("explains a workspace that never had one, with focus on Choose folder and the same words for screen readers", async () => {
+    apiMocks.list.mockRejectedValue(NO_FOLDER);
+    await mount();
+    expect(panel()?.dataset.noFolder).toBe("never");
+    expect(panel()?.getAttribute("role")).toBe("region");
+    expect(host.textContent).toContain("No folder in this workspace");
+    expect(host.textContent).toContain("This workspace doesn't have a folder yet, so Files has nothing to show.");
+    // The host's raw message is not shown, and nothing of the empty tree (filters, New file) is offered.
+    expect(host.textContent).not.toContain("no folder is available");
+    expect(host.querySelector('[aria-label="New file"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Filter and search workspace files"]')).toBeNull();
+    const button = chooseButton();
+    expect(button).toBeTruthy();
+    expect(button?.disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
+    const spoken = host.querySelector('[role="status"]')?.textContent;
+    expect(spoken).toBe("No folder in this workspace This workspace doesn't have a folder yet, so Files has nothing to show.");
+    const heading = host.querySelector('[role="heading"]');
+    expect(heading?.getAttribute("aria-level")).toBe("2");
+    expect(panel()?.getAttribute("aria-labelledby")).toBe(heading?.id);
+  });
+
+  it("Choose folder opens the folder pick in Settings › Workspaces for this workspace", async () => {
+    apiMocks.list.mockRejectedValue(NO_FOLDER);
+    await mount();
+    const button = chooseButton();
+    expect(button).toBeTruthy();
+    await act(() => { button?.click(); });
+    expect(sdk.openView).toHaveBeenCalledTimes(1);
+    expect(sdk.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings" }));
+    expect(sdk.openView.mock.calls[0]?.[0]).toMatchObject({ app: "core", view: "settings", params: { section: "workspaces", edit: "local:ws_1", focus: "folder" } });
+  });
+
+  it("loads the tree without a reload once a folder is chosen", async () => {
+    apiMocks.list.mockRejectedValue(NO_FOLDER);
+    await mount();
+    expect(sdk.tick).toBeTypeOf("function");
+    const calls = apiMocks.list.mock.calls.length;
+    // Still no folder: the state stays, nothing else changes.
+    await act(async () => { sdk.tick?.(); });
+    await settle();
+    expect(apiMocks.list.mock.calls.length).toBe(calls + 1);
+    expect(panel()?.dataset.noFolder).toBe("never");
+    // The person chose ~/harbour in Settings; the next look (a tick, the view coming back, or focus) finds it.
+    apiMocks.list.mockResolvedValue({ path: "", entries: [entry("README.md")] });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(panel()).toBeNull();
+    expect(host.textContent).toContain("README.md");
+    expect(apiMocks.read).toHaveBeenCalledWith("README.md");
+    expect(sdk.toast).toHaveBeenCalledWith("Files is showing this workspace's folder");
+    expect(sdk.tick).toBeUndefined();
+    // Files now remembers this workspace had a folder.
+    expect(sdk.kv.get(`local:ws_1:${FOLDER_SEEN_KEY}`)).toBe(true);
+  });
+
+  it("says the folder moved or was removed when Files saw it before", async () => {
+    sdk.kv.set(`local:ws_1:${FOLDER_SEEN_KEY}`, true);
+    apiMocks.list.mockRejectedValue(NO_FOLDER);
+    await mount();
+    expect(panel()?.dataset.noFolder).toBe("gone");
+    expect(host.textContent).toContain("This workspace's folder is missing");
+    expect(host.textContent).toContain("The folder this workspace used was moved, renamed or removed, so Files can't find it.");
+    expect(chooseButton()).toBeTruthy();
+  });
+
+  it("a folder that goes away while Files is open reads as moved or removed", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [entry("README.md")] }).mockRejectedValue(NO_FOLDER);
+    await mount();
+    expect(host.textContent).toContain("README.md");
+    const crumb = [...host.querySelectorAll("button")].find((b) => b.textContent === "Workspace");
+    expect(crumb).toBeTruthy();
+    await act(async () => { crumb?.click(); });
+    await settle();
+    expect(panel()?.dataset.noFolder).toBe("gone");
+  });
+
+  it("in a team workspace says who can set a folder and offers no dead button", async () => {
+    sdk.workspace = "acct/general";
+    apiMocks.list.mockRejectedValue(Object.assign(new Error(NO_FOLDER.message), { code: "forbidden", detail: { detail: { reason: "no_workspace_folder", unboundWorkspace: "acct/general" } } }));
+    await mount();
+    expect(panel()?.dataset.noFolder).toBe("team");
+    expect(host.textContent).toContain("only you can give one to a workspace of your own, in Settings › Workspaces");
+    expect(chooseButton()).toBeUndefined();
+    expect(host.querySelector("button:disabled")).toBeNull();
+  });
+
+  it("opening a file by path in a workspace with no folder shows the same state", async () => {
+    const { mini } = await import("@mini/sdk");
+    (mini.view as { params: unknown }).params = { path: "docs/plan.md" };
+    apiMocks.list.mockRejectedValue(NO_FOLDER);
+    apiMocks.read.mockRejectedValueOnce(NO_FOLDER);
+    try {
+      await mount();
+      expect(panel()?.dataset.noFolder).toBe("never");
+      expect(host.textContent).not.toContain("no folder is available");
+    } finally { (mini.view as { params: unknown }).params = {}; }
+  });
+
+  it("other errors still show as before", async () => {
+    apiMocks.list.mockRejectedValue(Object.assign(new Error("Files needs permission to read and write workspace files."), { code: "capability_not_granted" }));
+    await mount();
+    expect(panel()).toBeNull();
+    expect(host.textContent).toContain("Files needs permission");
+    expect(sdk.tick).toBeUndefined();
+  });
+});

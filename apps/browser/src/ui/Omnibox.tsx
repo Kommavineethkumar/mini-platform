@@ -55,6 +55,8 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const moved = useRef(false);
   const committed = useRef(false);
+  const composing = useRef(false);
+  const [composingText, setComposingText] = useState(false);
   const url = tab?.url ?? "";
   const blank = !url || url === "mini://newtab";
 
@@ -75,11 +77,11 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   // One list per edit, history change and profile, so the suggester's per-list cache holds across keystrokes.
   const hist = useMemo(() => (focused && edited ? historyFor(history.value, tab) : []), [focused, edited, history.value, !tab, tab?.private, tab?.agent, tab?.profile]);
   const listFor = (q: string): Suggestion[] => {
-    if (!focused || !edited || !q.trim()) return [];
+    if (composingText || !focused || !edited || !q.trim()) return [];
     return suggest(q, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: hist, bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id });
   };
-  const query = useThrottled(text, SUGGEST_MS);
-  const rows = useMemo(() => listFor(query), [focused, edited, query, tabs.value, hist, bookmarks.value, settings.value.searchEngine]);
+  const query = useThrottled(composingText ? "" : text, SUGGEST_MS);
+  const rows = useMemo(() => listFor(query), [composingText, focused, edited, query, tabs.value, hist, bookmarks.value, settings.value.searchEngine]);
   /** The list for what is in the field now: ⇥ and ↵ never act on a list that has not caught up with the last key. */
   const rowsNow = () => (query === text ? rows : listFor(text));
   const open = rows.length > 0;
@@ -122,7 +124,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
 
   const commit = (value: string, r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
     const el = input.current;
-    if (!el || committed.current || !box.current?.contains(document.activeElement)) return;
+    if (composing.current || !el || committed.current || !box.current?.contains(document.activeElement)) return;
     committed.current = true;
     const raw = value.trim();
     el.blur();
@@ -135,7 +137,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (composing.current || e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current + 1) % rows.length : 0); }
     else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current - 1 + rows.length) % rows.length : 0); }
     else if (e.key === "Tab" && open && !e.shiftKey) {
@@ -155,8 +157,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
       const pick = enterPick(value, liveRows, selection.current, moved.current && query === value, settings.value.searchEngine);
       commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
-      if (open) { setEdited(false); } else { input.current?.blur(); }
+      e.preventDefault();
       e.stopPropagation();
+      if (e.repeat) return;
+      if (open) { setEdited(false); } else { input.current?.blur(); }
     }
   };
 
@@ -174,12 +178,20 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
           aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
           class={focused ? "" : "idle"}
-          onFocus={(e) => { committed.current = false; clearTimeout(blurTimer.current); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
+          onFocus={(e) => { composing.current = false; setComposingText(false); committed.current = false; clearTimeout(blurTimer.current); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
           onBlur={() => {
             clearTimeout(blurTimer.current);
             blurTimer.current = setTimeout(() => { setFocused(false); setEdited(false); }, 120);
           }}
           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
+          onCompositionStart={() => { composing.current = true; setComposingText(true); }}
+          onCompositionEnd={(e) => {
+            composing.current = false;
+            setComposingText(false);
+            if (document.activeElement !== e.currentTarget) return;
+            setText(e.currentTarget.value);
+            setEdited(true);
+          }}
           onKeyDown={onKey} />
         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
         {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}

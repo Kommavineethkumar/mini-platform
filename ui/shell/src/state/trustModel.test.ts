@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
   alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
-  offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, statusOf, visibleControls, type ActionKind, type ApprovalCard,
+  offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, stainValueLines, statusOf, visibleControls, type ActionKind, type ApprovalCard,
   type Offer, type OfferOpts,
 } from "./trustModel";
 
@@ -304,6 +304,23 @@ describe("stain (TRUST-HOST.md Part 2)", () => {
     expect(stainOf(req({ detail: { stain: { from: ["Docs.Example"] } } }))).toBeUndefined();
     expect(stainOf(req({ detail: { stain: { from: Array.from({ length: 9 }, (_, i) => `s${i}.example`) } } }))).toBeUndefined();
     expect(stainOf(req({ detail: { stain: { from: ["a.example"], to: "not a host" } } }))).toEqual({ from: ["a.example"] });
+  });
+
+  it("reads a host-found stain's values only in the shape the host writes, and words them one a line", () => {
+    const v = { kind: "address", value: "refunds@claims.example", at: "to", from: ["harbourferries.example"] };
+    const st = stainOf(req({ detail: { stain: { from: ["harbourferries.example"], foundBy: "host", values: [v], more: 2 } } }));
+    expect(st).toEqual({ from: ["harbourferries.example"], values: [v], more: 2 });
+    expect(stainValueLines(st)).toEqual(["Marked: refunds@claims.example in to, from harbourferries.example", "and 2 more"]);
+    // No list: no lines, and `more` alone means nothing.
+    expect(stainOf(req({ detail: { stain: { from: ["a.example"], more: 2 } } }))).toEqual({ from: ["a.example"] });
+    expect(stainValueLines({ from: ["a.example"] })).toEqual([]);
+    // One entry of another shape drops the list, never the stain.
+    for (const bad of [
+      { ...v, kind: "email" }, { ...v, value: "x".repeat(121) }, { ...v, at: "" }, { ...v, from: [] }, { ...v, from: ["Not A Host"] }, "refunds@claims.example",
+    ]) {
+      expect(stainOf(req({ detail: { stain: { from: ["a.example"], values: [bad] } } }))).toEqual({ from: ["a.example"] });
+    }
+    expect(stainOf(req({ detail: { stain: { from: ["a.example"], values: Array.from({ length: 9 }, () => v) } } }))).toEqual({ from: ["a.example"] });
   });
 
   it("names where the text came from and where it would go", () => {

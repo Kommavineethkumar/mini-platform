@@ -5,6 +5,8 @@ export interface SessionView {
   id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null; startedAt?: number;
   /** Shell integration (host-tracked): the last command's exit code, whether one runs now, and the name a person gave. */
   lastExit?: number | null; running?: boolean; customName?: string;
+  /** The program the session runs, as the host reports it (`/bin/zsh`); used to quote dropped paths for that shell. */
+  shell?: string;
 }
 
 export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || "/";
@@ -12,7 +14,7 @@ export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() ||
 /** `~/mini`-style short folder name for titles. */
 export function shortCwd(cwd: string | undefined, home?: string): string {
   if (!cwd) return "";
-  if (home && (cwd === home || cwd.startsWith(home + "/"))) return "~" + cwd.slice(home.length);
+  if (home && (cwd === home || cwd.startsWith(`${home}/`))) return `~${cwd.slice(home.length)}`;
   return cwd;
 }
 
@@ -33,6 +35,7 @@ export function toView(s: PtySession): SessionView {
     ...(typeof s.lastExitCode === "number" ? { lastExit: s.lastExitCode } : {}),
     ...(s.commandRunning === true ? { running: true } : {}),
     ...(typeof s.customName === "string" && s.customName ? { customName: s.customName } : {}),
+    ...(typeof s.shell === "string" && s.shell ? { shell: s.shell } : {}),
   };
 }
 
@@ -120,4 +123,13 @@ export function sidebarEntries(list: SessionView[], activeId: string | null): Si
     ...(v.startedAt ? { openedAt: v.startedAt } : {}),
     state: { active: v.id === activeId },
   }));
+}
+
+/**
+ * Kin (CONTRACT § 3.8 `open.url`): the data for a link followed in session `id`. It names the session's sidebar row as
+ * `kinFrom` only while that row is listed (a live session), so the tab the Browser opens reads "Opened from" it. Who sent it
+ * is stamped by the host, never by the Terminal. Pure.
+ */
+export function linkData(url: string, id: string | null, list: readonly SessionView[]): { url: string; kinFrom?: string } {
+  return id && list.some((v) => v.id === id && !v.ended) ? { url, kinFrom: id } : { url };
 }

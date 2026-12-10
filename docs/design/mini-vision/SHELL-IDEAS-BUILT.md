@@ -395,16 +395,41 @@ shell test suite.
   with the other highlights, never from a private tab (a private tab is typeset but nothing is marked). Hovering or focusing a
   margin note lights the passage it speaks about; pressing it edits it. Highlights now work with either Gathered highlights or
   Typeset Reader on. With Gathered highlights on too, the rail (copy, Notes, All reading, the Agent) opens from the page's corner.
-- Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), page numbers and a two-page book
-  spread (the page scrolls), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
+- Pages and a book spread (follow-up): Reader settings › Layout offers Scroll (still the default) or Pages, kept with the other
+  Reader settings in the Browser's storage on this device, so each device remembers its own. With Pages the article is laid out
+  in CSS columns, one column a page, a whole number of lines tall so every page ends on the rhythm (`pageGeom`). A pane wide
+  enough for two pages of at least 50 characters a line shows a two-page spread that turns two pages at a time; a narrower one
+  shows one page. A page wide enough keeps its own margin for the notes (each piece of text leaves it free and the notes float
+  into it); a narrower page puts them under their paragraph. The bar under the pages reads "Page 3 of 11" (or "Pages 3–4 of
+  11"), with previous and next, a "Go to page" box, the length switch (with Pinch to shorten on) and the highlights rail button
+  (with Gathered highlights on), so they can be reached from any page. Keys on the focused page: Right, Down, Page Down and
+  Space turn forward, Left, Up, Page Up and Shift+Space turn back, Home and End go to the ends; a wheel or swipe turns one view
+  at a time. The view remembers the place in the text (a block and how far into it the page starts, `anchorAt`), not the page
+  number: a resize, the tab's zoom, the text size, the length switch or a margin note being written lays the pages out again and
+  turns to the page that now holds the same text (`pageOfAnchor`); switching between Scroll and Pages keeps the block too.
+  Focus moving onto another page (Tab, a note's reference) and a highlight opened from the rail turn to it. The pages are
+  clipped, never scrolled, so nothing can leave them half-turned. A turn the reader asks for slides (`--dur-slow`); a relayout
+  never moves, and with reduced motion (the system setting or Mini's own) no turn moves either. Find in page: while the typeset
+  page is shown, the Browser's find bar searches the article you are reading (`typesetFind.ts`, case ignored, starting at your
+  place) instead of the web page behind Reader, marks the match with the CSS Custom Highlight API where the engine has it, and
+  turns to its page (or scrolls to it). Highlights, margin notes, zoom and the length switch work as on the scrolling page.
+- Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
   in apps/reader/src/reading; sharing would mean moving the scale and CSS into ui/kit), pictures from other sites that refuse a
   canvas, and per-language hyphenation tuning beyond the browser's own `hyphens: auto`. The plain Reader still ignores the tab's
   zoom (only Typeset was in scope); the narrow-pane ragged-right rule is still a container query in root ems. Shortened text (Short,
   One line) has no notes, since the passages they belong to are gone until Full. Not yet looked at in a running Mini.
+- Not built for pages: page breaks are the engine's column breaks (headings kept with what follows, figures and code kept whole),
+  so there is no widow and orphan tuning beyond CSS, no running heads or folios on the page itself (the number is in the bar),
+  and no page-turn gesture beyond the wheel and keys. Pages and the spread have only been checked with a stand-in layout in tests
+  (jsdom lays nothing out), not yet in a running Mini; a long note floated into a page's margin near the foot of a page may be
+  pushed to the next page by the engine. Find in the plain Reader still searches the page behind it.
 - Code: apps/browser/src/core/reader.ts (`TYPESET_FETCH_SCRIPT`, `takeNotes`, `placeNotes`, figures), core/typeset.ts (scale,
-  `zoomedScale`, `marginFits`, justify rule, pieces, note placement), ui/Typeset.tsx (`pageZoom`, `zoom`), the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
-  highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
-  ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
+  `zoomedScale`, `marginFits`, justify rule, pieces, note placement), core/typesetPages.ts (`pageGeom`, `pageCount`, `pageAtX`,
+  `keyTurn`, `pageLabel`, `jumpPage`, `anchorAt`, `pageOfAnchor`, `findMatches`, `nextMatch`), ui/Typeset.tsx (`pageZoom`, `zoom`,
+  pages, keys, find), typesetFind.ts (the find bar's hook, used in ui/Main.tsx `runFind`), ui/Reader.tsx (`paged`, Layout), the
+  `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`, highlights.ts `typesetOn`; Labs entry in
+  ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts, core/typesetPages.test.ts,
+  ui/Typeset.test.tsx, ui/TypesetPages.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
 
 ## Fifteen seconds (`start.html#fifteen`; CRITIQUE row: mad-libs onboarding forms, Arc's first-run)
 - Switch: Settings › Labs › Fifteen seconds (`labs.fifteen`), off by default. With it off, setup's Welcome is unchanged.
@@ -588,8 +613,23 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   lens turns the site's rule with it. With fewer than two runnable engines (or none listed), the ring and the lens still show and
   both the switch and the tick say plainly that there is nothing to switch to. Private tabs never remember a site; a tab the Agent
   drives cannot be turned. "Engine options" opens the full engine menu (downloads, default for new tabs, repair).
-- Not built: the ring in the shell's top band itself (that needs a field in the `toolbar.state` contract and shell rendering); one
-  ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
+- In the shell's top band (follow-up): while the band carries the Browser's bar, the address field that wears the ring has stepped
+  aside, so the Browser says which engine draws the active pane's page in one optional `toolbar.state` field, `lens {id, kind,
+  name, label, site?}` (docs/CONTRACT.md § 5 "An app's bar in the top band"): `kind` is one of `builtin`, `webkit`, `chromium`, plus
+  the engine's short name and the same sentence its own ring says (which can name the site whose rule chose the engine, a host the
+  state's address already carries); nothing read from the page. It sends it only with `labsLens` on and
+  only for a web page. The shell checks it like the other fields (`parseLens` in sdk/types/toolbar.ts; an unknown kind, an empty
+  name or sentence, or one of the band's own ids drops the field and keeps the rest), and draws the domain pill with a 2 px ring in
+  the engine's peer hue (an outline in forced colours), drawn outside the pill with room of its own so it never covers the address,
+  plus a mark in the pill: a real button with the engine's name (always in its accessible name and tooltip, led by the name if the
+  app's sentence leaves it out) that sends `toolbar.item {id: "engine"}`, and the Browser opens its lens there. No pulse in the band,
+  so reduced motion has nothing to stop. No field, or the switch off: the pill is exactly as before. Code: `lensOf`,
+  `lensSentence`, `LensMark` in ui/shell/src/frame/BrowserBand.tsx, the `.bb-pill.lens*` and `.bb-lens*` rules in
+  frame/browserBand.css; `lens` in apps/browser/src/core/toolbar.ts and Main.tsx. Tests: state/toolbarModel.test.ts and
+  state/bridgeMsg.test.ts (the check), frame/browserBand.ui.test.ts (ring, name, keyboard, unknown kind, unchanged without it),
+  apps/browser core/toolbar.test.ts and ui/Main.lensBand.test.ts (the Browser publishes it only with the switch on, only on a
+  web page). Not yet looked at in a running Mini by this follow-up (the earlier Labs verify saw the band's ring and mark).
+- Not built: one ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
   site rules (unchanged); a tidy-up view of all site rules (ENG-07); per-site reasons ("this site needs Chromium for background
   blur") which would need site knowledge Mini does not have. Not yet looked at in a running Mini.
 - Code: apps/browser/src/engines/lens.ts (pure: colour, why, what changes, lenses offered, can a site remember), src/lens.ts
@@ -653,13 +693,30 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   today−7); no network, no model, no new worker call; it never writes a record. It is shown on the Patterns page alone: the two
   `private` widgets and the agent-callable `capital.analytics.weekly.v1` are untouched, so the sentences never appear where
   Capital's numbers are marked private. Capital has no in-app "hide numbers" mode to honour.
-- Not built: a Sentences/Numbers switch or hiding the table in a narrow pane (the sentences simply sit above the table); a
-  sentence in the widgets (they are private); comparing more than the week before; other languages (the templates are
-  English). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): off shows figures only; on, a sentence above the
-  figures whose number opens what it rests on; off again removes it.
-- Code: apps/capital/src/sentences.ts (pure rules and templates), src/PlainSentences.tsx, PatternsView.tsx (`data-ref` rows and
-  the lit row), App.tsx (setting followed live), the `.cw-*` rules in src/styles.css, manifest `settings`. Tests:
-  test/sentences.test.ts, test/ui.sentences.test.tsx.
+- Follow-up, the Sentences / Numbers switch (same `labsCapitalWords` switch, off by default): beside the page title, the kit's
+  segmented control (`Segmented`, label "Show": Both, Sentences, Numbers; arrow keys, Home and End move it). Both is the default
+  and is the page as before; Sentences shows the sentences alone (the recommendation line, tiles and lists go with the numbers);
+  Numbers shows the page as it is with the lab off. The choice is remembered on this device only, in Capital's own localStorage
+  (`capital.labsCapitalWords.view`); anything unreadable or unknown reads as Both, and a blocked store keeps it for the visit.
+- Narrow pane: when Capital's frame is 639px wide or less (`(max-width: 639px)`, followed live as the pane is resized), Both puts
+  the sentences first and folds the numbers under a "Show the numbers" disclosure ("Hide the numbers" when open); the switch
+  still works (Numbers shows them in full, Sentences shows none). The mock's other half, the table appearing only when there
+  is width, is this fold.
+- Sentence-to-row links: each sentence has a "Show rows" toggle (`aria-pressed`; a click on the sentence's words does the
+  same) that lights every row of the numbers the sentence was built from at once (`sentenceRows`: each figure's `ref`, once),
+  scrolls the first into view, unfolds the numbers in a narrow pane, and says "Lit in the numbers: Learning, Closed hours." in a
+  polite status line. Pressing it again, another sentence or Escape clears it; a number still lights its own one row. With
+  Sentences alone there are no rows on screen, so the toggle is not offered.
+- Not built: a sentence in the widgets (they are private); comparing more than the week before; other languages (the templates
+  are English); remembering whether the fold was open. The app catalog (packages/catalog.json) still carries the setting's
+  older description until the next repack. Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): off shows figures only;
+  on, a sentence above the figures whose number opens what it rests on; off again removes it (the e2e does not yet press the
+  switch, the fold or Show rows).
+- Code: apps/capital/src/sentences.ts (pure rules and templates, `sentenceRows`), src/wordsView.ts (the switch's choices, the
+  device store and the layout per choice and width), src/PlainSentences.tsx (Show rows, the status line), PatternsView.tsx (the
+  switch, the narrow fold, `data-ref` rows and the lit rows), App.tsx (setting followed live), the `.cw-*` rules in
+  src/styles.css, manifest `settings`. Tests: test/sentences.test.ts, test/ui.sentences.test.tsx, test/wordsView.test.ts,
+  test/ui.wordsview.test.tsx.
 
 ## The day as a river (apps hub, Labs `river`, Schedule's own `labsRiver`, off by default)
 
@@ -685,8 +742,7 @@ this build puts the value in words and in one safe write.
   device (the Team board read is Schedule's existing overlay read).
 - Motion: the decorative flow in the water stops under prefers-reduced-motion, Mini's reduced motion setting and in a
   hidden frame; the drift of now is a transition only where motion is welcome.
-- Not built: check-ins as buoys and the horizontal layout of the hub sketch; the "next two islands" compact form for a
-  narrow pane (the pane layout stacks the list above the river instead); a week of rivers; Focus and Capital times in the
+- Not built at first (see the follow-up below for buoys, the river across and the next two islands): a week of rivers; Focus and Capital times in the
   river (they stay in Day/Week); choosing a block length other than an hour; touch long-press drag (pick + Plan here works
   on touch). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs, a personal workspace): off, on, stones, free time
   in words, Plan here, Undo, off again; and in a team workspace of a throwaway Portal, where the planned block is an
@@ -696,6 +752,84 @@ this build puts the value in words and in one safe write.
   `riverTasks`), RiverView.tsx, App.tsx (the River view, `planTask`, `undoPlanned`), manifest.json (`labsRiver`), the
   `.river-*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
   apps/schedule/test/river.test.ts, river.ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+### Follow-up: buoys, the river across and the next two islands (same lab, still off by default)
+
+- Check-ins as buoys: Schedule has no check-in item of its own and this build adds no new source, so a check-in is
+  Schedule's shortest kind of event: one that lasts ten minutes or less (`BUOY_MINUTES`; events are at least five). It sits
+  on the river as a buoy (a small bell marker at its start, in the bank beside the stones), not as a stone: it does not
+  break open water ("6 hours 45 minutes free after 1:1 with Ama" still reads as one stretch past a 12:30 check-in), never
+  narrows the river, and is not an island. Each buoy is a button named "Check-in: Post check-in at 12:30 PM, 10 minutes",
+  and the side list gains a "Check-ins" heading. The river never moves or changes a buoy; like a stone, pressing it opens
+  the usual event dialog. A check-in belongs to the day it starts on.
+- The river across: "River runs: Down | Across" at the top of the side list (a tab strip, arrow keys move it). Across, time
+  runs left to right at 2px a minute, the hours sit above, lanes of overlapping stones stack, the banks of a narrowing are
+  top and bottom, buoys float along the bottom edge and "now" is an upright line. Dropping a task reads the drop's left
+  offset instead of its top. The choice is kept in `storage.kv` under `schedule:riverLayout` on this device only. A narrow
+  pane (560px or less, the same width the pane layout already uses) always runs down and does not offer the choice.
+  Planning (drag, or pick and Plan here) and Undo are the same code in both directions. The decorative flow runs sideways
+  across and stops under the same reduced-motion, Mini-setting and hidden-frame rules (rules for `.river-view.across`
+  outrank the one that names the sideways flow); now's drift is a transition of top or left only where motion is welcome.
+- The next two islands: just now, the next two islands of today (events that are not check-ins; the one running now
+  counts as the first) and the water between them in words: "45 minutes free before Design review", "Design review and
+  1:1 with Ama overlap for 30 minutes", "30 minutes free between …", "… starts right after …", "Nothing after … today", or
+  "No islands left today. The rest of the river is yours." It is about now whatever day the river shows. In a narrow
+  pane it comes first and the whole day (tasks, Plan here, the river) is behind "Show the whole day"; an island opens the
+  usual dialog. Schedule already has a widget, so while the lab is on the Up next widget becomes "Next two islands" (the
+  worker reads `labsRiver` from its settings): its rows are the two islands, marked private as before, and its words
+  name no event ("45 minutes free before the next island", "30 minutes free between them"), so nothing more shows while
+  Mini is locked or shared. With the lab off the widget is Up next, unchanged.
+- Safety: nothing new is written except the layout choice on this device; no new source is read; the widget reads the
+  same local keys as before.
+- Not built here (flags and the gallery preview came in the next follow-up): calling
+  events check-ins by anything but their length (a 15-minute standup is an island); a check-in from the Check-in app's
+  own recurring checks (that would be a new source for Schedule); the compact form at another width than 560px.
+  packages/catalog.json is not repacked here.
+- Code: apps/schedule/src/river.ts (`isBuoy`, `buoysOf`, `buoyLabel`, `parseLayout`, `layoutFor`, `LAYOUT_KEY`,
+  `nextIslands`, `islandsWords`), RiverView.tsx (buoys, the across geometry, `NextIslands`), App.tsx (the remembered
+  direction, today's occurrences), widgets.ts (`islandsWidget`), worker.ts, manifest.json (setting and widget wording),
+  the `.river-buoy`, `.river-view.across`, `.river-compact` and `.river-isle` rules in styles.css; the Labs sentence in
+  ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests: apps/schedule/test/river.test.ts
+  (buoys, layout, islands, motion across), river.ui.test.tsx (buoy name and dialog, across with Plan here and Undo, the
+  remembered direction, the narrow pane, keyboard direction, drop across), widgets.test.ts (the islands widget and the
+  worker's switch).
+
+### Follow-up: due dates as flags and the widget's gallery preview (same lab, still off by default)
+
+- Due dates as flags (the sketch's second marker row): the Team board tasks Schedule already reads for "Tasks due" (the
+  same `teamboard.tasks.list.v1` answer; nothing new is read) that are due on the day the river shows (today, on today's
+  river) stand on the bank as flags: on the left bank down the pane, on the top bank across, at the time they are due.
+  A due date that also says a time (`2024-02-05T15:00`, with a space, seconds or a zone) keeps it (`dueMinuteOf` in
+  overlays.ts; a zone is turned into local time and kept only while it stays on the same local day; midnight reads as a
+  date alone, since many tools write a bare date that way); a date alone stands at the end of the river. Like a buoy, a
+  flag is a point: it never breaks open water or narrows the river and is not an island; a flag with a time widens the
+  window to its hour, one at the end of the day never does. Finished tasks (the board's last column) are not flags.
+- A flag is a button named "Due: Ship the docs at 3 PM" or "Due: Write the release notes by the end of the day". It is
+  read-only on the river: pressing it (click, Enter or Space) only picks that task for Plan here, the same pick as the
+  side list's (both show it pressed; pressing again lets it go). On a day that has passed it stays reachable and named
+  but marked unavailable (`aria-disabled`) and picks nothing. The side list now says "Due at 3 PM" for a task with a time.
+  Nothing about a flag moves, so there is nothing for reduced motion to stop (a test holds every `.river-flag` rule to
+  no animation or transition).
+- The widget's gallery preview: while the lab is on, the Widget Gallery (and an app's Library page) previews Schedule's
+  Up next card as "Next two islands", with the worker's own words ("45 minutes free before the next island", "30 minutes
+  free between them") and the private row still marked private. The card keeps the widget's own name; only its preview
+  follows the lab. The shell reads Schedule's `labsRiver` the way Settings › Labs does (`readLab`), only when Schedule is
+  installed; a Library card for a Schedule that is not installed shows Up next as declared. The preview is static: no
+  action is run to draw it.
+- Safety: unchanged. No new source, no new write: a flag picks, it never changes a task or an event; the gallery reads
+  one app setting on this device.
+- Not built: dragging a flag itself into open water (drag the task from the list, or pick the flag and choose Plan here);
+  flags for overdue tasks or for tasks due later in the week (they stay in the side list); flags in the narrow pane's
+  compact form (they are in the whole day behind "Show the whole day"); the gallery does not follow the lab live while it
+  is open (it reads it again each time it loads). Not seen in a running Mini.
+- Code: apps/schedule/src/overlays.ts (`dueMinuteOf`, `dueMinute`), river.ts (`RiverTask.at`, `flagsOf`, `flagLabel`,
+  `flagReach`), RiverView.tsx (flags, the due time in the list), the `.river-flag` rules in styles.css, manifest.json
+  (setting wording); ui/shell/src/state/widgetsModel.ts (`withLabPreviews`, `ISLANDS_PREVIEW`, `previewTitle`),
+  pages/widgets/Gallery.tsx (reads the lab, draws `previewTitle`); the Labs sentence in state/labs.ts and search words in
+  pages/settings/search.ts. Tests: apps/schedule/test/overlays.test.ts (due times), river.test.ts (flags, their names,
+  the window, no motion), river.ui.test.tsx (flags down and across, their names, focus, picking for Plan here and
+  planning, the passed day); ui/shell/src/state/widgetsModel.test.ts and pages/tests/widgets.ui.test.ts (the preview
+  with the lab on and off).
 
 ## Memory as a notebook (`agent.html`; CRITIQUE row: ChatGPT/Claude memory manager. Injection hold is a good detail, not a new idea.)
 
@@ -810,10 +944,33 @@ ui/shell/src/state/labs.ts. Off by default.
   New `store.restore(inst, index, custom)` puts a removed tile back for Undo.
 - No network, no model: everything is counts and times on this device; the words carry app names, room names, days, times and
   counts, never an item of an app's data.
-- Not built: the hub's "toggle what you did this week" mock (the evidence list is read-only); org policy for this lab beyond
-  `dashboard.proactive`; folding the row into The next thing (CRITIQUE suggests it; the next thing stays one suggestion on the
-  start page and this stays on the Dashboard); "looked at" is measured by presses, not by time on screen, so a widget you only
-  glance at can be offered for removal (Not now twice stops that for the tile). Not yet looked at in a running Mini.
+- Toggle what you did this week (follow-up, same switch): under Why? every line a suggestion rests on is a real switch
+  (kit `Toggle`, `role="switch"`, named by the line's words, in a list headed "What you did this week"). Switch one off and
+  the card is worked out again in place: each rule behind the hint (opens, room, schedule, gravity, counted) stands while one
+  of its lines is on, its strength is cut to the share still on, and its because line says how many still count ("You opened
+  Schedule on 2 days that still count"); the strongest rule left gives the card's because line, and proposals are re-ranked.
+  With every line off the suggestion is set aside; the row keeps "1 suggestion is set aside because of lines you switched
+  off" with "Count everything again", and a card with a line off has its own "Count everything again". A status line in the
+  row (`role="status"`) says what changed ("Not counting “Opened Monday at 8:58”. Up next now rests on 2 lines. Now: ...");
+  when a card goes, focus moves to that line. The rewritten because line fades in once, not under reduced motion; the switches'
+  knobs do not slide then either. A widget's removal offer lists the days the Dashboard was on screen as switches and counts
+  only the days left on; below five it is withdrawn. Switched-off lines are kept per line in the Dashboard's tally
+  (`dashwrite.v1` `off`, line id to when, per workspace, on this device, 60 days, 300 at most); Forget clears them with the
+  tally, since each names a moment. Nothing new is read: the shell now sends each hint's rules as `parts` (because line, a
+  because line for "some still count", score, lines) with line ids that name the moment, not the words
+  (`opens:<app>:<time>`, `room:<room>:<time>` shared by every app in that room, `event:...`, `gravity:...`, `counted:<app>`,
+  and `day:<date>` for the Dashboard's own days), so a line switched off stays off as "yesterday" becomes "Tuesday". Code:
+  sdk/types/suggestions.ts `DashWritePart`, `DashWriteLine`; ui/shell state/dashWrite.ts `partsOf`; apps/dashboard
+  core/dashWrite.ts `rework`, `setLines`, `countAgain`, `setAside`, `dayLineId`; dashWriter.ts `setLine`, `countAgain`,
+  `status`; ui/WrittenForYou.tsx `Lines`; styles.css `.dw-lines`, `.dw-line`, `.dw-aside`, `.dw-status`. Tests: the same
+  test files, "the lines behind a hint" and "toggle what you did this week".
+- Not built: org policy for this lab beyond `dashboard.proactive`; folding the row into The next thing (CRITIQUE suggests
+  it; the next thing stays one suggestion on the start page and this stays on the Dashboard); "looked at" is measured by
+  presses, not by time on screen, so a widget you only glance at can be offered for removal (Not now twice stops that for the
+  tile). The switches sit under Why? on each card, not as one "This week you" chip row above the grid as in the mock: only
+  lines behind a card shown are listed (a line behind a hint that proposes nothing is not), and only the lines that fit in a
+  hint's six are switches (the opens rule's total, "N opens on M days", stays a plain fact in the shell's evidence and is not
+  shown as a switch). Switched-off lines are per workspace, like the rest of the tally. Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/dashWrite.ts, dashWriteStore.ts (wired in frame/Frame.tsx, posted from frame/AppFrame.tsx), usage.ts
   `openTaps`, bridgeMsg.ts `dashwrite.clear`, sdk/types/suggestions.ts `DashWriteHint`, sdk/types/index.ts bridge messages; Labs
   entry, signal and search words. apps/dashboard/src/core/dashWrite.ts, dashWriter.ts, ui/WrittenForYou.tsx, bridge.ts
@@ -852,16 +1009,33 @@ ui/shell/src/state/labs.ts. Off by default.
 - Reduced motion: the plane changes at once (no transition). Increase contrast (Mini's or the system's): no texture, and the
   quiet inks become the label ink. Forced colours: system colours, no texture. Materials are opaque, so Reduce transparency
   changes nothing.
-- Not built: the material in pop-out runtime windows' bar and in Settings › Appearance (only Quick Style has the tray); a
-  material per Look or per Auto rule; before-first-paint apply (the lab switch is read from core settings, so a kept material
+- Runtime and pop-out windows (follow-up): their bar wears the chosen material too, with its light and dark faces as in the
+  main window, over the same plane, gutter and pane heads (`.shell .pop-bar` joins the ink rules in frame/materials.css, Increase
+  contrast included). Such a window does not follow every lab: it reads `labs.materials` alone from the core settings, again on
+  each `settings.changed` for labs (state/labs.ts `followCoreLab`), and the choice from this device's storage, following the
+  main window through the `storage` event (state/materialsStore.ts `wireMaterialsInWindow`, called by `RuntimeWindow` and
+  `PopWindow`). Liquid Glass still wins where it draws the window (`data-material="liquid"` reaches every window). With the lab
+  off the window carries no material, exactly as before.
+- Settings › Appearance › Material (follow-up): the same tray, next to Look (after Glass on this machine) in the Look group,
+  only while the lab is on. One shared component (frame/MaterialTray.tsx `MaterialTray`, which Quick Style's `MaterialSection`
+  now wraps) and one live state: one radio group with one tab stop, arrows, Home and End, drag onto the window (over the tray
+  itself nothing previews), Theme from a photo, and the same ten-second Undo, in whichever tray is open and on the toast. Glass's
+  note shows while Glass draws the window ("… once Look is Classic again"). Each place has its own element ids, so both trays
+  can be on screen at once; the Settings tray carries its own button and note styles (materialTray.css `.mt-set`), tokens only,
+  because the Look panel's stylesheet loads only with that panel. Settings search: "Material", "Chrome material", "Slate",
+  "Linen" find the row.
+- Not built: a material per Look or per Auto rule; before-first-paint apply (the lab switch is read from core settings, so a kept material
   appears a moment after start); a drag over an app's frame or a native page does not preview (those surfaces do not pass drag
   events to the shell), the drop must land on shell chrome; dropping a photo file depends on the desktop letting file drops reach
   the webview (Choose a photo… always works). Not yet looked at in a running Mini, so the textures' paint cost is unmeasured.
 - Code: ui/shell/src/state/materials.ts (pure: pairs, checks, OKLCH, photo reading, derivation and nudging, storage, apply),
-  state/materialsStore.ts (choice, preview, Undo, wire), frame/MaterialTray.tsx + materialTray.css (tray and photo panel),
-  frame/readPhoto.ts (canvas read), frame/materials.css (the chrome rules); tokens in ui/kit/src/tokens.css; wired in
-  frame/QuickStyle.tsx, frame/Frame.tsx (`wireMaterials`) and main.tsx (CSS). Tests: state/materials.test.ts,
-  state/materialsStore.ui.test.ts, frame/materialTray.ui.test.ts, frame/quickStyle.ui.test.ts, state/labs.ui.test.ts.
+  state/materialsStore.ts (choice, preview, Undo, wire, `wireMaterialsInWindow`), frame/MaterialTray.tsx + materialTray.css
+  (the shared tray and photo panel), frame/readPhoto.ts (canvas read), frame/materials.css (the chrome rules, the windows' bar
+  included); tokens in ui/kit/src/tokens.css; wired in frame/QuickStyle.tsx, pages/settings/Appearance.tsx (`MaterialSetting`),
+  frame/Frame.tsx (`wireMaterials`), frame/PopWindow.tsx (`wireMaterialsInWindow`), state/labs.ts (`followCoreLab`) and
+  main.tsx (CSS). Tests: state/materials.test.ts, state/materialsStore.ui.test.ts, frame/materialTray.ui.test.ts,
+  frame/quickStyle.ui.test.ts, frame/runtimeWindow.materials.ui.test.ts, pages/settings/materialSetting.ui.test.ts,
+  pages/settings/search.test.ts, state/labs.ui.test.ts.
 
 ## Focus dims the world (`apps.html#focus-dim`)
 - Switch: Settings › Labs › Focus dims the world (`labs.focusdim`), off by default. The receiving half only (CRITIQUE.md: it owns
@@ -1166,14 +1340,37 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   A part that fails to load is left off; only the teams are required. Nothing new is collected or sent.
 - Motion: running agents use BotAvatar's own ring, which stops under reduced motion; a waiting count pops once, only when
   motion is welcome, and not under Mini's reduced motion setting. Forced colours draw rooms and fixtures with system borders.
-- Not built: the hub's draft-rule tray and dropping a rule on a team to dry-run it against the past (that needs Dry-run the past's
-  team-scoped evaluator and is an action, so it stays out of this read-only build); keeping the same selection across the plan and
-  a table (Overview has no table of teams to share a selection with); counts-only dots for dry-run results. Not yet looked at in
-  a running Mini (happy-dom tests only), so a very large org (many rooms, 24+ people per room, "+N more, in the list") needs a look.
+- Follow-up, the draft-rule tray (same switch): an admin who may already dry-run policy drafts (`policies.edit`, the check
+  Policies › Preview impact uses; approvers, who may open Overview, do not get it) has a "Draft rules" tray beside the plan (under
+  it in a narrow pane), in Floor plan and List. A tray rule is the Policies rule editor's draft shape (`RiskRule`: action, applies
+  to, decision, goes to, SLA), checked with the editor's own `validate`, read with Policy you can read's `ruleSentence`; up to 5,
+  kept only on screen. Drop one on a team by dragging its chip onto a room (or a team in the List) with pointer events (mouse, pen,
+  touch; a 6px move starts a drag, Escape or letting go outside a team puts it down and says "Nothing ran"), or from the keyboard:
+  pressing the chip picks the rule and moves focus to the Team list, then Dry-run on <team> (a Rule list appears with two or more).
+  Every result, and the status line, says the rule was not saved, published or applied and nobody was told.
+- What the dry run does today, honestly: nothing can evaluate a tray rule against a team's past yet, so the evaluator the tray
+  ships with (`portalTeamDryRun`) makes no call and answers "could not be dry-run against <team>'s past yet" with what is missing.
+  The Portal's only dry-run evaluator, the Agent policy impact preview (`policyImpact.ts`, `crates/mini-portal/src/policy_preview.rs`),
+  (1) evaluates the organisation's saved draft, never a rule handed to it, so using it would mean saving the tray rule as the draft;
+  (2) runs fixture teams and synthetic work orders, not the past (Dry-run the past, BUILD row 19, is not built); (3) its `?team=`
+  filter narrows to those fixture teams, not real workspaces. So scoping its results to a team on the client would not be honest.
+- Counts-only dots and the list beside them are built for the answer a team-scoped replay will give (`TeamDryRun` "counted":
+  allowed / asked / refused, a window, lines by kind of action, an `estimated` flag for a rule that loosens), and drawn only from an
+  answer an evaluator returned for the team it was asked about (`acceptDryRun`). A room gets one row of dots per outcome, its length
+  the outcome's share (at least one when not zero), each outcome its own shape as well as colour, with the count beside it; a count
+  under 3 reads "fewer than 3". The panel beside the plan has the sentence, the counts, the lines and a Clear. Tested with a
+  test evaluator; in the app they appear only once Portal has such an evaluator.
+- Still needed (Rust host, not touched here): a side-effect-free endpoint that takes a rule (or draft) in the body, a team and a
+  window, replays that team's audit rows with the evaluator Publish uses, and answers the counts above. Then `portalTeamDryRun`
+  calls it through `api` and "Open the full replay" (the mock's link to Dry-run the past) can follow.
+- Not built: keeping the same selection across the plan and a table (Overview has no table of teams to share a selection with);
+  "Dry-run here" buttons on each room while a rule is held (the Team list is the keyboard way). Not yet looked at in a running
+  Mini (happy-dom tests only), so a very large org (many rooms, 24+ people per room, "+N more, in the list") needs a look.
 - Code: apps/portal/src/floor.ts (model), sections/Floor.tsx (data hook, plan, list, Home section), sections/floor.css,
-  sections/Overview.tsx and sections/Home.tsx; manifest setting in apps/portal/manifest.json; Labs entry in
-  ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in pages/settings/search.ts. Tests: apps/portal/src/floor.test.ts,
-  floor-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+  sections/Overview.tsx and sections/Home.tsx; the tray in apps/portal/src/floorDryRun.ts (model) and sections/FloorTray.tsx;
+  manifest setting in apps/portal/manifest.json; Labs entry in ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in
+  pages/settings/search.ts. Tests: apps/portal/src/floor.test.ts, floor-ui.test.tsx, floorDryRun.test.ts,
+  floor-tray-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
 
 ## Recipes by doing (`agent.html#recipes-by-doing`; CRITIQUE row 2/4/2)
 - Switch: Settings › Labs › Recipes by doing (`labs.recdo`), off by default. Core, not the Recipes app's own Labs setting, because
@@ -1215,8 +1412,8 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   standalone bar sends `asked: true` in its `palette.dispatch` payload (frame/commands.ts `handlePaletteDispatch`, which takes
   only `true`, and that can only make a step ask more), and state/recdoStore.ts `noteRecdoAction` keeps it. Tab for the desk
   hears such a run as one that asked first, so it is not offered again as a move. A run with no confirm records as before.
-- Missing: actions done inside an app's own screen (needs the activity stream to carry inputs, or apps to publish such events);
-  shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
+- Missing: actions done inside an app's own screen in apps that do not describe them yet (the follow-up below added
+  `mini.actions.did`, wired in Notes and Focus); shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
   in full skin (needs a pill those surfaces carry); a model pass for naming and generalising; a ring on the pane being recorded.
   Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/recdo.ts (pure model), state/recdoStore.ts (recording, desk watching, save, wiring in Frame.tsx),
@@ -1224,6 +1421,37 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   frame/Palette.tsx and frame/commands.ts. Tests: state/recdo.test.ts, frame/recdo.ui.test.ts, state/labs.ui.test.ts,
   apps/recipes/test/recorded-by-doing.test.ts (a recorded recipe saved and run through the real worker, an asked step only on the
   person's yes), apps/recipes/test/ask-step.test.tsx (Run asks about it first).
+
+### Recipes by doing, the follow-up: actions done inside an app's own screen
+- Same switch (`labs.recdo`), still off by default. No new permission, nothing stored or sent, nothing runs.
+- An app may now say that the person just ran one of its own declared actions from its own screen: `mini.actions.did(name,
+  input)` in `@mini/sdk` (sdk/js/src/actionDid.ts), app → shell `{mini:1, type:"action.did", action, input}`. Only the action's id
+  and the same input it would take through `invoke`; `mini.actions.did` returns false before `ready()` and for an id that is not an
+  action id or input that is not plain JSON data (at most 16 KB, 8 deep, no `__proto__`-style keys). The check is shared:
+  `@mini/types/actionDid` (`parseActionDid`, used by the SDK and by the shell's state/bridgeMsg.ts, and `checkActionInput`).
+- The shell keeps it (state/recdoStore.ts `noteAppDid`, called from frame/AppFrame.tsx) only while a recording is on in this
+  window (the lab on, Mini not locked), only from that app's own frame while it is on screen (who sent it comes from the frame,
+  never from the message, so an app can only describe its own actions), only for an action that app's manifest declares (and
+  the app enabled), and only when the input passes that action's own input schema, read strictly: a schema keyword the checker
+  does not know (`$ref`, `oneOf` …) refuses rather than guesses, and an action with no input schema takes only `{}`. Anything else
+  is dropped without a word. Tab for the desk does not hear it.
+- It is then recorded as a command-bar step is (state/recdo.ts `captureAction`): never a password, card or code field (the step is
+  left out and the draft says so), never Recipes' own actions. Since the shell cannot see whether the app's screen asked first,
+  `appStepAsks` records as a step that asks again at every run (`ask: true`) any action that sends out (`external`), deletes
+  (`destructive`) or says neither `none` nor `local`, one whose top-bar entry declares a `confirm`, and one whose id or title
+  reads like it sends, posts, deletes, pays, submits or approves (the same wide word list Tab for the desk never suggests, now
+  kept in state/recdo.ts `NEVER` and shared with state/deskTab.ts). Such a step is never saved as one that skips the question.
+- Wired in two bundled apps, where the person plainly runs a declared, local action from the app's UI: Notes' "Create this note?"
+  dialog (a `[[link]]` to a missing note) describes `notes.create.v1 {text}` once the note is made; Focus's Start describes
+  `focus.session.start.v1 {title, minutes}` once the block started (never the `expectedWorkspace` guard). Schedule has no
+  declared action to add an event, so it is not wired.
+- Missing: Notes' ordinary new note (it is created by the first pause in typing and then updated, so there is no one press to
+  describe as `notes.create.v1`); other apps; a rate limit of its own (a recording keeps at most 40 events anyway, and every card
+  can be taken out before Save). Not yet looked at in a running Mini.
+- Code: sdk/types/actionDid.ts, sdk/js/src/actionDid.ts (`mini.actions.did`), ui/shell/src/state/bridgeMsg.ts,
+  frame/AppFrame.tsx, state/recdoStore.ts `noteAppDid`, state/recdo.ts `appStepAsks`; apps/notes/src/App.tsx, apps/focus/src/App.tsx.
+  Tests: sdk/js/test/actionDid.test.ts, ui/shell/src/frame/recdoApp.ui.test.ts, state/recdo.test.ts, frame/bridgeTypes.test.ts,
+  apps/notes/test/notes2.ui.test.tsx, apps/focus/test/ui.test.tsx.
 
 ## From sentence to app (`portal.html#sentence`; CRITIQUE row 2/4/3: Replit Agent, Lovable, GPT builder, Shortcuts "describe")
 
@@ -1269,6 +1497,19 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   board" with "Open in Notes" and "Open on Personal board"; a linked card shows "Also on: Notes, Launch canvas" on its face, and
   its sheet shows the same line with "Open in Notes" and "Open on Launch canvas". "Make a separate copy" in any place takes
   that place out and keeps every text as it is; the other two stay linked to each other.
+- Follow-up (same switch): the Team board's Table view shows "Also on: Notes, Launch canvas" under a linked card's title, and
+  the Timeline view shows a link mark on a linked bar or unscheduled chip (its label and tooltip say where else it lives) and
+  the line under the task in the narrow dated list, as the Board view's cards already did. From the note's own side, an
+  "Also on…" button beside History opens a menu of the places the shell offers (`surfaceTargets` in the shared types): "Open
+  on Launch canvas" where it already is, "Put on a canvas" / "Put on a board" where it is not, each greyed with the reason
+  when the note cannot take part. From the other side, a selected sticky shows "Put in Notes" (beside "Also on" when it is
+  linked only to a card), and so does a card's sheet; Notes takes it as a new note on this device, the same object, and says
+  so ("Launch plan is in Notes now…"). Notes refuses in words when its open notes are a team's or view only, so nothing
+  reaches a team; a team board offers no "Put in Notes" at all. Undo of deleting a linked sticky on the canvas brings it back
+  linked: the shell holds the place a delete left for 30 minutes (`HOLD_MS`), the canvas sends `surface.restore` for that
+  very sticky, and it rejoins at the revision it last showed, so a note typed in meanwhile reaches it next. While held, the
+  note shows nothing linked (and offers both places again); an Undo after the hold ran out, or of anything else, brings the
+  sticky back unlinked and says so. The delete's words now end "Undo puts it back, linked as before."
 - Deleting never deletes elsewhere, and says so first: Notes' delete dialog says "It stays on Launch canvas and Personal board,
   which no longer follow this note."; the card's delete dialog says "It is removed from this board only. Notes and Launch canvas
   keep it, and no longer follow this card." and the toast "Task deleted. Still in Notes and Launch canvas."; deleting a linked
@@ -1295,22 +1536,25 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   a bot assigned that card waits for its owner to start it (no new agent power). Only the app that has an item in an object can
   change, open from or leave it, and the shell takes the app from the sending frame, never from the message. Turning the lab
   off forgets every link.
-- Bridge: app → shell `surface.hello / put / edit / seen / unlink / open`, shell → app commands `surface.state` and
+- Bridge: app → shell `surface.hello / put / edit / seen / unlink / restore / open`, shell → app commands `surface.state` and
   `surface.take` (CONTRACT § 5 "One surface").
 - Missing: a card whose column follows a status (skipped: it needs a status rule on notes and stickies that does not exist),
-  organisation boards and team workspaces (refused on purpose: nothing reaches a team), the Table and Timeline views showing
-  "Also on" (only the Board view's cards and the sheet do), picking among several boards (Team board keeps one board on this
-  device, the local workspace's personal board, so the person picks it by the Team board they open and picks the column),
-  putting a sticky or a card into Notes from their side, dragging a note across panes to place it, keeping the link through an
-  Undo of a delete on the canvas, links that survive turning the lab off, an agent edit reaching the other places before the
+  organisation boards and team workspaces (refused on purpose: nothing reaches a team), picking among several boards (Team
+  board keeps one board on this device, the local workspace's personal board, so the person picks it by the Team board they
+  open and picks the column), dragging a note across panes to place it, keeping the link through a restore of a deleted note
+  from Trash or an undone card delete (only the canvas's Undo asks to rejoin; a note or card brought back is unlinked and can be put
+  again), a sticky and a card put on each other directly (each goes by way of Notes, or the note's "Also on…"), links that
+  survive turning the lab off, an agent edit reaching the other places before the
   app it edited is next open (an agent's edit to a linked card does reach the note and sticky once the board reads it, as an
   agent's edit to a linked note already reached the canvas), and a look in a running Mini.
-- Code: sdk/types/oneSurface.ts; sdk/js/src/oneSurface.ts (`mini.surface`); ui/shell/src/state/oneSurface.ts (pure),
-  state/oneSurfaceStore.ts (wired in frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts and App.tsx;
-  apps/canvas/src/surface.ts and App.tsx; apps/teamboard/src/surface.ts (pure), BoardSurface.tsx (`useBoardSurface`, the column
-  question and the sheet's strip), Board.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts,
-  state/oneSurface.test.ts, state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x),
-  apps/teamboard/test/surface.test.ts and surface.ui.test.tsx.
+- Code: sdk/types/oneSurface.ts (`surfaceTargets`, `SURFACE_PUT_WORDS`); sdk/js/src/oneSurface.ts (`mini.surface`);
+  ui/shell/src/state/oneSurface.ts (pure: `leave` with a held delete, `restored`, `expire`), state/oneSurfaceStore.ts (wired in
+  frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts (`takeRefusal`) and App.tsx (the "Also on…" menu, taking a
+  sticky or card); apps/canvas/src/surface.ts and App.tsx ("Put in Notes", the Undo's restore); apps/teamboard/src/surface.ts
+  (pure), BoardSurface.tsx (`useBoardSurface`, the column question, the sheet's strip and "Put in Notes"), Board.tsx,
+  TableView.tsx, TimelineView.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts, state/oneSurface.test.ts,
+  state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x),
+  apps/teamboard/test/surface.test.ts, surface.ui.test.tsx and surface-views.ui.test.tsx.
 
 ## Moldable by talking (apps hub, Labs `moldtalk`, Moldable's own `labsMoldTalk`, off by default)
 
@@ -1456,8 +1700,8 @@ change to that spec, previewed on the same value the Tools surface already previ
 - Palette: Show rooms as cards, Show or hide the slide-over, Pin the slide-over in on the left / right (listed only in the mode).
 - Defaults taken: the slide-over is `min(max(280px, 42%), 420px)` wide; an edge swipe is the bottom edge (the iPadOS app
   switcher's), so the left and right edges stay the page's back gesture and the slide-over's tab.
-- Not built, or not checked: an app's frame keeps its own touches, so a two-finger swipe over a page does not reach the shell
-  (only over the band, the rail, the gaps and the dock); while the slide-over is out it holds the overlay like other shell
+- Not built, or not checked: a swipe over a page now reaches the shell too, unless the app takes it (see "The shell at phone
+  widths: computer-only panes and swipes over apps" below; an app built against an older SDK still keeps its touches); while the slide-over is out it holds the overlay like other shell
   overlays, so native pages show as pictures until it goes back in; no landscape/portrait rail switch (the hub's portrait
   overlay rail); no iPadOS scenes or Android freeform mapping (needs a mobile host). Not yet looked at in a running Mini or on
   a touch screen: the slide-over's frame placement and the sheet's look are unseen.
@@ -1594,9 +1838,35 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
 - The shell at phone widths, since built as its own core lab (`phoneshell`, see "The shell at phone widths" below): the run
   path was lifted out of `Palette.tsx` into `frame/paneRun.ts`, and the shell now has its own fan of the focused pane's
   commands, which runs through it. This Remote fan is unchanged and still follows the desktop from the phone.
-  Not built here: live-run controls (Pause/Stop) on the fan (they stay on the strip), ranking by what the person actually used,
-  and a native host (Companion app) placement above the home indicator and Android three-button navigation. Not looked at on a
-  real phone or in a running Mini.
+  Not built here: a native host (Companion app) placement above the home indicator and Android three-button navigation. Not
+  looked at on a real phone or in a running Mini. (Ranking by use and the run's Pause/Stop on the fan came in the follow-up
+  below.)
+- Follow-up, ranking by use (src/pocket.ts `rankCommands`, `recordPocketUse`, `normalizePocketUse`; src/ui/pocketUse.ts): pins
+  always lead, in the person's order; after them the fan's stops (and the search sheet's rows) go by how often this person
+  pressed each command for that app from the fan, its search sheet or the bar's own buttons, most first, ties and uncounted
+  ones in the order above, so with no counts nothing moves. Counted only while `labsPocket` is on, on this device only
+  (`localStorage` `mini.remote.pocket.use`): per app, the bar's own key (`tb:<id>`, `act:<id>`) and a number, nothing else (no
+  inputs, no times; anything else in storage is dropped when read). Capped: 24 apps, 48 commands per app, a count of 500 (at the
+  top every count for that app halves, so the order holds and old habits fade); past a cap the least used goes. "Forget what I
+  use" at the foot of the search sheet clears every count, says so to a screen reader, and the fan is back in its usual order.
+  Use never promotes into the first place a command that asks first (destructive, external, or the app's own confirm) or whose
+  action the app didn't describe: if use alone would put one there, the most used of the others (or the one that was first
+  anyway) takes it; a pin the person put first stays first. Every command keeps its own ask wherever it lands, through the bar's
+  `launch` as before.
+- Follow-up, the run's Pause and Stop on the fan (`runStops`, `runStopKey`, `arcRadius`): while a run is live for the followed
+  app (the same `liveStatus(...).run` the strip reads), the fan's first stops are "Pause run" and "Stop run", calling the strip's
+  own `pauseRun`/`stopRun` with its feedback keys (`run:<id>:pause`, `run:<id>:stop`), so the spinner and check are shared. The
+  strip's Stop is one press with no confirm step, so the fan's is too (the hub mock's "asks once before stopping" was not
+  added, to keep exactly the strip's rule). They only narrow: once the run is paused the fan offers Stop alone, since the strip's
+  Pause turns into Resume and the fan never resumes or approves; the strip keeps its own controls. With run stops the fan has
+  five stops (two commands beside Pause and Stop, three beside Stop alone, then search), and the arc widens to 254 px so each
+  stop still rises a pill's height above the last and the short run pills stay on a 390 px screen. They are stops like the
+  others: roving focus, arrow keys, a description ("Pauses the agent's run. Runs at once; Resume stays on the bar"), reduced
+  motion drops their animation. Run stops are not counted towards the order. If the run ends while the fan is open its stops
+  go and the keyboard stays on a stop.
+  Tests: apps/remote/test/pocket.test.ts (ranking, the destructive rule, counts and caps, run stops, the wider arc) and
+  test/pocket.ui.test.tsx (order from fan, sheet and bar presses, nothing counted with the switch off, the forget control, a
+  destructive action held back and still asking, Pause and Stop by press and keyboard, no Resume when paused, the run ending).
 - Code: apps/remote/src/pocket.ts (commands, fan, arc points, arrow keys, search match, prefs), src/ui/Pocket.tsx (`Pocket`,
   `PocketSheet`, `usePocketPrefs`, `useBackCloses`), src/ui/Mobile.tsx (placement in the strip), the `.pocket*` rules in
   src/styles.css, src/ui/state.ts (`labsPocket`), manifest.json; ui/shell/src/state/labs.ts, pages/settings/search.ts.
@@ -2353,11 +2623,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   had it; when that is gone (a toast's Review button that left with its toast), `phoneFocusBack` puts it on the pane's
   name in the strip, or on the home screen's card when that is up. A question (kind `question`) is not an approval card
   and stays the kit's dialog.
-- Panes that need a computer: no app's manifest says so. `roles` is only `desktop` or `server` (crates/mini-contract
-  schema); the bundled apps list both, desktop alone (Browser) or nothing (Files, Focus, Reader), and capabilities such as `host.pty` and `host.fs` carry no
-  per-device availability. So, as asked, no flag was invented and nothing is left out of stepping: Terminal and Files stay
-  steps like any other pane (tested). The mock's "Terminal and Files stay on a computer" needs a manifest field (or a
-  host answer for a phone host) first.
+- Panes that need a computer: since added as the manifest's optional `needsComputer` (see "The shell at phone widths:
+  computer-only panes and swipes over apps" below). No bundled app sets it: each has a narrow layout or works as one
+  column, so every pane stays a step. Before that, `roles` (only `desktop` or `server`) and the capabilities
+  carried no per-device availability, so nothing was left out.
 - The commands fan (`PaneFanMount`, `PaneFan`): a round button at the bottom right, clear of the safe area and the keyboard
   (`--bottom-inset`), named for the pane's app ("Commands for Notes"). Closed, it takes no focus and listens for no keys, so
   an app's frame keeps the keyboard. Open, focus lands on the first stop; the fan is a named group of up to three of the pane's
@@ -2375,12 +2644,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   colour, size, radius and shadow is a kit token, so light and dark both follow the theme.
 - Defaults taken: 520 px for the breakpoint (a large phone in portrait is 430; a small tablet in split view is about 500); the
   fan's arc is Pocket Mini's (radius 190 px, 168° to 105°, four stops); a right thumb until the person changes it.
-- Not built, or not checked: leaving out panes that need a computer (Terminal, Files), for want of a manifest flag (above);
-  a native sheet for the approval card (this one is the shell's own dialog placed as a sheet; Face ID or a fingerprint on
+- Not built, or not checked: a native sheet for the approval card (this one is the shell's own dialog placed as a sheet; Face ID or a fingerprint on
   Allow needs a phone host); leaving a room drafting a stone on its card (stones are drafted as Cairn already drafts them,
   when you leave a pane); the iPhone left-edge back swipe and Android
-  system back to Rooms (needs a mobile host); pane swipes that start over an app's frame (the frame keeps its own touches, as
-  on a tablet); while the fan is closed its button sits under native pages (they are drawn above the shell), and while it is
+  system back to Rooms (needs a mobile host); while the fan is closed its button sits under native pages (they are drawn above the shell), and while it is
   open it holds the overlay so they show as pictures. Not yet looked at in a running Mini or on a real phone.
 - Code: ui/shell/src/frame/paneRun.ts and frame/PaneField.tsx (the lifted path, used by frame/Palette.tsx), state/phoneShell.ts
   (pure), state/phoneShellStore.ts, frame/PhoneShell.tsx, frame/phoneShell.css; changes in state/store.ts (`phoneMode`,
@@ -2426,3 +2693,203 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   kit's `Dialog` (an optional extra class); Labs entry in state/labs.ts, state/labSignals.ts, pages/settings/search.ts.
   Tests: frame/paneRun.test.ts, state/phoneShell.test.ts, frame/phoneShell.ui.test.ts, frame/phoneHome.ui.test.ts,
   state/labs.ui.test.ts, and every frame/palette*.test.ts and frame/approvalCard.ui.test.ts unchanged.
+
+## The shell at phone widths: computer-only panes and swipes over apps (follow-up to "The shell at phone widths")
+- No new switch: both parts work only behind the existing core labs, the first behind `labs.phoneshell`, the second behind
+  `labs.phoneshell` or `labs.tabletrooms`, each only at its widths. No new permission, nothing sent off the device, and nothing
+  may do more: a pane left out is only not stepped to, and a swipe only moves between panes or rooms.
+- A manifest flag, `needsComputer` (optional boolean; CONTRACT § 2 "Needs a computer", `Manifest` in sdk/types/index.ts, the
+  rules in sdk/types/needsComputer.ts, refused by the build check `checkManifest` when not a boolean). The shell counts only an
+  explicit `true`. With the lab on under 520 px, such panes are left out of the strip's steps and the swipes
+  (state/phoneShell.ts `phoneStepsFor`, state/phoneShellStore.ts `phonePanes` and `needsComputerItem`), a line under the strip
+  says which, why and how to see them (`awayLine`, for an app named Lathe: "Lathe needs a computer (a large screen and a keyboard), so it is left out
+  here. Make the window wider, or open this room on a computer, to see it.", a `role="note"` of two lines at most, its full text
+  in the tooltip; the pane starts under it, `.panes[data-away]`), a room's card on the home screen names it "Lathe (on a
+  computer)", and the focus never stays on it (so the fan and the bar act on the pane on screen). Nothing is closed or written:
+  a wider window shows it where it was. With the flag unset, the lab off or 520 px and wider, nothing changes (tested).
+- Which bundled app sets it, decided per app from its UI: none. Moldable came closest (its inspector is a sideways chain of
+  400 px panes, `.mo-pane`, `min-width: 320px`, beside 260 px and 220 px columns) and was flagged in the first cut of this
+  build, but it does work narrow: under 640 px its inspector takes the whole pane with a Back button (`layoutFor` in
+  apps/moldable/src/ui/App.tsx, `Inspector.tsx`), a container rule puts `.sf-tools`, `.sf-files`, `.sf-outline` and `.sf-nb`
+  in one column (apps/moldable/src/ui/surfaces.css), and the tab labels fold to icons. The Terminal fits its grid to any width
+  and takes typing from an on-screen keyboard; Files, Editor, Canvas, Builder, Creative, Dashboard and the rest have narrow or
+  touch rules (`@media (max-width: …)`, `@container`, `pointer: coarse`) or work as one column. A test keeps the bundled list
+  empty; the shell's tests use made-up apps.
+- Swipes over an app's frame. While either touch shell is on at its widths the shell tells every frame to watch,
+  `shell.swipes {watch}` (frame/frameSwipes.ts: to each new document right behind `init` through `onFrameReady`, and to every
+  ready frame when that changes, as lab keys are told, frame/labKeys.ts), and the frame's SDK runtime (sdk/js/src/swipes.ts
+  `installSwipeWatch`, wired in sdk/js/src/mini.ts) follows touch events with passive bubble-phase listeners and says only the
+  direction, `shell.swipe {dir}` (checked in state/bridgeMsg.ts). One rule for what a swipe is, at both ends:
+  `classifySwipe` moved to sdk/types/swipes.ts (state/tabletRooms.ts re-exports it). Touch events, not pointer events, in the
+  frame: a page with the default `touch-action` gets `pointercancel` as soon as the browser pans, which would drop every swipe.
+- The app keeps first claim: a touch it `preventDefault`ed (start, move or end), one that starts in a field, an editable area,
+  a slider, a scrollbar, a separator, a dialog or a menu, one that starts in an element that scrolls sideways
+  (`overflow-x: auto|scroll` with more than it shows, e.g. a carousel or a wide table), one during which something scrolled
+  sideways, a cancelled touch and a synthetic one (`isTrusted` false) are all left alone and nothing is sent.
+- The shell hears it only from a frame on screen and does what the same swipe on its own surfaces does: in the phone mode the
+  pane in front steps (`phoneSwipe`, also used by `installSwipes` now: not while the fan or the home screen is up); in the
+  tablet mode a pane side by side or the dock moves to the next or previous room (`swipeRooms`; not from the slide-over, which
+  keeps its touches, not while the Rooms sheet is up or a pane is dragged). Swipes from frames less than 300 ms apart are
+  dropped (`FRAME_SWIPE_GAP_MS`), so an app that sends messages faster than a person can swipe gets no further.
+- Labs sentences: both entries say swipes work over an app unless the app uses that swipe itself; the phone one says an app
+  that needs a computer is left out, with a line. Settings search: "Apps that need a computer", "Swipe over an app".
+- Not done: the Rust host does not keep `needsComputer` yet (crates were out of bounds for this build): `mini-contract`'s
+  `Manifest` has no such field, so app rows do not carry it and in a running Mini nothing is left out yet; a third-party
+  install with the field is refused as an unknown top-level field. It needs the field in `Manifest` (and `validate`),
+  `KNOWN_FIELDS`, the JSON Schema (`sdk/types/manifest.schema.json`, regenerated) and the slim app row. An app built against an
+  older SDK keeps its touches until rebuilt. A frame counts a one-finger edge swipe within 24 px of its own bottom, as it cannot
+  see where it sits; on a phone the pane reaches the window's bottom, but on a tablet a pane above the dock does not, so there
+  a level one-finger drag along its bottom also moves rooms (the shell could tell each frame whether its bottom is the window's). Not looked at on a real phone, tablet or in a running Mini: whether a mobile
+  browser still delivers `touchend` after it pans a page sideways is assumed, not seen.
+- Code: sdk/types/needsComputer.ts, sdk/types/swipes.ts, sdk/types/index.ts (`needsComputer`, `shell.swipes`, `shell.swipe`),
+  sdk/js/src/swipes.ts, sdk/js/src/mini.ts, sdk/js/src/vite.ts; ui/shell/src/frame/frameSwipes.ts (wired in Frame.tsx),
+  state/bridgeMsg.ts, state/phoneShell.ts, state/phoneShellStore.ts, state/tabletRooms.ts, frame/Panes.tsx,
+  frame/PhoneShell.tsx, frame/PhoneHome.tsx, frame/phoneShell.css; state/labs.ts (two sentences), pages/settings/search.ts;
+  docs/CONTRACT.md (§ 2 "Needs a computer", § 5 "Pane and room swipes over an app"),
+  developer/manifest.md (the field's row). Tests: sdk/js/test/swipes.test.ts (the rule, the watch, the app's claim, a real
+  SDK, the field and the build check), ui/shell/src/frame/computerOnly.ui.test.ts, frame/frameSwipes.ui.test.ts (with a real
+  SDK frame), state/phoneShell.test.ts, state/bridgeMsg.test.ts, frame/bridgeTypes.test.ts.
+
+## Drop files to paste paths (FLOWS.md APP-TERM-12, `browse.html`; Terminal's own Labs switch `labsTermDrop`, off by default)
+
+- What it does: drag one or more files over a terminal pane and a dashed cue says "Drop to paste path" ("paths" for several,
+  "Drop to paste text" for text). Drop them and their paths are pasted at the prompt, each quoted for that session's shell and
+  separated by spaces, never followed by Enter, and the pane dropped on takes the keyboard so the person can edit or run it. A
+  short line says "Path pasted, quoted for the shell" (or how many, and how many items were left out). Paths only: a dropped
+  File's contents are never read (no FileReader, no `text()`), nothing is uploaded or sent anywhere, and the agent gets nothing.
+- Where paths come from: a native `path` on the dropped File (hosts that expose one), every `file://` line in `text/uri-list`
+  (WebKitGTK, and Mini's own drags such as a finished download from the Browser, which carry a file URL), or text made only of
+  `file://` URLs. A path with a control character is left out (the paste path would strip it, changing the path).
+- Quoting (`quoteFor`), from the program the host reports for the session (`PtySession.shell`, now kept on `SessionView`):
+  sh, bash, zsh and other sh-like shells get single quotes (`'` closed, escaped, reopened; a leading `-` or `=` is quoted too);
+  fish escapes `\` and `'` inside single quotes; PowerShell doubles quotes, the curly single quotes too, and uses backslashes on
+  drive and share paths; cmd double-quotes when needed and leaves out a path with a `"`. No shell reported: PowerShell on
+  Windows, sh-like elsewhere. Plain words (`/usr/local/bin/node`) stay bare; spaces, quotes, `$`, globs and accents get quotes.
+- Same paste path as Cmd+V: the text goes through `LiveSession.pasteText`, so it is sanitised, wrapped in bracketed paste when
+  the shell turned it on, and a multi-line text drop without bracketed paste gets the usual "Paste N lines?" question. Dropped
+  plain text (or a link's text) is just a paste, with nothing more said. A drop with no file path on this computer (a picture
+  from a page, a file the engine gives no path for) pastes nothing and says so in one line. An ended or disconnected shell
+  pastes nothing and says so. Listeners are in the capture phase, so xterm's hidden textarea never takes a dropped text as
+  typed input. Keyboard users already have paste; the cue is visual only (`aria-hidden`).
+- Off by default, as its own Terminal setting (`labsTermDrop`, also in Settings › Labs › Drop files to paste paths, search
+  words in pages/settings/search.ts), not a core switch: it lives entirely inside Terminal, like Co-pilot terminal. It is not on
+  by default because the flow does not fully work without the Rust host: WebKit on macOS and WebView2 on Windows give a page a
+  dropped Finder or Explorer file with no path (only a name), so the headline case (drag from Finder) pastes nothing there
+  until the host hands the native path over (wry's drag-drop handler); and a Terminal running on a server (the manifest allows
+  the `server` role) would be given this computer's paths, which the app cannot tell today. With it off, drags over a terminal
+  are left alone, as before.
+- Not built: the native path from the host for OS drops (crates were out of bounds); a drag source in the Files app (its rows are
+  not draggable and it only knows workspace-relative paths) or on the Mini desktop; telling a remote Terminal apart. Not yet
+  tried in a running Mini, so which engines pass a path, and whether drags reach the Terminal's frame from another app's
+  frame, are not seen.
+- Code: apps/terminal/src/drop.ts (pure: `readDropped`, `dragLabel`, `shellKind`, `quoteFor`, `dropPlan`), live.ts (drag
+  listeners, the `.drop-cue`, `accepting`, the `onDropped` hook), App.tsx (`dropInto`), sessions.ts (`shell`), settings.ts and
+  manifest.json (`labsTermDrop`), styles.css (`.drop-cue`, tokens only); ui/shell/src/state/labs.ts (entry `termdrop`, last),
+  pages/settings/search.ts. Tests: apps/terminal/test/drop.test.ts (reading drops, each shell's quoting, what is pasted and
+  said), drop.ui.test.ts (a real pane: cue, drop, bracketed paste, the multi-line question, switch off), drop-app.ui.test.tsx
+  (the app: the pane dropped on takes the keyboard, the session's shell, the lines said); ui/shell/src/state/labs.ui.test.ts.
+
+## No folder yet in Files (flow APP-FILES-07, `browse.html#flow=APP-FILES-07`; CONTRACT § 3.12, the no-folder reason)
+- What: Files opened in a workspace with no folder used to show the host's raw message in an error banner over an empty tree
+  (browse.md: Missing). It now shows an empty state that says why in one plain sentence, read from the host's refusal
+  (`forbidden`, `detail.reason: "no_workspace_folder"`, as the host gives it, wrapped by a worker action in `detail.detail`, or
+  the host's unchanged message from an older host). Three cases read differently: a local workspace that never had a folder
+  ("This workspace doesn't have a folder yet, so Files has nothing to show."), one whose folder Files listed before and that is
+  now gone ("The folder this workspace used was moved, renamed or removed, so Files can't find it."; Files remembers per
+  workspace in its own `storage.kv`, key `files.folderSeen`, that it once listed the folder), and a team workspace, which has
+  no folder on this device (`detail.unboundWorkspace`, or a workspace id that is not `local:`): it says that only the person
+  can give a folder to a workspace of their own, in Settings › Workspaces, and shows no button rather than a dead one. The
+  first two offer **Choose folder**, which uses the existing folder pick: Settings › Workspaces, now opened straight on that
+  workspace's dialog ("Choose a folder for <name>") with focus on the folder field. While the state shows, Files looks again
+  every 3 s while its view is on screen (`mini.activeInterval`, which also runs when the view comes back), and when the window
+  gets focus, so once a folder is saved the tree loads without a reload, the first file previews as on open, and a toast says
+  "Files is showing this workspace's folder". Nothing of the empty tree (filter, New file, checkpoints) is offered meanwhile.
+  Opening a file by path in such a workspace shows the same state. Other errors show as before.
+- Access: kit `EmptyPanel` (tokens only, no new CSS) as a `region` named by its level-2 heading; focus lands on Choose folder;
+  `announce` speaks the same title and sentence that are shown, and the button's name is its visible label.
+- Shipped on by default, no Labs entry: it is a core flow, needs nothing from the Rust host (the reason is already in
+  `mini-caps/src/roots.rs`), sends nothing off the device (the one stored value is a yes on this device), adds no action or
+  capability, and gives the agent nothing new. Choose folder only opens Settings; the person types and saves the folder there.
+- Code: apps/files/src/noFolder.ts (pure: `noFolderReason`, `noFolderView`, `isTeamWorkspace`, `chooseFolderTarget`),
+  apps/files/src/App.tsx (detection in `loadFolder`/`openFile`, the retry effect, the empty state);
+  ui/shell/src/pages/settings/workspacesLogic.ts (`folderPickFrom`: params `{section: "workspaces", edit, focus: "folder", n}`,
+  `n` makes each press a new opening) and pages/settings/Workspaces.tsx (opens the dialog once per press, focuses the folder
+  field, Enter saves, toast "Folder set for <name>"; unknown or team ids open nothing).
+- Tests: apps/files/test/no-folder.test.ts (reading the reason in its three shapes, other refusals ignored, the three cases
+  each one sentence and different), apps/files/test/no-folder.ui.test.tsx (never, gone, gone while open, team with no button,
+  focus and spoken text, Choose folder's target, the tree loading on the next look, a file opened by path, other errors
+  unchanged), ui/shell/src/pages/tests/workspaceFolderPick.ui.test.ts (`folderPickFrom`, the dialog on the folder field, saving,
+  a closed dialog staying closed, a team id opening nothing).
+- Left: the mock's step 3 is a native folder chooser ("~/harbour selected"); Mini has none, so the folder is typed as a path in
+  the existing dialog. A team workspace cannot have a folder on this device at all (the host binds folders only for local
+  workspaces), so that case can only say so. A folder chosen in another window is found on the next look (up to 3 s), not at
+  once: the shell sends apps no event when a workspace's folder changes. Not yet looked at in a running Mini.
+
+## App blocked by an admin or yanked (`portal.html`, flow LIB-23; core Labs `libblocked`, off by default)
+
+- Switch: Settings › Labs › Blocked or yanked, in words (`labs.libblocked`, signal `labLibBlocked`), off by default. Core, not
+  the Portal app's own setting: the card it changes is the shell's Library (pages/library). With it off the Library is exactly
+  as before (the operator's block is a bare Blocked pill on the card and a notice in the detail sheet).
+- What was already on main: the host marks an installed copy whose version the portal operator blocked everywhere
+  (`blocked: {version, blockedAt}`, `updates::blocked_installed`, from the Portal catalogue's `blockedVersions`); the card had a
+  Blocked pill and no Get; the detail sheet says so from the versions list; the Installed tab says it keeps working; the street
+  boards the shop up; an organisation's rollback says which version it stays on. The Portal app's Catalog lets an admin block a
+  listing and the operator block or unblock a version.
+- Built: with the lab on, a blocked or yanked app's card says Blocked or Yanked, then one line in words: who did it and when
+  ("Blocked by your portal’s operator on 3 Dec 2026."), the admin's note when one is sent, and in place of Get what that means
+  for a copy here ("Your copy (1.0.0) keeps working, but it can’t be installed again. The portal doesn’t say why: ask your
+  admin."). Update stays when a newer version moves the copy off the blocked one, and the line says so. The line is read with the
+  card's name (`aria-describedby`). The detail sheet shows the same words and offers no Install; the Installed tab's line under
+  the app carries them. A development copy is never the blocked package and says nothing.
+- Three sources, read in this order, and nothing shows without one: (1) the host's `blocked` (sent today; the Portal never sends
+  who blocked a version or why, so the words say "your portal's operator" and ask you to ask an admin); (2) `listingBlock`
+  `{decidedBy:{name}, decidedAt, note, scopeName}`, an organisation, workspace or project admin's block of a listing, in the
+  shape a Portal listing already has (PORTAL_API.md, `decide {decision: "block"}`); (3) `withdrawn` `{version, status:
+  "yanked"|"blocked", by, at, reason}`, a version the app index marks yanked or blocked (app-distribution.md § 5.4, D35). (2) and
+  (3) are documented but not sent by today's host, so they are guarded: absent or malformed fields show nothing.
+- Enforcement: none on the client. Today's host keeps a blocked copy running and only refuses to install it again (the Portal
+  answers 403 to its download), so the words say exactly that and never claim a copy was stopped or rolled back.
+- Why off by default: only the operator's version block reaches the shell today. An organisation's listing block never does
+  (`GET /catalog` lists approved listings only, so a blocked listing simply disappears), and a yanked version needs the CDN index
+  (design only, D34/D35). The flow's "installed copy stops or rolls back" is not done by the host for any of the three.
+- Left (host or Portal, crates were out of bounds): the catalogue (`GET /catalog`, mini-portal `service/packages.rs`) would need
+  to include the caller's blocked listings with `decidedBy` name, `decidedAt` and `note` (or a `listingBlock` on the entry of
+  the same package), and the host to pass it through `updates::decorate`; the app index's per-version `status` and `minSafe`
+  (DIST7) and a `withdrawn` on the entry; who blocked a version everywhere is in the audit log but never sent, so the card cannot
+  name the operator; the host does not disable an installed copy on `status: "blocked"` or `minSafe` as app-distribution.md
+  § 5.4 designs, nor roll it back, so the card does not say so. The street (labs.street) still uses its own boarded-up words
+  for the operator's block and does not read (2) or (3). Not looked at in a running Mini against a real portal.
+- Code: ui/shell/src/pages/library/blockLine.ts (pure: the three sources, who and when, the line, the Installed tab's note),
+  BlockWords.tsx, index.tsx (`CatalogCard`, the Installed tab's `noteOf`), AppDetail.tsx, library.css (`.lib-block`);
+  state/labs.ts and labSignals.ts, pages/settings/search.ts. Tests: pages/library/blockLine.test.ts,
+  pages/tests/library.libblocked.ui.test.ts, state/labs.ui.test.ts.
+
+## Flow APP-READER-12: the Reader's Keyboard shortcuts sheet, with Find a shortcut (`browse.html#flow=APP-READER-12`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right about the one gap): the Reader app's sheet
+  (apps/reader/src/Shortcuts.tsx) is drawn from the same key table the handler matches (`BINDINGS` and `matchKey` in
+  apps/reader/src/keys.ts), grouped Navigate, View, Find, Tools, each key as the platform writes it (⌘F or Ctrl+F) with a
+  spoken form beside it. ? opens it with or without a document, More → Keyboard shortcuts and the start screen's button open
+  it, ? typed into a field does nothing (`matchKey` drops a plain key while typing), and the kit `Sheet` closes on Escape and
+  gives focus back to what had it.
+- Built: the missing step, "find a binding". A "Find a shortcut" field heads the sheet and takes focus when it opens; it keeps
+  the rows whose label, group, view ("Page view") or keys, drawn ("⌘F", "Ctrl+F", "→") or said ("Command F", "question mark"),
+  hold every word typed. A one-character word is a key, not the start of a word, so "p" finds what P does and "command i" finds
+  Properties alone. Rows keep their group headings; a live line says how many it found, and shows "No shortcut matches …"
+  when none. The query starts empty each time the sheet opens. Matching is `findBindings` in keys.ts, beside the table, so the
+  search cannot drift from the keys either. Keys typed into the field stay in the field: the Reader's keys are already off
+  while the sheet is up.
+- On by default: it is part of an app that already shipped, needs nothing from the Rust host, sends nothing anywhere and gives
+  the agent nothing, so there is no Labs entry.
+- Not done, on purpose: the shell's Settings → Shortcuts page lists Mini's own actions and "Open <app>" per app, not keys
+  inside apps, so the Reader's keys are not listed there (the brief asked for that only if the page lists app keys). The
+  brief named the groups Reading, Pages, Highlights and notes, Find; the Reader's table has no highlight or note keys, so its
+  own groups stay. The Browser's Typeset Reader (apps/browser/src/ui/Typeset.tsx) turns pages with the arrows, Page Up and
+  Down, Space and Home and End through `keyTurn` in core/typesetPages.ts; that is another app, not APP-READER-12, and has no
+  sheet yet.
+- Code: apps/reader/src/keys.ts (`findBindings`, `VIEW_NAME`), apps/reader/src/Shortcuts.tsx, apps/reader/src/styles.css
+  (`.shortcuts-find`, `.shortcuts-none`). Tests: apps/reader/test/keys.test.ts (findBindings: words, groups, views, keys as
+  drawn and said per platform, one-character keys, keyless rows never found), test/shortcuts.test.tsx (the field, focus,
+  rows equal to findBindings group by group, the live count and the empty line, Escape), test/app-keys.test.tsx (the whole App:
+  ? opens with focus in the field, Escape closes and gives focus back to More, keys typed in the field do nothing in the Reader,
+  ? in another field opens nothing, More → Keyboard shortcuts, the query empty again on reopening).

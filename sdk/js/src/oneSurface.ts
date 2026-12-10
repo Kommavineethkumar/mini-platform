@@ -32,6 +32,11 @@ export interface MiniSurface {
   unlink(id: string, why: "copy" | "deleted"): boolean;
   /** The person pressed "Also on …": open object `id` where it lives in `app`. */
   open(id: string, app: string): boolean;
+  /**
+   * This app's item, deleted here and so out of object `id` (`unlink(id, "deleted")`), is back: the person pressed Undo. The
+   * shell lets it rejoin the object if it still can (not long after, and the item has not been put there again).
+   */
+  restore(id: string, place: SurfacePlaceIn): boolean;
   /** Follow the shell's `surface.state`: every object with an item in this app. A later call replaces the handler. */
   onState(fn: (s: SurfaceState) => void): () => void;
   /** Answer the shell's `surface.take`: make an item for the object and say where it is, or why not. */
@@ -55,6 +60,7 @@ export function makeSurface(post: (type: string, payload: Record<string, unknown
     seen: (id, rev) => send({ type: "surface.seen", id, rev }),
     unlink: (id, why) => send({ type: "surface.unlink", id, why }),
     open: (id, app) => send({ type: "surface.open", id, app }),
+    restore: (id, place) => send({ type: "surface.restore", id, place }),
     onState(fn) {
       return handle(SURFACE_STATE, (input) => { fn(parseSurfaceState(input)); return { ok: true }; });
     },

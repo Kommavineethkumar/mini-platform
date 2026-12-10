@@ -8,6 +8,10 @@
 // for: "what is safe" is said only for a read (nothing in the organisation was changed by a read that failed), and "Showing
 // what Mini last loaded at 14:02" only when the page still shows that data. The one button only asks the portal again, or
 // (a sign-in that ended) opens Settings at Accounts; nothing is sent, changed or granted.
+//
+// STA-06, an older portal: a route the portal does not have (its own "No such endpoint.", or a 405) is not "no longer
+// there". The card says the portal is older than this part of Mini, offers no Try again (asking again cannot add a route)
+// and no controls, and says who can fix it. The same words make a failed action's toast (`missingRouteToast`).
 import { useEffect, useState } from "preact/hooks";
 import { NOT_REACHED, isSessionEnded, type PortalError } from "./host";
 
@@ -49,7 +53,7 @@ export function usePremended(): boolean {
 
 // ---------------------------------------------------------------- the words
 
-export type PortalFailureKind = "unreachable" | "host" | "rate" | "down" | "session" | "forbidden" | "notfound" | "timeout" | "other";
+export type PortalFailureKind = "unreachable" | "host" | "rate" | "down" | "session" | "forbidden" | "older" | "notfound" | "timeout" | "other";
 
 export interface PortalFailure {
   kind: PortalFailureKind;
@@ -99,6 +103,28 @@ export function waitWords(ms: number): string {
   return `${mins} ${mins === 1 ? "minute" : "minutes"}`;
 }
 
+/** The portal's own answer for a route it does not have. A removal or a missing item is a 404 with other words. */
+const NO_ROUTE = "No such endpoint.";
+
+/**
+ * STA-06: the portal does not have this route at all (an older portal), as opposed to an item that is gone. Only the
+ * portal's own "No such endpoint." or a 405 counts; the host forwards every portal path, so the words are the portal's.
+ */
+export function isOlderPortal(e: PortalError): boolean {
+  const d = (e.detail && typeof e.detail === "object" ? e.detail : {}) as { portalStatus?: unknown };
+  if (e.status === 405 || num(d.portalStatus) === 405) return true;
+  return e.code === "not_found" && e.message.trim() === NO_ROUTE;
+}
+
+/**
+ * A failed action's toast with the lab on, when the portal does not have the route (STA-06). Undefined for any other
+ * failure, so the caller keeps its own words. Nothing reached a handler, so nothing was changed.
+ */
+export function missingRouteToast(e: PortalError): string | undefined {
+  if (!isOlderPortal(e)) return undefined;
+  return "This portal is older than this part of Mini, so it could not do that and nothing was changed. Ask whoever runs your portal to update it.";
+}
+
 function kindOf(e: PortalError): PortalFailureKind {
   const d = (e.detail && typeof e.detail === "object" ? e.detail : {}) as { portalStatus?: unknown };
   const portalStatus = num(d.portalStatus);
@@ -108,6 +134,7 @@ function kindOf(e: PortalError): PortalFailureKind {
   if (e.message === NOT_REACHED) return "unreachable";
   if (e.code === "timeout") return "timeout";
   if (e.code === "forbidden") return "forbidden";
+  if (isOlderPortal(e)) return "older";
   if (e.code === "not_found") return "notfound";
   if ((portalStatus ?? 0) >= 500) return "down";
   if (e.code === "upstream_error") return portalStatus === undefined ? "unreachable" : "down";
@@ -173,6 +200,18 @@ export function portalFailure(e: PortalError, o: PortalFailureOptions = {}): Por
       happened: e.message.replace(/\s*Ask an organisation admin\.$/, "") || "Your role in this organisation does not let you see this.",
       todo: "Ask an organisation admin if you need it.",
     };
+    case "older": {
+      // Asking again cannot add a route, so there is no button and no promise to try again.
+      const rest = "The rest of the Portal is not affected.";
+      return {
+        ...base, title: "Not on this portal yet",
+        happened: "The portal your organisation uses is older than this part of Mini, so it does not have this yet.",
+        safe: [safe, o.read ? rest : undefined].filter(Boolean).join(" ") || undefined,
+        todo: "Ask whoever runs your portal to update it.",
+        tone: "warn",
+        details: [details, "route not on this portal"].filter(Boolean).join(" · "),
+      };
+    }
     case "notfound": return {
       ...base, title: "No longer there",
       happened: e.message || "That is no longer in the portal. It may have been deleted.",

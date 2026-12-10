@@ -45,14 +45,14 @@ function outsideStep(s: Step, covered: ReadonlySet<string>): boolean {
 }
 
 /** The steps of a run and of the sub-agent runs it started that took effect outside what a rewind can put back. */
-function outsideOf(run: Run, runs: Readonly<Record<string, Run | undefined>>, covered: ReadonlySet<string>, seen: Set<string>): string[] {
+function outsideOf(run: Run, runs: Readonly<Record<string, Run | undefined>>, covered: ReadonlySet<string>, seen: Set<string>, except: ReadonlySet<string>): string[] {
   if (seen.has(run.id)) return [];
   seen.add(run.id);
   const out: string[] = [];
   for (const s of run.steps) {
-    if (outsideStep(s, covered)) out.push(s.title.split(" · ")[0]!.trim() || s.action || "An action");
+    if (outsideStep(s, covered) && !except.has(`${run.id}:${s.id}`)) out.push(s.title.split(" · ")[0]?.trim() || s.action || "An action");
     const kids = [s.subRunId, ...(s.children ?? []).map((k) => k.subRunId)].filter((x): x is string => !!x);
-    for (const id of kids) { const sub = runs[id]; if (sub) out.push(...outsideOf(sub, runs, covered, seen)); }
+    for (const id of kids) { const sub = runs[id]; if (sub) out.push(...outsideOf(sub, runs, covered, seen, except)); }
   }
   return out;
 }
@@ -62,9 +62,11 @@ const wroteLocally = (run: Run) => run.steps.some((s) => s.status === "ok" && !s
 
 /**
  * What a rewind to just before the person's message `itemId` covers: the message and every turn after it, the files
- * their runs changed (from the checkpoints still kept), and what they did outside Mini.
+ * their runs changed (from the checkpoints still kept), and what they did outside Mini. Steps named in `opts.except`
+ * (`<runId>:<stepId>`) are left out of `outside`: their own apps can take them back (core/replay-turn-apps.ts).
  */
-export function replayScope(conv: Conversation, itemId: string, runs: Readonly<Record<string, Run | undefined>>): ReplayScopeResult {
+export function replayScope(conv: Conversation, itemId: string, runs: Readonly<Record<string, Run | undefined>>, opts: { except?: ReadonlySet<string> } = {}): ReplayScopeResult {
+  const except = opts.except ?? new Set<string>();
   const idx = conv.items.findIndex((i) => i.id === itemId);
   const item = conv.items[idx];
   if (idx < 0 || !item || item.kind !== "user") return { ok: false, reason: "That message is no longer in this chat." };
@@ -86,7 +88,7 @@ export function replayScope(conv: Conversation, itemId: string, runs: Readonly<R
     if (!run) continue;
     if (!cp && wroteLocally(run)) untracked++;
     const covered = new Set((cp?.files ?? []).map((f) => f.action));
-    outside.push(...outsideOf(run, runs, covered, seen));
+    outside.push(...outsideOf(run, runs, covered, seen, except));
   }
   files.sort((a, b) => a.at - b.at);
   return { ok: true, scope: { itemId, hiddenItems: conv.items.length - idx, laterMessages, runIds, files, untracked, outside: [...new Set(outside)] } };

@@ -14,11 +14,13 @@ import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoR
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
-import { parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
+import { parsePointHoldMessage, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointHoldMessage, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
+import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
+import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -56,8 +58,12 @@ export type AppMessage =
   | { type: "shell.dismiss"; by: DismissBy }
   // Copy as call (labs.copycall): the Dashboard says the show-calls chord or Escape was pressed in its frame (frame/callAgent.ts).
   | { type: "calls.show"; show: boolean }
+  // Copy as call (labs.copycall): the Agent asks to put a `mini call` line it shows in ⌘K's bar (frame/callOpen.ts). Runs nothing.
+  | { type: "calls.open"; line: string }
   // Chrome on demand (labs.chromeond): typing or reading in the frame, or a way back to the band pressed there; the kind only (@mini/types/shellKeys).
   | { type: "shell.busy"; act: ChromeAct }
+  // A pane or room swipe over the frame while the phone or tablet shell asked (`shell.swipes {watch: true}`); the direction only (@mini/types/swipes).
+  | { type: "shell.swipe"; dir: SwipeDir }
   /** Circle it (labs.circleit): part of a pen stroke in the frame, points in its viewport only (`@mini/types/ink`, CONTRACT § 5 "Ink"). */
   | InkStrokeMessage
   /** Pointer tail (labs.pointertail): where the pointer or the caret is in the frame, or that it left, or Shift+Escape there; positions only (`@mini/types/tail`). */
@@ -70,12 +76,19 @@ export type AppMessage =
   | { type: "seam.lifted"; via: SeamLiftedVia; ended: boolean; place?: SeamPlace; source?: string }
   /** Living seams: the passage a lift named with `source` changed in the app since; nothing about how (`@mini/types/seam`). */
   | { type: "seam.changed"; source: string }
+  /**
+   * Recipes by doing (labs): the person just ran one of this app's own declared actions from its own screen, the action's id and
+   * its input only (`@mini/types/actionDid`, CONTRACT § 5). Kept only while a recipe is being recorded (state/recdoStore.ts).
+   */
+  | ({ type: "action.did" } & ActionDid)
   /** One surface (labs): an item in this app is the same object as an item in another app (`@mini/types/oneSurface`, CONTRACT § 5). */
   | SurfaceMessage
   /** Change it by pointing: the app's named part under the point the shell asked about (`@mini/types/pointParts`, CONTRACT § 5). */
   | PointPartMessage
   /** Change it by pointing, keyboard reach: every named part on screen, answering the shell's `point.list` (CONTRACT § 5). */
   | PointPartsMessage
+  /** Change it by pointing on touch: two fingers held still over the frame, and the named part between them (CONTRACT § 5). */
+  | PointHoldMessage
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
   /** Phone as a remote hand (labs): what a remote click would reach, answering the shell's `hand.at` (`@mini/types/remoteHand`, CONTRACT § 5). */
@@ -278,8 +291,12 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return isDismissBy(d.by) ? { type: "shell.dismiss", by: d.by } : null;
     case "calls.show":
       return typeof d.show === "boolean" ? { type: "calls.show", show: d.show } : null;
+    case "calls.open": // the same limit as the palette's MAX_CALL_LINE; read only with the lab on, from the Agent with the keyboard
+      return typeof d.line === "string" && d.line.length <= 16_384 && d.line.trim() ? { type: "calls.open", line: d.line } : null;
     case "shell.busy":
       return isChromeAct(d.act) ? { type: "shell.busy", act: d.act } : null;
+    case "shell.swipe": // read only while the phone or tablet shell is on and from a pane on screen (frame/frameSwipes.ts)
+      return isSwipeDir(d.dir) ? { type: "shell.swipe", dir: d.dir } : null;
     case "ink.stroke": // Circle it (labs): a pen stroke's points, checked here, read only with the lab on (state/circleitStore.ts)
       return parseInkStroke(d);
     case "tail.at": // Pointer tail (labs): a position, a caret box, out or unfurl, checked here, read only with the lab on (state/pointerTailStore.ts)
@@ -300,12 +317,18 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const c = parseSeamChanged(d);
       return c ? { type: "seam.changed", ...c } : null;
     }
-    case "surface.hello": case "surface.put": case "surface.edit": case "surface.seen": case "surface.unlink": case "surface.open":
+    case ACTION_DID: { // Recipes by doing (labs): an action the person ran in the app's own screen; checked here, kept only while recording
+      const m = parseActionDid(d);
+      return m ? { type: "action.did", ...m } : null;
+    }
+    case "surface.hello": case "surface.put": case "surface.edit": case "surface.seen": case "surface.unlink": case "surface.open": case "surface.restore":
       return parseSurfaceMessage(d); // One surface (labs): checked here, acted on only with the lab on (state/oneSurfaceStore.ts)
     case "point.part": // the named part under a `point.at` (CONTRACT § 5, "Pointing at an app's parts"); only read while pointing
       return parsePointPartMessage(d);
     case "point.parts": // every named part on screen, answering `point.list`, for Tab and the arrows while pointing
       return parsePointPartsMessage(d);
+    case "point.hold": // a two-finger hold in the frame (touch never reaches the shell), with the named part under it; opens only a panel
+      return parsePointHoldMessage(d);
     case "bar.preview.shown": // the bar knows the pane: the app drew (or did not draw) the dry run the bar asked for; only shown
       return parseBarPreviewShown(d);
     case "hand.target": // Phone as a remote hand (labs): what is at the point the shell asked about; the shell decides on it

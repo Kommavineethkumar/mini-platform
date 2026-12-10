@@ -2,7 +2,7 @@
 import { createContext, ComponentChildren } from "preact";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import * as api from "./portal";
-import { hostStatus, isSessionEnded, mini, toPortalError } from "./host";
+import { hostStatus, isSessionEnded, mini, toPortalError, type PortalError } from "./host";
 import { seesAdminGroup, isAdminRole, canOpenSection, type SectionId } from "./perms";
 import { createCoalescer, publishLive, scopesOf, subscribeLive, touches, type HostPortalEvent, type LiveScope } from "./live";
 import type { Me, MeOrg, Member, Org } from "./types";
@@ -69,7 +69,7 @@ export const useSession = (): Session => {
 
 export type Boot =
   | { state: "loading" }
-  | { state: "error"; message: string; /** The sign-in itself is gone: show how to sign in again, not just a retry. */ signedOut?: boolean }
+  | { state: "error"; message: string; /** The sign-in itself is gone: show how to sign in again, not just a retry. */ signedOut?: boolean; /** The failure itself, so Pre-mended's card can say what happened and what is safe. */ error?: PortalError }
   | { state: "empty" } // signed in, no organisation on this portal
   | { state: "ready"; session: Session };
 
@@ -84,7 +84,8 @@ export async function pendingCount(org: string): Promise<{ listings: number; age
 
 /** The boot state for a failed call: a signed-out screen when the sign-in is gone, a plain error otherwise. */
 export function bootErrorFor(e: unknown): Extract<Boot, { state: "error" }> {
-  return { state: "error", message: toPortalError(e).message, ...(isSessionEnded(e) ? { signedOut: true } : {}) };
+  const error = toPortalError(e);
+  return { state: "error", message: error.message, error, ...(isSessionEnded(e) ? { signedOut: true } : {}) };
 }
 
 export function approvalsText(n: number): string { return `${n} approval${n === 1 ? "" : "s"}`; }
