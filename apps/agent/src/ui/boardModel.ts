@@ -1,0 +1,164 @@
+// Labs: Live board (app setting `labsLiveBoard`, off by default; Settings › Labs). What the Agent's view says and offers
+// about a task's board, as plain functions over the run's saved board state (core/liveboard/view.ts): the strip's words,
+// which controls it shows, the boards the picker offers, and how a board's link becomes a pane to open. No UI here; the
+// strip and the picker are in BoardStrip.tsx. Spec: docs/superpowers/specs/2026-12-11-live-board-design.md (sections 2, 3, 8, 10.5).
+import { boardStatus, type BoardStatus } from "../core/liveboard/view";
+import type { BoardMode, BoardTarget } from "../core/liveboard/types";
+import { readSettings } from "../core/settings";
+import type { Run } from "../core/types";
+import type { ProjectChoice } from "./uiState";
+
+/** The Canvas app and the view a board opens in (the same pair the board's own links name, apps/canvas/src/links.ts). */
+export const CANVAS_APP = "dev.mini.canvas";
+export const CANVAS_VIEW = "main";
+/** The message a follow-up sends when the person presses "Continue from this board" without typing anything. */
+export const CONTINUE_TEXT = "Continue from this board.";
+
+export const boardLabOn = (settings: Record<string, unknown> | null | undefined): boolean => readSettings(settings ?? {}).labsLiveBoard === true;
+export const boardMode = (settings: Record<string, unknown> | null | undefined): BoardMode => readSettings(settings ?? {}).liveBoard;
+
+/** What the person chose for the next message's run. All absent: the setting decides. */
+export interface BoardChoice {
+  /** "Draw this on a board": start the board with the run, whatever the setting says. */
+  draw?: boolean;
+  /** The workspace's or project's board to use (the picker). */
+  board?: BoardTarget;
+  /** "Continue from this board": the earlier run whose frame the new one reads and links back to. */
+  continueFrom?: string;
+}
+
+export const hasChoice = (c: BoardChoice | undefined): c is BoardChoice => !!c && (c.draw === true || !!c.board || !!c.continueFrom);
+
+/** A run that is still going (so "Draw this on a board" and "Close board" can still be taken at its next step). */
+export const runLive = (run: Pick<Run, "status"> | undefined): boolean => run?.status === "running" || run?.status === "waiting";
+
+export type BoardPhase = "none" | "drawing" | "paused" | "waiting" | "refused" | "missing" | "failed" | "closed" | "done";
+
+/** Where the board stands, for the strip's dot and words. `none`: this run has no board. */
+export function boardPhase(run: Pick<Run, "liveBoard" | "status"> | undefined): BoardPhase {
+  const b = boardStatus(run);
+  if (!b || (!b.on && !b.closed)) return "none";
+  if (b.closed) return "closed";
+  const last = b.lastApply;
+  if (last && !last.applied) return last.reason === "denied" ? "refused" : last.reason === "unavailable" ? "missing" : "failed";
+  if (!runLive(run)) return "done";
+  if (!b.frame) return "waiting";
+  return b.held.length > 0 ? "paused" : "drawing";
+}
+
+const STARTED: Record<NonNullable<BoardStatus["startedBy"]>, string> = {
+  always: "your setting draws every task",
+  plan: "the plan has several steps",
+  model: "the Agent chose to draw it",
+  person: "you asked for it",
+};
+
+/** Which board the task is on, in words: the project's, the workspace's, or the one this window is in. */
+export function boardName(target: BoardTarget | undefined, contexts: ProjectChoice[] | null | undefined): string {
+  if (!target?.ws) return "this workspace's board";
+  const ws = contexts?.find((c) => c.workspace === target.ws);
+  if (target.prj) {
+    const prj = ws?.projects.find((p) => p.id === target.prj);
+    return prj ? `the ${prj.name} project's board` : "the project's board";
+  }
+  return ws ? `the ${ws.workspaceName} workspace's board` : "the workspace's board";
+}
+
+/** The strip's main line. */
+export function boardLine(run: Pick<Run, "liveBoard" | "status"> | undefined, contexts?: ProjectChoice[] | null): string {
+  const b = boardStatus(run);
+  const where = boardName(b?.board, contexts);
+  const held = b?.held.length ?? 0;
+  switch (boardPhase(run)) {
+    case "none": return "";
+    case "closed": return "Board closed. The drawing stays on the board as it was; the task carries on without it.";
+    case "refused": return "Canvas did not allow the Agent to draw on the board. The task carries on without it.";
+    case "missing": return "The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. The task carries on; opening the board catches it up.";
+    case "failed": return `The last drawing did not reach the board${b?.lastApply?.error ? `: ${b.lastApply.error}` : "."} The Agent tries again at its next step.`;
+    case "waiting": return `Starting a board on ${where}.`;
+    case "paused": return `Paused on the board: ${held === 1 ? "a step is" : `${held} steps are`} held until an edit made there is answered.`;
+    case "done": return `This task's flow is on ${where}. Edits there no longer steer it.`;
+    case "drawing": return `Drawing this task on ${where}.`;
+  }
+}
+
+/** Why the board was started, and which one was picked, for the line under the main one (spec section 3). */
+export function boardWhy(run: Pick<Run, "liveBoard" | "status"> | undefined): string {
+  const b = boardStatus(run);
+  if (!b?.on || !b.startedBy) return "";
+  const picked = b.board?.prj ? "It is this task's project board" : "It is the board of the workspace this task runs in";
+  return `Started because ${STARTED[b.startedBy]}. ${picked}.`;
+}
+
+/** The notes after the main line: edits people made that are still open, and the ones waiting for the task's owner. */
+export function boardNotes(run: Pick<Run, "liveBoard" | "status"> | undefined): string[] {
+  const b = boardStatus(run);
+  if (!b?.on || b.closed) return [];
+  const out: string[] = [];
+  if (b.waitingOwner > 0) out.push(b.waitingOwner === 1 ? "An edit on the board is waiting for your answer." : `${b.waitingOwner} edits on the board are waiting for your answer.`);
+  // `open` is the edits the model has still to answer; the ones handed to the owner are counted apart, not within it.
+  const rest = b.open;
+  if (rest > 0) out.push(rest === 1 ? "The Agent is considering an edit made on the board." : `The Agent is considering ${rest} edits made on the board.`);
+  return out;
+}
+
+export interface BoardControls {
+  /** "Open board": the board has a link to open. */
+  open: boolean;
+  /** "Draw this on a board": the run is going and has no board (or its board was closed). */
+  draw: boolean;
+  /** "Close board": the run is going and is drawing. */
+  close: boolean;
+  /** "Continue from this board": the run ended and left a frame. */
+  continueFrom: boolean;
+}
+
+export function boardControls(run: Pick<Run, "liveBoard" | "status"> | undefined): BoardControls {
+  const b = boardStatus(run);
+  const live = runLive(run);
+  const drawing = !!b?.on && !b.closed;
+  return { open: !!b?.link, draw: live && !drawing, close: live && drawing, continueFrom: !live && !!run && !!b?.frame };
+}
+
+/** The strip shows for a run with a board, or for a running one that could still get one. */
+export const stripShows = (run: Pick<Run, "liveBoard" | "status"> | undefined): boolean => boardPhase(run) !== "none" || runLive(run);
+
+export interface BoardPick {
+  key: string;
+  label: string;
+  /** Absent: the Agent picks (the board of the workspace or project the task runs in). */
+  board?: BoardTarget;
+}
+
+/** A new board beside the existing one: Canvas keeps one board per workspace or project, so this is said, not offered. */
+export const NEW_BOARD_NOTE = "A new board is not possible yet: Canvas keeps one board for each workspace and one for each project.";
+
+/** What the picker offers: let the Agent pick, then each workspace's board and each of its projects' boards. */
+export function boardPicks(contexts: ProjectChoice[] | null | undefined): BoardPick[] {
+  const out: BoardPick[] = [{ key: "auto", label: "Let the Agent pick" }];
+  for (const c of contexts ?? []) {
+    out.push({ key: `ws:${c.workspace}`, label: `${c.workspaceName}: workspace board`, board: { ws: c.workspace } });
+    for (const p of c.projects) out.push({ key: `prj:${c.workspace}:${p.id}`, label: `${c.workspaceName} › ${p.name}: project board`, board: { ws: c.workspace, prj: p.id } });
+  }
+  return out;
+}
+
+export const pickKey = (board: BoardTarget | undefined): string => (!board?.ws ? "auto" : board.prj ? `prj:${board.ws}:${board.prj}` : `ws:${board.ws}`);
+
+const PARAM_OK = /^[A-Za-z0-9._~,:-]{1,2000}$/;
+
+/**
+ * The pane to open for a board's link. Canvas gives the link (`mini://open?app=dev.mini.canvas&view=main&go=…`); only a
+ * link to Canvas's own board view is followed, and only its plain parameters are passed on. With no usable link the
+ * board itself opens, in the task's workspace or project.
+ */
+export function boardPane(link: string | undefined, board?: BoardTarget): { app: string; view: string; slot: "pane"; params: Record<string, string> } {
+  const params: Record<string, string> = {};
+  const q = link && /^mini:\/\/open\?/.test(link) ? new URLSearchParams(link.slice(link.indexOf("?") + 1)) : undefined;
+  if (q && q.get("app") === CANVAS_APP && (q.get("view") ?? CANVAS_VIEW) === CANVAS_VIEW) {
+    for (const [k, v] of q) if (k !== "app" && k !== "view" && PARAM_OK.test(v)) params[k] = v;
+  }
+  if (!params.ws && board?.ws) params.ws = board.ws;
+  if (!params.prj && board?.prj) params.prj = board.prj;
+  return { app: CANVAS_APP, view: CANVAS_VIEW, slot: "pane", params };
+}
