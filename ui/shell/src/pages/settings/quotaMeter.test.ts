@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { AcpRegistration, AcpStatus, ProviderQuotaWindow } from "../../api/client";
 import {
-  QUOTA_BACKOFF_MS, QUOTA_KEEP_MS, QUOTA_RETRY_MS, QUOTA_STALE_MS, ageText, formatCountdown, meterView, needsQuotaRefresh, quotaReading, quotaText,
+  QUOTA_BACKOFF_MS, QUOTA_KEEP_MS, QUOTA_RETRY_MS, QUOTA_STALE_MS, ageText, formatCountdown, meterView, needsQuotaRefresh, quotaExpired, quotaReading, quotaText,
 } from "./quotaMeter";
 
 const MIN = 60_000;
@@ -112,7 +112,27 @@ describe("needsQuotaRefresh", () => {
     expect(needsQuotaRefresh(row(null), NOW, undefined)).toBe(false);
     expect(needsQuotaRefresh(row({ usage: null, checkedAt: NOW - DAY }), NOW, undefined)).toBe(false);
     expect(needsQuotaRefresh(row({ usage: [], checkedAt: NOW - DAY }), NOW, undefined)).toBe(false);
-    expect(needsQuotaRefresh(read(QUOTA_KEEP_MS + 1), NOW, undefined)).toBe(false);
+  });
+  it("refreshes a reading too old to show, with the same spacing as any other", () => {
+    // Nothing has checked this provider for more than a day: without this the page shows no meters until a click.
+    const old = read(QUOTA_KEEP_MS + 1);
+    expect(quotaReading(old, NOW)).toBeNull();
+    expect(quotaExpired(old, NOW)).toBe(true);
+    expect(needsQuotaRefresh(old, NOW, undefined)).toBe(true);
+    expect(needsQuotaRefresh(read(3 * DAY), NOW, undefined)).toBe(true);
+    // An attempt that brought nothing back holds the next one off for the long wait.
+    expect(needsQuotaRefresh(old, NOW, NOW - QUOTA_BACKOFF_MS + 1)).toBe(false);
+    expect(needsQuotaRefresh(old, NOW, NOW - QUOTA_BACKOFF_MS)).toBe(true);
+    // A check since then that cleared nothing and read nothing does the same from the row.
+    const checked = row({ usage, usageAt: NOW - 2 * DAY, checkedAt: NOW - MIN });
+    expect(needsQuotaRefresh(checked, NOW, undefined)).toBe(false);
+  });
+  it("calls a reading expired only when the row still holds one past the day", () => {
+    expect(quotaExpired(row(null), NOW)).toBe(false);
+    expect(quotaExpired(row({ usage: null, checkedAt: NOW - 2 * DAY }), NOW)).toBe(false);
+    expect(quotaExpired(row({ usage: [], checkedAt: NOW - 2 * DAY }), NOW)).toBe(false);
+    expect(quotaExpired(read(QUOTA_KEEP_MS), NOW)).toBe(false);
+    expect(quotaExpired(read(QUOTA_KEEP_MS + 1), NOW)).toBe(true);
   });
   it("leaves a current reading alone", () => {
     expect(needsQuotaRefresh(read(QUOTA_STALE_MS), NOW, undefined)).toBe(false);

@@ -73,23 +73,38 @@ export function meterView(window: ProviderQuotaWindow, now: number): QuotaMeterV
  * a reading forward, so a reading it has cleared stays cleared.
  */
 export function quotaReading(row: AcpRegistration, now: number): QuotaReading | null {
+  const stored = storedQuota(row, now);
+  return !stored || quotaExpired(row, now) ? null : stored;
+}
+
+/** The row's reading whatever its age: what the host last stored, before the QUOTA_KEEP_MS cut. */
+function storedQuota(row: AcpRegistration, now: number): QuotaReading | null {
   const status = row.status;
   if (!status?.usage?.length) return null;
   const at = status.usageAt ?? status.checkedAt;
-  const age = now - at;
-  return age > QUOTA_KEEP_MS ? null : { windows: status.usage, at, stale: age > QUOTA_STALE_MS };
+  return { windows: status.usage, at, stale: now - at > QUOTA_STALE_MS };
+}
+
+/**
+ * True when the row still holds a reading that is too old to show. Nothing has checked the provider since it was taken
+ * (a check would have replaced or cleared it), so it is the one "no reading" state a refresh is known to be worth.
+ */
+export function quotaExpired(row: AcpRegistration, now: number): boolean {
+  const stored = storedQuota(row, now);
+  return !!stored && now - stored.at > QUOTA_KEEP_MS;
 }
 
 /**
  * Whether to refresh this registration's quota without being asked. True when all hold:
- * - it has a reading (a runtime that never gave one is not started for it);
+ * - it has a reading (a runtime that never gave one is not started for it). One too old to show counts: it is the
+ *   oldest there is, and leaving it alone would leave the page with no meters until the person pressed Check;
  * - the reading is stale, or one of its windows has reset since it was taken;
  * - the last attempt is old enough. That is the later of `lastAttempt` and the row's own `status.checkedAt`: the row
  *   keeps the bound across a remount and a second window, and `lastAttempt` covers quiet failures, which write nothing
  *   to the row. An attempt newer than the reading brought no fresh one, so it waits QUOTA_BACKOFF_MS, else QUOTA_RETRY_MS.
  */
 export function needsQuotaRefresh(row: AcpRegistration, now: number, lastAttempt: number | undefined): boolean {
-  const reading = quotaReading(row, now);
+  const reading = storedQuota(row, now);
   if (!reading || !row.status) return false;
   // A reset that had already passed when the reading was taken would stay passed after every refresh.
   const resetSince = reading.windows.some((window) => window.resetsAt !== null && reading.at < window.resetsAt * 1000 && window.resetsAt * 1000 <= now);

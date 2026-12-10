@@ -105,6 +105,23 @@ describe("automatic quota refresh", () => {
     expect(checkAcp).not.toHaveBeenCalled();
   });
 
+  it("reads again a reading too old to show, and says what is missing until it has", async () => {
+    // Read two days ago and not checked since: there are no meters to draw, and nobody should have to press anything.
+    list.mockResolvedValueOnce([read("acp_1", 48 * 60 * MIN)]);
+    list.mockImplementation(async () => [read("acp_1", 0)]);
+    let answer: (status: AcpStatus) => void = () => {};
+    checkAcp.mockImplementation(() => new Promise<AcpStatus>((resolve) => { answer = resolve; }));
+    await mount();
+    expect(checkAcp.mock.calls).toEqual([["acp_1", { quiet: true }]]);
+    expect(root.querySelector("[data-quota]")).toBeNull();
+    expect(root.textContent).toContain("The last quota reading is more than a day old.");
+    expect(root.textContent).not.toContain("Account quota unavailable.");
+    await act(async () => { answer(STATUS); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.querySelector("[data-quota]")).not.toBeNull();
+    expect(root.textContent).not.toContain("more than a day old");
+    expect(checkAcp).toHaveBeenCalledOnce();
+  });
+
   it("leaves a current reading alone until it goes stale", async () => {
     list.mockImplementation(async () => [reg("acp_1", { usage: [win()], usageAt: NOW, checkedAt: NOW })]);
     checkAcp.mockRejectedValue(new Error("no"));

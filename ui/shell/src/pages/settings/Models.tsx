@@ -15,7 +15,7 @@ import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedS
 import { AcpRegistry } from "./AcpRegistry";
 import { Choice, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { QuotaMeters } from "./QuotaMeters";
-import { needsQuotaRefresh, quotaReading, quotaText } from "./quotaMeter";
+import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
 
 export function Models(props: PageProps) {
   const providers = useLoad(() => api.providers(), []);
@@ -345,7 +345,9 @@ export function AcpRegistrations({ registrations, openApp, toast }: Pick<PagePro
         <summary>Models and usage</summary>
         {row.status.authMethodsOffered && !row.canSignIn && <p>Use the agent’s own sign-in flow on the runtime host.</p>}
         {!!row.status.models.length && <p>{row.status.models.join(", ")}</p>}
-        {!quotaReading(row, Date.now()) && <p>Account quota unavailable.</p>}
+        {!quotaReading(row, Date.now()) && <p>{quotaExpired(row, Date.now())
+          ? "The last quota reading is more than a day old. Press Refresh to read it again."
+          : "Account quota unavailable."}</p>}
         {!!row.history.length && <>
           <strong>Recent usage</strong>
           <ul>{row.history.slice().reverse().map((sample, index) => <li key={index}>
