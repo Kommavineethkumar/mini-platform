@@ -2,6 +2,7 @@
 // in Notes (the note being written, the search field), by kind only, never the words. The shell records it as a seam only
 // when another Mini pane copied it or dragged it; a paste from another program is not one.
 import { mini, type SeamUi } from "@mini/sdk";
+import type { SeamQuote } from "@mini/types/seam";
 
 export function watchSeams(seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): () => void {
   // `landing` lets the seam's ledger offer Undo for what lands in the note (see "Undo one item" below); only a token leaves.
@@ -236,4 +237,71 @@ export function swapLanding(draft: string, l: Pick<Landing, "at" | "inserted">, 
     at = first;
   }
   return { draft: draft.slice(0, at) + text + draft.slice(at + l.inserted.length), at };
+}
+
+// ---------------------------------------------------------------- Quote the selection (round thirty-seven)
+//
+// With Living seams on, the Lasso card beside text selected in a pane next to this one offers "Quote into Notes", and only
+// the person's press of it sends this pane `seam.quote { text, title?, url?, from? }`. Notes puts it in the note open here,
+// where the person was writing (or at its end), as a quote with its source line under it, through the same path as typing,
+// and answers with a landing token so the seam's ledger can Undo it. Refused, with words the card shows, when no note is
+// open, in Trash, on a view-only note, during a conflict and while the note is being deleted.
+
+export { parseSeamQuote, SEAM_QUOTE } from "@mini/types/seam";
+
+/** Words that would read as markdown in a link's label, escaped. */
+const linkLabel = (s: string): string => s.replace(/[\\[\]]/g, (c) => `\\${c}`);
+/** An address safe inside a markdown link: brackets and spaces that would end it early are escaped. */
+const linkTarget = (u: string): string => u.replace(/[()\s<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+
+/** "Tideline Coffee · tideline.example": a quote's source in words, or "" when it has none. */
+export function quoteSourceWords(q: Pick<SeamQuote, "title" | "url" | "from">): string {
+  let host = "";
+  if (q.url) { try { host = new URL(q.url).host; } catch { host = ""; } }
+  const parts = [q.title, host].filter((p): p is string => !!p && !!p.trim());
+  if (parts.length) return parts.join(" · ");
+  return q.from ? `From ${q.from}` : "";
+}
+
+/** The quote as markdown: each line of the text quoted, a blank quoted line, and the source (a link when it has an address). */
+export function quoteBlock(q: SeamQuote): string {
+  const lines = q.text.split("\n").map((l) => l.trimEnd());
+  const kept: string[] = [];
+  for (const l of lines) if (l || kept[kept.length - 1] !== "") kept.push(l);
+  const body = kept.map((l) => (l ? `> ${l}` : ">")).join("\n");
+  const words = quoteSourceWords(q);
+  if (!words) return body;
+  const source = q.url ? `[${linkLabel(words)}](${linkTarget(q.url)})` : words;
+  return `${body}\n>\n> ${source}`;
+}
+
+/**
+ * `draft` with `block` put in at `at` (kept inside the text) as a paragraph of its own: a blank line before it unless it starts
+ * the note, and one after it. `inserted` is everything added, so Undo (`undoLanding`) takes exactly that back out.
+ */
+export function insertQuote(draft: string, at: number, block: string): { draft: string; at: number; inserted: string } {
+  const p = Math.max(0, Math.min(Number.isFinite(at) ? Math.floor(at) : draft.length, draft.length));
+  const before = draft.slice(0, p), after = draft.slice(p);
+  const lead = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+  const trail = after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+  const inserted = `${lead}${block}${trail}`;
+  return { draft: before + inserted + after, at: p, inserted };
+}
+
+/** Why Notes cannot take a quote now, in words the Lasso card shows, or null when it can. */
+export function seamQuoteRefusal(s: { readOnly: boolean; conflict: boolean; trash: boolean; locked: boolean; openNote: string | null }): string | null {
+  if (s.trash) return "Notes is showing Trash.";
+  if (!s.openNote) return "Open a note in that pane, then quote into it.";
+  if (s.readOnly) return "That note is view only.";
+  if (s.conflict) return "Notes is waiting for you to settle two versions of that note.";
+  if (s.locked) return "That note is being deleted.";
+  return null;
+}
+
+/**
+ * Where a quote goes in note `noteId` whose text is now `draft`: where the caret was when the note's text box last lost the
+ * keyboard (`caret`), while the text is still as it was then; otherwise at the end.
+ */
+export function quoteAt(caret: { noteId: string; at: number; text: string } | null, noteId: string, draft: string): number {
+  return caret && caret.noteId === noteId && caret.text === draft ? Math.min(caret.at, draft.length) : draft.length;
 }

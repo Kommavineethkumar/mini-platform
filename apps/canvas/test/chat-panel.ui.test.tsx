@@ -234,14 +234,14 @@ it("keeps Canvas room chat open when Escape repeats after dismissing mentions", 
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   expect(root.querySelector('[role="option"]')?.textContent).toBe("Tester");
-  const escape = (repeat = false) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
-  await act(() => { escape(); });
+  const pressEscape = (repeat = false) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+  await act(() => { pressEscape(); });
   expect(root.querySelector('[role="option"]')).toBeNull();
   expect(close).not.toHaveBeenCalled();
-  await act(() => { escape(true); escape(true); });
+  await act(() => { pressEscape(true); pressEscape(true); });
   expect(close).not.toHaveBeenCalled();
   expect(field.value).toBe("Need @Tes");
   expect(send).not.toHaveBeenCalled();
-  await act(() => { escape(); });
+  await act(() => { pressEscape(); });
   expect(close).toHaveBeenCalledTimes(1);
 });

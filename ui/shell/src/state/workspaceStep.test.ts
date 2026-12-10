@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ContextsTree } from "@mini/types";
-import { adjacentWorkspace, orderedWorkspaces } from "./workspaceStepModel";
+import { adjacentWorkspace, backCommand, orderedWorkspaces, switchedWords } from "./workspaceStepModel";
 
 const TREE: ContextsTree = {
   active: { workspace: "local:main" },
@@ -39,5 +39,20 @@ describe("workspaceStep", () => {
     const single: ContextsTree = { active: { workspace: "local:main" }, local: [{ id: "local:main", name: "Personal" }], accounts: [] } as unknown as ContextsTree;
     expect(adjacentWorkspace(single, 1)).toBeNull();
     expect(adjacentWorkspace(null, 1)).toBeNull();
+  });
+});
+
+describe("the toast after a step (flow ACC-10)", () => {
+  it("names the workspace now open, the way it went and the key back, as the mock writes it", () => {
+    expect(switchedWords("Atlas", 1, "Ctrl+Shift+[")).toBe("Atlas · Next workspace. Press Ctrl+Shift+[ to go back.");
+    expect(switchedWords("Personal", -1, "⌃⇧]")).toBe("Personal · Previous workspace. Press ⌃⇧] to go back.");
+  });
+  it("leaves the key out when going back has none, and never shows an empty name", () => {
+    expect(switchedWords("Atlas", 1, null)).toBe("Atlas · Next workspace.");
+    expect(switchedWords("  ", -1, null)).toBe("Workspace · Previous workspace.");
+  });
+  it("goes back with the other command", () => {
+    expect(backCommand(1)).toBe("workspacePrev");
+    expect(backCommand(-1)).toBe("workspaceNext");
   });
 });

@@ -5,6 +5,12 @@ import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { EnvironmentList } from "../EnvironmentMenu";
 import { contextFor, contexts, newWorkspaceOpen, openCore, switchContext } from "../../state/store";
 import { WorkspaceMenuItem } from "./WorkspaceMosaic";
+import { keyFor, shortcutOs } from "../../state/shortcuts";
+import { formatChord } from "../../state/shortcutsModel";
+import { orderedWorkspaces, stepWorkspace } from "../../state/workspaceStep";
+
+/** A command's key as the shortcuts sheet writes it, or nothing when the person removed it. */
+const keyOf = (cmd: string): string | undefined => { const k = keyFor(cmd); return k ? formatChord(k, shortcutOs) : undefined; };
 
 /** `up`: (x, y) is the menu's bottom-left corner, for a button low in the window. */
 export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?: boolean; onClose: () => void }) {
@@ -34,6 +40,12 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
         </div>
       ))}
       <MenuSep />
+      {/* Flow ACC-10: step through the workspaces from here too; the toast after it names where you landed. */}
+      {orderedWorkspaces(t).length > 1 && <>
+        <MenuItem icon="right" shortcut={keyOf("workspaceNext")} onClick={() => { onClose(); void stepWorkspace(1); }}>Next workspace</MenuItem>
+        <MenuItem icon="left" shortcut={keyOf("workspacePrev")} onClick={() => { onClose(); void stepWorkspace(-1); }}>Previous workspace</MenuItem>
+        <MenuSep />
+      </>}
       <MenuItem icon="plus" onClick={() => { onClose(); newWorkspaceOpen.value = true; }}>New local workspace…</MenuItem>
       <MenuItem icon="org" onClick={() => { onClose(); openCore("settings", "accounts"); }}>Join an organisation…</MenuItem>
     </Popover>

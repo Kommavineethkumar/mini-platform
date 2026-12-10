@@ -3,6 +3,7 @@ import { readSettings } from "./core/settings";
 import type { VoiceSettings } from "./core/types";
 import { createHost } from "./platform/host";
 import { bootSession } from "./session/boot";
+import { watchPointParts } from "./pointParts";
 
 const root = document.getElementById("app")!;
 
@@ -14,6 +15,7 @@ mini.ready()
     if (mini.view.id === "session") { bootSession(mini, host, settings); return; }
     const { mountUi } = await import("./ui/mount");
     mountUi(root, host, settings);
+    watchPointParts();
   })
   .catch((e) => {
     root.innerHTML = "";

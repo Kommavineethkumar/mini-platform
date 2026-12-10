@@ -54,6 +54,7 @@
       "description": "Open a web URL in a normal personal Browser tab.",
       "input": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] },
       "output": { "type": "object", "properties": { "opened": { "type": "boolean" }, "tabId": { "type": "string" } } },
+      "preview": { "kind": "text", "template": "Opens {url} in a new tab" },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -1635,6 +1636,7 @@
           }
         }
       },
+      "preview": { "kind": "text", "template": "Bookmarks {url}" },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -1699,6 +1701,7 @@
           }
         }
       },
+      "preview": { "kind": "text", "template": "Brings back the snoozed tabs whose time has come" },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -1718,6 +1721,7 @@
           }
         }
       },
+      "preview": { "kind": "text", "template": "Opens a new tab on the start page" },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -1737,6 +1741,7 @@
           }
         }
       },
+      "preview": { "kind": "text", "template": "Shows this page in Reader, or goes back to the page" },
       "sideEffect": "local",
       "handler": "ui"
     },
