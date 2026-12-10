@@ -808,7 +808,7 @@ it.skipIf(!process.env.MINI_P125_INSTALLED_RECEIVER)("P125 installed recipient r
   const binary = process.env.MINI_P69_HOST;
   const packageDigest = process.env.MINI_P69_PORTAL_SHA256;
   const workspaceId = process.env.MINI_P69_RECEIVER_WORKSPACE;
-  const note = "Please add the restore check.";
+  const note = "Please add the restore check.\nKeep the original acceptance criteria.";
   const resultDigest = process.env.MINI_P125_RESULT_DIGEST;
   if (!binary || !workspaceId || !/^[a-f0-9]{64}$/.test(packageDigest ?? "") || !/^[a-f0-9]{64}$/.test(resultDigest ?? "") ||
       createHash("sha256").update(readFileSync(binary)).digest("hex") !== process.env.MINI_P69_HOST_SHA256) {
@@ -854,6 +854,7 @@ it.skipIf(!process.env.MINI_P125_INSTALLED_RECEIVER)("P125 installed recipient r
     const field = root.querySelector<HTMLTextAreaElement>("textarea")!;
     await act(async () => { field.value = note; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await click("Review and send changes");
+    expect(root.querySelector('[role="group"][aria-label="Note to the sender"]')?.textContent).toBe(note);
     await click("Confirm change request");
     await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm the change request."));
     expect(committed).toBe(true);
