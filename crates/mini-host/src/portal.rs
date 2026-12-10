@@ -368,13 +368,35 @@ async fn recovery_request_does_not_forward_credentials_to_a_redirect() {
     let server = std::thread::spawn(move || {
         let (mut conn, _) = intended.accept().unwrap();
         conn.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        // Take the whole request before answering. The client writes its head and its body
+        // separately; closing with the body still unread resets the connection, and the client
+        // then reports the reset instead of the redirect it was sent.
+        let mut seen = Vec::new();
         let mut buf = [0u8; 1024];
-        assert!(conn.read(&mut buf).unwrap() > 0);
+        loop {
+            let n = conn.read(&mut buf).unwrap();
+            assert!(n > 0, "the request ended early");
+            seen.extend_from_slice(&buf[..n]);
+            let Some(head) = seen.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+            let length = String::from_utf8_lossy(&seen[..head])
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+                .expect("the request states its length");
+            if seen.len() >= head + 4 + length {
+                break;
+            }
+        }
         write!(conn, "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{other}/never\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
     });
     let result = recovery_request(url, json_body(&json!({"code":"synthetic-fixture-only"}))).await;
     server.join().unwrap();
-    assert!(matches!(result, Err(err) if err.message.contains("does not follow redirects")));
+    let refusal = result.err().map(|err| err.message);
+    assert!(
+        refusal.as_deref().is_some_and(|m| m.contains("does not follow redirects")),
+        "expected the redirect to be refused, got {refusal:?}"
+    );
     assert!(matches!(elsewhere.accept(), Err(err) if err.kind() == std::io::ErrorKind::WouldBlock));
 }
 
