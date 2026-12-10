@@ -277,4 +277,24 @@ describe("Wash by drop on the request card (Labs: Stain)", () => {
     expect(await off.dropStain("r1", "s1", PAGE, "me@home.example")).toBe(false);
     expect(swapCalls(calls)).toEqual([]);
   });
+
+  it("turning the lab off while an address is held puts it down; on again, nothing is held", async () => {
+    const step = stained();
+    const settings: Record<string, unknown> = { labsStain: true };
+    const c = await setup(settings, run([...CLEAN.map(sent), step]));
+    await show(c, step);
+    await act(() => chip("ops@harbourferries.example").click());
+    expect(targets().every((b) => b.classList.contains("armed"))).toBe(true);
+
+    settings.labsStain = false;
+    await show(c, step);
+    expect(chips()).toEqual([]);
+    expect(targets()).toEqual([]);
+
+    settings.labsStain = true;
+    await show(c, step);
+    expect(chip("ops@harbourferries.example").getAttribute("aria-pressed")).toBe("false");
+    expect(targets().some((b) => b.classList.contains("armed"))).toBe(false);
+    expect(root.querySelector(".stain-shelf-say")?.textContent ?? "").not.toContain("Holding");
+  });
 });
