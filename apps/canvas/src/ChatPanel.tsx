@@ -68,6 +68,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [dismissing, setDismissing] = useState(false);
+  const closed = useRef(false);
   const live = useRef(false), writing = useRef(false), dismissal = useRef(false);
   const { kv, workspace, key } = draftStorage ?? {};
 
@@ -100,7 +101,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   }, [kv, workspace, key, holdKey, readAttempt]);
 
   const write = async (work: () => Promise<void>) => {
-    if (!loaded || writing.current || !live.current) return;
+    if (!loaded || closed.current || writing.current || !live.current) return;
     writing.current = true; setBusy(true); setProblem(undefined);
     try { await work(); }
     catch (e) { if (live.current) setProblem(e instanceof Error ? e.message : "The saved draft could not be changed."); }
@@ -125,9 +126,13 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     await replace(undefined);
     if (live.current && currentDraft.current === composer && matchesDraft(availableDraft, composer)) { editDraft("", []); setQuery(null); }
   });
-  const close = () => { if (!writing.current) onClose(); };
+  const close = () => {
+    if (closed.current || writing.current) return;
+    closed.current = true;
+    onClose();
+  };
   const dismissRefusal = async (clientId: string) => {
-    if (dismissal.current || writing.current || !loaded || !live.current) return;
+    if (closed.current || dismissal.current || writing.current || !loaded || !live.current) return;
     dismissal.current = true;
     setDismissing(true); setProblem(undefined);
     try {
@@ -142,7 +147,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   };
   const editable = loaded && !busy;
   const useSavedDraft = () => {
-    if (!live.current || !editable || writing.current || !chat.canWrite || !availableDraft || currentDraft.current.text.length) return;
+    if (closed.current || !live.current || !editable || writing.current || !chat.canWrite || !availableDraft || currentDraft.current.text.length) return;
     editDraft(availableDraft.text, availableDraft.picked);
     setQuery(null);
     setRestored(true);

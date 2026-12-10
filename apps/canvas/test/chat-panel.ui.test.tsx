@@ -184,3 +184,32 @@ it("does not send from the Canvas chat button until composition ends", async () 
   });
   expect(send).toHaveBeenCalledExactlyOnceWith("完成した文字", undefined);
 });
+
+
+it("does not send or close twice from a dismissed Canvas chat", async () => {
+  const send = vi.fn(async () => undefined);
+  const close = vi.fn();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  const dismiss = root.querySelector<HTMLButtonElement>('button[aria-label="Close chat"]');
+  const submit = root.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (!field || !dismiss || !submit) throw new Error("Missing chat controls");
+  await act(() => {
+    field.value = "Private words";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    dismiss.click();
+    submit.click();
+    dismiss.click();
+  });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+});
