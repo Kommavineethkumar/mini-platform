@@ -37,10 +37,16 @@ fn host(count: usize, status: &str, body: Value) -> (tempfile::TempDir, thread::
                 }
             };
             let head = String::from_utf8_lossy(&bytes[..header_end]).to_string();
-            assert!(head.to_ascii_lowercase().contains("authorization: bearer test-cli-secret"));
+            assert!(head
+                .to_ascii_lowercase()
+                .contains("authorization: bearer test-cli-secret"));
             let len: usize = head
                 .lines()
-                .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length: ").and_then(|v| v.trim().parse().ok()))
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length: ")
+                        .and_then(|v| v.trim().parse().ok())
+                })
                 .unwrap_or(0);
             while bytes.len() < header_end + len {
                 let n = stream.read(&mut buf).unwrap();
@@ -48,8 +54,15 @@ fn host(count: usize, status: &str, body: Value) -> (tempfile::TempDir, thread::
                 bytes.extend_from_slice(&buf[..n]);
             }
             let mut first = head.lines().next().unwrap().split_whitespace();
-            let (method, path) = (first.next().unwrap().to_string(), first.next().unwrap().to_string());
-            let sent: Value = if len == 0 { Value::Null } else { serde_json::from_slice(&bytes[header_end..header_end + len]).unwrap() };
+            let (method, path) = (
+                first.next().unwrap().to_string(),
+                first.next().unwrap().to_string(),
+            );
+            let sent: Value = if len == 0 {
+                Value::Null
+            } else {
+                serde_json::from_slice(&bytes[header_end..header_end + len]).unwrap()
+            };
             seen.push((method, path, sent));
             let text = body.to_string();
             write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len()).unwrap();
@@ -87,8 +100,17 @@ fn links_the_folder_prints_json_and_ends_when_the_output_closes() {
     assert_eq!(event["event"], "linked");
     assert_eq!(event["id"], "dev.acme.watched");
     let seen = server.join().unwrap();
-    assert_eq!((seen[0].0.as_str(), seen[0].1.as_str()), ("POST", "/api/v1/dev/link"));
-    assert_eq!(seen[0].2["path"], json!(std::fs::canonicalize(app.path()).unwrap().display().to_string()));
+    assert_eq!(
+        (seen[0].0.as_str(), seen[0].1.as_str()),
+        ("POST", "/api/v1/dev/link")
+    );
+    assert_eq!(
+        seen[0].2["path"],
+        json!(std::fs::canonicalize(app.path())
+            .unwrap()
+            .display()
+            .to_string())
+    );
     // Nobody reads the output any more: the next change must end the process instead of relinking forever.
     drop(reader);
     std::fs::write(app.path().join("index.html"), "<p>changed, and longer</p>").unwrap();
@@ -107,7 +129,11 @@ fn links_the_folder_prints_json_and_ends_when_the_output_closes() {
 
 #[test]
 fn a_host_that_is_not_in_developer_mode_ends_the_command_with_its_reason() {
-    let (profile, server) = host(1, "403 Forbidden", json!({ "error": { "code": "forbidden", "message": "Start the host with --dev to link app folders." } }));
+    let (profile, server) = host(
+        1,
+        "403 Forbidden",
+        json!({ "error": { "code": "forbidden", "message": "Start the host with --dev to link app folders." } }),
+    );
     let app = app_folder();
     let out = Command::new(env!("CARGO_BIN_EXE_mini"))
         .args(["app", "dev", "--json", "--profile"])
