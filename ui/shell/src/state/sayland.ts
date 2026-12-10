@@ -29,7 +29,11 @@ export function landingFor(c: CaptureWire, w: { current: string | null; rooms: r
 }
 
 /** One capture that landed: enough to take it back (the same line out of the same app). */
-export interface Landed { id: string; to: LandTo; line: string; roomName: string }
+export interface Landed {
+  id: string; to: LandTo; line: string; roomName: string;
+  /** The Room it landed in (null: no Room was open), so Undo is only tried where the line is. Absent on older records. */
+  room?: string | null;
+}
 
 export interface SayState {
   v: 1;

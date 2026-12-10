@@ -14,7 +14,7 @@ import { RemoteHandMount } from "../frame/RemoteHand";
 import { labRemoteHand, resetLabsForTest } from "./labs";
 import { protection } from "./lock";
 import { FADE_MS, LOCKED_SAY } from "./remoteHand";
-import { FRAME_WAIT_MS, __resetRemoteHandForTests, handClickAt, handCursor, handDigest, handLast, handTip, takeHandFromPhone, wireRemoteHand } from "./remoteHandStore";
+import { CLICK_GAP_MS, FRAME_WAIT_MS, STALE_MS, __resetRemoteHandForTests, claimFront, endHand, handClickAt, handCursor, handDigest, handLast, handTip, heardFront, isFront, takeHandFromPhone, wireRemoteHand } from "./remoteHandStore";
 import { buildRemoteState } from "./remoteSyncModel";
 
 vi.mock("../api/client", async (orig) => {
@@ -241,5 +241,140 @@ describe("the cursor", () => {
       locked: false, widgetsWhenLocked: "show" as never, presenting: false, remotehand: handDigest.value,
     }, null);
     expect(state.statusItems).toEqual([expect.objectContaining({ appId: REMOTEHAND_STATUS, remotehand: handDigest.value })]);
+  });
+});
+
+describe("two Mini windows", () => {
+  it("only the window used last draws the cursor and presses; the other gives its cursor up at once", async () => {
+    const pressed = vi.fn();
+    root.innerHTML = `<button type="button">Open notes</button>`;
+    root.querySelector("button")?.addEventListener("click", pressed);
+    at(root.querySelector("button"));
+    takeHandFromPhone(wire("move"));
+    expect(handCursor.value).not.toBeNull();
+    // Another window was used after this one: this one is no longer in front.
+    heardFront({ id: "other-window", at: Date.now() + 5000 });
+    expect(isFront()).toBe(false);
+    expect(handCursor.value).toBeNull();
+    takeHandFromPhone(wire("move"));
+    takeHandFromPhone(wire("click"));
+    await flush();
+    expect(handCursor.value).toBeNull();
+    expect(pressed).not.toHaveBeenCalled();
+    expect(handLast.value).toBeNull();
+    // The person comes back to this window.
+    claimFront(Date.now() + 10000);
+    expect(isFront()).toBe(true);
+    takeHandFromPhone(wire("click"));
+    await flush();
+    expect(pressed).toHaveBeenCalledTimes(1);
+  });
+
+  it("listens for which window is in front only while the lab is on", () => {
+    const add = vi.spyOn(globalThis, "addEventListener");
+    const remove = vi.spyOn(globalThis, "removeEventListener");
+    const kinds = (spy: typeof add | typeof remove) => spy.mock.calls.map((c) => c[0]).filter((k) => k === "focus" || k === "pointerdown" || k === "keydown").sort();
+    labRemoteHand.value = false;
+    add.mockClear();
+    remove.mockClear();
+    labRemoteHand.value = true;
+    expect(kinds(add)).toEqual(["focus", "keydown", "pointerdown"]);
+    labRemoteHand.value = false;
+    expect(kinds(remove)).toEqual(["focus", "keydown", "pointerdown"]);
+    add.mockRestore();
+    remove.mockRestore();
+  });
+});
+
+describe("the cursor going away while it is on screen", () => {
+  it("the lab turned off, the pairing ended, or a phone gone quiet takes it off at once", async () => {
+    act(() => { takeHandFromPhone(wire("move")); });
+    expect(handCursor.value).not.toBeNull();
+    labRemoteHand.value = false;
+    await flush();
+    expect(handCursor.value).toBeNull();
+    labRemoteHand.value = true;
+    await flush();
+
+    act(() => { takeHandFromPhone(wire("move")); });
+    expect(handCursor.value).not.toBeNull();
+    endHand();
+    expect(handCursor.value).toBeNull();
+    expect(handTip.value).toBeNull();
+
+    act(() => { takeHandFromPhone(wire("move")); });
+    await vi.advanceTimersByTimeAsync(STALE_MS - 1000);
+    expect(handCursor.value).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(STALE_MS + 1000);
+    expect(handCursor.value).toBeNull();
+  });
+
+  it("a second pad cannot take a live cursor over, and can once it has faded", async () => {
+    takeHandFromPhone(wire("move", { x: 0.2 }));
+    takeHandFromPhone(wire("move", { pad: "pad2", x: 0.8, seq: 1 }));
+    expect(handCursor.value).toMatchObject({ pad: "pad1", x: 0.2 });
+    await vi.advanceTimersByTimeAsync(FADE_MS + 10);
+    takeHandFromPhone(wire("move", { pad: "pad2", x: 0.8, seq: 2 }));
+    expect(handCursor.value).toMatchObject({ pad: "pad2", x: 0.8 });
+  });
+
+  it("a flood of clicks presses once per gap", async () => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "Open notes";
+    root.appendChild(b);
+    const pressed = vi.fn();
+    b.addEventListener("click", pressed);
+    at(b);
+    for (let i = 0; i < 20; i++) takeHandFromPhone(wire("click"));
+    await flush();
+    expect(pressed).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(CLICK_GAP_MS + 5);
+    takeHandFromPhone(wire("click"));
+    await flush();
+    expect(pressed).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a click already on its way into an app frame", () => {
+  let win: ReturnType<typeof fakeWin>;
+  let frame: HTMLIFrameElement;
+  let reg: ReturnType<typeof registerFrame>;
+  const OPEN = { tag: "button", role: "", type: "button", name: "Open notes", decision: "", interactive: true, editable: false, approval: false, marked: false, danger: false, submit: false, file: false, choice: false, away: false, nested: false, disabled: false };
+  beforeEach(() => {
+    const quiet = console.error;
+    vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { if (!String(a[0]).includes("Iframe page loading is disabled")) quiet(...a); });
+    frame = document.createElement("iframe");
+    frame.dataset.item = "p1";
+    document.body.appendChild(frame);
+    box(frame, 0, 0, 1024, 768);
+    win = fakeWin();
+    reg = registerFrame({ itemId: "p1", appId: "dev.mini.notes", win, hostOrigin: "http://127.0.0.1:7410", handler: vi.fn() });
+    markReady(reg.ctx);
+    at(frame);
+  });
+  afterEach(() => { reg.unregister(); frame.remove(); });
+
+  const tapThenAnswer = async (between: () => void) => {
+    takeHandFromPhone(wire("click"));
+    await flush();
+    const ask = must(sent(win).find((m) => m.type === "hand.at"));
+    between();
+    say(win, { type: "hand.target", seq: ask.seq, target: OPEN });
+    await flush();
+    return sent(win).some((m) => m.type === "hand.press");
+  };
+
+  it("is pressed when nothing changed", async () => {
+    expect(await tapThenAnswer(() => {})).toBe(true);
+  });
+  it("presses nothing once the lab is turned off", async () => {
+    expect(await tapThenAnswer(() => { labRemoteHand.value = false; })).toBe(false);
+  });
+  it("presses nothing once the pairing has ended", async () => {
+    expect(await tapThenAnswer(() => { endHand(); })).toBe(false);
+  });
+  it("presses nothing once Mini is locked", async () => {
+    expect(await tapThenAnswer(() => { protection.value = { state: "locked" } as never; })).toBe(false);
   });
 });

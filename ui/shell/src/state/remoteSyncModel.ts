@@ -78,7 +78,8 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
-const optionalString = (value: unknown): value is string | undefined => value === undefined || typeof value === "string";
+/** The host writes an absent optional field as null (`"slot": null`), so null reads as absent. */
+const optionalString = (value: unknown): value is string | undefined | null => value === undefined || value === null || typeof value === "string";
 
 export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null {
   if (!record(ev) || ev.type !== "remote.command") return null;
@@ -89,14 +90,17 @@ export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null 
       if (ev.targetRelaySession !== undefined && !nonempty(ev.targetRelaySession)) return null;
       const common = {
         appId: ev.appId,
-        viewId: ev.viewId,
-        slot: ev.slot,
+        viewId: ev.viewId ?? undefined,
+        slot: ev.slot ?? undefined,
         params: ev.params,
         ...(ev.targetRelaySession !== undefined ? { targetRelaySession: ev.targetRelaySession } : {}),
       };
       if (ev.op === "open_view") return { op: ev.op, ...common };
       if (ev.openIfClosed !== undefined && typeof ev.openIfClosed !== "boolean") return null;
-      return { op: ev.op, ...common, openIfClosed: ev.openIfClosed };
+      // Who the host says sent it: a paired phone ("paired"), or the host itself ending a phone's session ("host").
+      // Any other word is dropped, so it reads as unsigned.
+      const via = ev.via === "paired" ? ("paired" as const) : ev.via === "host" ? ("host" as const) : undefined;
+      return { op: ev.op, ...common, openIfClosed: ev.openIfClosed, ...(via ? { via } : {}) };
     }
     case "set_relay_follow": {
       if (!nonempty(ev.relaySession) || typeof ev.enabled !== "boolean") return null;
@@ -114,7 +118,7 @@ export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null 
     case "activity_dismiss":
       return nonempty(ev.key) ? { op: ev.op, key: ev.key } : null;
     case "status_act":
-      return nonempty(ev.appId) && optionalString(ev.menuId) ? { op: ev.op, appId: ev.appId, menuId: ev.menuId } : null;
+      return nonempty(ev.appId) && optionalString(ev.menuId) ? { op: ev.op, appId: ev.appId, menuId: ev.menuId ?? undefined } : null;
     case "set_presenting":
       return typeof ev.presenting === "boolean" ? { op: ev.op, presenting: ev.presenting } : null;
     default:

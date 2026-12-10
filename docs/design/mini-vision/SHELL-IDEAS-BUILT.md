@@ -1713,8 +1713,12 @@ the open note; the person's first keystroke takes the pen back.
 - Missing: copy and paste between panes (the shell sees only that a crossing happened, never what, so "copy a row's value, paste
   it into the next line" works only when both halves are app actions run from the command bar); actions done inside an app's own
   screen (the same gap as Recipes by doing); top-bar action buttons as steps; letters and weekdays as sequences; Undo of a
-  finished move; on Windows and Linux a ghost over a native page sits under the page (use the command bar). Not yet looked at in
-  a running Mini (happy-dom tests only).
+  finished move; on Windows and Linux a ghost over a native page sits under the page (use the command bar). Seen in a
+  running Mini (`tools/e2e/labs-round15-b.e2e.mjs`, headless Chrome): off leaves no ghost and no command bar rows; the ghost
+  after the same save twice; Tab staying with an app frame and with the ghost's own buttons; one Tab, one move, a held Tab no
+  more; Esc ignoring; a reload forgetting the log; off taking a standing ghost away. Not live: a move that waits for approval,
+  the lab going off or Mini locking mid-run, a pop-out window (unit tests only), and the lift over a native page (headless
+  Chrome has no native web view). Notes' open pane lists the new note only when its frame next takes the focus.
 - Code: ui/shell/src/state/deskTab.ts (pure model), state/deskTabStore.ts (log, taps, the press, `wireDeskTab` in Frame.tsx),
   frame/DeskTab.tsx + deskTab.css (the ghost, mounted in FrameOverlays.tsx), frame/deskTabCommands.ts (command bar rows,
   registered in commands.ts); `tapActionsSeen` and `createDeskWatch` in state/recdoStore.ts; Labs entry in state/labs.ts, signal
@@ -1757,8 +1761,11 @@ the open note; the person's first keystroke takes the pen back.
   pictures of their pages (Zoom out to the desk's pictures are taken only while its overlay is up); a split pair does not turn
   together as a diptych; the arrangement and turn are kept in memory for this window only (not per Room); there is no key of its
   own (palette only); the dial is a flat projection, not a perspective scene; "the agent listens" is only as true as the focused
-  pane already is for each feature. Not yet looked at in a running Mini: the live frame's placement in the stage, the dial and
-  the swing are unseen.
+  pane already is for each feature. Seen in a running Mini (`tools/e2e/labs-round15-b.e2e.mjs`, headless Chrome): off
+  has no way in; the cards on an Arc with the focused pane live in front; the arrow keys turning and moving the focus; a Ring's
+  card behind you; no swing with motion reduced; Escape (from the Turn slider too) and a reload going back to the panes; off
+  taking the view down. Not live: "who else is here" (needs a second window in the same Room, or a paired phone), the drag,
+  and a narrow window (unit tests only).
 - Code: ui/shell/src/state/commons.ts (pure), state/commonsStore.ts, frame/Commons.tsx, frame/commons.css,
   frame/commonsCommands.ts; the switch in frame/Panes.tsx; palette in frame/commands.ts; Labs entry in state/labs.ts, signal in
   state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/commons.test.ts, frame/commons.ui.test.ts,

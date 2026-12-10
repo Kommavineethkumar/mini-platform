@@ -79,7 +79,9 @@ export interface ShellRemoteStatePayload {
 
 /** Emitted by `mini-host` as `Event { type: "remote.command", ... }` for the desktop or Relay shell to execute. */
 export type ShellRemoteCommand =
-  | { op: "focus_app"; appId: string; viewId?: string; slot?: string; params?: unknown; openIfClosed?: boolean; targetRelaySession?: string }
+  | { op: "focus_app"; appId: string; viewId?: string; slot?: string; params?: unknown; openIfClosed?: boolean; targetRelaySession?: string;
+      /** Set by the host, never by the sender: "paired" for a command taken from a paired phone, "host" for the host's own word. */
+      via?: "paired" | "host" }
   | { op: "open_view"; appId: string; viewId?: string; slot?: string; params?: unknown; targetRelaySession?: string }
   | { op: "set_relay_follow"; relaySession: string; enabled: boolean; activeAppId?: string | null }
   | { op: "activity_action"; key: string; action: string }
