@@ -109,14 +109,14 @@ describe("Tag a bot on the board, in Comments", () => {
     const draft = "Thoughts @Rev";
     await type(area, draft);
     expect(el.querySelector("[aria-label='Bots to tag']")).not.toBeNull();
-    const escape = (repeat = false) => area.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
-    await act(() => { escape(); });
+    const pressEscape = (repeat = false) => area.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+    await act(() => { pressEscape(); });
     expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
-    await act(() => { escape(true); });
+    await act(() => { pressEscape(true); });
     expect(el.querySelector('textarea[aria-label="Reply to You"]')).toBe(area);
     expect(document.activeElement).toBe(area);
     expect(area.value).toBe(draft);
-    await act(() => { escape(); });
+    await act(() => { pressEscape(); });
     expect(el.querySelector('textarea[aria-label="Reply to You"]')).toBeNull();
     await act(() => { reply().click(); });
     expect(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to You"]')?.value).toBe(draft);
