@@ -36,6 +36,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const [inputs, setInputs] = useState<(RecipeInput & { optionsText?: string })[]>(base.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })));
   const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
   const [prompt, setPrompt] = useState(base.prompt);
+  const currentText = useRef({ title, description, prompt });
   const [picked, setPicked] = useState<string[]>(base.actions);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<symbol>();
@@ -43,6 +44,11 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const pending = useRef(false);
   const retired = useRef(false);
   const [busy, setBusy] = useState(false);
+  const setText = (key: keyof typeof currentText.current, value: string) => {
+    if (pending.current || retired.current) return;
+    currentText.current[key] = value;
+    ({ title: setTitle, description: setDescription, prompt: setPrompt })[key](value);
+  };
   const begin = () => { pending.current = true; setBusy(true); };
   const end = () => { pending.current = false; setBusy(false); };
   const clearReview = () => { review.current = undefined; setConfirmDelete(undefined); };
@@ -78,7 +84,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     });
     return validateRecipe({
       ...base,
-      title, description, icon, category, mode, prompt,
+      ...currentText.current, icon, category, mode,
       inputs: inputs.map(({ optionsText, ...i }) => ({ ...i, ...(i.type === "choice" ? { options: (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) } : { options: undefined }) })),
       steps: parsedSteps,
       // The Bot trigger is allowed because a step uses it (the person does not pick it as an action).
@@ -120,8 +126,8 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   return (
     <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={close} label="Recipe editor"
       footer={<><span class="rc-sub" style={{ flex: 1 }}>{`{{name}}`} inserts an input; {`{{today}}`}, {`{{steps.0.output.text}}`} work too.</span><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
-      <Field label="Title" value={title} onInput={setTitle} placeholder="Summarise this page into a note" />
-      <Field label="Description" value={description} onInput={setDescription} placeholder="One line on what it does" />
+      <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} placeholder="Summarise this page into a note" />
+      <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} placeholder="One line on what it does" />
       <div class="rc-two">
         <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
         <div>
@@ -146,7 +152,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
               <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
               <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
               <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }]} />
-              <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter((_, j) => j !== n))} />
+              <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter(row => row !== i))} />
             </div>
             {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}
             <Checkbox checked={!!i.required} onChange={(v) => setInput(n, { required: v })} label="Required" />
@@ -175,7 +181,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
           <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }} role="group" aria-label={`Step ${n + 1}: trigger a Bot`}>
             <div class="rc-step-row">
               <BotPicker label={`Step ${n + 1}: Bot to trigger`} value={s.bot.botId} savedTitle={s.bot.botTitle} onChange={(id, title) => setBot(n, { botId: id, botTitle: title })} />
-              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
+              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
             </div>
             <Field label="Event" value={s.bot.event} onInput={(v) => setBot(n, { event: v })} placeholder={STEP_EVENT} mono />
             <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
@@ -186,7 +192,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
           <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div class="rc-step-row">
               <Select label={`Step ${n + 1}`} value={s.action} onChange={(v) => setStep(n, { action: v })} options={[...new Set([...stepActions, s.action])].filter(Boolean).map((a) => ({ value: a, label: a }))} />
-              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
+              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
             </div>
             <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
             <TextArea label="Input (JSON, templates allowed)" value={s.input} onInput={(v) => setStep(n, { input: v })} rows={3} mono />
@@ -194,7 +200,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
         ))}
       </div>
 
-      <TextArea label="Prompt for the agent (optional)" value={prompt} onInput={setPrompt} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
+      <TextArea label="Prompt for the agent (optional)" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
       {error && <div class="rc-err" role="alert">{error}</div>}
       {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
       {confirmDelete && deletable && (

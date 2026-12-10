@@ -142,6 +142,59 @@ export function washableBy(value: string, known: KnownRecipients): WashMatch | u
   return undefined;
 }
 
+/** The most clean addresses the Swap menu offers for one value. */
+export const MAX_SWAPS = 3;
+
+/** The edit distance between two strings (insert, delete or change one character), for ranking only. */
+export function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const change = (prev[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1);
+      row.push(Math.min((prev[j] ?? 0) + 1, (row[j - 1] ?? 0) + 1, change));
+    }
+    prev = row;
+  }
+  return prev[b.length] ?? 0;
+}
+
+/**
+ * Swap (moonshots.html#stain, "a Swap menu with the three nearest Contacts"): for a marked address that is not washable, the
+ * person's clean addresses it could be swapped for, nearest first, at most `max`. Clean is what `washableBy` accepts: their
+ * own addresses, contacts, workspace members, addresses they allowed a send to before, and addresses in their own message.
+ * Nearest is the same domain first, then the smallest edit distance between the local parts, then alphabetical. Nothing
+ * for a value that is not an address or is already washable.
+ */
+export function swapChoices(value: string, known: KnownRecipients, max = MAX_SWAPS): string[] {
+  const key = washKey(value);
+  if (!key || !isEmail(key) || washableBy(value, known)) return [];
+  const typed = known.typed ? [...normalizeStain(known.typed).matchAll(EMAIL_ANY)].map((m) => m[0]) : [];
+  const pool = [
+    ...(known.own ?? []),
+    ...(known.contacts ?? []).map((c) => c?.address),
+    ...(known.members ?? []).map((m) => m?.address),
+    ...(known.sent ?? []),
+    ...(known.sentBefore ?? []),
+    ...typed,
+  ];
+  const clean = new Set<string>();
+  for (const a of pool) {
+    const n = typeof a === "string" ? normalizeStain(a).toLowerCase() : "";
+    if (isEmail(n) && n !== key && washableBy(n, known)) clean.add(n);
+  }
+  const [local, domain] = key.split("@") as [string, string];
+  const rank = (a: string) => {
+    const [l, d] = a.split("@") as [string, string];
+    return { other: d === domain ? 0 : 1, dist: editDistance(local, l) };
+  };
+  return [...clean]
+    .map((a) => ({ a, ...rank(a) }))
+    .sort((x, y) => x.other - y.other || x.dist - y.dist || (x.a < y.a ? -1 : x.a > y.a ? 1 : 0))
+    .slice(0, Math.max(0, max))
+    .map((x) => x.a);
+}
+
 /** The recipient addresses of one call's input (`to`, `recipients`, `recipient`, `email`, `cc`, `bcc`). */
 function recipientsOf(input: unknown): string[] {
   if (!isRecord(input)) return [];

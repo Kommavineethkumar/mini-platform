@@ -19,9 +19,11 @@ import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
 import { switchTheme } from "../state/themeWipeShell";
 import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
 import { COMMONS_COMMANDS, COMMONS_PALETTE_COMMANDS } from "./commonsCommands";
+import { CUESHEET_COMMANDS, CUESHEET_PALETTE_COMMANDS } from "./cueSheetCommands";
 import { TABLET_COMMANDS, TABLET_PALETTE_COMMANDS } from "./tabletRoomsCommands";
 import { CHROME_COMMANDS, CHROME_PALETTE_COMMANDS } from "./chromeCommands";
 import { CIRCLE_COMMANDS, CIRCLE_PALETTE_COMMANDS } from "./circleItCommands";
+import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
@@ -224,10 +226,14 @@ export const COMMANDS: Record<string, () => void> = {
   ...ZOOM_COMMANDS,
   // Standing in the Commons: the panes around you, the one you face focused (labs.commons; frame/commonsCommands.ts).
   ...COMMONS_COMMANDS,
+  // Cue sheet: this Room's meeting as cues (labs.cuesheet; frame/cueSheetCommands.ts).
+  ...CUESHEET_COMMANDS,
   ...TABLET_COMMANDS,
   // Chrome on demand: each pane's pace and "Show the top bar" (labs.chromeond; frame/chromeCommands.ts).
   ...CHROME_COMMANDS,
   ...CIRCLE_COMMANDS,
+  // Pointer tail: unfurl it from the palette (labs.pointertail; frame/pointerTailCommands.ts).
+  ...TAIL_COMMANDS,
 
   // Rehearsal: "Getting started" (labs.rehearse; frame/rehearseCommands.ts).
   ...REHEARSE_COMMANDS,
@@ -298,9 +304,11 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...WIPE_PALETTE_COMMANDS,
   ...ZOOM_PALETTE_COMMANDS,
   ...COMMONS_PALETTE_COMMANDS,
+  ...CUESHEET_PALETTE_COMMANDS,
   ...TABLET_PALETTE_COMMANDS,
   ...CHROME_PALETTE_COMMANDS,
   ...CIRCLE_PALETTE_COMMANDS,
+  ...TAIL_PALETTE_COMMANDS,
 
   ...REHEARSE_PALETTE_COMMANDS,
 

@@ -1958,6 +1958,29 @@ impl Store {
         self.request_write(r, r.status)
     }
 
+    /// Update a pending request together with the input hash it is bound to (a call whose input the person changed on its
+    /// card while it waits, so an `allow_once` covers only the input now shown). Only while it is still pending and not
+    /// past its end; false otherwise, and nothing changes.
+    pub fn request_update_bound(&self, r: &ApprovalRequest, input_hash: &str) -> MiniResult<bool> {
+        if r.status != RequestStatus::Pending {
+            return Ok(false);
+        }
+        let epoch = self.protection.write_epoch();
+        let sealed = self
+            .protection
+            .seal("requests", &req_aad(&r.id), &to_json(r)?)?;
+        let conn = self.conn();
+        let _guard = self.protection.write_guard(epoch)?;
+        let n = conn
+            .execute(
+                "UPDATE requests SET json = ?2, input_hash = ?3
+                 WHERE id = ?1 AND status = 'pending' AND expires_at > ?4",
+                params![r.id, sealed, input_hash, now_ms()],
+            )
+            .map_err(db_err)?;
+        Ok(n > 0)
+    }
+
     /// Finish a pending request. Only the winner may publish the decision or apply its side effects.
     pub fn request_finish(&self, r: &ApprovalRequest) -> MiniResult<bool> {
         if r.status == RequestStatus::Pending {
@@ -4783,6 +4806,55 @@ mod tests {
             .request_take_allowance(&actor, "notes.purge.v1", None, Some("h"))
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn a_pending_request_can_be_rebound_to_a_new_input_and_only_while_it_waits() {
+        let (_d, s) = store();
+        let actor = Actor::External {
+            agent_id: "ag_1".into(),
+            name: "X".into(),
+        };
+        let mut r = ApprovalRequest {
+            id: new_id("req"),
+            kind: RequestKind::Action,
+            actor: actor.clone(),
+            app_id: Some("dev.test.notes".into()),
+            action: Some("notes.purge.v1".into()),
+            capability: None,
+            summary: "Purge".into(),
+            detail: json!({ "input": { "to": "a@old.example" } }),
+            risk: Risk::High,
+            status: RequestStatus::Pending,
+            decision: None,
+            limits: Value::Null,
+            task: None,
+            created_at: now_ms(),
+            expires_at: now_ms() + 60_000,
+            decided_by: None,
+            decided_at: None,
+            routed_to: "user".into(),
+            answer: None,
+            via: None,
+        };
+        s.request_insert_bound(&r, Some("hash-old")).unwrap();
+        r.detail = json!({ "input": { "to": "b@new.example" } });
+        assert!(s.request_update_bound(&r, "hash-new").unwrap());
+        assert_eq!(s.request_input_hash(&r.id).unwrap().as_deref(), Some("hash-new"));
+        assert_eq!(s.request_get(&r.id).unwrap().unwrap().detail["input"]["to"], "b@new.example");
+        // Allowed once, it covers the new input only.
+        let mut allowed = r.clone();
+        allowed.status = RequestStatus::Allowed;
+        allowed.decision = Some(Decision::AllowOnce);
+        allowed.decided_by = Some("user".into());
+        allowed.decided_at = Some(now_ms());
+        assert!(s.request_finish(&allowed).unwrap());
+        assert!(s.request_take_allowance(&actor, "notes.purge.v1", None, Some("hash-old")).unwrap().is_none());
+        // Decided: it can no longer be rebound (nor as a pending copy).
+        assert!(!s.request_update_bound(&allowed, "hash-other").unwrap());
+        assert!(!s.request_update_bound(&r, "hash-other").unwrap());
+        assert_eq!(s.request_input_hash(&r.id).unwrap().as_deref(), Some("hash-new"));
+        assert!(s.request_take_allowance(&actor, "notes.purge.v1", None, Some("hash-new")).unwrap().is_some());
     }
 
     #[test]

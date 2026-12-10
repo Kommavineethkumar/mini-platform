@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -120,12 +120,27 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
 }
 
 function PublishDialog({ area, version, changes, first, members, onClose, onPublish }: { area: PolicyArea; version: number; changes: string[]; first: boolean; members: number; onClose: () => void; onPublish: (note: string) => Promise<void> }) {
-  const [note, setNote] = useState("");
+  const [note, paintNote] = useState("");
+  const currentNote = useRef("");
+  const closed = useRef(false);
+  const publishing = useRef(false);
+  useLayoutEffect(() => () => { closed.current = true; }, []);
   const [busy, wrap] = useBusy();
+  const close = () => {
+    if (closed.current || publishing.current) return;
+    closed.current = true;
+    onClose();
+  };
+  const publish = async () => {
+    if (closed.current || publishing.current) return;
+    publishing.current = true;
+    try { await wrap(() => onPublish(currentNote.current.trim())); }
+    finally { publishing.current = false; }
+  };
   const label = AREAS.find((a) => a.id === area)!.label;
   return (
-    <Dialog title={`Publish ${label} policy v${version}`} sub={first ? "This is the first published version." : "Replaces the version now in force."} width={540} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => wrap(() => onPublish(note.trim()))}>Publish v{version}</Button></>}>
+    <Dialog title={`Publish ${label} policy v${version}`} sub={first ? "This is the first published version." : "Replaces the version now in force."} width={540} onClose={close}
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void publish()}>Publish v{version}</Button></>}>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Impact</div>
         <div style={{ fontSize: "var(--fs-body)" }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Organisation. Agent work already running keeps the rules it started with.</div>
@@ -134,7 +149,7 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
         {changes.length ? <div class="mono" style={{ fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: 3, background: "var(--wash)", borderRadius: "var(--r-md)", padding: "9px var(--sp-3)" }}>{changes.map((c) => <div key={c}>{c}</div>)}</div> : <div class="muted" style={{ fontSize: 12.5 }}>No differences from the defaults.</div>}
       </div>
-      <TextArea label="Note for the audit log (optional)" rows={2} value={note} onInput={setNote} placeholder="Why this changes" />
+      <TextArea label="Note for the audit log (optional)" rows={2} value={note} disabled={busy} onInput={(v) => { if (!publishing.current && !closed.current) { currentNote.current = v; paintNote(v); } }} placeholder="Why this changes" />
     </Dialog>
   );
 }

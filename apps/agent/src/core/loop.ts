@@ -2517,6 +2517,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // The last wait's approval without a result (`WaitResult.execution`): `not_run` when the host says the action has not
     // run (it runs only on this run's next invoke), `unknown` when it may have run. Never treated as not run otherwise.
     let approval: "not_run" | "unknown" | undefined;
+    // Stain (labs): whether the call ran with the input the person swapped an address in on the card.
+    let swappedByPerson = false;
     try {
       await execution?.dispatched(tu.id);
       res = simulated ? simulateDryRunTool(action.id, input, risk)
@@ -2544,6 +2546,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           if (w.result) res = w.result;
           // The host only recorded the approval: it permits this one invoke (the first execution), never a replay.
           else if (approval === "not_run") {
+            // Stain (labs): the person swapped a page's address for one of theirs on the card while it waited; the approval
+            // covers the request's rewritten input, so that is what runs (the input first sent would only ask again).
+            if (w.input) {
+              scoped = w.input;
+              step.input = storable(w.input, 4000);
+              swappedByPerson = true;
+            }
             await execution?.dispatched(tu.id);
             res = await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
           }
@@ -2665,6 +2674,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         if (read) noteSkill(run, read, "read");
       }
       let content = resultForModel(extracted.output);
+      if (swappedByPerson) content += `\n[Mini: before allowing it, the person swapped an address in this call for one of their own, so it ran with this input instead: ${JSON.stringify(scoped).slice(0, 2000)}]`;
       // Customs (labs): a read that reached for a note kept in another Room says so, and the step carries the stop.
       const stop = simulated ? undefined : await customsCheck(action.id, action.appId, input);
       if (stop) {
