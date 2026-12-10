@@ -704,6 +704,27 @@ pub fn configure_floating_panel(window: &Window, corner_radius: f64) {
     install_vibrancy(window);
 }
 
+/// Style the quick-entry palette like a Spotlight panel: the floating glass look of [`configure_floating_panel`], plus
+/// the window will not activate Mini when it becomes key, so summoning it leaves the app the person was in frontmost and
+/// Mini's other windows where they were. tao's window is a `TaoWindow` (an `NSWindow` subclass that already answers
+/// `canBecomeKeyWindow`), not an `NSPanel`, and its class carries ivars, so it is not re-classed. The same effect comes
+/// from the window's prevents-activation flag, which AppKit applies to a plain window through the private
+/// `_setPreventsActivation:` (the `nonactivatingPanel` style bit is also set, which keeps the window server's tags in
+/// step). Returns whether the flag could be set; `false` means the caller keeps the activating behaviour.
+pub fn configure_quick_entry_panel(window: &Window, corner_radius: f64) -> bool {
+    configure_floating_panel(window, corner_radius);
+    let Some(win) = ns_window(window) else { return false };
+    let responds: bool = unsafe { msg_send![win, respondsToSelector: sel!(_setPreventsActivation:)] };
+    if !responds {
+        return false;
+    }
+    win.setStyleMask(win.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+    unsafe {
+        let _: () = msg_send![win, _setPreventsActivation: true];
+    }
+    true
+}
+
 /// Style the notch island's window: above the menu bar (so it can sit in the notch strip), on every Space but not over
 /// another app's full screen, out of the window cycle, with no shadow and no glass. The page draws the black shape.
 pub fn configure_island_panel(window: &Window) {
