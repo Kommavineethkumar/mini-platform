@@ -690,3 +690,32 @@ it("uses the finished composition when Return beats the final input event", () =
   });
   expect(calls("toolbar.commit")).toEqual([expect.objectContaining({ args: expect.objectContaining({ text: "completed search", row: null }) })]);
 });
+
+it("reselects the current hosted address draft on a deliberate address shortcut", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const shortcut = (itemId: string) => { addressRequest.value = { itemId, n: addressRequest.value.n + 1 }; };
+  await act(() => {
+    input.value = "unfinished";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.setSelectionRange(3, 3);
+    shortcut("other-view");
+  });
+  expect(input.selectionStart).toBe(3);
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    shortcut("b1");
+  });
+  expect(input.selectionStart).toBe(3);
+  await act(() => {
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    shortcut("b1");
+  });
+  expect(q('[data-testid="band-address"] input')).toBe(input);
+  expect(input.value).toBe("unfinished");
+  expect(input.selectionStart).toBe(0);
+  expect(input.selectionEnd).toBe(input.value.length);
+  expect(calls("toolbar.commit")).toHaveLength(0);
+});
