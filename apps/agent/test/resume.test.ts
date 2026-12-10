@@ -743,7 +743,8 @@ it.skipIf(!process.env.MINI_P774_HOST)("reopens older Agent history and lets onl
     let contenders = 0;
     const scriptedClient = async () => {
       const adapter = (await openStore(next, workspace)).kv;
-      const cas = adapter.compareExchange!.bind(adapter);
+      if (!adapter.compareExchange) throw new Error("Expected a store with compare-and-swap");
+      const cas = adapter.compareExchange.bind(adapter);
       const scripted = Object.assign(new FakePlatform({
         actions: [action("files.change.v1", "local")],
         script: [[text("Completed after restarting."), done()]],
