@@ -234,3 +234,32 @@ it("requires a fresh Files result when the query changes away and back before re
   await act(() => must(host.querySelector<HTMLButtonElement>('[role="option"]')).click());
   expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("current.md");
 });
+
+it("does not open an old folder's Files search result while navigating", async () => {
+  const folder = { path: "docs", name: "docs", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false };
+  apiMocks.list.mockResolvedValueOnce({ path: "", entries: [folder] });
+  await act(() => render(<App key="folder-search" />, host));
+  await wait(0);
+  apiMocks.list.mockResolvedValueOnce({ path: "docs", entries: [] });
+  await act(async () => host.querySelector<HTMLButtonElement>('[role="option"]')!.click());
+  await type("target");
+  await wait(300);
+  await act(async () => { pending[0]?.ok(hit("docs/old.md")); });
+  const old = host.querySelector<HTMLButtonElement>('[role="option"]')!;
+  expect(old.textContent).toContain("old.md");
+  let opened!: (value: { path: string; entries: typeof folder[] }) => void;
+  const opening = new Promise<{ path: string; entries: typeof folder[] }>(resolve => { opened = resolve; });
+  apiMocks.list.mockReturnValueOnce(opening);
+  apiMocks.read.mockClear();
+  const root = host.querySelector<HTMLButtonElement>('nav[aria-label="Breadcrumbs"] button')!;
+  await act(() => { root.click(); old.click(); });
+  expect(apiMocks.read).not.toHaveBeenCalled();
+  expect(names()).not.toContain("old.md");
+  await act(async () => { opened({ path: "", entries: [folder] }); await opening; });
+  await wait(0);
+  await wait(300);
+  expect(apiMocks.search.mock.calls).toEqual([["target", "docs"], ["target", ""]]);
+  await act(async () => { pending[1]?.ok(hit("current.md")); });
+  await act(() => host.querySelector<HTMLButtonElement>('[role="option"]')!.click());
+  expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("current.md");
+});
