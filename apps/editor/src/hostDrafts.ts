@@ -7,7 +7,15 @@ interface HostKv extends SessionKv {
   compareExchange?(key: string, expected: unknown, next: unknown, workspace?: string): Promise<boolean | undefined>;
 }
 
-export interface FileDraft extends Draft { external?: boolean }
+export interface FileDraft extends Draft { external?: boolean; base?: string }
+// Coarse file timestamps can hide two edits in one second. Detect ordinary content
+// changes without storing a second full copy of the disk text in every draft.
+export function baseRevision(text: string): string {
+  const normalized = text.replace(/\r\n?/g, "\n");
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) hash = Math.imul(hash ^ normalized.charCodeAt(i), 16777619);
+  return normalized.length + "/" + (hash >>> 0).toString(16);
+}
 export const fileDraftKey = (path: string) => `mini.editor.fileDraft.v2:${path}`;
 const entry = (ws: string, path: string) => JSON.stringify([ws, path]);
 const valid = (v: unknown): v is FileDraft => {
@@ -66,8 +74,8 @@ export class HostDraftStore {
     } catch { return false; }
   }
 
-  save(ws: string, path: string, text: string, mtime: number, external = false) {
-    this.enqueue(ws, path, { text, mtime, at: Date.now(), ...(external ? { external: true } : {}) });
+  save(ws: string, path: string, text: string, mtime: number, external = false, base?: string) {
+    this.enqueue(ws, path, { text, mtime, at: Date.now(), ...(base ? { base } : {}), ...(external ? { external: true } : {}) });
   }
 
   clear(ws: string, path: string) { this.enqueue(ws, path, undefined); }

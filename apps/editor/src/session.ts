@@ -95,10 +95,17 @@ export class SessionStore {
     }
   }
 
-  async confirmed(workspace: string): Promise<boolean> {
+  async confirmed(workspace: string, required: readonly string[] = []): Promise<boolean> {
     this.flush();
     while (this.writes.has(workspace)) await this.writes.get(workspace);
-    return !!this.kv && !this.failed.has(workspace) && !this.pending.has(workspace);
+    if (!this.kv || this.failed.has(workspace) || this.pending.has(workspace)) return false;
+    // A different pane can replace the workspace tab list. A draft that cannot be
+    // found on reopen is insufficient evidence for discarding the dirty view.
+    if (!required.length) return true;
+    try {
+      const session = readSession(await this.kv.get(sessionKey(workspace), workspace));
+      return !!session && required.every(path => session.paths.includes(path));
+    } catch { return false; }
   }
 
   /**

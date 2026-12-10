@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { DraftSaver, DraftStore } from "../src/drafts";
-import { HostDraftStore, fileDraftKey } from "../src/hostDrafts";
+import { baseRevision, HostDraftStore, fileDraftKey } from "../src/hostDrafts";
 import { SessionStore } from "../src/session";
 
 function host() {
@@ -86,4 +86,18 @@ it("keeps the view if the host cannot confirm the draft or the session", async (
   tabs.save("one", { paths: ["x"], active: "x" });
   h.switchTo("two");
   expect(await tabs.confirmed("one")).toBe(false);
+});
+
+it("detects base content changes at identical timestamps and normalizes line endings", () => {
+  expect(baseRevision("one\r\ntwo")).toBe(baseRevision("one\ntwo"));
+  expect(baseRevision("one")).not.toBe(baseRevision("two"));
+});
+
+it("refuses eviction when another pane displaced the dirty file from the session", async () => {
+  const h = host(), tabs = new SessionStore(h.kv), other = new SessionStore(h.kv);
+  tabs.save("one", { paths: ["x"], active: "x" });
+  expect(await tabs.confirmed("one", ["x"])).toBe(true);
+  other.save("one", { paths: ["y"], active: "y" });
+  expect(await other.confirmed("one", ["y"])).toBe(true);
+  expect(await tabs.confirmed("one", ["x"])).toBe(false);
 });

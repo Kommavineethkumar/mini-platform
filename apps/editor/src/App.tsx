@@ -7,7 +7,7 @@ import { Banner, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inSh
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
-import { HostDraftStore } from "./hostDrafts";
+import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
 import { explain, fsx, indexFiles, isNoWorkspace, isNotText, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
@@ -201,7 +201,7 @@ export function App() {
   const draftSource = (ws: string, path: string) => {
     const st = stateOf(path), base = saved.current.get(path), t = tabsRef.current.find((x) => x.path === path);
     if (!st || !base || !t || wsRef.current !== ws || st.doc.eq(base)) return null;
-    return { text: st.doc.toString(), mtime: t.mtime, external: t.external };
+    return { text: st.doc.toString(), mtime: t.mtime, external: t.external, base: baseRevision(base.toString()) };
   };
 
   // ------------------------------------------------------------------ editor view
@@ -387,7 +387,7 @@ export function App() {
     checkContext();
     if (tabsRef.current.some((t) => t.path === path)) return null;
     const restore = draft && draft.text !== text ? draft : null;
-    const changed = restore && (restore.external || toMs(restore.mtime) !== toMs(st.mtime));
+    const changed = restore && (restore.external || toMs(restore.mtime) !== toMs(st.mtime) || (restore.base !== undefined && restore.base !== baseRevision(text)));
     if (draft && !restore) store.clear(ws, path);
     const s = newState(core, restore ? restore.text : text, lang, path);
     const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
@@ -1230,7 +1230,7 @@ export function App() {
       onHide();
       if (!before.length) return { saved: true };
       if (before.some((t) => t.draft || !t.doc)) return { saved: false };
-      const ok = await Promise.all([openTabs.confirmed(ws), ...before.map((t) => store.confirmed(ws, t.path, t.doc!.toString()))]);
+      const ok = await Promise.all([openTabs.confirmed(ws, before.map(t => t.path)), ...before.map((t) => store.confirmed(ws, t.path, t.doc!.toString()))]);
       return { saved: live(seq) && ok.every(Boolean) && dirty().length === before.length &&
         before.every((t) => stateOf(t.path)?.doc === t.doc) };
     });

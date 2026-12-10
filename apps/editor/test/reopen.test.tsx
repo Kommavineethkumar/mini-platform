@@ -196,12 +196,12 @@ it("recovers an edited file after the frame is removed with no browser storage",
   expect(mocks.write).not.toHaveBeenCalled();
 });
 
-it("retains the draft and offers comparison when disk changed during eviction", async () => {
+it.each([1, 2])("offers comparison when disk changed during eviction at mtime %i", async (mtime) => {
   await click('.trow[title="a.txt"]');
   act(() => { const v = view(); v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: "private changes" } }); });
   hide(); await flush(); unmount(); localStorage.clear();
   disk["a.txt"] = "updated on disk";
-  mocks.stat.mockResolvedValue({ kind: "file", size: disk["a.txt"].length, mtime: 2 });
+  mocks.stat.mockResolvedValue({ kind: "file", size: disk["a.txt"].length, mtime });
   await mount();
   await vi.waitFor(() => expect(view().state.doc.toString()).toBe("private changes"));
   expect(root.textContent).toContain("Compare versions");

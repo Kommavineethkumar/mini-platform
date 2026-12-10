@@ -51,12 +51,12 @@ export interface Timers { set(fn: () => void, ms: number): unknown; clear(id: un
 const realTimers: Timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) };
 
 /** What to write for a buffer right now: its text and base mtime, or null when it is clean or closed (the draft is removed). */
-export type DraftSource = () => { text: string; mtime: number; external?: boolean } | null;
+export type DraftSource = () => { text: string; mtime: number; external?: boolean; base?: string } | null;
 
 /** Checkpoint writer: one pending write per workspace + path. The workspace is fixed when the edit happens, so a write that lands after a context switch still goes to the right key. */
 export class DraftSaver {
   private pending = new Map<string, { id: unknown; source: DraftSource; run(): void }>();
-  constructor(private store: { save(ws: string, path: string, text: string, mtime: number, external?: boolean): void; clear(ws: string, path: string): void }, private delay = DRAFT_DELAY_MS, private timers: Timers = realTimers) {}
+  constructor(private store: { save(ws: string, path: string, text: string, mtime: number, external?: boolean, base?: string): void; clear(ws: string, path: string): void }, private delay = DRAFT_DELAY_MS, private timers: Timers = realTimers) {}
 
   schedule(workspace: string, path: string, source: DraftSource): void {
     const key = draftKey(workspace, path);
@@ -66,7 +66,7 @@ export class DraftSaver {
     const run = () => {
       const cur = this.pending.get(key)?.source();
       this.pending.delete(key);
-      if (cur) this.store.save(workspace, path, cur.text, cur.mtime, cur.external); else this.store.clear(workspace, path);
+      if (cur) this.store.save(workspace, path, cur.text, cur.mtime, cur.external, cur.base); else this.store.clear(workspace, path);
     };
     this.pending.set(key, { id: this.timers.set(run, this.delay), source, run });
   }
