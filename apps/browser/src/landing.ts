@@ -4,7 +4,7 @@
 // Downloads list works as before either way. Nothing here opens or runs a file: Open is the existing `open.file` intent, for
 // PDFs only (live.ts openDownloadInReader), and only on a press.
 import { computed, effect, signal } from "@preact/signals";
-import { addLanded, hideOnShelf, justLanded, liveLanded, readHidden, shelfOf } from "./core/landing";
+import { MAX_HIDDEN, addLanded, hideOnShelf, justLanded, liveLanded, readHidden, shelfOf } from "./core/landing";
 import { KV } from "./core/types";
 import { downloadChanges, downloads, loadDownloads } from "./live";
 import { mini } from "./mini";
@@ -45,7 +45,7 @@ export function closeStrip(): void { landedIds.value = []; shelfOpen.value = fal
 
 let hiddenLoaded: Promise<void> | null = null;
 function loadHidden(): Promise<void> {
-  hiddenLoaded ??= mini.kv.get<unknown>(KV.downloadShelf).then((raw) => { shelfHidden.value = readHidden(raw); }, () => {});
+  hiddenLoaded ??= mini.kv.get<unknown>(KV.downloadShelf).then((raw) => { shelfHidden.value = [...new Set([...shelfHidden.peek(), ...readHidden(raw)])]; }, () => {});
   return hiddenLoaded;
 }
 
@@ -59,8 +59,11 @@ export async function openShelf(): Promise<void> {
 /** Take a download off the shelf. It stays in the Downloads list and the file stays where it was saved. */
 export function takeOffShelf(id: string): void {
   settle(id);
-  shelfHidden.value = hideOnShelf(shelfHidden.peek(), id, downloads.peek());
-  void mini.kv.set(KV.downloadShelf, shelfHidden.peek()).catch(() => {});
+  // A private row is hidden for this session only (its id is never saved); the saved list is the one `hideOnShelf` keeps.
+  const saved = hideOnShelf(shelfHidden.peek(), id, downloads.peek());
+  const listed = new Set(downloads.peek().map((d) => d.id));
+  shelfHidden.value = [id, ...shelfHidden.peek().filter((x) => x !== id)].filter((x) => listed.has(x)).slice(0, MAX_HIDDEN);
+  void mini.kv.set(KV.downloadShelf, saved).catch(() => {});
 }
 
 // Turning the switch off takes the strip away at once.

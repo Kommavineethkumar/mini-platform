@@ -136,6 +136,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/trust/{id}/renew/preview", post(preview_renew_trust))
         .route("/trust/keep", post(keep_trust))
         .route("/trust/export", get(export_trust))
+        .route("/trust/stain-stats", get(stain_stats))
         .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
@@ -1912,6 +1913,13 @@ async fn export_trust(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     ok(off_worker(move || Ok(crate::trust::export(&s)?)).await?)
 }
 
+/// `GET /api/v1/trust/stain-stats` (Labs "Stain"): the last 30 days of stained cards on this device, counts and vouch
+/// speeds only: `{ days, stained, allowed, denied, vouched, vouchShare, medianVouchMs, theatre }`. Shell only.
+async fn stain_stats(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::stain_stats::summary(&s, mini_contract::now_ms())?)).await?)
+}
+
 /// Renew and keep (TRUST-HOST.md Part 6): only the person, in the shell. A remote (phone) session and a surface token are
 /// refused, as for the leash answers.
 fn need_ledger(c: &Caller) -> Result<(), ApiError> {
@@ -2096,6 +2104,9 @@ struct DecideBody {
     answer: Option<Value>,
     /// Where the person decided, when not in the main window: `menubar` or `island`.
     via: Option<String>,
+    /// How many Stain swaps the surface showed on this request (`detail.stainSwaps`); an allow of a swapped request needs it.
+    #[serde(rename = "seenSwaps")]
+    seen_swaps: Option<u64>,
 }
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
@@ -2103,7 +2114,7 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
-    ok(to_value(&dispatch::decide_from(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref())?))
+    ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref(), b.seen_swaps)?))
 }
 
 // ---------------------------------------------------------------- activity

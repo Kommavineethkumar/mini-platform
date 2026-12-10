@@ -20,7 +20,12 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   const [pending,setPending] = useState<PendingDelivery>();
   const [ready,setReady] = useState(false);
   const [busy,setBusy] = useState(false);
-  const [confirm,setConfirm] = useState(false);
+  const [confirm,paintConfirm] = useState<symbol>();
+  const activeConfirm = useRef<symbol>();
+  const setConfirm = (review?:symbol) => {
+    activeConfirm.current=review;
+    paintConfirm(review);
+  };
   const [absent,setAbsent] = useState(false);
   const [saved,setSaved] = useState<DeliverySubmissionReceipt>();
   const [error,setError] = useState("");
@@ -29,6 +34,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   const live = useRef(false);
   const lock = useRef(false);
   const generation = useRef(0);
+  const renderedGeneration = generation.current;
   const current = () => live.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
   const run = async (work:()=>Promise<void>) => {
     if (!current() || lock.current) return;
@@ -38,14 +44,14 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   };
   const change = (update:(d:DeliveryDraft)=>DeliveryDraft) => {
     if (!current() || lock.current) return;
-    generation.current++; setPreview(undefined); setConfirm(false);
+    generation.current++; setPreview(undefined); setConfirm();
     setDraft(old => {
       const next=update(old);
       return next.run?.id.trim() === old.run?.id.trim() ? next : {...next,evidenceGrantIds:undefined};
     });
   };
   const contextRead = async () => {
-    setContext(undefined); setChoices(undefined); setPreview(undefined); setConfirm(false); generation.current++;
+    setContext(undefined); setChoices(undefined); setPreview(undefined); setConfirm(); generation.current++;
     let info:DeliverySubmissionContext;
     try { info = await deliverySubmission.context(account,order); }
     catch (e) {
@@ -103,7 +109,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   };
   const loadReferences = () => run(async () => {
     if (!context?.evidenceReferenceOptions || !runId) return;
-    setChoices(undefined); setReferenceNote(""); setPreview(undefined); setConfirm(false); generation.current++;
+    setChoices(undefined); setReferenceNote(""); setPreview(undefined); setConfirm(); generation.current++;
     const result=await deliverySubmission.evidenceOptions(account,order,runId);
     if (!current()) return;
     if (result?.workOrderId!==order || result.deliverableId!==context.deliverableId || result.runId!==runId ||
@@ -120,12 +126,12 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     setChoices(result);
   });
   const prepare = () => run(async () => {
-    if (!context || pending || !referencesReady) return;
+    if (!context || pending || !referencesReady || generation.current !== renderedGeneration) return;
     const input=normalized();
     const {run:inputRun,...artifact}=input;
-    setPreview(undefined); setConfirm(false);
+    setPreview(undefined); setConfirm();
     const next=await deliverySubmission.preview(account,order,input);
-    if (!current()) return;
+    if (!current() || generation.current !== renderedGeneration) return;
     if (next?.submitted !== false || next.workOrderId !== order || next.deliverableId !== context.deliverableId ||
         next.contractVersion !== context.contractVersion || next.baseRevision !== context.latestRevision ||
         next.candidateRevision !== (context.latestRevision ?? 0)+1 || !submissionDigest.test(next.reviewBinding) ||
@@ -147,12 +153,12 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     const newer=cleared ? undefined : await receipt.read();
     if (current()) { setPending(newer); setSaved(response); }
   };
-  const send = () => {
-    if (!ready || !confirm || !preview || pending || saved) return;
+  const send = (review:symbol) => {
+    if (!ready || activeConfirm.current !== review || !preview || pending || saved || generation.current !== renderedGeneration) return;
     const {report,draft:prepared}=preview;
     const seq=generation.current;
     return run(async () => {
-      setConfirm(false); setAbsent(false);
+      setConfirm(); setAbsent(false);
       const record:PendingDelivery={v:1,deliverableId:report.deliverableId,reviewBinding:report.reviewBinding,
         artifactDigest:report.artifactDigest,expectedRevision:report.candidateRevision};
       if (!(await receipt.exchange(undefined,record))) {
@@ -241,20 +247,20 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
         {draft.sections.map((s,i)=><div key={i}>
           <label>Section {i+1} heading <input value={s.heading} maxLength={120} onInput={e=>change(d=>({...d,sections:d.sections.map((row,n)=>n===i?{...row,heading:e.currentTarget.value}:row)}))}/></label>
           <label>Section {i+1} text <textarea value={s.body} maxLength={20000} onInput={e=>change(d=>({...d,sections:d.sections.map((row,n)=>n===i?{...row,body:e.currentTarget.value}:row)}))}/></label>
-          {i>0 && <Button size="sm" onClick={()=>change(d=>({...d,sections:d.sections.filter((_,n)=>n!==i)}))}>Remove section {i+1}</Button>}
+          {i>0 && <Button size="sm" onClick={()=>change(d=>({...d,sections:d.sections.filter(row=>row!==s)}))}>Remove section {i+1}</Button>}
         </div>)}
         <Button size="sm" disabled={draft.sections.length>=20} onClick={()=>change(d=>({...d,sections:[...d.sections,{heading:"",body:""}]}))}>Add section</Button>
         {draft.evidence.map((e,i)=><div key={i}>
           <label>Citation {i+1} source <input value={e.source} maxLength={120} onInput={ev=>change(d=>({...d,evidence:d.evidence.map((row,n)=>n===i?{...row,source:ev.currentTarget.value}:row)}))}/></label>
           <label>Citation {i+1} URL <input value={e.url ?? ""} maxLength={2000} onInput={ev=>change(d=>({...d,evidence:d.evidence.map((row,n)=>n===i?{...row,url:ev.currentTarget.value}:row)}))}/></label>
           <label>Citation {i+1} quote <textarea value={e.quote ?? ""} maxLength={2000} onInput={ev=>change(d=>({...d,evidence:d.evidence.map((row,n)=>n===i?{...row,quote:ev.currentTarget.value}:row)}))}/></label>
-          <Button size="sm" onClick={()=>change(d=>({...d,evidence:d.evidence.filter((_,n)=>n!==i)}))}>Remove citation {i+1}</Button>
+          <Button size="sm" onClick={()=>change(d=>({...d,evidence:d.evidence.filter(row=>row!==e)}))}>Remove citation {i+1}</Button>
         </div>)}
         <Button size="sm" disabled={draft.evidence.length>=50} onClick={()=>change(d=>({...d,evidence:[...d.evidence,{source:""}]}))}>Add citation</Button>
         {draft.checklist.map((item,i)=><div key={i}>
           <label>Checklist item {i+1} <input value={item.item} maxLength={200} onInput={e=>change(d=>({...d,checklist:d.checklist.map((row,n)=>n===i?{...row,item:e.currentTarget.value}:row)}))}/></label>
           <label><input type="checkbox" checked={item.done} onChange={e=>change(d=>({...d,checklist:d.checklist.map((row,n)=>n===i?{...row,done:e.currentTarget.checked}:row)}))}/>Item {i+1} checked</label>
-          <Button size="sm" onClick={()=>change(d=>({...d,checklist:d.checklist.filter((_,n)=>n!==i)}))}>Remove checklist item {i+1}</Button>
+          <Button size="sm" onClick={()=>change(d=>({...d,checklist:d.checklist.filter(row=>row!==item)}))}>Remove checklist item {i+1}</Button>
         </div>)}
         <Button size="sm" disabled={draft.checklist.length>=30} onClick={()=>change(d=>({...d,checklist:[...d.checklist,{item:"",done:false}]}))}>Add checklist item</Button>
         <label>Reported Agent run (optional) <input maxLength={120} value={draft.run?.id ?? ""} onInput={e=>changeRun(e.currentTarget.value)}/></label>
@@ -313,9 +319,9 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
         </section>}
         {confirm ? <fieldset class="portal-fieldset" aria-label="Confirm report submission">
           <p>Submit exactly this report to the requesting team? This does not accept the work order.</p>
-          <Button kind="primary" disabled={busy} onClick={send}>Confirm report submission</Button>{" "}
-          <Button disabled={busy} onClick={()=>setConfirm(false)}>Cancel report submission</Button>
-        </fieldset> : <Button kind="primary" disabled={busy} onClick={()=>setConfirm(true)}>Submit reviewed report</Button>}
+          <Button kind="primary" disabled={busy} onClick={()=>send(confirm)}>Confirm report submission</Button>{" "}
+          <Button disabled={busy} onClick={()=>{ if (activeConfirm.current === confirm) setConfirm(); }}>Cancel report submission</Button>
+        </fieldset> : <Button kind="primary" disabled={busy} onClick={()=>{ if (generation.current === renderedGeneration) setConfirm(Symbol()); }}>Submit reviewed report</Button>}
       </section>}
     </>}
     <Button disabled={busy} onClick={onClose}>Back to timeline</Button>

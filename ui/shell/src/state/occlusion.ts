@@ -33,7 +33,7 @@ export const occlusionReasons = computed(() => [...holders.value.values()]);
 
 /** Holders whose surface is one of the boxes [`measureOverlays`] finds, so the shell can be lifted for them. Anything
  *  else (an app's own overlay, layout editing, drags) draws over whole panes and needs snapshots. */
-export const LIFTABLE_REASONS: ReadonlySet<string> = new Set(["menu", "dialog", "sheet", "palette", "toast", "seam", "tide"]);
+export const LIFTABLE_REASONS: ReadonlySet<string> = new Set(["address", "menu", "dialog", "sheet", "palette", "toast", "seam", "tide", "desk-tab"]);
 
 /** True while something holds occlusion and every holder can be drawn above live pages. */
 export const liftable = computed(() => holders.value.size > 0 && [...holders.value.values()].every((r) => LIFTABLE_REASONS.has(r)));
@@ -181,7 +181,7 @@ export const lifted = signal<number | null>(null);
 // ---------------------------------------------------------------- overlay boxes (while lifted)
 
 /** The surfaces a lifted shell shows over live pages, one box each. */
-export const OVERLAY_BOX_SELECTOR = ".mini-menu, .mini-dialog, .mini-sheet, .palette:not(.standalone), .mini-toast, .collab-pop, .sidebar.sheet, .seam-badge, .seam-ledger, .tide-count, .tide-tray";
+export const OVERLAY_BOX_SELECTOR = ".bb-addr, .mini-menu, .mini-dialog, .mini-sheet, .palette:not(.standalone), .mini-toast, .collab-pop, .sidebar.sheet, .seam-badge, .seam-ledger, .tide-count, .tide-tray, .desktab";
 /** Backdrops that catch every click while their overlay is open (outside clicks close it rather than reach a page). */
 export const OVERLAY_MODAL_SELECTOR = ".mini-menu-backdrop, .mini-scrim, .mini-sheet-scrim, .pal-scrim";
 const MAX_BOXES = 64;

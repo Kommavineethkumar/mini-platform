@@ -165,6 +165,34 @@ describe("caps", () => {
   });
 });
 
+describe("a give that keeps a real duplicate", () => {
+  it("names the duplicate, keeps its view as the snapshot, and leaves the pane the giver's to pass", () => {
+    const k = pass(emptyPaper(), { mode: "give", keepCopy: true, params: { doc: "n1" }, keptAs: { title: "  Copy of Venue shortlist ", params: { doc: "n2" } } });
+    expect(k.pass).toMatchObject({ keptCopy: true, keptAs: "Copy of Venue shortlist", snapshot: { title: "Copy of Venue shortlist", params: { doc: "n2" }, at: T } });
+    expect(giverKeeps(k.pass)).toBe("copy");
+    expect(paneStanding(k.state, "v1", T + 1).given).toBeUndefined();
+    expect(passPane(k.state, { pane: pane(), mode: "lend", holder: sam }, T + 1, ids())).toMatchObject({ ok: true });
+    // A kept copy that opens the same item leaves the pane given away, as before.
+    const same = pass(emptyPaper(), { mode: "give", keepCopy: true, params: { doc: "n1" } });
+    expect(same.pass.keptAs).toBeUndefined();
+    expect(paneStanding(same.state, "v1", T + 1).given?.id).toBe(same.pass.id);
+  });
+
+  it("takes a name only with Keep a copy, on a give", () => {
+    expect(pass(emptyPaper(), { mode: "give", keptAs: { title: "Copy" } }).pass.keptAs).toBeUndefined();
+    expect(pass(emptyPaper(), { mode: "copy", keepCopy: true, keptAs: { title: "Copy" } }).pass.keptAs).toBeUndefined();
+    expect(pass(emptyPaper(), { mode: "give", keepCopy: true, keptAs: { title: "  " } }).pass.keptAs).toBeUndefined();
+  });
+
+  it("round-trips, and a name on anything but a kept give is dropped when read", () => {
+    const k = pass(emptyPaper(), { mode: "give", keepCopy: true, keptAs: { title: "Copy of Venue shortlist", params: { doc: "n2" } } });
+    expect(parsePaper(serialisePaper(k.state), T + 1)).toEqual(k.state);
+    const raw = JSON.parse(serialisePaper(pass(emptyPaper(), { mode: "give" }).state)) as { passes: Record<string, unknown>[] };
+    must(raw.passes[0]).keptAs = "Copy";
+    expect(parsePaper(JSON.stringify(raw), T + 1).passes[0]?.keptAs).toBeUndefined();
+  });
+});
+
 describe("serialisation", () => {
   it("round-trips", () => {
     const gen = ids();

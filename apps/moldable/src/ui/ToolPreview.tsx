@@ -3,10 +3,14 @@ import { Select } from "@mini/kit";
 import type { Session, Tool } from "../core/session";
 import type { ViewSpec } from "../core/views";
 import type { SurfaceProps } from "../services";
+import { MoldTalk } from "./MoldTalk";
 import { ViewHost } from "./ViewHost";
 
-/** The saved view applied to one of the playground's variables that it fits. */
-export function ToolPreview({ tool, session, inspect }: { tool: Tool; session: Session; inspect: SurfaceProps["inspect"] }) {
+/**
+ * The saved view applied to one of the playground's variables that it fits. `talk`: Moldable by talking (Labs) is on, so a
+ * request box under the preview proposes changes to this view, against the value previewed here.
+ */
+export function ToolPreview({ tool, session, inspect, talk }: { tool: Tool; session: Session; inspect: SurfaceProps["inspect"]; talk?: boolean }) {
   const [names, setNames] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [shown, setShown] = useState<{ spec: ViewSpec } | { error: string }>();
@@ -36,6 +40,7 @@ export function ToolPreview({ tool, session, inspect }: { tool: Tool; session: S
     <section class="sf-preview" aria-label="Preview">
       <Select label="Preview with" value={name} options={names.map((n) => ({ value: n, label: n }))} onChange={setName} hint="Shows the saved view." />
       {shown && ("error" in shown ? <p role="alert" class="sf-error">This view failed: {shown.error}.</p> : <ViewHost spec={shown.spec} onInspect={inspect} />)}
+      {talk && <MoldTalk tool={tool} session={session} spec={shown && "spec" in shown ? shown.spec : undefined} />}
     </section>
   );
 }

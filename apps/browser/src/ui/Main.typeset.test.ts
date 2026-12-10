@@ -75,3 +75,17 @@ it("gives the typeset page Pinch to shorten when that switch is on too", async (
   settings.value = { ...settings.peek(), labsZoom: false };
   await vi.waitFor(() => expect(root.querySelector(".reader.typeset .ts-zoom")).toBeNull());
 });
+
+it("reads the open article again when the switch flips, in the tab in view", async () => {
+  vi.mocked(fetchArticle).mockResolvedValueOnce({ ...article, typeset: undefined, notes: undefined });
+  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await vi.waitFor(() => expect(root.querySelector(".reader-in")).not.toBeNull());
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article);
+  await act(async () => { settings.value = { ...settings.peek(), labsTypeset: true }; });
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset .ts-side")).not.toBeNull());
+  expect(fetchArticle).toHaveBeenLastCalledWith(tabId, { typeset: true });
+  vi.mocked(fetchArticle).mockResolvedValueOnce({ ...article, typeset: undefined, notes: undefined });
+  await act(async () => { settings.value = { ...settings.peek(), labsTypeset: false }; });
+  await vi.waitFor(() => expect(root.querySelector(".reader-in")).not.toBeNull());
+  expect(root.querySelector(".reader.typeset")).toBeNull();
+});

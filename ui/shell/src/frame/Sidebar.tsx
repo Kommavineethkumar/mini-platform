@@ -37,7 +37,9 @@ import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
 import { entries, now } from "../state/sidebar";
-import { keyOf, present } from "../state/sidebarModel";
+import { keyOf, present, type SbEntry } from "../state/sidebarModel";
+import { currentLanes } from "../state/lanesStore";
+import { RailLanes } from "./sidebar/Lanes";
 import { EntryIcon } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
@@ -55,6 +57,7 @@ import { fullScreen } from "../state/fullScreen";
 import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, shellStageMode, stagedSidebarMode, wireStageMode } from "../state/stageMode";
 import { CairnChip } from "./Cairn";
 import { RehearseChip } from "./Rehearse";
+import { CueSheetChip } from "./CueSheet";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
@@ -284,6 +287,14 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
   // Docked, the sidebar is a Liquid Glass panel (liquid.css). The sheet is not: it floats over the panes, whose app
   // frames the webview draws above the native glass, so it keeps its own painted material.
+  // The rail lists the tabs as icons; with the room you are in shown as lanes (labs.lanes), in its lanes first (RailLanes).
+  const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
+  const railLanes = rail && !!currentLanes.value;
+  const railBtn = (e: SbEntry) => (
+    <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
+      <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
+    </button>
+  );
   return (
     <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar"
       data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
@@ -337,11 +348,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!rail && <PinnedLayouts />}
 
       <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
-        {rail ? present(entries.value, now.value).filter((e) => e.kind === "tab").map((e) => (
-          <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
-            <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
-          </button>
-        )) : lay === "thread" ? <ThreadList onMenu={onMenu} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
+        {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList onMenu={onMenu} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
       </nav>
 
       {!rail && <SidebarWidgets />}
@@ -364,6 +371,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       )}
       <CairnChip rail={rail} />
       <RehearseChip rail={rail} />
+      <CueSheetChip rail={rail} />
       {!rail && lay !== "tape" && <TimeRibbon />}
       <SidebarStatus rail={rail} />
       <div class="sb-foot" data-mini-region="shell.sidebar.footer" data-mini-region-label="Sidebar footer">

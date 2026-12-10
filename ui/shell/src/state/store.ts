@@ -2,8 +2,10 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
-import { labKind, labPremended, labTide, labTideLine } from "./labSignals";
-import { denialWords, ledgerParams, readDenial } from "../pages/common/denial";
+import { labKind, labPhoneShell, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
+import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
+import { phoneModeFor } from "./phoneShell";
+import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
@@ -187,11 +189,23 @@ export const winH = signal(window.innerHeight);
 export const confirmDlg = signal<{ title: string; body: string; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
 
 export type SidebarMode = "full" | "rail" | "hidden";
+/** The shell at phone widths (labs.phoneshell, state/phoneShell.ts): the lab is on and the window is narrower than a phone.
+ *  One pane at a time, Rooms and the sidebar as sheets, the commands fan. Never on with the lab off. */
+export const phoneMode = computed(() => phoneModeFor({ on: labPhoneShell.value, width: winW.value }));
 /** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
-export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
+export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || phoneMode.value || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
-export const maxPanes = computed(() => maxPanesFor(winW.value));
+/** The main pointer is a finger (`(pointer: coarse)`). Followed as a convertible switches by state/tabletRoomsStore.ts. */
+export const coarsePointer = signal(typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches);
+/** Rooms on a tablet (labs.tabletrooms, state/tabletRooms.ts): the window is tablet-sized or touch-first, and the lab is on. */
+export const tabletMode = computed(() => tabletModeFor({ on: labTabletRooms.value, width: winW.value, coarse: coarsePointer.value }));
+/**
+ * Columns a split may hold here. In the tablet mode a split holds three: two side by side and the slide-over (Panes.tsx).
+ * At phone widths (labs.phoneshell) a split holds three too, shown one at a time, so entering a room keeps all its panes
+ * to step through rather than folding it to the one a phone-wide window would otherwise hold.
+ */
+export const maxPanes = computed(() => (tabletMode.value || phoneMode.value ? TABLET_COLS : maxPanesFor(winW.value)));
 
 // ------------------------------------------------------------------ theme
 export type ThemePref = "light" | "dark" | "system";
@@ -413,11 +427,23 @@ function followAttention(): void {
   if (on && attention.since == null) attention.since = now;
   else if (!on && attention.since != null) { attention.total += now - attention.since; attention.since = null; }
 }
+// Only the Tide lab reads the clock, so its listeners exist only while the lab is on; turning it off banks the time and
+// removes them, leaving plain toasts with nothing listening.
 if (typeof window !== "undefined" && typeof document !== "undefined") {
-  followAttention();
-  window.addEventListener("focus", followAttention);
-  window.addEventListener("blur", followAttention);
-  document.addEventListener("visibilitychange", followAttention);
+  effect(() => {
+    if (!labTide.value) return;
+    followAttention();
+    window.addEventListener("focus", followAttention);
+    window.addEventListener("blur", followAttention);
+    document.addEventListener("visibilitychange", followAttention);
+    return () => {
+      window.removeEventListener("focus", followAttention);
+      window.removeEventListener("blur", followAttention);
+      document.removeEventListener("visibilitychange", followAttention);
+      const now = Date.now();
+      if (attention.since != null) { attention.total += now - attention.since; attention.since = null; }
+    };
+  });
 }
 
 /** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus, and
@@ -482,6 +508,7 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   raisedAttention.set(id, attentionMs());
   // Its action's own window starts now (the tide line offers what is left of it if the toast is missed).
   if (o.action && o.onAction) actionWindows.set(id, actionWindow(item, item.at!));
+  for (const old of toasts.value.slice(0, -3)) { raisedAttention.delete(old.id); actionWindows.delete(old.id); }
   toasts.value = [...toasts.value.slice(-3), item];
   // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
   // still up when the lab is turned off goes within one more ttl.
@@ -506,7 +533,7 @@ export function failToast(e: unknown, o: { lead?: string; retry?: () => unknown;
   if (denial) {
     const w = denialWords(denial, { canRetry: !!o.retry });
     const lead = o.lead ? `${o.lead.trim().replace(/[:.\s]+$/, "")}. ` : "";
-    const act = w.open ? { label: w.open.label, run: () => { openCore("settings", "agent", ledgerParams(w.open?.line)); } }
+    const act = w.open ? { label: w.open.label, run: () => { const t = denialTarget(w.open); openCore("settings", t.section, t); } }
       : w.again && o.retry ? { label: w.again.label, run: () => { void o.retry?.(); } } : undefined;
     return toast(`${lead}${[w.happened, w.safe, w.todo].filter(Boolean).join(" ")}`, {
       icon: "warn",
@@ -1705,7 +1732,7 @@ export function handleEvent(ev: MiniEvent) {
         later("context", refreshContexts);
       }
       break;
-    case "request.created": case "request.decided": later("requests", refreshRequests, 60); break;
+    case "request.created": case "request.updated": case "request.decided": later("requests", refreshRequests, 60); break;
     case "island": {
       const appId = s(ev.appId);
       if (appId) islands.value = applyIsland(islands.value, { appId, state: ev.state, text: ev.text, progress: ev.progress });

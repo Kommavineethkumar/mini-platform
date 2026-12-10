@@ -173,6 +173,17 @@ export function stepStop(stops: readonly PointStop[], cur: HTMLElement | null, c
   return stops[(i + dir + stops.length) % stops.length] ?? null;
 }
 
+/**
+ * A part an app frame named with ⌘, (the gesture: `shell.key`'s `point`), placed over the frame where it is now and clipped to it.
+ * Null when the frame is not a running pane's frame or nothing of the part is inside it.
+ */
+export function framePartOf(ctx: FrameCtx, part: PointPart): FramePart | null {
+  const iframe = frameEl(ctx.itemId);
+  if (!ctx.ready || !iframe || frameById(ctx.itemId) !== ctx) return null;
+  const box = partBox(rectOf(iframe), part.rect);
+  return box ? { itemId: ctx.itemId, appId: ctx.appId, part, box } : null;
+}
+
 /** Outline an app part reached with the keyboard (any pending answer to the pointer is dropped first). */
 export function showFramePart(fp: FramePart): void { asked = null; framePart.value = fp; }
 
@@ -189,8 +200,8 @@ export function endFrameProbe(): void {
 /** The app's name, for "Notes list · Notes". */
 export const appNameOf = (appId: string): string => appById.value.get(appId)?.manifest.name ?? "This app";
 
-/** One of the app's own settings, as the panel names it. */
-export interface AppSettingInfo { key: string; title: string; description?: string }
+/** One of the app's own settings, as the panel names it (and, for a plain choice, draws it: pointAppControls.ts). */
+export interface AppSettingInfo { key: string; title: string; description?: string; type?: SettingDef["type"]; options?: string[]; default?: unknown }
 /** Each app's own settings (manifest `settings`): the shell's app list is slim and leaves them out, so they are read once. */
 const settingsCache = new Map<string, Promise<AppSettingInfo[]>>();
 export function appSettingsOf(appId: string): Promise<AppSettingInfo[]> {
@@ -198,7 +209,12 @@ export function appSettingsOf(appId: string): Promise<AppSettingInfo[]> {
   if (!p) {
     const known = (appById.value.get(appId)?.manifest as { settings?: SettingDef[] } | undefined)?.settings;
     p = (known ? Promise.resolve(known) : api.app(appId).then((a) => a.manifest.settings ?? []))
-      .then((defs) => defs.map((d) => ({ key: d.key, title: d.title, ...(d.description ? { description: d.description } : {}) })))
+      .then((defs) => defs.map((d) => ({
+        key: d.key, title: d.title, type: d.type,
+        ...(d.description ? { description: d.description } : {}),
+        ...(Array.isArray(d.options) ? { options: d.options.map(String) } : {}),
+        ...(d.default !== undefined ? { default: d.default } : {}),
+      })))
       .catch(() => { settingsCache.delete(appId); return []; });
     settingsCache.set(appId, p);
   }

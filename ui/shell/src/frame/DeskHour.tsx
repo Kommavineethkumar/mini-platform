@@ -2,11 +2,13 @@
 // the light of the hour, a skin of The next thing: the scene is drawn here with tokens, SVG and CSS (no pictures, nothing
 // loaded), and its light follows this device's clock (state/deskHour.ts). The things on the desk are real and each opens
 // with one press (state/deskHourStore.ts); the plain start page (Open something here and the app buttons) stays on the
-// wall, so nothing that was there is lost. Reduced motion keeps the light still; increased contrast and forced colours
-// flatten the scene so the objects read as plain buttons.
+// wall, so nothing that was there is lost. The plant, the mug and the sticky notes are drawn in CSS shapes only (no
+// pictures): the plant's leaves take the Agent's mood, the mug steams, the sticky notes lean. Reduced motion keeps the
+// light still and the steam and leaves at rest; increased contrast and forced colours flatten the scene so the objects read
+// as plain buttons.
 import type { ComponentChildren } from "preact";
 import { Button, Icon } from "@mini/kit";
-import { objectLabel, PHASE_WORDS, WINDOW_H, WINDOW_W, type DeskObject } from "../state/deskHour";
+import { lengthWords, MOOD_WORD, objectLabel, PHASE_WORDS, stickyLabel, WINDOW_H, WINDOW_W, type DeskObject } from "../state/deskHour";
 import { deskScene, openDeskObject } from "../state/deskHourStore";
 import { doWords } from "../state/nextThing";
 import { notNowNextThing } from "../state/nextThingStore";
@@ -61,6 +63,37 @@ function Backdrop() {
 function Thing({ o, column }: { o: DeskObject; column: number }) {
   const label = objectLabel(o);
   switch (o.kind) {
+    case "plant":
+      return (
+        <button type="button" class="dh-thing dh-plant" data-mood={o.mood} aria-label={label} onClick={() => press(o, column)}>
+          <span class="dh-plant-art" aria-hidden="true"><i class="dh-leaf" /><i class="dh-leaf" /><i class="dh-leaf" /><i class="dh-pot" /></span>
+          <span class="dh-kicker">Agent</span>
+          <span class="dh-sub">{MOOD_WORD[o.mood]}</span>
+        </button>
+      );
+    case "stickies":
+      return (
+        <ul class="dh-stickies" aria-label={label}>
+          {o.notes.map((t) => (
+            <li key={t.eventId}>
+              <button type="button" class="dh-thing dh-sticky" data-private={t.private ? "" : undefined} aria-label={stickyLabel(t)}
+                onClick={() => press(o, column)}>
+                <span class="dh-kicker">Due today</span>
+                <span class="dh-title">{t.title}</span>
+                <span class="dh-sub">{t.when}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      );
+    case "mug":
+      return (
+        <button type="button" class="dh-thing dh-mug" data-why={o.why} aria-label={label} onClick={() => { press(o, column); keepFocus(); }}>
+          <span class="dh-mug-art" aria-hidden="true"><i class="dh-steam" /><i class="dh-steam" /><i class="dh-cup" /></span>
+          <span class="dh-kicker">Break</span>
+          <span class="dh-sub">{o.why === "focus" ? `after ${lengthWords(o.minutes)} of focus` : `after ${lengthWords(o.minutes)}`}</span>
+        </button>
+      );
     case "note":
       return (
         <div class="dh-note" data-next={o.thing.kind}>

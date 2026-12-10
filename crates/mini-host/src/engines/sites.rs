@@ -192,6 +192,189 @@ pub fn cookie_summary(cookies: impl IntoIterator<Item = (String, Option<i64>)>, 
     })
 }
 
+/// Kinds of other site data an engine may report, in the order they are listed: `databases` (IndexedDB, WebSQL),
+/// `workers` (service workers, which can run while no page of the site is open), `caches` (the Cache API and offline
+/// application caches) and `httpCache` (the engine's own cache of fetched files).
+pub const DATA_KINDS: [&str; 4] = ["databases", "workers", "caches", "httpCache"];
+
+/// X-ray's "Kept on this device", beyond cookies and the page's own storage: which other kinds of data this device keeps
+/// for a page's hosts (`hosts`, the page's own first). Each entry is `(domain, kinds, bytes)`, a kind outside
+/// [`DATA_KINDS`] dropped and `bytes` `None` where the engine does not know the size. Entries for one domain are merged;
+/// a domain none of `hosts` belongs to is left out. `{sites:[{domain, own, kinds, bytes}], otherDomains}`, the page's
+/// own domains first, then the largest. Never a database's, worker's or cache's name.
+pub fn data_summary(entries: impl IntoIterator<Item = (String, Vec<String>, Option<u64>)>, hosts: &[String]) -> Value {
+    let mut by: Vec<(String, Vec<&'static str>, Option<u64>)> = Vec::new();
+    for (domain, kinds, bytes) in entries {
+        let d = domain.trim_start_matches('.').to_ascii_lowercase();
+        let kinds: Vec<&'static str> = DATA_KINDS.iter().copied().filter(|k| kinds.iter().any(|x| x == k)).collect();
+        if kinds.is_empty() || !hosts.iter().any(|h| domain_matches(h, &d)) {
+            continue;
+        }
+        match by.iter_mut().find(|(x, _, _)| *x == d) {
+            Some(row) => {
+                row.1 = DATA_KINDS.iter().copied().filter(|k| row.1.contains(k) || kinds.contains(k)).collect();
+                row.2 = match (row.2, bytes) {
+                    (Some(a), Some(b)) => Some(a.saturating_add(b)),
+                    (a, b) => a.or(b),
+                };
+            }
+            None => by.push((d, kinds, bytes)),
+        }
+    }
+    let own = |d: &str| hosts.first().is_some_and(|h| domain_matches(h, d));
+    by.sort_by(|a, b| own(&b.0).cmp(&own(&a.0)).then_with(|| b.2.unwrap_or(0).cmp(&a.2.unwrap_or(0))).then_with(|| a.0.cmp(&b.0)));
+    let other = by.len().saturating_sub(MAX_COOKIE_DOMAINS);
+    json!({
+        "sites": by.iter().take(MAX_COOKIE_DOMAINS).map(|(d, k, b)| json!({ "domain": d, "own": own(d), "kinds": k, "bytes": b })).collect::<Vec<_>>(),
+        "otherDomains": other,
+    })
+}
+
+/// The kinds a Chromium `Storage.getUsageAndQuota` answer shows in use, and their size (`usageBreakdown`, bytes).
+pub fn cdp_usage_kinds(r: &Value) -> (Vec<String>, Option<u64>) {
+    let mut kinds: Vec<String> = Vec::new();
+    let mut bytes = 0u64;
+    for part in r["usageBreakdown"].as_array().into_iter().flatten() {
+        let used = part["usage"].as_f64().unwrap_or(0.0);
+        let kind = match part["storageType"].as_str().unwrap_or("") {
+            "indexeddb" | "websql" | "file_systems" | "storage_buckets" => "databases",
+            "service_workers" => "workers",
+            "cache_storage" | "appcache" => "caches",
+            _ => continue,
+        };
+        if used > 0.0 {
+            bytes = bytes.saturating_add(used as u64);
+            if !kinds.iter().any(|k| k == kind) {
+                kinds.push(kind.to_string());
+            }
+        }
+    }
+    let known = !kinds.is_empty();
+    (kinds, known.then_some(bytes))
+}
+
+// ---------------------------------------------------------------------------------------------- blocking (BRW-20)
+
+/// Hosts one page may block (`setBlocked`).
+pub const MAX_BLOCKED_HOSTS: usize = 200;
+
+/// `setBlocked`'s `hosts`: host names, lower-cased, each once. Letters, digits, `-` and `.` only (no scheme, port, path
+/// or wildcard), 1–253 characters, no empty label; at most [`MAX_BLOCKED_HOSTS`]. `Err` says what is wrong, for the
+/// caller to answer `invalidArgument` with.
+pub fn parse_block_hosts(v: &Value) -> Result<Vec<String>, String> {
+    let Some(list) = v.as_array() else { return Err("hosts must be a list of host names.".into()) };
+    let mut out: Vec<String> = Vec::new();
+    for h in list {
+        let Some(h) = h.as_str() else { return Err("hosts must be a list of host names.".into()) };
+        let h = h.to_ascii_lowercase();
+        let ok = !h.is_empty()
+            && h.len() <= 253
+            && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+            && h.split('.').all(|l| !l.is_empty() && l.len() <= 63);
+        if !ok {
+            return Err(format!("{h:?} is not a host name."));
+        }
+        if !out.contains(&h) {
+            out.push(h);
+        }
+    }
+    if out.len() > MAX_BLOCKED_HOSTS {
+        return Err(format!("A page can block at most {MAX_BLOCKED_HOSTS} hosts."));
+    }
+    Ok(out)
+}
+
+/// WebKit content-blocker rules (macOS `WKContentRuleList`, WebKitGTK `WebKitUserContentFilter`) that block every
+/// third-party load from `hosts` and the hosts under them. Hosts come from [`parse_block_hosts`], so only letters,
+/// digits, `-` and `.` reach the pattern. WebKit's `url-filter` takes no alternation, hence the bare `[a-z]+` scheme.
+pub fn webkit_block_rules(hosts: &[String]) -> String {
+    let rules: Vec<Value> = hosts
+        .iter()
+        .map(|h| {
+            json!({
+                "trigger": { "url-filter": format!("^[a-z]+://([^/:]+\\.)?{}[:/]", h.replace('.', "\\.")), "load-type": ["third-party"] },
+                "action": { "type": "block" }
+            })
+        })
+        .collect();
+    Value::Array(rules).to_string()
+}
+
+/// Whether a request to `url` is one `blocked` cuts on a page whose top-level host is `top`: its host is a blocked
+/// host or under one, and the page's own host is not (a page is never cut off from itself). Engines that have no
+/// notion of third-party loads (CDP) ask this for every subresource; the main document is never asked.
+pub fn blocks(url: &str, top: Option<&str>, blocked: &[String]) -> bool {
+    let Some(origin) = origin_of(url) else { return false };
+    let Some(host) = host_of_origin(&origin) else { return false };
+    blocked.iter().any(|b| domain_matches(host, b) && !top.is_some_and(|t| domain_matches(t, b) || domain_matches(b, t)))
+}
+
+// ------------------------------------------------------------------------------------- the document's cache rules
+
+/// What the top document's own response said about keeping it (CONTRACT § 3.1.1 `docCache`): `no-store` (the site
+/// asked that no copy be kept) and `private` (meant for one person only, so likely signed in). `cache_control` is the
+/// response's `Cache-Control` header, `None` when it had none. A `private` that names fields (`private="set-cookie"`)
+/// keeps only those fields to one person, not the page, so it does not count.
+pub fn cache_policy(cache_control: Option<&str>) -> (bool, bool) {
+    let mut no_store = false;
+    let mut private = false;
+    for d in cache_control.unwrap_or("").split(',') {
+        let (name, value) = d.split_once('=').map_or((d, None), |(n, v)| (n, Some(v.trim())));
+        match name.trim().to_ascii_lowercase().as_str() {
+            "no-store" => no_store = true,
+            "private" if value.is_none_or(|v| v.trim_matches('"').is_empty()) => private = true,
+            _ => {}
+        }
+    }
+    (no_store, private)
+}
+
+/// The `docCache` result: `{top, noStore, private}`, each `null` when the engine does not know the document's response.
+pub fn doc_cache_result(top: Option<&str>, cache_control: Option<Option<&str>>) -> Value {
+    match cache_control {
+        Some(cc) => {
+            let (no_store, private) = cache_policy(cc);
+            json!({ "top": top, "noStore": no_store, "private": private })
+        }
+        None => json!({ "top": top, "noStore": null, "private": null }),
+    }
+}
+
+/// The Chromium packs see a document's response before the frame commits it: kept here by loader, the latest few,
+/// until the main frame commits one of them. Only the header's value is kept, never the response.
+#[derive(Debug, Default)]
+pub struct DocCache {
+    recent: std::collections::VecDeque<(String, Option<String>)>,
+    current: Option<Option<String>>,
+}
+
+const DOC_CACHE_RECENT: usize = 8;
+
+impl DocCache {
+    /// A main-frame document response arrived for `loader`.
+    pub fn response(&mut self, loader: &str, cache_control: Option<&str>) {
+        self.recent.retain(|(l, _)| l != loader);
+        if self.recent.len() >= DOC_CACHE_RECENT {
+            self.recent.pop_front();
+        }
+        self.recent.push_back((loader.to_string(), cache_control.map(str::to_string)));
+    }
+    /// The main frame committed the document of `loader`: its response's rules are now the page's, or unknown if the
+    /// response was not seen (a page from the back-forward cache, a `data:` document).
+    pub fn commit(&mut self, loader: Option<&str>) {
+        self.current = loader.and_then(|l| self.recent.iter().find(|(x, _)| x == l)).map(|(_, cc)| cc.clone());
+    }
+    /// The current document's `Cache-Control`: `None` when unknown, `Some(None)` when its response had none.
+    pub fn current(&self) -> Option<Option<&str>> {
+        self.current.as_ref().map(Option::as_deref)
+    }
+}
+
+/// The `Cache-Control` value from a CDP `headers` object, whose names come in any case.
+pub fn cdp_cache_control(headers: &Value) -> Option<String> {
+    headers.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case("cache-control")).and_then(|(_, v)| v.as_str()).map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +461,32 @@ mod tests {
     }
 
     #[test]
+    fn other_site_data_is_listed_by_kind_for_the_page_s_hosts_only() {
+        let hosts = vec!["www.news.test".to_string(), "px.ads.test".to_string()];
+        let e = |d: &str, k: &[&str], b: Option<u64>| (d.to_string(), k.iter().map(|s| s.to_string()).collect::<Vec<_>>(), b);
+        let v = data_summary(
+            [
+                e("ads.test", &["httpCache"], Some(9000)),
+                e("news.test", &["databases"], None),
+                e("news.test", &["workers", "httpCache"], Some(300)),
+                e("other.test", &["databases"], Some(5)),
+                e("www.news.test", &["cookies"], None),
+            ],
+            &hosts,
+        );
+        assert_eq!(v["sites"][0], json!({"domain": "news.test", "own": true, "kinds": ["databases", "workers", "httpCache"], "bytes": 300}));
+        assert_eq!(v["sites"][1], json!({"domain": "ads.test", "own": false, "kinds": ["httpCache"], "bytes": 9000}));
+        assert_eq!(v["sites"].as_array().unwrap().len(), 2, "unrelated domains and unknown kinds are left out");
+        assert_eq!(v["otherDomains"], 0);
+        let usage = json!({"usage": 70, "usageBreakdown": [
+            {"storageType": "indexeddb", "usage": 50}, {"storageType": "cache_storage", "usage": 20},
+            {"storageType": "service_workers", "usage": 0}, {"storageType": "shader_cache", "usage": 99}
+        ]});
+        assert_eq!(cdp_usage_kinds(&usage), (vec!["databases".to_string(), "caches".to_string()], Some(70)));
+        assert_eq!(cdp_usage_kinds(&json!({"usageBreakdown": []})), (vec![], None));
+    }
+
+    #[test]
     fn stored_cookies_are_counted_per_domain_with_lifetimes_and_never_named() {
         let now = 1_000 * DAY_MS;
         let hosts = vec!["www.news.test".to_string(), "px.ads.test".to_string()];
@@ -306,5 +515,73 @@ mod tests {
         let none = cookie_summary(Vec::new(), &hosts, now);
         assert_eq!(none["count"], 0);
         assert_eq!(none["longestDays"], 0);
+    }
+    #[test]
+    fn hosts_to_block_are_plain_host_names_lower_cased_once_each() {
+        assert_eq!(parse_block_hosts(&json!(["Ads.Example.com", "ads.example.com", "t.co"])).unwrap(), vec!["ads.example.com", "t.co"]);
+        assert_eq!(parse_block_hosts(&json!([])).unwrap(), Vec::<String>::new());
+        for bad in [json!("ads.com"), json!([1]), json!(["*.ads.com"]), json!(["ads.com/x"]), json!(["ads.com:443"]), json!(["a..b"]), json!([".ads.com"]), json!([""]), json!(["a\"b"])] {
+            assert!(parse_block_hosts(&bad).is_err(), "{bad}");
+        }
+        let many: Vec<String> = (0..=MAX_BLOCKED_HOSTS).map(|i| format!("h{i}.com")).collect();
+        assert!(parse_block_hosts(&json!(many)).is_err());
+    }
+
+    #[test]
+    fn webkit_rules_block_third_party_loads_from_a_host_and_hosts_under_it() {
+        let rules: Value = serde_json::from_str(&webkit_block_rules(&["ads.example.com".into()])).unwrap();
+        assert_eq!(rules[0]["action"]["type"], "block");
+        assert_eq!(rules[0]["trigger"]["load-type"], json!(["third-party"]));
+        assert_eq!(rules[0]["trigger"]["url-filter"], "^[a-z]+://([^/:]+\\.)?ads\\.example\\.com[:/]");
+        assert_eq!(webkit_block_rules(&[]), "[]");
+    }
+
+    #[test]
+    fn a_request_is_cut_when_its_host_is_blocked_and_the_page_is_not_that_site() {
+        let b = vec!["ads.example.com".to_string(), "tracker.net".to_string()];
+        assert!(blocks("https://ads.example.com/a.js", Some("news.org"), &b));
+        assert!(blocks("https://px.tracker.net:8443/p?x=1", Some("news.org"), &b));
+        assert!(blocks("wss://tracker.net/s", Some("news.org"), &b));
+        assert!(!blocks("https://example.com/", Some("news.org"), &b));
+        assert!(!blocks("https://nottracker.net/", Some("news.org"), &b));
+        assert!(!blocks("https://cdn.news.org/x?u=https://tracker.net/", Some("news.org"), &b));
+        assert!(!blocks("https://tracker.net/", Some("tracker.net"), &b));
+        assert!(!blocks("https://px.tracker.net/", Some("www.tracker.net"), &b));
+        assert!(!blocks("https://ads.example.com/", Some("example.com"), &b));
+        assert!(!blocks("data:text/plain,x", Some("news.org"), &b));
+        assert!(blocks("https://tracker.net/", None, &b));
+    }
+
+    #[test]
+    fn the_document_s_cache_rules_say_whether_a_copy_may_be_kept() {
+        use super::{cache_policy, cdp_cache_control, doc_cache_result, DocCache};
+        assert_eq!(cache_policy(None), (false, false));
+        assert_eq!(cache_policy(Some("public, max-age=60")), (false, false));
+        assert_eq!(cache_policy(Some("No-Store")), (true, false));
+        assert_eq!(cache_policy(Some("private, max-age=0")), (false, true));
+        assert_eq!(cache_policy(Some("max-age=0, PRIVATE , no-store")), (true, true));
+        assert_eq!(cache_policy(Some("private=\"set-cookie\", max-age=300")), (false, false));
+        assert_eq!(cache_policy(Some("no-storey, privately")), (false, false));
+        assert_eq!(doc_cache_result(Some("https://a.test"), Some(Some("no-store"))), json!({"top": "https://a.test", "noStore": true, "private": false}));
+        assert_eq!(doc_cache_result(None, None), json!({"top": null, "noStore": null, "private": null}));
+        assert_eq!(cdp_cache_control(&json!({"cache-control": "private"})).as_deref(), Some("private"));
+        assert_eq!(cdp_cache_control(&json!({"Cache-Control": "no-store"})).as_deref(), Some("no-store"));
+        assert_eq!(cdp_cache_control(&json!({"content-type": "text/html"})), None);
+
+        let mut d = DocCache::default();
+        assert_eq!(d.current(), None);
+        d.response("L1", Some("private"));
+        d.response("L2", None);
+        d.commit(Some("L2"));
+        assert_eq!(d.current(), Some(None));
+        d.commit(Some("L1"));
+        assert_eq!(d.current(), Some(Some("private")));
+        d.commit(Some("unseen"));
+        assert_eq!(d.current(), None);
+        for i in 0..20 {
+            d.response(&format!("X{i}"), Some("no-store"));
+        }
+        d.commit(Some("L1"));
+        assert_eq!(d.current(), None, "old responses are dropped");
     }
 }

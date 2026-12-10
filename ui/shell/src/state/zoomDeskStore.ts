@@ -28,8 +28,17 @@ export const PICTURE_LIMIT = 12;
 
 /** The desk is up. */
 export const deskOpen = signal(false);
-/** Pictures of panes by `pictureKey(room, pane)`, with when they were taken. Memory only. */
-export const deskPictures = signal<Record<string, { src: string; at: number }>>({});
+/** One picture: when it was taken and what it shows (`pictureOf`), so a pane that has since become another app is not drawn with it. */
+export interface DeskPicture { src: string; at: number; of: string }
+/** Pictures of panes by `pictureKey(room, pane)`. Memory only. */
+export const deskPictures = signal<Record<string, DeskPicture>>({});
+/** What a picture shows: the app and its view. */
+export const pictureOf = (p: { appId: string; viewId: string }): string => `${p.appId}/${p.viewId}`;
+/** The picture to draw for a pane of a card: one taken of the app and view that pane holds now, or none. */
+export function pictureFor(pics: Record<string, DeskPicture>, roomId: string, p: { key: DeskKey; appId: string; viewId: string }): DeskPicture | undefined {
+  const pic = pics[pictureKey(roomId, p.key)];
+  return pic && pic.of === pictureOf(p) ? pic : undefined;
+}
 /** A pane picked up with the keyboard (M), waiting for a room to drop it in (Enter) or Escape. */
 export const deskCarry = signal<{ from: string; key: DeskKey } | null>(null);
 /** Pictures may not be shown or kept now (locked, Presenting, someone beside you). */
@@ -86,10 +95,10 @@ export function deskCardsNow(): DeskCard[] {
 
 // ---------------------------------------------------------------- pictures
 
-function keepPictures(add: Record<string, string>, now: number) {
+function keepPictures(add: Record<string, { src: string; of: string }>, now: number) {
   if (!Object.keys(add).length) return;
   const next = { ...deskPictures.peek() };
-  for (const [k, src] of Object.entries(add)) next[k] = { src, at: now };
+  for (const [k, p] of Object.entries(add)) next[k] = { src: p.src, at: now, of: p.of };
   const keys = Object.keys(next).sort((a, b) => next[b]!.at - next[a]!.at);
   for (const k of keys.slice(PICTURE_LIMIT)) delete next[k];
   deskPictures.value = next;
@@ -115,12 +124,12 @@ export function takePictures(pages: readonly PagePicture[], panes: readonly (Rec
   const l = layout.peek();
   const room = currentRoom.peek()?.id ?? SCREEN_ID;
   const byView = picturesForPanes(pages, panes);
-  const add: Record<string, string> = {};
+  const add: Record<string, { src: string; of: string }> = {};
   for (const [id, src] of Object.entries(byView)) {
     const item = findItem(l, id);
     if (!item || paneFacts(item, l).private) continue;
     const key = paneKeyOf(l, id, maxPanes.peek() as Mode);
-    if (key && key !== "side") add[pictureKey(room, key)] = src;
+    if (key && key !== "side") add[pictureKey(room, key)] = { src, of: pictureOf(item) };
   }
   keepPictures(add, now);
   return Object.keys(add).length;
@@ -189,6 +198,15 @@ export function undoDeskMove(token?: number): boolean {
   const m = lastMove;
   if (!m || (token !== undefined && m.token !== token)) return false;
   if (m.step && layoutHistory.peek() === m.step) return undoLayout(); // the tap below puts the rooms back in the same step
+  if (m.step && m.screen) {
+    // The panes changed since, and the screen is no room to put back from: undoing the room's half alone would close
+    // the pane in the room and not reopen it on screen. Leave both as they are and say so.
+    setLast(null);
+    const why = "The panes changed after that move, so it was not undone. Nothing was closed; move the pane back from the desk.";
+    toast(why, { icon: "warn" });
+    announce(why);
+    return false;
+  }
   restoreMove(m);
   // Something else changed the panes since: the room on screen is put back as it is now stored.
   const cur = currentRoom.peek();
@@ -206,6 +224,13 @@ effect(() => {
   const hide = lockedNow.value || presenting.value || shieldFromGlance.value || !labZoomOut.value;
   if (hide) forgetPictures();
   if (lockedNow.value || !labZoomOut.value) { closeDesk(); setLast(null); }
+});
+// A room deleted (here or in another window): its pictures go with it.
+effect(() => {
+  const ids = new Set(rooms.value.map((r) => r.id));
+  const all = Object.entries(deskPictures.peek());
+  const keep = all.filter(([k]) => { const room = k.slice(0, k.indexOf("|")); return room === SCREEN_ID || ids.has(room); });
+  if (keep.length !== all.length) deskPictures.value = Object.fromEntries(keep);
 });
 let pictureWs = activeWorkspaceId.peek();
 effect(() => {

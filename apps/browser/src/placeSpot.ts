@@ -2,9 +2,9 @@
 // place, and bringing the page back there when the person opens the place. The rules and page scripts are in core/place.ts;
 // this file runs them through the Browser's page-script path (pages.ts `evalIn`, handed in by the caller) and writes the
 // answer into the tab list (`placeSpot`, `placeMoved`). Every run starts from the person's press: pinning from the sidebar,
-// "Pin this page instead", "Remember this spot", "Back to …", "Back to where you were", or opening a place in Places. The spot
-// stays in the tab list on this device; nothing of it is sent anywhere.
-import { atPlace, captureSpotScript, placeName, readRestore, readSpot, restoreSpotScript, samePlace, type Spot } from "./core/place";
+// "Pin this page instead", "Remember this spot", "Keep another place on this page", "Back to …", "Back to where you were", or
+// opening a place in Places. The spot stays in the tab list on this device; nothing of it is sent anywhere.
+import { atPlace, canAddPlace, captureSpotScript, morePlaceNames, morePlaces, placeName, readRestore, readSpot, restoreSpotScript, samePlace, type Spot } from "./core/place";
 import type { TabAction } from "./core/tabs";
 import type { Tab, TabsState } from "./core/types";
 import { mini } from "./mini";
@@ -19,7 +19,11 @@ export interface PlaceSpotDeps {
   toast: (text: string) => void;
   now: () => number;
   wait: (ms: number) => Promise<void>;
+  /** A new id for another place on a page (letters and digits). */
+  uid?: () => string;
 }
+
+const ORDINAL = ["second", "third", "fourth"];
 
 /** After a place's page loads, tries at these moments (ms after the load) while the page may still be drawing its text. */
 export const RESTORE_TRIES_MS = [250, 900, 2400];
@@ -28,13 +32,18 @@ export const RESTORE_PENDING_MS = 30_000;
 
 export function createPlaceSpots(deps: PlaceSpotDeps) {
   /** tab id -> the spot to bring the page back to once the place's page loads, with the address it waits for. */
-  const pending = new Map<string, { url: string; spot: Spot; until: number }>();
+  const pending = new Map<string, { url: string; spot: Spot; until: number; placeId?: string }>();
+  let seq = 0;
+  const uid = deps.uid ?? (() => `p${deps.now().toString(36)}${(++seq).toString(36)}`);
   const tab = (id: string): Tab | undefined => deps.tabs().tabs.find((t) => t.id === id);
 
-  /** Read where the person is on the place's page and keep it. Says so unless `quiet` (a spot that rides on a pin). */
-  async function keepHere(tabId: string, run: PageRun, quiet = false): Promise<boolean> {
+  /**
+   * Read where the person is on the place's page and keep it. Says so unless `quiet` (a spot that rides on a pin). With `add`,
+   * keep it as another place on the page instead of the first one's spot.
+   */
+  async function keepHere(tabId: string, run: PageRun, quiet = false, add = false): Promise<boolean> {
     const t = tab(tabId);
-    if (!t || !atPlace(t)) return false;
+    if (!t || !atPlace(t) || (add && !canAddPlace(t))) return false;
     let raw: unknown;
     try { raw = await run(captureSpotScript()); } catch { raw = null; }
     const spot = readSpot(raw, deps.now());
@@ -44,13 +53,26 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
       if (!quiet) deps.toast("Couldn't read this page's spot. Try again once it has loaded.");
       return false;
     }
+    if (add) {
+      if (!canAddPlace(now)) return false;
+      const placeId = uid();
+      await deps.dispatch({ type: "placeAdd", id: tabId, placeId, spot });
+      const after = tab(tabId);
+      const n = after ? morePlaces(after).findIndex((p) => p.id === placeId) : -1;
+      if (!after || n < 0) return false;
+      deps.toast(`Kept a ${ORDINAL[n] ?? "new"} place on ${placeName(after)}: ${morePlaceNames(after).get(placeId)}`);
+      return true;
+    }
     await deps.dispatch({ type: "placeSpot", id: tabId, spot });
     if (!quiet) deps.toast(spot.sel ? `Mini will bring you back to this passage on ${placeName(now)}` : `Mini will bring you back here on ${placeName(now)}`);
     return true;
   }
 
-  /** Bring the page back to `spot`, trying again while the page may still be drawing. Answers whether the spot moved. */
-  async function restore(tabId: string, spot: Spot, run: PageRun, tries: readonly number[] = RESTORE_TRIES_MS): Promise<boolean | null> {
+  /**
+   * Bring the page back to `spot`, trying again while the page may still be drawing. Answers whether the spot moved. With
+   * `placeId` the spot is one of the more places on the page, and its own "moved" state is what is written.
+   */
+  async function restore(tabId: string, spot: Spot, run: PageRun, tries: readonly number[] = RESTORE_TRIES_MS, placeId?: string): Promise<boolean | null> {
     const start = tab(tabId);
     if (!start?.home) return null;
     const place = start.home.url;
@@ -68,6 +90,14 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
     }
     if (moved === null) return null; // the page never answered: say nothing about the spot
     const t = tab(tabId);
+    if (placeId) {
+      const p = t ? morePlaces(t).find((x) => x.id === placeId) : undefined;
+      if (!t || !p) return moved;
+      const name = morePlaceNames(t).get(placeId);
+      await deps.dispatch({ type: "placeMoved", id: tabId, moved, placeId });
+      if (moved && p.moved !== true) deps.toast(`The place you kept on ${name} is no longer on the page. Keep it again, or forget it.`);
+      return moved;
+    }
     if (!t?.home?.spot) return moved;
     const was = t.home.moved === true;
     await deps.dispatch({ type: "placeMoved", id: tabId, moved });
@@ -79,7 +109,9 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
     keepHere,
     restore,
     /** "Back to …": once the place's page has loaded in this tab, bring it back to `spot`. */
-    restoreOnLoad(tabId: string, url: string, spot: Spot) { pending.set(tabId, { url, spot, until: deps.now() + RESTORE_PENDING_MS }); },
+    restoreOnLoad(tabId: string, url: string, spot: Spot, placeId?: string) {
+      pending.set(tabId, { url, spot, until: deps.now() + RESTORE_PENDING_MS, ...(placeId ? { placeId } : {}) });
+    },
     /** A page finished loading in a tab (pages.ts `afterLoad`): run a pending restore when it is the place it waits for. */
     noteLoaded(tabId: string, run: PageRun): Promise<boolean | null> | undefined {
       const p = pending.get(tabId);
@@ -88,7 +120,7 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
       if (deps.now() > p.until || !t) { pending.delete(tabId); return undefined; }
       if (!samePlace(t.url, p.url)) return undefined; // a redirect on the way; the place may still load
       pending.delete(tabId);
-      return restore(tabId, p.spot, run);
+      return restore(tabId, p.spot, run, RESTORE_TRIES_MS, p.placeId);
     },
     /** Tests: what waits for a load. */
     pendingFor: (tabId: string) => pending.get(tabId),

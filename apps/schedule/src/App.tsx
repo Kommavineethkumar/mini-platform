@@ -92,11 +92,11 @@ function Marks({ occ }: { occ: Occurrence }) {
 }
 
 /** Where the app shows a way in: "Join in Mini" for a live event, the https link for one held elsewhere (or both). */
-function JoinActions({ occ, primary, onJoin }: { occ: Occurrence; primary?: boolean; onJoin: (o: Occurrence) => void }) {
+function JoinActions({ occ, primary, joining, onJoin }: { occ: Occurrence; primary?: boolean; joining: boolean; onJoin: (o: Occurrence) => void }) {
   const v = occ.value;
   return (
     <>
-      {v.live && <Button size="sm" kind={primary ? "primary" : "ghost"} icon="play" class="join" onClick={() => onJoin(occ)}>Join in Mini</Button>}
+      {v.live && <Button size="sm" kind={primary ? "primary" : "ghost"} icon="play" class="join" disabled={joining} onClick={() => onJoin(occ)}>{joining ? "Opening in Mini…" : "Join in Mini"}</Button>}
       {v.link && (
         <a class={`btn sm ${primary && !v.live ? "primary" : "ghost"} join`} href={v.link} target="_blank" rel="noopener noreferrer">
           <Icon name="play" size={12} /> {v.live ? "Join link" : "Join"}
@@ -112,6 +112,8 @@ export function App() {
   const roomRef = useRef<Room | null>(null);
   const privateRef = useRef<Room | null>(null);
   const openGen = useRef(0);
+  const joinFlight = useRef<number>();
+  const [joiningAt, setJoiningAt] = useState<number>();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Something that is not wrong, but the person should know: a drag that did less than it looked like. */
@@ -130,7 +132,13 @@ export function App() {
   const [gathered, setGathered] = useState<Gathered | null>(null);
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
-  const [planned, setPlanned] = useState<Planned | null>(null);
+  const riverRef = useRef(river);
+  riverRef.current = river;
+  const [planned, renderPlanned] = useState<Planned | null>(null);
+  const latestPlan = useRef<Planned | null>(null);
+  const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
+  const undoing = useRef(new Set<Planned>());
+  const [, showUndoState] = useState(0);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
   const ps = useCollabRoom<ScheduleEvent, never>(privateRoom);
 
@@ -262,7 +270,10 @@ export function App() {
     const valid = (e: { value: unknown }) => eventProblem(e.value) === null;
     return [
       ...rs.entries.filter(valid).map((e) => ({ id: e.id, value: e.value, private: false, readOnly: rs.readOnly })),
-      ...ps.entries.filter(valid).map((e) => ({ id: e.id, value: e.value, private: true, readOnly: ps.readOnly })),
+      // Older entries may still say live, but Only me items cannot open a shared Creative session.
+      ...ps.entries.filter(valid).map((e) => ({
+        id: e.id, value: e.value.live ? { ...e.value, live: false } : e.value, private: true, readOnly: ps.readOnly,
+      })),
     ];
   }, [rs.entries, rs.readOnly, ps.entries, ps.readOnly]);
   const q = query.trim().toLowerCase();
@@ -387,10 +398,27 @@ export function App() {
     await source.remove(s.id, { ifSeq: seq });
   };
 
+  const joining = joiningAt === openGen.current;
   const join = async (o: Occurrence) => {
+    if (o.private || !o.value.live) return;
+    const generation = openGen.current;
+    const source = roomFor(o.private);
+    const workspace = mini.context?.workspace, account = mini.context?.account;
+    const current = () => !!source && generation === openGen.current && source === roomFor(o.private) &&
+      workspace === mini.context?.workspace && account === mini.context?.account;
+    if (joinFlight.current === generation || !current()) return;
+    joinFlight.current = generation;
+    setJoiningAt(generation);
     setNotice(null);
-    const r = await joinInMini(o.eventId, o.repeating, o.value);
-    if (!r.ok) setNotice(r.message);
+    try {
+      const result = await joinInMini(o.eventId, o.repeating, o.value, undefined, current);
+      if (current() && !result.ok) setNotice(result.message);
+    } finally {
+      if (joinFlight.current === generation) {
+        joinFlight.current = undefined;
+        if (generation === openGen.current) setJoiningAt(undefined);
+      }
+    }
   };
 
   const openItem = (it: OverlayItem) => {
@@ -425,7 +453,7 @@ export function App() {
     if (problem) { setNotice(problem); return; }
     const id = crypto.randomUUID();
     target.update(id, value).then((entry) => {
-      if (roomFor(planWhere === "private") !== target) return;
+      if (!riverRef.current || roomFor(planWhere === "private") !== target) return;
       setPlanned({ id, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
     }, (e) => { if (roomFor(planWhere === "private") === target) setNotice(explain(e)); });
   };
@@ -433,17 +461,23 @@ export function App() {
   /** Take the block just planned back off, unless it was changed since (then it is opened like any other event). */
   const undoPlanned = async () => {
     const p = planned;
-    if (!p) return;
+    if (!p || latestPlan.current !== p || undoing.current.has(p)) return;
     setNotice(null); setInfo(null);
     const target = roomFor(p.private);
     const current = target?.get(p.id);
     if (!target || !current) { setPlanned(null); setInfo("That block is already gone."); return; }
     if (current.seq !== p.seq) { setPlanned(null); setNotice("That block changed after you planned it, so it was left as it is. Open it to delete it."); return; }
+    const relevant = () => latestPlan.current === p && roomFor(p.private) === target;
+    undoing.current.add(p);
+    showUndoState(n => n + 1);
     try {
       await target.remove(p.id, { ifSeq: p.seq });
-      setPlanned(null);
-      setInfo(`Took “${p.title}” back off the river.`);
-    } catch (e) { setNotice(explain(e)); }
+      if (relevant()) {
+        setPlanned(null);
+        setInfo(`Took “${p.title}” back off the river.`);
+      }
+    } catch (e) { if (relevant()) setNotice(explain(e)); }
+    finally { undoing.current.delete(p); if (relevant()) showUndoState(n => n + 1); }
   };
 
   const openTask = (t: RiverTask) => {
@@ -468,8 +502,8 @@ export function App() {
     <main class="schedule-app">
       <header class="bar">
         <div class="group">
-          <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => setAnchor(addDays(startOfDay(anchor), -step))} />
-          <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => setAnchor(addDays(startOfDay(anchor), step))} />
+          <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => setAnchor(current => addDays(startOfDay(current), -step))} />
+          <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => setAnchor(current => addDays(startOfDay(current), step))} />
           <Button size="sm" onClick={() => setAnchor(startOfDay(now))}>Today</Button>
         </div>
         <h1 class="range" aria-live="polite">{rangeTitle(days)}</h1>
@@ -527,7 +561,7 @@ export function App() {
                     : status === "soon" ? <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>
                     : <Pill>{KIND_LABEL[v.kind]}</Pill>}
                   <span class="grow" />
-                  {(v.link || v.live) && status !== "upcoming" && <JoinActions occ={o} primary={o.id === firstJoinable} onJoin={(x) => void join(x)} />}
+                  {(v.link || v.live) && status !== "upcoming" && <JoinActions occ={o} joining={joining} primary={o.id === firstJoinable} onJoin={(x) => void join(x)} />}
                 </div>
               </article>
             );
@@ -544,10 +578,12 @@ export function App() {
           now={now}
           hour12={hour12}
           cannotPlan={cannotPlan}
+          onlyMe={planWhere === "private"}
           planned={planned ? { title: planned.title, when: planned.when } : null}
           onOpen={openOccurrence}
           onOpenTask={openTask}
           onPlan={planTask}
+          undoPending={!!planned && undoing.current.has(planned)}
           onUndo={() => void undoPlanned()}
           onDismissPlanned={() => setPlanned(null)}
         />
@@ -591,7 +627,7 @@ export function App() {
                         <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
                       </button>
                       {status === "live" && <Pill kind="ok" dot>Live now</Pill>}
-                      {(v.link || v.live) && status !== "past" && <JoinActions occ={o} onJoin={(x) => void join(x)} />}
+                      {(v.link || v.live) && status !== "past" && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} />}
                     </li>
                   );
                 })}

@@ -1,8 +1,9 @@
 // The five views that need no drawing: text, code, list, table and tree. Composite widgets use one tab stop and arrow keys.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { preview, typeName, type Row, type TreeNode, type ViewSpec } from "../core/views";
-import { press, useLimit, useRoving } from "./lists";
+import { cellBar, groupName, groupRuns, groupSize } from "../core/molds";
+import { preview, typeName, type Row, type Tone, type TreeNode, type ViewSpec } from "../core/views";
+import { LIMIT, press, useLimit, useRoving } from "./lists";
 
 export type Inspect = (value: unknown, label: string) => void;
 type Spec<K extends ViewSpec["kind"]> = Extract<ViewSpec, { kind: K }>;
@@ -34,7 +35,8 @@ export function ListView({ rows, onInspect }: { rows: Row[]; onInspect: Inspect 
     <>
       <div role="listbox" aria-label="Items" class="mo-list" onKeyDown={roving.onKeyDown}>
         {rows.slice(0, limit).map((row, i) => (
-          <div role="option" aria-selected="false" class="mo-row" {...roving.item(i)} {...press(() => onInspect(row.value, row.label))}>
+          <div role="option" aria-selected="false" class={`mo-row${toneClass(row.tone)}`} {...roving.item(i)} {...press(() => onInspect(row.value, row.label))}>
+            {row.note && <RowNote tone={row.tone} note={row.note} />}
             <span class="mo-cell">{row.label}</span>
             {row.detail && <span class="mo-detail">{row.detail}</span>}
           </div>
@@ -45,15 +47,48 @@ export function ListView({ rows, onInspect }: { rows: Row[]; onInspect: Inspect 
   );
 }
 
-export function TableView({ columns, rows, onInspect }: Spec<"table"> & { onInspect: Inspect }) {
+const toneClass = (tone?: Tone): string => (tone ? ` mo-tone mo-tone-${tone}` : "");
+
+/**
+ * A cell as a table draws it: a column drawn as bars (a change made by talking) gets a small bar before its number. The bar is
+ * only drawing; the number stays as text, so it reads the same without the bar.
+ */
+export function Cell({ table, column, cell }: { table: Pick<Spec<"table">, "bars">; column: string; cell: string }) {
+  const share = table.bars?.length ? cellBar(table, column, cell) : undefined;
+  if (share === undefined) return <>{cell}</>;
+  return (
+    <span class="mo-cellbar">
+      <span class="mo-cellbar-track" aria-hidden="true"><span class="mo-cellbar-fill" style={{ inlineSize: `${Math.round(share * 1000) / 10}%` }} /></span>
+      <span class="mo-cellbar-n">{cell}</span>
+    </span>
+  );
+}
+
+/**
+ * `groupBy`: rows grouped by a change made by talking, each group under a header with its value and its count. `bars`: number
+ * columns drawn as small bars in their cells.
+ */
+export function TableView({ columns, rows, groupBy, groups, bars, onInspect }: Spec<"table"> & { onInspect: Inspect }) {
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
   const { limit, more } = useLimit();
-  const sorted = useMemo(
-    () => (sort ? [...rows].sort((a, b) => sort.dir * (a.cells[sort.col] ?? "").localeCompare(b.cells[sort.col] ?? "", undefined, { numeric: true })) : rows),
-    [rows, sort],
-  );
-  const roving = useRoving(Math.min(limit, rows.length), "tbody tr");
+  const sorted = useMemo(() => {
+    if (!sort) return rows;
+    const byCell = [...rows].sort((a, b) => sort.dir * (a.cells[sort.col] ?? "").localeCompare(b.cells[sort.col] ?? "", undefined, { numeric: true }));
+    if (groupBy === undefined) return byCell;
+    // A grouped table sorts within each group: the groups keep their order.
+    const order = new Map<string, number>();
+    for (const r of rows) if (!order.has(r.group ?? "")) order.set(r.group ?? "", order.size);
+    return byCell.map((r, k) => ({ r, k })).sort((a, b) => (order.get(a.r.group ?? "") ?? 0) - (order.get(b.r.group ?? "") ?? 0) || a.k - b.k).map((x) => x.r);
+  }, [rows, sort, groupBy]);
+  const roving = useRoving(Math.min(limit, rows.length), "tbody tr.mo-item");
   const cycle = (col: number) => setSort(sort?.col !== col ? { col, dir: 1 } : sort.dir === 1 ? { col, dir: -1 } : null);
+  const shown = sorted.slice(0, limit);
+  const line = (row: Spec<"table">["rows"][number], i: number) => (
+    <tr {...roving.item(i)} class={`mo-item${toneClass(row.tone)}`} {...press(() => onInspect(row.value, row.cells[0] ?? ""))}>
+      {row.cells.map((cell, k) => <td>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}<Cell table={{ bars }} column={columns[k] ?? ""} cell={cell} /></td>)}
+    </tr>
+  );
+  let at = 0;
   return (
     <>
       <div class="mo-scroll">
@@ -67,13 +102,17 @@ export function TableView({ columns, rows, onInspect }: Spec<"table"> & { onInsp
               ))}
             </tr>
           </thead>
-          <tbody>
-            {sorted.slice(0, limit).map((row, i) => (
-              <tr {...roving.item(i)} {...press(() => onInspect(row.value, row.cells[0] ?? ""))}>
-                {row.cells.map((cell) => <td>{cell}</td>)}
-              </tr>
-            ))}
-          </tbody>
+          {groupBy === undefined ? <tbody>{shown.map((row, i) => line(row, i))}</tbody> : groupRuns(shown).map((run) => {
+            const start = at;
+            at += run.rows.length;
+            const size = groupSize({ kind: "table", columns, rows, groupBy, groups }, run.key, run.rows.length);
+            return (
+              <tbody class="mo-group">
+                <GroupHead columns={columns.length} groupBy={groupBy} name={run.key} size={size} />
+                {run.rows.map((row, j) => line(row, start + j))}
+              </tbody>
+            );
+          })}
         </table>
       </div>
       {more(rows.length)}
@@ -81,19 +120,57 @@ export function TableView({ columns, rows, onInspect }: Spec<"table"> & { onInsp
   );
 }
 
+/** The header over a group of rows: the column and value it groups by, and how many rows it holds. */
+export function GroupHead({ columns, groupBy, name, size }: { columns: number; groupBy: string; name: string; size: number }) {
+  return (
+    <tr class="mo-group-head">
+      <th scope="rowgroup" colSpan={columns}>
+        <span class="mo-group-name">{groupBy}: {groupName(name)}</span>
+        <span class="mo-group-count">{size === 1 ? "1 row" : `${size} rows`}</span>
+      </th>
+    </tr>
+  );
+}
+
+/** The word a marked row carries with its colour (colour is never the only sign). */
+export function RowNote({ tone, note }: { tone?: Tone; note: string }) {
+  return <span class="mo-row-note"><Icon name={tone === "ok" ? "check" : "warn"} size={12} />{note}</span>;
+}
+
 interface TreeRow { node: TreeNode; level: number; parent: number }
 
-/** `grid`: the Raw view, drawn as a treegrid with name, value and type columns (its labels read `name: value`). */
-export function TreeView({ roots, onInspect, grid }: Spec<"tree"> & { onInspect: Inspect; grid?: boolean }) {
-  const [open, setOpen] = useState<ReadonlySet<TreeNode>>(new Set());
+/**
+ * `grid`: the Raw view, drawn as a treegrid with name, value and type columns (its labels read `name: value`). `open`: how many
+ * levels start open (a change made by talking); opening stops once a screenful of rows is shown, so a big tree stays cheap.
+ */
+export function TreeView({ roots, open: depth = 0, onInspect, grid }: Spec<"tree"> & { onInspect: Inspect; grid?: boolean }) {
   const kids = useRef(new Map<TreeNode, TreeNode[]>());
-  const { limit, more } = useLimit();
   const children = (n: TreeNode): TreeNode[] => {
     if (!kids.current.has(n)) {
       try { kids.current.set(n, n.children?.() ?? []); } catch { kids.current.set(n, []); }
     }
     return kids.current.get(n)!;
   };
+  const opened = (): Set<TreeNode> => {
+    const out = new Set<TreeNode>();
+    let count = 0;
+    const walk = (nodes: TreeNode[], level: number) => {
+      for (const n of nodes) {
+        if (++count > LIMIT) return;
+        if (level <= depth && n.children) { out.add(n); walk(children(n), level + 1); }
+      }
+    };
+    if (depth > 0) walk(roots, 1);
+    return out;
+  };
+  const [open, setOpen] = useState<ReadonlySet<TreeNode>>(opened);
+  const seeded = useRef({ roots, depth });
+  useEffect(() => {
+    if (seeded.current.roots === roots && seeded.current.depth === depth) return;
+    seeded.current = { roots, depth };
+    setOpen(opened());
+  }, [roots, depth]);
+  const { limit, more } = useLimit();
   // Walk only what is visible, and stop one row past the limit: a node can have a huge number of children.
   const rows: TreeRow[] = [];
   const walk = (nodes: TreeNode[], level: number, parent: number) => {
@@ -128,11 +205,12 @@ export function TreeView({ roots, onInspect, grid }: Spec<"tree"> & { onInspect:
           const expandable = !!r.node.children;
           const isOpen = open.has(r.node);
           return (
-            <div role={grid ? "row" : "treeitem"} aria-level={r.level} aria-expanded={expandable ? isOpen : undefined} class="mo-row"
+            <div role={grid ? "row" : "treeitem"} aria-level={r.level} aria-expanded={expandable ? isOpen : undefined} class={`mo-row${toneClass(r.node.tone)}`}
               style={`--level:${r.level - 1}`} {...roving.item(i)} onKeyDown={(e) => onKey(e, r)}
               onClick={(e) => ((e.target as HTMLElement).closest(".mo-chevron") && expandable ? toggle(r.node, !isOpen) : onInspect(r.node.value, paneName(r.node)))}>
               <span role={grid ? "gridcell" : undefined} class="mo-cell mo-name">
                 <span class="mo-chevron">{expandable && <Icon name={isOpen ? "down" : "right"} size={12} />}</span>
+                {r.node.note && <RowNote tone={r.node.tone} note={r.node.note} />}
                 {r.node.label}{!grid && r.node.detail !== undefined && <span class="mo-detail">{r.node.detail}</span>}
               </span>
               {grid && <span role="gridcell" class="mo-cell mo-detail">{r.node.detail}</span>}

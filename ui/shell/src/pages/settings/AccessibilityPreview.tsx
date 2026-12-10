@@ -97,6 +97,7 @@ export function AccessibilityGroup() {
             <Pill kind="warn" icon="warn">Needs you</Pill>
             <Pill kind="danger" icon="danger">Failed</Pill>
           </div>
+          <div data-m="glass" class="a11y-sample-glass" style={{ background: "var(--mat-regular)", backdropFilter: "var(--mat-regular-filter)", WebkitBackdropFilter: "var(--mat-regular-filter)", border: "var(--bw) solid var(--hair2)", borderRadius: "var(--r-md)", padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--ink)" }}>Menu and palette glass</div>
           <div class="a11y-sample-acts">
             <span data-m="target" class="a11y-target"><Button kind="primary" tabIndex={-1}>Share</Button></span>
             <Button tabIndex={-1}>Cancel</Button>

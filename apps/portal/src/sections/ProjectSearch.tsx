@@ -27,6 +27,8 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const [data, setData] = useState<SearchData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
+  const currentPicks = useRef<string[]>([]);
+  const choosePicks = (next: string[]) => { currentPicks.current = next; setPicked(next); };
   const [dropped, setDropped] = useState<Dropped[]>([]);
   const [open, setOpen] = useState<Checked | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,7 +40,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     const changed = cleanQuery(text) !== cleanQuery(previous.text);
     query.current = { text, revision: previous.revision + Number(changed) };
     setQ(text);
-    if (changed) { setData(null); setPicked([]); setDropped([]); setError(null); setOpen(null); }
+    if (changed) { setData(null); choosePicks([]); setDropped([]); setError(null); setOpen(null); }
   };
   const once = async (fn: () => Promise<void>) => {
     if (!active.current || pending.current) return;
@@ -65,10 +67,10 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       if (!current(revision)) return;
       resultRevision.current = revision;
       setData(r);
-      setPicked((p) => prunePicks(p, r.results));
+      choosePicks(prunePicks(currentPicks.current, r.results));
     } catch (e: any) {
       if (!current(revision)) return;
-      setData(null); setPicked([]);
+      setData(null); choosePicks([]);
       setError(e?.code === "not_found" ? "You no longer have access to this project." : e?.message ?? String(e));
     }
   });
@@ -80,7 +82,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       const r = await recheck(rs, projectId, deps(cleanQuery(text)));
       if (!current(revision)) return null;
       setDropped(r.dropped);
-      if (r.fresh) { setData(r.fresh); setPicked((p) => prunePicks(p, r.fresh!.results)); } else { setData(null); setPicked([]); }
+      if (r.fresh) { setData(r.fresh); choosePicks(prunePicks(currentPicks.current, r.fresh.results)); } else { setData(null); choosePicks([]); }
       return r.ok;
     } catch (e: any) {
       if (current(revision)) toast(e?.message ?? String(e), "error");
@@ -96,7 +98,8 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
 
   const toAgent = () => once(async () => {
     if (!data || query.current.revision !== resultRevision.current) return;
-    const rs = data.results.filter((r) => picked.includes(r.id));
+    const rs = data.results.filter((r) => currentPicks.current.includes(r.id));
+    if (!rs.length) return;
     const ok = await checked(rs);
     if (!active.current || !ok) return;
     if (!ok.length) { toast("None of the picked results can be shared any more.", "error"); return; }
@@ -147,7 +150,9 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
                 return (
                   <li key={`${r.source}:${r.id}`} class="portal-row" style={{ alignItems: "flex-start", gap: "var(--sp-25)" }}>
                     <input type="checkbox" aria-label={`Send "${r.title}" to the Agent`} checked={isPicked} disabled={!isPicked && picked.length >= MAX_AGENT_SOURCES}
-                      onChange={() => setPicked((p) => togglePick(p, r.id))} style={{ marginTop: 3 }} />
+                      onChange={() => {
+                        if (query.current.revision === resultRevision.current) choosePicks(togglePick(currentPicks.current, r.id));
+                      }} style={{ marginTop: 3 }} />
                     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
                       <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", flexWrap: "wrap" }}>
                         <Pill icon={ICON[r.source]}>{SOURCE_LABEL[r.source]}</Pill>

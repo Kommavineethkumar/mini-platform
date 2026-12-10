@@ -94,6 +94,26 @@
 .mo-table tbody tr { cursor: default; }
 .mo-table td { height: var(--row); font-size: var(--fs-sm); }
 .mo-table tr:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Rows marked by a change made by talking: a wash, and a word with an icon in the first cell. */
+.mo-table tr.mo-tone-danger td { background: var(--danger-wash); }
+.mo-table tr.mo-tone-warn td { background: var(--warn-wash); }
+.mo-table tr.mo-tone-ok td { background: var(--ok-wash); }
+.mo-row-note { display: inline-flex; align-items: center; gap: var(--sp-05); margin-right: var(--sp-15); font-size: var(--fs-meta); font-weight: 600; }
+.mo-tone-danger .mo-row-note { color: var(--danger-ink); }
+.mo-tone-warn .mo-row-note { color: var(--warn-ink); }
+.mo-tone-ok .mo-row-note { color: var(--ok-ink); }
+.mo-row.mo-tone-danger { background: var(--danger-wash); }
+.mo-row.mo-tone-warn { background: var(--warn-wash); }
+.mo-row.mo-tone-ok { background: var(--ok-wash); }
+/* Rows grouped by a change made by talking: a header per group with its value and its count. */
+.mo-group-head th { padding: var(--sp-1) var(--sp-2); background: var(--fill); text-align: left; font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.mo-group-name { color: var(--ink); }
+.mo-group-count { margin-left: var(--sp-2); color: var(--muted); font-weight: var(--fw-regular); }
+.mo-cellbar { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.mo-cellbar-track { flex: none; inline-size: var(--sp-12); block-size: var(--sp-15); border-radius: var(--r-pill); background: var(--fill); overflow: hidden; }
+.mo-cellbar-fill { display: block; block-size: 100%; background: var(--accent); }
+.mo-cellbar-n { font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) { .mo-cellbar-track { border: var(--bw) solid CanvasText; } .mo-cellbar-fill { background: CanvasText; } }
 .mo-sort { all: unset; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; }
 .mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 th[aria-sort="ascending"] .mo-sort::after { content: " \25B2"; }
@@ -112,6 +132,13 @@ th[aria-sort="descending"] .mo-sort::after { content: " \25BC"; }
 .mo-svg-text { fill: var(--ink); font-size: 11.5px; }
 .mo-num, .mo-faint { fill: var(--muted); font-variant-numeric: tabular-nums; }
 .mo-bar { fill: var(--accent); }
+.mo-bar-danger { fill: var(--danger); }
+.mo-bar-warn { fill: var(--warn); }
+.mo-bar-ok { fill: var(--ok); }
+.mo-bar-note { font-weight: var(--fw-semibold); }
+.mo-bar-note-danger { fill: var(--danger-ink); }
+.mo-bar-note-warn { fill: var(--warn-ink); }
+.mo-bar-note-ok { fill: var(--ok-ink); }
 .mo-tile { fill: var(--accent); fill-opacity: .14; stroke: var(--accent); stroke-width: 1; }
 .mo-node { fill: var(--fill); stroke: var(--hair3); stroke-width: 1; }
 .mo-node.sel { stroke: var(--accent); stroke-width: 2; }

@@ -6,14 +6,17 @@
 // panel, then leaves. Native pages draw above the shell's DOM, so the layer holds the occlusion like other overlays (pages become
 // pictures while it is up). Loaded on demand by LayoutEditHost.tsx; point.ts holds the state, partRegistry.ts the parts and
 // pointControls.ts the live controls. Over an app that names its parts, the part is the app's own (pointFrame.ts), and its panel
-// opens that app's settings at the part's section; Tab and the arrows step into those parts too, right after the pane's body.
+// opens that app's settings at the part's section; Tab and the arrows step into those parts too, right after the pane's body. When
+// the part's setting is a plain choice, the panel changes it in place, with Undo (pointAppControls.ts).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, Portal, Segmented, Select, formatShortcut, useFieldId, useFocusScope, useOverlayHold, useOverlayReady } from "@mini/kit";
+import { Button, Icon, Portal, Segmented, Select, Toggle, formatShortcut, useFieldId, useFocusScope, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { announce } from "../../state/announce";
 import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
 import { changePartSetting, closePart, openAppSettings, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
+import { appControlKind, appPartValues, changeAppPartSetting, controlValue, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, type AppControlKind } from "./pointAppControls";
+import { labPointLive } from "../../state/labSignals";
 import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, settingOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
 import "./point.css";
 
@@ -247,8 +250,9 @@ function LinkRow({ s }: { s: PartSetting }) {
 }
 
 /**
- * A part inside an app frame: what it is and where its settings live. The app's settings are its own page (Library › the app), so
- * the panel only opens it, at the part's section and on its row when the app names one. Nothing here changes a setting.
+ * A part inside an app frame: what it is and where its settings live. The app's settings are its own page (Library › the app). When
+ * the part's setting is a plain choice (a switch or one of a list) the panel changes it in place, saved as that page saves it, with
+ * Undo (pointAppControls.ts); otherwise it only opens that page, at the part's section and on its row when the app names one.
  */
 function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -257,14 +261,43 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   const [defs, setDefs] = useState<AppSettingInfo[] | null>(null);
   useEffect(() => { let on = true; void appSettingsOf(fp.appId).then((d) => { if (on) setDefs(d); }); return () => { on = false; }; }, [fp.appId]);
   const setting = defs ? settingOfPart(defs, fp.part) : undefined;
+  const kind = setting ? appControlKind(fp.appId, setting) : undefined;
+  // With changes in place on, a plain choice that still only opens the app's settings says why (the Agent's, a lab, a guard).
+  const plain = setting && (setting.type === "boolean" || (setting.type === "enum" && (setting.options?.length ?? 0) >= 2));
+  const held = plain && labPointLive.value ? heldReason(fp.appId, setting) : undefined;
+  // A plain choice reads the app's values now; until they arrive (or if they never do) the row opens the app's settings.
+  useEffect(() => {
+    if (kind) void loadAppPartValues(fp.appId);
+    return () => { forgetAppPartValues(); };
+  }, [fp.appId, kind]);
+  const vals = appPartValues.value;
+  const live = !!(setting && kind && vals?.appId === fp.appId);
+  const undo = pointUndo.value.at(-1);
   const where = APP_SECTION_LABELS[fp.part.section];
   const at = anchorOf(fp.box);
   const [pos, setPos] = useState(at);
   // The page lights the row if the app has it, else the section.
   const open = () => openAppSettings(fp.appId, fp.part.section, fp.part.row);
-  useFocusScope(ref, { trap: true, restore: false, first: ".pt-link, button" });
+  // Undo from its button: when the button goes (nothing left to undo), focus moves to the control that was put back. That control
+  // is off while the app saves, so focus waits on the panel itself until then. Left on the page, the shell's focus keeper would
+  // hand it to the app's frame, the window would lose focus and pointing would end with the panel.
+  const [refocus, setRefocus] = useState(0);
+  const undoAndRefocus = () => {
+    if (!undoPointChange() || pointUndo.peek().length) return;
+    ref.current?.focus({ preventScroll: true });
+    setRefocus((n) => n + 1);
+  };
+  const saving = vals?.saving ?? null;
   useEffect(() => {
-    if (defs) announce(`${fp.part.label} settings. In ${app} settings${setting ? `, ${setting.title}` : `, under ${where}`}.`, { key: "point" });
+    const el = ref.current;
+    if (!refocus || saving || !el) return;
+    const a = document.activeElement;
+    if (a && a !== el && el.contains(a)) return;
+    el.querySelector<HTMLElement>('.pt-ctl select:not(:disabled), .pt-row [role="switch"]:not(:disabled), .pt-link, button')?.focus({ preventScroll: true });
+  }, [refocus, saving]);
+  useFocusScope(ref, { trap: true, restore: false, first: '.pt-ctl select, .pt-row [role="switch"], .pt-link, button' });
+  useEffect(() => {
+    if (defs) announce(`${fp.part.label} settings. In ${app} settings${setting ? `, ${setting.title}` : `, under ${where}`}.${kind ? " It changes here at once." : ""}`, { key: "point" });
   }, [fp.part.id, !!defs]);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -273,25 +306,50 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
     const left = Math.max(8, Math.min(at.x, window.innerWidth - w - 8));
     const top = Math.max(8, Math.min(at.y, window.innerHeight - h - 8));
     setPos((p) => (p.x === left && p.y === top ? p : { x: left, y: top }));
-  }, [at.x, at.y, !!setting]);
+  }, [at.x, at.y, !!setting, live, !!undo]);
   return (
     <div ref={ref} class="pt-panel" role="dialog" aria-modal="false" aria-labelledby={`${ids}-t`} aria-describedby={`${ids}-d`} data-mle-ui="" data-ready={ready ? "1" : "0"}
-      data-point-app={fp.appId} style={{ left: pos.x, top: pos.y, width: PANEL_W }}>
-      <div class="pt-head"><b id={`${ids}-t`}>{fp.part.label} settings</b><span id={`${ids}-d`}>{app} keeps them in its own settings</span></div>
+      data-point-app={fp.appId} tabIndex={-1} style={{ left: pos.x, top: pos.y, width: PANEL_W }}>
+      <div class="pt-head"><b id={`${ids}-t`}>{fp.part.label} settings</b><span id={`${ids}-d`}>{live ? `Changes apply at once and are saved in ${app} settings` : `${app} keeps them in its own settings`}</span></div>
       <div class="pt-rows">
-        {setting
+        {setting && kind && live && vals
+          ? <AppControlRow appId={fp.appId} app={app} s={setting} kind={kind} value={controlValue(setting, vals.values[setting.key])} busy={vals.saving === setting.key} />
+          : setting
           ? (
             <button type="button" class="pt-link" data-point-setting={setting.key} onClick={open}>
-              <span class="pt-row-t"><span class="pt-title">{setting.title}</span><span class="pt-sub">{setting.description ?? `Opens on its row in ${app} settings.`}</span></span>
+              <span class="pt-row-t"><span class="pt-title">{setting.title}</span><span class="pt-sub">{setting.description ?? `Opens on its row in ${app} settings.`}</span>{held && <span class="pt-sub" data-point-held={held}>{heldWords(held, app)}</span>}</span>
               <span class="sr-only">. Opens in {app} settings</span>
               <span class="pt-go" aria-hidden="true"><Icon name="right" size={13} /></span>
             </button>
           )
           : <div class="pt-row"><span class="pt-row-t"><span class="pt-sub">{`Under ${where} in ${app} settings.`}</span></span></div>}
+        {live && vals?.note && <div class="pt-row" data-point-note=""><span class="pt-sub">{vals.note}</span></div>}
       </div>
       <div class="pt-foot">
+        {undo && <Button size="sm" label={`Undo ${undo.title}`} title={`Undo ${undo.title} (${formatShortcut("Mod+Z")})`} onClick={undoAndRefocus}>Undo</Button>}
         <span class="pt-grow" />
         <Button size="sm" title={`Open in ${app} settings (${formatShortcut("Mod+,")})`} onClick={open}>{`Open in ${app} settings`}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** An app's setting that changes in place: a switch, or the list its settings page shows (same words, the option as written). */
+function AppControlRow({ appId, app, s, kind, value, busy }: { appId: string; app: string; s: AppSettingInfo; kind: AppControlKind; value: boolean | string; busy: boolean }) {
+  const pick = (v: boolean | string) => { void changeAppPartSetting(appId, app, s, v); };
+  if (kind === "switch") {
+    return (
+      <div class="pt-row pt-row-sw" data-point-setting={s.key}>
+        <div class="pt-row-t" aria-hidden="true"><span class="pt-title">{s.title}</span>{s.description && <span class="pt-sub">{s.description}</span>}</div>
+        <Toggle label={s.title} on={value === true} disabled={busy} onChange={pick} />
+      </div>
+    );
+  }
+  return (
+    <div class="pt-row" data-point-setting={s.key}>
+      <div class="pt-row-t" aria-hidden="true"><span class="pt-title">{s.title}</span>{s.description && <span class="pt-sub">{s.description}</span>}</div>
+      <div class="pt-ctl">
+        <Select<string> ariaLabel={s.title} value={String(value)} disabled={busy} onChange={pick} options={(s.options ?? []).map((o) => ({ value: o, label: o }))} />
       </div>
     </div>
   );

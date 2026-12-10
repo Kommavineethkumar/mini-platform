@@ -1,5 +1,6 @@
 // Rooms in the palette (ROOMS-SPEC.md 4.8): palette-only in v1, no new chords. Spread into frame/commands.ts.
 import type { Mode } from "../state/layout";
+import { driftShown, driftSortPref, setDriftSort } from "../state/driftStore";
 import { labKin } from "../state/labs";
 import { frontEntryOf, kinGraph } from "../state/rooms";
 import { currentRoom, hideKin, kinShown, leaveRoom, roomEntries, rooms, roomsState, saveAsRoom, stepRoom, toggleKin } from "../state/roomsStore";
@@ -11,11 +12,12 @@ const hasPanes = () => layout.value.items.some((i) => i.slot === "pane" || i.slo
 const close = () => { paletteOpen.value = false; };
 
 /**
- * Kin (labs.kin, ROOMS-SPEC.md 3.8): the row the focused pane shows, when it has kin to show in the Rooms sidebar. Null with
- * the lab off, in another sidebar layout, or when that row has no relatives.
+ * Kin (labs.kin, ROOMS-SPEC.md 3.8): the row the focused pane shows, when it has kin to show in the sidebar (Rooms, or the
+ * default Thread + Lens). Null with the lab off, in another sidebar layout, or when that row has no relatives.
  */
+export const kinLayout = (): boolean => sidebarLayout.value === "rooms" || sidebarLayout.value === "thread";
 export function kinTarget(): string | null {
-  if (!labKin.value || sidebarLayout.value !== "rooms") return null;
+  if (!labKin.value || !kinLayout()) return null;
   const live = roomEntries.value;
   const front = frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode);
   if (!front) return null;
@@ -40,6 +42,9 @@ export const ROOMS_COMMANDS: Record<string, () => void> = {
   "rooms.classic": () => { close(); setSidebarLayout("thread", "window"); },
   "rooms.kin": showKinForFront,
   "rooms.kinHide": () => { close(); hideKin(); },
+  // Rooms that drift (labs.drift): the Room list's order, kept on this device.
+  "rooms.orderPull": () => { close(); setDriftSort("pull"); },
+  "rooms.orderRecent": () => { close(); setDriftSort("recent"); },
 };
 
 export const ROOMS_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
@@ -50,5 +55,7 @@ export const ROOMS_PALETTE_COMMANDS: { name: string; title: string; sub: string;
   { name: "rooms.use", title: "Show Rooms in the sidebar", sub: "Your pane arrangements as tiny screens", keywords: ["room", "rooms", "sidebar", "layout", "spaces"], icon: "columns", available: () => sidebarLayout.value !== "rooms" },
   { name: "rooms.classic", title: "Back to Classic sidebar", sub: "Thread + Lens: today's stacks on a timeline", keywords: ["classic", "thread", "lens", "sidebar", "layout", "rooms"], icon: "branch", available: () => sidebarLayout.value === "rooms" },
   { name: "rooms.kin", title: "Show kin for this tab", sub: "Where the tab in front came from and what was opened from it, in the sidebar", keywords: ["kin", "thread", "related", "opened from", "where", "came from", "provenance", "tab", "rooms"], icon: "branch", available: () => { const k = kinTarget(); return !!k && kinShown.value !== k; } },
-  { name: "rooms.kinHide", title: "Hide kin", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && sidebarLayout.value === "rooms" && kinShown.value !== null },
+  { name: "rooms.kinHide", title: "Hide kin", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && kinLayout() && kinShown.value !== null },
+  { name: "rooms.orderPull", title: "Order rooms by pull", sub: "Rooms that need you, or that you keep coming back to, first; each moved row says why", keywords: ["room", "rooms", "order", "sort", "pull", "drift", "needs me", "waiting", "why here"], icon: "columns", available: () => driftShown.value && sidebarLayout.value === "rooms" && driftSortPref.value !== "pull" },
+  { name: "rooms.orderRecent", title: "Order rooms by recency", sub: "The Room list back in the order you last visited them", keywords: ["room", "rooms", "order", "sort", "recency", "recent", "drift", "back"], icon: "columns", available: () => driftShown.value && sidebarLayout.value === "rooms" && driftSortPref.value === "pull" },
 ];

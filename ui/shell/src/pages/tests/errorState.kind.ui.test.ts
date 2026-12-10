@@ -100,6 +100,36 @@ describe("Kind failures on", () => {
     expect(buttons()).toContain("Open Agent and access");
   });
 
+  it("a refusal with nothing to mend offers no button: not permitted, and something this Mini cannot do", () => {
+    const retry = vi.fn();
+    const f = new HostError(403, { code: "forbidden", message: "forbidden" });
+    mount(h(ErrorState, { error: humanError(f), cause: f, onRetry: retry }));
+    expect(one(".mini-error-card").getAttribute("data-kind")).toBe("forbidden");
+    expect(one(".mini-error-card").getAttribute("data-tone")).toBe("blocked");
+    expect(fact(3)).toBe("Ask whoever manages this Mini or your organisation.");
+    expect(buttons()).toEqual([]);
+    act(() => { render(null, root); });
+
+    const u = new HostError(501, { code: "unsupported_role", message: "" });
+    mount(h(ErrorState, { error: humanError(u), cause: u, onRetry: retry }));
+    expect(one(".mini-error-card").getAttribute("data-kind")).toBe("unsupported");
+    expect(buttons()).toEqual([]);
+    expect(root.textContent).not.toContain("Try again");
+  });
+
+  it("a caller that says its own thing to do keeps its Try again, even for a refusal", () => {
+    const f = new HostError(403, { code: "forbidden", message: "forbidden" });
+    mount(h(ErrorState, { error: humanError(f), cause: f, onRetry: () => {}, todo: "Sign in as an admin, then try again." }));
+    expect(buttons()).toEqual(["Try again"]);
+  });
+
+  it("locked keeps Try again: it works once the person has unlocked Mini", () => {
+    const l = new HostError(423, { code: "internal", message: "locked", detail: { reason: "sealed_locked" } });
+    mount(h(ErrorState, { error: humanError(l), cause: l, onRetry: () => {} }));
+    expect(one(".mini-error-card").getAttribute("data-kind")).toBe("locked");
+    expect(buttons()).toEqual(["Try again"]);
+  });
+
   it("an error it does not know keeps the caller's plain words", () => {
     mount(h(ErrorState, { error: "This snapshot is gone, has expired, or is not shared with you." }));
     expect(one(".mini-error-card").getAttribute("data-kind")).toBe("unknown");

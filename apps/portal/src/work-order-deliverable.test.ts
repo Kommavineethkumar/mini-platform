@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { setAccount } from "./portal";
 import { WorkOrderHistory } from "./sections/WorkOrderHistory";
+import { DeliverySubmission } from "./sections/DeliverySubmission";
 
 function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
@@ -340,4 +341,86 @@ if (base && process.env.MINI_P55_COMPOSE_MODE) it("previews the provider draft, 
   expect(fx.request.mock.calls.some(c=>String(c[2]).includes("/evidence-grants"))).toBe(false);
   expect(fx.request.mock.calls.filter(c=>c[1]==="POST" && String(c[2]).endsWith("/submit-reviewed"))).toHaveLength(2);
   expect(fx.request.mock.calls.filter(c=>c[1]==="GET" && String(c[2]).includes("/submissions/"))).toHaveLength(2);
+});
+
+it.each([
+  { add: "Add section", remove: "Remove section 2", field: /^Section [0-9]+ heading$/, initial: 1, keep: ["First", "Third"] },
+  { add: "Add citation", remove: "Remove citation 1", field: /^Citation [0-9]+ source$/, initial: 0, keep: ["Second", "Third"] },
+  { add: "Add checklist item", remove: "Remove checklist item 1", field: /^Checklist item [0-9]+$/, initial: 0, keep: ["Second", "Third"] },
+])("keeps adjacent delivery draft rows after a repeated $remove", async ({ add, remove, field, initial, keep }) => {
+  fx.request.mockImplementation((_account, method, path) => {
+    if (method !== "GET" || !path.endsWith("/submission-context")) throw new Error("Unexpected write");
+    return { workOrderId: "order", deliverableId: "dlv_fixture", contractVersion: 1, latestRevision: null, checks: [] };
+  });
+  setAccount("provider");
+  await act(async () => render(h(DeliverySubmission, {
+    account: "provider", person: "fixture", workspace: "support", order: "order", onClose: vi.fn(),
+  }), root));
+  for (let i = initial; i < 3; i++) await click(add);
+  const fields = () => [...root.querySelectorAll("label")].filter(label => field.test(label.textContent?.trim() ?? ""))
+    .map(label => need(label.querySelector("input"), "draft field"));
+  for (const [i, value] of ["First", "Second", "Third"].entries()) await act(() => {
+    const input = need(fields()[i], "draft field");
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const button = need([...root.querySelectorAll("button")].find(el => el.textContent === remove), remove);
+  await act(() => { button.click(); button.click(); });
+  expect(fields().map(input => input.value)).toEqual(keep);
+  expect(fx.request.mock.calls.map(call => call[1])).toEqual(["GET"]);
+});
+
+it.each(["cancel", "edit"] as const)("keeps the delivery private when %s retires its old confirmation", async action => {
+  const reviewBinding = "a".repeat(64), artifactDigest = "b".repeat(64);
+  const deliverableId = "dlv_fixture", workOrderId = "order";
+  const submissions: unknown[] = [];
+  fx.kv.compareExchange.mockClear();
+  fx.request.mockImplementation((_account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/submission-context"))
+      return { workOrderId, deliverableId, contractVersion: 1, latestRevision: null, checks: [] };
+    if (method === "POST" && path.endsWith("/submit-preview")) {
+      const { run, ...artifact } = body;
+      return { submitted:false, workOrderId,deliverableId,contractVersion:1,baseRevision:null,candidateRevision:1,
+        reviewBinding,artifactDigest,artifact,run:run ?? null,checks:{passed:true,results:[]} };
+    }
+    if (method === "POST" && path.endsWith("/submit-reviewed")) {
+      submissions.push(body);
+      return { workOrderId,deliverableId,reviewBinding,artifactDigest,revision:1 };
+    }
+    throw new Error("Unexpected delivery route");
+  });
+  setAccount("provider");
+  await act(async () => render(h(DeliverySubmission, {
+    account: "provider", person: "fixture", workspace: "support", order: workOrderId, onClose: vi.fn(),
+  }), root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Report draft"));
+  const fill = (label: string, value: string) => {
+    const field = need([...root.querySelectorAll("label")].find(l => l.textContent?.trim() === label)?.querySelector("input"), label);
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const find = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  await act(() => { fill("Report title", "Earlier report"); fill("Section 1 heading", "Findings"); });
+  await click("Preview delivery report");
+  await click("Submit reviewed report");
+  const stale = find("Confirm report submission");
+  const clickReady = () => vi.waitFor(() => expect(find("Preview delivery report").disabled).toBe(false));
+  await act(async () => {
+    if (action === "cancel") find("Cancel report submission").click();
+    else fill("Report title", "Edited report");
+    stale.click();
+  });
+  await clickReady();
+  expect(submissions).toEqual([]);
+  expect(fx.kv.compareExchange).not.toHaveBeenCalled();
+  expect(fx.receipts.size).toBe(0);
+
+  await act(() => fill("Report title", "Freshly reviewed report"));
+  await click("Preview delivery report");
+  expect(root.querySelector('[aria-label="Exact submission preview"]')?.textContent).toContain("Freshly reviewed report");
+  await click("Submit reviewed report");
+  await click("Confirm report submission");
+  await vi.waitFor(() => expect(root.textContent).toContain("Report submitted as revision 1"));
+  expect(submissions).toEqual([{ reviewBinding,draft:expect.objectContaining({ title:"Freshly reviewed report" }) }]);
+  expect(fx.receipts.size).toBe(0);
 });

@@ -46,6 +46,36 @@ describe("sentences", () => {
     expect(s.some((x) => x.id === "agent.highRisk")).toBe(false);
   });
 
+  it("text from web pages reads as who decides, and member is Mini's default", () => {
+    const stain = (v: unknown) => sentencesFor("agent", { stain: v }).find((x) => x.id === "agent.stain");
+    expect(stain(undefined)).toMatchObject({ text: "When the agent wants to send text it took from a web page, you decide each time.", isDefault: true, locks: false, enforcer: "host" });
+    expect(stain("admin")).toMatchObject({ text: "When the agent wants to send text it took from a web page, an approver must approve it first.", locks: true });
+    expect(stain("blocked")).toMatchObject({ text: "The agent can't send text it took from a web page.", locks: true });
+    expect(stain("sometimes")?.isDefault).toBe(true);
+  });
+
+  it("text from web pages names who approves and how fast", () => {
+    const stain = (v: unknown) => sentencesFor("agent", { stain: v }).find((x) => x.id === "agent.stain");
+    expect(stain("admin")?.forYou).toBe("The agent waits; the request goes to approvers, who may allow it once and aim to answer within 30 minutes.");
+    expect(stain({ decision: "admin" })).toMatchObject({ text: "When the agent wants to send text it took from a web page, an approver must approve it first.", isDefault: false });
+    const admins = stain({ decision: "admin", routeTo: "admins", slaMinutes: 120 });
+    expect(admins).toMatchObject({ text: "When the agent wants to send text it took from a web page, an admin must approve it first.", forYou: "The agent waits; the request goes to admins, who may allow it once and aim to answer within 2 hours.", locks: true });
+    expect(stain({ decision: "member", routeTo: "admins" })?.isDefault).toBe(true);
+    expect(stain({ routeTo: "admins" })?.isDefault).toBe(true);
+    // A stored SLA this Mac does not keep reads as the wait it really gives (10 minutes to 24 hours).
+    expect(stain({ decision: "admin", slaMinutes: 5 })?.forYou).toContain("aim to answer within 10 minutes.");
+    expect(stain({ decision: "admin", slaMinutes: 10_080 })?.forYou).toContain("aim to answer within 1 day.");
+    expect(stain({ decision: " Admin ", routeTo: "elsewhere", slaMinutes: -4 })?.forYou).toContain("goes to approvers, who may allow it once and aim to answer within 30 minutes.");
+    expect(stain({ decision: "blocked", routeTo: "admins", slaMinutes: 15 })?.text).toBe("The agent can't send text it took from a web page.");
+    // A draft whose SLA field is emptied or half typed holds no number: the sentence says the host's fallback, never "NaN minutes".
+    const typed = (slaMinutes: unknown) => sentencesFromValues("agent", { ...defaultValues("agent"), stain: { decision: "admin", routeTo: "approvers", slaMinutes }, highRisk: [{ action: "files.delete", appliesTo: "Everyone", decision: "admin", routeTo: "approvers", slaMinutes }] } as never);
+    for (const bad of [Number.NaN, 10.5, null, undefined]) {
+      const lines = typed(bad).filter((x) => x.id.startsWith("agent.stain") || x.id.startsWith("agent.highRisk"));
+      expect(lines).toHaveLength(2);
+      for (const l of lines) { expect(l.forYou).not.toContain("NaN"); expect(l.forYou).toContain("aim to answer within 30 minutes."); }
+    }
+  });
+
   it("an empty rule list says your own settings decide", () => {
     expect(sentencesFor("agent", {}).find((x) => x.id === "agent.highRisk")?.text).toContain("your own settings decide");
   });
@@ -121,6 +151,29 @@ describe("the admin's draft, against the version in force", () => {
     expect(full.sentence.text).toBe("You may use the agent's Full mode, where it acts on its own inside the grants you gave it.");
     expect(diff.find((d) => d.sentence.id === "agent.allowRead")?.change).toBe("tighter");
     expect(tally(diff)).toEqual({ tighter: 1, looser: 1, changed: 0 });
+  });
+
+  it("text from web pages tightens from member to admin to blocked", () => {
+    const base = defaultValues("agent");
+    const change = (before: string, after: string) => readDraft("agent", { stain: before }, { ...base, stain: after }).find((d) => d.sentence.id === "agent.stain")?.change;
+    expect(change("member", "admin")).toBe("tighter");
+    expect(change("admin", "blocked")).toBe("tighter");
+    expect(change("blocked", "member")).toBe("looser");
+  });
+
+  it("text from web pages: the plain admin word and the default object read the same; a route or SLA change is described", () => {
+    const base = defaultValues("agent");
+    const line = (before: unknown, after: unknown) => readDraft("agent", { stain: before }, { ...base, stain: after as never }).find((d) => d.sentence.id === "agent.stain");
+    expect(line("admin", { decision: "admin", routeTo: "approvers", slaMinutes: 30 })?.change).toBeUndefined();
+    expect(line({ decision: "admin" }, "admin")?.change).toBeUndefined();
+    const route = line("admin", { decision: "admin", routeTo: "admins", slaMinutes: 30 });
+    expect(route).toMatchObject({ change: "changed", was: "When the agent wants to send text it took from a web page, an approver must approve it first." });
+    expect(route?.sentence.text).toContain("an admin must approve it first");
+    const sla = line("admin", { decision: "admin", routeTo: "approvers", slaMinutes: 15 });
+    expect(sla).toMatchObject({ change: "changed", was: "The agent waits; the request goes to approvers, who may allow it once and aim to answer within 30 minutes." });
+    expect(sla?.sentence.forYou).toContain("within 15 minutes");
+    expect(line({ decision: "admin", routeTo: "admins", slaMinutes: 15 }, "blocked")?.change).toBe("tighter");
+    expect(line({ decision: "admin", routeTo: "admins", slaMinutes: 15 }, "member")?.change).toBe("looser");
   });
 
   it("a removed rule stays visible as a looser line instead of quietly disappearing", () => {

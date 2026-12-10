@@ -46,9 +46,10 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       return;
     }
     if (action === "editor") { mini.ui.openView({ app: "dev.mini.editor", view: "main", slot: "pane", params: { draft: { text, title, sourceUrl: tab.url } } }); return; }
+    // Kin: a page saved to Notes names its tab (the id only), so the note cites it and the tab shows "Cited in" the note.
     const result = action === "askPage" || action === "askSelection"
       ? await mini.intents.send({ intent: "ask.agent", data: { prompt: action === "askPage" ? `Help me understand ${title}` : `Explain this selection from ${title}`, attachments: [{ kind: "page", title, url: tab.url, text }] } })
-      : await mini.intents.send({ intent: "create.note", data: { title, text: clipText({ title, url: tab.url }, text) } });
+      : await mini.intents.send({ intent: "create.note", data: { title, text: clipText({ title, url: tab.url }, text), kinFrom: tab.id } });
     if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "No app is available for this action.");
   } catch (e) { quietToast((e as Error).message); }
 }

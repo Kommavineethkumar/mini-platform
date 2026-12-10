@@ -121,3 +121,24 @@ export function parsePointList(d: unknown): { seq: number } | null {
   if (!isObj(d) || !(Number.isInteger(d.seq) && fin(d.seq, 0, Number.MAX_SAFE_INTEGER))) return null;
   return { seq: d.seq as number };
 }
+
+// The gesture over an app (round twenty-three): ⌘, (Ctrl+, off a Mac) over a part opens only that part's panel. Inside an app
+// frame the shell sees no pointer moves, so when the frame forwards ⌘, as `shell.key` (./shellKeys) an app that named its parts
+// adds `point`: whether the pointer is resting over this frame as a pointer that points (it moved here in the last
+// `POINT_HOVER_FRESH_MS` and its last act was not a press), and the named part under it, if any. The position itself never leaves
+// the frame, only the part the app already names to `point.at`. An app that named no parts adds nothing, as before.
+
+/** How long a hover counts as pointing after the pointer last moved: the shell's rule, and the SDK's inside a frame. */
+export const POINT_HOVER_FRESH_MS = 4000;
+
+/** App → shell, with `shell.key {combo: "Mod+,"}`: is the pointer pointing here, and at which named part (null for none there). */
+export interface ShellKeyPoint { here: boolean; part: PointPart | null }
+
+/** Check `shell.key`'s `point`. Null (the shell goes by what it saw itself) when it is missing or malformed. */
+export function parseShellKeyPoint(v: unknown): ShellKeyPoint | null {
+  if (!isObj(v) || typeof v.here !== "boolean") return null;
+  if (!v.here) return { here: false, part: null };
+  if (v.part === null || v.part === undefined) return { here: true, part: null };
+  const part = parsePointPart(v.part);
+  return part ? { here: true, part } : null;
+}

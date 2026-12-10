@@ -602,17 +602,25 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
 const escapeScopes: object[] = [];
 
 export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
+  const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
+  // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
-    const me = {};
-    if (o.onEscape) escapeScopes.push(me);
     const prev = document.activeElement as HTMLElement | null;
-    const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
       const first = wanted.reduce<HTMLElement | null>((hit, s) => hit ?? el.querySelector<HTMLElement>(s), null) ?? el.querySelector<HTMLElement>(o.menu ? row : `[autofocus],input,textarea,select,${FOCUSABLE}`);
       (first ?? el).focus({ preventScroll: true });
     }
+    return () => { if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true }); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
+  // dropped an Escape pressed as soon as the overlay showed: nobody answered it and the overlay stayed open.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const me = {};
+    if (o.onEscape) escapeScopes.push(me);
     const typeahead = o.menu ? createTypeahead() : null;
     const onKey = (e: KeyboardEvent) => {
       if (!el) return;
@@ -658,7 +666,6 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       document.removeEventListener("keydown", onKey, true);
       const at = escapeScopes.indexOf(me);
       if (at >= 0) escapeScopes.splice(at, 1);
-      if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -723,7 +730,7 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
 const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, label, alert }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; alert?: boolean }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, label, alert, class: extra }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
@@ -733,7 +740,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   const body = useRef<HTMLDivElement>(null);
   useScrollEdges(body);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
-  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, "aria-label": label ?? (typeof title === "string" ? title : "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: "mini-dialog", style: { width } };
+  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, "aria-label": label ?? (typeof title === "string" ? title : "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
   const inner = (
     <>
       {title && (

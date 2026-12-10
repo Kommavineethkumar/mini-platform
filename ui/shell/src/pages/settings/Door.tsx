@@ -20,6 +20,8 @@ export interface DoorConnect {
   go: () => void | Promise<void>;
   busy: boolean;
   error?: string;
+  /** Counts the joins the person stopped while they were still waiting (Cancel, or Escape). */
+  stopped?: number;
 }
 
 export type DoorStage =
@@ -71,6 +73,15 @@ export function useDoorGate(c: DoorConnect, opts: { fetcher?: typeof fetch } = {
   useEffect(() => {
     if (s.stage === "door" && s.accepted && !c.busy && c.error) { accepted.current = false; setS({ stage: "form" }); }
   }, [s, c.busy, c.error]);
+  // A join the person stopped joined nothing: the door is as it was before Accept, so Not now and Accept both work again.
+  const stops = useRef(c.stopped ?? 0);
+  useEffect(() => {
+    const n = c.stopped ?? 0;
+    if (n === stops.current) return;
+    stops.current = n;
+    accepted.current = false;
+    setS((x) => (x.stage === "door" && x.accepted ? { ...x, accepted: false } : x));
+  }, [c.stopped]);
   return { ...s, state: s, ask, notNow, accept, showing: s.stage !== "form", throughDoor: () => accepted.current };
 }
 

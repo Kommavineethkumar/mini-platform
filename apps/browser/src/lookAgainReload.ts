@@ -4,9 +4,10 @@
 // the panel moves the baseline forward, as it does from the chip. With nothing to show it says so where the chip would be
 // ("Nothing changed since 09:41."). It only ever starts from the person's own press; with the switch off, or on a page with
 // nothing kept, the control is plain Reload and does what Reload always did. Option-click (Alt) on the control only reloads.
-import { CHURN_VISITS, normalisePageUrl } from "./core/lookAgain";
+import { CHURN_VISITS, mayKeep, normalisePageUrl } from "./core/lookAgain";
 import { markablePassages } from "./core/lookAgainMarks";
-import { changeNotes, hasKeptReading, lookAgainOn, lookingAgain, nextRead, openChanges, snapshots, type LookingAgain } from "./lookAgain";
+import { baselineSince } from "./core/lookAgainPlace";
+import { changeNotes, hasKeptReading, lookAgainOn, lookingAgain, neverHosts, nextRead, openChanges, snapshots, type LookingAgain, type ReadResult } from "./lookAgain";
 import { showMarks } from "./lookAgainMarks";
 import { tabs } from "./state";
 
@@ -36,21 +37,70 @@ export async function lookAgain(tabId: string, reload: (tabId: string) => Promis
   const read = nextRead(tabId);
   try { await reload(tabId); }
   catch (e) { if (lookingAgain.peek()?.seq === s) lookingAgain.value = null; throw e; }
-  const r = await read;
-  if (!stillOurs(s, tabId, url) || r.url !== url) { if (lookingAgain.peek()?.seq === s) lookingAgain.value = null; return true; }
+  await showWhatChanged(s, tabId, url, since, tab.profile, await read);
+  return true;
+}
+
+/** After the reading of a Look again's load: open the diff and mark the changes, or say why there is nothing to show. */
+async function showWhatChanged(s: number, tabId: string, url: string, since: number, profile: string | undefined, r: ReadResult): Promise<void> {
+  if (!stillOurs(s, tabId, url) || r.url !== url) { if (lookingAgain.peek()?.seq === s) lookingAgain.value = null; return; }
   const done = (state: LookingAgain["state"]) => { lookingAgain.value = { tabId, url, since, state, seq: s }; };
-  if (!r.kept) { done("unread"); return true; }
+  if (!r.kept) { done("unread"); return; }
   const note = changeNotes.peek()[tabId];
   if (note && note.url === url) {
     lookingAgain.value = null;
     openChanges(tabId);
     if (markablePassages(note.entries, 1).length) void showMarks(tabId);
-    return true;
+    return;
   }
-  const after = await snapshots().read(url, tab.profile).catch(() => undefined);
-  if (!stillOurs(s, tabId, url)) return true;
+  const after = await snapshots().read(url, profile).catch(() => undefined);
+  if (!stillOurs(s, tabId, url)) return;
   done((after?.streak ?? 0) >= CHURN_VISITS ? "churn" : "same");
-  return true;
+}
+
+/**
+ * Open a page at the change (Look again in the address bar, src/lookAgainBar.ts): `go` loads `target` in the tab (the Browser's
+ * own navigation), and once the page has been read the diff opens and the changes are marked, as after a Look again; with nothing
+ * to show it says so where the chip would be. With the switch off, a tab or page Look again may not keep, or no earlier reading of
+ * the page, it is only `go`. Rejects as `go` would.
+ */
+export async function openAtChange(tabId: string, target: string, go: () => Promise<unknown>): Promise<void> {
+  const tab = tabOf(tabId);
+  const url = normalisePageUrl(target);
+  if (!tab || !url || !mayKeep({ ...tab, url }, lookAgainOn.peek(), neverHosts.peek())) { await go(); return; }
+  const before = await snapshots().read(url, tab.profile).catch(() => undefined);
+  if (!before) { await go(); return; }
+  const since = baselineSince(before);
+  const s = ++seq;
+  lookingAgain.value = { tabId, url, since, state: "reading", seq: s };
+  const read = nextRead(tabId);
+  try { await go(); }
+  catch (e) { if (lookingAgain.peek()?.seq === s) lookingAgain.value = null; throw e; }
+  await showWhatChanged(s, tabId, url, since, tab.profile, await read);
+}
+
+/**
+ * Open a page at the change in a new tab (Look again on the History page, src/lookAgainHistory.ts): `open` opens `target` in a new
+ * tab in `profile` (the Browser's own openTab) and answers its id; once the page has been read the diff opens and the changes are
+ * marked, as after a Look again. With the switch off, a page Look again may not keep, no earlier reading in that profile, or a new
+ * tab that is private, the Agent's or in another profile, it is only `open`. Answers the new tab's id; rejects as `open` would.
+ */
+export async function openNewTabAtChange(target: string, profile: string | undefined, open: () => Promise<string>): Promise<string> {
+  const url = normalisePageUrl(target);
+  if (!url || !mayKeep({ url }, lookAgainOn.peek(), neverHosts.peek())) return open();
+  const before = await snapshots().read(url, profile).catch(() => undefined);
+  if (!before) return open();
+  const since = baselineSince(before);
+  const tabId = await open();
+  const tab = tabOf(tabId);
+  if (!tab || tab.private || tab.agent || (tab.profile ?? "") !== (profile ?? "") || normalisePageUrl(tab.url) !== url) return tabId;
+  const s = ++seq;
+  lookingAgain.value = { tabId, url, since, state: "reading", seq: s };
+  // A page read already (a quick load) has its note now; otherwise wait for the reading of the tab's first load.
+  const note = changeNotes.peek()[tabId];
+  const read = note && note.url === url && !note.seen ? { url, kept: true } : await nextRead(tabId, undefined, true);
+  await showWhatChanged(s, tabId, url, since, profile, read);
+  return tabId;
 }
 
 /** What the Reload control and ⌘R do: Look again where the tab's page has a kept reading (unless `plain`), else Reload. */

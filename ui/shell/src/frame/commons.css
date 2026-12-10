@@ -1,0 +1,82 @@
+/* Standing in the Commons, the flat fallback (Labs, frame/Commons.tsx). Drawn in the stage in place of the columns, never over
+   the window: the pane in front is the real pane (its frame is placed over it like any pane's), the dial under it holds the
+   cards standing around you. Nearer cards are larger and brighter; cards behind you are dashed and quiet. */
+.cm {
+  position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-2); box-sizing: border-box;
+  padding: var(--sp-2) var(--sp-25) var(--sp-25); color: var(--ink); background: var(--desk);
+}
+.cm-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
+.cm-title { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.cm-place { color: var(--muted); font-size: var(--fs-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-grow { flex: 1; }
+.cm-seg { min-width: 0; margin: 0; border: 0; display: inline-flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--fill); }
+.cm-seg-btn {
+  min-height: var(--seg-h); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2);
+  font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+.cm-seg-btn[aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); }
+.cm-seg-btn:focus-visible, .cm-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.cm-btn {
+  display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-md);
+  background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+.cm-btn.primary { background: var(--accent-fill); color: var(--on-accent); }
+.cm-who { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; font-size: var(--fs-meta); color: var(--ink2); }
+.cm-who-word { color: var(--muted); }
+.cm-chip {
+  display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--peer-1) 16%, transparent); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--peer-1) 50%, transparent);
+}
+.cm-chip[data-kind="phone"] { background: var(--info-wash); box-shadow: inset 0 0 0 1px var(--info); }
+
+/* The pane in front: the real pane, filling the stage. Panes' own `.panes` is absolute in its box, so the stage holds it. */
+.cm-stage { position: relative; flex: 1; min-height: 0; }
+.cm-panes { border-radius: var(--r-lg); }
+.cm-empty { display: grid; place-items: center; height: 100%; color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+
+/* The dial: where everything stands around you, flattened. You face its middle. */
+.cm-dial {
+  min-width: 0; margin: 0; padding: 0; border: 0; position: relative; flex: none; height: 84px; overflow: hidden; border-radius: var(--r-lg); background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hair); touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none;
+}
+.cm-dial[data-dragging] { cursor: grabbing; }
+.cm-you { position: absolute; left: 50%; top: var(--sp-1); bottom: var(--sp-1); width: 2px; margin-left: -1px; border-radius: var(--r-pill); background: var(--accent); opacity: var(--op-soft); pointer-events: none; }
+.cm-card {
+  position: absolute; top: 50%; left: calc(var(--cm-x) * 100%); z-index: var(--cm-z, 0);
+  display: flex; align-items: center; gap: var(--sp-1); box-sizing: border-box; width: clamp(96px, 13%, 172px); padding: var(--sp-1) var(--sp-15);
+  border: 0; border-radius: var(--r-md); background: var(--raised); color: var(--ink); box-shadow: var(--card-shadow);
+  font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer;
+  transform: translate(-50%, -50%) scale(calc(0.78 + 0.22 * var(--cm-near)));
+  opacity: calc(0.5 + 0.5 * var(--cm-near));
+  transition: left var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease);
+}
+.cm-card[data-front] { opacity: 1; outline: 2px solid var(--accent); outline-offset: 0; }
+.cm-card[data-behind] { background: transparent; box-shadow: inset 0 0 0 1px var(--hair3); outline: 1px dashed var(--hair3); outline-offset: -1px; }
+.cm-card[data-beyond] { opacity: var(--op-dim); }
+.cm-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* One half of a card: a pane's icon (or the picture Zoom out to the desk took of its page) and its name. A split pair's card
+   holds two halves side by side with a seam between them, and stands wider. */
+.cm-half { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 1 1 0; }
+.cm-card.pair { width: clamp(176px, 24%, 320px); }
+.cm-card.pair .cm-half + .cm-half { padding-left: var(--sp-1); box-shadow: inset 1px 0 0 var(--hair3); }
+.cm-card-pic { flex: none; width: 44px; height: 28px; object-fit: cover; object-position: top; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--hair); background: var(--fill); }
+.cm-card-text { display: grid; min-width: 0; }
+.cm-card-app { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-card-tab, .cm-card-where { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-card-where { margin-left: auto; font-size: var(--fs-micro); }
+
+.cm-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-25); }
+.cm-turn { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink2); }
+.cm-turn input { width: min(320px, 40vw); accent-color: var(--accent); }
+.cm-say { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.cm-legend { margin: 0; font-size: var(--fs-meta); color: var(--muted); }
+
+/* No swing while dragging (the card follows the pointer), across the seam behind you, or with motion reduced: a jump. */
+.cm-dial[data-dragging] .cm-card, .cm-card.jump, .cm[data-still] .cm-card { transition: none; }
+:root[data-motion="reduced"] .cm-card { transition: none; }
+@media (prefers-reduced-motion: reduce) { .cm-card { transition: none; } }
+@media (forced-colors: active) {
+  .cm-card, .cm-chip { forced-color-adjust: auto; border: 1px solid CanvasText; }
+  .cm-card[data-front] { border-color: Highlight; }
+  .cm-card-pic { forced-color-adjust: none; }
+}

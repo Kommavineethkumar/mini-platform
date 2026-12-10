@@ -138,11 +138,18 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
   };
   const [modelError, setModelError] = useState("");
   const [mutationError, setMutationError] = useState<string | null>(null);
-  const [closeReview, setCloseReview] = useState<string | null>(null);
+  const [closeReview, showCloseReview] = useState<string | null>(null);
+  const currentCloseReview = useRef<string | null>(null);
+  const setCloseReview = (value: string | null) => {
+    currentCloseReview.current = value;
+    showCloseReview(value);
+  };
   const [uncertainClose, setUncertainClose] = useState<string | null>(null);
   const operating = useRef(false);
   const viewIsCurrent = useRef<() => boolean>(() => false);
   const [attempt, setAttempt] = useState(0);
+  const handoffKey = JSON.stringify(readRef(params));
+  const previousHandoffKey = useRef(handoffKey);
   useEffect(() => {
     let live = true;
     const originalScope = scopeKey(mini);
@@ -155,11 +162,16 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
       setCloseReview(null); setUncertainClose(null);
       setState({ error: "The active project changed. Reopen the handoff from Portal." });
     });
+    if (previousHandoffKey.current !== handoffKey) {
+      previousHandoffKey.current = handoffKey;
+      setInstruction("");
+    }
+    setModels(null); setChoice(""); setModelError("");
     setState({}); setMutationError(null); setCloseReview(null); setUncertainClose(null);
     void loadHandoffPreview(mini, params).then((data) => { if (current()) setState({ data }); },
       (e) => { if (current()) setState({ error: e instanceof Error ? e.message : "Could not open the accepted handoff." }); });
     return () => { live = false; off(); };
-  }, [mini, params, attempt]);
+  }, [mini, params, handoffKey, attempt]);
 
   async function change(action: "prepare" | "cancel") {
     const data = state.data, current = viewIsCurrent.current;
@@ -179,6 +191,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
       const confirmed = action === "prepare" ? next?.instruction === text
         : reply?.preparation === null && reply.canceledSuccessorId === data.preparation?.successorId;
       if (!confirmed) throw new Error("Portal did not confirm this change.");
+      setModels(null); setChoice(""); setModelError("");
       setState({ data: { ...data, preparation: next } });
       if (action === "prepare") setInstruction("");
     } catch {
@@ -191,7 +204,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
     const data = state.data, current = viewIsCurrent.current, step = data?.preparation;
     if (!current() || operating.current || !data) return;
     if (action === "close" && (!data.supportsCloseUnconfirmed || step?.state !== "unconfirmed"
-      || closeReview !== step.successorId || mutationError !== null)) return;
+      || currentCloseReview.current !== step.successorId || mutationError !== null)) return;
     operating.current = true; setWorking(true); setCloseReview(null);
     try {
       const ref = scopedRef(mini, params);

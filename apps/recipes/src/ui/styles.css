@@ -190,6 +190,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-checks { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 220px; overflow: auto; }
 .rc-sub { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .rc-err { color: var(--danger-ink); font-size: 12.5px; }
+.rc-ask { margin: 0; border: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.rc-ask legend { padding: 0; }
+.rc-ask ul { margin: 0; padding-left: var(--sp-4); }
 
 /* Sidebar view */
 .rc-side { height: 100%; display: flex; flex-direction: column; background: var(--side); }
@@ -221,3 +224,6 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 @media (prefers-reduced-motion: reduce) { .rc-card, .rc-day, .rc-side .item { transition: none; } }
 :root[data-motion="reduced"] :is(.rc-card, .rc-day, .rc-side .item) { transition: none; }
 @media (forced-colors: active) { .rc-card, .rc-steps li, .rc-prompt, .rc-day, .rc-kind, .rc-side .item { border: 1px solid CanvasText; box-shadow: none; } .rc-steps li:not(:last-child)::after { background: CanvasText; } }
+
+/* Long unbroken text (a URL in a description, a long input name) wraps inside a sheet instead of running past its edge. */
+.mini-sheet .dh .tt, .mini-sheet .dh .st, .mini-sheet .lbl, .mini-sheet .hint { overflow-wrap: anywhere; }

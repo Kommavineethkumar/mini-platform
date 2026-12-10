@@ -79,15 +79,15 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Team board"); } catch { /* not hosted */ } }, []);
 
-  const add = async () => {
-    const title = text.trim();
+  const add = async (draft: string) => {
+    const title = draft.trim();
     if (!scope.active || !title || submission.current || !meId || !canWrite) return;
     submission.current = true;
     setAdding(true);
     try {
       await api.createTask({ title, assignee: userAddress(meId) });
       if (!scope.active) return;
-      setText("");
+      setText(current => current === draft ? "" : current);
       mini.ui.toast("Task added.");
       void load();
     } catch (e) { if (scope.active) mini.ui.toastError(explain(e)); }
@@ -113,7 +113,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => {
               if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat) return;
               e.preventDefault();
-              void add();
+              void add(e.currentTarget.value);
             }} />
         </div>
       )}

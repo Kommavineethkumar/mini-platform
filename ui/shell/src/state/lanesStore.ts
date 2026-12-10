@@ -8,7 +8,7 @@
 // that are already open side by side through `replaceLayout` (one step of Undo layout change; views that leave the screen
 // stay open as hidden columns), and a Browser tab that shares a view with another item of the lane moves into a view of its
 // own, as Kin's "Open beside" does. With the lab off every action does nothing and Rooms draws as it always did.
-import { computed } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import { announce } from "./announce";
 import { columnSlots, findItem, type Mode, type ViewItem } from "./layout";
 import { BROWSER_APP } from "./labs";
@@ -17,8 +17,9 @@ import {
   addLane, laneBeside, laneOf, moveLane, moveToLane, newLanes, openedWords, pickSideBySide, removeLane, renameLane, showLanes, sideBySideLayout, sortIntoLanes,
   MAX_LANES, type LaneGroup, type RoomLanes,
 } from "./lanes";
-import { isPrivate, roomRows, type Room } from "./rooms";
-import { currentRoom, roomEntries, roomsState, updateRoom } from "./roomsStore";
+import { peekLanes, peekName, type PeekItem, type RoomPeek } from "./lanesPeek";
+import { addMember, isPrivate, refKey, roomOfEntry, roomRows, type Room } from "./rooms";
+import { currentRoom, enterRoom, roomEntries, roomsState, setRoomsState, updateRoom } from "./roomsStore";
 import { appName } from "./sidebar";
 import { keyOf, pilesOf, type SbEntry } from "./sidebarModel";
 import { tabAdoptParams } from "./tabDrop";
@@ -61,6 +62,7 @@ function change(roomId: string, f: (l: RoomLanes) => RoomLanes, o: { words?: str
     toast(o.undo, {
       action: "Undo", ttl: LANES_UNDO_MS, icon: o.icon ?? "columns", undo: true,
       onAction: () => {
+        if (!labLanes.peek()) return; // The lab was turned off since: a toast still on screen must not change a room.
         // Only while the lanes are still the ones this change made.
         if (roomById(roomId)?.lanes !== after) { announce("The lanes changed since, so nothing was put back."); return; }
         updateRoom(roomId, (r) => {
@@ -199,9 +201,114 @@ export function openLane(roomId: string, laneId: string, activate: (e: SbEntry) 
   toast(words, {
     action: "Undo", ttl: LANES_UNDO_MS, icon: "columns", undo: true,
     onAction: () => {
+      if (!labLanes.peek()) return;
       if (shownCols() !== after) { announce("The panes changed since, so nothing was put back."); return; }
       if (undoLayout()) announce("Panes put back as they were.");
     },
   });
+  return true;
+}
+
+// ---------------------------------------------------------------- a hallway tab dropped onto a lane
+
+/**
+ * A tab from outside the room (the hallway, or another room's row) dropped onto one of its lanes: it goes into the room and
+ * that lane in one move, the same as dropping it on the room and then moving it to the lane, in one write and one toast whose
+ * Undo takes both back. Before `beforeKey` (an item shown in the lane) or at its end; `shown` is the lane's items as shown.
+ * A private tab is refused, as Rooms refuses it. An item already in the room just changes lane.
+ */
+export function dropIntoLane(roomId: string, e: SbEntry, laneId: string, beforeKey: string | null = null, shown: readonly string[] = []): boolean {
+  if (!labLanes.peek()) return false;
+  if (isPrivate(e)) { announce("Private tabs are not kept in rooms"); return false; }
+  const s0 = roomsState.peek();
+  const room = s0.rooms.find((r) => r.id === roomId);
+  const lane = room ? lanesFor(room).lanes.find((l) => l.id === laneId) : undefined;
+  if (!room || !lane) return false;
+  const k = keyOf(e);
+  // Already one of the room's items: only the lane changes.
+  if (roomOfEntry(s0.rooms, e)?.id === roomId) return moveItemToLane(roomId, e, laneId, beforeKey, shown);
+  const now = Date.now();
+  const s1 = addMember(s0, roomId, e, now);
+  if (!s1.rooms.find((r) => r.id === roomId)?.members.some((m) => refKey(m) === k)) return false;
+  const lanesBefore = room.lanes;
+  const lanesAfter = moveToLane(lanesFor(room), k, laneId, beforeKey, shown);
+  const s2 = { ...s1, rooms: s1.rooms.map((r) => (r.id === roomId ? { ...r, lanes: lanesAfter, updatedAt: Math.max(now, r.updatedAt) } : r)) };
+  // The room it was taken out of, if any (a row from another room), to put back with Undo while that room is unchanged.
+  const fromBefore = s0.rooms.find((r) => r.id !== roomId && s1.rooms.find((x) => x.id === r.id) !== r) ?? null;
+  const fromAfter = fromBefore ? s2.rooms.find((r) => r.id === fromBefore.id) ?? null : null;
+  setRoomsState(s2);
+  const words = `Moved ${e.title} to ${room.name}, ${lane.name}.`;
+  announce(words);
+  toast(words, {
+    action: "Undo", ttl: LANES_UNDO_MS, icon: "columns", undo: true,
+    onAction: () => {
+      if (!labLanes.peek()) return;
+      const cur = roomById(roomId);
+      // Only while the room's lanes are still the ones this drop made and the tab is still in the room.
+      if (!cur || cur.lanes !== lanesAfter || !cur.members.some((m) => refKey(m) === k)) { announce("The room changed since, so nothing was put back."); return; }
+      const st = roomsState.peek();
+      setRoomsState({
+        ...st,
+        rooms: st.rooms.map((r) => {
+          if (r.id === roomId) {
+            const { lanes: _l, ...rest } = r;
+            const back = { ...rest, members: r.members.filter((m) => refKey(m) !== k), updatedAt: Math.max(Date.now(), r.updatedAt) };
+            return lanesBefore ? { ...back, lanes: lanesBefore } : back;
+          }
+          return fromBefore && r.id === fromBefore.id && r === fromAfter ? fromBefore : r;
+        }),
+      });
+      announce(fromBefore ? `${e.title} is back in ${fromBefore.name}.` : `${e.title} is back in the hallway.`);
+    },
+  });
+  return true;
+}
+
+// ---------------------------------------------------------------- a room you are not in, as lanes (read only)
+
+/** The room (not the one you are in) whose lanes are shown read only under the rooms list, or null. */
+export const lanesPeek = signal<string | null>(null);
+/** That room and its items in its lanes, or null (lab off, no such room, or it is the room you are in). */
+export const peekedLanes = computed<{ room: Room; peek: RoomPeek } | null>(() => {
+  const id = lanesPeek.value;
+  if (!id || !labLanes.value) return null;
+  const room = roomsState.value.rooms.find((r) => r.id === id);
+  if (!room || room.id === currentRoom.value?.id) return null;
+  const live = roomEntries.value;
+  return { room, peek: peekLanes(room, live, pilesOf(live, appName).piles) };
+});
+// Turning the lab off puts everything back; entering the room shown (or deleting it) closes it.
+effect(() => {
+  const id = lanesPeek.value;
+  if (id && (!labLanes.value || currentRoom.value?.id === id || !roomsState.value.rooms.some((r) => r.id === id))) lanesPeek.value = null;
+});
+
+/** Show a room you are not in as lanes (read only), or hide it when it is already shown. True when it is shown now. */
+export function togglePeek(roomId: string): boolean {
+  if (!labLanes.peek()) return false;
+  if (lanesPeek.peek() === roomId) { hidePeek(); return false; }
+  const room = roomById(roomId);
+  if (!room) return false;
+  if (room.id === currentRoom.peek()?.id) { announce(`You are in ${room.name}: its lanes are above.`); return false; }
+  lanesPeek.value = roomId;
+  const p = peekedLanes.peek()?.peek;
+  announce(p ? `${room.name} as lanes, read only: ${p.open} open, ${p.closed} not open` : `${room.name} as lanes, read only`);
+  return true;
+}
+export function hidePeek() { lanesPeek.value = null; }
+
+/**
+ * Open an item from a room you are not in: enter that room first (its arrangement comes back on screen as you left it),
+ * then bring the item to the front. An item that is not open now cannot be brought up: the room is entered and that is
+ * said. False when the room could not be entered.
+ */
+export function openPeekItem(roomId: string, item: PeekItem, activate: (e: SbEntry) => unknown = () => undefined): boolean {
+  if (!labLanes.peek()) return false;
+  const room = roomById(roomId);
+  if (!room || !enterRoom(roomId)) return false;
+  hidePeek();
+  const e = item.entry ? roomEntries.peek().find((x) => keyOf(x) === item.key) : undefined;
+  if (e) void activate(e);
+  else announce(`${peekName(item)} is not open now. Entered ${room.name}.`);
   return true;
 }

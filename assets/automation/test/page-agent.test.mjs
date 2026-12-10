@@ -81,6 +81,17 @@ test('snapshot has the contracted shape', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(s)).nodes.length, s.nodes.length);
 });
 
+test('with bounds asked for, a run of text is placed where its element is; without, it carries none', () => {
+  const { api } = page(FORM);
+  const placed = api.snapshot({ bounds: true }).nodes.filter((n) => n.role === 'text');
+  assert.ok(placed.length > 0);
+  for (const n of placed) {
+    assert.deepEqual(Object.keys(n.bounds).sort(), ['h', 'w', 'x', 'y']);
+    for (const v of Object.values(n.bounds)) assert.equal(Number.isFinite(v), true);
+  }
+  assert.equal(api.snapshot({}).nodes.some((n) => n.role === 'text' && 'bounds' in n), false);
+});
+
 test('implicit roles, names and states', () => {
   const s = page(FORM).api.snapshot({});
   assert.equal(byName(s, 'navigation', 'Main')?.role, 'navigation');
@@ -558,6 +569,17 @@ test('xray hold: armed, holding Option (Alt) alone shows the outlines until let 
   key('keydown', 'Alt'); await wait(420);
   assert.equal(boxes().length, 0, 'disarmed: holding shows nothing');
   key('keyup', 'Alt');
+  // A key-up that never arrives (focus lost, page hidden) must not leave the outlines on.
+  api.overlay({ xrayHold: true });
+  key('keydown', 'Alt'); await wait(420);
+  assert.equal(boxes().length, 1);
+  doc.dispatchEvent(new w.Event('blur'));
+  assert.equal(boxes().length, 0, 'losing focus ends it');
+  key('keydown', 'Alt'); await wait(420);
+  assert.equal(boxes().length, 1);
+  Object.defineProperty(doc, 'visibilityState', { value: 'hidden', configurable: true });
+  doc.dispatchEvent(new w.Event('visibilitychange'));
+  assert.equal(boxes().length, 0, 'hiding the page ends it');
   w.happyDOM.abort();
 });
 
@@ -648,6 +670,63 @@ test('anchor: the outline is renewed while its request waits, and a yes turns it
   api.anchor({ origin: 'https://shop.test', draw: true, key: 'mark:geolocation:r4' });
   assert.equal(layers().length, 1);
   assert.equal(api.anchor({ clear: true }).cleared, 1);
+  assert.equal(layers().length, 0);
+  w.happyDOM.abort();
+});
+
+test('anchor: an outline whose key starts with hold: holds the page around what asked while its request waits', async () => {
+  const html = `<!doctype html><body><button id="join">Join with camera</button><a id="other" href="#x">Other</a></body>`;
+  const { w, doc, api } = page(html);
+  // The layer's shadow root is closed; keep the roots it makes so the test can look inside (the page can't).
+  const roots = [];
+  const own = w.HTMLElement.prototype.attachShadow;
+  w.HTMLElement.prototype.attachShadow = function (init) { const r = own.call(this, init); roots.push(r); return r; };
+  doc.getElementById('join').getBoundingClientRect = () => ({ left: 10, top: 20, right: 130, bottom: 50, width: 120, height: 30, x: 10, y: 20 });
+  const press = (el) => { const e = new w.PointerEvent('pointerdown', { bubbles: true, composed: true, cancelable: true }); Object.defineProperty(e, 'isTrusted', { value: true }); el.dispatchEvent(e); return e; };
+  const layers = () => [...doc.documentElement.children].filter((e) => e.style.zIndex === '2147483647');
+  api.anchor({ arm: true });
+  // No prefix: the outline and its veil only, as before.
+  press(doc.getElementById('join'));
+  api.anchor({ origin: 'https://shop.test', pressedWithin: 1500, draw: true, key: 'r0' });
+  assert.equal(roots.at(-1).querySelectorAll('[data-hold]').length, 0);
+  api.anchor({ clear: true, key: 'r0' });
+  press(doc.getElementById('join'));
+  assert.equal(api.anchor({ origin: 'https://shop.test', pressedWithin: 1500, draw: true, key: 'hold:r1' }).kind, 'element');
+  const panes = [...roots.at(-1).querySelectorAll('[data-hold]')];
+  assert.equal(panes.length, 4, 'four panes around what asked');
+  for (const p of panes) assert.equal(p.style.pointerEvents, 'auto');
+  assert.deepEqual(panes.map((p) => [p.style.left, p.style.top, p.style.width, p.style.height]),
+    [['0px', '0px', '1024px', '16px'], ['0px', '54px', '1024px', '714px'], ['0px', '16px', '6px', '38px'], ['134px', '16px', '890px', '38px']]);
+  // A press on the held page goes no further, and is not remembered as the control the person used.
+  const seen = [];
+  doc.addEventListener('click', () => seen.push('click'));
+  doc.addEventListener('pointerdown', () => seen.push('pointerdown'));
+  const down = press(panes[0]);
+  const click = new w.MouseEvent('click', { bubbles: true, composed: true, cancelable: true });
+  panes[0].dispatchEvent(click);
+  assert.deepEqual(seen, []);
+  assert.equal(down.defaultPrevented, true);
+  assert.equal(click.defaultPrevented, true);
+  assert.equal(api.anchor({ origin: 'https://shop.test', pressedWithin: 1500 }).name, 'Join with camera', 'the held press named nothing new');
+  // The wheel goes through, so the page still scrolls.
+  let wheeled = false;
+  doc.addEventListener('wheel', () => { wheeled = true; });
+  panes[0].dispatchEvent(new w.WheelEvent('wheel', { bubbles: true, composed: true, cancelable: true }));
+  assert.equal(wheeled, true);
+  // Renewed under the same key, cleared under it, and a yes turns it into a mark that holds nothing.
+  assert.equal(api.anchor({ origin: 'https://shop.test', pressedWithin: 0, draw: true, key: 'hold:r1' }).renewed, true);
+  const m = api.anchor({ origin: 'https://shop.test', pressedWithin: 0, draw: true, key: 'mark:camera:hold:r1' });
+  assert.equal(m.marked, true);
+  assert.equal(layers().length, 1, 'the outline and its panes went with it');
+  assert.equal(layers()[0].style.pointerEvents, 'none');
+  assert.equal(roots.at(-1).querySelectorAll('[data-hold]').length, 0);
+  seen.length = 0;
+  doc.getElementById('other').dispatchEvent(new w.MouseEvent('click', { bubbles: true, composed: true }));
+  assert.deepEqual(seen, ['click'], 'the page takes clicks again');
+  assert.equal(api.anchor({ clear: true, key: 'mark:hold:r1' }).cleared, 1);
+  press(doc.getElementById('join'));
+  api.anchor({ origin: 'https://shop.test', pressedWithin: 1500, draw: true, key: 'hold:r2' });
+  assert.equal(api.anchor({ clear: true, key: 'hold:r2' }).cleared, 1);
   assert.equal(layers().length, 0);
   w.happyDOM.abort();
 });

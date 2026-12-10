@@ -14,6 +14,10 @@ export interface RemoteBootstrapMeta {
   via: "relay" | "direct";
 }
 
+import type { SayDigest } from "./sayland";
+import type { HandDigest } from "./remotehand";
+import type { RunCardDigest } from "./runcard";
+
 // ------------------------------------------------------------------ Shell <-> Host Sync
 
 export interface RemoteOpenView {
@@ -76,7 +80,9 @@ export interface ShellRemoteStatePayload {
 
 /** Emitted by `mini-host` as `Event { type: "remote.command", ... }` for the desktop or Relay shell to execute. */
 export type ShellRemoteCommand =
-  | { op: "focus_app"; appId: string; viewId?: string; slot?: string; params?: unknown; openIfClosed?: boolean; targetRelaySession?: string }
+  | { op: "focus_app"; appId: string; viewId?: string; slot?: string; params?: unknown; openIfClosed?: boolean; targetRelaySession?: string;
+      /** Set by the host, never by the sender: "paired" for a command taken from a paired phone, "host" for the host's own word. */
+      via?: "paired" | "host" }
   | { op: "open_view"; appId: string; viewId?: string; slot?: string; params?: unknown; targetRelaySession?: string }
   | { op: "set_relay_follow"; relaySession: string; enabled: boolean; activeAppId?: string | null }
   | { op: "activity_action"; key: string; action: string }
@@ -275,6 +281,21 @@ export interface RemoteSnapshot {
   agentRuns: RemoteAgentRun[];
   routines: RemoteRoutineInfo[];
   recentActivity: RemoteActivityRow[];
+  /**
+   * Say it, land it (Labs, `labs.sayland`): the Rooms digest the Mac's shell publishes while the lab is on. Not on the wire as
+   * such: `normalizeSnapshot` takes it out of `shell.statusItems` (as `SAYLAND_STATUS`) so the top bar never shows it.
+   */
+  sayland?: SayDigest | null;
+  /**
+   * Phone as a remote hand (Labs, `labs.remotehand`): the Mac's answer to this phone's last remote click, published while the lab is
+   * on there (its presence is how the phone knows to show the Hand tab). Taken out of `shell.statusItems` (as `REMOTEHAND_STATUS`).
+   */
+  remotehand?: HandDigest | null;
+  /**
+   * The run on the phone (Labs, `labs.runcard`): a pinned card for each running Agent run, published by the Mac while the lab is on
+   * there (title, pane or app, step titles and progress only). Taken out of `shell.statusItems` (as `RUNCARD_STATUS`).
+   */
+  runcard?: RunCardDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands

@@ -167,6 +167,7 @@ pub fn line_from_agent(a: &mini_store::ExternalAgent) -> TrustLine {
         session: None,
         ended_at: None,
         agent_ids: None,
+        vouch: None,
     }
 }
 

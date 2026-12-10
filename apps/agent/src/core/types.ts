@@ -1044,6 +1044,12 @@ export interface WaitResult {
    * Ignored for any other status, or when `result` is present (the result is what ran).
    */
   execution?: "not_run";
+  /**
+   * Stain (labs): with `execution: "not_run"`, the input the approval covers when the host rewrote the request while it
+   * waited (the person swapped a page's address for one of theirs on the card, `actions.invoke/swap`). The caller invokes
+   * with this input, not the one it first sent: the approval is bound to it, and the first input would ask again.
+   */
+  input?: Record<string, unknown>;
   note?: string;
 }
 
@@ -1616,7 +1622,14 @@ export interface ChildJob {
   delivered: boolean;
 }
 export interface Run { childJobs?: ChildJob[] }
-export interface RunOptions { childDepth?: number; childRootRunId?: string }
+export interface RunOptions {
+  childDepth?: number;
+  childRootRunId?: string;
+  /** Shortened outputs of the parent run that this sub-agent's task names, which it may read back with read_output. */
+  outputRefs?: string[];
+  /** For a sub-agent: the parent's calls whose results were shortened (call key to full text), so the child is not shown one again. */
+  spilledCalls?: ReadonlyMap<string, string>;
+}
 export interface AgentPlatform {
   statPath?(path: string): Promise<{ kind?: string }>;
   asyncChildren?: boolean;
@@ -1797,6 +1810,8 @@ export interface AgentPlatform { work?: WorkAssignPort }
 
 /** Prompt 35: what a run that went through a context review actually sent, left out, or why it did not start. */
 export interface Run { consumedContext?: import("./context-review").ConsumedContext }
+/** Customs (labs): what a run in a Room was given when it started, by where each thing is kept (core/customs-carried.ts). Counts only. */
+export interface Run { carrying?: import("./customs-carried").Carrying }
 
 /** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
 export interface Run { unresolved?: string[] }

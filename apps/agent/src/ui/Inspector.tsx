@@ -7,7 +7,7 @@ import { ChildJobCards } from "./parts";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), and the open bot's health.
 import { Button, Dialog, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
 import { chatKinFrom } from "./sidebar";
@@ -250,7 +250,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
             c.mini.context.workspace, c.mini.context.project])} observe={() => c.previewTaskGraphProgress(graph.id)} />
       )}
       {savedProgress}
-      {plan && <PlanCard plan={plan} busy={s.session.running} onApprovePlan={(mode) => void c.approvePlan(mode).catch(fail)} onRevisePlan={(feedback) => void c.revisePlan(feedback).catch(fail)} />}
+      {plan && <PlanCard key={JSON.stringify([conv?.id, plan.id])} plan={plan} busy={s.session.running} onApprovePlan={(mode) => void c.approvePlan(mode).catch(fail)} onRevisePlan={(feedback) => void c.revisePlan(feedback).catch(fail)} />}
       {todo.length > 0 && <div>{head("Checklist")}<TodoList items={todo} /></div>}
     </>
   );
@@ -491,6 +491,24 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
 export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgroundTasks" | "set">; run: Run }) {
   const latest = useRef(run);
   latest.current = run;
+  const live = useRef(true);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const stopping = useRef(new Set<string>());
+  const [, repaint] = useState(0);
+  const stopKey = (id: string) => JSON.stringify([run.id, id]);
+  const stop = async (taskId: string) => {
+    const key = stopKey(taskId);
+    const current = () => live.current && latest.current.id === run.id;
+    if (!current() || stopping.current.has(key) || !latest.current.bgTasks?.some(task => task.taskId === taskId && task.state === "running")) return;
+    stopping.current.add(key);
+    repaint(n => n + 1);
+    try { await c.refreshBackgroundTasks(latest.current, taskId); }
+    catch (e) { if (current()) c.set({ error: errText(e) }); }
+    finally {
+      stopping.current.delete(key);
+      if (live.current) repaint(n => n + 1);
+    }
+  };
   const running = run.bgTasks?.some(task => task.state === "running");
   useEffect(() => {
     if (!running) return;
@@ -510,7 +528,9 @@ export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgr
   return <section aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
     <div><code>{task.command}</code> · {task.state}</div>
     <pre style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>
-    {task.state === "running" && <Button size="sm" onClick={() => void c.refreshBackgroundTasks(run, task.taskId).catch(e => c.set({ error: errText(e) }))}>Kill</Button>}
+    {task.state === "running" && <Button size="sm" disabled={stopping.current.has(stopKey(task.taskId))} onClick={() => void stop(task.taskId)}>
+      {stopping.current.has(stopKey(task.taskId)) ? "Stopping…" : "Kill"}
+    </Button>}
   </div>)}</section>;
 }
 

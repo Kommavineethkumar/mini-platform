@@ -2,12 +2,14 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
+import { handPressing } from "@mini/types/remoteHand";
 import { PREVIEW } from "../state/packPreview";
+import { noteWindowCall } from "../state/windowCalls";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
 
 /** `GET /usage`: Mini's own suggestion counters, and whether suggestions are allowed at all (`proactive`: the organization's `dashboard.proactive`). */
@@ -598,7 +600,8 @@ export const api = {
 
   // actions, grants, rules, requests, activity
   actions: () => req<ActionInfo[]>("GET", "/api/v1/actions?context=current"),
-  invoke: (r: InvokeRequest) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r),
+  // The invocation id is noted (only the id), so Activity can tell this window's calls from a terminal's (state/windowCalls.ts).
+  invoke: (r: InvokeRequest) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r).then((res) => { noteWindowCall(res?.invocation); return res; }),
   uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
   grants: (app?: string) => req<Grant[]>("GET", `/api/v1/grants${q({ app })}`),
   revokeGrant: (id: string) => req("DELETE", `/api/v1/grants/${id}`),
@@ -612,6 +615,11 @@ export const api = {
     const include = [opts.includeBlocks ? "blocks" : "", opts.includeEnded ? "ended" : ""].filter(Boolean).join(",");
     try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${include ? `?include=${include}` : ""}`); }
     catch (e) { if ((e as { status?: number })?.status === 404) { trustUnsupported = true; return null; } throw e; }
+  },
+  /** Stain's own health check (Labs "Stain"): the last 30 days of stained cards on this device, counts only. An older host (404): `null`. */
+  stainStats: async (): Promise<StainStats | null> => {
+    try { return await req<StainStats>("GET", "/api/v1/trust/stain-stats"); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
   },
   /** Every line as `mini-trust.v1` JSON from the host (spec 6.10, TRUST-HOST.md Part 6). An older host without it (404): `null`. */
   trustExport: async (): Promise<TrustExport | null> => {
@@ -661,8 +669,9 @@ export const api = {
   forgiveLeash: (lineId: string, body: LeashForgiveBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/forgive`, body),
   requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
   /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
-  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island") =>
-    req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}) }),
+  /** `seenSwaps`: how many Stain swaps the surface showed (`seenSwapsOf`); the host takes a yes on a swapped send only with it. */
+  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island", seenSwaps?: number) =>
+    req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}), ...(seenSwaps !== undefined ? { seenSwaps } : {}) }),
   mcpServers: () => req<McpServersResponse>("GET", "/api/v1/mcp/servers"),
   /** Agent IDs (Labs): the issuer, the documents to publish and the recent grants. */
   agentIds: () => req<AgentIdsStatus>("GET", "/api/v1/mcp/agent-ids"),
@@ -796,4 +805,39 @@ export const api = {
   switchEngine: (to: string, migrate = true) => req<SwitchResult>("POST", "/api/v1/engines/switch", { engine: to, copyCookies: migrate }),
 };
 
+/**
+ * Phone as a remote hand (labs `remotehand`; @mini/types/remoteHand), the last of the shell's checks: while a click from the paired
+ * phone's cursor is being dispatched in this window, no host call it sets off may answer yes to the agent or change what the agent
+ * may do (a grant, a rule, a trust line, a leash, an install, an MCP server, a model provider), nor delete a rule, an MCP server or an
+ * app. A request may still be answered no (`decide` with `deny`). The shell's own verdict refuses such controls before any press;
+ * this holds even if one slips past it.
+ */
+export class HandHeldError extends Error {
+  constructor() { super("That needs your hand on the Mac."); this.name = "HandHeldError"; }
+}
+const HAND_HELD = [
+  "decide", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
+  "confirmInstall", "mcpPut", "mcpAction", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
+] as const satisfies readonly (keyof typeof api)[];
+for (const k of HAND_HELD) {
+  const call = api[k] as (...a: unknown[]) => Promise<unknown>;
+  (api as Record<string, unknown>)[k] = (...a: unknown[]) =>
+    handPressing(globalThis.document) && !(k === "decide" && a[1] === "deny") ? Promise.reject(new HandHeldError()) : call(...a);
+}
+
 export type Api = typeof api;
+
+/**
+ * Labs Stain: how many times the person swapped an address on this waiting send, as the surface shows it now. A swap rewrites
+ * the send, so the host takes a yes only from a surface that passes the same count (`decide`'s `seenSwaps`).
+ */
+export function seenSwapsOf(r: { detail?: unknown }): number | undefined {
+  const n = (r.detail as { stainSwaps?: unknown } | undefined)?.stainSwaps;
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** `api.decide` for a request a surface shows: it passes the Stain swaps that surface showed, and nothing more when there are none. */
+export function decideShown(r: { id: string; detail?: unknown }, decision: Decision, limits?: unknown): Promise<ApprovalRequest> {
+  const n = seenSwapsOf(r);
+  return n === undefined ? api.decide(r.id, decision, limits) : api.decide(r.id, decision, limits, undefined, undefined, undefined, n);
+}

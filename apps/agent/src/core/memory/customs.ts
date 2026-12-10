@@ -28,12 +28,30 @@ export interface CustomsStop {
    */
   itemId: string;
   /**
-   * Absent: one note. `results`: what this chat got in that Room (core/customs-results.ts): `count` tool results, and
-   * `replies` assistant replies made there (absent when none; `count` may then be 0).
+   * Absent: one note. `results`: what this chat got in that Room (core/customs-results.ts): `count` tool results,
+   * `replies` assistant replies made there and `messages` the person's own messages typed there (each absent when none;
+   * `count` may then be 0).
    */
   kind?: "results";
   count?: number;
   replies?: number;
+  messages?: number;
+}
+
+/** "2 tool results, 1 reply and 1 of your messages": what a stop or a press counts, in words. Empty when nothing. */
+export function keptWords(m: { results?: number; replies?: number; messages?: number }): string {
+  const n = (v: number | undefined) => Math.max(0, v ?? 0);
+  const parts = [
+    n(m.results) ? (n(m.results) === 1 ? "1 tool result" : `${n(m.results)} tool results`) : "",
+    n(m.replies) ? (n(m.replies) === 1 ? "1 reply" : `${n(m.replies)} replies`) : "",
+    n(m.messages) ? `${n(m.messages)} of your messages` : "",
+  ].filter(Boolean);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
+}
+
+/** How many things a stop for results names in all (tool results, replies and the person's messages). */
+function keptTotal(stop: Pick<CustomsStop, "count" | "replies" | "messages">): number {
+  return (stop.count ?? 1) + (stop.replies ?? 0) + (stop.messages ?? 0);
 }
 
 /** One stop per note, and one per other Room's results, in a run. */
@@ -77,33 +95,37 @@ export function wordMatch(question: ReadonlySet<string>, text: string): { words:
 export const CUSTOMS_ACTIONS = ["agent.memory.recall.v1", "agent.memory.files.v1"] as const;
 
 /** The text the run gets instead of the content. Names the Room (the person's own), never the note. */
-export function customsNote(stop: Pick<CustomsStop, "roomName">): string {
+export function customsNote(stop: Pick<CustomsStop, "roomName">, hallway = false): string {
   const where = stop.roomName ? `another room (${stop.roomName})` : "another room";
-  return `Something matching this is kept in ${where}. Ask the person to bring it here.`;
+  // The hallway (round twenty-four): nothing is brought into it, so the person can only ask in that Room.
+  return hallway
+    ? `Something matching this is kept in ${where}. The hallway reads only what belongs to no room, so suggest the person ask in that room.`
+    : `Something matching this is kept in ${where}. Ask the person to bring it here.`;
 }
 
 /** The chip's line under the step. */
-export function customsChipText(stop: Pick<CustomsStop, "roomName" | "kind" | "count" | "replies">): string {
+export function customsChipText(stop: Pick<CustomsStop, "roomName" | "kind" | "count" | "replies" | "messages">): string {
   if (stop.kind === "results") {
     const replies = Math.max(0, stop.replies ?? 0);
-    const results = replies && stop.count === 0 ? 0 : Math.max(1, stop.count ?? 1);
+    const messages = Math.max(0, stop.messages ?? 0);
+    const results = (replies || messages) && stop.count === 0 ? 0 : Math.max(1, stop.count ?? 1);
     const where = stop.roomName ?? "another room";
-    const parts = [results ? (results === 1 ? "1 tool result" : `${results} tool results`) : "", replies ? (replies === 1 ? "1 reply" : `${replies} replies`) : ""].filter(Boolean);
-    const one = results + replies === 1;
-    const from = results && replies ? "from" : results ? "read in" : "written in";
-    return `${parts.join(" and ")} ${from} ${where} ${one ? "stays" : "stay"} there. The agent did not see ${one ? "it" : "them"}.`;
+    const one = results + replies + messages === 1;
+    const kinds = [results, replies, messages].filter((x) => x > 0).length;
+    const from = kinds > 1 ? "from" : results ? "read in" : "written in";
+    return `${keptWords({ results, replies, messages })} ${from} ${where} ${one ? "stays" : "stay"} there. The agent did not see ${one ? "it" : "them"}.`;
   }
   return stop.roomName ? `Kept in ${stop.roomName}. The agent did not see it.` : "Kept in another room. The agent did not see it.";
 }
 
 /** The chip's first button. */
-export function bringLabel(stop: Pick<CustomsStop, "kind" | "count" | "replies">): string {
-  return stop.kind === "results" && (stop.count ?? 1) + (stop.replies ?? 0) > 1 ? "Bring them into this room" : "Bring it into this room";
+export function bringLabel(stop: Pick<CustomsStop, "kind" | "count" | "replies" | "messages">): string {
+  return stop.kind === "results" && keptTotal(stop) > 1 ? "Bring them into this room" : "Bring it into this room";
 }
 
 /** The press that walls what was brought across in this room again (round thirteen): "Send it back to Client Birch". */
-export function sendBackLabel(stop: Pick<CustomsStop, "kind" | "count" | "replies" | "roomName">): string {
-  const what = (stop.count ?? 1) + (stop.replies ?? 0) > 1 ? "them" : "it";
+export function sendBackLabel(stop: Pick<CustomsStop, "kind" | "count" | "replies" | "messages" | "roomName">): string {
+  const what = keptTotal(stop) > 1 ? "them" : "it";
   return stop.roomName ? `Send ${what} back to ${stop.roomName}` : `Send ${what} back`;
 }
 
@@ -112,16 +134,18 @@ const NOTE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** A stop from untrusted storage (a run record read back). Anything malformed is no stop. */
 export function cleanStop(raw: unknown): CustomsStop | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const r = raw as { room?: unknown; roomName?: unknown; itemId?: unknown; kind?: unknown; count?: unknown; replies?: unknown };
+  const r = raw as { room?: unknown; roomName?: unknown; itemId?: unknown; kind?: unknown; count?: unknown; replies?: unknown; messages?: unknown };
   if (typeof r.room !== "string" || !NOTE_ID.test(r.room) || typeof r.itemId !== "string" || !NOTE_ID.test(r.itemId)) return undefined;
   if (r.kind !== undefined && r.kind !== "results") return undefined;
   // eslint-disable-next-line no-control-regex
   const name = typeof r.roomName === "string" ? r.roomName.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_ROOM_NAME) : "";
   const base = { room: r.room, ...(name ? { roomName: name } : {}), itemId: r.itemId };
   if (r.kind !== "results") return base;
-  const replies = typeof r.replies === "number" && Number.isInteger(r.replies) && r.replies > 0 ? Math.min(r.replies, 9999) : 0;
-  const count = typeof r.count === "number" && Number.isInteger(r.count) && (r.count > 0 || (r.count === 0 && replies > 0)) ? Math.min(r.count, 9999) : 1;
-  return { ...base, kind: "results", count, ...(replies ? { replies } : {}) };
+  const some = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? Math.min(v, 9999) : 0);
+  const replies = some(r.replies);
+  const messages = some(r.messages);
+  const count = typeof r.count === "number" && Number.isInteger(r.count) && (r.count > 0 || (r.count === 0 && replies + messages > 0)) ? Math.min(r.count, 9999) : 1;
+  return { ...base, kind: "results", count, ...(replies ? { replies } : {}), ...(messages ? { messages } : {}) };
 }
 
 /**
@@ -166,7 +190,8 @@ export function customsAsk(actionId: string, input: unknown): { query?: string; 
 /** What the Memory sheet shows on a note the person brought across. */
 export function broughtWords(item: Pick<MemoryItem, "brought">): string | undefined {
   if (!item.brought) return undefined;
-  return item.brought.fromName ? `Brought from ${item.brought.fromName}` : "Brought from another room";
+  const from = item.brought.fromName ? `Brought from ${item.brought.fromName}` : "Brought from another room";
+  return item.brought.edited ? `${from}, edited` : from;
 }
 
 /** The longest customs note the person can send across, in characters. */

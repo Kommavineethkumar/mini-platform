@@ -1,5 +1,5 @@
 // Board templates: choosing one for the organisation, a workspace or a board, and saving a board's setup as a new one.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Chip, Dialog, ErrorNote, Icon, Select, Skeleton } from "@mini/kit";
 import { explain } from "./core";
@@ -40,7 +40,7 @@ export function useTemplates(api: BoardApi) {
 }
 
 /** One template as a tile: its columns in order and its fields. */
-function Tile({ t, selected, onPick, busy }: { t: Template; selected: boolean; onPick: () => void; busy: boolean }) {
+function Tile({ t, selected, onPick, busy, disabled }: { t: Template; selected: boolean; onPick: () => void; busy: boolean; disabled: boolean }) {
   return (
     <div class={`tpl${selected ? " sel" : ""}`}>
       <div class="tpl-head">
@@ -52,7 +52,7 @@ function Tile({ t, selected, onPick, busy }: { t: Template; selected: boolean; o
       <div class="tpl-fields" aria-label="Fields">
         {t.fields.length === 0 ? <span class="muted">No custom fields</span> : t.fields.map((f) => <Chip key={f.id}>{f.name}</Chip>)}
       </div>
-      <Button size="sm" kind={selected ? "primary" : ""} onClick={onPick} disabled={busy}>{busy ? "Applying…" : "Use this template"}</Button>
+      <Button size="sm" kind={selected ? "primary" : ""} onClick={onPick} disabled={disabled}>{busy ? "Applying…" : "Use this template"}</Button>
     </div>
   );
 }
@@ -68,42 +68,81 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
   const [resetBelow, setResetBelow] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [ask, setAsk] = useState<{ id: string; name: string; moves: { board: string; column: string; tasks: number }[]; first: string } | null>(null);
-
-  const run = async (id: string, moveTasks: boolean) => {
+  type Apply = Parameters<BoardApi["applyTemplate"]>[1];
+  type Review = { id: string; name: string; options: Apply; moves: { board: string; column: string; tasks: number }[]; first: string };
+  const [ask, setAsk] = useState<Review | null>(null);
+  const review = useRef<Review | null>(null);
+  const writing = useRef(false);
+  const selectionVersion = useRef(0);
+  const shownVersion = selectionVersion.current;
+  const retireReview = () => { review.current = null; setAsk(null); };
+  const edit = (update: () => void) => {
+    if (writing.current) return;
+    selectionVersion.current++;
+    retireReview();
+    update();
+  };
+  const target = targetOf(board, level);
+  const scope = useMemo(() => ({}), [api, target.workspaceId, target.projectId]);
+  const activeScope = useRef<object>();
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+    setAsk(null);
+    return () => { activeScope.current = undefined; review.current = null; };
+  }, [scope]);
+  const run = async (id: string, options: Apply) => {
+    if (activeScope.current !== scope || writing.current) return;
+    const version = selectionVersion.current;
+    const current = () => activeScope.current === scope && version === selectionVersion.current;
+    writing.current = true;
+    retireReview();
     setBusy(id); setProblem(null);
     try {
-      await api.applyTemplate(id, { ...targetOf(board, level), moveTasks, resetBelow: level !== "project" && resetBelow ? true : undefined });
-      setAsk(null);
+      await api.applyTemplate(id, options);
+      if (!current()) return;
       mini.ui.toast("Template applied");
       onApplied();
     } catch (e) {
+      if (!current()) return;
       const d = columnsInUse(e);
-      if (d && !moveTasks) {
+      if (d && !options.moveTasks) {
         const name = list?.find((t) => t.id === id)?.name ?? "That template";
-        setAsk({ id, name, moves: (d.boards ?? []).map((b) => ({ board: b.board, column: b.column, tasks: b.tasks })), first: d.boards?.[0]?.firstColumn ?? "the first column" });
+        const next = { id, name, options, moves: (d.boards ?? []).map((b) => ({ board: b.board, column: b.column, tasks: b.tasks })), first: d.boards?.[0]?.firstColumn ?? "the first column" };
+        review.current = next;
+        setAsk(next);
       } else setProblem(explain(e));
-    } finally { setBusy(null); }
+    } finally {
+      writing.current = false;
+      setBusy(null);
+    }
+  };
+  const start = (id: string) => {
+    if (shownVersion !== selectionVersion.current || review.current) return;
+    void run(id, { ...target, moveTasks: false, resetBelow: level !== "project" && resetBelow ? true : undefined });
+  };
+  const confirm = (selected: Review) => {
+    if (review.current !== selected) return;
+    void run(selected.id, { ...selected.options, moveTasks: true });
   };
 
   if (choices.length === 0) return <div class="muted">Only an admin can choose a template.</div>;
   return (
     <div class={`tpl-picker${compact ? " compact" : ""}`}>
       <div class="tpl-level">
-        <Select<SettingsLevel> label="Use it for" value={level} onChange={setLevel} options={choices} width={compact ? "100%" : 360} />
-        {level !== "project" && <Checkbox checked={resetBelow} onChange={setResetBelow} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
+        <Select<SettingsLevel> label="Use it for" value={level} disabled={busy !== null} onChange={value => edit(() => setLevel(value))} options={choices} width={compact ? "100%" : 360} />
+        {level !== "project" && <Checkbox checked={resetBelow} disabled={busy !== null} onChange={value => edit(() => setResetBelow(value))} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
       </div>
       {error && <ErrorNote error={error} />}
       {!list && !error && <div class="tpl-grid"><Skeleton height={120} radius={10} /><Skeleton height={120} radius={10} /></div>}
       {list && (
         <div class="tpl-grid">
-          {list.map((t) => <Tile key={t.id} t={t} selected={board.template === t.id} busy={busy === t.id} onPick={() => void run(t.id, false)} />)}
+          {list.map((t) => <Tile key={t.id} t={t} selected={board.template === t.id} busy={busy === t.id} disabled={busy !== null || !!ask} onPick={() => start(t.id)} />)}
         </div>
       )}
       {problem && <ErrorNote error={problem} />}
       {ask && (
-        <Dialog title="Move tasks to a column that exists?" width={420} onClose={() => setAsk(null)}
-          footer={<><Button onClick={() => setAsk(null)}>Cancel</Button><Button kind="primary" disabled={busy !== null} onClick={() => void run(ask.id, true)}>Move tasks and apply</Button></>}>
+        <Dialog title="Move tasks to a column that exists?" width={420} onClose={retireReview}
+          footer={<><Button onClick={retireReview}>Cancel</Button><Button kind="primary" disabled={busy !== null} onClick={() => confirm(ask)}>Move tasks and apply</Button></>}>
           <span>{ask.name} does not have {ask.moves.length === 1 ? "this column" : "these columns"}, and tasks are in {ask.moves.length === 1 ? "it" : "them"}:</span>
           <ul class="plain">{ask.moves.map((m, i) => <li key={i}><b>{m.column}</b> on {m.board}: {m.tasks} {m.tasks === 1 ? "task" : "tasks"}</li>)}</ul>
           <span class="muted">They move to {ask.first}, keeping their order. Nothing is deleted, and field values are kept.</span>
@@ -144,27 +183,39 @@ export function ChooseTemplateCard({ api, board, can, onDone }: { api: BoardApi;
 export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; board: Board; onClose: () => void }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const latest = useRef({ name: "", description: "" });
+  const writing = useRef(false);
   const [saving, setSaving] = useState(false);
+  const changeName = (name: string) => { if (!writing.current) { latest.current.name = name; setName(name); } };
+  const changeDescription = (description: string) => { if (!writing.current) { latest.current.description = description; setDescription(description); } };
+  const close = () => { if (!writing.current) onClose(); };
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
-    if (!name.trim() || saving) return;
+    const name = latest.current.name.trim();
+    const description = latest.current.description.trim();
+    if (!name || writing.current) return;
+    writing.current = true;
     setSaving(true); setError(null);
     try {
-      await api.saveTemplate(name.trim(), description.trim() || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
-      mini.ui.toast(`Saved as "${name.trim()}"`);
+      await api.saveTemplate(name, description || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
+      mini.ui.toast(`Saved as "${name}"`);
       onClose();
-    } catch (e) { setError(explain(e)); setSaving(false); }
+    } catch (e) { setError(explain(e)); writing.current = false; setSaving(false); }
   };
   return (
-    <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={!name.trim() || saving}>{saving ? "Saving…" : "Save template"}</Button></>}>
+    <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={close}
+      footer={<><Button onClick={close} disabled={saving}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={!name.trim() || saving}>{saving ? "Saving…" : "Save template"}</Button></>}>
       <div>
         <label class="lbl" for="tpl-name">Name</label>
-        <input id="tpl-name" class="inp" value={name} maxLength={60} ref={focusOnMount} placeholder="e.g. Design requests" onInput={(e) => setName((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") void save(); }} />
+        <input id="tpl-name" class="inp" value={name} maxLength={60} ref={focusOnMount} placeholder="e.g. Design requests" readOnly={saving} onInput={(e) => changeName(e.currentTarget.value)} onKeyDown={(e) => {
+          if (e.defaultPrevented || e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          if (!e.repeat) void save();
+        }} />
       </div>
       <div>
         <label class="lbl" for="tpl-desc">Description (optional)</label>
-        <input id="tpl-desc" class="inp" value={description} maxLength={200} placeholder="What it is for" onInput={(e) => setDescription((e.target as HTMLInputElement).value)} />
+        <input id="tpl-desc" class="inp" value={description} maxLength={200} placeholder="What it is for" readOnly={saving} onInput={(e) => changeDescription(e.currentTarget.value)} />
       </div>
       <ErrorNote error={error} />
     </Dialog>

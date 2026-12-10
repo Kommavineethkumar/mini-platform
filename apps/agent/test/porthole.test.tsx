@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readSettings } from "../src/core/settings";
 import type { Run, Step } from "../src/core/types";
 import { Composer } from "../src/ui/parts";
-import { ENDED_KEEP_MS, cardRun } from "../src/ui/Porthole";
+import { ENDED_KEEP_MS, STOP_RETRY_MS, cardRun } from "../src/ui/Porthole";
 import { PEEK_GAP_MS, currentStep, hostOf, lastPicture, phaseOf, picturesOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, verbFor, wakeOf } from "../src/ui/portholeModel";
 
 const step = (o: Partial<Step> & { id: string }): Step => ({ kind: "tool", title: "Working", status: "ok", startedAt: 1_000, ...o } as Step);
@@ -200,6 +200,26 @@ describe("Porthole in the composer", () => {
     expect(calls).toEqual(["stop"]);
     expect(q(".ph-status").textContent).toBe("Stopping…");
     expect((root.querySelector(".ph-stop") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("lets Stop be pressed again when the run is still going after a while", async () => {
+    vi.useFakeTimers();
+    const { c, state, calls } = setup({ labsPorthole: true }, async () => ({ status: "denied" }));
+    await show(c, state(running(browsing())));
+    await act(() => { (root.querySelector(".ph-stop") as HTMLButtonElement).click(); });
+    expect((root.querySelector(".ph-stop") as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(STOP_RETRY_MS + 100); });
+    expect((root.querySelector(".ph-stop") as HTMLButtonElement).disabled).toBe(false);
+    await act(() => { (root.querySelector(".ph-stop") as HTMLButtonElement).click(); });
+    expect(calls).toEqual(["stop", "stop"]);
+  });
+
+  it("with Shades on too, the card alone says what the run is doing (one status line, one card Stop)", async () => {
+    const { c, state } = setup({ labsPorthole: true, labsShades: true }, async () => ({ status: "denied" }));
+    await show(c, state(running(browsing())));
+    expect(root.querySelectorAll(".ph-status").length).toBe(1);
+    expect(root.querySelectorAll(".ph-stop").length).toBe(1);
+    expect(root.querySelector(".ag-shade-now")).toBeNull();
   });
 
   it("shows a live picture of the run's own tab, asked once with the run's id", async () => {

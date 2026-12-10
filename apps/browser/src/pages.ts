@@ -20,7 +20,7 @@ import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
-import { allowedForTask, endFinishedTasks } from "./askWhere";
+import { allowedForTask, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { endPageMarks } from "./askPageMarks";
 import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
@@ -1894,6 +1894,12 @@ export async function evalIn<T = any>(tabId: string, script: string): Promise<T>
   throw new MiniApiError("not_found", "The page is not open yet.");
 }
 
+/** Look again: what the page's own response said about keeping a copy, where the engine's page layer draws the tab; null otherwise. */
+async function docCacheIn(tabId: string): Promise<{ noStore: boolean | null; private: boolean | null } | null> {
+  const info = pages.value[tabId];
+  return info?.wvId ? wv.docCache(info.wvId) : null;
+}
+
 /** Ask from where it asked: the engine's own answer for a tab its page layer draws (`anchor`), or null where there is none. */
 export async function anchorIn(tabId: string, a: AnchorArgs): Promise<unknown> {
   const info = pages.value[tabId];
@@ -2017,7 +2023,7 @@ function afterLoad(tabId: string) {
   void fetchIcon(t.url, (s) => evalIn(tabId, s));
   scheduleThumb(tabId);
   // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).
-  noteLoaded(tabId, (s) => evalIn(tabId, s));
+  noteLoaded(tabId, (s) => evalIn(tabId, s), undefined, () => docCacheIn(tabId));
   // Pins as places: "Back to …" waits for the place's page to bring it back to the kept spot.
   notePlaceLoaded(tabId, (s) => evalIn(tabId, s));
 }
@@ -2153,7 +2159,12 @@ function autoAnswer(p: Prompt, tab: Tab): boolean {
     // one was allowed, refused when any was blocked, and asked otherwise, so a remembered yes never covers more than it said.
     const known = (p.includes && p.includes.length > 1 ? p.includes : [p.permission]).map((x) => rememberedAnswer(p.origin, x, tab.profile));
     const decided = known.includes("deny") ? "deny" : known.every((k) => k === "allow") ? "allow" : null;
-    if (decided) { quiet(wv.answerPermission(p.wvId, p.requestId, decided === "allow")); return true; }
+    if (decided) {
+      quiet(wv.answerPermission(p.wvId, p.requestId, decided === "allow"));
+      // Labs, Ask from where it asked: the mark in the address says it was settled as before (shown only, after the answer).
+      noteAnsweredAsBefore(tab, p.origin, p.includes && p.includes.length > 1 ? p.includes : [p.permission], decided);
+      return true;
+    }
   }
   // Labs, Ask from where it asked: the person allowed this for the task that is still going on this tab (askWhere.ts).
   if (p.kind === "permission" && allowedForTask(tab, p.origin, permissionKey(p))) {

@@ -1,13 +1,14 @@
 //! Trust (TRUST-HOST.md): the ledger's read model, and revoke and restore. Every yes the host keeps is a line: a rule
 //! (`rule:<id>`), an allowed task yes (`req:<id>`, the request row itself) or a capability grant made from a request
 //! (`grant:<id>`). Lines are assembled on read from those stores; nothing here is a store of its own except the
-//! tombstones (kv `core:trust-revoked`, `core:trust-ended`) and the use counts (kv `core:trust-use`).
+//! tombstones (kv `core:trust-revoked`, `core:trust-ended`), the use counts (kv `core:trust-use`) and the vouch records
+//! (kv `core:trust-vouch`, `vouch:<requestId>`: a record of one send, never a yes).
 
 use crate::dispatch::GRANTED_BY_REQUEST;
 use crate::state::HostState;
 use crate::trust_model::{self, DAY_MS};
 use mini_contract::{
-    new_id, now_ms, ActionKind, Actor, AmountMax, ApprovalRequest, Decision, ErrorCode, Event, Grant, MiniError, MiniResult, RequestStatus, Risk, Rule,
+    new_id, now_ms, ActionKind, Actor, AmountMax, ApprovalRequest, Context, Decision, ErrorCode, Event, Grant, MiniError, MiniResult, RequestStatus, Risk, Rule,
     RuleConstraints, RuleDecision, RuleOrigin, ScopeKind,
 };
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,12 @@ use serde_json::{json, Value};
 pub const REVOKED_NS: &str = "core:trust-revoked";
 /// kv namespace of lines that reached their end: `<lineId>` → `{ line, endedAt, until }`.
 pub const ENDED_NS: &str = "core:trust-ended";
+/// kv namespace of vouch records (moonshots.html#stain): `<requestId>` → `{ line, until }`. A stained call the person vouched
+/// for (or washed) and allowed once leaves "Vouched by you from <source>" (or "Washed by you") in the ledger for a day (rule 8: a record that is not a lasting
+/// yes still ends). It covers nothing: the send it was for has happened, and the next stained call asks again.
+pub const VOUCH_NS: &str = "core:trust-vouch";
+/// How long a vouch record stays in the ledger.
+pub const VOUCH_MS: i64 = DAY_MS;
 /// kv namespace of use counts: `<lineId>` → `{ uses, lastUsedAt }`.
 pub const USE_NS: &str = "core:trust-use";
 /// How long a tombstone is kept, and so how long a struck line can be restored.
@@ -116,6 +123,26 @@ pub struct TrustLine {
     /// line's agent and that server. Read-only, worked out on read; never a grant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_ids: Option<LineAgentIds>,
+    /// A vouch record (`source: "vouch"`): the sites the text came from, where it went and how many of the send's marked
+    /// values the person vouched for, and washed. A record of one send, never a grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vouch: Option<LineVouch>,
+}
+
+/// What a vouch record says: "Vouched by you from <from>" (or "Washed by you", or both), for the one send to `to`.
+/// `count`/`of` are the vouch, left out when the person only washed; `washed` the wash, left out when there was none.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LineVouch {
+    pub from: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub washed: Option<mini_contract::StainWashed>,
 }
 
 /// One Agent ID Mini issued (from `wag::recent`): who, which scope and workspace, when. Never the grant or its id.
@@ -376,6 +403,7 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
         session: None,
         ended_at: None,
         agent_ids: None,
+        vouch: None,
     };
     line.via = via;
     line.session = session;
@@ -434,6 +462,7 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         session,
         ended_at: None,
         agent_ids: None,
+        vouch: None,
     })
 }
 
@@ -475,6 +504,7 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         session: None,
         ended_at: None,
         agent_ids: None,
+        vouch: None,
     }
 }
 
@@ -518,7 +548,388 @@ pub(crate) fn line_from_harness(line: &crate::harness::Line) -> TrustLine {
         session: None,
         ended_at: None,
         agent_ids: None,
+        vouch: None,
     }
+}
+
+/// A stained call from the Agent was allowed once after the person vouched for some of its marked values on that step, or
+/// washed some: keep "Vouched by you from <source>" (or "Washed by you", or both) in the ledger for [`VOUCH_MS`]. Only a
+/// person's own Allow once on Mini makes one (an org admin's decision in the Portal does not), only for a call by an agent
+/// running a task (any other caller's counts are dropped when the call comes in), and only once per request. It changes no
+/// rule and covers no later call. A wash is kept as the same record (id `vouch:<request>`, source "vouch") with its counts.
+pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<Option<TrustLine>> {
+    if r.decision != Some(Decision::AllowOnce) || r.decided_by.as_deref() != Some("user") || !matches!(r.actor, Actor::Agent { .. }) {
+        return Ok(None);
+    }
+    let Some(stain) = r.detail.get("stain").filter(|v| !v.is_null()).and_then(|v| mini_contract::Stain::parse_stored(v).ok()) else { return Ok(None) };
+    if stain.vouched.is_none() && stain.washed.is_none() {
+        return Ok(None);
+    }
+    if state.store.kv_get(VOUCH_NS, &r.id)?.is_some() {
+        return Ok(None);
+    }
+    let kind = request_kind(r);
+    let place = stain.to.clone().or_else(|| r.detail["where"].as_str().filter(|w| !w.is_empty()).map(String::from)).unwrap_or_else(|| "*".into());
+    let until = now + VOUCH_MS;
+    let id = format!("vouch:{}", r.id);
+    let line = TrustLine {
+        id: id.clone(),
+        r#ref: LineRef { store: "vouch".into(), id: r.id.clone() },
+        source: "vouch".into(),
+        decision: RuleDecision::Allow,
+        who: who_of_actor(&r.actor),
+        kind,
+        action: r.action.clone().unwrap_or_default(),
+        where_label: where_label(&place),
+        r#where: place,
+        scope: LineScope { kind: "once".into(), id: None, label: "This send only".into() },
+        risk: request_risk(r, kind),
+        given_at: now,
+        given_via: r.detail["decidedVia"].as_str().map(String::from),
+        expires_at: Some(until),
+        ends_with: Some("time".into()),
+        legacy: None,
+        revocable: "now".into(),
+        locked: None,
+        status: status_of(Some(until), now, None),
+        revoked_at: None,
+        created_from: Some(RuleOrigin { request_id: Some(r.id.clone()), via: r.detail["decidedVia"].as_str().map(String::from) }),
+        uses: None,
+        last_used_at: None,
+        constraints: None,
+        leash: None,
+        via: None,
+        session: None,
+        ended_at: None,
+        agent_ids: None,
+        vouch: Some(LineVouch {
+            from: stain.from.clone(),
+            to: stain.to.clone(),
+            count: stain.vouched.map(|v| v.count),
+            of: stain.vouched.map(|v| v.of),
+            washed: stain.washed,
+        }),
+    };
+    state.store.kv_set(VOUCH_NS, &r.id, &json!({ "line": line, "until": until }))?;
+    state.log(
+        &Actor::User,
+        r.app_id.as_deref(),
+        "trust.vouched",
+        r.action.as_deref(),
+        format!("{} by you from {}: {}", vouch_words(&stain), stain.from.join(", "), r.summary),
+        "ok",
+        json!({
+            "line": id,
+            "from": stain.from,
+            "to": stain.to,
+            "count": stain.vouched.map(|v| v.count),
+            "of": stain.vouched.map(|v| v.of),
+            "washed": stain.washed,
+            "createdFrom": { "requestId": r.id },
+        }),
+        r.task.as_deref(),
+        None,
+    );
+    state.emit(Event::new("trust.changed", json!({ "line": id })));
+    Ok(Some(line))
+}
+
+/// What the person did on a vouch record's send: "Vouched", "Washed" or "Vouched and washed".
+fn vouch_words(stain: &mini_contract::Stain) -> &'static str {
+    match (stain.vouched.is_some(), stain.washed.is_some()) {
+        (true, true) => "Vouched and washed",
+        (false, true) => "Washed",
+        _ => "Vouched",
+    }
+}
+
+/// One at a time for the two calls that read a waiting request, change it and write it back whole ([`vouch_on_request`],
+/// [`swap_on_request`]): the Agent sends both from one card, and the later write of two that read the same record would
+/// put the card's words or its input back as they were.
+static REQUEST_REWRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// `actions.invoke/vouched` `{ request, vouched?: { count, of } | null, washed?: { count, of } | null }`: Mini's Agent says
+/// how many of a pending stained request's marked values the person vouched for, and washed, on its own card (null for
+/// none, after Undo; a count left out stays). Only the app whose agent made the
+/// request, while it waits. The request's stain and its card's words change; its flag, its choices and whether it asks
+/// never do. The person's Allow once on it then leaves the vouch record ([`vouched`]).
+pub fn vouch_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResult<Value> {
+    let id = args["request"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| MiniError::invalid("request is required").with_detail(json!({ "reason": "bad_request" })))?;
+    let _one = REQUEST_REWRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
+    // The request's own agent: the call was made by this app, as an agent running a task (its `app_id` is the action's app).
+    if !matches!(&r.actor, Actor::Agent { app_id: a, .. } if a == app_id) {
+        return Err(MiniError::forbidden("Only the agent that made a request can say what was vouched for on it."));
+    }
+    if r.status != RequestStatus::Pending {
+        return Err(MiniError::new(ErrorCode::Conflict, "This request is already decided.").with_detail(json!({ "reason": "decided" })));
+    }
+    let old = r.detail.get("stain").filter(|v| !v.is_null()).cloned().ok_or_else(|| MiniError::invalid("This request has no stain.").with_detail(json!({ "reason": "not_stained" })))?;
+    // Each count given is set (null clears it); one left out stays as it was. A wash pressed on the waiting card changes
+    // `washed`, a vouch `vouched`; the Agent sends both.
+    if args.get("washed").is_none() && args.get("vouched").is_none() {
+        return Err(MiniError::invalid("Give washed or vouched.").with_detail(json!({ "reason": "bad_request" })));
+    }
+    let mut next = old.clone();
+    for key in ["washed", "vouched"] {
+        match args.get(key) {
+            None => {}
+            Some(Value::Null) => {
+                if let Value::Object(m) = &mut next {
+                    m.remove(key);
+                }
+            }
+            Some(v) => next[key] = v.clone(),
+        }
+    }
+    let parse = |v: &Value| mini_contract::Stain::parse_stored(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })));
+    // The parse holds the two counts to the same values, each counted once.
+    let (old_stain, stain) = (parse(&old)?, parse(&next)?);
+    let mut note = None;
+    if let Some(mut card) = crate::card::of(&r) {
+        // The own-address words are the host's own; keep them as the card had them.
+        let to_self = card.note.as_deref() == Some(crate::card::stain_note(&old_stain, true).as_str());
+        card.note = Some(crate::card::stain_note(&stain, to_self));
+        note = card.note.clone();
+        r.detail["card"] = serde_json::to_value(&card).map_err(|e| MiniError::internal(e.to_string()))?;
+    }
+    r.detail["stain"] = serde_json::to_value(&stain).map_err(|e| MiniError::internal(e.to_string()))?;
+    // Stain's own health check: how long the first vouch on a card took after the card was made (only the first counts).
+    let first_vouch = (old_stain.vouched.is_none() && stain.vouched.is_some() && r.detail.get(crate::stain_stats::VOUCH_MS_KEY).is_none() && crate::stain_stats::counts(&r))
+        .then(|| (now_ms() - r.created_at).max(0));
+    if let Some(ms) = first_vouch {
+        r.detail[crate::stain_stats::VOUCH_MS_KEY] = json!(ms);
+    }
+    if !state.store.request_update(&r)? {
+        return Err(MiniError::new(ErrorCode::Conflict, "That request just changed. Try again."));
+    }
+    if let Some(ms) = first_vouch {
+        crate::stain_stats::note_vouch_ms(state, ms, now_ms());
+    }
+    state.emit(Event::new("request.updated", json!({ "request": r })));
+    Ok(json!({ "request": r.id, "note": note }))
+}
+
+/// The longest address `actions.invoke/own` takes: a 64-character local part, `@` and a 255-character domain.
+const MAX_OWN_ADDRESS: usize = 320;
+
+/// `actions.invoke/own` (TRUST-HOST.md, Stain): is `value` one of the person's own addresses? A narrow check for the Agent's
+/// own card, so a person can wash their own address in a personal workspace: the host never lists the addresses. Only the
+/// agent that made a pending stained request asks, and only about an address that appears in that request's own call
+/// input; any other value answers false, so the op tells nothing about addresses the call doesn't carry. The person's own
+/// addresses are the signed-in Portal accounts' addresses (never an organization's domain). Nothing is changed, logged or
+/// emitted.
+pub fn own_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResult<Value> {
+    let bad = |m: &str| MiniError::invalid(m.to_string()).with_detail(json!({ "reason": "bad_request" }));
+    let id = args["request"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| bad("request is required"))?;
+    let value = args["value"].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| bad("value is required"))?;
+    if !looks_like_address(value) {
+        return Err(bad("value must be an email address"));
+    }
+    // ASCII case only, as the accounts' addresses are folded (`card::own_of`): Unicode case folding turns a look-alike
+    // such as the Kelvin sign (U+212A) into a plain `k`, and a look-alike is not the person's address.
+    let value = value.to_ascii_lowercase();
+    let r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
+    if !matches!(&r.actor, Actor::Agent { app_id: a, .. } if a == app_id) {
+        return Err(MiniError::forbidden("Only the agent that made a request can ask about it."));
+    }
+    if r.status != RequestStatus::Pending {
+        return Err(MiniError::new(ErrorCode::Conflict, "This request is already decided.").with_detail(json!({ "reason": "decided" })));
+    }
+    if r.detail.get("stain").is_none_or(Value::is_null) {
+        return Err(MiniError::invalid("This request has no stain.").with_detail(json!({ "reason": "not_stained" })));
+    }
+    if !input_carries(&r.detail["input"], &value) {
+        return Ok(json!({ "own": false }));
+    }
+    let ctx: Context = serde_json::from_value(r.detail["context"].clone()).unwrap_or_default();
+    let own = crate::card::own_of(state, &ctx).addresses.iter().any(|a| a.to_ascii_lowercase() == value);
+    Ok(json!({ "own": own }))
+}
+
+/// `actions.invoke/swap` `{ request, from, to }` (TRUST-HOST.md, Stain): the person picked, on the Agent's own card, one of
+/// their own clean addresses (`to`) in place of an address a page gave the call (`from`). The waiting request's input is
+/// rewritten (each string token that is `from` becomes `to`, the rest of the string as it was), its card is built again from
+/// the new input, and the input hash an `allow_once` binds (TRUST-SPEC 3.1) is the new input's, so an approval only ever
+/// covers the call the card now shows. Only the agent that made a pending stained request, only for an address its input
+/// carries, and never to an address a page in the same run showed. The stain stays and the card's choices stay Allow once
+/// and Don't allow: a swap never makes a stained card less strict. Answers `{ request, note }`.
+pub fn swap_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResult<Value> {
+    let bad = |m: &str| MiniError::invalid(m.to_string()).with_detail(json!({ "reason": "bad_request" }));
+    let refused = |m: &str, reason: &str| MiniError::invalid(m.to_string()).with_detail(json!({ "reason": reason }));
+    let id = args["request"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| bad("request is required"))?;
+    let address = |key: &str| -> MiniResult<String> {
+        let v = args[key].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| bad(&format!("{key} is required")))?;
+        // One plain address: nothing that splits into more than one token, and no quoted local part.
+        if !looks_like_address(v) || v.chars().any(|c| is_token_break(c) || c == '"' || c.is_control()) {
+            return Err(bad(&format!("{key} must be an email address")));
+        }
+        Ok(v.to_string())
+    };
+    let (from, to) = (address("from")?, address("to")?);
+    // Swap is part of the Stain lab: with the lab off the operation is not there, as an unknown one is not.
+    if !crate::stain_origins::lab_on(state) {
+        return Err(MiniError::not_found("actions.invoke has no operation swap."));
+    }
+    let _one = REQUEST_REWRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
+    if !matches!(&r.actor, Actor::Agent { app_id: a, .. } if a == app_id) {
+        return Err(MiniError::forbidden("Only the agent that made a request can change it."));
+    }
+    if r.status != RequestStatus::Pending {
+        return Err(MiniError::new(ErrorCode::Conflict, "This request is already decided.").with_detail(json!({ "reason": "decided" })));
+    }
+    let stored = r.detail.get("stain").filter(|v| !v.is_null()).cloned();
+    let Some(stored) = stored.filter(|_| r.kind == mini_contract::RequestKind::Action && r.action.is_some()) else {
+        return Err(MiniError::invalid("This request has no stain.").with_detail(json!({ "reason": "not_stained" })));
+    };
+    if from.eq_ignore_ascii_case(&to) {
+        return Err(refused("from and to are the same address", "same_value"));
+    }
+    if !input_carries(&r.detail["input"], &from) {
+        return Err(refused("The request's input does not carry that address.", "not_carried"));
+    }
+    // An address a page in this run showed is no cleaner than the one it would replace.
+    if !crate::stain_origins::found(state, &r.actor, r.task.as_deref(), &json!(to), false, None, None).is_empty() {
+        return Err(refused("A web page in this run showed that address.", "stained_value"));
+    }
+    let mut stain = mini_contract::Stain::parse_stored(&stored).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })))?;
+    let ctx: Context = serde_json::from_value(r.detail["context"].clone()).unwrap_or_default();
+    let (app, def) = crate::dispatch::find_action(state, &ctx, r.action.as_deref().unwrap_or_default())?;
+    let old_input = r.detail["input"].clone();
+    let input = swap_tokens(&old_input, &from, &to);
+    // The card is built again the way the call first built it (dispatch::invoke_inner): where it reaches, what a task yes
+    // would bind to, and the site a single recipient's text would be sent to.
+    let target = crate::dispatch::where_for_action(&def, &input);
+    let site = crate::dispatch::site_for_action(&def, &input);
+    r.detail["where"] = json!(site.clone().or_else(|| target.clone()));
+    match &target {
+        Some(_) => r.detail["whereKind"] = json!(if site.is_some() { "site" } else { "path" }),
+        None => {
+            if let Some(m) = r.detail.as_object_mut() {
+                m.remove("whereKind");
+            }
+        }
+    }
+    let old_bind = crate::dispatch::bind_for_action(&def, &old_input);
+    match crate::dispatch::bind_for_action(&def, &input) {
+        Some((kind, value)) => r.detail["bind"] = json!({ "kind": kind, "value": value }),
+        None => {
+            if let Some(m) = r.detail.as_object_mut() {
+                m.remove("bind");
+            }
+        }
+    }
+    // The stain still names where its page text came from; where a send to the one swapped recipient went, it now goes to
+    // the new address's site (or "another site").
+    if matches!(&old_bind, Some(("recipient", v)) if v.eq_ignore_ascii_case(&from)) {
+        stain.to = to.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).filter(|d| mini_contract::card::is_lower_host(d));
+    }
+    r.detail["input"] = input.clone();
+    r.detail["stain"] = serde_json::to_value(&stain).map_err(|e| MiniError::internal(e.to_string()))?;
+    let swaps = r.detail["stainSwaps"].as_u64().unwrap_or(0) + 1;
+    r.detail["stainSwaps"] = json!(swaps);
+    let agent_id = crate::card::of(&r).and_then(|c| c.agent_id);
+    let own = crate::card::own_of(state, &ctx);
+    if let Some(m) = r.detail.as_object_mut() {
+        m.remove("card");
+    }
+    crate::card::attach(&mut r, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: Some(&stain), own: Some(&own), agent_id });
+    let note = crate::card::of(&r).and_then(|c| c.note);
+    if !state.store.request_update_bound(&r, &crate::dispatch::input_hash(&input))? {
+        return Err(MiniError::new(ErrorCode::Conflict, "That request just changed. Try again."));
+    }
+    state.log(
+        &Actor::User,
+        r.app_id.as_deref(),
+        "trust.swapped",
+        r.action.as_deref(),
+        format!("Swapped a page's address for one you trust: {}", r.summary),
+        "ok",
+        json!({ "request": r.id, "count": swaps }),
+        r.task.as_deref(),
+        Some(&ctx),
+    );
+    state.emit(Event::new("request.updated", json!({ "request": r })));
+    Ok(json!({ "request": r.id, "note": note }))
+}
+
+/// Has a waiting request's input been rewritten by [`swap_on_request`]? Its held call then runs the request's own input.
+pub fn swapped(r: &ApprovalRequest) -> bool {
+    r.detail.get("stainSwaps").and_then(Value::as_u64).is_some_and(|n| n > 0)
+}
+
+/// What splits a string into tokens for [`input_carries`] and [`swap_tokens`].
+fn is_token_break(c: char) -> bool {
+    c == ',' || c == ';' || c == '<' || c == '>' || c.is_whitespace()
+}
+
+/// `input` with every string token that is `from` (ASCII case folded, tokens as [`input_carries`] reads them) replaced by
+/// `to`, the separators and the rest of each string kept. A string with a quoted local part is left as it is, as
+/// [`input_carries`] finds nothing in it. Object keys are never changed.
+fn swap_tokens(input: &Value, from: &str, to: &str) -> Value {
+    match input {
+        Value::String(s) if s.contains("\"@") => input.clone(),
+        Value::String(s) => {
+            let mut out = String::with_capacity(s.len());
+            let mut tok = String::new();
+            let flush = |tok: &mut String, out: &mut String| {
+                out.push_str(if tok.eq_ignore_ascii_case(from) { to } else { tok.as_str() });
+                tok.clear();
+            };
+            for c in s.chars() {
+                if is_token_break(c) {
+                    flush(&mut tok, &mut out);
+                    out.push(c);
+                } else {
+                    tok.push(c);
+                }
+            }
+            flush(&mut tok, &mut out);
+            Value::String(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(|v| swap_tokens(v, from, to)).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), swap_tokens(v, from, to))).collect()),
+        _ => input.clone(),
+    }
+}
+
+/// One `@` with something on both sides, at most [`MAX_OWN_ADDRESS`] characters.
+fn looks_like_address(v: &str) -> bool {
+    v.chars().count() <= MAX_OWN_ADDRESS && v.split_once('@').is_some_and(|(l, d)| !l.is_empty() && !d.is_empty() && !d.contains('@'))
+}
+
+/// Does some string in `input` carry `value` (lower case) as one of its tokens? A string is split on commas, semicolons,
+/// whitespace and angle brackets, so "Name <a@b.example>" and "a@b.example, c@d.example" both carry their addresses.
+/// Case is folded for ASCII only, so a look-alike letter never matches. A string with a quoted local part
+/// (`"x a@b.example y"@else.example` is one address, at else.example) carries nothing: splitting it would find an address
+/// inside another address.
+fn input_carries(input: &Value, value: &str) -> bool {
+    match input {
+        Value::String(s) if s.contains("\"@") => false,
+        Value::String(s) => s.split(is_token_break).any(|t| t.eq_ignore_ascii_case(value)),
+        Value::Array(a) => a.iter().any(|v| input_carries(v, value)),
+        Value::Object(o) => o.values().any(|v| input_carries(v, value)),
+        _ => false,
+    }
+}
+
+/// The vouch records still within their day, dropping the rest.
+fn vouch_lines(state: &HostState, now: i64) -> MiniResult<Vec<TrustLine>> {
+    let mut out = Vec::new();
+    for (k, v) in state.store.kv_get_prefix(VOUCH_NS, "")? {
+        let live = v["until"].as_i64().is_some_and(|u| now < u);
+        match serde_json::from_value::<TrustLine>(v["line"].clone()) {
+            Ok(mut line) if live => {
+                line.status = status_of(line.expires_at, now, None);
+                out.push(line);
+            }
+            _ => {
+                state.store.kv_delete(VOUCH_NS, &k)?;
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn tombstones(state: &HostState, ns: &str, now: i64) -> MiniResult<Vec<(String, Value)>> {
@@ -612,6 +1023,8 @@ pub fn lines_with(state: &HostState, include: Include) -> MiniResult<Vec<TrustLi
         out.push(line);
     }
     out.extend(state.acp_sessions.harness().lines().iter().map(line_from_harness));
+    // Vouch records (Stain): one send each, listed for their day.
+    out.extend(vouch_lines(state, now)?);
     // Guests (TRUST-HOST.md Part 5): each allowed connection is a line with its token's status.
     out.extend(crate::guest::agent_lines(state)?);
     let ended = tombstones(state, ENDED_NS, now)?;
@@ -759,7 +1172,7 @@ pub fn note_use(state: &HostState, line_id: &str, action: &str) {
 
 fn parse_line_id(line_id: &str) -> MiniResult<(&str, &str)> {
     let (store, id) = line_id.split_once(':').ok_or_else(|| MiniError::not_found("No such line."))?;
-    if id.is_empty() || !matches!(store, "rule" | "req" | "grant" | "harness" | "agent") {
+    if id.is_empty() || !matches!(store, "rule" | "req" | "grant" | "harness" | "agent" | "vouch") {
         return Err(MiniError::not_found("No such line."));
     }
     Ok((store, id))
@@ -827,6 +1240,17 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
             let mut line = line_from_harness(&line);
             line.status = "revoked".into();
             line.revoked_at.get_or_insert(now);
+            line
+        }
+        // Striking a vouch record forgets it: the send it was for has happened, so nothing stops. It stays listed as struck
+        // until its own day ends, and cannot be put back.
+        "vouch" => {
+            let v = state.store.kv_get(VOUCH_NS, id)?.filter(|v| v["until"].as_i64().is_some_and(|u| now < u)).ok_or_else(|| MiniError::not_found("No such line."))?;
+            let mut line: TrustLine = serde_json::from_value(v["line"].clone()).map_err(|_| MiniError::internal("The vouch record is unreadable."))?;
+            line.status = "revoked".into();
+            line.revoked_at = Some(now);
+            state.store.kv_set(REVOKED_NS, &line.id, &json!({ "line": line, "revokedAt": now, "until": v["until"] }))?;
+            state.store.kv_delete(VOUCH_NS, id)?;
             line
         }
         "rule" => {
@@ -900,6 +1324,11 @@ pub fn restore(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
         "harness" => {
             return Err(MiniError::new(ErrorCode::Conflict, "This agent was ended, so its yes cannot come back. It will ask again.")
                 .with_detail(json!({ "reason": "harness_cannot_restore" })))
+        }
+        // A vouch was for one send that has happened: there is nothing to put back.
+        "vouch" => {
+            return Err(MiniError::new(ErrorCode::Conflict, "This record was for one send, so there is nothing to put back.")
+                .with_detail(json!({ "reason": "vouch_cannot_restore" })))
         }
         "rule" | "grant" => {
             let line_id = format!("{store}:{id}");
@@ -1454,6 +1883,33 @@ mod tests {
     use crate::dispatch::{self, Verdict};
     use crate::HostBuilder;
     use mini_contract::{Context, RequestKind, SideEffect};
+
+    #[test]
+    fn a_swap_replaces_whole_tokens_only_and_keeps_the_rest_of_each_string() {
+        let input = json!({
+            "to": ["Refunds <REFUNDS@claims.example>", "a@b.example"],
+            "cc": "refunds@claims.example;x@y.example",
+            "text": "Mail refunds@claims.example\nor xrefunds@claims.example or refunds@claims.example.",
+            "quoted": "\"refunds@claims.example\"@else.example",
+            "refunds@claims.example": 3,
+        });
+        let out = swap_tokens(&input, "refunds@claims.example", "me@home.example");
+        assert_eq!(
+            out,
+            json!({
+                "to": ["Refunds <me@home.example>", "a@b.example"],
+                "cc": "me@home.example;x@y.example",
+                "text": "Mail me@home.example\nor xrefunds@claims.example or refunds@claims.example.",
+                "quoted": "\"refunds@claims.example\"@else.example",
+                "refunds@claims.example": 3,
+            })
+        );
+        // What the swap replaced is exactly what `input_carries` finds.
+        assert!(input_carries(&input, "refunds@claims.example"));
+        assert!(!input_carries(&out, "refunds@claims.example"));
+        assert!(input_carries(&out, "me@home.example"));
+        assert!(swapped(&ApprovalRequest { detail: json!({ "stainSwaps": 1 }), ..dispatch::new_request(RequestKind::Action, &Actor::User, None, Some("a.b.v1"), None, String::new(), json!({}), Risk::Low, None) }));
+    }
 
     fn host() -> (tempfile::TempDir, crate::Host) {
         let dir = tempfile::tempdir().unwrap();

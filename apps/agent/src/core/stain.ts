@@ -9,7 +9,8 @@
 // after normalising (invisible characters dropped, NFKC, whitespace collapsed); email addresses are matched case-blind.
 // Everything is bounded: the table keeps the newest text and forgets the oldest. Pure, no I/O.
 import type { TrustStain } from "@mini/types";
-import type { RiskClass } from "./types";
+import { amountFields, amountOf, amountsIn, lookupKeys, recordKeys, sameAmount } from "./stain-amount";
+import type { ModelMessage, RiskClass } from "./types";
 
 /** The shortest span that counts as a stained value: shorter text is too likely to appear anywhere. */
 export const MIN_SPAN = 12;
@@ -31,7 +32,26 @@ export interface StainMatch {
   value: string;
   /** Where in the call's input it sits (`to`, `body`, `recipients.0`). */
   field: string;
+  /**
+   * The page text around the value, as the agent read it (for Vouch: the person finds the exact text in its source and
+   * ticks it, moonshots.html#stain). Left out when the table no longer holds that text. Shown on the Agent's own card only,
+   * never sent to the host.
+   */
+  page?: StainSource;
 }
+
+/** A short piece of page text with the stained value in it: `before` + `text` + `after`, each normalised. */
+export interface StainSource {
+  /** Words before the value ("… " first when cut). */
+  before: string;
+  /** The value as the page wrote it (an address may differ in case from the call's). */
+  text: string;
+  /** Words after the value (" …" last when cut). */
+  after: string;
+}
+
+/** Characters of page text kept on each side of a value for its source. */
+export const SOURCE_SIDE = 90;
 
 /** The flag a call gets when it would send stained text. Plain words in `text`; the rest is for a card that shows more. */
 export interface StainFlag {
@@ -56,6 +76,14 @@ const INVISIBLE = /­|͏|؜|ᅟ|ᅠ|឴|឵|᠎|[​-‏]|[‪-‮]|[⁠-⁯]|�
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const SPLIT = /[\s<>"'`()[\]{},;|]+/;
 const TRIM = /^[.:!?*#]+|[.:!?*,]+$/g;
+
+/** Whether text holds an email address (the shared global pattern is left as it was found). */
+function hasAddress(text: string): boolean {
+  EMAIL.lastIndex = 0;
+  const yes = EMAIL.test(text);
+  EMAIL.lastIndex = 0;
+  return yes;
+}
 
 /** Text as the matcher sees it: invisible characters gone, compatibility forms folded, whitespace collapsed. */
 export function normalizeStain(text: string): string {
@@ -141,13 +169,24 @@ export class StainTable {
       if (budget <= 0) break;
       const t = normalizeStain(raw.length > budget ? raw.slice(0, budget) : raw);
       budget -= t.length;
-      if (t.length < MIN_ADDRESS) continue;
+      // Amounts ("€22", "22.00 EUR") are values too, however short (./stain-amount.ts).
+      const amounts = amountsIn(t);
+      for (const a of amounts) {
+        for (const key of recordKeys(a)) {
+          if (this.tokens.has(key)) continue;
+          this.tokens.set(key, origin);
+          added++;
+        }
+      }
+      if (t.length < MIN_ADDRESS && !amounts.length) continue;
       for (const tok of stainTokens(t)) {
         if (this.tokens.has(tok)) continue;
         this.tokens.set(tok, origin);
         added++;
       }
-      if (t.length >= MIN_SPAN) {
+      // Strings of MIN_SPAN and up are kept whole (for verbatim copies and a value's source); a shorter one only when it
+      // holds an address, so the address can still be shown in its page text for Vouch.
+      if (t.length >= MIN_SPAN || hasAddress(t) || amounts.length) {
         this.texts.push({ origin, text: t });
         this.textChars += t.length;
         added++;
@@ -172,6 +211,57 @@ export class StainTable {
     return undefined;
   }
 
+  /**
+   * The page text around a stained value, newest page first, from the same origin: undefined when the table no longer holds
+   * it (the oldest text is forgotten first), or for a value cut short on the card. An address is found case-blind.
+   */
+  sourceOf(value: string, origin: string): StainSource | undefined {
+    const n = normalizeStain(value);
+    // An amount is found by what it says: the page may have written "€22" where the call says "22 EUR". A bare number (an
+    // amount field's) is looked for as text first, so a long number token keeps its own source.
+    const money = amountOf(n, true);
+    if (money?.cur) return this.amountSource(money, origin);
+    const asText = this.textSource(n, origin);
+    return asText ?? (money ? this.amountSource(money, origin) : undefined);
+  }
+
+  /** The page text around an amount the same as `money`, newest page first, from the same origin. */
+  private amountSource(money: Parameters<typeof sameAmount>[0], origin: string): StainSource | undefined {
+    for (let i = this.texts.length - 1; i >= 0; i--) {
+      const t = this.texts[i];
+      if (!t || t.origin !== origin) continue;
+      const a = amountsIn(t.text).find((x) => sameAmount(x, money));
+      if (a) return sourceAround(t.text, a.at, a.len);
+    }
+    return undefined;
+  }
+
+  /** The page text around a value found verbatim (an address case-blind). */
+  private textSource(n: string, origin: string): StainSource | undefined {
+    if (n.length < MIN_ADDRESS || n.length > MAX_WHOLE_CHECK || n.endsWith("…")) return undefined;
+    const blind = n.includes("@");
+    const want = blind ? n.toLowerCase() : n;
+    for (let i = this.texts.length - 1; i >= 0; i--) {
+      const t = this.texts[i];
+      if (!t || t.origin !== origin) continue;
+      const hay = blind ? t.text.toLowerCase() : t.text;
+      const at = hay.indexOf(want);
+      // Lower-casing can change a string's length; only take a hit that lines up with the page's own text.
+      if (at < 0 || (blind && t.text.slice(at, at + n.length).toLowerCase() !== want)) continue;
+      return sourceAround(t.text, at, n.length);
+    }
+    return undefined;
+  }
+
+  /** The origin of an amount, if a page showed the same amount (./stain-amount.ts). */
+  private originOfAmount(a: Parameters<typeof lookupKeys>[0]): string | undefined {
+    for (const key of lookupKeys(a)) {
+      const o = this.tokens.get(key);
+      if (o) return o;
+    }
+    return undefined;
+  }
+
   /** Stained values inside a call's input. At most one match per field and value, at most 20 in all. */
   find(input: unknown, opts: FindOptions = {}): StainMatch[] {
     if (!this.tokens.size && !this.texts.length) return [];
@@ -186,13 +276,20 @@ export class StainTable {
       out.push({ origin, value: short(value), field: field || "input" });
     };
     const check = (field: string, n: string, depth: number): void => {
-      if (n.length < MIN_ADDRESS) return;
-      const whole = this.originOfValue(n);
+      const whole = n.length < MIN_ADDRESS ? undefined : this.originOfValue(n);
       // A stained URL under `linksOk` is a link the page offered: no match, and nothing inside it to check.
       if (whole) {
         if (!(opts.linksOk && isUrl(n))) hit(field, n, whole);
         return;
       }
+      // An amount a page showed, however short, as the call writes it.
+      if (!isUrl(n)) {
+        for (const a of amountsIn(n)) {
+          const o = this.originOfAmount(a);
+          if (o) hit(field, n.slice(a.at, a.at + a.len), o);
+        }
+      }
+      if (n.length < MIN_ADDRESS) return;
       for (const tok of stainTokens(n)) {
         if (isUrl(tok)) {
           const o = this.originOfValue(tok);
@@ -214,8 +311,105 @@ export class StainTable {
       check(field, n, 0);
       if (out.length >= 20) break;
     }
+    // A bare number in an amount field (`amount: 22`, with `currency: "EUR"` beside it or not) is an amount too.
+    for (const f of amountFields(input)) {
+      const o = this.originOfAmount(f.amount);
+      if (o) hit(f.field, f.value, o);
+    }
     return out;
   }
+}
+
+// ---------------------------------------------------------------- page text the model still sees from earlier turns
+//
+// The table lives with a task, but the model's history does not: a follow-up message in the same chat, or a run resumed
+// after a reload, starts a new table while the model can still read the pages of earlier turns and copy from them. So a
+// new task first reads the page text that is still in its chat's history, as Mini wrapped it for the model
+// (`wrapUntrusted` in ./guard.ts), and keeps it with its site. This only marks more text, never less: text Mini can't
+// place stays as it was.
+
+/**
+ * Characters of tool results a new task reads back from the history, newest first: more than a model's context holds, so
+ * nothing the model can still see is left out, while a very long chat costs a bounded read.
+ */
+export const MAX_HISTORY_CHARS = 2_000_000;
+
+/** A web result as the model read it: `<untrusted source="…" action="…">`, Mini's notice, `---`, the page's text. */
+const BLOCK = /<untrusted source="([^"]*)"[^>\n]*>\n([\s\S]*?)\n<\/untrusted>/g;
+const JSON_ESCAPE: Record<string, string> = { n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\", "/": "/" };
+
+/** The page text of a block body: after Mini's notice line, parsed back from JSON where it still parses. */
+function blockContent(body: string): unknown {
+  const cut = body.indexOf("\n---\n");
+  const text = cut >= 0 ? body.slice(cut + 5) : body;
+  if (/^\s*[[{"]/.test(text)) {
+    try {
+      const v: unknown = JSON.parse(text);
+      if (typeof v === "string" || isRecord(v) || Array.isArray(v)) return v;
+    } catch {
+      /* a shortened result: read it as text below */
+    }
+  }
+  // JSON cut short for the model still has its escapes: undo the common ones so a copied sentence matches again.
+  return text.replace(/\\u([0-9a-fA-F]{4})/g, (_m, h: string) => String.fromCharCode(Number.parseInt(h, 16))).replace(/\\(["\\/nrt])/g, (_m, c: string) => JSON_ESCAPE[c] ?? c);
+}
+
+/** The web results inside a model-visible text, each with its site. Only Mini's own outer blocks: a page can't close one early. */
+export function untrustedBlocks(text: string): { source: string; content: unknown }[] {
+  const out: { source: string; content: unknown }[] = [];
+  for (const m of String(text ?? "").matchAll(BLOCK)) out.push({ source: m[1] ?? "", content: blockContent(m[2] ?? "") });
+  return out;
+}
+
+/** The texts of the tool results in a history (where Mini puts web results), oldest first. */
+function toolResultTexts(history: readonly ModelMessage[]): string[] {
+  const out: string[] = [];
+  for (const msg of history ?? []) {
+    if (msg?.role !== "user" || !Array.isArray(msg.content)) continue;
+    for (const b of msg.content) {
+      if (b?.type !== "tool_result") continue;
+      if (typeof b.content === "string") out.push(b.content);
+      else if (Array.isArray(b.content)) for (const c of b.content) if (c?.type === "text" && typeof c.text === "string") out.push(c.text);
+    }
+  }
+  return out;
+}
+
+/**
+ * Read the page text still in a chat's history into the table, with the site each came from, so a value the model copies
+ * from an earlier turn is found as it would be in the turn that read it. Newest text first up to MAX_HISTORY_CHARS, recorded
+ * oldest first (the table forgets the oldest). Returns the spans added.
+ */
+export function recordHistory(table: StainTable, history: readonly ModelMessage[]): number {
+  const texts = toolResultTexts(history).filter((t) => t.includes("<untrusted "));
+  const picked: string[] = [];
+  let chars = 0;
+  for (let i = texts.length - 1; i >= 0 && chars < MAX_HISTORY_CHARS; i--) {
+    const t = texts[i];
+    if (t === undefined) continue;
+    picked.unshift(t);
+    chars += t.length;
+  }
+  let added = 0;
+  for (const t of picked) for (const b of untrustedBlocks(t)) added += table.record(b.source, b.content);
+  return added;
+}
+
+/** `SOURCE_SIDE` characters of text on each side of `text[at, at + len)`, cut at a space where there is one. */
+function sourceAround(text: string, at: number, len: number): StainSource {
+  let start = Math.max(0, at - SOURCE_SIDE);
+  let end = Math.min(text.length, at + len + SOURCE_SIDE);
+  if (start > 0) {
+    const sp = text.indexOf(" ", start);
+    start = sp >= 0 && sp < at ? sp + 1 : at;
+  }
+  if (end < text.length) {
+    const sp = text.lastIndexOf(" ", end);
+    end = Math.max(sp, at + len);
+  }
+  const before = text.slice(start, at);
+  const after = text.slice(at + len, end);
+  return { before: start > 0 ? `… ${before}` : before, text: text.slice(at, at + len), after: end < text.length ? `${after} …` : after };
 }
 
 /** The decoded parts of a URL that can carry a value: path segments, query values and the fragment. */
@@ -296,7 +490,10 @@ export function stainFlag(table: StainTable, actionId: string, input: unknown, r
     text: stainSentence(from, dest.to),
     fields: [...new Set(matches.map((m) => m.field))].slice(0, 5),
     values: [...new Set(matches.map((m) => m.value))].slice(0, 3),
-    items: matches.filter((m, i) => matches.findIndex((x) => x.value === m.value) === i).slice(0, 5),
+    items: matches.filter((m, i) => matches.findIndex((x) => x.value === m.value) === i).slice(0, 5).map((m) => {
+      const page = table.sourceOf(m.value, m.origin);
+      return page ? { ...m, page } : m;
+    }),
   };
 }
 

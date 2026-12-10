@@ -140,12 +140,30 @@ describe("command parser", () => {
   it.each(commands)("accepts $op", (cmd) => {
     expect(parseShellRemoteCommand({ type: "remote.command", at: 1, ...cmd })).toEqual(cmd);
   });
+  it("reads the host's null for an absent view, slot or menu as absent, so a phone's command is not dropped", () => {
+    // What the host really emits for a capture from the phone (remote.rs writes `"slot": null`).
+    const say = { sayland: 1, kind: "capture", id: "sl_1", line: "Review the contrast", room: "rm_1", roomName: "Notes", to: "notes", at: 1 };
+    expect(parseShellRemoteCommand({ type: "remote.command", at: 1, op: "focus_app", appId: "core", viewId: "sayland", slot: null, params: say, openIfClosed: false }))
+      .toEqual({ op: "focus_app", appId: "core", viewId: "sayland", slot: undefined, params: say, openIfClosed: false });
+    expect(parseShellRemoteCommand({ type: "remote.command", op: "open_view", appId: "editor", viewId: null, slot: null, params: null }))
+      .toEqual({ op: "open_view", appId: "editor", viewId: undefined, slot: undefined, params: null });
+    expect(parseShellRemoteCommand({ type: "remote.command", op: "status_act", appId: "editor", menuId: null })).toEqual({ op: "status_act", appId: "editor", menuId: undefined });
+  });
+  it("keeps the host's word for who sent a focus_app, and drops any other word", () => {
+    const base = { type: "remote.command", op: "focus_app", appId: "core", viewId: "remotehand" };
+    expect(parseShellRemoteCommand({ ...base, via: "paired" })).toMatchObject({ via: "paired" });
+    expect(parseShellRemoteCommand({ ...base, via: "host" })).toMatchObject({ via: "host" });
+    for (const via of ["phone", "PAIRED", true, 1, null, { paired: true }]) {
+      expect(parseShellRemoteCommand({ ...base, via })).not.toHaveProperty("via");
+    }
+    expect(parseShellRemoteCommand({ ...base, op: "open_view", via: "paired" })).not.toHaveProperty("via");
+  });
   it.each([
     null, [], "bad", {}, { op: "open_view", appId: "editor" },
     { type: "other", op: "open_view", appId: "editor" },
     ...[
       { op: "unknown" }, { op: "focus_app", appId: "" }, { op: "open_view", appId: 1 },
-      { op: "open_view", appId: "editor", viewId: null }, { op: "open_view", appId: "editor", slot: 2 },
+      { op: "open_view", appId: "editor", viewId: 3 }, { op: "open_view", appId: "editor", slot: 2 },
       { op: "open_view", appId: "editor", targetRelaySession: "" },
       { op: "focus_app", appId: "editor", openIfClosed: "false" },
       { op: "set_relay_follow", relaySession: "", enabled: true },
@@ -183,6 +201,21 @@ vi.mock("./audience", async () => {
 vi.mock("./status", async () => {
   const { signal } = await import("@preact/signals");
   return { wireStatus: vi.fn(), statusView: signal({ shown: [], more: [] }) };
+});
+// Say it, land it (labs.sayland) is its own store (saylandStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./saylandStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { sayDigest: signal(null), takeFromPhone: vi.fn(), wireSayLand: vi.fn() };
+});
+// Phone as a remote hand (labs.remotehand) is its own store (remoteHandStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./remoteHandStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { handDigest: signal(null), takeHandFromPhone: vi.fn(), endHand: vi.fn(), wireRemoteHand: vi.fn() };
+});
+// The run on the phone (labs.runcard) is its own store (runCardStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./runCardStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { runCardDigest: signal(null), takeRunCardFromPhone: vi.fn(async () => {}), wireRunCard: vi.fn() };
 });
 vi.mock("../api/client", () => ({ req: transport.req }));
 vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
@@ -264,6 +297,94 @@ describe("reactive bridge", () => {
     expect(store.openView).toHaveBeenLastCalledWith({ appId: "editor", viewId: "second" });
     send({ op: "open_view", appId: "files", viewId: "list", params: null });
     expect(store.openView).toHaveBeenLastCalledWith({ appId: "files", viewId: "list", params: null });
+  });
+  it("hands a capture from the phone (focus_app core/sayland) to Say it, land it on the desktop only, opening nothing, and publishes its digest", async () => {
+    const { store, send } = await setup();
+    const say = await import("./saylandStore");
+    expect(say.wireSayLand).toHaveBeenCalledTimes(1);
+    const params = { sayland: 1, kind: "capture", id: "sl_1", line: "Buy milk", room: null, roomName: "", to: "notes", at: 1 };
+    send({ op: "focus_app", appId: "core", viewId: "sayland", params, openIfClosed: false });
+    expect(say.takeFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    // A digest rides in the status items of the desktop's state.
+    (say.sayDigest as unknown as { value: unknown }).value = { v: 1, rooms: [], current: null, results: [] };
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.sayland", sayland: { v: 1 } }] });
+    // A Mini Relay shell never takes one and never publishes one.
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    store.relayFollowHostApps.value = true;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    send({ op: "focus_app", appId: "core", viewId: "sayland", params, openIfClosed: false });
+    send({ op: "focus_app", appId: "core", viewId: "sayland", params, targetRelaySession: "mrs_1" });
+    expect(say.takeFromPhone).toHaveBeenCalledTimes(1);
+    expect(store.openView).not.toHaveBeenCalled();
+    (say.sayDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands a move or click from the phone (focus_app core/remotehand) to the remote hand on the desktop only, opening nothing, and publishes its state", async () => {
+    const { store, send } = await setup();
+    const hand = await import("./remoteHandStore");
+    expect(hand.wireRemoteHand).toHaveBeenCalledTimes(1);
+    const params = { hand: 1, kind: "click", pad: "p1", seq: 2, x: 0.5, y: 0.5, phone: "Your phone" };
+    // Only the host's word that a paired phone sent it moves the cursor: the Remote pane on this Mac, or anything else
+    // that can post the same command, carries no such word and is ignored.
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false });
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false, via: "phone" } as unknown as ShellRemoteCommand);
+    expect(hand.takeHandFromPhone).not.toHaveBeenCalled();
+    expect(hand.endHand).not.toHaveBeenCalled();
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false, via: "paired" });
+    expect(hand.takeHandFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    // The host saying the pairing ended takes the cursor away and is never read as a move.
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", openIfClosed: false, via: "host" });
+    expect(hand.endHand).toHaveBeenCalledTimes(1);
+    expect(hand.takeHandFromPhone).toHaveBeenCalledTimes(1);
+    expect(store.openView).not.toHaveBeenCalled();
+    (hand.handDigest as unknown as { value: unknown }).value = { v: 1, last: { pad: "p1", seq: 2, state: "refused", say: "“Allow once” needs your hand on the Mac." } };
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.remotehand", remotehand: { v: 1, last: { state: "refused" } } }] });
+    // A Mini Relay shell never takes one and never publishes one.
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    store.relayFollowHostApps.value = true;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false, via: "paired" });
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, targetRelaySession: "mrs_1", via: "paired" });
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", openIfClosed: false, via: "host" });
+    expect(hand.takeHandFromPhone).toHaveBeenCalledTimes(1);
+    expect(hand.endHand).toHaveBeenCalledTimes(1);
+    expect(store.openView).not.toHaveBeenCalled();
+    (hand.handDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands a Stop or Steer from the phone's run card (focus_app core/runcard) to the run cards on the desktop only, opening nothing, and publishes them", async () => {
+    const { store, send } = await setup();
+    const cards = await import("./runCardStore");
+    expect(cards.wireRunCard).toHaveBeenCalledTimes(1);
+    const params = { runcard: 1, kind: "steer", run: "run_14", chip: "wrap", cmd: "c1" };
+    // Only the host's word that a paired phone sent it counts; the Remote pane on this Mac carries no such word.
+    send({ op: "focus_app", appId: "core", viewId: "runcard", params, openIfClosed: false });
+    send({ op: "focus_app", appId: "core", viewId: "runcard", params, openIfClosed: false, via: "host" });
+    expect(cards.takeRunCardFromPhone).not.toHaveBeenCalled();
+    send({ op: "focus_app", appId: "core", viewId: "runcard", params, openIfClosed: false, via: "paired" });
+    expect(cards.takeRunCardFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    const digest = { v: 1, runs: [{ id: "run_14", title: "Fix the rail", where: "Notes pane", steps: [], current: -1, done: 0, total: 0, state: "running", steer: true }], last: null };
+    (cards.runCardDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.runcard", runcard: digest }] });
+    // A Mini Relay shell never takes one and never publishes one.
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    store.relayFollowHostApps.value = true;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    send({ op: "focus_app", appId: "core", viewId: "runcard", params, openIfClosed: false, via: "paired" });
+    send({ op: "focus_app", appId: "core", viewId: "runcard", params, targetRelaySession: "mrs_1", via: "paired" });
+    expect(cards.takeRunCardFromPhone).toHaveBeenCalledTimes(1);
+    expect(store.openView).not.toHaveBeenCalled();
+    (cards.runCardDigest as unknown as { value: unknown }).value = null;
   });
   it("isolates host and Mini Relay view commands unless Follow App Opens is enabled", async () => {
     const { store, send } = await setup();

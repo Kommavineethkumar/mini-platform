@@ -197,6 +197,14 @@ describe("worker actions in a local workspace", () => {
   const create = worker["teamboard.task.create.v1"];
   const update = worker["teamboard.task.update.v1"];
 
+  it("lists the board's people without a project, and refuses one, since a personal board has none", async () => {
+    const { ctx, calls } = localCtx();
+    const { people } = await worker["teamboard.project.people.v1"]({}, ctx);
+    expect(people.length).toBeGreaterThan(0);
+    await expect(worker["teamboard.project.people.v1"]({ project: "prj_2" }, ctx)).rejects.toThrow(/leave project out/);
+    expect(calls.every((c) => c.capability === "storage.kv")).toBe(true);
+  });
+
   it("list, create, update, comment and delete work against storage.kv and never the portal", async () => {
     const { ctx, calls } = localCtx();
     const seeded = await list({}, ctx);

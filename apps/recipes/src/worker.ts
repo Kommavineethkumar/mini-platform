@@ -40,6 +40,7 @@ import {
   dateVars,
   dayRange,
   digestActivity,
+  ASK_SKIPPED,
   gateReason,
   handoffFor,
   isHeartbeat,
@@ -620,6 +621,8 @@ interface ExecOpts {
   slot?: number;
   /** Someone other than the person made or fired it: its agent part runs no looser than Ask. */
   untrusted?: boolean;
+  /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
+  confirmed?: ReadonlySet<number>;
 }
 
 async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, string>, o: ExecOpts): Promise<RunOutput> {
@@ -647,6 +650,12 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
     if (!mayRun(recipe.mode, side)) {
       // A step the mode keeps from running was not done: the run says so (partial) instead of reporting ok.
       steps.push({ ...base, status: "skipped", error: gateReason(side), ms: 0 });
+      done.push({ error: "skipped" });
+      continue;
+    }
+    if (step.ask && !o.confirmed?.has(index)) {
+      // It asked the person first when it was done, so it never runs without their yes for this run.
+      steps.push({ ...base, status: "skipped", error: ASK_SKIPPED, ms: 0 });
       done.push({ error: "skipped" });
       continue;
     }
@@ -776,7 +785,10 @@ export default defineWorker<RecipesActions>({
     const values = resolveInputs(recipe, input?.inputs ?? {});
     // An agent calling this gets the prompt back to follow itself (never a nested agent run).
     const agentic = ctx.actor.kind === "agent" || ctx.actor.kind === "external";
-    const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual" });
+    // A yes to a step that asks first counts only from the person, or from Recipes' own view, which asked them.
+    const mayConfirm = ctx.actor.kind === "user" || (ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID);
+    const confirmed = mayConfirm && Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
+    const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}) });
     await remember(ctx, KEY.recent, out);
     return out;
   },

@@ -22,7 +22,7 @@ import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { usableNote } from "./notebook";
 import { findReplaced, relate } from "./slots";
-import { inRoom, roomTag, sameRoom } from "./rooms";
+import { HALLWAY_REFUSAL, inRoom, isHallway, roomTag, sameRoom } from "./rooms";
 import { stopFor, stopOf, wordMatch, type CustomsStop } from "./customs";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
 import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
@@ -576,14 +576,50 @@ export class MemoryEngine {
   }
 
   /**
+   * Customs (labs), round nineteen: what the person reads in the customs note before a note crosses: the text and detail of
+   * one note kept in another Room, for the person's own eyes in the Agent's UI. Only the person may; never a run, a tool or
+   * an action (none calls this), and the model never sees what it returns. The same checks as `bringAcross`.
+   */
+  async peekAcross(id: string, ctx: MemoryContext, who: Who): Promise<{ status: "ok"; text: string; detail?: string } | { status: "refused"; reason: string }> {
+    if (who.author !== "person") return { status: "refused", reason: "Only the person can bring a note into this room." };
+    if (!ctx.room) return { status: "refused", reason: "This chat is not in a room." };
+    // Customs (labs), the hallway: every Room reads the hallway, so a note brought into it would reach them all.
+    if (isHallway(ctx.room)) return { status: "refused", reason: HALLWAY_REFUSAL };
+    await this.migrate();
+    for (const loc of this.visibleLocs(ctx)) {
+      const src = (await this.load(loc)).items.find((i) => i.id === id && this.visible(i, ctx));
+      if (!src) continue;
+      if (!src.room || src.room === ctx.room || (src.status !== "active" && src.status !== "dormant")) return { status: "refused", reason: "That note is not kept in another room." };
+      if (src.digest) return { status: "refused", reason: "A digest is rebuilt from its tasks, so it cannot be brought across." };
+      return { status: "ok", text: src.text, ...(src.detail ? { detail: src.detail } : {}) };
+    }
+    return { status: "refused", reason: "That note is gone." };
+  }
+
+  /**
    * Customs (labs): the person brings one note from another Room into the run's Room (`ctx.room`), as a copy tagged with
    * this Room; the original stays where it was. Only the person may: any other author is refused, and no action calls
    * this (it is reached only from the Agent's UI, on a press of a customs stop). Recorded on the copy (`brought`), in the
    * change log (an add by the person, so Undo takes the copy back) and as a commit in the notes' history.
+   *
+   * `edit` (round nineteen, the customs note): the text and detail the person read and edited before pressing. When it
+   * differs from the note, only what they wrote crosses (no aliases and no "about", which they did not see), and the copy
+   * says it was edited. When it is the note unchanged, the copy is the whole note, as before.
    */
-  async bringAcross(id: string, ctx: MemoryContext, who: Who): Promise<SaveResult> {
+  async bringAcross(id: string, ctx: MemoryContext, who: Who, edit?: { text: string; detail?: string }): Promise<SaveResult> {
     if (who.author !== "person") return { status: "refused", code: "invalid", reason: "Only the person can bring a note into this room." };
     if (!ctx.room) return { status: "refused", code: "invalid", reason: "This chat is not in a room." };
+    // Customs (labs), the hallway: every Room reads the hallway, so a note brought into it would reach them all.
+    if (isHallway(ctx.room)) return { status: "refused", code: "invalid", reason: HALLWAY_REFUSAL };
+    let edited: { text: string; detail?: string } | undefined;
+    if (edit) {
+      try {
+        const detail = typeof edit.detail === "string" && edit.detail.trim() ? cleanText(edit.detail, MAX_DETAIL) : undefined;
+        edited = { text: cleanText(edit.text, MAX_TEXT), ...(detail ? { detail } : {}) };
+      } catch (e) {
+        return { status: "refused", code: "invalid", reason: e instanceof Error && /at most/.test(e.message) ? e.message : "Write what should cross first." };
+      }
+    }
     await this.migrate();
     return this.serial(async () => {
       const now = this.now();
@@ -593,8 +629,10 @@ export class MemoryEngine {
         if (!src) continue;
         if (!src.room || src.room === ctx.room || (src.status !== "active" && src.status !== "dormant")) return { status: "refused", code: "invalid", reason: "That note is not kept in another room." };
         if (src.digest) return { status: "refused", code: "invalid", reason: "A digest is rebuilt from its tasks, so it cannot be brought across." };
+        // The person's edit counts only where it changed something; unchanged, the whole note crosses as before.
+        const own = edited && (normalize(edited.text) !== normalize(src.text) || (edited.detail ?? "") !== (src.detail ?? "")) ? edited : undefined;
         // Brought before, or this Room already says the same: nothing to copy.
-        const nt = normalize(src.text);
+        const nt = normalize(own ? own.text : src.text);
         const have = shard.items.find((i) => i.room === ctx.room && (i.status === "active" || i.status === "dormant") && (i.brought?.itemId === src.id || normalize(i.text) === nt));
         if (have) return { status: "duplicate", item: have };
         if (shard.items.reduce((n, i) => n + (i.digest ? 0 : 1), 0) >= this.cfg.maxItemsPerScope) return { status: "refused", code: "limit", reason: `Memory holds ${this.cfg.maxItemsPerScope} items in this scope; forget some first.` };
@@ -606,11 +644,11 @@ export class MemoryEngine {
           commitTree(hist, this.tree(shard, now - 1, ctx), { id: this.newId(), at: now - 1, by });
         }
         const copy = this.make({
-          type: src.type, text: src.text, detail: src.detail, scope: loc.scope, scopeId: loc.id, author: "person",
+          type: src.type, text: own ? own.text : src.text, detail: own ? own.detail : src.detail, scope: loc.scope, scopeId: loc.id, author: "person",
           source: { kind: "sheet", at: now, ...(ctx.chatId ? { chatId: ctx.chatId } : {}) }, chats: ctx.chatId ? [ctx.chatId] : [],
-          status: "active", now, ctx, importance: src.importance, aliases: src.aliases, about: src.about, room: roomTag(ctx),
+          status: "active", now, ctx, importance: src.importance, ...(own ? {} : { aliases: src.aliases, about: src.about }), room: roomTag(ctx),
         });
-        copy.brought = { from: src.room, ...(src.roomName ? { fromName: src.roomName } : {}), itemId: src.id, at: now };
+        copy.brought = { from: src.room, ...(src.roomName ? { fromName: src.roomName } : {}), itemId: src.id, at: now, ...(own ? { edited: true } : {}) };
         if (src.type === "episode") {
           copy.kept = src.kept;
           copy.expiresAt = src.expiresAt ?? now + (src.kept ? this.cfg.keptDays : this.cfg.episodeDays) * DAY;
@@ -618,7 +656,7 @@ export class MemoryEngine {
         shard.items.unshift(copy);
         const entry: LogEntry = { id: this.newId(), at: now, op: "add", itemId: copy.id, by: "person" };
         shard.log.push(entry);
-        if (hist) commitTree(hist, this.tree(shard, now, ctx), { id: entry.id, at: now, by: "person", message: `Brought from ${src.roomName ?? "another room"}` });
+        if (hist) commitTree(hist, this.tree(shard, now, ctx), { id: entry.id, at: now, by: "person", message: `Brought from ${src.roomName ?? "another room"}${own ? ", edited" : ""}` });
         await this.store(loc, shard, hist ? { hist, aboutMe: true } : { aboutMe: true });
         return { status: "saved", item: copy, undo: entry.id };
       }
@@ -1299,8 +1337,8 @@ export class MemoryEngine {
       // The one-pager (design 6.4), from the notes as the pass left them. Only when the pass applies: a summary nobody
       // said yes to does not reach a prompt, and the plain page is used meanwhile.
       const wrote = new Map<Shard, PageScope>();
-      // A one-pager is shared by every Room, so only a pass over the shared notes writes one.
-      if (mode === "apply" && !ctx.room) {
+      // A one-pager is shared by every Room, so only a pass over the shared notes writes one (the hallway's pass is one).
+      if (mode === "apply" && (!ctx.room || isHallway(ctx.room))) {
         for (const s of shards) {
           const scope = PAGE_SCOPES.find((x) => x === s.loc.scope);
           if (!scope || plan.pages[scope] === undefined) continue;

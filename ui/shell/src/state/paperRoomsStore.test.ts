@@ -14,6 +14,7 @@ import {
   passProblem, passToRoom, passToWindow, reconcilePaper, sayPresence, selfTab, windowName,
 } from "./paperRoomsStore";
 import { lockedPanes } from "./paneLocks";
+import { labPaper } from "./labSignals";
 
 const v = (id: string, appId = id, extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot: "pane", ...extra });
 const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
@@ -28,6 +29,7 @@ const settle = () => vi.advanceTimersByTime(SAVE_DELAY + 100);
 let research = "", birch = "";
 beforeEach(() => {
   vi.useFakeTimers();
+  labPaper.value = true; // the store does nothing with the lab off (paperRoomsStore.labOff.test.ts)
   localStorage.clear(); sessionStorage.clear();
   toasts.value = [];
   winW.value = 1400;
@@ -53,6 +55,7 @@ afterEach(() => {
   resetPaperForTest();
   __resetRoomsForTests("");
   apps.value = [];
+  labPaper.value = false;
   vi.useRealTimers();
 });
 
@@ -474,7 +477,7 @@ describe("giving and copying to a window in no room", () => {
     presence(null);
     const r = passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "give", keepCopy: true });
     if (!r.ok) throw new Error(r.message);
-    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes to Notes window. You kept a copy.");
+    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes to Notes window. You kept a copy. It opens the same item, not a duplicate.");
     landPass(r.pass.id);
     reconcilePaper();
     expect(onScreen()).toEqual(["agent", "notes"]);
@@ -631,5 +634,182 @@ describe("a real Copy (round fourteen): the duplicate the app made", () => {
     expect(passProblem({ itemId: notesItem().id, title: "Notes", mode: "copy", windowId: "win_9" })).toBe("That window is closed.");
     expect(paper.value.passes).toHaveLength(0);
     expect(savedApps(birch)).toEqual(["term"]);
+  });
+});
+
+describe("a give that keeps a real duplicate (round eighteen)", () => {
+  const micro = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const KEPT = { params: { note: "copy-of-venues" }, title: "Copy of Venues" };
+
+  it("gives the pane as it was to the room, and this pane turns to the duplicate; Undo turns it back, deleting is a second press", async () => {
+    const discard = vi.fn(async () => ({ deleted: true }));
+    const id = notesItem().id;
+    const r = passToRoom({ itemId: id, title: "Notes: Venues", mode: "give", roomId: birch, keepCopy: true, kept: { ...KEPT, discard } });
+    if (!r.ok) throw new Error(r.message);
+    // The holder gets the original; the giver keeps the same pane, now showing the duplicate.
+    expect(must(room(birch).layout.panes?.find((p) => p.appId === "notes")).params).toEqual({ note: "venues" });
+    expect(onScreen()).toEqual(["agent", "notes"]);
+    expect(notesItem()).toMatchObject({ id, params: KEPT.params });
+    expect(r.pass).toMatchObject({ mode: "give", keptCopy: true, keptAs: "Copy of Venues", snapshot: { title: "Copy of Venues", params: KEPT.params } });
+    const t = must(toasts.value.at(-1));
+    expect(t).toMatchObject({ text: "Gave Notes: Venues to Client Birch. You kept “Copy of Venues”.", action: "Undo" });
+    // The kept duplicate is the giver's own pane again: it can be passed on.
+    expect(passProblem({ itemId: id, title: "Notes: Copy of Venues", mode: "lend", roomId: birch })).toBeNull();
+    // Undo: out of the room, the pane shows the original again; nothing is deleted yet.
+    must(t.onAction)();
+    expect(savedApps(birch)).toEqual(["term"]);
+    expect(notesItem()).toMatchObject({ id, params: { note: "venues" } });
+    expect(discard).not.toHaveBeenCalled();
+    const offer = must(toasts.value.at(-1));
+    expect(offer).toMatchObject({ text: "Took it back from Client Birch. Notes: Venues is back in its pane. “Copy of Venues” is still in Notes.", action: "Delete the copy" });
+    must(offer.onAction)();
+    expect(discard).toHaveBeenCalledTimes(1);
+    await micro();
+    expect(must(toasts.value.at(-1)).text).toBe("Deleted “Copy of Venues” in Notes.");
+  });
+
+  it("Undo leaves a pane alone that shows something else by then", () => {
+    const id = notesItem().id;
+    const r = passToRoom({ itemId: id, title: "Notes: Venues", mode: "give", roomId: birch, keepCopy: true, kept: KEPT });
+    if (!r.ok) throw new Error(r.message);
+    layout.value = { ...layout.value, items: layout.value.items.map((i) => (i.id === id ? { ...i, params: { note: "other" } } : i)) };
+    must(must(toasts.value.at(-1)).onAction)();
+    expect(notesItem().params).toEqual({ note: "other" });
+    expect(must(toasts.value.at(-1))).toMatchObject({ text: "Took it back from Client Birch. Its pane shows something else now, so it was left as it is. “Copy of Venues” is still in Notes.", action: undefined });
+  });
+
+  it("without a duplicate, the kept copy is the same item and the pane is still not the giver's to pass", () => {
+    const r = passToRoom({ itemId: notesItem().id, title: "Notes: Venues", mode: "give", roomId: birch, keepCopy: true });
+    if (!r.ok) throw new Error(r.message);
+    expect(notesItem().params).toEqual({ note: "venues" });
+    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes: Venues to Client Birch. You kept a copy. It opens the same item, not a duplicate.");
+    expect(passProblem({ itemId: notesItem().id, title: "Notes", mode: "lend", roomId: birch })).toBe("You gave this pane to Client Birch. It is theirs now.");
+  });
+
+  it("to a window: that window gets the original, and calling it off turns this pane back", () => {
+    peerWindows.value = [{ windowId: "win_2", title: "Notes", views: [], focusedAt: 0 }];
+    localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_2: { room: null, at: Date.now() } }));
+    const r = passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "give", keepCopy: true, kept: KEPT });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.pass.window?.params).toEqual({ note: "venues" });
+    expect(notesItem().params).toEqual(KEPT.params);
+    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes to Notes window. You kept “Copy of Venues”.");
+    expect(callOffHere(r.pass.id)).toBe(true);
+    expect(notesItem().params).toEqual({ note: "venues" });
+    expect(onScreen()).toEqual(["agent", "notes"]);
+    expect(must(toasts.value.at(-1)).text).toBe("Called off. Notes is back in its pane. “Copy of Venues” is still in Notes.");
+  });
+});
+
+describe("which window is the owner's side of a lend to a window", () => {
+  // Every window of one profile restores the same saved layout, so each shows a Notes pane with the same view item id "n".
+  const beWindow = (id: string) => { (window as { __MINI__?: unknown }).__MINI__ = { windowId: id }; };
+  const beBrowserTab = () => { delete (window as { __MINI__?: unknown }).__MINI__; };
+  const peer = { windowId: "win_2", title: "Notes", views: [], focusedAt: 0 };
+  const notes = (note: string) => [v("n", "notes", { params: { note } })];
+  const liveNote = (passId: string) => (JSON.parse(localStorage.getItem(LIVE_KEY) ?? "{}")[passId] as { params?: { note?: string } } | undefined)?.params?.note;
+  const lentPane = () => layout.value.items.find((i) => i.id !== "n");
+  let screens: Record<string, typeof layout.value> = {};
+  let at = "win_1";
+
+  /** Look at this Mini from another window: that window's own screen and state, and what it does on its next pass. */
+  function inWindow(id: string) {
+    screens[at] = layout.value;
+    at = id;
+    beWindow(id);
+    layout.value = screens[id] ?? { mode: 2, items: notes("venues") };
+    __resetPaperRoomsForTests(true);
+    reconcilePaper();
+  }
+  const storageEvent = () => { window.dispatchEvent(new StorageEvent("storage", { key: LIVE_KEY })); vi.advanceTimersByTime(1); };
+  const liveWrites = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter(([k]) => k === LIVE_KEY).length;
+
+  /** Window ONE (in no room) lends its Notes pane to window TWO, which opens it. Window TWO's own Notes pane shows other params. */
+  function lendOneToTwo() {
+    leaveRoom();
+    screens = { win_1: { mode: 2, items: notes("venues") }, win_2: { mode: 2, items: notes("hotels") }, win_3: { mode: 2, items: notes("venues") } };
+    at = "win_1";
+    beWindow("win_1");
+    layout.value = must(screens.win_1);
+    peerWindows.value = [peer];
+    localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_1: { room: null, at: Date.now() }, win_2: { room: null, at: Date.now() } }));
+    const r = lendToWindow({ itemId: "n", title: "Notes", windowId: "win_2" });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.pass.window).toMatchObject({ windowId: "win_2", from: "win_1" });
+    expect(lentOut.value.get("n")).toBe(r.pass.id);
+    return r.pass;
+  }
+  afterEach(() => { beBrowserTab(); vi.restoreAllMocks(); });
+
+  it("the window that holds the lend does not wear the owner's strip on its own pane of the same view", () => {
+    const p = lendOneToTwo();
+    inWindow("win_2");
+    expect(borrowed.value.get(must(lentPane()).id)).toBe(p.id);
+    expect(lentOut.value.size).toBe(0);
+    // Back in the owner's window the strip is still there.
+    inWindow("win_1");
+    expect(lentOut.value.get("n")).toBe(p.id);
+  });
+
+  it("only the owner writes what the pane shows, so two windows with different params settle", () => {
+    const p = lendOneToTwo();
+    const writes = vi.spyOn(Storage.prototype, "setItem");
+    const seen: (string | undefined)[] = [];
+    for (let i = 0; i < 6; i++) {
+      inWindow("win_1"); storageEvent();
+      inWindow("win_2"); storageEvent();
+      seen.push(liveNote(p.id));
+    }
+    expect(seen).toEqual(Array(6).fill("venues"));
+    expect(liveWrites(writes)).toBe(0);
+    expect(must(lentPane()).params).toEqual({ note: "venues" });
+    // The owner navigates its pane: the record follows it once and then stays put while the windows keep waking each other.
+    inWindow("win_1");
+    layout.value = { ...layout.value, items: notes("dinner") };
+    reconcilePaper();
+    expect(liveNote(p.id)).toBe("dinner");
+    const before = liveWrites(writes);
+    for (let i = 0; i < 4; i++) { inWindow("win_2"); storageEvent(); inWindow("win_1"); storageEvent(); }
+    expect(liveWrites(writes)).toBe(before);
+    expect(liveNote(p.id)).toBe("dinner");
+  });
+
+  it("the owner still wears its strip and writes the record after its browser tab reloads", () => {
+    beBrowserTab();
+    sessionStorage.setItem(TAB_KEY, JSON.stringify({ key: "tab_o", self: browserSelf }));
+    __resetPaperRoomsForTests(true); // the lab is on here: presence already named this tab once
+    peerWindows.value = [peer];
+    leaveRoom();
+    layout.value = { mode: 2, items: notes("venues") };
+    localStorage.setItem(PRESENCE_KEY, JSON.stringify({ [browserSelf]: { room: null, at: Date.now(), tab: "tab_o" }, win_2: { room: null, at: Date.now() } }));
+    const r = lendToWindow({ itemId: "n", title: "Notes", windowId: "win_2" });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.pass.window).toMatchObject({ from: browserSelf, fromTab: "tab_o" });
+    // The tab reloads: the pass still names the id the tab had, and the tab's name.
+    paper.value = { ...paper.value, passes: paper.value.passes.map((x) => (x.window ? { ...x, window: { ...x.window, from: "browser:before" } } : x)) };
+    layout.value = { mode: 2, items: notes("dinner") };
+    __resetPaperRoomsForTests(true);
+    reconcilePaper();
+    expect(selfTab()).toBe("tab_o");
+    expect(lentOut.value.get("n")).toBe(r.pass.id);
+    expect(liveNote(r.pass.id)).toBe("dinner");
+  });
+
+  it("a third window that only restored the same layout shows no strip and writes nothing", () => {
+    const p = lendOneToTwo();
+    const writes = vi.spyOn(Storage.prototype, "setItem");
+    inWindow("win_3");
+    expect(lentOut.value.size).toBe(0);
+    expect(liveWrites(writes)).toBe(0);
+    expect(liveNote(p.id)).toBe("venues");
+  });
+
+  it("a pass made before the record said who passed it still marks the pane in any window but the holder's", () => {
+    const p = lendOneToTwo();
+    paper.value = { ...paper.value, passes: paper.value.passes.map((x) => (x.window ? { ...x, window: { windowId: x.window.windowId, appId: x.window.appId, viewId: x.window.viewId } } : x)) };
+    inWindow("win_3");
+    expect(lentOut.value.get("n")).toBe(p.id);
+    inWindow("win_2");
+    expect(lentOut.value.size).toBe(0);
   });
 });

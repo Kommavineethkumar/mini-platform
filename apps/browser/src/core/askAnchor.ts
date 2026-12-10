@@ -43,9 +43,49 @@ export function normaliseOrigin(origin: string): string {
   } catch { return ""; }
 }
 
-// Drawn inside web pages, so no Mini token exists there: a focus-blue outline with a soft halo, like a focus ring.
+/**
+ * Round twenty-six, "the page behind it pauses" (browse.html#ask-where): while a request waits, the rest of the page sits behind a
+ * soft veil and only what asked (the control or the embedded frame) stays clear. It is one more spread of the outline's own shadow,
+ * so it is drawn, follows the control, is renewed and goes exactly with the outline: answered, given up, tab closed or navigated,
+ * switch off, or the 65 s backstop. It never outlives the request and is never left by a yes (the mark has none). A veil only: it
+ * ignores the pointer, so the page still scrolls and takes clicks; what is held is the asking call, which the engine holds anyway.
+ * (Round twenty-nine adds the hold below on the person's own tab: the clicks wait too.)
+ * A request that anchors nowhere (the address) has no outline and so no veil. The engine's page layer draws the same shadow
+ * (assets/automation/page-agent.js `askDraw`).
+ */
+// style-ok: drawn inside third-party pages, where Mini's tokens do not exist
+export const ASK_VEIL_SHADOW = "0 0 0 20000px rgba(12,14,20,.22)";
+/**
+ * Round twenty-nine, "the page behind it pauses" (browse.html#ask-where), the next step past the veil: on the person's own tab the
+ * veil also holds the page's pointer input while the request waits. Four clear panes in the outline's closed layer cover the page
+ * around what asked, so a click, a press or a right-click on the rest of the page lands on Mini's layer and goes no further, and
+ * the outline pulses once to say where the answer is wanted; what asked (the control or the embedded frame) stays clear and takes
+ * clicks as before. The wheel is let through, so the page still scrolls. It lives in the outline's own layer, so it goes exactly
+ * with it (answered, given up, tab closed or navigated, switch off, or the 65 s backstop). Never on a tab an agent run drives
+ * (its clicks would vanish without a word), and never with no outline (a request anchored at the address holds nothing).
+ * Keys are not held: the card takes focus whenever it may (round twenty-six). It is best effort: the page's own listeners at the
+ * window still see a press arrive, at Mini's layer rather than at any of its elements. It decides nothing and answers nothing.
+ * The engine's page layer holds the same way for an outline whose key starts with ASK_HOLD_KEY (askDraw), no new op or argument.
+ */
+export const ASK_HOLD_KEY = "hold:";
+/** The engine's key for a request's outline: the request id, after ASK_HOLD_KEY when the page is to be held while it waits. */
+export const ringKeyOf = (requestId: string, hold: boolean): string => (hold ? `${ASK_HOLD_KEY}${requestId}` : requestId);
+/** True when a request's outline holds the page: only on a tab no agent run drives (prompts.ts `agent`). */
+export const holdsPage = (p: { agent?: boolean }): boolean => !p.agent;
+/** The card's line while the page is held. */
+export const ASK_HELD_LINE = "The rest of the page waits for your answer. It still scrolls.";
+/** The pointer events the hold keeps from the page. The wheel is not one of them: the page still scrolls. */
+export const ASK_HELD_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "touchstart"] as const;
+// style-ok: the pulse a held press gives the outline, drawn inside third-party pages, where Mini's tokens do not exist
+const PULSE_SHADOW = `0 0 0 10px rgba(10,132,255,.42),${ASK_VEIL_SHADOW}`;
+// style-ok: drawn inside third-party pages, where Mini's tokens do not exist
+const HALO_SHADOW = `0 0 0 4px rgba(10,132,255,.28),${ASK_VEIL_SHADOW}`;
+// A clear pane that takes the pointer, positioned by the script around what asked.
+const PANE_CSS = "position:absolute;left:0;top:0;width:0;height:0;pointer-events:auto;background:transparent;cursor:default";
+
+// Drawn inside web pages, so no Mini token exists there: a focus-blue outline with a soft halo, like a focus ring, and the veil.
 // style-ok: colours and sizes drawn inside third-party pages, where Mini's tokens do not exist
-const RING_CSS = "position:absolute;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28);pointer-events:none";
+const RING_CSS = `position:absolute;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28),${ASK_VEIL_SHADOW};pointer-events:none`;
 // style-ok: the outline's host must sit above the page's own layers
 const HOST_CSS = "position:fixed;left:0;top:0;width:0;height:0;margin:0;padding:0;border:0;pointer-events:none;z-index:2147483647";
 
@@ -54,9 +94,9 @@ const HOST_CSS = "position:fixed;left:0;top:0;width:0;height:0;margin:0;padding:
  * request that is not fresh any more: then only an embedded frame is looked for. Removes any outline an earlier request left.
  * Answers `{kind: "element" | "frame" | "none", box?, name?, vw, vh}` with `box` in the page's viewport CSS pixels.
  */
-export function locateScript(origin: string, requestId: string, opts: { gesture: boolean; draw: boolean }): string {
+export function locateScript(origin: string, requestId: string, opts: { gesture: boolean; draw: boolean; hold?: boolean }): string {
   return `(function(){
-var WANT=${lit(normaliseOrigin(origin))},ID=${lit(requestId)},GESTURE=${opts.gesture ? "true" : "false"},DRAW=${opts.draw ? "true" : "false"},ATTR=${lit(ASK_ATTR)},TTL=${ASK_RING_TTL_MS};
+var WANT=${lit(normaliseOrigin(origin))},ID=${lit(requestId)},GESTURE=${opts.gesture ? "true" : "false"},DRAW=${opts.draw ? "true" : "false"},HOLD=${opts.draw && opts.hold ? "true" : "false"},ATTR=${lit(ASK_ATTR)},TTL=${ASK_RING_TTL_MS};
 var vw=window.innerWidth||0,vh=window.innerHeight||0;
 var old=document.querySelectorAll('['+ATTR+']');for(var i=0;i<old.length;i++)old[i].remove();
 function box(el){var r=el.getBoundingClientRect();return{x:r.left,y:r.top,w:r.width,h:r.height};}
@@ -90,6 +130,19 @@ if(DRAW){
   host.style.cssText=${lit(HOST_CSS)};
   var root=host.attachShadow?host.attachShadow({mode:'closed'}):host;
   var ring=document.createElement('div');ring.style.cssText=${lit(RING_CSS)};root.appendChild(ring);
+  var panes=[];
+  if(HOLD){
+    var pulse=function(){try{if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;if(ring.animate)ring.animate([{boxShadow:${lit(HALO_SHADOW)}},{boxShadow:${lit(PULSE_SHADOW)}},{boxShadow:${lit(HALO_SHADOW)}}],{duration:700});}catch(e){}};
+    var held=function(e){if(e.type!=='touchstart'&&e.cancelable)e.preventDefault();e.stopPropagation();if(e.type===(window.PointerEvent?'pointerdown':'mousedown'))pulse();};
+    var EV=${lit(ASK_HELD_EVENTS)};
+    for(var q=0;q<4;q++){var pane=document.createElement('div');pane.style.cssText=${lit(PANE_CSS)};pane.setAttribute('data-hold','');for(var v=0;v<EV.length;v++)pane.addEventListener(EV[v],held,{passive:false});root.appendChild(pane);panes.push(pane);}
+  }
+  var hold=function(b){
+    if(!panes.length)return;
+    var W=window.innerWidth||0,H=window.innerHeight||0,x=Math.max(0,Math.min(W,b.x-4)),y=Math.max(0,Math.min(H,b.y-4)),r=Math.max(x,Math.min(W,b.x+b.w+4)),d=Math.max(y,Math.min(H,b.y+b.h+4));
+    var set=function(p,l,t,w,h){p.style.left=l+'px';p.style.top=t+'px';p.style.width=w+'px';p.style.height=h+'px';};
+    set(panes[0],0,0,W,y);set(panes[1],0,d,W,H-d);set(panes[2],0,y,x,d-y);set(panes[3],r,y,W-r,d-y);
+  };
   document.documentElement.appendChild(host);
   var end=Date.now()+TTL,href=location.href;
   var gone=function(){host.remove();};
@@ -103,12 +156,12 @@ if(DRAW){
   var place=function(){
     if(!host.isConnected)return;
     if(Date.now()>end||!el.isConnected||location.href!==href){host.remove();return;}
-    var b=box(el);ring.style.transform='translate('+(b.x-4)+'px,'+(b.y-4)+'px)';ring.style.width=(b.w+8)+'px';ring.style.height=(b.h+8)+'px';
+    var b=box(el);ring.style.transform='translate('+(b.x-4)+'px,'+(b.y-4)+'px)';ring.style.width=(b.w+8)+'px';ring.style.height=(b.h+8)+'px';hold(b);
     if(window.requestAnimationFrame)window.requestAnimationFrame(place);else setTimeout(place,100);
   };
   place();
 }
-return{kind:kind,box:box(el),name:name,vw:vw,vh:vh};
+return{kind:kind,box:box(el),name:name,vw:vw,vh:vh,held:HOLD};
 })()`;
 }
 
@@ -312,6 +365,8 @@ const NAMES: Record<string, string> = {
   "clipboard-read": "clipboard", clipboard: "clipboard", "clipboard-write": "clipboard", midi: "MIDI devices", screen: "screen sharing", "display-capture": "screen sharing",
 };
 const nameOf = (p: string) => NAMES[p.toLowerCase()] ?? p.replace(/[-_]/g, " ");
+/** A permission's short name for the marks in the address ("location" for geolocation). */
+export const markNoun = nameOf;
 const listed = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 /**

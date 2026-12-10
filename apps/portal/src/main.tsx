@@ -1,11 +1,15 @@
 import { render } from "preact";
 import "@mini/kit";
-import { boot, plainError } from "./host";
+import { boot, mini, plainError } from "./host";
+import { watchPremended } from "./premended";
 import { Empty } from "@mini/kit";
 
 const root = document.getElementById("app")!;
 root.style.height = "100%";
 document.documentElement.style.height = "100%";
+
+// The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
+watchPremended(mini);
 
 // Each view is its own chunk, fetched once the shell says which view this is: the topbar island never loads the sections.
 async function start() {

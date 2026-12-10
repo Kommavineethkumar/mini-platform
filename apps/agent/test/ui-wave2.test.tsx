@@ -228,6 +228,43 @@ describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while 
   });
 });
 
+describe("a context window the host learns only once a local model is loaded", () => {
+  it("is asked for again after a run whose model had none, without touching the composer's choice", async () => {
+    const { c, mini } = await setup();
+    c.set({ model: "fake" });
+    expect(c.window()).toBeUndefined();
+    let asked = 0;
+    mini.model.models = async () => {
+      asked++;
+      return [{ id: "fake", provider: "test", default: true, contextWindow: 65536 }, { id: "deep", name: "Deep", provider: "test" }];
+    };
+    await act(async () => { await c.send("First"); });
+    await idle(c);
+    await settle(5);
+    expect(asked).toBe(1);
+    expect(c.window()).toBe(65536);
+    expect(c.state.model).toBe("fake");
+    expect(c.state.models.map((m) => m.contextWindow)).toEqual([65536, undefined]);
+
+    // The run's model now has a window: another model still without one is not a reason to ask after every run.
+    await act(async () => { await c.send("Second"); });
+    await idle(c);
+    await settle(5);
+    expect(asked).toBe(1);
+  });
+
+  it("leaves the list as it was when the host cannot answer", async () => {
+    const { c, mini } = await setup();
+    const before = c.state.models;
+    mini.model.models = async () => { throw new Error("offline"); };
+    await act(async () => { await c.send("First"); });
+    await idle(c);
+    await settle(5);
+    expect(c.state.models).toBe(before);
+    expect(c.state.modelsError).toBeUndefined();
+  });
+});
+
 // ===========================================================================================================================
 
 describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
@@ -565,6 +602,25 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     await act(async () => { reply(shell, msg.id, true); await Promise.resolve(); });
     expect(root.textContent).toContain("Answered. The agent carries on");
     expect(root.querySelector(".ask-choice")).toBeNull();
+  });
+
+  it("locks a question reply before paint and allows an explicit retry after refusal", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices })} c={c} />, root));
+    const tuesday = need(root.querySelector<HTMLButtonElement>(".ask-choice"), "Tuesday choice");
+    const cancel = need(btn("Cancel"), "Cancel button");
+    await act(() => { tuesday.click(); cancel.click(); });
+    expect(sent(shell)).toEqual([expect.objectContaining({ requestId: "req_1", decision: "answer", choiceId: "tue" })]);
+    const first = need(sent(shell)[0], "first answer");
+    await act(async () => { reply(shell, first.id, false, "Try again."); await Promise.resolve(); });
+    expect(root.querySelector(".ask-error")?.textContent).toBe("Try again.");
+    await act(() => { tuesday.click(); tuesday.click(); });
+    expect(sent(shell)).toHaveLength(2);
+    const retry = need(sent(shell)[1], "retried answer");
+    expect(retry).toMatchObject({ requestId: "req_1", decision: "answer", choiceId: "tue" });
+    await act(async () => { reply(shell, retry.id, true); await Promise.resolve(); });
+    expect(root.textContent).toContain("Answered. The agent carries on");
   });
 
   it("a typed answer goes with Send, a choice can carry it; Cancel sends deny; a refusal shows in the card", async () => {

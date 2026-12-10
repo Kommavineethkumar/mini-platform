@@ -113,6 +113,10 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 export interface NoProgressOptions {
   /** Identical failing tool calls in a row that count as stuck (default 4). */
   maxRepeatedFailures?: number;
+  /** How many of the latest calls are looked at for failures of any kind (default 6). */
+  failureWindow?: number;
+  /** Failures within that window that draw a correction (default 4). */
+  failureThreshold?: number;
 }
 
 /** One key per action and input: the same call made twice has the same key. */
@@ -139,10 +143,26 @@ export class NoProgressDetector {
   private readonly maxFailures: number;
   private failKey: string | undefined;
   private failCount = 0;
+  /** Set while most recent calls fail with differing inputs: the model is guessing rather than repeating. */
+  failureNote: string | undefined;
+  /** Outcomes of the latest calls, oldest first; true is a failure. */
+  private recent: boolean[] = [];
+  private readonly failureWindow: number;
+  private readonly failureThreshold: number;
+  /** Tool batches that held a failure since `failureNote` was given: stopping needs the model to have had a turn. */
+  private failedBatchesSinceNote = 0;
+  private batchFailed = false;
   reason: string | undefined;
 
   constructor(o: NoProgressOptions = {}) {
     this.maxFailures = Math.max(2, Math.floor(o.maxRepeatedFailures ?? 4));
+    this.failureWindow = Math.max(3, Math.floor(o.failureWindow ?? 6));
+    this.failureThreshold = Math.min(this.failureWindow, Math.max(2, Math.floor(o.failureThreshold ?? 4)));
+  }
+
+  /** What the model is told on its next turn: every correction in force. */
+  get guidance(): string | undefined {
+    return [this.correctiveNote, this.failureNote].filter(Boolean).join("\n\n") || undefined;
   }
 
   get stuck(): boolean {
@@ -155,6 +175,9 @@ export class NoProgressDetector {
 
   /** Record a tool call's outcome. Returns true once the run is stuck. */
   noteToolCall(action: string, input: unknown, isError: boolean, outcome?: { result: unknown; info?: Pick<ActionInfo, "sideEffect"> }): boolean {
+    this.recent.push(isError);
+    if (this.recent.length > this.failureWindow) this.recent.shift();
+    if (isError) this.batchFailed = true;
     if (!isError) {
       if (outcome) this.stall.noteToolCall(action, input, outcome.result, outcome.info);
       this.failKey = undefined;
@@ -173,6 +196,7 @@ export class NoProgressDetector {
 
   /** Consult once per tool batch, so the model gets a turn to act on the correction. */
   checkStall(): void {
+    this.checkFailures();
     // Progress since the correction ends that episode; a later, unrelated loop gets its own warning.
     if (this.correctiveNote && this.stall.stateChanges > this.noteAt) this.correctiveNote = undefined;
     if (!this.stall.isStalled()) return;
@@ -185,8 +209,37 @@ export class NoProgressDetector {
     }
   }
 
+  /**
+   * Differing calls that mostly fail are guesses: say so once, and stop only when every call since still failed over
+   * at least two further turns. A window that is mostly successes again ends the episode.
+   */
+  private checkFailures(): void {
+    const failed = this.recent.filter(Boolean).length;
+    const batchFailed = this.batchFailed;
+    this.batchFailed = false;
+    if (!this.failureNote) {
+      if (failed < this.failureThreshold) return;
+      this.failureNote = `${failed} of your last ${this.recent.length} tool calls failed. Stop guessing. Read the error messages and use only the names, paths and values that they or earlier results gave you. If what you need is not there, give a final answer that says what you found and what is missing.`;
+      this.recent = [];
+      this.failedBatchesSinceNote = 0;
+      return;
+    }
+    if (batchFailed) this.failedBatchesSinceNote++;
+    const full = this.recent.length >= this.failureWindow;
+    if (full && failed === this.recent.length && this.failedBatchesSinceNote >= 2) {
+      this.reason ??= "Tool calls kept failing after the agent was asked to stop guessing.";
+    } else if (this.recent.length >= this.failureThreshold && failed * 2 < this.recent.length) {
+      this.failureNote = undefined;
+      this.recent = [];
+    }
+  }
+
   reset(): void {
     this.stall.reset();
+    this.failureNote = undefined;
+    this.recent = [];
+    this.failedBatchesSinceNote = 0;
+    this.batchFailed = false;
     this.correctiveNote = undefined;
     this.failKey = undefined;
     this.failCount = 0;

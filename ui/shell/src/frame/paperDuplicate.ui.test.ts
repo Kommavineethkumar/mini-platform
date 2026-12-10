@@ -14,7 +14,7 @@ import { emptyRooms, roomFromArrangement } from "../state/rooms";
 import { currentRoomId, roomsState } from "../state/roomsStore";
 import { borrowed } from "../state/paperRoomsStore";
 import { labPaper } from "../state/labs";
-import { paper, passDialogFor, resetPaperForTest } from "../state/passingPaper";
+import { crossedOpen, paper, passDialogFor, resetPaperForTest } from "../state/passingPaper";
 
 vi.mock("../state/sharedLayouts", () => ({ findPeople: async () => [] }));
 
@@ -35,13 +35,14 @@ function frame(answer: (m: Posted) => Record<string, unknown> | undefined) {
   const win = { postMessage: vi.fn() } as unknown as Window & { postMessage: ReturnType<typeof vi.fn> };
   win.postMessage.mockImplementation((m: Posted) => {
     if (m.type !== "command") return;
-    const reply = answer(m);
+    // Round thirty: Hand across also asks where the pane is being read; this pane is at its top.
+    const reply = m.name === "view.position" ? { output: null } : answer(m);
     if (reply) queueMicrotask(() => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "commandResult", re: m.id, ...reply }, source: win as unknown as MessageEventSource, origin: "null" })));
   });
   const r = registerFrame({ itemId: "n1", appId: NOTES, win, hostOrigin: "http://127.0.0.1:7410", handler: vi.fn() });
   markReady(r.ctx);
   regs.push(r);
-  return { sent: () => win.postMessage.mock.calls.map(([m]) => m as Posted).filter((m) => m.type === "command") };
+  return { sent: () => win.postMessage.mock.calls.map(([m]) => m as Posted).filter((m) => m.type === "command" && m.name !== "view.position") };
 }
 
 beforeEach(() => {
@@ -133,5 +134,63 @@ describe("Copy in the pass dialog", () => {
     await settle();
     expect(f.sent()).toEqual([]);
     expect(paper.value.passes[0]).toMatchObject({ mode: "lend" });
+  });
+});
+
+describe("Give with Keep a copy for me (round eighteen)", () => {
+  async function giveToBirch() {
+    act(() => { passDialogFor.value = { pane: { key: "n1", appId: NOTES, viewId: "main", title: "Notes: Plan" }, params: item.params }; });
+    click(byText('[role="tab"]', "Give"));
+    click(must([...document.querySelectorAll<HTMLLabelElement>("label")].find((l) => l.textContent?.startsWith("Keep a copy for me"))).querySelector("input"));
+    click(must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Client Birch")).querySelector("input"));
+    click(byText("button", "Hand across"));
+    await settle();
+  }
+
+  it("asks for a duplicate on the press, gives the pane as it was, and turns this pane to the copy", async () => {
+    const f = frame((m) => (m.name === "view.duplicate" ? { output: { params: { noteId: "n_2" }, title: "Copy of Plan" } } : m.name === "view.duplicate.discard" ? { output: { deleted: true } } : undefined));
+    await giveToBirch();
+    expect($('[role="dialog"]')).toBeNull();
+    expect(birchParams()).toEqual({ noteId: "n_1" });
+    expect(layout.value.items).toMatchObject([{ id: "n1", params: { noteId: "n_2" } }]);
+    // the same frame is told to show the copy, so a later delete reaches the frame that made it
+    expect(f.sent().map((m) => m.name)).toEqual(["view.duplicate", "view.params"]);
+    expect(f.sent()[1]).toMatchObject({ args: { noteId: "n_2" } });
+    const t = must(toasts.value.at(-1));
+    expect(t.text).toBe("Gave Notes: Plan to Client Birch. You kept “Copy of Plan”.");
+    act(() => { crossedOpen.value = true; });
+    expect(must($(".pp-log")).textContent).toContain("Moved there · you kept “Copy of Plan”");
+    act(() => { crossedOpen.value = false; });
+    act(() => must(t.onAction)());
+    expect(birchParams()).toBeUndefined();
+    expect(layout.value.items).toMatchObject([{ id: "n1", params: { noteId: "n_1" } }]);
+    expect(f.sent().map((m) => m.name)).toEqual(["view.duplicate", "view.params", "view.params"]);
+    const offer = must(toasts.value.at(-1));
+    expect(offer).toMatchObject({ text: "Took it back from Client Birch. Notes: Plan is back in its pane. “Copy of Plan” is still in Notes.", action: "Delete the copy" });
+    act(() => must(offer.onAction)());
+    await settle();
+    expect(f.sent().at(-1)).toMatchObject({ name: "view.duplicate.discard", args: { params: { noteId: "n_2" } } });
+    expect(must(toasts.value.at(-1)).text).toBe("Deleted “Copy of Plan” in Notes.");
+  });
+
+  it("an app that makes no duplicate keeps the same item, and the notice says so", async () => {
+    const f = frame(() => ({ error: { code: "not_found", message: "no" } }));
+    await giveToBirch();
+    expect(f.sent().map((m) => m.name)).toEqual(["view.duplicate"]);
+    expect(birchParams()).toEqual({ noteId: "n_1" });
+    expect(layout.value.items).toMatchObject([{ id: "n1", params: { noteId: "n_1" } }]);
+    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes: Plan to Client Birch. You kept a copy. It opens the same item, not a duplicate.");
+  });
+
+  it("a give without Keep a copy asks the app for nothing", async () => {
+    const f = frame(() => ({ output: { params: { noteId: "n_2" }, title: "Copy of Plan" } }));
+    act(() => { passDialogFor.value = { pane: { key: "n1", appId: NOTES, viewId: "main", title: "Notes: Plan" }, params: item.params }; });
+    click(byText('[role="tab"]', "Give"));
+    click(must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Client Birch")).querySelector("input"));
+    click(byText("button", "Hand across"));
+    await settle();
+    expect(f.sent()).toEqual([]);
+    expect(birchParams()).toEqual({ noteId: "n_1" });
+    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes: Plan to Client Birch.");
   });
 });

@@ -1,7 +1,7 @@
 // A6 "Edit routine": name, days and time (or an interval), time zone, when done, what it may do, next runs.
 import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet, NumberField, TimeField } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, setAllowedAction, validateSchedule, validZone, zoneOffsetAt } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
@@ -40,6 +40,13 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [values, setValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
   const [busy, setBusy] = useState<"save" | "remove" | null>(null);
   const mutating = useRef(false);
+  const active = useRef(true);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const close = () => {
+    if (!active.current) return;
+    active.current = false;
+    onClose();
+  };
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Routine | undefined>(routine);
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
@@ -62,7 +69,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   }, [actions, recipe]);
 
   const save = async (andRun = false) => {
-    if (mutating.current) return;
+    if (!active.current || mutating.current) return;
     setError(null);
     if (!label.trim()) { setError("Give the routine a name."); return; }
     if (formError) { setError(formError); return; }
@@ -104,12 +111,12 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       if (andRun) { setRan(await api.fire(r.id)); onSaved(); return; }
       mini.ui.toast(`Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now(), form.timeZone) : "scheduled"}`);
       onSaved();
-      onClose();
+      close();
     } catch (e) { setError(explain(e)); } finally { mutating.current = false; setBusy(null); }
   };
 
   const remove = async () => {
-    if (!routine || mutating.current) return;
+    if (!active.current || !routine || mutating.current) return;
     mutating.current = true;
     setBusy("remove");
     setError(null);
@@ -117,7 +124,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       await api.removeRoutine(routine.id);
       mini.ui.toast("Routine deleted");
       onSaved();
-      onClose();
+      close();
     } catch (e) { setError(explain(e)); } finally { mutating.current = false; setBusy(null); }
   };
 
@@ -125,7 +132,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const sub = routine ? (last ? `Last ran ${formatWhen(last, tz, Date.now(), form.timeZone)}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” on a schedule while Mini is open`;
 
   return (
-    <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={() => { if (!mutating.current) onClose(); }} label="Routine"
+    <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={() => { if (!mutating.current) close(); }} label="Routine"
       footer={<>
         {routine && <IconButton icon="trash" label={busy === "remove" ? "Deleting routine…" : "Delete routine"} onClick={remove} disabled={busy !== null} />}
         <span style={{ flex: 1 }} />

@@ -123,7 +123,8 @@ describe("the card asks the page what raised the request", () => {
     const calls: Args[] = [];
     const anchorPage = vi.fn(async (a: Args) => { calls.push(a); return a.origin ? { ...element, name: "Start video", armed: true } : { cleared: 1 }; });
     await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab(), evalPage, anchorPage }));
-    expect(calls[0]).toMatchObject({ origin: "https://meet.example.com", draw: true, key: "r1" });
+    // Round twenty-nine: on the person's own tab the outline's key asks the engine to hold the page too.
+    expect(calls[0]).toMatchObject({ origin: "https://meet.example.com", draw: true, key: "hold:r1" });
     expect(calls[0].pressedWithin).toBeGreaterThanOrEqual(ASK_ANCHOR_FRESH_MS);
     expect(root.querySelector(".ask-from")?.textContent).toBe("Asked right after you used “Start video”, outlined on the page.");
     expect(evalPage).not.toHaveBeenCalled();
@@ -131,7 +132,7 @@ describe("the card asks the page what raised the request", () => {
     await act(() => { render(null, root); });
     expect(calls).toHaveLength(1);
     await act(() => { Live.dropTabPrompts("t1"); });
-    expect(calls[1]).toEqual({ clear: true, key: "r1" });
+    expect(calls[1]).toEqual({ clear: true, key: "hold:r1" });
   });
 
   it("an armed engine that found nothing is believed; an unarmed one or one without the op falls back to the page script", async () => {
@@ -286,11 +287,11 @@ describe("round fourteen: the mark a yes leaves on the button, and a request hel
     await mount(h(PermissionBar, { prompt: ask({ requestId: "y6", includes: ["camera", "microphone"] }), extra: 0, privateTab: false, tab: tab(), evalPage, anchorPage }));
     await answer("Allow for this task");
     await tick();
-    expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "mark:camera+microphone:y6" });
-    expect(calls[2]).toEqual({ clear: true, key: "y6" });
+    expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "mark:camera+microphone:hold:y6" });
+    expect(calls[2]).toEqual({ clear: true, key: "hold:y6" });
     expect(M.pageYesMarks()).toEqual([{ id: "y6", by: "engine", scope: "task" }]);
     await act(() => { A.forgetTaskAnswer("t1", "https://meet.example.com", "camera+microphone"); });
-    expect(calls).toContainEqual({ clear: true, key: "mark:y6" });
+    expect(calls).toContainEqual({ clear: true, key: "mark:hold:y6" });
     expect(M.pageYesMarks()).toEqual([]);
   });
 
@@ -313,7 +314,7 @@ describe("round fourteen: the mark a yes leaves on the button, and a request hel
       render(null, root);
       await mount(h(PermissionBar, { prompt: ask({ requestId: "h2" }), extra: 0, privateTab: false, tab: tab(), anchorPage: vi.fn(async (a: Args) => { calls.push(a); return { ...element, armed: true }; }) }));
       vi.advanceTimersByTime(20_000);
-      expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "h2" });
+      expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "hold:h2" });
     } finally { vi.useRealTimers(); }
   });
 
@@ -326,10 +327,48 @@ describe("round fourteen: the mark a yes leaves on the button, and a request hel
     const col = frame();
     await act(() => { render(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), anchorPage }), col); });
     await tick(); await tick();
-    expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "h3" });
+    expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "hold:h3" });
     expect(col.querySelector(".ask-from")?.textContent).toBe("Asked right after you used “Start video”, outlined on the page.");
     // The middle of the button is now at 170.
     expect((col.querySelector(".ask-where") as HTMLElement).style.getPropertyValue("--ask-x")).toBe("142px");
+  });
+});
+
+describe("round twenty-nine: the page waits for the answer", () => {
+  it("on the person's own tab the outline holds the page, through either path, and the card says so", async () => {
+    const scripts: string[] = [];
+    const evalPage = vi.fn(async (s: string) => { scripts.push(s); return scripts.length === 1 ? { ...element, held: true } : 1; });
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "w1" }), extra: 0, privateTab: false, tab: tab(), evalPage }));
+    expect(scripts[0]).toContain("HOLD=true");
+    expect(root.querySelector("[data-cell='where'] .ask-held")?.textContent).toBe("The rest of the page waits for your answer. It still scrolls.");
+    // The page script's outline is found by the request id alone, so its clear and renewal are unchanged.
+    await act(() => { Live.dropTabPrompts("t1"); });
+    expect(scripts.at(-1)).toContain('var ID="w1"');
+    render(null, root);
+    // A private tab is held too: nothing is kept, and its page waits the same way.
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "w2" }), extra: 0, privateTab: true, tab: tab(), evalPage: vi.fn(async (s: string) => (s.includes("HOLD=true") ? element : { kind: "none", vw: 1, vh: 1 })) }));
+    expect(root.querySelector(".ask-held")).not.toBeNull();
+  });
+
+  it("never on a tab an agent run drives: its clicks would vanish without a word", async () => {
+    const scripts: string[] = [];
+    const calls: Args[] = [];
+    const evalPage = vi.fn(async (s: string) => { scripts.push(s); return element; });
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "w3", agent: true }), extra: 0, privateTab: false, tab: tab({ agent: true, run: { id: "run1" } }), evalPage }));
+    expect(scripts[0]).toContain("HOLD=false");
+    expect(root.querySelector(".ask-held")).toBeNull();
+    render(null, root);
+    const anchorPage = vi.fn(async (a: Args) => { calls.push(a); return a.origin ? { ...element, armed: true } : { cleared: 1 }; });
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "w4", agent: true }), extra: 0, privateTab: false, tab: tab({ agent: true, run: { id: "run1" } }), anchorPage }));
+    expect(calls[0]).toMatchObject({ draw: true, key: "w4" });
+    expect(root.querySelector(".ask-held")).toBeNull();
+    await act(() => { Live.dropTabPrompts("t1"); });
+    expect(calls).toContainEqual({ clear: true, key: "w4" });
+  });
+
+  it("nothing is held, and nothing said, when nothing on the page was found to point at", async () => {
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "w5" }), extra: 0, privateTab: false, tab: tab(), evalPage: vi.fn(async () => ({ kind: "none", vw: 1000, vh: 580 })) }));
+    expect(root.querySelector(".ask-held")).toBeNull();
   });
 });
 

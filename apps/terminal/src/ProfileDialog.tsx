@@ -26,6 +26,14 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
     draft.current = next;
     showEdit(next);
   };
+  const beginEdit = (id?: string) => {
+    if (closed.current || draft.current) return;
+    const profile = id === undefined ? { ...DEFAULT_PROFILE, id: "", name: "" } : currentList.current.find(p => p.id === id);
+    if (profile) setEdit(toDraft(profile));
+  };
+  const remove = (id: string) => {
+    if (!draft.current) setList(list => list.filter(p => p.id !== id));
+  };
   const patch = (key: keyof Draft, value: string) => {
     if (draft.current) setEdit({ ...draft.current, [key]: value });
   };
@@ -57,7 +65,7 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
       onClose={() => finish(false)}
       footer={edit
         ? <><span style={{ flex: 1 }} /><Button onClick={() => setEdit(null)}>Back</Button><Button kind="primary" onClick={commit} disabled={!edit.name.trim()}>Keep</Button></>
-        : <><Button onClick={() => setEdit(toDraft({ ...DEFAULT_PROFILE, id: "", name: "" }))}>New profile</Button><span style={{ flex: 1 }} /><Button onClick={() => finish(false)}>Cancel</Button><Button kind="primary" onClick={() => finish(true)}>Save</Button></>}
+        : <><Button onClick={() => beginEdit()}>New profile</Button><span style={{ flex: 1 }} /><Button onClick={() => finish(false)}>Cancel</Button><Button kind="primary" onClick={() => finish(true)}>Save</Button></>}
     >
       {edit ? (
         <div class="pform">
@@ -80,8 +88,8 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
             <div class="prow" key={p.id}>
               <b>{p.name}</b><span class="muted">{[p.shell || "login shell", p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
-              <LinkButton onClick={() => setEdit(toDraft(p))}>Edit</LinkButton>
-              <LinkButton tone="danger" onClick={() => setList((l) => l.filter((x) => x.id !== p.id))}>Delete</LinkButton>
+              <LinkButton onClick={() => beginEdit(p.id)}>Edit</LinkButton>
+              <LinkButton tone="danger" onClick={() => remove(p.id)}>Delete</LinkButton>
             </div>
           ))}
           {!list.length && <p class="muted" style={{ fontSize: "12.5px" }}>No custom profiles yet.</p>}

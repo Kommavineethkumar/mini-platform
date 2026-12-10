@@ -37,9 +37,10 @@ async function shellClasses(platform?: "macos" | "windows" | "linux"): Promise<s
 }
 
 describe("traffic-light room (NU11)", () => {
+  // The first test pays for loading the whole frame cold, which now takes more than the default 5 s here.
   it("is reserved on macOS only", async () => {
     expect(await shellClasses("macos")).toEqual(expect.arrayContaining(["desktop", "traffic"]));
-  });
+  }, 30_000);
   it("is not reserved on Windows or Linux, which keep their native title bar", async () => {
     for (const platform of ["windows", "linux"] as const) {
       const classes = await shellClasses(platform);

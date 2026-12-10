@@ -280,3 +280,36 @@ it("keeps Quick Open on the new workspace when a previous index arrives late", a
   expect(results()).toEqual(["current.txt"]);
   expect(mocks.list.mock.calls.some(([path]) => String(path).endsWith("old-only"))).toBe(false);
 });
+
+it("retires a canceled Editor copy and uses the latest name on a fresh confirmation", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => { view().dispatch({ changes: { from: 1, insert: " local draft" } }); });
+  await flush();
+  disk["a.txt"] = { text: "different disk version", mtime: 2 };
+  await comeBack();
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing control: ${label}`);
+    return found;
+  };
+  const fill = (value: string) => {
+    const input = root.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/snippet.ts"]');
+    if (!input) throw new Error("Missing copy name");
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await vi.waitFor(() => expect(button("Save a copy")).toBeTruthy());
+  await act(() => button("Save a copy").click());
+  await act(() => fill("canceled.txt"));
+  await act(() => { const stale = button("Create copy"); button("Cancel").click(); stale.click(); });
+  expect(mocks.cap.mock.calls.filter(([cap, op]) => cap === "host.fs" && op === "create")).toEqual([]);
+  expect(view().state.doc.toString()).toBe("a local draft");
+
+  await act(() => button("Save a copy").click());
+  await act(() => fill("old-name.txt"));
+  await act(() => { const create = button("Create copy"); fill("reviewed.txt"); create.click(); create.click(); });
+  expect(mocks.cap.mock.calls.filter(([cap, op]) => cap === "host.fs" && op === "create"))
+    .toEqual([["host.fs", "create", { path: `${"$"}{workspace}/reviewed.txt`, content: "a local draft", createDirs: true }]]);
+  expect(mocks.write).not.toHaveBeenCalled();
+  expect(disk["a.txt"]?.text).toBe("different disk version");
+});

@@ -1,7 +1,7 @@
 // Access to one project, for the people who manage it (Prompt 30): who can use it and why, what each person can use and
 // their Agents. A change is previewed first (what is lost, kept and left behind), confirmed, and then verified. The
 // view itself changes nothing.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button, Dialog, KV, Pill, Section, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
@@ -76,11 +76,22 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
   const [busy, wrap] = useBusy();
   const who = person.user.name || person.user.email;
   const labelOf = (key: string) => access.surfaces.find((s) => s.key === key)?.label ?? key;
-  /** A new choice means the preview on screen no longer describes it. */
-  const choose = (next: () => void) => { next(); setPreview(null); setError(""); };
+  const previewVersion = useRef(0);
+  /** A new choice invalidates both the visible preview and any reply still pending. */
+  const choose = (next: () => void) => { previewVersion.current++; next(); setPreview(null); setError(""); };
 
   const load = (change: AccessChange, note = "") => wrap(async () => {
-    try { setPreview(await api.previewProjectAccess(projectId, change)); setError(note); } catch (e) { setPreview(null); setError(toPortalError(e).message); }
+    const version = ++previewVersion.current;
+    try {
+      const result = await api.previewProjectAccess(projectId, change);
+      if (version !== previewVersion.current) return;
+      setPreview(result);
+      setError(note);
+    } catch (e) {
+      if (version !== previewVersion.current) return;
+      setPreview(null);
+      setError(toPortalError(e).message);
+    }
   });
 
   const apply = async () => {

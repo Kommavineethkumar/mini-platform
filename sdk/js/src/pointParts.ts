@@ -14,9 +14,9 @@
  * about the page leaves the frame. An app that never calls `parts` answers nothing and stays one part, as before. The shell only
  * reads the answers: it changes nothing in the app.
  */
-import { isPointPartId, parsePointAt, parsePointList, parsePointPartDef, POINT_PARTS_MAX, type PointPart, type PointPartDef } from "@mini/types/pointParts";
+import { isPointPartId, parsePointAt, parsePointList, parsePointPartDef, POINT_HOVER_FRESH_MS, POINT_PARTS_MAX, type PointPart, type PointPartDef, type ShellKeyPoint } from "@mini/types/pointParts";
 
-export type { AppSettingsSection, PointPart, PointPartDef } from "@mini/types/pointParts";
+export type { AppSettingsSection, PointPart, PointPartDef, ShellKeyPoint } from "@mini/types/pointParts";
 
 export interface MiniPoint {
   /**
@@ -77,11 +77,44 @@ export interface PointDeps {
   onBridge(type: string, cb: (m: Record<string, unknown>) => void): void;
   post(type: string, payload: Record<string, unknown>): void;
   getDocument(): Document | undefined;
+  /** The clock, for tests. */
+  now?: () => number;
 }
 
-export function makePoint(deps: PointDeps): MiniPoint {
+/** The runtime's side of `mini.point`: `here` is what `shell.key` carries with ⌘, (shellKeys.ts). Not part of the public API. */
+export interface PointRuntime extends MiniPoint {
+  /**
+   * With ⌘, pressed in this frame: whether the pointer is pointing here (it moved over this document in the last few seconds and
+   * its last act was not a press) and the named part under it. Undefined when the app named no parts, so nothing is added.
+   */
+  here(): ShellKeyPoint | undefined;
+}
+
+export function makePoint(deps: PointDeps): PointRuntime {
   let map: Map<string, PointPartDef> | null = null;
   let listening = false;
+  const now = deps.now ?? (() => Date.now());
+  /** Where the pointer last moved in this document (kept here: the position never leaves the frame). */
+  let hover: { x: number; y: number; at: number } | null = null;
+  /** After a press: where it was. A move further than a few pixels from it counts as pointing again (the shell's rule). */
+  let pressedAt: { x: number; y: number } | null = null;
+  let watched: Document | null = null;
+  const watch = (doc: Document | undefined) => {
+    if (!doc || watched || typeof doc.addEventListener !== "function") return;
+    watched = doc;
+    const o = { capture: true, passive: true } as const;
+    doc.addEventListener("pointermove", (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      if (pressedAt) {
+        if (Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) <= 4) return;
+        pressedAt = null;
+      }
+      hover = { x: e.clientX, y: e.clientY, at: now() };
+    }, o);
+    doc.addEventListener("pointerdown", (e: PointerEvent) => { hover = null; pressedAt = { x: e.clientX, y: e.clientY }; }, o);
+    // Left this document (into the shell or out of the window): nothing here is pointed at.
+    doc.addEventListener("pointerout", (e: PointerEvent) => { if (!e.relatedTarget) hover = null; }, o);
+  };
   const answer = (m: Record<string, unknown>) => {
     if (!map) return; // no parts named: stay silent, so the shell keeps the frame as one part
     const at = parsePointAt(m);
@@ -102,7 +135,15 @@ export function makePoint(deps: PointDeps): MiniPoint {
       const mine = cleanPartMap(next);
       map = mine;
       if (!listening) { listening = true; deps.onBridge("point.at", answer); deps.onBridge("point.list", list); }
+      watch(deps.getDocument());
       return () => { if (map === mine) map = null; };
+    },
+    here() {
+      if (!map) return undefined;
+      const doc = deps.getDocument();
+      if (!doc || !hover || now() - hover.at > POINT_HOVER_FRESH_MS) return { here: false, part: null };
+      const el = typeof doc.elementFromPoint === "function" ? doc.elementFromPoint(hover.x, hover.y) : null;
+      return { here: true, part: partAt(map, el) };
     },
   };
 }

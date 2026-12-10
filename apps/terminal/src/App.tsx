@@ -102,7 +102,15 @@ export function App() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
-  const [renaming, setRenaming] = useState<{ key: string; value: string } | null>(null);
+  type TabRename = { key: string; value: string };
+  const [renaming, renderRename] = useState<TabRename | null>(null);
+  const renameDraft = useRef<TabRename | null>(null);
+  const renameComposition = useRef<HTMLInputElement | null>(null);
+  const setRenaming = (draft: TabRename | null) => {
+    if (draft?.key !== renameDraft.current?.key) renameComposition.current = null;
+    renameDraft.current = draft;
+    renderRename(draft);
+  };
   const [bells, setBells] = useState<Set<string>>(new Set());
   const [agent, setAgent] = useState<boolean | null>(null);
   const [width, setWidth] = useState(9999);
@@ -119,8 +127,20 @@ export function App() {
     setPasteAsk(null);
   };
   const [neverAsk, setNeverAsk] = useState(false);
-  const [histOpen, setHistOpen] = useState(false);
-  const [snipOpen, setSnipOpen] = useState<{ draft?: string } | null>(null);
+  type PickerTarget = { pane: string; target: LiveSession | undefined; epoch: number };
+  const [histOpen, paintHistory] = useState<PickerTarget | null>(null);
+  const historyTarget = useRef<PickerTarget | null>(null);
+  const setHistOpen = useCallback((next: PickerTarget | null) => {
+    historyTarget.current = next;
+    paintHistory(next);
+  }, []);
+  type SnippetReview = PickerTarget & { draft?: string };
+  const [snipOpen, paintSnippet] = useState<SnippetReview | null>(null);
+  const snippetReview = useRef<SnippetReview | null>(null);
+  const setSnipOpen = useCallback((next: SnippetReview | null) => {
+    snippetReview.current = next;
+    paintSnippet(next);
+  }, []);
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([DEFAULT_PROFILE]);
   const [snippets, setSnippets] = useState<Snippet[]>([]);
@@ -258,6 +278,7 @@ export function App() {
     const where = t ? rects(t.layout) : new Map();
     const focus = t?.focus ?? null;
     if (activeRef.current !== focus) {
+      setHistOpen(null); setSnipOpen(null);
       pasteScope.current++;
       cancelPaste();
       findSeq.current++;
@@ -282,7 +303,7 @@ export function App() {
     }
     if (focus) setBells((b) => { if (!b.has(focus)) return b; const n = new Set(b); n.delete(focus); return n; });
     updateSelection("");
-  }, [attach, updateSelection]);
+  }, [attach, updateSelection, setHistOpen, setSnipOpen]);
   useEffect(() => { arrange(); }, [tabs, activeTab, arrange]);
   // The selected tab is always in view: scroll the strip (only the strip) to it when it changes or the strip resizes.
   useEffect(() => {
@@ -484,7 +505,7 @@ export function App() {
       return next;
     });
     setFindTick((n) => n + 1);
-    setHistOpen(false); setSnipOpen(null);
+    setHistOpen(null); setSnipOpen(null);
   };
   const stepFind = (dir: 1 | -1) => {
     if (!findRef.current.open) { openFind(); return; }
@@ -499,28 +520,46 @@ export function App() {
   };
   const changeFind = (patch: Partial<FindState>) => {
     const next = { ...findRef.current, ...patch };
+    findRef.current = next;
     setFind(next);
     runFind(next, 1, "query" in patch);
   };
 
   // ---- command history (Ctrl+Alt+R) and snippets: insert a line
+  const focusedPaneNow = () => tabsRef.current.find(tab => tab.key === activeTabRef.current)?.focus;
+  const capturePickerTarget = () => {
+    const pane = activeRef.current;
+    return pane && pane === focusedPaneNow() ? { pane, target: activeLive(), epoch: pasteScope.current } : null;
+  };
+  const currentPickerTarget = (review: PickerTarget) => {
+    if (review.pane !== focusedPaneNow() || review.pane !== activeRef.current || review.target !== activeLive()
+      || review.epoch !== pasteScope.current || !lookingRef.current || endedRef.current.has(review.pane)) return;
+    return review.target;
+  };
   const openHistory = () => {
-    if (!activeRef.current) return;
+    const target = capturePickerTarget();
+    if (!target) return;
     if (findRef.current.open) { activeLive()?.clearFind(); setFind((f) => ({ ...f, open: false, index: -1, count: 0 })); }
     setSnipOpen(null);
-    setHistOpen(true);
+    setHistOpen(target);
   };
-  const closeHistory = () => { setHistOpen(false); activeLive()?.focus(); };
-  const pickHistory = (command: string) => { setHistOpen(false); activeLive()?.insert(command); };
-  const openSnippets = (draft?: string) => {
-    if (!activeRef.current) return;
-    setHistOpen(false);
-    setSnipOpen(draft ? { draft } : {});
-  };
-  const pickSnippet = (text: string, run: boolean) => {
-    setSnipOpen(null);
-    const s = activeLive();
+  const closeHistory = () => { setHistOpen(null); activeLive()?.focus(); };
+  const pickHistory = (review: PickerTarget, command: string) => {
+    const s = historyTarget.current === review ? currentPickerTarget(review) : undefined;
     if (!s) return;
+    setHistOpen(null);
+    s.insert(command);
+  };
+  const openSnippets = (draft?: string) => {
+    const target = capturePickerTarget();
+    if (!target) return;
+    setHistOpen(null);
+    setSnipOpen({ ...target, draft });
+  };
+  const pickSnippet = (review: SnippetReview, text: string, run: boolean) => {
+    const s = snippetReview.current === review ? currentPickerTarget(review) : undefined;
+    if (!s) return;
+    setSnipOpen(null);
     // A multi-line or running snippet goes in as typed input; a single line to edit first goes in like a paste.
     if (!run && !text.includes("\n")) s.insert(text); else { s.type(snippetInput(text, run)); s.focus(); }
   };
@@ -576,13 +615,13 @@ export function App() {
       if (current()) copied ? mini.ui.toast("Downloads are blocked here: copied the output instead") : mini.ui.toastError("Could not export the output");
     }
   };
-  const commitRename = async () => {
-    const r = renaming;
+  const commitRename = async (key: string, value: string, keyboard: boolean) => {
+    if (renameDraft.current?.key !== key) return;
     setRenaming(null);
-    if (!r) return;
-    const t = tabsRef.current.find((x) => x.key === r.key);
+    const t = tabsRef.current.find((x) => x.key === key);
     if (!t) return;
-    const name = r.value.trim().slice(0, 80);
+    if (keyboard && activeTabRef.current === key) activeLive()?.focus();
+    const name = value.trim().slice(0, 80);
     const ids = panes(t.layout);
     if (ids.length === 1) {
       // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
@@ -590,7 +629,6 @@ export function App() {
       setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
       void refresh();
     } else setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name } : x)));
-    activeLive()?.focus();
   };
   const tabLabel = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || "shell";
 
@@ -930,9 +968,22 @@ export function App() {
             <span class="dot" aria-hidden="true" />
             {renaming?.key === t.key ? (
               <input class="tabname" autoFocus value={renaming.value} aria-label="Tab name" onClick={(e) => e.stopPropagation()}
-                onInput={(e) => setRenaming({ key: t.key, value: (e.target as HTMLInputElement).value })}
-                onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") void commitRename(); if (e.key === "Escape") { setRenaming(null); activeLive()?.focus(); } }}
-                onBlur={() => void commitRename()} />
+                onInput={(e) => { if (renameDraft.current?.key === t.key) setRenaming({ key: t.key, value: e.currentTarget.value }); }}
+                onCompositionStart={(e) => { renameComposition.current = e.currentTarget; }}
+                onCompositionEnd={() => { renameComposition.current = null; }}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || renameComposition.current === e.currentTarget) return;
+                  if (e.key !== "Enter" && e.key !== "Escape") return;
+                  e.preventDefault();
+                  if (e.repeat || renameDraft.current?.key !== t.key) return;
+                  if (e.key === "Enter") void commitRename(t.key, e.currentTarget.value, true);
+                  else { setRenaming(null); if (activeTabRef.current === t.key) activeLive()?.focus(); }
+                }}
+                onBlur={(e) => {
+                  if (renameComposition.current === e.currentTarget) { renameComposition.current = null; return; }
+                  void commitRename(t.key, e.currentTarget.value, false);
+                }} />
             ) : <span class="tlabel">{name}{dup > 0 && <span class="tdup"> {dup}</span>}</span>}
             {ids.length > 1 && <span class="tcount">{ids.length}</span>}
             <button type="button" class="tclose" aria-label={`Close ${tabLabel(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.key); }}><Icon name="x" size={11} /></button>
@@ -966,8 +1017,8 @@ export function App() {
                 onPointerDown={startDrag(d)} onDblClick={() => setTabs(tabsRef.current.map((x) => (x.key === tab.key ? { ...x, layout: equalize(x.layout) } : x)))} />
             ))}
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
-            {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={pickHistory} onClose={closeHistory} />}
-            {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={pickSnippet} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
+            {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
+            {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
               // Placed like a live pane (live.ts `place`); the card sits on the terminal surface where the shell was.

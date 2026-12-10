@@ -72,11 +72,11 @@ it.each(["pending", "failed"])("protects saved release sign-offs when the checkl
   });
 
   await act(async () => { render(<App />, host); });
-  const mode = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name)!;
+  const mode = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
   const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
   await act(() => mode("Release gates").click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]') as HTMLInputElement;
   await act(() => {
     field.value = "New smoke check";
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -108,6 +108,29 @@ it.each(["pending", "failed"])("protects saved release sign-offs when the checkl
   expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
 });
 
+it("adds only the current sign-off text when input and Add happen before repaint", async () => {
+  const workspace = { workspace: "local:one" };
+  const signs = key(workspace, "signoffs:release");
+  const existing = { id: "qa", title: "Existing review", reviewedAt: 17, reviewer: "QA" };
+  mocks.store.set(key(workspace, "milestones"), [{ id: "release", title: "Launch" }]);
+  mocks.store.set(signs, [existing]);
+  await act(() => render(<App />, host));
+  const find = (name: string) => [...host.querySelectorAll<HTMLElement>("button, [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
+  await act(() => find("Release gates").click());
+  await vi.waitFor(() => expect(find("Add sign-off")).toBeDefined());
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]') as HTMLInputElement;
+  const enter = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => enter("Earlier text"));
+  await vi.waitFor(() => expect((find("Add sign-off") as HTMLButtonElement).disabled).toBe(false));
+  await act(() => { enter("  "); find("Add sign-off").click(); });
+  expect(mocks.beforeSet).not.toHaveBeenCalled();
+  await act(() => enter("First draft"));
+  await act(() => { enter("Latest release review"); find("Add sign-off").click(); find("Add sign-off").click(); });
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+  expect(mocks.store.get(signs)).toEqual([existing, expect.objectContaining({ title: "Latest release review", reviewedAt: null })]);
+  await vi.waitFor(() => expect(field.value).toBe(""));
+});
+
 it("does not paint a completed sign-off save onto a different release checklist", async () => {
   const workspace = { workspace: "local:one" };
   const a = key(workspace, "signoffs:release-a"), b = key(workspace, "signoffs:release-b");
@@ -123,7 +146,7 @@ it("does not paint a completed sign-off save onto a different release checklist"
   await act(() => gates.click());
   await vi.waitFor(() => expect(host.textContent).toContain("Original A"));
   const write = (title: string) => act(() => {
-    const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+    const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]') as HTMLInputElement;
     field.value = title;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -166,7 +189,7 @@ it.each(["refreshes", "needs a read-only retry"])("preserves another window’s 
   const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
   await act(() => gates.click());
   await vi.waitFor(() => expect(host.textContent).toContain("QA"));
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]') as HTMLInputElement;
   await act(() => { field.value = "New gate"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
   await vi.waitFor(() => expect(add().disabled).toBe(false));
@@ -470,4 +493,37 @@ it.each(["project", "account"])("hides the old check-in feed immediately after s
   await act(async () => { listeners.get("portal.invalidate")?.({}); });
   await vi.waitFor(() => expect(host.querySelector("article")?.textContent).toContain("Current context check-in"));
   expect(host.textContent).not.toContain("Seen only in the first view");
+});
+
+it("hands off the latest check-in draft and ignores the old button on workspace switch", async () => {
+  await act(async () => render(<App />, host));
+  const field = () => {
+    const input = host.querySelector<HTMLTextAreaElement>("textarea");
+    if (!input) throw new Error("Missing check-in input");
+    return input;
+  };
+  const handoff = () => {
+    const action = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Ask Agent to refine");
+    if (!action) throw new Error("Missing Agent handoff");
+    return action;
+  };
+  const type = (text: string) => {
+    const input = field();
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type("Old draft"));
+  const old = handoff();
+  await act(() => { type("Final draft"); old.click(); });
+  expect(mocks.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    app: "dev.mini.agent",
+    params: { prompt: "Refine this check-in while preserving its meaning:\n\n## Completed\nFinal draft\n\n## Up next\nNone\n\n## Blockers\nNone", send: false, source: "checkin" },
+  }));
+  mocks.openView.mockClear();
+  await act(() => { listeners.get("context")?.({ workspace: "local:next" }); old.click(); });
+  expect(mocks.openView).not.toHaveBeenCalled();
+  await act(() => { type("New workspace draft"); handoff().click(); });
+  expect(mocks.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    params: expect.objectContaining({ prompt: expect.stringContaining("New workspace draft"), send: false }),
+  }));
 });

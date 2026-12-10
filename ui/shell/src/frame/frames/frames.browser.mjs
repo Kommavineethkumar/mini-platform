@@ -375,6 +375,7 @@ CASES.ruler = async (page, width) => {
   if (cur === null) problems.push('no current row on the ruler');
   else if (!near(cur, 3, 0.1)) problems.push(`the current row's mark is ${cur}px tall, not 3`);
 
+  problems.push(...await spineClosedFoot(page)); // Spine: the closed rail, before it opens
   // Open it: the pointer over it with a mouse, the disclosure button under a finger.
   if (coarse) await page.locator('.ruler-cover').tap();
   else await page.mouse.move(RULER.closed / 2, 300);
@@ -384,6 +385,7 @@ CASES.ruler = async (page, width) => {
   problems.push(...await spinePressed(page, width));
   problems.push(...await spineAccentLabel(page, width));
   problems.push(...await spineKeyRoom(page));
+  problems.push(...await spineRunBelowButtons(page));
   const live = await page.evaluate(() => {
     const b = document.querySelector('.ruler-in .ruler-hit');
     if (!b) return null;
@@ -501,6 +503,34 @@ async function spineAccentLabel(page, width) {
   await page.evaluate(() => { document.documentElement.style.removeProperty('--accent'); document.documentElement.style.removeProperty('--sys-accent'); });
   await twoFrames(page);
   return problems;
+}
+
+/** Spine: the scrolling list is clipped below the window buttons, so a scrolled row or heading never slides under them. */
+async function spineRunBelowButtons(page) {
+  await page.evaluate(() => document.querySelector('.shell').classList.add('traffic'));
+  const r = await page.evaluate(() => {
+    const run = document.querySelector('.ruler-run');
+    const th = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--traffic-h'));
+    return run ? { top: run.getBoundingClientRect().top, th } : null;
+  });
+  await page.evaluate(() => document.querySelector('.shell').classList.remove('traffic'));
+  if (!r) return ['run: no .ruler-run'];
+  if (!(r.th > 0)) return [`run: --traffic-h is not set (${r.th})`];
+  return r.top >= r.th ? [] : [`run: the scrolling list starts at ${r.top}px, inside the window buttons (${r.th}px high)`];
+}
+
+/** Spine: the closed rail's account button is the rail wide (not as wide as its hidden name), and a list that scrolls fades its last row. */
+async function spineClosedFoot(page) {
+  const r = await page.evaluate(() => {
+    const me = document.querySelector('.ruler-me'), nav = document.querySelector('.ruler');
+    const run = document.querySelector('.ruler-run');
+    return { open: nav?.hasAttribute('data-open'), me: me?.getBoundingClientRect().width, rail: nav?.getBoundingClientRect().width,
+      scrolls: run ? run.scrollHeight > run.clientHeight + 1 : false, more: run?.hasAttribute('data-more') };
+  });
+  const out = [];
+  if (!r.open && r.me > r.rail + 0.5) out.push(`foot: the closed account button is ${r.me}px wide on a ${r.rail}px rail`);
+  if (r.scrolls && !r.more) out.push('run: the list scrolls but shows no fade (no data-more)');
+  return out;
 }
 
 /** Spine: the text keys (Search, Layout) keep room round the word inside their box, so the focus ring is not a box clipped to the text. */
@@ -1054,6 +1084,59 @@ CASES['wall motion'] = async (page) => {
   return problems;
 };
 
+// ── Shapes ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+// The restored-session strip is drawn above the stage by the shared styles, and the paper clips what overflows it: on the wall it
+// was clipped away (bare wall above the paper, an invisible "Don't show this" button). It must be what is on top at its own
+// centre and at its button, inside the paper, with the panes starting right under it.
+CASES['wall resume strip'] = async (page) => {
+  const problems = [];
+  await openLab(page, { pack: 'shapes', mac: true, resume: true });
+  const r = await page.evaluate(() => {
+    const strip = document.querySelector('.resume-strip');
+    if (!strip) return null;
+    const b = strip.getBoundingClientRect(), btn = strip.querySelector('button').getBoundingClientRect(), main = document.querySelector('.shell > .main').getBoundingClientRect();
+    const hit = (x, y) => document.elementFromPoint(x, y);
+    const center = hit(b.x + b.width / 2, b.y + b.height / 2), onButton = hit(btn.x + btn.width / 2, btn.y + btn.height / 2);
+    const below = document.querySelector('.pane-switch, .panes');
+    return { strip: [b.top, b.bottom], main: main.top, center: !!center?.closest('.resume-strip'), button: !!onButton?.closest('button'), below: below.getBoundingClientRect().top };
+  });
+  if (!r) problems.push('resume=1 did not show the resume strip');
+  else {
+    if (!r.center) problems.push('the restored-session strip is not what is on top at its centre (clipped by the paper?)');
+    if (!r.button) problems.push('the strip\'s dismiss button cannot be hit');
+    if (Math.abs(r.strip[0] - r.main) > 0.5) problems.push(`the strip starts at ${r.strip[0]}px, not at the paper's top ${r.main}px`);
+    if (Math.abs(r.below - r.strip[1]) > 0.5) problems.push(`the panes start at ${r.below}px, not under the strip's foot ${r.strip[1]}px`);
+  }
+  await openLab(page, { pack: 'shapes' });
+  return problems;
+};
+
+// Many apps in the narrow rail (one 44px column): the apps scroll in their own box below the window buttons, and the lists and the
+// footer (account, Inbox, palette) stay inside the window. They used to push the footer 400px past the bottom edge.
+CASES['wall many apps rail'] = async (page, width) => {
+  const problems = [];
+  if (width > 860) return problems;
+  await openLab(page, { pack: 'shapes', mac: true });
+  await page.evaluate(() => {
+    const { store } = window.__lab, base = store.apps.value[0];
+    const more = Array.from({ length: 16 }, (_, i) => ({ ...base, id: `dev.mini.extra${i}`, manifest: { ...base.manifest, id: `dev.mini.extra${i}`, name: `Extra ${i}` } }));
+    store.apps.value = [...store.apps.value, ...more];
+  });
+  await twoFrames(page);
+  const r = await page.evaluate(() => {
+    const nav = document.querySelector('nav.wall'), box = nav.querySelector('.wall-apps'), foot = nav.querySelector('.wall-foot'), run = nav.querySelector('.wall-run');
+    const first = box.querySelector('.wall-app').getBoundingClientRect();
+    return { navScroll: nav.scrollHeight - nav.clientHeight, footBottom: foot.getBoundingClientRect().bottom, vh: window.innerHeight, boxScrolls: box.scrollHeight > box.clientHeight, runTop: run.getBoundingClientRect().top, boxBottom: box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom), firstTop: first.top };
+  });
+  if (r.navScroll > 0) problems.push(`the wall overflows by ${r.navScroll}px with many apps`);
+  if (r.footBottom > r.vh + 0.5) problems.push(`the footer ends at ${r.footBottom}px, below the window's ${r.vh}px`);
+  if (!r.boxScrolls) problems.push('the apps do not scroll in their own box');
+  if (r.firstTop < 40) problems.push(`the first app starts at ${r.firstTop}px, inside the window buttons' 40px`);
+  if (r.runTop < r.boxBottom - 0.5) problems.push('the lists start above the foot of the apps box');
+  await openLab(page, { pack: 'shapes' });
+  return problems;
+};
+
 // Poster: a flat field column in the focused app's colour (clamp(240px, 21vw, 340px), so 268.8px at 1280) with the stage flush
 // beside it, a six-block dock, numbered rows with the current one inverted, a 72px band per pane in its app's colour (56px
 // narrow), a 10px seam of ink and no rounded corner anywhere. At the narrow width the field is a strip whose lists open from a
@@ -1308,6 +1391,18 @@ CASES.poster = async (page, width) => {
       return Math.round(head.getBoundingClientRect().height - content);
     });
     if (slack !== null && slack > 2) problems.push(`Poster narrow band has ${slack}px of empty space under the name at ${width}px`);
+    // The name is clipped to its box for the ellipsis; the tails of g, y and p (the text's own box, below the .86 line) must still be inside the clip.
+    const tails = await page.evaluate(() => {
+      const name = document.querySelector('.po-field .po-name');
+      if (!name || name.getClientRects().length === 0) return null;
+      // A probe copy, so the frame's own heading is never touched.
+      const copy = name.cloneNode(true); copy.setAttribute('data-lab-clone', ''); copy.querySelector('.po-nm').textContent = 'Agent gypq'; name.after(copy);
+      const range = document.createRange(); range.selectNodeContents(copy.querySelector('.po-nm'));
+      const out = Math.round(range.getBoundingClientRect().bottom - copy.getBoundingClientRect().bottom);
+      copy.remove();
+      return out;
+    });
+    if (tails !== null && tails > 1) problems.push(`Poster narrow name clips the tails of g, y and p by ${tails}px at ${width}px`);
   }
   // ── Poster: an empty pane slot wears the band's height and an ink band with its tag, so it reads as a pane waiting for an app.
   const emptyBand = await page.evaluate(() => {
@@ -1320,6 +1415,33 @@ CASES.poster = async (page, width) => {
     return out;
   });
   if (emptyBand && (emptyBand.content === 'none' || Math.abs(emptyBand.height - emptyBand.band) > 1)) problems.push(`Poster empty pane slot has no band (::before ${emptyBand.height}px, content ${emptyBand.content}, band is ${emptyBand.band}px)`);
+  // ── Poster: hover is a mark of its own on a tile (a 6px rule of ink), not only the mock's underline, which is faint on a colour field.
+  if (!narrow && !coarse) {
+    const tile = page.locator('.po-field .po-blk:not([aria-current="true"])').first();
+    if (await tile.count()) {
+      await tile.hover();
+      await twoFrames(page);
+      const rule = await tile.evaluate((el) => parseFloat(getComputedStyle(el, '::before').height) || 0);
+      await page.mouse.move(1, 1);
+      if (rule < 4) problems.push(`Poster tile hover shows no rule (${rule}px) at ${width}px`);
+    }
+  }
+  // ── Poster: a focus ring on a band key is never cut by the pane's edge (at 390 the keys sit 2px from the band's top).
+  const ringCut = await page.evaluate(() => {
+    const keys = [...document.querySelectorAll('.po-band .po-ib, .po-band .bb-btn')].filter((k) => k.getClientRects().length > 0 && !k.disabled);
+    const worst = { cut: 0, name: '' };
+    for (const k of keys) {
+      k.focus({ focusVisible: true });
+      const cs = getComputedStyle(k); const r = k.getBoundingClientRect(); const pane = k.closest('.pane')?.getBoundingClientRect();
+      if (!pane || cs.outlineStyle === 'none') continue;
+      const out = Math.max(0, (parseFloat(cs.outlineWidth) || 0) + (parseFloat(cs.outlineOffset) || 0));
+      const cut = Math.max(0, pane.top - (r.top - out), (r.bottom + out) - pane.bottom, pane.left - (r.left - out), (r.right + out) - pane.right);
+      if (cut > worst.cut) { worst.cut = Math.round(cut * 10) / 10; worst.name = k.getAttribute('aria-label') || k.className; }
+      k.blur();
+    }
+    return worst;
+  });
+  if (ringCut.cut > 0.5) problems.push(`Poster band key "${ringCut.name}" has its focus ring cut by ${ringCut.cut}px at the pane's edge at ${width}px`);
   // ── Poster: a short window. At 1000x400 the list still shows a full row (the lab's dock is short, so only the headings stepping aside lets a row fit), never only "More".
   if (width >= 900) {
     const vp = page.viewportSize();
@@ -1484,6 +1606,95 @@ CASES['island shelf cap'] = async (page, width) => {
   await page.keyboard.press('Escape');
   await shelfClosed(page);
   await resize(page, width);
+  return problems;
+};
+
+/** A very short window: the open shelf keeps a floor (about 120px) so its rows can be reached by scrolling, and its top stays on the screen. */
+CASES['island short window'] = async (page, width) => {
+  const problems = [];
+  for (const height of [294, 220]) {
+    await page.setViewportSize({ width, height });
+    await twoFrames(page);
+    await page.evaluate(() => { const nav = document.querySelector('.is-shelf nav'); for (let i = 0; i < 12; i++) nav.appendChild(nav.firstElementChild.cloneNode(true)); });
+    await page.locator('.is-orb').click();
+    if (!(await shelfOpened(page))) problems.push(`the pearl did not open the shelf at ${height}px`);
+    await page.waitForTimeout(700);
+    const m = await page.evaluate(() => {
+      const rows = document.querySelector('.is-rows');
+      const first = rows.querySelector('li, button');
+      rows.scrollTop = 0;
+      const rr = rows.getBoundingClientRect();
+      return { h: rr.height, top: document.querySelector('.is-isle').getBoundingClientRect().top, scrolls: rows.scrollHeight > rows.clientHeight + 1,
+        firstOk: !first || first.getBoundingClientRect().top >= rr.top - 1 };
+    });
+    if (m.h < (width < 600 ? 95 : 115)) problems.push(`the open shelf is ${Math.round(m.h)}px tall at ${height}px, under its floor`);
+    if (m.top < 0) problems.push(`the island's top is off the screen (${Math.round(m.top)}px) at ${height}px`);
+    if (!m.scrolls) problems.push(`the short shelf does not scroll at ${height}px`);
+    if (!m.firstOk) problems.push(`the first row is clipped above the shelf at ${height}px`);
+    await page.keyboard.press('Escape');
+    await shelfClosed(page);
+  }
+  await resize(page, width);
+  return problems;
+};
+
+// Pearl: Tab reaches every button in the open shelf and each focused one sits fully inside its scrolling row (clear of the fade).
+CASES['island shelf keyboard reach'] = async (page, width) => {
+  const problems = [];
+  await page.setViewportSize({ width, height: 294 });
+  await twoFrames(page);
+  await page.evaluate(() => { const nav = document.querySelector('.is-shelf nav'); for (let i = 0; i < 8; i++) nav.appendChild(nav.firstElementChild.cloneNode(true)); });
+  await page.locator('.is-orb').click();
+  if (!(await shelfOpened(page))) problems.push('the pearl did not open the shelf at 294px');
+  await page.waitForTimeout(500);
+  const total = await page.evaluate(() => { const b = document.querySelectorAll('.is-shelf .is-row:first-child button'); b[0].focus(); return b.length; });
+  const hidden = [];
+  for (let i = 0; i < total; i++) {
+    await page.waitForTimeout(60);
+    const f = await page.evaluate(() => {
+      const a = document.activeElement;
+      if (!a?.closest('.is-shelf')) return null;
+      const b = a.getBoundingClientRect(), box = (a.closest('ul') || document.querySelector('.is-rows')).getBoundingClientRect(), rows = document.querySelector('.is-rows').getBoundingClientRect();
+      const cs = getComputedStyle(a), ring = cs.outlineStyle === 'none' ? 0 : Math.max(0, parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset));
+      return { ok: b.left >= box.left - 1 && b.right <= box.right + 1 && b.top - ring >= box.top - 1 && b.bottom + ring <= box.bottom + 1 && b.top >= rows.top - 1 && b.bottom <= rows.bottom + 1, name: a.getAttribute('aria-label') || a.textContent.trim() };
+    });
+    if (!f) { problems.push(`focus left the shelf after ${i} of ${total} buttons`); break; }
+    if (!f.ok) hidden.push(f.name);
+    await page.keyboard.press('Tab');
+  }
+  if (hidden.length) problems.push(`${hidden.length} focused shelf buttons were not fully in view at ${width}px: ${hidden.slice(0, 3).join(', ')}`);
+  await page.keyboard.press('Escape');
+  await shelfClosed(page);
+  await resize(page, width);
+  return problems;
+};
+
+// Pearl: pressing the selected pill keeps its ink readable (4.5:1 on its own fill).
+CASES['island selected pill pressed'] = async (page, width) => {
+  const problems = [];
+  await twoFrames(page);
+  await page.locator('.is-orb').click();
+  if (!(await shelfOpened(page))) return ['the pearl did not open the shelf'];
+  await page.waitForTimeout(500);
+  const pill = page.locator('.is-pl[data-on] .is-hit').first();
+  if (!(await pill.count())) return [];
+  const box = await pill.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(300);
+  const ratio = await pill.evaluate((hit) => {
+    const pl = hit.closest('.is-pl'), cv = document.createElement('canvas').getContext('2d');
+    const rgb = (c) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = '#000'; cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data]; };
+    const lum = ([r, g, b]) => [r, g, b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const s = getComputedStyle(pl), bg = rgb(s.backgroundColor), fg = rgb(s.color);
+    if (bg[3] < 250) return 0;
+    const a = lum(bg), b = lum(fg);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  await page.mouse.up();
+  if (ratio < 4.5) problems.push(`the pressed selected pill's ink is ${ratio.toFixed(2)}:1 on its fill at ${width}px (needs 4.5)`);
+  await page.keyboard.press('Escape');
+  await shelfClosed(page);
   return problems;
 };
 

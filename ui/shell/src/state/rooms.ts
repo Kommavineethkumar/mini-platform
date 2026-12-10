@@ -10,6 +10,7 @@ import { bundleLayout, captureLayout, cleanName, matchesSaved, parseSavedLayout,
 import { checkEntryKin } from "@mini/types";
 import { keyOf, pilesOf, timeOf, type Pile, type SbEntry } from "./sidebarModel";
 import { parseLanes, type RoomLanes } from "./lanes";
+import { parseFork, type ForkInfo } from "./forkMoment";
 
 // ---------------------------------------------------------------- types
 
@@ -71,6 +72,8 @@ export interface Room {
   updatedAt: number;
   /** Lanes (labs.lanes, state/lanes.ts): the room's items sorted into named lanes. Kept with the lab off, never drawn then. */
   lanes?: RoomLanes;
+  /** Fork the moment (labs.fork, state/forkMoment.ts): made from a moment on the desk tape; kept with the lab off, drawn only with it on. */
+  fork?: ForkInfo;
 }
 
 export interface ArrangementSeen { n: number; firstAt: number; lastAt: number; ms: number; days: number[] }
@@ -793,7 +796,8 @@ export function besideOrder<T>(row: T, rel: { entry: T | null; dir: KinDir }): [
 
 /**
  * The kin mark's words: "Opened from Ring buffers" when the opener is known; else, for a row an Agent run found or a note
- * that cites another, "Found by Ring buffers" or "Cites Durable queues" when that one is named here; else "3 related".
+ * that cites another, "Found by Ring buffers" or "Cites Durable queues" when that one is named here; for a row a note
+ * cites (a page saved to Notes), "Cited in Queue notes"; else "3 related".
  */
 export function kinMarkLabel(list: readonly KinRelative[]): string {
   const more = list.length > 1 ? `, ${list.length} related` : "";
@@ -804,6 +808,9 @@ export function kinMarkLabel(list: readonly KinRelative[]): string {
   if (finder && !finder.private && finder.title) return `Found by ${finder.title}${more}`;
   const cited = direct("cites");
   if (cited && !cited.private && cited.title) return `Cites ${cited.title}${more}`;
+  // Cited by a note (a page saved to Notes, or a note linked with [[…]]): the note that cites it, by name.
+  const citer = list.find((r) => r.dir === "to" && r.rel === "cites" && (r.depth ?? 1) === 1 && !r.private && r.title);
+  if (citer) return `Cited in ${citer.title}${more}`;
   return `${list.length} related`;
 }
 
@@ -867,6 +874,8 @@ export function parseRoom(v: unknown): Room | null {
   if (room.pinned && num(v.order) !== undefined) room.order = num(v.order);
   const lanes = parseLanes(v.lanes);
   if (lanes) room.lanes = lanes;
+  const fork = parseFork(v.fork);
+  if (fork) room.fork = fork;
   return room;
 }
 

@@ -8,6 +8,17 @@ const origins = vi.fn();
 const overlay = vi.fn();
 const stored = vi.fn();
 vi.mock("../webview", () => ({ wv: { origins, overlay, stored } }));
+const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], calls: [] as [string, string, boolean][] }));
+vi.mock("../xrayCuts", async () => {
+  const { signal } = await import("@preact/signals");
+  return {
+    cuts: signal({}),
+    privateCuts: signal({}),
+    cutUnsupported: signal(new Set()),
+    cutsForPage: () => ({ page: cutState.page, sites: cutState.sites, isPrivate: false }),
+    setCut: (id: string, site: string, cut: boolean) => { cutState.calls.push([id, site, cut]); },
+  };
+});
 const { XraySection, XRAY_FIRST } = await import("./XraySection");
 
 let root: HTMLElement;
@@ -83,6 +94,7 @@ describe("X-ray in site information", () => {
         { domain: "news.test", count: 1, session: 0, longestDays: 30, own: true },
         { domain: "ads.test", count: 3, session: 0, longestDays: 400, own: false },
       ] },
+      data: { otherDomains: 0, sites: [{ domain: "news.test", own: true, kinds: ["databases", "httpCache"], bytes: 2048 }] },
       local: { keys: 4, bytes: 3 * 1024 * 1024 + 300 * 1024 },
       session: null,
     });
@@ -92,6 +104,7 @@ describe("X-ray in site information", () => {
     expect(part).toContain("5 cookies, the longest lasts about 13 months");
     expect(part).toContain("3.3 MB in this site's storage (4 entries)");
     expect([...root.querySelectorAll(".xray-cookies li")].map((li) => li.textContent)).toEqual(["news.test (this site) · lasts 30 days2", "ads.test · lasts about 13 months3"]);
+    expect([...root.querySelectorAll(".xray-data li")].map((li) => li.textContent)).toEqual(["news.test (this site): databases and cached files, 2 kB"]);
   });
 
   it("says so when the engine can't tell what is kept", async () => {
@@ -99,5 +112,19 @@ describe("X-ray in site information", () => {
     stored.mockRejectedValue({ code: "unsupported" });
     await show();
     expect(root.querySelector(".xray-stored")?.textContent).toContain("This page's engine can't show this.");
+  });
+
+  it("cuts another site for this page's site, and lists cut sites with Uncut even when they send nothing now", async () => {
+    cutState.page = "news.test"; cutState.sites = ["px.test"]; cutState.calls = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://ads.test", 2)] });
+    await show();
+    const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+    await act(async () => { button("Cut")?.click(); });
+    expect(cutState.calls).toEqual([["wv_1", "ads.test", true]]);
+    expect(root.querySelector(".xray-cut")?.textContent).toContain("Cut on news.test");
+    expect(root.querySelector(".xray-cut")?.textContent).toContain("px.test");
+    await act(async () => { button("Uncut")?.click(); });
+    expect(cutState.calls.at(-1)).toEqual(["wv_1", "px.test", false]);
+    cutState.page = ""; cutState.sites = [];
   });
 });

@@ -260,7 +260,7 @@ if (process.env.MINI_P89_ROLLOUT_PORTAL) it("reads real Portal workflow readines
 
 async function fillPilot(version: string) {
   const update = async (label: string, value: string, event: string) => {
-    const el = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`)!;
+    const el = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`) as HTMLInputElement | HTMLSelectElement;
     await act(async () => { el.value = value; el.dispatchEvent(new Event(event, { bubbles: true })); });
   };
   await update("App check", "passed", "change");
@@ -295,6 +295,47 @@ it("keeps a stale pilot draft visible for copying but does not submit it twice",
   expect(button("Submit pilot check").disabled).toBe(true);
   expect(root.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]')?.value).toContain("Publishing was not available");
   expect(posts).toBe(1);
+});
+
+it("reports the pilot observation and note just entered before the form repaints", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  const reports: unknown[] = [];
+  fx.request.mockImplementation(async (_account, method, _path, body) => {
+    if (method === "POST") {
+      reports.push(body);
+      return { rollout: { id: "rollout", orgId: "org-1", pilots: [{
+        workspaceId: body.workspaceId, check: { ...body, revision: body.expectedCheckRevision + 1 },
+      }] } };
+    }
+    return { rollouts: [{
+      id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }],
+    }] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  await fillPilot("0.1.1-beta.1");
+  await act(async () => {
+    const update = (label: string, value: string, event: string) => {
+      const el = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`) as HTMLInputElement | HTMLSelectElement;
+      el.value = value;
+      el.dispatchEvent(new Event(event, { bubbles: true }));
+    };
+    update("App check", "failed", "change");
+    update("Required Portal workflow", "supported", "change");
+    update("Observed Portal version", "0.1.1-beta.2", "input");
+    update("Pilot note", "Publishing failed on the supporting Portal.", "input");
+    const save = button("Submit pilot check");
+    save.click(); save.click();
+  });
+  expect(reports).toEqual([{
+    workspaceId: "fixture-ws", expectedCheckRevision: 3, ok: false, note: "Publishing failed on the supporting Portal.",
+    portalObservation: { capability: "canvasWorkshopPublicationV1", status: "supported", portalVersion: "0.1.1-beta.2" },
+  }]);
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot check saved."));
 });
 
 it("checks capability read-only and distinguishes no advertisement from an unverifiable workspace", async () => {

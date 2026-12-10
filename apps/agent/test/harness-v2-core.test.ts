@@ -276,6 +276,49 @@ describe("resilience", () => {
     r.reset();
     expect(r.stuck).toBe(false);
   });
+
+  it("tells a model that keeps guessing to stop, and stops it only if every later call still fails", () => {
+    const guess = (d: NoProgressDetector, n: number, ok = false) => { d.noteToolCall("files.read.v1", { path: `guess-${n}` }, !ok); d.checkStall(); };
+    const d = new NoProgressDetector();
+    for (let i = 0; i < 3; i++) guess(d, i);
+    expect(d.failureNote).toBeUndefined();
+    guess(d, 3);
+    expect(d.failureNote).toContain("4 of your last 4 tool calls failed");
+    expect(d.guidance).toBe(d.failureNote);
+    expect(d.stuck).toBe(false);
+    for (let i = 4; i < 9; i++) guess(d, i);
+    expect(d.stuck).toBe(false);
+    guess(d, 9);
+    expect(d.stuck).toBe(true);
+    expect(d.reason).toContain("stop guessing");
+
+    // One success among the failures after the note keeps the run going; mostly successes end the episode.
+    const e = new NoProgressDetector();
+    for (let i = 0; i < 4; i++) guess(e, i);
+    expect(e.failureNote).toBeDefined();
+    for (let i = 4; i < 9; i++) guess(e, i);
+    guess(e, 9, true);
+    for (let i = 10; i < 13; i++) guess(e, i, true);
+    expect(e.stuck).toBe(false);
+    expect(e.failureNote).toBeUndefined();
+
+    // Six failures in one parallel batch draw the note; a second such batch alone does not stop the run.
+    const p = new NoProgressDetector();
+    for (let i = 0; i < 6; i++) p.noteToolCall("a", { i }, true);
+    p.checkStall();
+    expect(p.failureNote).toBeDefined();
+    for (let i = 6; i < 12; i++) p.noteToolCall("a", { i }, true);
+    p.checkStall();
+    expect(p.stuck).toBe(false);
+    for (let i = 12; i < 18; i++) p.noteToolCall("a", { i }, true);
+    p.checkStall();
+    expect(p.stuck).toBe(true);
+
+    // Occasional failures among successes never draw a note.
+    const o = new NoProgressDetector();
+    for (let i = 0; i < 20; i++) guess(o, i, i % 3 !== 0);
+    expect(o.failureNote).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------- templates, slash commands, mentions

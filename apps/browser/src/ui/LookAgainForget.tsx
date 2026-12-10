@@ -1,19 +1,21 @@
 // Look again (Labs): "Forget what Mini saw" on the History page. Shown only with the switch on; deletes every page-text snapshot
 // after a confirmation that it can't be undone. Below it, the sites the person chose never to keep ("Never keep this site" in the
 // change panel), each with a way to take it off the list. Forgetting does not empty that list: it is a choice, not what Mini saw.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip } from "@mini/kit";
 import { keepSiteAgain, loadNeverList, lookAgainOn, neverHosts, snapshots } from "../lookAgain";
 
 export function LookAgainForget() {
   const on = lookAgainOn.value;
   const [count, setCount] = useState<number | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<symbol>();
+  const activeReview = useRef<symbol>();
+  const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<"" | "done" | "problem">("");
   const [round, setRound] = useState(0);
   useEffect(() => {
-    if (!on) return;
+    if (!on) { activeReview.current = undefined; setConfirm(undefined); return; }
     let live = true;
     snapshots().count().then((n) => { if (live) setCount(n); }, () => { if (live) setCount(null); });
     void loadNeverList();
@@ -23,11 +25,14 @@ export function LookAgainForget() {
   const never = neverHosts.value;
 
   const pages = count === null ? "the pages you visit" : `${count.toLocaleString()} ${count === 1 ? "page" : "pages"}`;
-  const forget = async () => {
+  const forget = async (review: symbol) => {
+    if (activeReview.current !== review || inFlight.current || !lookAgainOn.peek()) return;
+    activeReview.current = undefined;
+    inFlight.current = true;
     setBusy(true);
     try { await snapshots().forgetAll(); setNote("done"); }
     catch { setNote("problem"); }
-    finally { setBusy(false); setConfirm(false); setRound((r) => r + 1); }
+    finally { inFlight.current = false; setBusy(false); setConfirm(undefined); setRound((r) => r + 1); }
   };
   return (
     <section aria-label="Look again" style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
@@ -35,10 +40,14 @@ export function LookAgainForget() {
       {confirm
         ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
             <span class="muted">Forget the text of {pages}? This can’t be undone.</span>
-            <Button size="sm" kind="danger" disabled={busy} onClick={() => void forget()}>Forget</Button>
-            <Button size="sm" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button>
+            <Button size="sm" kind="danger" disabled={busy} onClick={() => void forget(confirm)}>Forget</Button>
+            <Button size="sm" disabled={busy} onClick={() => { if (activeReview.current === confirm) { activeReview.current = undefined; setConfirm(undefined); } }}>Cancel</Button>
           </span>
-        : <Button size="sm" icon="trash" disabled={busy || count === 0} onClick={() => { setNote(""); setConfirm(true); }}>Forget what Mini saw</Button>}
+        : <Button size="sm" icon="trash" disabled={busy || count === 0} onClick={() => {
+          if (inFlight.current || activeReview.current || !lookAgainOn.peek()) return;
+          activeReview.current = Symbol();
+          setNote(""); setConfirm(activeReview.current);
+        }}>Forget what Mini saw</Button>}
       {note === "done" && <p role="status" style={{ flexBasis: "100%", margin: 0 }}>Mini forgot the text of the pages it saw.</p>}
       {note === "problem" && <p role="alert" style={{ flexBasis: "100%", margin: 0 }}>Browser couldn’t confirm that everything was forgotten. Try again.</p>}
       {never.length > 0 && (

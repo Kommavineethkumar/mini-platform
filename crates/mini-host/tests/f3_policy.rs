@@ -1,5 +1,5 @@
 //! Finishing lane F3 on a real host (port 0): the toast confused-deputy fix, quiet reads in Activity, the org
-//! policy keys the host enforces (`agent.domains`), the Dashboard's reads (apps, sessions, org settings, start
+//! policy keys the host enforces (`agent.domains`, `agent.stain`), the Dashboard's reads (apps, sessions, org settings, start
 //! page), a device that is waiting for approval, and the body limit of capability calls.
 
 use axum::extract::{Path as AxPath, Query};
@@ -278,6 +278,10 @@ struct PortalState {
     /// `{appId: values}` served by `orgs/{org}/apps/{app}/config`.
     config: Mutex<HashMap<String, Value>>,
     pending: Mutex<bool>,
+    /// Requests the host routed to the org's admins (`POST orgs/{org}/agent-requests` bodies).
+    routed: Mutex<Vec<Value>>,
+    /// What the admins said (`allowed`, `denied`); empty is still pending.
+    admins_say: Mutex<String>,
 }
 
 fn pol(json: Value) -> Value {
@@ -293,7 +297,7 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
         "user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"},
         "orgs": [{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [{"id": "ws_e", "name": "Engineering", "role": "member", "projects": []}]}]
     });
-    let (s0, s1, s2, s3) = (state.clone(), state.clone(), state.clone(), state.clone());
+    let (s0, s1, s2, s3, s4, s5) = (state.clone(), state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
     let app = Router::new()
         .route("/portal/v1/auth/login", axum::routing::post(|Json(b): Json<Value>| async move { Json(json!({"token": "ptok", "user": {"id": "u1", "email": b["email"], "name": "Ada"}, "device": {"id": "dev_1"}})) }))
         .route("/portal/v1/me", get(move || { let (me, s) = (me.clone(), s0.clone()); async move {
@@ -319,6 +323,15 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
                 return device_pending_response();
             }
             Json(json!({"skills": []})).into_response()
+        }}))
+        .route("/portal/v1/orgs/{org}/agent-requests", axum::routing::post(move |AxPath(_org): AxPath<String>, Json(b): Json<Value>| { let s = s4.clone(); async move {
+            let mut routed = s.routed.lock().unwrap();
+            routed.push(b);
+            Json(json!({"request": {"id": format!("areq_{}", routed.len()), "status": "pending"}}))
+        }}))
+        .route("/portal/v1/agent-requests/{id}", get(move |AxPath(id): AxPath<String>| { let s = s5.clone(); async move {
+            let said = s.admins_say.lock().unwrap().clone();
+            Json(json!({"request": {"id": id, "status": if said.is_empty() { "pending".to_string() } else { said }}}))
         }}))
         .route("/portal/v1/orgs/{org}/templates/effective", get(|| async { Json(json!({"items": []})) }))
         .route("/portal/v1/catalog", get(|| async { Json(json!([])) }));
@@ -393,6 +406,156 @@ async fn agent_domains_limit_where_an_agent_may_act_in_the_org_only() {
     // The person is not an agent.
     let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "shop.visit.v1", "input": {"url": "https://evil.example/x"}}))).await;
     assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    let _ = stop.send(());
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- agent.stain
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agent_stain_blocks_or_routes_text_from_a_web_page_in_the_org() {
+    let t = T::start().await;
+    let state = Arc::new(PortalState::default());
+    *state.policy.lock().unwrap() = json!({"agent": pol(json!({}))});
+    let (portal_url, stop) = fake_portal(state.clone()).await;
+    t.install(agent_app(), &["actions.invoke"]).await;
+    t.install(shop(), &[]).await;
+    t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "full"}))).await;
+    join_org(&t, &portal_url).await;
+    let (st, tok) = t.sh("POST", "/api/v1/apps/dev.test.agent/token", Some(json!({ "instance": "org-view" }))).await;
+    assert_eq!(st, 200, "{tok}");
+    let agent = tok["token"].as_str().unwrap().to_string();
+    let stain = json!({"from": ["web.example"], "to": "shop.example", "washed": {"count": 1, "of": 2}, "vouched": {"count": 1, "of": 2}});
+    let note = |text: &str, stained: bool| {
+        let (t, agent) = (&t, agent.clone());
+        let mut body = json!({"action": "shop.note.v1", "input": {"text": text}, "task": "run_1"});
+        if stained {
+            body["stain"] = stain.clone();
+        }
+        async move { t.cap(&agent, "actions.invoke", "invoke", body).await.1 }
+    };
+    let set = |agent_policy: Value| {
+        let (t, state) = (&t, state.clone());
+        async move {
+            *state.policy.lock().unwrap() = json!({"agent": pol(agent_policy)});
+            let (st, p) = t.sh("POST", "/api/v1/policy/refresh", None).await;
+            assert_eq!(st, 200, "{p}");
+        }
+    };
+    let request = |id: String| {
+        let t = &t;
+        async move { t.sh("GET", &format!("/api/v1/requests/{id}"), None).await.1 }
+    };
+    let offers = |r: &Value| r["detail"]["card"]["offers"].as_array().unwrap().iter().map(|o| o["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let vouches = || async { t.sh("GET", "/api/v1/trust", None).await.1["lines"].as_array().unwrap().iter().filter_map(|l| l["id"].as_str().map(String::from)).collect::<Vec<_>>() };
+
+    // No key: today's card, the person decides, and their once leaves a vouch record.
+    assert_eq!(note("plain", false).await["status"], "ok");
+    let r = note("member 1", true).await;
+    assert_eq!(r["status"], "pending", "{r}");
+    let id = r["request"].as_str().unwrap().to_string();
+    let req = request(id.clone()).await;
+    assert_eq!(req["routedTo"], "user", "{req}");
+    assert_eq!(offers(&req), ["deny", "once"], "{req}");
+    let (st, r) = t.sh("POST", &format!("/api/v1/requests/{id}/decide"), Some(json!({"decision": "allow_once"}))).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(vouches().await.contains(&format!("vouch:{id}")), "the person's own once is recorded");
+
+    // "member" is the same.
+    set(json!({"stain": "member"})).await;
+    let req = request(note("member 2", true).await["request"].as_str().unwrap().to_string()).await;
+    assert_eq!(req["routedTo"], "user", "{req}");
+    assert_eq!(offers(&req), ["deny", "once"], "{req}");
+
+    // "blocked": the stained call is refused, the same call unstained still runs.
+    set(json!({"stain": "blocked"})).await;
+    let (_, p) = t.sh("GET", "/api/v1/policy?context=current", None).await;
+    assert_eq!(p["enforcement"]["agent.stain"], "host", "{p}");
+    let r = note("blocked", true).await;
+    assert_eq!(r["status"], "denied", "{r}");
+    assert_eq!(r["error"]["code"], "denied_by_rule", "{r}");
+    assert_eq!(r["error"]["detail"], json!({"policy": "agent.stain"}), "{r}");
+    assert_eq!(r["error"]["message"], "Your organization's policy doesn't let the agent send text from a web page.");
+    assert_eq!(note("blocked", false).await["status"], "ok", "only the stained call is refused");
+    // The person's own call is never limited by the agent rules.
+    let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "shop.note.v1", "input": {"text": "mine"}, "stain": stain}))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    // Blocked wins over a high-risk route.
+    set(json!({"stain": "blocked", "highRisk": [{"action": "shop.note", "decision": "admin"}]})).await;
+    assert_eq!(note("both", true).await["error"]["detail"], json!({"policy": "agent.stain"}));
+
+    // "admin": routed to the org's approvers, with only Allow once and Don't allow; the person cannot decide it here.
+    set(json!({"stain": "admin"})).await;
+    assert_eq!(note("admin", false).await["status"], "ok", "an unstained call is not routed");
+    let r = note("admin", true).await;
+    assert_eq!(r["status"], "pending", "{r}");
+    let id = r["request"].as_str().unwrap().to_string();
+    let req = request(id.clone()).await;
+    assert_eq!(req["routedTo"], "org:org_1", "{req}");
+    assert_eq!(offers(&req), ["deny", "once"], "{req}");
+    assert_eq!(req["detail"]["policy"], json!({"policy": "agent.stain", "routeTo": "approvers", "slaMinutes": 30}), "{req}");
+    let (st, r) = t.sh("POST", &format!("/api/v1/requests/{id}/decide"), Some(json!({"decision": "allow_once"}))).await;
+    assert_eq!(st, 403, "an admin decides a routed request: {r}");
+    // The admins allow it: the org's once covers the call, and it leaves no vouch record (only the person vouches).
+    *state.admins_say.lock().unwrap() = "allowed".into();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let req = request(id.clone()).await;
+        if req["status"] == "allowed" {
+            assert_eq!(req["decidedBy"], "org:org_1", "{req}");
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "the admins' yes reaches the host: {req}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    {
+        let routed = state.routed.lock().unwrap();
+        let sent = routed.last().expect("sent to the portal");
+        assert_eq!(sent["routedToRole"], "approver", "{sent}");
+        assert_eq!(sent["detail"]["policy"]["policy"], "agent.stain", "{sent}");
+    }
+    assert_eq!(note("admin", true).await["status"], "ok", "the admins' once covers the call");
+    assert!(!vouches().await.contains(&format!("vouch:{id}")), "an admin's yes is not a vouch or a wash");
+    *state.admins_say.lock().unwrap() = String::new();
+    // A route a high-risk rule chose stays.
+    set(json!({"stain": "admin", "highRisk": [{"action": "shop.note", "decision": "admin", "routeTo": "admins", "slaMinutes": 15}]})).await;
+    let req = request(note("both admin", true).await["request"].as_str().unwrap().to_string()).await;
+    assert_eq!(req["detail"]["policy"]["policy"], "agent.highRisk", "{req}");
+    assert_eq!(offers(&req), ["deny", "once"], "{req}");
+
+    // The longer form, as the Portal saves it: the route and the wait come from the rule. The rule keeps the number it was
+    // given; the request is held between 10 minutes and 24 hours whatever it says (the Portal's editor offers that range).
+    for (sla, held_minutes) in [(45_i64, 45_i64), (5, 10), (10_080, 1_440)] {
+        set(json!({"stain": {"decision": "admin", "routeTo": "admins", "slaMinutes": sla}})).await;
+        let sent_before = state.routed.lock().unwrap().len();
+        let r = note(&format!("admins in {sla}"), true).await;
+        assert_eq!(r["status"], "pending", "{r}");
+        let req = request(r["request"].as_str().unwrap().to_string()).await;
+        assert_eq!(req["routedTo"], "org:org_1", "{req}");
+        assert_eq!(req["detail"]["policy"], json!({"policy": "agent.stain", "routeTo": "admins", "slaMinutes": sla}), "{req}");
+        assert_eq!(req["expiresAt"].as_i64().unwrap() - req["createdAt"].as_i64().unwrap(), held_minutes * 60_000, "an SLA of {sla} is held {held_minutes} minutes: {req}");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(sent) = state.routed.lock().unwrap().get(sent_before) {
+                assert_eq!(sent["routedToRole"], "admin", "{sent}");
+                assert_eq!(sent["detail"]["policy"]["slaMinutes"], sla, "{sent}");
+                break;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "the request reaches the portal");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    // Outside the org nothing applies.
+    set(json!({"stain": "blocked"})).await;
+    let local = t.sh("GET", "/api/v1/contexts", None).await.1["local"][0]["id"].as_str().unwrap().to_string();
+    let (st, r) = t.sh("PUT", "/api/v1/contexts/active", Some(json!({"workspace": local}))).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, tok) = t.sh("POST", "/api/v1/apps/dev.test.agent/token", Some(json!({ "instance": "local-view" }))).await;
+    let local_agent = tok["token"].as_str().unwrap().to_string();
+    let r = t.cap(&local_agent, "actions.invoke", "invoke", json!({"action": "shop.note.v1", "input": {"text": "local"}, "task": "run_1", "stain": stain})).await.1;
+    let req = request(r["request"].as_str().unwrap_or_else(|| panic!("asks the person: {r}")).to_string()).await;
+    assert_eq!(req["routedTo"], "user", "{req}");
     let _ = stop.send(());
     t.host.stop().await.unwrap();
 }

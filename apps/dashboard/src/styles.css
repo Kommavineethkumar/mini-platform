@@ -414,3 +414,10 @@ button.li-main:hover { background: var(--hover); }
 /* A half-width pane: one card row above the grid that scrolls sideways (the hub's "single card row"). */
 @media (max-width: 640px) { .dw-cards { grid-auto-flow: column; grid-auto-columns: minmax(240px, 85%); grid-template-columns: none; overflow-x: auto; } }
 @media (forced-colors: active) { .dw-ghost { border-color: CanvasText; } }
+
+/* Copy as call (labs.copycall, ui/copyCall.tsx): a tile's `mini call` line under its button. The scope keeps the grid's layout. */
+.dash-call-scope { display: contents; }
+.dash-call-chip { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); }
+.dash-call-lbl { font-size: var(--fs-meta); color: var(--muted); }
+.dash-call-row { display: flex; align-items: center; gap: var(--sp-2); }
+.dash-call-line { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.35; color: var(--ink); word-break: break-all; user-select: text; }

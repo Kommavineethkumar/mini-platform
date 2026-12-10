@@ -20,6 +20,7 @@
 // new side. Under reduced motion, or where the engine has no view transitions, the look just changes. Native pages drawn by
 // the desktop layer over a pane are not in the picture: they change at once. Keys reach the shell only while it has focus
 // (the sidebar, the top band, a shell page); an app pane keeps its own keys.
+import { effect } from "@preact/signals";
 import { reducedMotion } from "@mini/kit";
 import { labWipe } from "./labSignals";
 import type { PackWipe, WipeFrom, WipeHandle } from "./themePack";
@@ -284,24 +285,32 @@ const modeName = (t: ShellTheme) => (t === "dark" ? "Dark" : "Light");
 export type WipeTarget = { kind: "mode"; to: ShellTheme | "system" } | { kind: "pack"; id: string | null };
 
 /**
+ * The newest choice of each kind (a light/dark mode, a pack). A sweep that is still running when a newer choice of its kind
+ * is made must not save or put back anything when it ends: the latest click wins, not the first one to finish.
+ */
+const newest: Record<WipeTarget["kind"], number> = { mode: 0, pack: 0 };
+
+/**
  * Sweep to `t`. With the lab off, a sweep already running or nothing to see change, it is a plain save. The incoming
  * pack's reveal is used (for a mode change, the pack in use); `label` puts its name and swatch on the handle.
  */
 export function wipeToTarget(t: WipeTarget, h: ThemeHooks, o: { env?: WipeEnv; duration?: number; label?: boolean; at?: { x: number; y: number } } = {}): Wipe | null {
+  const mine = ++newest[t.kind];
+  const latest = () => newest[t.kind] === mine;
   if (t.kind === "mode") {
     const before = h.pref();
     if (!labWipe.peek() || wipeRunning() || resolveWith(t.to, h) === h.resolved()) { h.save(t.to); return null; }
     const info = h.packInfo(h.pack());
     const style = wipeStyleOf(info?.wipe, { ...(o.label ? { label: modeName(resolveWith(t.to, h)) } : {}), ...(o.at ? { at: o.at } : {}) });
     const to = t.to;
-    return startWipe({ apply: () => h.show(to), revert: () => h.show(before), commit: () => h.save(to), duration: o.duration ?? WIPE_AUTO_SWEEP_MS, style }, o.env);
+    return startWipe({ apply: () => h.show(to), revert: () => { if (latest()) h.show(before); }, commit: () => { if (latest()) h.save(to); }, duration: o.duration ?? WIPE_AUTO_SWEEP_MS, style }, o.env);
   }
   const before = h.pack();
   const info = h.packInfo(t.id);
   if (!labWipe.peek() || wipeRunning() || t.id === before || !info) { h.savePack(t.id); return null; }
   const style = wipeStyleOf(info.wipe, { ...(o.label ? { label: info.name } : {}), ...(o.at ? { at: o.at } : {}) });
   const id = t.id;
-  return startWipe({ apply: () => h.showPack(id), revert: () => { void h.showPack(before); }, commit: () => h.savePack(id), duration: o.duration ?? WIPE_AUTO_SWEEP_MS, style }, o.env);
+  return startWipe({ apply: () => h.showPack(id), revert: () => { if (latest()) void h.showPack(before); }, commit: () => { if (latest()) h.savePack(id); }, duration: o.duration ?? WIPE_AUTO_SWEEP_MS, style }, o.env);
 }
 
 /**
@@ -365,7 +374,7 @@ export function wireWipeKeys(win: Window, h: ThemeHooks, opts: { paused?: () => 
     });
   };
   const onKey = (e: KeyboardEvent) => {
-    if (!labWipe.peek() || opts.paused?.()) { pair.reset(); fired = false; stop(); return; }
+    if (opts.paused?.()) { pair.reset(); fired = false; stop(); return; }
     const armed = pair.key(e);
     if (!armed) { fired = false; stop(); return; }
     if (timer || held || fired) return;
@@ -376,16 +385,22 @@ export function wireWipeKeys(win: Window, h: ThemeHooks, opts: { paused?: () => 
     }, WIPE_HOLD_MS);
   };
   const onBlur = () => { pair.reset(); fired = false; stop(); };
-  win.addEventListener("keydown", onKey, true);
-  win.addEventListener("keyup", onKey, true);
-  win.addEventListener("blur", onBlur);
-  return () => {
+  const detach = () => {
     win.removeEventListener("keydown", onKey, true);
     win.removeEventListener("keyup", onKey, true);
     win.removeEventListener("blur", onBlur);
-    stop();
+    pair.reset(); fired = false; stop();
   };
+  // The keys are listened to only while the lab is on; turning it off lets go of a hold in progress.
+  const follow = effect(() => {
+    if (!labWipe.value) return;
+    win.addEventListener("keydown", onKey, true);
+    win.addEventListener("keyup", onKey, true);
+    win.addEventListener("blur", onBlur);
+    return detach;
+  });
+  return () => { follow(); };
 }
 
 /** Test hook. */
-export function resetWipeForTest(): void { running = null; lastPoint = null; }
+export function resetWipeForTest(): void { running = null; lastPoint = null; newest.mode = 0; newest.pack = 0; }

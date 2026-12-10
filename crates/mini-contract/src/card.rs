@@ -281,9 +281,21 @@ pub struct Stain {
     /// card only: it never changes what the card offers or whether the call asks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub washed: Option<StainWashed>,
+    /// How many of the call's marked values the person vouched for on this very step, as Mini's Agent counts them (a vouch
+    /// covers one send). Words on the card, and the ledger's "Vouched by you" record once the person allows it once; it never
+    /// changes what the card offers or whether the call asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vouched: Option<StainWashed>,
+    /// `"host"` when the host found the stain by itself (Labs Stain: a page's address in the call's input matched the run's
+    /// origin index) rather than the caller declaring it. Set by the host only: a caller's `stain` that names it is refused.
+    #[serde(default, rename = "foundBy", skip_serializing_if = "Option::is_none")]
+    pub found_by: Option<String>,
 }
 
-/// `count` of the call's `of` marked values were washed (1 <= count <= of <= 64).
+/// The only value of [`Stain::found_by`]: the host noticed the stain by itself.
+pub const STAIN_FOUND_BY_HOST: &str = "host";
+
+/// `count` of the call's `of` marked values were washed, or vouched for (1 <= count <= of <= 64).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StainWashed {
     pub count: u32,
@@ -299,11 +311,22 @@ pub fn is_lower_host(s: &str) -> bool {
 }
 
 impl Stain {
-    /// `{ from: string[] (1 to 8 lower-case hosts), to?: string (a lower-case host), washed?: { count, of } }` and nothing
-    /// else. The message says what is wrong.
+    /// `{ from: string[] (1 to 8 lower-case hosts), to?: string (a lower-case host), washed?: { count, of }, vouched?: { count,
+    /// of } }` and nothing else; with both counts, the same `of` and a value counted once. The message says what is wrong.
+    /// This is the caller's shape: `foundBy` is the host's own mark and is refused here (see [`Stain::parse_stored`]).
     pub fn parse(v: &Value) -> Result<Stain, String> {
+        Self::parse_with(v, false)
+    }
+
+    /// [`Stain::parse`] for a stain the host already keeps on a request (`detail.stain`), which may also carry the host's own
+    /// mark `foundBy: "host"`.
+    pub fn parse_stored(v: &Value) -> Result<Stain, String> {
+        Self::parse_with(v, true)
+    }
+
+    fn parse_with(v: &Value, stored: bool) -> Result<Stain, String> {
         let o = v.as_object().ok_or("stain must be an object")?;
-        if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "from" | "to" | "washed")) {
+        if let Some(k) = o.keys().find(|k| !(matches!(k.as_str(), "from" | "to" | "washed" | "vouched") || stored && k.as_str() == "foundBy")) {
             return Err(format!("stain has an unknown field {k}"));
         }
         let list = o.get("from").and_then(Value::as_array).ok_or("stain.from must be a list of sites")?;
@@ -328,23 +351,37 @@ impl Stain {
         };
         let washed = match o.get("washed") {
             None | Some(Value::Null) => None,
-            Some(w) => Some(StainWashed::parse(w)?),
+            Some(w) => Some(StainWashed::parse(w, "washed")?),
         };
-        Ok(Stain { from, to, washed })
+        let vouched = match o.get("vouched") {
+            None | Some(Value::Null) => None,
+            Some(w) => Some(StainWashed::parse(w, "vouched")?),
+        };
+        if let (Some(w), Some(v)) = (washed, vouched) {
+            if w.of != v.of || w.count + v.count > w.of {
+                return Err("stain.washed and stain.vouched count the same values, each at most once".into());
+            }
+        }
+        let found_by = match o.get("foundBy") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(f)) if f == STAIN_FOUND_BY_HOST => Some(f.clone()),
+            Some(_) => return Err("stain.foundBy must be \"host\"".into()),
+        };
+        Ok(Stain { from, to, washed, vouched, found_by })
     }
 }
 
 impl StainWashed {
-    fn parse(v: &Value) -> Result<StainWashed, String> {
-        const BAD: &str = "stain.washed must be { count, of } with 1 <= count <= of <= 64";
-        let o = v.as_object().ok_or(BAD)?;
+    fn parse(v: &Value, field: &str) -> Result<StainWashed, String> {
+        let bad = || format!("stain.{field} must be {{ count, of }} with 1 <= count <= of <= {MAX_STAIN_VALUES}");
+        let o = v.as_object().ok_or_else(bad)?;
         if o.keys().any(|k| !matches!(k.as_str(), "count" | "of")) {
-            return Err(BAD.into());
+            return Err(bad());
         }
         let n = |k: &str| o.get(k).and_then(Value::as_u64).filter(|n| *n <= u64::from(MAX_STAIN_VALUES)).map(|n| n as u32);
         match (n("count"), n("of")) {
             (Some(count), Some(of)) if count >= 1 && count <= of => Ok(StainWashed { count, of }),
-            _ => Err(BAD.into()),
+            _ => Err(bad()),
         }
     }
 }
@@ -385,10 +422,12 @@ mod tests {
     #[test]
     fn a_stain_takes_one_to_eight_lower_case_hosts_and_nothing_else() {
         let s = Stain::parse(&json!({ "from": ["mail.example", "docs.example", "mail.example"], "to": "evil.example" })).unwrap();
-        assert_eq!(s, Stain { from: vec!["mail.example".into(), "docs.example".into()], to: Some("evil.example".into()), washed: None });
+        assert_eq!(s, Stain { from: vec!["mail.example".into(), "docs.example".into()], to: Some("evil.example".into()), washed: None, vouched: None, found_by: None });
         assert!(Stain::parse(&json!({ "from": ["a.example"] })).unwrap().to.is_none());
         let w = Stain::parse(&json!({ "from": ["a.example"], "washed": { "count": 2, "of": 3 } })).unwrap();
         assert_eq!(w.washed, Some(StainWashed { count: 2, of: 3 }));
+        let v = Stain::parse(&json!({ "from": ["a.example"], "washed": { "count": 1, "of": 3 }, "vouched": { "count": 2, "of": 3 } })).unwrap();
+        assert_eq!(v.vouched, Some(StainWashed { count: 2, of: 3 }));
         for bad in [
             json!({}),
             json!({ "from": [] }),
@@ -398,17 +437,35 @@ mod tests {
             json!({ "from": ["a..example"] }),
             json!({ "from": ["a.example"], "to": "B.example" }),
             json!({ "from": ["a.example"], "why": "x" }),
+            json!({ "from": ["a.example"], "foundBy": "host" }),
             json!({ "from": ["a.example"], "washed": { "count": 0, "of": 3 } }),
             json!({ "from": ["a.example"], "washed": { "count": 4, "of": 3 } }),
             json!({ "from": ["a.example"], "washed": { "count": 1, "of": 65 } }),
             json!({ "from": ["a.example"], "washed": { "count": 1 } }),
             json!({ "from": ["a.example"], "washed": { "count": 1, "of": 2, "by": "x" } }),
             json!({ "from": ["a.example"], "washed": 2 }),
+            json!({ "from": ["a.example"], "vouched": { "count": 0, "of": 1 } }),
+            json!({ "from": ["a.example"], "vouched": { "count": 2, "of": 1 } }),
+            json!({ "from": ["a.example"], "washed": { "count": 2, "of": 3 }, "vouched": { "count": 2, "of": 3 } }),
+            json!({ "from": ["a.example"], "washed": { "count": 1, "of": 3 }, "vouched": { "count": 1, "of": 2 } }),
             json!({ "from": (0..9).map(|i| format!("h{i}.example")).collect::<Vec<_>>() }),
             json!("a.example"),
         ] {
             assert!(Stain::parse(&bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn only_a_stored_stain_carries_the_hosts_own_mark() {
+        let found = json!({ "from": ["a.example"], "foundBy": "host" });
+        assert!(Stain::parse(&found).is_err(), "a caller cannot say the host found it");
+        let s = Stain::parse_stored(&found).unwrap();
+        assert_eq!(s.found_by.as_deref(), Some(STAIN_FOUND_BY_HOST));
+        assert_eq!(serde_json::to_value(&s).unwrap(), found, "it round-trips as foundBy");
+        assert!(Stain::parse_stored(&json!({ "from": ["a.example"], "foundBy": "agent" })).is_err());
+        let plain = Stain::parse_stored(&json!({ "from": ["a.example"] })).unwrap();
+        assert!(plain.found_by.is_none());
+        assert_eq!(serde_json::to_value(&plain).unwrap(), json!({ "from": ["a.example"] }), "no foundBy when the caller declared it");
     }
 
     #[test]

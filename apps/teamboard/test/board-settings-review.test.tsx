@@ -30,7 +30,7 @@ function mount(d: BoardData, put = vi.fn<BoardApi["putConfig"]>(async () => ({})
   const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), putConfig: put };
   const props = { api, today: "2026-12-03", onClose: vi.fn(), onSaved: vi.fn() };
   render(<BoardSettings {...props} data={d} />, root);
-  return { put, update: (next: BoardData) => render(<BoardSettings {...props} data={next} />, root) };
+  return { put, close: props.onClose, saved: props.onSaved, update: (next: BoardData) => render(<BoardSettings {...props} data={next} />, root) };
 }
 const check = async () => await act(async () => { expectControl().click(); });
 const submit = async () => await act(async () => {
@@ -84,4 +84,30 @@ it("explicitly disables exact review without disabling the review workflow", asy
   expect(put).toHaveBeenCalledWith(expect.objectContaining({ level: "project" }), expect.objectContaining({
     reviewWorkflow: { reviewColumn: "review", doneColumn: "done", reviewerId: "ada", requireExactReview: false, expectedRevision: "rw1" },
   }));
+});
+
+const footerButton = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name) as HTMLButtonElement;
+
+it("saves the reviewed settings once despite a second Save and Cancel before repaint", async () => {
+  const { put, close, saved } = mount(data({ ...board, exactReviewVersion: 1 }));
+  await check();
+  await act(async () => { const commit = save() as HTMLButtonElement; commit.click(); commit.click(); footerButton("Cancel").click(); });
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(root.textContent).not.toContain("Discard your changes?");
+});
+
+it("keeps the draft when Keep editing retires the old Discard", async () => {
+  const { put, close } = mount(data({ ...board, exactReviewVersion: 1 }));
+  await check();
+  await act(() => { const staleSave = save() as HTMLButtonElement; footerButton("Cancel").click(); staleSave.click(); });
+  await act(() => { const stale = footerButton("Discard"); footerButton("Keep editing").click(); stale.click(); });
+  expect(close).not.toHaveBeenCalled();
+  expect(put).not.toHaveBeenCalled();
+  expect(expectControl().checked).toBe(true);
+  await act(() => footerButton("Cancel").click());
+  await act(() => { const discard = footerButton("Discard"); discard.click(); discard.click(); });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(put).not.toHaveBeenCalled();
 });

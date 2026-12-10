@@ -13,6 +13,35 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.hyper", code: "KeyS" })).toEqual({ type: "shell.hyper", code: "KeyS" });
     expect(ok({ mini: 1, type: "shell.hyper", code: "<b>" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.key" })).toBeNull();
+    // ⌘, may say where the frame's pointer points (Change it by pointing); a malformed point is dropped, the key is kept.
+    const part = { id: "note-list", label: "Notes list", section: "settings", row: "sort", rect: { x: 0, y: 0, w: 240, h: 500 } };
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+,", point: { here: true, part } })).toEqual({ type: "shell.key", combo: "Mod+,", point: { here: true, part } });
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+,", point: { here: true, part: { ...part, section: "x" } } })).toEqual({ type: "shell.key", combo: "Mod+," });
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+K", point: { here: true, part } })).toEqual({ type: "shell.key", combo: "Mod+K" });
+    expect(ok({ mini: 1, type: "shell.glide", act: "next" })).toEqual({ type: "shell.glide", act: "next" });
+    expect(ok({ mini: 1, type: "shell.glide", act: "release", key: "Control" })).toEqual({ type: "shell.glide", act: "release" });
+    expect(ok({ mini: 1, type: "shell.glide", act: "open" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.glide" })).toBeNull();
+    // Copy as call's ring: Escape or a press in a frame, the kind only; a position or a key sent along is dropped.
+    expect(ok({ mini: 1, type: "shell.dismiss", by: "escape", key: "Escape" })).toEqual({ type: "shell.dismiss", by: "escape" });
+    expect(ok({ mini: 1, type: "shell.dismiss", by: "press", x: 4, y: 5 })).toEqual({ type: "shell.dismiss", by: "press" });
+    expect(ok({ mini: 1, type: "shell.dismiss", by: "key" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.dismiss" })).toBeNull();
+  });
+  it("accepts a forwarded lab key only by its name (the cue sheet's and the Commons' keys)", () => {
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+G" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+G" });
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+H", key: "h", code: "KeyH" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+H" });
+    // A reserved combo is not a lab key, and a lab key is not a reserved combo.
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+K" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+Shift+G" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.labkey" })).toBeNull();
+  });
+  it("accepts Chrome on demand's activity by its kind alone (labs.chromeond)", () => {
+    for (const act of ["type", "read", "f6", "alt"]) expect(ok({ mini: 1, type: "shell.busy", act })).toEqual({ type: "shell.busy", act });
+    // Anything else the frame sends along is dropped: the kind is all the shell keeps.
+    expect(ok({ mini: 1, type: "shell.busy", act: "type", key: "a", text: "secret" })).toEqual({ type: "shell.busy", act: "type" });
+    expect(ok({ mini: 1, type: "shell.busy", act: "click" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.busy" })).toBeNull();
   });
   it("accepts only the frame we created", () => {
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: {} }), win)).toBeNull();
@@ -100,6 +129,14 @@ describe("island and link messages (one dispatcher for the shell, PL-22)", () =>
     expect(ok({ mini: 1, type: "island.act", op: "tap", key: "k", action: 5 })).toBeNull();
     expect(ok({ mini: 1, type: "island.act", op: "tap", key: "k", action: "pause" })).toEqual({ type: "island.act", op: "tap", key: "k", action: "pause" });
     expect(ok({ mini: 1, type: "island.start" })).toEqual({ type: "island.start" });
+  });
+
+  it("validates island.hold: a gesture phase and nothing else", () => {
+    for (const phase of ["start", "held", "end"]) expect(ok({ mini: 1, type: "island.hold", phase })).toEqual({ type: "island.hold", phase });
+    expect(ok({ mini: 1, type: "island.hold" })).toBeNull();
+    expect(ok({ mini: 1, type: "island.hold", phase: "open" })).toBeNull();
+    // Whatever else is sent along (a position, a key, an entry) is dropped.
+    expect(ok({ mini: 1, type: "island.hold", phase: "held", x: 4, key: "a/b", action: "approve" })).toEqual({ type: "island.hold", phase: "held" });
   });
   it("hands link.* to the link parser and drops malformed ones", () => {
     expect(ok({ mini: 1, type: "link.hello", link: "island.activities", role: "provider", version: "1.0.0", features: ["compact"] }))

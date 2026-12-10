@@ -68,6 +68,32 @@ describe("PrintDialog: choosing", () => {
     expect(field().placeholder).toBe("e.g. 3-7");
   });
 
+  it("uses the latest page range rather than all or stale pages before repaint", async () => {
+    const change = (value: string) => {
+      const input = field();
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => { change("3-5"); printBtn().click(); });
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([3, 4, 5]);
+    onPrint.mockClear();
+    await act(() => { change("3-11"); printBtn().click(); });
+    expect(onPrint).not.toHaveBeenCalled();
+  });
+
+  it("ignores a retained field Enter when the page choice has already changed", async () => {
+    await type("2-3");
+    const current = radios()[1];
+    if (!current) throw new Error("Current page control missing");
+    await act(() => {
+      current.click();
+      field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(onPrint).not.toHaveBeenCalled();
+    await click(printBtn());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([4]);
+  });
+
   it("typing in the field selects Pages", async () => {
     await type("3");
     expect(radios().map((x) => x.checked)).toEqual([false, false, true]);
@@ -174,6 +200,26 @@ describe("PrintDialog: choosing", () => {
     await click(dialog().querySelector('button[aria-label="Close"]')!);
     expect(onClose).toHaveBeenCalledTimes(3);
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("does not print from a canceled dialog when its old controls fire before repaint", async () => {
+    await type("2-3");
+    const stalePrint = printBtn();
+    const staleRange = field();
+    const cancel = button("Cancel");
+    if (!cancel) throw new Error("Missing Print cancel button");
+    await act(() => {
+      cancel.click();
+      stalePrint.click();
+      staleRange.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onPrint).not.toHaveBeenCalled();
+    await act(() => render(null, host));
+    await show();
+    await type("5-6");
+    await click(printBtn());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([5, 6]);
   });
 
   it("warns above PRINT_WARN_PAGES pages, not at it, for all pages and for a long range", async () => {

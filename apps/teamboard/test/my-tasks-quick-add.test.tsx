@@ -129,3 +129,25 @@ it.skipIf(!process.env.MINI_MY_TASKS_PORTAL)("creates one self-assigned task aga
   expect(input.value).toBe("");
   expect(posts()).toHaveLength(1);
 });
+
+it("uses the current quick-add title before repaint and keeps a newer draft", async () => {
+  const input = await mount();
+  const type = (value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await inputText(input, "Old title");
+  await act(() => { type("   "); enter(input); });
+  expect(test.create).not.toHaveBeenCalled();
+  await inputText(input, "Previous title");
+  let confirm = () => {};
+  const confirmation = new Promise(resolve => { confirm = () => resolve({ id: "fixture-task" }); });
+  test.create.mockReturnValueOnce(confirmation);
+  try {
+    await act(() => { type("  Latest title  "); enter(input); enter(input); type("Next draft"); });
+    expect(test.create).toHaveBeenCalledExactlyOnceWith({ title: "Latest title", assignee: "user:usr_fixture" });
+    await act(async () => confirm());
+    expect(input.value).toBe("Next draft");
+    expect(input.readOnly).toBe(false);
+  } finally { confirm(); }
+});

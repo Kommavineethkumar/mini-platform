@@ -17,13 +17,20 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [latest, setLatest] = useState<TaskReview & { reviewedRevision: string }>();
-  const [decisions, setDecisions] = useState<Decisions>({});
+  const [decisions, paintDecisions] = useState<Decisions>({});
+  const currentDecisions = useRef(decisions);
+  const applying = useRef(false);
+  const choose = (field: Field, value: NonNullable<Decisions[Field]>) => {
+    currentDecisions.current = { ...currentDecisions.current, [field]: value };
+    paintDecisions(currentDecisions.current);
+  };
+  const resetDecisions = () => { currentDecisions.current = {}; paintDecisions({}); };
   const [error, setError] = useState<string>();
 
   const load = async () => {
     if (busy.current) return;
     busy.current = true;
-    setLoading(true); setError(undefined); setLatest(undefined); setDecisions({});
+    setLoading(true); setError(undefined); setLatest(undefined); resetDecisions();
     try {
       const result = await api.readTaskReview?.(base.id);
       if (!active.current) return;
@@ -53,16 +60,23 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
     const conflict = proposed !== undefined && current !== original && current !== proposed;
     return { field, original, current, proposed, conflict, pick: decisions[field] };
   }) : [];
-  const patch: Draft = {};
-  let unresolved = false;
-  for (const r of rows) {
-    if (r.conflict && !r.pick) unresolved = true;
-    if (r.proposed !== undefined && r.proposed !== r.current && (!r.conflict || r.pick === "mine")) patch[r.field] = r.proposed;
-  }
-  const canApply = !!latest && !unresolved && Object.keys(patch).length > 0;
+  const resolve = (choices: Decisions) => {
+    const patch: Draft = {};
+    let unresolved = false;
+    for (const r of rows) {
+      const pick = choices[r.field];
+      if (r.conflict && !pick) unresolved = true;
+      if (r.proposed !== undefined && r.proposed !== r.current && (!r.conflict || pick === "mine")) patch[r.field] = r.proposed;
+    }
+    return { patch, unresolved };
+  };
+  const displayed = resolve(decisions);
+  const canApply = !!latest && !displayed.unresolved && Object.keys(displayed.patch).length > 0;
   const apply = async () => {
-    if (busy.current || !latest || !canApply) return;
-    busy.current = true;
+    if (!active.current || busy.current || !latest) return;
+    const { patch, unresolved } = resolve(currentDecisions.current);
+    if (unresolved || !Object.keys(patch).length) return;
+    busy.current = true; applying.current = true;
     setSaving(true); setError(undefined);
     try {
       const task = await api.updateTask(base.id, { ...patch, reviewedRevision: latest.reviewedRevision });
@@ -70,16 +84,17 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
     } catch (e) {
       if (!active.current) return;
       const err = e as { code?: string; detail?: { reason?: string } } | undefined;
-      setLatest(undefined); setDecisions({});
+      setLatest(undefined); resetDecisions();
       setError(err?.detail?.reason === "reviewed_task_changed" || err?.code === "conflict"
         ? "The task changed after this review. Nothing was saved. Load the latest task to review again."
         : `${explain(e)} Load the latest task before trying again.`);
     } finally {
       busy.current = false;
+      applying.current = false;
       if (active.current) setSaving(false);
     }
   };
-  const close = () => { if (!saving) onClose(); };
+  const close = () => { if (!applying.current && active.current) { active.current = false; onClose(); } };
   return <Dialog title="Review task edits" width={580} onClose={close}
     sub="Compare your draft with what teammates saved. Nothing changes until you apply it."
     footer={<>
@@ -99,14 +114,14 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
           <Text label="When you opened the task" value={r.original} />
           <p>Both versions changed. Choose which to keep.</p>
           <label><input type="radio" name={`review-${base.id}-${r.field}`} checked={r.pick === "latest"} disabled={saving}
-            onChange={() => setDecisions(d => ({ ...d, [r.field]: "latest" }))} /> Keep latest {label.toLowerCase()}</label>
+            onChange={() => choose(r.field, "latest")} /> Keep latest {label.toLowerCase()}</label>
           {" "}
           <label><input type="radio" name={`review-${base.id}-${r.field}`} checked={r.pick === "mine"} disabled={saving}
-            onChange={() => setDecisions(d => ({ ...d, [r.field]: "mine" }))} /> Use my {label.toLowerCase()}</label>
+            onChange={() => choose(r.field, "mine")} /> Use my {label.toLowerCase()}</label>
         </> : r.proposed === undefined && r.current !== r.original ? <p>Teammate edit stays.</p> : null}
       </fieldset>;
     })}
-    {latest && !unresolved && !canApply && <p role="status">There are no remaining edits to apply.</p>}
+    {latest && !displayed.unresolved && !canApply && <p role="status">There are no remaining edits to apply.</p>}
   </Dialog>;
 }
 

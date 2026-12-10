@@ -18,8 +18,12 @@ import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
+import { isHallway, roomOfContext } from "../core/memory/rooms";
+import { BACKGROUND_WALL } from "../core/customs-lab";
 import { CustomsNote } from "./CustomsNote";
+import { CustomsBring } from "./CustomsBring";
 import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStepEntry";
+import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
@@ -132,7 +136,13 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
  * with the chat. The button stays in place and enabled while that happens, so the viewer hands focus back to it on
  * close, and pressing it again after a failed fetch tries once more.
  */
-export function OutputNote({ step, shown, c }: { step: Step; shown: number; c?: Controller }) {
+interface OutputNoteProps { step: Step; shown: number; c?: Controller }
+
+export function OutputNote(props: OutputNoteProps) {
+  return <StepOutputNote key={props.step.outputRef ?? null} {...props} />;
+}
+
+function StepOutputNote({ step, shown, c }: OutputNoteProps) {
   // undefined: closed. "loading" and "failed": the fetch of the viewer's code. Otherwise the viewer, open.
   const [view, setView] = useState<{ Viewer: typeof import("./run/OutputViewer").OutputViewer } | "loading" | "failed" | undefined>();
   const kv = c?.store?.kv;
@@ -379,7 +389,8 @@ function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
 
 /**
  * Customs (labs): a step the run was stopped on at the border. Says which Room keeps the note (the person's own Room;
- * never the note itself) and offers two ways, both the person's press alone: copy that note into the run's Room, or ask
+ * never the note itself) and offers two ways, both the person's press alone: bring that note into the run's Room, after
+ * reading and editing it in a customs note (CustomsBring, round nineteen), or ask
  * in the other Room instead, through a customs note holding only their own question (CustomsNote). A stop for tool results
  * (a page or file this chat read in another Room) and replies made there says how many, and its press lets them into the
  * run's Room; once they are in, "Send it back to <Room>" walls them here again, with Undo (round thirteen).
@@ -389,15 +400,25 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const st = c?.state.customs?.[step.id];
   const runId = c ? Object.values(c.state.runs).find((r) => r?.steps?.some((x) => x.id === step.id))?.id : undefined;
   const crossing = c?.state.customsCrossing?.stepId === step.id;
+  // Round nineteen: a note's press opens the customs note to read and edit first (CustomsBring); results cross as before.
+  const bringing = c?.state.customsBring?.stepId === step.id;
+  const bring = () => (!runId ? undefined : stop.kind === "results" ? c?.bringAcross(runId, step.id) : c?.openBring(runId, step.id));
   // Round thirteen: what was brought across can be sent back; after a reload the chat on screen says whether it was.
   const results = stop.kind === "results";
   const admitted = !st && !!c && !!runId && results && !!c.customsAdmitted?.(runId, step.id);
+  // Round twenty-four: a run in the hallway reads only what belongs to no Room. Every Room reads the hallway, so nothing is
+  // brought into it; the one way is to ask in the Room that keeps it.
+  const hallway = !!runId && isHallway(roomOfContext(c?.state.runs[runId]?.context)?.id);
+  // Round twenty-six: a run no Agent window started (a schedule, a bot, another app's ask) keeps to the hallway too.
+  const background = hallway && !!runId && c?.state.runs[runId]?.origin === "worker";
   return (
     <div class="step-customs" role="group" aria-label={stop.kind === "results" ? "Customs: tool results kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
-      {st?.state === "brought" || (results && admitted)
+      {hallway
+        ? <span class="muted">{background ? BACKGROUND_WALL : "The hallway reads only what belongs to no room."}</span>
+        : st?.state === "brought" || (results && admitted)
         ? <>
             <span role="status">{st?.text ?? "Already in this room."}</span>
             {results && c && runId && <Button size="sm" kind="ghost" onClick={() => void c.sendBack(runId, step.id)}>{sendBackLabel(stop)}</Button>}
@@ -408,10 +429,11 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
               {c && runId && st.back && <Button size="sm" kind="ghost" onClick={() => void c.undoSendBack(runId, step.id)}>Undo</Button>}
               {c && runId && !st.back && <Button size="sm" kind="ghost" onClick={() => void c.bringAcross(runId, step.id)}>{bringLabel(stop)}</Button>}
             </>
-          : c && runId && <Button size="sm" kind="ghost" disabled={st?.state === "bringing"} onClick={() => void c.bringAcross(runId, step.id)}>{bringLabel(stop)}</Button>}
+          : c && runId && !bringing && <Button size="sm" kind="ghost" disabled={st?.state === "bringing"} onClick={() => void bring()}>{bringLabel(stop)}</Button>}
       {c && runId && !crossing && <Button size="sm" kind="ghost" onClick={() => void c.openCrossing(runId, step.id)}>{crossingLabel(stop)}</Button>}
       {st?.state === "failed" && <span role="status" style={{ color: "var(--danger-ink)" }}>{st.text}</span>}
       {c && crossing && <CustomsNote c={c} />}
+      {c && bringing && <CustomsBring c={c} />}
     </div>
   );
 }
@@ -482,6 +504,8 @@ export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact
           {step.error && <div style={{ color: "var(--danger-ink)", fontSize: 12.5 }}>{step.error}</div>}
           {family === "edit" ? <EditView step={step} c={c} /> : family === "command" ? <TerminalView step={step} /> : family === "read" ? <ReadView step={step} /> : family === "mcp" ? <McpView step={step} /> : <GenericView step={step} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} />
+          {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
+          <StepCallLine step={step} actions={c?.state.actions} />
           </>}
         </div>
       )}
@@ -766,5 +790,7 @@ export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
 /** A finished reply: as it is, or shortened when the chat is pinched (only inside a ZoomRegion with the lab on). */
 function ZoomedReply({ text }: { text: string }) {
   const plain = useMemo(() => replyForZoom(text), [text]);
+  // A reply whose code cannot be kept word for word stays as written at every level.
+  if (!plain.codeSafe) return <Markdown text={text} />;
   return <Condensed text={plain.text} kind="reply" keep={plain.keep}><Markdown text={text} /></Condensed>;
 }
