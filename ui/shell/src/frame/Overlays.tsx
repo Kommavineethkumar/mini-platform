@@ -24,6 +24,7 @@ import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, sn
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { watchLapsedRequests } from "../state/requestLapsed";
+import { watchAnsweredRequests } from "../state/requestAnswered";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
@@ -202,6 +203,8 @@ export function Toasts() {
   useEffect(() => { if (!tide) clearShown(); }, [tide]);
   // Tide: a request this window showed as waiting that lapses unanswered leaves one plain notice (state/requestLapsed.ts).
   useEffect(() => (tide ? watchLapsedRequests() : undefined), [tide]);
+  // Tide: one answered on the phone or by the organization leaves one plain notice too (state/requestAnswered.ts).
+  useEffect(() => (tide ? watchAnsweredRequests() : undefined), [tide]);
   void now; void snoozedRequests.value; // the clock moving, or a snooze ending, draws the requests again
   // Requests stay in front of plain notices (the last item is the front of the stack).
   const drawnAt = Date.now();
