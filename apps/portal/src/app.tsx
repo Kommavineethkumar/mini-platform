@@ -34,6 +34,11 @@ export function App({ initialSection, initialParams }: { initialSection?: string
 
 function NoOrganisation() {
   const [tried, setTried] = useState(false);
+  // With no portal account there is no section to show. Answer at once, so a caller (the agent) learns why instead of
+  // waiting out the host's view timeout.
+  useEffect(() => mini.handle("portal.open.v1", () => {
+    throw Object.assign(new Error("No portal account is connected. Join an organisation in Settings › Accounts first."), { code: "unavailable" });
+  }), []);
   const open = () => { setTried(true); try { mini.ui.openView({ app: "core", view: "settings", params: { section: "accounts" } }); } catch { /* shown below */ } };
   return (
     <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: "var(--sp-6)" }}>
