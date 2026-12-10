@@ -5858,7 +5858,9 @@ export class Controller {
     // Recoverable work in a retained chat stays actionable even when it is no longer in recent activity.
     const older = await Promise.all(this.state.convs.filter(c => c.lastStatus === "interrupted" && c.lastRunId && !listed.has(c.lastRunId))
       .slice(0, 100).map(async chat => {
-        const run = await this.store.getRun(chat.lastRunId!).catch(() => undefined);
+        const runId = chat.lastRunId;
+        if (!runId) return undefined;
+        const run = await this.store.getRun(runId).catch(() => undefined);
         return run?.status === "interrupted" && run.resume && run.conversationId === chat.id && !run.parentRunId ? runSummary(run) : undefined;
       }));
     const order = (r: RunSummary) => r.status === "running" || r.status === "waiting" ? 0 : r.status === "interrupted" ? 1 : 2;
