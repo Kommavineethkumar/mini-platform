@@ -294,7 +294,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     }, 50);
     return () => clearTimeout(t);
   }, [text, edited]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(false); };
     // A click inside an app frame or a native Browser surface is not a pointer event in the shell document.
     const blur = () => close(false);

@@ -604,3 +604,25 @@ it("does not navigate from the hosted address field while text is composing", as
   });
   expect(calls("toolbar.commit")).toEqual([expect.objectContaining({ args: expect.objectContaining({ text: "completed", row: null }) })]);
 });
+
+it("honors a native page press as soon as the hosted address field takes focus", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const focus = vi.fn();
+  const clickAtFocus = (e: FocusEvent) => {
+    if (e.target instanceof HTMLInputElement && e.target.closest('[data-testid="band-address"]')) {
+      handleNativePageFocus(focus, "b1");
+    }
+  };
+  document.addEventListener("focusin", clickAtFocus);
+  try {
+    act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+    await tick();
+    expect(focus).toHaveBeenCalledExactlyOnceWith("b1");
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(calls("toolbar.commit")).toHaveLength(0);
+    expect(calls("toolbar.item")).toHaveLength(0);
+  } finally {
+    document.removeEventListener("focusin", clickAtFocus);
+  }
+});
