@@ -133,6 +133,8 @@ describe("the start screen follows the switch this device last read", () => {
     if (on !== undefined) localStorage.setItem(BOOT_KEY, on ? "1" : "0");
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "t", hostUrl: "http://127.0.0.1:7410", desktop: false, platform: "linux" });
+    // A lazy import the last App started must land before the module cache is cleared, or the next App import can wait on it forever.
+    await vi.dynamicImportSettled();
     vi.resetModules();
     const { App } = await import("../App");
     await act(async () => { render(h(App, {}), root); });
@@ -157,14 +159,17 @@ describe("the start screen follows the switch this device last read", () => {
     expect(localStorage.getItem(BOOT_KEY)).toBe("0");
   }, 30_000);
 
-  it("off, or never read: the old line", async () => {
+  // Each case loads the whole App fresh; one load per test keeps each inside its own timeout under a full parallel run.
+  it("off: the old line", async () => {
     await start(false);
     expect(root.querySelector('[data-testid="host-lost"]')).toBeNull();
     expect(root.querySelector(".boot")?.textContent).toContain("Mini cannot reach its host");
     expect(root.querySelector(".mini-error-card")).toBeNull();
-    act(() => { render(null, root); });
-    localStorage.clear();
+  }, 30_000);
+
+  it("never read: the old line", async () => {
     await start(undefined);
+    expect(root.querySelector('[data-testid="host-lost"]')).toBeNull();
     expect(root.querySelector(".mini-error-card")).toBeNull();
   }, 30_000);
 });

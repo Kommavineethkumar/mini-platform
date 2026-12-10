@@ -279,7 +279,10 @@ export function StainValues({ step, c, runId: given }: { step: Step; c: Controll
   // Wash by drop: the address picked up from the shelf, and the last thing a drop said (for the live region).
   const [held, setHeld] = useState<string | undefined>(undefined);
   const [said, setSaid] = useState("");
-  if (!step.stain || !stainOn((c as Partial<Controller>).mini?.settings) || !hasStainCtl(c)) return null;
+  const on = stainOn((c as Partial<Controller>).mini?.settings);
+  // The card stays mounted while it shows nothing, so the lab turned off puts down what was held: on again, nothing is.
+  useEffect(() => { if (!on) { setHeld(undefined); setSaid(""); } }, [on]);
+  if (!step.stain || !on || !hasStainCtl(c)) return null;
   // The run that recorded the step (a sub-agent's step shows on its lead run's card).
   const runs = (c as Partial<Controller>).state?.runs ?? {};
   const runId = Object.values(runs).find((r) => r?.steps?.some((x) => x.id === step.id))?.id ?? given;

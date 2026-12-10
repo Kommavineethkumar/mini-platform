@@ -336,6 +336,8 @@ export interface UiState {
    * address the person replaced and the clean address they picked. Memory only; the host's request is the record.
    */
   stainSwapped?: Record<string, { from: string; to: string }[]>;
+  /** Customs (labs): whether the shell tells this window a Room (or the hallway), which it does only while the lab is on. The run page's "It carries" panel shows only then. */
+  customsLab?: boolean;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */

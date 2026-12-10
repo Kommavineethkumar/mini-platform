@@ -7,7 +7,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
 import { BandLeft } from "./BrowserBand";
-import { bindShellHooks } from "../state/menusCore";
+import { bindShellHooks, handleNativePageFocus } from "../state/menusCore";
 import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
@@ -542,4 +542,43 @@ it("discards a hosted address draft when another tab with the same URL becomes a
   expect(calls("toolbar.commit")).toEqual([{ item: "b1", name: "toolbar.commit", args: {
     text: "new draft", row: null, alt: false, meta: false, tabId: "tab-two",
   } }]);
+});
+
+
+it("closes the hosted address panel on a native page press even when the menu hook is debounced", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  expect(document.activeElement).toBe(input);
+  await tick();
+  const focus = vi.fn();
+  // Desktop still sends page focus when it omits the rate-limited nativeClick hook.
+  act(() => handleNativePageFocus(focus, "b1"));
+  expect(focus).toHaveBeenCalledExactlyOnceWith("b1");
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  expect(calls("toolbar.commit")).toHaveLength(0);
+  expect(calls("toolbar.item")).toHaveLength(0);
+});
+
+it("does not close the hosted address field when one held Escape only dismissed suggestions", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "history", title: "Fixture", url: "https://fixture.test/", label: "History" }];
+  act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  expect(q('[role="listbox"]')).not.toBeNull();
+  const escape = (repeat = false) => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+  act(() => { escape(); });
+  expect(q('[role="listbox"]')).toBeNull();
+  act(() => { escape(true); });
+  expect(q('[data-testid="band-address"] input')).toBe(input);
+  expect(document.activeElement).toBe(input);
+  expect(calls("toolbar.item")).toHaveLength(0);
+  act(() => { escape(); });
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  expect(calls("toolbar.commit")).toHaveLength(0);
+  expect(calls("toolbar.item")).toHaveLength(1);
 });
