@@ -48,7 +48,7 @@ function workSteps(run: Run): Step[] {
  */
 export function haltedBatch(run: Run): Batch | undefined {
   const plan = run.plan;
-  if (plan && plan.steps.length && run.interactionMode !== "plan" && (plan.status === "approved" || plan.status === "executing" || plan.status === "completed")) {
+  if (plan?.steps.length && run.interactionMode !== "plan" && (plan.status === "approved" || plan.status === "executing" || plan.status === "completed")) {
     return { noun: ["plan step", "plan steps"], items: plan.steps.map((s) => ({ text: s.text, state: s.status === "done" ? "done" : "left" })) };
   }
   if (run.todo?.length) {
