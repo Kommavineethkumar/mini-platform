@@ -40,6 +40,8 @@ export interface MoveSnap extends SnapTargets {
 export interface ResizeSnap extends SnapTargets {
   /** The shape's box in the parent's space when the resize began. */
   rect: Rect;
+  /** The shape is itself rotated: no neighbour lines (`xs`, `ys` are empty), only its size snaps, to the grid. */
+  turned?: boolean;
 }
 
 export interface Snapped { dx: number; dy: number; guides: Guide[] }
@@ -135,15 +137,16 @@ export function beginMove(layout: Layout, ids: readonly ShapeId[], grid = GRID):
 
 /**
  * Start snapping a resize of `id`, in its parent's space (so a shape in a rotated frame snaps to its
- * siblings there, as a move does). Null when the shape itself is rotated: its edges are not axis-aligned
- * in the parent, so there is no edge to line up with a neighbour's line and the resize follows the pointer.
+ * siblings there, as a move does). A shape that is itself rotated has no axis-aligned edge to line up with
+ * a neighbour's line, so it gets no lines: only the size it is resized to snaps, to the grid (`snapTurned`).
  */
 export function beginResize(layout: Layout, id: ShapeId, grid = GRID): ResizeSnap | null {
   const s = boxOf(layout.doc, id);
-  // Not well defined for a rotated shape (decision point): its box is not axis-aligned in the parent.
-  if (!s || s.rot) return null;
+  if (!s) return null;
+  const rect = { x: s.x, y: s.y, w: s.w, h: s.h };
   const parent = layout.tree.parents.get(id) ?? "root";
-  return { ...collectTargets(layout, parent, new Set([id]), grid), rect: { x: s.x, y: s.y, w: s.w, h: s.h } };
+  if (s.rot) return { space: layout.space(parent), xs: [], ys: [], grid, rect, turned: true };
+  return { ...collectTargets(layout, parent, new Set([id]), grid), rect };
 }
 
 /** The line nearest `v`, by binary search. */
@@ -214,12 +217,37 @@ export function snapMove(s: MoveSnap, dx: number, dy: number, zoom: number, mode
   return { dx: d.x, dy: d.y, guides };
 }
 
+/** `size` on the grid; a size that would land on nothing (zero) is left as it is, so a shape never snaps away. */
+const gridSize = (size: number, grid: number) => {
+  const g = grid > 0 ? Math.round(size / grid) * grid : size;
+  return g === 0 ? size : g;
+};
+
+/**
+ * Snap the resize of a rotated shape. The tool writes the size as the pointer's offset added to the width
+ * (east, west) and height (south, north) the resize began with, so those are what land on the grid and the
+ * opposite edge of the box stays where `resizeRect` holds it. No neighbour lines, and so no guides: a line
+ * across the board would not be where anything snapped.
+ */
+function snapTurned(s: ResizeSnap, handle: Handle, dx: number, dy: number): Snapped {
+  const along = (start: number, d: number, back: boolean) => {
+    const size = back ? start - d : start + d;
+    const snapped = gridSize(size, s.grid);
+    return back ? start - snapped : snapped - start;
+  };
+  const sx = handle.includes("w") ? along(s.rect.w, dx, true) : handle.includes("e") ? along(s.rect.w, dx, false) : dx;
+  const sy = handle.includes("n") ? along(s.rect.h, dy, true) : handle.includes("s") ? along(s.rect.h, dy, false) : dy;
+  const same = Math.abs(sx - dx) < EPS && Math.abs(sy - dy) < EPS;
+  return { dx: same ? dx : sx, dy: same ? dy : sy, guides: [] };
+}
+
 /**
  * Snap a resize by `handle`. `dx, dy` is the pointer's offset since the resize began; only the edges the
  * handle drags are snapped, so the opposite edges stay where they are.
  */
 export function snapResize(s: ResizeSnap, handle: Handle, dx: number, dy: number, zoom: number, mode: SnapMode = "all"): Snapped {
   if (mode === "off") return { dx, dy, guides: [] };
+  if (s.turned) return snapTurned(s, handle, dx, dy);
   const reach = SNAP_PX / zoom;
   const r = s.rect;
   // Work in the parent's space, as snapMove does: the pointer's canvas offset becomes an offset in the frame.

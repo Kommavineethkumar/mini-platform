@@ -161,6 +161,39 @@ describe("snapping a drag on the canvas", () => {
     await tick();
     expect((await saved()).a).toEqual({ x: 0, y: 0, w: 203, h: 100 });
   });
+
+  describe("of a rotated shape", () => {
+    // A turned a quarter: its box on the canvas is the same square, so its east handle is where it was.
+    beforeEach(async () => {
+      const room = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" })) as unknown as CanvasRoom;
+      await room.batch([{ op: "set", id: "me1:1", value: rect({ rot: Math.PI / 2 }) }]);
+      room.close();
+      render(null, el);
+      await act(async () => { render(<App />, el); });
+      await tick(40);
+      drawn.length = 0;
+    });
+
+    it("snaps the size to the grid, not to a neighbour's edge, and draws no guide", async () => {
+      await press([50, 50]);
+      await pointer("pointerdown", 100, 50);
+      await pointer("pointermove", 199, 50);
+      expect(lines()).toEqual([]);
+      await pointer("pointerup", 199, 50);
+      await tick();
+      expect((await saved()).a).toEqual({ x: 0, y: 0, w: 200, h: 100 }); // 199 → 200; B's edge would have made it 203
+    });
+
+    it("with backtick held follows the pointer exactly", async () => {
+      await keyboard("keydown", { key: "`", code: "Backquote" });
+      await press([50, 50]);
+      await pointer("pointerdown", 100, 50);
+      await pointer("pointermove", 199, 50);
+      await pointer("pointerup", 199, 50);
+      await tick();
+      expect((await saved()).a).toEqual({ x: 0, y: 0, w: 199, h: 100 });
+    });
+  });
 });
 
 describe("align and distribute", () => {
