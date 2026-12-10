@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
@@ -22,6 +22,8 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const [pending, setPending] = useState<string[]>([]);
   const manage = can(s.role, "members.manage");
   const all = res.data ?? [];
+  const latest = useRef(all);
+  latest.current = all;
   const waiting = all.filter((d) => d.status === "pending");
   const rows = f === "all" ? all : all.filter((d) => d.status === f);
   const refresh = async () => { await res.reload(); await s.refreshBadges(); };
@@ -29,6 +31,11 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
 
   const withDeviceAction = async (d: Device, action: () => Promise<unknown>) => {
     if (scope.signal.aborted || !manage || pendingDevices.current.has(d.id)) return;
+    const current = latest.current.find(row => row.id === d.id);
+    if (!current || current.status !== d.status || current.name !== d.name || current.userId !== d.userId || owner(current) !== owner(d)) {
+      toast("This device changed. Review its current status before trying again.", "error");
+      return;
+    }
     pendingDevices.current.add(d.id);
     setPending([...pendingDevices.current]);
     try { await action(); }

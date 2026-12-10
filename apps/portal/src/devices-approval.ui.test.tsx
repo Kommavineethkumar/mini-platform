@@ -2,7 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import { ConfirmHost } from "./kitx";
+import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount } from "./portal";
 import { Devices } from "./sections/Devices";
 
@@ -124,6 +124,39 @@ it("does not approve or deny a device again while the denial is pending", async 
     release();
     // Retire a confirmation that would otherwise outlive the fixture on the old implementation.
     if (buttons("Cancel").length) await click("Cancel");
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
+it("requires a fresh review rather than revoking a device that was approved before Deny confirms", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const devices = ["first", "second"].map(id => ({ id, name: id, ownerName: "Teammate", userId: id, os: "macOS", miniVersion: "1", status: "pending" }));
+  request.mockImplementation(async (_account, method, path) => {
+    if (method === "GET") return { devices: devices.map(d => ({ ...d })) };
+    if (path.endsWith("/second/approve")) devices.forEach(d => { d.status = "approved"; });
+    return {};
+  });
+  const buttons = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === label);
+  const click = (label: string, index = 0) => act(() => buttons(label)[index].click());
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST").map(([, , route]) => route);
+  setAccount("fixture");
+  try {
+    await act(() => render(<><Devices /><ConfirmHost /><ToastHost /></>, root));
+    await vi.waitFor(() => expect(buttons("Approve")).toHaveLength(4));
+    await click("Deny");
+    await click("Approve", 1);
+    await vi.waitFor(() => expect(buttons("Revoke")).toHaveLength(2));
+    await click("Revoke device");
+    expect(posts()).toEqual(["/orgs/org/devices/second/approve"]);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("This device changed. Review its current status before trying again."));
+
+    await click("Revoke");
+    await click("Revoke device");
+    await vi.waitFor(() => expect(posts()).toEqual(["/orgs/org/devices/second/approve", "/orgs/org/devices/first/revoke"]));
+  } finally {
     await act(() => render(null, root));
     root.remove();
     setAccount("");
