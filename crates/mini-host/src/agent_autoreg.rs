@@ -160,16 +160,21 @@ pub(crate) async fn check_and_record(s: &S, id: &str) -> MiniResult<Value> {
         Ok(status) => {
             let mut status = serde_json::to_value(&status).unwrap_or(Value::Null);
             status["checkedAt"] = json!(at);
-            crate::api::update_acp(s, id, |row| {
-                row["status"] = status.clone();
+            // Only a reading taken now is a history sample; a carried one was recorded when it was read.
+            let fresh = has_windows(&status["usage"]);
+            // `update_acp` may run this more than once, so each run merges into its own copy.
+            let row = crate::api::update_acp(s, id, |row| {
+                let mut merged = status.clone();
+                keep_last_quota(row, &mut merged, u64::try_from(at).unwrap_or_default());
+                row["status"] = merged;
                 if let Some(row) = row.as_object_mut() {
                     row.remove("checkError");
                 }
-                if status["usage"].as_array().is_some_and(|windows| !windows.is_empty()) {
+                if fresh {
                     crate::api::append_acp_usage(row, json!({"at": at, "kind": "quota", "windows": status["usage"]}));
                 }
             })?;
-            Ok(status)
+            Ok(row["status"].clone())
         }
         Err(message) => {
             crate::api::update_acp(s, id, |row| row["checkError"] = json!({ "reason": message, "at": at }))?;
@@ -178,6 +183,38 @@ pub(crate) async fn check_and_record(s: &S, id: &str) -> MiniResult<Value> {
     };
     s.emit(Event::new("models.changed", json!({ "provider": id })));
     result
+}
+
+/// How long a quota reading outlives checks that brought none. The shell hides a reading at the same age.
+const QUOTA_KEEP_MS: u64 = 24 * 60 * 60 * 1000;
+
+fn has_windows(usage: &Value) -> bool {
+    usage.as_array().is_some_and(|windows| !windows.is_empty())
+}
+
+/// Carries the previous quota reading into a fresh status that has none, and stamps when the
+/// reading was taken. `status.usageAt` (ms) is set whenever `status.usage` is a non-empty array.
+///
+/// A status whose `usage` is an empty array is left alone: the runtime answered and reported no
+/// windows, so an account that has no quota any more does not show an old one. Only `null` (no
+/// answer) takes the previous reading, and only for `QUOTA_KEEP_MS` after it was read.
+fn keep_last_quota(previous: &Value, status: &mut Value, at: u64) {
+    if has_windows(&status["usage"]) {
+        status["usageAt"] = json!(at);
+        return;
+    }
+    let last = &previous["status"];
+    if !status["usage"].is_null() || !has_windows(&last["usage"]) {
+        return;
+    }
+    // Rows written before `usageAt` existed read their quota at the check itself.
+    let Some(taken) = last["usageAt"].as_u64().or_else(|| last["checkedAt"].as_u64()) else {
+        return;
+    };
+    if at.saturating_sub(taken) <= QUOTA_KEEP_MS {
+        status["usage"] = last["usage"].clone();
+        status["usageAt"] = json!(taken);
+    }
 }
 
 // ------------------------------------------------------------------ removal and restore
@@ -622,6 +659,101 @@ mod tests {
         assert_eq!(unusable[0]["id"], id.as_str());
         assert_eq!(unusable[0]["name"], "Agent claude");
         assert!(unusable[0]["reason"].as_str().is_some_and(|r| !r.is_empty() && r != "Checking this agent…"));
+    }
+
+    const HOUR_MS: u64 = 60 * 60 * 1000;
+    /// When the checks below run.
+    const NOW: u64 = 1_700_000_000_000;
+
+    fn windows() -> Value {
+        json!([{ "label": "Weekly", "usedPercent": 38.0, "durationMinutes": 10_080, "resetsAt": 1_700_600_000 }])
+    }
+
+    /// What a check that got models but no quota answer serialises to.
+    fn status_without_quota() -> Value {
+        json!({ "authMethodsOffered": true, "models": ["sonnet"], "usage": null, "checkedAt": NOW })
+    }
+
+    #[test]
+    fn a_fresh_reading_is_stamped_with_its_time() {
+        let previous = json!({ "status": { "usage": [{ "usedPercent": 99.0 }], "usageAt": NOW - HOUR_MS, "checkedAt": NOW - HOUR_MS } });
+        let mut status = status_without_quota();
+        status["usage"] = windows();
+        keep_last_quota(&previous, &mut status, NOW);
+        assert_eq!(status["usage"], windows(), "the new reading wins over the old one");
+        assert_eq!(status["usageAt"], NOW);
+    }
+
+    #[test]
+    fn a_refresh_without_quota_keeps_the_last_reading_and_its_time() {
+        let read_at = NOW - HOUR_MS;
+        let previous = json!({ "status": { "models": ["opus"], "usage": windows(), "usageAt": read_at, "checkedAt": NOW - 60_000 } });
+        let fresh = status_without_quota();
+        let mut first = fresh.clone();
+        keep_last_quota(&previous, &mut first, NOW);
+        assert_eq!(first["usage"], windows());
+        assert_eq!(first["usageAt"], read_at, "the reading keeps the time it was taken, not the check's");
+        assert_eq!(first["checkedAt"], NOW);
+        assert_eq!(first["models"], json!(["sonnet"]), "only the quota is carried");
+
+        // `update_acp` may run its closure again on a clone of the same fresh status.
+        let mut second = fresh.clone();
+        keep_last_quota(&previous, &mut second, NOW);
+        assert_eq!(first, second);
+        // And a later check carries the carried reading on, still with its first time.
+        let mut later = fresh;
+        keep_last_quota(&json!({ "status": first }), &mut later, NOW + HOUR_MS);
+        assert_eq!(later["usageAt"], read_at);
+    }
+
+    #[test]
+    fn an_older_row_without_usage_at_falls_back_to_checked_at() {
+        let checked_at = NOW - 2 * HOUR_MS;
+        let previous = json!({ "status": { "usage": windows(), "checkedAt": checked_at } });
+        let mut status = status_without_quota();
+        keep_last_quota(&previous, &mut status, NOW);
+        assert_eq!(status["usage"], windows());
+        assert_eq!(status["usageAt"], checked_at);
+    }
+
+    #[test]
+    fn an_answer_with_no_windows_clears_the_last_reading() {
+        let previous = json!({ "status": { "usage": windows(), "usageAt": NOW - HOUR_MS, "checkedAt": NOW - HOUR_MS } });
+        let mut status = status_without_quota();
+        status["usage"] = json!([]);
+        keep_last_quota(&previous, &mut status, NOW);
+        assert_eq!(status["usage"], json!([]));
+        assert!(status.get("usageAt").is_none());
+    }
+
+    #[test]
+    fn a_reading_older_than_a_day_is_not_carried_forward() {
+        let carried = |read_at: u64| {
+            let previous = json!({ "status": { "usage": windows(), "usageAt": read_at, "checkedAt": NOW - HOUR_MS } });
+            let mut status = status_without_quota();
+            keep_last_quota(&previous, &mut status, NOW);
+            status
+        };
+        assert_eq!(carried(NOW - QUOTA_KEEP_MS)["usage"], windows(), "a day old to the millisecond is still kept");
+        let dropped = carried(NOW - QUOTA_KEEP_MS - 1);
+        assert!(dropped["usage"].is_null());
+        assert!(dropped.get("usageAt").is_none());
+    }
+
+    #[test]
+    fn nothing_is_invented_when_there_was_never_a_reading() {
+        for previous in [
+            json!({}),
+            json!({ "status": null }),
+            json!({ "status": { "models": ["sonnet"], "usage": null, "checkedAt": NOW - HOUR_MS } }),
+            json!({ "status": { "usage": [], "checkedAt": NOW - HOUR_MS } }),
+            // A reading with no time at all cannot be aged, so it is not carried.
+            json!({ "status": { "usage": windows() } }),
+        ] {
+            let mut status = status_without_quota();
+            keep_last_quota(&previous, &mut status, NOW);
+            assert_eq!(status, status_without_quota(), "{previous}");
+        }
     }
 
     #[tokio::test]
