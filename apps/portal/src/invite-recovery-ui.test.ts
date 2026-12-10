@@ -14,9 +14,10 @@ import manifest from "../manifest.json";
 import type { InviteInput } from "./portal";
 
 const fx = vi.hoisted(() => ({ request: vi.fn(), account: "issuer-account", user: "issuer", org: "org", workspace: "ws",
+  workspaces: [] as { id: string; name: string; projects: { id: string; name: string }[] }[],
   saved: new Map<string, unknown>(), device: {} as { kv?: Pick<Kv, "get" | "compareExchange">; key?: string; } }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: fx.account, me: { user: { id: fx.user } }, org: { id: fx.org, name: "Team", workspaces: [] }, portalHost: "portal.example.test:8443", portalOrigin: "https://portal.example.test:8443",
+  account: fx.account, me: { user: { id: fx.user } }, org: { id: fx.org, name: "Team", workspaces: fx.workspaces }, portalHost: "portal.example.test:8443", portalOrigin: "https://portal.example.test:8443",
 }) }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: {
   portal: { request: fx.request }, ui: {}, on: () => () => {},
@@ -43,6 +44,7 @@ beforeEach(() => {
   setAccount(fx.account);
   fx.request.mockReset();
   fx.saved.clear();
+  fx.workspaces = [];
   fx.device = {};
   document.body.append(root);
 });
@@ -135,6 +137,52 @@ it("uses the current Portal invitation role if Create is clicked before repaint"
   await act(() => { selectRole("Guest").click(); need(button("Create invite"), "Create invite").click(); });
   await vi.waitFor(() => expect(posts()).toHaveLength(1));
   expect(posts()[0]?.[3]).toMatchObject({ email: "one@acme.test", role: "guest" });
+});
+
+it("excludes an unticked workspace and its project if Create is clicked before repaint", async () => {
+  fx.workspaces = [
+    { id: "private", name: "Private workspace", projects: [{ id: "private-project", name: "Private project" }] },
+    { id: "team", name: "Team workspace", projects: [] },
+  ];
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method === "POST") return { invite: { ...invite("fixture", "one@acme.test"), workspaceIds: body?.workspaceIds, projectIds: body?.projectIds } };
+    if (route.endsWith("/workspaces")) return { workspaces: fx.workspaces };
+    return fallback(route);
+  });
+  const check = (name: string) => {
+    const label = [...root.querySelectorAll("label")].find(el => el.textContent?.trim().startsWith(name) && el.querySelector('input[type="checkbox"]'));
+    return need(label?.querySelector<HTMLInputElement>("input"), name);
+  };
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  await vi.waitFor(() => expect(check("Private workspace")).toBeDefined());
+  await act(() => { check("Private workspace").click(); });
+  await act(() => { check("Team workspace").click(); });
+  await vi.waitFor(() => expect(check("Private project")).toBeDefined());
+  await act(() => { check("Private project").click(); });
+  expect(check("Private project").checked).toBe(true);
+  await act(() => { check("Private workspace").click(); need(button("Create invite"), "Create invite").click(); });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "one@acme.test", workspaceIds: ["team"] });
+  expect(posts()[0]?.[3]).not.toHaveProperty("projectIds");
+});
+
+it("uses the latest Portal invitation recipients if they change before Create repaints", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
+    method === "POST" ? { invite: invite("fixture", body?.email ?? "") } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("old@acme.test ");
+  const removed = need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove old@acme.test"]'), "old recipient");
+  const input = need(root.querySelector<HTMLInputElement>("#invite-emails"), "invite emails");
+  const send = need(button("Create invite"), "Create invite");
+  await act(() => {
+    removed.click();
+    input.value = "new@acme.test";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    send.click();
+  });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "new@acme.test" });
 });
 
 it("locks the reviewed invitation fields while creation is pending", async () => {

@@ -82,7 +82,7 @@
 .grow-tile[data-size="4"] { grid-column: span 2; grid-row: span 2; padding: var(--sp-35); }
 .grow-open {
   display: flex; align-items: center; gap: var(--sp-25);
-  background: none; border: 0; padding: 0; margin: 0; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+  background: none; border: 0; padding: 0; margin: 0; color: var(--ink); font: inherit; text-align: start; cursor: default;
 }
 .grow-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .grow-open:focus-visible { outline: none; }
@@ -152,7 +152,7 @@
   padding: calc(var(--st-aw-height) + var(--sp-2)) var(--sp-25) var(--sp-25);
   border: var(--bw) solid var(--line); border-bottom-width: var(--bw-heavy);
   border-radius: var(--r-md) var(--r-md) var(--r-xs) var(--r-xs);
-  background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+  background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: default;
   transition: transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 .st-shop:hover { border-color: var(--sel-strong); }

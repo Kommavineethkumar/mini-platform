@@ -285,6 +285,8 @@ pub enum WindowOp {
     /// The main window: quit. A pop-out: close just that window (and its view).
     Close,
     StartDrag,
+    /// The page has put its first frame on screen (the boot stand-in or the shell): the main window, built hidden, may show.
+    FirstPaint,
     /// A pop-out only: close it and open its view again in the main window.
     MoveBack,
     /// A pop-out only: the native window title follows the view's title.
@@ -948,6 +950,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Some("titleDoubleClick") => Ok(ShellIpc::Window(WindowOp::TitleDoubleClick)),
             Some("close") => Ok(ShellIpc::Window(WindowOp::Close)),
             Some("startDrag") => Ok(ShellIpc::Window(WindowOp::StartDrag)),
+            Some("firstPaint") => Ok(ShellIpc::Window(WindowOp::FirstPaint)),
             Some("moveBack") => Ok(ShellIpc::Window(WindowOp::MoveBack)),
             Some("title") => {
                 let t: String = v.get("value").and_then(|x| x.as_str()).ok_or_else(|| MiniError::invalid("value must be text."))?.chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect();
@@ -1222,7 +1225,7 @@ mod tests {
 
     #[test]
     fn window_ops_parse() {
-        for (op, want) in [("minimize", WindowOp::Minimize), ("zoom", WindowOp::Zoom), ("titleDoubleClick", WindowOp::TitleDoubleClick), ("close", WindowOp::Close), ("startDrag", WindowOp::StartDrag), ("moveBack", WindowOp::MoveBack)] {
+        for (op, want) in [("minimize", WindowOp::Minimize), ("zoom", WindowOp::Zoom), ("titleDoubleClick", WindowOp::TitleDoubleClick), ("close", WindowOp::Close), ("startDrag", WindowOp::StartDrag), ("firstPaint", WindowOp::FirstPaint), ("moveBack", WindowOp::MoveBack)] {
             assert_eq!(parse(&format!(r#"{{"type":"window","op":"{op}"}}"#)).unwrap(), ShellIpc::Window(want));
         }
         assert!(parse(r#"{"type":"window","op":"fullscreen"}"#).is_err());

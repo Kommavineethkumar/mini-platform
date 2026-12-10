@@ -166,9 +166,11 @@ For a direct download, get the versioned package, `SHA256SUMS` and `SHA256SUMS.m
 
 Confirm the release destination, support contact, signed manifest and independently distributed public key. Record the Mac identity and Windows signing status for this exact candidate. Review package notices against LICENSE and NOTICE (Apache-2.0), and exercise any package manager you plan to announce.
 
-## Update strategy (proposal, not built)
+## Update strategy (notice built, install not built)
 
-Mini has no auto-update. People update by installing the new package over the old one; the macOS DMG, the Windows installer (same install folder, per-user) and the `.deb` all support that and keep data. That is acceptable for early releases. When it is not, this is the smallest design that is safe.
+**What exists.** Mini looks for a newer version itself (`crates/mini-host/src/app_update.rs`): at most once a day, from the release repository baked in at build time (`MINI_RELEASE_REPO`, the same one About links to; a build without it never makes a request), and on demand from Mini ▸ Check for Updates… and Settings, About. It tells the person (toast, native notification, About row) and links to the release page. Setting `updates.app.check` turns the daily check off. It never downloads or installs anything: the feed is not signed and the minisign public key is not in the binary, so the rest of this section is still the proposal.
+
+Mini has no auto-install. People update by installing the new package over the old one; the macOS DMG, the Windows installer (same install folder, per-user) and the `.deb` all support that and keep data. That is acceptable for early releases. When it is not, this is the smallest design that is safe.
 
 **A signed update feed.** One small static JSON file per channel, served over HTTPS from anywhere (GitHub Pages, a CDN bucket, or a Portal for an organization's own mirror), plus a detached signature:
 
