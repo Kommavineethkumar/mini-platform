@@ -563,7 +563,14 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     });
   }
 
-  const spot = isBox(frameNow) ? { x: frameNow.x, y: frameNow.y } : freeSpot(spotRects, { w, h }, besideFrame);
+  // A frame stays where it is, unless it has grown over another task's frame: then it moves clear of it (its shapes go with it).
+  const otherFrames: Rect[] = [];
+  for (const o of ctx.others.values()) {
+    const f = o.frame[0] === frameId ? undefined : board.get(o.frame[0]);
+    if (isBox(f) && f.parent.id === "root") otherFrames.push({ x: f.x, y: f.y, w: f.w, h: f.h });
+  }
+  const crowded = isBox(frameNow) && otherFrames.some((r) => overlaps({ x: frameNow.x, y: frameNow.y, w, h }, r, 0));
+  const spot = isBox(frameNow) && !crowded ? { x: frameNow.x, y: frameNow.y } : freeSpot(spotRects, { w, h }, besideFrame);
   want.set(frameId, { ...frameWant, ...spot, w, h, ...(isBox(frameNow) ? { parent: frameNow.parent, rot: frameNow.rot } : {}) });
 
   // The diff. Creates first (the frame leads them), then updates, then what the doc no longer has.
@@ -779,7 +786,7 @@ export function editBatches(edits: readonly BoardEdit[]): BoardEdit[][] {
       id: e.id, by: { id: e.by.id || UNKNOWN_PERSON, name: e.by.name }, at: e.at, kind: e.kind,
       ...(step !== undefined ? { step } : {}), ...(shape !== undefined ? { shape } : {}),
       ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}),
-      ...(e.near ? { near: e.near.slice(0, 20) } : {}),
+      ...(e.near ? { near: e.near.slice(0, 20).map((n) => n.slice(0, 200)) } : {}),
     };
   });
   const out: BoardEdit[][] = [];

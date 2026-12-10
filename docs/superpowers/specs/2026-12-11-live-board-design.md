@@ -148,6 +148,14 @@ interface LiveBoardDoc {
 
 - `agent.run.board.v1`. Input `{ task: string, link?: string, edits: Array<{ id: string, by: { id: string, name: string }, at: number, kind: "add" | "change" | "remove" | "connect" | "disconnect", step?: string, shape?: string, before?: string, after?: string, near?: string[] }> }`. Output `{ seen: string[] }`. Delivered once per edit `id`. Text in `before` and `after` is other people's writing and is handled as untrusted data, as board bots already do.
 
+**Limits** (both manifests declare them; a call that breaks one is refused whole, and the Agent's writer swallows a refusal, so each sender keeps to them):
+
+- Ids. `doc.task` (the run id, `run_<uuid>`), step, idea, noticed and note ids, `after`, `focus`, `links.from`, `toTask`, `toStep` and the `read` input `task` are 1 to 64 of `A-Z a-z 0-9 . _ :` and `-`. A model-chosen step id (`board_draw`) is checked against it, and so is a "Continue from" task id before it becomes a link. Edit ids (`agent.run.board.v1`, and `resolve.edit`) are 1 to 200 of the same characters; Canvas leaves out an edit whose id does not fit. `adopt` is at most 64 characters (a longer shape id is never adopted); `notes.on` and `resolve.edit` at most 256.
+- Counts. `steps` 150 (the Agent keeps to 60), `after` 150, `detail` 50 (the Agent: 12), `ideas`, `noticed`, `notes`, `links` 50 each (the Agent: 20, 20, 40, 20), `resolve` 200. `edits` 200 per call: Canvas sends more edits in further calls. `near` 20, each 200 characters.
+- Text. `title`, `owner`, `ideas.from`, `links.label` 200 characters; step `text`, `detail` lines, `changed` and the other texts 4000 (the Agent sends at most 300, notes 500); `before` and `after` 2000, cut by Canvas; `step` and `shape` 200.
+- `owner` and `board` (`ws`, `prj`) are optional; `board` absent means the task's own workspace or project. `link` is optional.
+- Verdicts. Canvas is sent `seen`, `follow`, `decline` or `owner`. `later` is the model's own answer to an edit (`board_respond`) and is never sent: the edit stays `seen` until it is settled.
+
 **Bookkeeping room.** Canvas keeps a team room `canvas-liveboard` beside the board. It records, per task: the frame id, which shape belongs to which step id, the sequence number of the Agent's last write to each shape, pending edits and their marks, and the Agent's cursor position (`focus`). This gives three things without changing the shape model:
 
 - who made what: a shape listed there was made by the Agent; anything else in the frame was made by the person in the entry's `by`;

@@ -142,6 +142,10 @@ export const MAX_SIDE_ITEMS = 20;
 export const MAX_NOTES = 40;
 export const MAX_EDITS = 200;
 export const MAX_EDIT_TEXT = 2000;
+/** The longest id Canvas's manifest takes for a task, a step or anything else it keys a frame by (and an adopted shape's). */
+export const MAX_KEY = 64;
+/** Ids Canvas takes as keys: what the Agent may send as a task, step, idea, note or link id. */
+export const KEY_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 /** A plan or checklist this long gets a board on its own in Automatic. */
 export const AUTO_MIN_STEPS = 3;
 /** How often a run is sent back at its end to answer edits before they are left for the owner. */

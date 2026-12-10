@@ -42,20 +42,20 @@
             "type": "object",
             "properties": {
               "v": { "type": "number" },
-              "task": { "type": "string" },
-              "title": { "type": "string" },
-              "owner": { "type": "string" },
+              "task": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 },
+              "title": { "type": "string", "maxLength": 200 },
+              "owner": { "type": "string", "maxLength": 200 },
               "status": { "type": "string", "enum": ["active", "complete"] },
-              "steps": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "text": { "type": "string" }, "status": { "type": "string", "enum": ["todo", "doing", "done", "holding", "waiting_owner", "skipped"] }, "after": { "type": "array", "items": { "type": "string" } }, "detail": { "type": "array", "items": { "type": "string" } }, "expanded": { "type": "boolean" }, "changed": { "type": "string" }, "adopt": { "type": "string" } }, "required": ["id", "text", "status"] } },
-              "ideas": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "text": { "type": "string" }, "from": { "type": "string" } }, "required": ["id", "text"] } },
-              "noticed": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "text": { "type": "string" } }, "required": ["id", "text"] } },
-              "notes": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "on": { "type": "string" }, "text": { "type": "string" }, "kind": { "type": "string", "enum": ["declined", "late", "info"] } }, "required": ["id", "on", "text", "kind"] } },
-              "links": { "type": "array", "items": { "type": "object", "properties": { "from": { "type": "string" }, "toTask": { "type": "string" }, "toStep": { "type": "string" }, "label": { "type": "string" } }, "required": ["from", "toTask"] } },
-              "focus": { "type": "string" }
+              "steps": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "text": { "type": "string", "maxLength": 4000 }, "status": { "type": "string", "enum": ["todo", "doing", "done", "holding", "waiting_owner", "skipped"] }, "after": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "maxItems": 150 }, "detail": { "type": "array", "items": { "type": "string", "maxLength": 4000 }, "maxItems": 50 }, "expanded": { "type": "boolean" }, "changed": { "type": "string", "maxLength": 4000 }, "adopt": { "type": "string", "maxLength": 64 } }, "required": ["id", "text", "status"] }, "maxItems": 150 },
+              "ideas": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "text": { "type": "string", "maxLength": 4000 }, "from": { "type": "string", "maxLength": 200 } }, "required": ["id", "text"] }, "maxItems": 50 },
+              "noticed": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "text": { "type": "string", "maxLength": 4000 } }, "required": ["id", "text"] }, "maxItems": 50 },
+              "notes": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "on": { "type": "string", "maxLength": 256 }, "text": { "type": "string", "maxLength": 4000 }, "kind": { "type": "string", "enum": ["declined", "late", "info"] } }, "required": ["id", "on", "text", "kind"] }, "maxItems": 50 },
+              "links": { "type": "array", "items": { "type": "object", "properties": { "from": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "toTask": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "toStep": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "label": { "type": "string", "maxLength": 200 } }, "required": ["from", "toTask"] }, "maxItems": 50 },
+              "focus": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }
             },
             "required": ["v", "task", "title", "status", "steps"]
           },
-          "resolve": { "type": "array", "items": { "type": "object", "properties": { "edit": { "type": "string" }, "verdict": { "type": "string", "enum": ["seen", "follow", "decline", "owner"] }, "note": { "type": "string" } }, "required": ["edit", "verdict"] } },
+          "resolve": { "type": "array", "items": { "type": "object", "properties": { "edit": { "type": "string", "maxLength": 256 }, "verdict": { "type": "string", "enum": ["seen", "follow", "decline", "owner"] }, "note": { "type": "string", "maxLength": 4000 } }, "required": ["edit", "verdict"] }, "maxItems": 200 },
           "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" } } }
         },
         "required": ["doc"]
@@ -68,7 +68,7 @@
       "id": "canvas.liveboard.read.v1",
       "title": "Read the tasks on the board",
       "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Answers no frames when no team board is open. Needs the Canvas view to be open.",
-      "input": { "type": "object", "properties": { "task": { "type": "string" }, "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" } } } } },
+      "input": { "type": "object", "properties": { "task": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" } } } } },
       "output": { "type": "object", "properties": { "frames": { "type": "array", "items": { "type": "object", "properties": { "task": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "string" }, "outline": { "type": "string" } }, "required": ["task", "title", "status", "outline"] } } }, "required": ["frames"] },
       "sideEffect": "none",
       "handler": "ui"

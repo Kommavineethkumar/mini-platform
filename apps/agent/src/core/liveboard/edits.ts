@@ -3,7 +3,7 @@
 import { untrustedBlock } from "./untrusted";
 import { BOARD_RESPOND_TOOL as BOARD_RESPOND } from "../virtual-names";
 import { addNote, currentStep } from "./doc";
-import { BOARD_ACTION, MAX_EDITS, MAX_TEXT, type BoardEdit, type BoardResolve, type BoardVerdict, type EditState, type LiveBoardState, type TrackedEdit } from "./types";
+import { BOARD_ACTION, MAX_EDITS, MAX_KEY, MAX_TEXT, type BoardEdit, type BoardResolve, type BoardVerdict, type EditState, type LiveBoardState, type TrackedEdit } from "./types";
 
 const VERDICTS: readonly BoardVerdict[] = ["follow", "decline", "owner", "later"];
 /** States the model still has to answer. */
@@ -120,17 +120,19 @@ export function settle(state: LiveBoardState, tracked: TrackedEdit, verdict: "fo
     return undefined;
   }
   let adopted: string | undefined;
-  if (e.kind === "add" && e.shape) {
+  // A shape id longer than Canvas's key would get the whole doc refused; Canvas's own are far shorter, so none is lost.
+  const shape = e.shape && e.shape.length <= MAX_KEY ? e.shape : undefined;
+  if (e.kind === "add" && shape) {
     const steps = state.doc.steps;
     if (stepId) {
       const at = steps.findIndex((s) => s.id === stepId);
       if (at < 0) return { error: `There is no step ${stepId} to take over the added shape.` };
-      steps[at] = { ...steps[at], adopt: e.shape };
+      steps[at] = { ...steps[at], adopt: shape };
       adopted = stepId;
     } else if (clip(e.after)) {
       const id = newId("step");
       const after = tracked.step && steps.some((s) => s.id === tracked.step) ? [tracked.step] : undefined;
-      steps.push({ id, text: clip(e.after), status: "todo", ...(after ? { after } : {}), changed: `Added by ${clip(e.by.name, 80) || "a teammate"}`, adopt: e.shape });
+      steps.push({ id, text: clip(e.after), status: "todo", ...(after ? { after } : {}), changed: `Added by ${clip(e.by.name, 80) || "a teammate"}`, adopt: shape });
       state.origin[id] = "model";
       adopted = id;
     }

@@ -7,7 +7,7 @@ import { addNote, applyDraw, currentStep, newDoc, renderDoc, sourceSteps, syncDo
 import { boardChangesBlock, holdReason, isRiskyClass, openEdits, ownerEdits, respond, settle, takeEdits } from "./edits";
 import { readInbox } from "./inbox";
 import { boardSpecs } from "./tools";
-import { AUTO_MIN_STEPS, MAX_FINISH_NUDGES, READ_ACTION, type BoardTarget, type LiveBoardOptions, type LiveBoardState, type TrackedEdit } from "./types";
+import { AUTO_MIN_STEPS, KEY_ID, MAX_FINISH_NUDGES, READ_ACTION, type BoardTarget, type LiveBoardOptions, type LiveBoardState, type TrackedEdit } from "./types";
 import { applyToCanvas, Coalescer } from "./writer";
 
 export interface BoardDeps {
@@ -107,7 +107,8 @@ export class LiveBoard {
   private linkBack(state: LiveBoardState): boolean {
     const from = this.options.continueFrom;
     const first = state.doc.steps[0];
-    if (!from || !first || state.doc.links?.some((l) => l.toTask === from)) return false;
+    // A task id Canvas would not take as a key stays out of the doc: one such link would get the whole doc refused.
+    if (!from || !KEY_ID.test(from) || !first || state.doc.links?.some((l) => l.toTask === from)) return false;
     state.doc.links = [...(state.doc.links ?? []), { from: first.id, toTask: from, label: "Continues from" }];
     return true;
   }
@@ -269,7 +270,7 @@ export class LiveBoard {
    */
   async opening(): Promise<string> {
     const from = this.options.continueFrom;
-    if (!from || this.background !== undefined) return "";
+    if (!from || !KEY_ID.test(from) || this.background !== undefined) return "";
     this.background = "";
     try {
       const board: BoardTarget | undefined = this.state?.board ?? this.options.board;

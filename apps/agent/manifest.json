@@ -2086,6 +2086,7 @@
           "task": {
             "type": "string",
             "minLength": 1,
+            "maxLength": 64,
             "description": "Run id (the board frame's key)."
           },
           "link": {
@@ -2134,21 +2135,27 @@
                   ]
                 },
                 "step": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 200
                 },
                 "shape": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 200
                 },
                 "before": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 2000
                 },
                 "after": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 2000
                 },
                 "near": {
                   "type": "array",
+                  "maxItems": 20,
                   "items": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 200
                   }
                 }
               },
