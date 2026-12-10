@@ -28,6 +28,7 @@ import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
+import type { InvokeResponse } from "@mini/types";
 import { RECDO_COMMANDS, RECDO_PALETTE_COMMANDS } from "./recdoCommands";
 import { noteRecdoAction } from "../state/recdoStore";
 import { startVoice, voiceAvailable } from "./voice/start";
@@ -467,21 +468,31 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   if (kind === "action" && typeof payload.actionId === "string") {
     const input = payload.input && typeof payload.input === "object" && !Array.isArray(payload.input) ? (payload.input as Record<string, unknown>) : {};
     const title = typeof payload.title === "string" ? payload.title : payload.actionId;
-    const actionId = payload.actionId;
-    void api.invoke({ action: actionId, input }).then((r) => {
-      // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
-      void noteRecdoAction({ id: actionId, title }, input, r.status);
-      if (r.status === "ok") {
-        const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
-          ? (r.output as { message: string }).message
-          : `${title} done.`;
-        toast(msg, { icon: "check" });
-      } else if (r.status === "pending") {
-        void refreshRequests().catch(() => {});
-        toast(`${title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
-      } else {
-        toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
-      }
-    }).catch((e) => failToast(e));
+    void runDispatchedAction(payload.actionId, input, title);
   }
+}
+
+/**
+ * Run an app action the way a palette dispatch does: through the host's ordinary path (its rules and approvals apply), told to
+ * Recipes by doing, with the usual toasts. Resolves with the host's answer, or null when the call failed. Say it, see it runs its
+ * Focus block and other plain actions through this too, so it can keep the answer's undo (frame/sayItRun.ts).
+ */
+export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string): Promise<InvokeResponse | null> {
+  let r: InvokeResponse;
+  try { r = await api.invoke({ action: actionId, input }); } catch (e) { failToast(e); return null; }
+  // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
+  void noteRecdoAction({ id: actionId, title }, input, r.status);
+  if (r.status === "ok") {
+    const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
+      ? (r.output as { message: string }).message
+      : `${title} done.`;
+    toast(msg, { icon: "check" });
+  } else if (r.status === "pending") {
+    void refreshRequests().catch(() => {});
+    const request = r.request;
+    toast(`${title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = request; } });
+  } else {
+    toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
+  }
+  return r;
 }

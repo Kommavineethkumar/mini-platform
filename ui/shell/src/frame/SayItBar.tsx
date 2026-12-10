@@ -2,10 +2,13 @@
 // what Mini understood as one action, its filled-in parts as chips you can change (a wavy one is Mini's guess). Nothing runs until
 // you say "do it", press Return or the button; an action that would send, delete or spend opens its review instead, and words for
 // the Agent go to its message box as a draft. It wears the command bar's own shape (.palette) so it reads as the same bar.
+// The Done line: for 10 minutes after a spoken plan ran, the bar says what it did and offers Undo for the steps that have a known
+// reverse (state/sayItUndo.ts), naming the ones that can't be undone; saying "undo that" does the same.
 import { useRef } from "preact/hooks";
 import { Button, Icon, Kbd, formatShortcut, useFocusScope } from "@mini/kit";
 import { confirmLabel, gateLine, type SayPlan, type SaySlot } from "../state/sayIt";
-import { changeSlot, closeSayIt, confirmSayIt, sayFinal, sayNote, sayOpen, sayPlan, sayVoice, sayWords, talkAgain } from "../state/sayItStore";
+import { changeSlot, closeSayIt, confirmSayIt, sayDone, sayFinal, sayNote, sayOpen, sayPlan, sayUndo, sayUndoBusy, sayVoice, sayWords, talkAgain, undoSayIt } from "../state/sayItStore";
+import { minutesLeft, sayUndoWords } from "../state/sayItUndo";
 import "./sayIt.css";
 
 const SLOT_NAME: Record<SaySlot["key"], string> = { app: "App", beside: "Where", minutes: "Length", command: "Command", action: "Action", text: "Words for the Agent" };
@@ -37,6 +40,27 @@ function Plan({ plan, final }: { plan: SayPlan; final: boolean }) {
         {plan.gate !== "run" && <Icon name="shield" size={12} />}
         {gateLine(plan)}
       </p>
+    </section>
+  );
+}
+
+/** What the last spoken plan did, and its Undo while the ten minutes last. */
+function DoneLine() {
+  const done = sayDone.value;
+  const offer = sayUndo.value;
+  const busy = sayUndoBusy.value;
+  if (!done || !offer) return null;
+  const left = minutesLeft(done, Date.now());
+  return (
+    <section class="si-done" aria-label="What Say it did last">
+      <p class="si-done-line"><Icon name="check" size={12} /> Done: {done.said}.</p>
+      {offer.ok ? (
+        <div class="si-done-undo">
+          <Button size="sm" icon="history" disabled={busy} describedBy="si-undo-what" onClick={() => void undoSayIt()}>{busy ? "Undoing…" : "Undo"}</Button>
+          <span class="si-note" id="si-undo-what">{sayUndoWords(offer)}. Say “undo that”, for {left} more minute{left === 1 ? "" : "s"}.</span>
+        </div>
+      ) : null}
+      {(offer.ok ? offer.cant : [offer.why]).map((line) => <p key={line} class="si-note">{line}.</p>)}
     </section>
   );
 }
@@ -73,6 +97,7 @@ export function SayItBar() {
         </div>
         <div class="si-body">
           <p class="si-status" id="si-status" role="status" aria-live="polite" data-error={v.error ? "1" : undefined}>{status}</p>
+          <DoneLine />
           {plan && <Plan plan={plan} final={final} />}
           {note && <p class="si-miss" role="status">{note}</p>}
         </div>

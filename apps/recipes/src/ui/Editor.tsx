@@ -12,7 +12,7 @@ const BLANK: Recipe = { id: "", title: "", description: "", icon: "wand", catego
 
 /** A Bot trigger step as it is edited: the Bot (by id; the title is only shown), the event, and which inputs go in the payload. */
 interface BotDraft { botId: string; botTitle: string; event: string; send: string[]; extra: Record<string, unknown> }
-interface StepDraft { action: string; label: string; input: string; bot?: BotDraft }
+interface StepDraft { action: string; label: string; input: string; ask?: boolean; bot?: BotDraft }
 
 const TEMPLATE = /^\{\{\s*([a-zA-Z0-9_]+)\s*\}\}$/;
 function botDraft(input: Record<string, unknown> | undefined): BotDraft {
@@ -34,7 +34,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const [category, setCategory] = useState<Category>(base.category);
   const [mode, setMode] = useState<Mode>(base.mode);
   const [inputs, setInputs] = useState<(RecipeInput & { optionsText?: string })[]>(base.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })));
-  const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
+  const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
   const [prompt, setPrompt] = useState(base.prompt);
   const currentText = useRef({ title, description, prompt });
   const [picked, setPicked] = useState<string[]>(base.actions);
@@ -80,7 +80,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
       if (s.input.trim()) {
         try { input = JSON.parse(s.input); } catch { throw new Error(`Step ${i + 1}: the input is not valid JSON.`); }
       }
-      return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}) };
+      return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}) };
     });
     return validateRecipe({
       ...base,
@@ -196,6 +196,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
             </div>
             <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
             <TextArea label="Input (JSON, templates allowed)" value={s.input} onInput={(v) => setStep(n, { input: v })} rows={3} mono />
+            <Checkbox checked={!!s.ask} label="Ask me first, every run" sub="Run asks about this step before anything runs; a routine skips it." onChange={(v) => setStep(n, { ask: v })} />
           </div>
         ))}
       </div>
