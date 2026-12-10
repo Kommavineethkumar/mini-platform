@@ -114,12 +114,32 @@ describe("Connectors on the canvas", () => {
 
   it("leaves a free end where the drag was released on nothing, and draws nothing for a drag back onto the same shape", async () => {
     await mount();
-    await key("c");
+    await key("l");
     await drag([50, 50], [150, 400]);
     expect(lines(await stored())).toEqual([expect.objectContaining({ from: { shape: "me1:1", side: "auto" }, to: { x: 150, y: 400 } })]);
-    await key("c");
+    await key("l");
     await drag([210, 10], [290, 90]);
     expect((await stored()).size).toBe(3);
+  });
+
+  it("L is the Connector key and the toolbar says so; C picks no tool, with a shape selected or without", async () => {
+    await mount();
+    const picked = () => el.querySelector('[role="tablist"][aria-label="Tool"] [role="tab"][aria-selected="true"]');
+    expect(picked()?.textContent).toBe("Select");
+    await key("c");
+    expect(picked()?.textContent).toBe("Select");
+    await click(50, 50);
+    await key("c");
+    expect(picked()?.textContent).toBe("Select");
+    await key("C", { shiftKey: true });
+    expect(picked()?.textContent).toBe("Select");
+    await key("l");
+    expect(picked()?.textContent).toBe("Connector");
+    expect(picked()?.querySelector("[title]")?.getAttribute("title")).toBe("Connector (L)");
+    const keys = [...el.querySelectorAll('[role="tablist"][aria-label="Tool"] [title]')].map((t) => t.getAttribute("title")?.slice(-2, -1));
+    expect(keys).toEqual(["V", "R", "O", "T", "F", "D", "P", "H", "Y", "S", "L"]);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(lines(await stored())).toEqual([]);
   });
 
   it("deletes a shape's connectors with it, and one undo brings the shape and the line back", async () => {

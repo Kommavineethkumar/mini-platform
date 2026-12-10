@@ -92,12 +92,16 @@ export function HistoryMode({ timeline, state, problem, live, readOnly, paused, 
   useEffect(() => { if (playing && index >= moments.length - 1) setPlaying(false); }, [playing, index, moments.length]);
 
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
-  // Before the board's own keys, which listen on the window: none of them may act on the board underneath.
+  // Before the board's own keys, which listen on the window: none of them may act on the board underneath. The command
+  // menu's two keys (Mod+J, and "/" away from a text field) are the exception and are left alone: the menu is meant to
+  // work here, and while this view is open it offers no command that edits the board (App.tsx passes it `readOnly`).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null, n = now.current;
       if (e.isComposing || t?.closest?.('[role="dialog"], [role="alertdialog"]')) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") return;
+      if (!mod && !e.altKey && e.key === "/" && t?.tagName !== "INPUT" && t?.tagName !== "TEXTAREA") return;
       e.stopPropagation();
       const control = !!t?.closest?.("button, input, select, a[href]");
       if (e.key === "Escape") { e.preventDefault(); n.onExit(); return; }

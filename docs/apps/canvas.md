@@ -12,7 +12,7 @@ A canvas is an unbounded board made of shapes. A shape is one box on the board: 
 
 ### The toolbar
 
-The row along the top of the Canvas starts with a group labelled `Tool`. It has eleven buttons, in this order: `Select`, `Rectangle`, `Ellipse`, `Text`, `Frame`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Sticky note` and `Connector`. The current tool is the pressed one. The buttons show their names only: they do not show a key letter. The letters are listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
+The row along the top of the Canvas starts with a group labelled `Tool`. It has eleven buttons, in this order: `Select`, `Rectangle`, `Ellipse`, `Text`, `Frame`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Sticky note` and `Connector`. The current tool is the pressed one. Each button shows its name, and its tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
 
 After the tools, the toolbar holds the following controls, left to right. Some of them only appear when a setting or a condition is met.
 
@@ -55,7 +55,7 @@ A new `Text` shape opens for typing straight away. Every other kind takes text o
 
 Text in a shape or on a connector is at most 4000 characters. Inspect refuses longer text with the message `Text is at most 4000 characters.`
 
-A canvas holds at most 2000 shapes, connectors included. At the limit, drawing, duplicating and quick-adding are refused with the message `This canvas is full: it holds 2000 shapes. Delete some to add more.`
+A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a note under the toolbar says `This canvas holds {count} of 1999 shapes and connectors. Start another canvas for more.` At the limit, anything that would add to the board (drawing, pasting, duplicating, quick-adding, inserting a diagram, bringing shapes back from history, or an undo that restores deleted shapes) is refused whole with the message `This canvas is full: it holds 1999 shapes and connectors. Delete some to add more.` Nothing is half-added. Moving, editing and deleting still work on a full canvas.
 
 ### Selecting
 
@@ -81,7 +81,7 @@ New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the
 
 A frame carries its contents. Moving a frame moves everything inside it, and so does nudging it. Duplicating copies them, and deleting removes them. Shapes keep their position relative to the frame's top-left corner, so dragging a frame's left or top edge to resize it carries the contents with that corner, while dragging the right or bottom edge leaves them where they are.
 
-A shape joins a frame when you let go of it with its centre inside the frame, and it leaves the frame when you let go of it with its centre outside every frame. The same check runs when you nudge with the arrow keys. A shape dropped on overlapping frames goes into the frontmost one. A new frame does not capture shapes already under it: drag those shapes in. Frames may be nested. Dragging a shape inside a frame does not change which frame it belongs to until you let go.
+A shape joins a frame when you let go of it with its centre inside the frame, and it leaves the frame when you let go of it with its centre outside every frame. Only letting go of a drag does this. The arrow keys move a shape and never change its frame: a shape nudged over a frame stays on the board, and a shape nudged past its frame's edge still belongs to that frame, moves with it and exports with it. Drag it to move it in or out. A shape dropped on overlapping frames goes into the frontmost one. A new frame does not capture shapes already under it: drag those shapes in. Frames may be nested. Dragging a shape inside a frame does not change which frame it belongs to until you let go.
 
 ### Sticky notes
 
@@ -93,7 +93,7 @@ A connector is a line between two things on the board. It is drawn with the `Con
 
 ### Drawing a connector
 
-Pick `Connector` in the toolbar (or press `C`, or `L`) and drag from where the line should start to where it should end. Let go over a shape to attach that end to the shape, or over empty ground to leave the end free, fixed at that point on the board. A connector that has both ends free, or one free end, is valid. After a connector is made the tool returns to `Select`.
+Pick `Connector` in the toolbar (or press `L`) and drag from where the line should start to where it should end. Let go over a shape to attach that end to the shape, or over empty ground to leave the end free, fixed at that point on the board. A connector that has both ends free, or one free end, is valid. After a connector is made the tool returns to `Select`.
 
 A new connector is drawn with an elbow route (right-angled segments), no arrowhead at its start, an arrowhead at its end and the accent colour. It is placed in front of everything else.
 
@@ -263,7 +263,7 @@ There are no section headings. The menu is one list. When the search box is empt
 
 | Commands | Listed when |
 | --- | --- |
-| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `C`) | You can edit the board. |
+| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `L`) | You can edit the board. |
 | `Undo` (`Mod+Z`), `Redo` (`Mod+Shift+Z`) | You can edit, and there is something to undo or redo. |
 | `Delete selection` (`Delete`), `Duplicate selection`, `Bring to front` (`]`), `Send to back` (`[`) | You can edit and something is selected. |
 | `Select all` (`Mod+A`) | The board has shapes. |
@@ -476,7 +476,7 @@ A mind map is copied as a flowchart of boxes and connectors. It does not come ou
 | Warnings shown | 50. Further warnings are not kept. |
 | Shapes on the board | 2000 in total. |
 
-Each node becomes one shape, each connector becomes one shape and each subgraph becomes one frame. A diagram is added only if all of it fits. When it does not, the dialog says `This diagram needs {needed} shapes and the canvas has room for {free} (it holds 2000). Delete some shapes or import a smaller diagram.` and nothing is added. The same applies to a paste. A diagram with no nodes gives `There is nothing to add: the diagram has no nodes.` Because every mind map node needs a node shape and a connector, a mind map on an empty board can have at most 1000 nodes.
+Each node becomes one shape, each connector becomes one shape and each subgraph becomes one frame. A diagram is added only if all of it fits. When it does not, the dialog says `This diagram needs {needed} shapes and the canvas has room for {free} (it holds 1999). Delete some shapes or import a smaller diagram.` and nothing is added. The same applies to a paste. A diagram with no nodes gives `There is nothing to add: the diagram has no nodes.` Because every mind map node needs a node shape and a connector, a mind map on an empty board can have at most 1000 nodes.
 
 ### What is read, approximated or lost
 
@@ -600,7 +600,7 @@ To change a colour, select the node and use the `Fill` and `Outline` swatches in
 
 ### Copy as an outline
 
-Select exactly one node and run `Copy as outline` from the command menu. Canvas copies the branch under the selected node as a Markdown bullet list, two spaces for each level, and shows `Copied the branch as an outline.` If the root is selected, this is the whole map. Line breaks inside a label become spaces. Only the text and its nesting are copied, not colours, folds or shapes. With nothing selected, or more than one node, the message is `Select one mind map node to copy its branch as an outline.` If the clipboard is refused, it is `Could not copy the outline here: the clipboard was refused.` This command also works on a view-only board.
+Select exactly one node and run `Copy as outline` from the command menu. Canvas copies the branch under the selected node as a Markdown bullet list, two spaces for each level, and shows `Copied the branch as an outline.` If the root is selected, this is the whole map. Line breaks inside a label become spaces. Only the text and its nesting are copied, not colours, folds or shapes. Pasting the copy back with `Paste as mind map` gives the same tree when every node has text. A node with no text is written as a bare bullet, which is skipped when read, so it is left out and its children hang from the node above it; and a label that starts with a task box (`[ ]` or `[x]`) comes back without the box. With nothing selected, or more than one node, the message is `Select one mind map node to copy its branch as an outline.` If the clipboard is refused, it is `Could not copy the outline here: the clipboard was refused.` This command also works on a view-only board.
 
 ### Delete
 
@@ -615,7 +615,7 @@ If several nodes are selected and all of them are mind map nodes, the same key r
 
 ### Limits
 
-The board holds 2000 shapes and each node takes two (the box and its connector). When the board is full, adding a node shows `This canvas is full: it holds 2000 shapes. Delete some to add more.` Importing from Mermaid or an outline allows at most 2000 nodes, 100 levels of depth and 4000 characters for each label. Lines beyond what a mind map holds are reported as left out.
+The board holds 1999 shapes and connectors, and each node takes two (the box and its connector). When the board is full, adding a node shows `This canvas is full: it holds 1999 shapes and connectors. Delete some to add more.` Importing from Mermaid or an outline allows at most 2000 nodes, 100 levels of depth and 4000 characters for each label. Lines beyond what a mind map holds are reported as left out.
 
 ### Mind maps and Mermaid
 
@@ -780,7 +780,7 @@ The dialog tells you before you send: `Your words are sent to the model set in S
 - A description or instruction can be 2000 characters long.
 - The model's reply is capped at 4000 tokens. If it is cut off, the dialog says `The answer was cut off before it finished. Ask for a smaller diagram.`
 - The reply is read by the same Mermaid reader as the Mermaid import, so its caps apply: at most 2000 nodes, 4000 edges and 200 groups, labels up to 4000 characters, and 200,000 characters of source.
-- A board holds at most 2000 shapes, so a diagram that would pass that is refused with a message saying how many shapes it needs and how many are free.
+- A board holds at most 1999 shapes and connectors, so a diagram that would pass that is refused with a message saying how many shapes it needs and how many are free.
 - Refine accepts only the kind of diagram it sent: a flowchart for a flowchart, a mind map for a whole mind map. An answer of the other kind is sent back to the model once to be corrected, and refused if the second answer is still the wrong kind. A selection in a mind map that is not one branch is refined as a flowchart, so its new nodes are ordinary boxes: two siblings without their parent, nodes from two maps, or mind map nodes mixed with other shapes. Select one node with what is below it, or the whole map, or use `Suggest children`, to keep it a mind map.
 - `Generate` accepts a flowchart or a mind map. Only Mermaid flowcharts and mind maps are accepted; other Mermaid diagram types are not.
 
@@ -822,14 +822,14 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `H` | Hexagon tool. |
 | `Y` | Cylinder tool. |
 | `S` | Sticky note tool. |
-| `C` | Connector tool. With the Labs setting `Labs: Comments to the Agent` on, edit access and exactly one shape selected, it opens the comment box for that shape instead. |
-| `L` | Connector tool, always. |
+| `L` | Connector tool. |
+| `C` | With the Labs setting `Labs: Comments to the Agent` on, edit access and exactly one shape selected, opens the comment box for that shape. Otherwise it does nothing: `C` is not a tool key. |
 | `Mod+Z` | Undo. |
 | `Mod+Shift+Z` or `Mod+Y` | Redo. |
 | `Mod+A` | Select every shape and connector. Works on a view-only canvas. |
 | `Mod+D` | Duplicate the selection. Does nothing on a view-only canvas. |
 | `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
-| `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. |
+| `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
 | `Shift+Arrow` | Move the selection by 10 canvas units. |
 | `Delete` or `Backspace` | Delete the selection. |
 | `]` | Bring the selection to the front. |
@@ -979,7 +979,7 @@ While Board history is open, the history view listens for keys before the board 
 | `Right` | Next moment | Pauses playback. Does nothing on the newest moment. |
 | `Home` | Oldest moment | Pauses playback. |
 | `End` | Newest moment | Pauses playback. |
-| `Mod+J`, `/` | Open or close the command menu | The history view does not take these keys: the menu's own listener still sees them. `/` does nothing while a text field has focus. |
+| `Mod+J`, `/` | Open or close the command menu | On purpose: the menu works in history. While history is open it lists no command that edits the board (no tools, `Undo`, `Redo`, delete, duplicate, reorder, new mind map, Mermaid import or diagram commands); what it lists moves the view, opens a panel, copies, starts presenting or closes history. `/` does nothing while a text field has focus. |
 | Any other `Mod` or `Alt` chord (for example `Mod+Z`, `Mod+A`, `Mod+D`) | Nothing | Swallowed so it cannot edit the board underneath. The browser's own action is also blocked unless a button, field, select or link has focus. |
 | Any other key (tool letters, `Delete`, arrows with a field focused, and so on) | Nothing | Swallowed: it does not reach the board's shortcuts. |
 
@@ -1090,6 +1090,7 @@ These things are not built on this branch.
 - Frames do not clip what is inside them. A shape that reaches past its frame's edge is drawn in full on the board, in PNG and SVG exports of the board or a selection, and while presenting. Only the single-frame export crops to the frame.
 - Resizing a rotated shape by a handle. The handles sit on the upright box around the shape, not on the shape's own corners, and the drag is read along the board's axes, not the shape's. Turn a rectangle a quarter turn (`Rotation` 90 in Inspect) and drag the handle in the middle of its right side sideways: the side that moves is one of the shape's long sides, so its other dimension changes. At 30° a corner drag also moves the opposite corner. A shape that is not rotated resizes correctly.
 - A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A diamond or cylinder is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
+- Moving a shape into or out of a frame from the keyboard. The arrow keys never change a shape's frame, so this needs a drag.
 - Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
 
 ## Older versions on the same board

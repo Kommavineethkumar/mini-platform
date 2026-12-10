@@ -151,6 +151,53 @@ describe("opening the history view", () => {
     await tick(30);
     expect(status()).toContain("Moment 2 of 2");
   });
+  it("keeps the command menu on both its keys, and offers nothing there that changes the board", async () => {
+    await seed(THREE, [ONE, TWO, THREE]);
+    await mount();
+    // A change of this visit first, so Undo has something to offer, then a selection for the commands that need one.
+    await key("a", { ctrlKey: true });
+    await key("d", { ctrlKey: true });
+    await tick(50);
+    const board = async () => { const r = await openBoard(); const out = JSON.stringify(r.entries().map((e) => [e.id, e.value]).sort()); r.close(); return out; };
+    const options = () => [...document.body.querySelectorAll('[role="option"]')].map((o) => o.textContent ?? "");
+    // Escape as the menu gets it: in its own field, which is where the focus is while it is open.
+    const closeMenu = async () => {
+      const field = document.body.querySelector<HTMLInputElement>('input[role="combobox"]');
+      if (!field) return;
+      await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+      await tick(10);
+    };
+    const before = await board();
+    await key("/");
+    expect(options().some((o) => o.startsWith("Undo"))).toBe(true);
+    await closeMenu();
+
+    await click("Board history");
+    await key("j", { ctrlKey: true });
+    const listed = options();
+    await key("j", { ctrlKey: true });
+    expect(options()).toEqual([]);
+    await key("/");
+    expect(options()).toEqual(listed);
+    await closeMenu();
+    expect(options()).toEqual([]);
+    expect(view()).not.toBeNull();
+    for (const edit of ["Undo", "Redo", "Delete selection", "Duplicate selection", "Bring to front", "Send to back", "New mind map", "Paste as mind map", "Import Mermaid", "Rectangle tool", "Connector tool"]) {
+      expect(listed.filter((o) => o.startsWith(edit))).toEqual([]);
+    }
+    // Whatever is offered, run: none of it writes to the board.
+    expect(listed.length).toBeGreaterThan(3);
+    for (const label of listed) {
+      if (!view()) await click("Board history");
+      await key("/");
+      const option = need([...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === label), `the command ${label}`);
+      await act(async () => { option.click(); });
+      await tick(40);
+      expect(await board(), label).toBe(before);
+      await closeMenu();
+      await key("Escape");
+    }
+  });
   it("says so when nothing has been recorded yet", async () => {
     await seed(THREE, []);
     await mount();

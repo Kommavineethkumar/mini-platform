@@ -12,7 +12,7 @@
 // What keeps it safe: only the asker's device runs the agent, in read mode and plan mode (it changes nothing and is told
 // to use no tools), with the comments passed as quoted data. Its answer is parsed strictly here: unknown kinds, colours,
 // shapes and comments are dropped, numbers are bounded, text is cut. Nothing in this file talks to the engine.
-import { COLLAB_LIMITS } from "@mini/types";
+import { ROOM_MAX } from "./collab";
 import { MAX_NAME, isThreadId, type Author, type ThreadId, type ThreadView } from "./feedback";
 import { between } from "./fractional";
 import { FILLS, MAX_TEXT, boxOf, edgePos, isBox, isShapeId, type BoxKind, type Doc, type DocOp, type Fill, type ParentId, type Shape, type ShapeId, type Tree } from "./model";
@@ -374,4 +374,4 @@ export function compareVersion(doc: Doc, tree: Tree, v: Version): Compare | null
 }
 
 /** Whether the board can take a version of this many shapes. */
-export const roomFits = (count: number, adding: number, max: number = COLLAB_LIMITS.roomEntries): boolean => count + adding <= max;
+export const roomFits = (count: number, adding: number, max: number = ROOM_MAX): boolean => count + adding <= max;
