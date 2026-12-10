@@ -9,6 +9,7 @@ import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
 import { handPressing } from "@mini/types/remoteHand";
 import { PREVIEW } from "../state/packPreview";
+import { noteWindowCall } from "../state/windowCalls";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
 
 /** `GET /usage`: Mini's own suggestion counters, and whether suggestions are allowed at all (`proactive`: the organization's `dashboard.proactive`). */
@@ -599,7 +600,8 @@ export const api = {
 
   // actions, grants, rules, requests, activity
   actions: () => req<ActionInfo[]>("GET", "/api/v1/actions?context=current"),
-  invoke: (r: InvokeRequest) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r),
+  // The invocation id is noted (only the id), so Activity can tell this window's calls from a terminal's (state/windowCalls.ts).
+  invoke: (r: InvokeRequest) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r).then((res) => { noteWindowCall(res?.invocation); return res; }),
   uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
   grants: (app?: string) => req<Grant[]>("GET", `/api/v1/grants${q({ app })}`),
   revokeGrant: (id: string) => req("DELETE", `/api/v1/grants/${id}`),

@@ -17,6 +17,7 @@ import { DiffView } from "./DiffView";
 import { markOf, ReplayApps } from "./ReplayApps";
 import { ReplayInverse, type InverseSource } from "./ReplayInverse";
 import { ReplayTakeBack, type TakeBackSource } from "./ReplayTakeBack";
+import { ReplayToStep, type ToStepSource } from "./ReplayToStep";
 
 /** At most this many steps up to the cut are listed, newest last; the earlier ones are counted. */
 export const WORLD_STEPS_SHOWN = 12;
@@ -37,6 +38,10 @@ export interface WorldSource {
   replayInverseCheck?: InverseSource["replayInverseCheck"];
   replayInverseRun?: InverseSource["replayInverseRun"];
   replayInverseUndo?: InverseSource["replayInverseUndo"];
+  /** "Rewind files to here": every file a later step changed back as it was right after the picked step, the chat kept (ReplayToStep). */
+  replayToStepCheck?: ToStepSource["replayToStepCheck"];
+  replayToStep?: ToStepSource["replayToStep"];
+  replayUndoToStep?: ToStepSource["replayUndoToStep"];
 }
 
 export interface ReplayWorldProps {
@@ -227,6 +232,10 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
                       <Button size="sm" kind="ghost" onClick={() => setStep(undefined)}>Show the end of turn {at.turn}</Button>
                       <span class="muted">Rewind to here still works by turn: it keeps all of turn {at.turn}.</span>
                     </div>
+                    {c.replayToStepCheck && c.replayToStep && c.replayUndoToStep && (
+                      <ReplayToStep key={`to:${at.step.id}`} conv={conv} step={at.step}
+                        c={{ replayToStepCheck: c.replayToStepCheck.bind(c), replayToStep: c.replayToStep.bind(c), replayUndoToStep: c.replayUndoToStep.bind(c) }} />
+                    )}
                     {c.replayStepCheck && c.replayTakeBackStep && c.replayUndoStep && (
                       <ReplayTakeBack key={at.step.id} conv={conv} step={at.step}
                         c={{ replayStepCheck: c.replayStepCheck.bind(c), replayTakeBackStep: c.replayTakeBackStep.bind(c), replayUndoStep: c.replayUndoStep.bind(c) }} />

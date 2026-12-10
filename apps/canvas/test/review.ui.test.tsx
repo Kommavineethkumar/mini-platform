@@ -217,3 +217,23 @@ describe("comments pinned in Inspect", () => {
     expect(loose.el.querySelector('[aria-label^="Comment on this"]')).toBeNull();
   });
 });
+
+it.each([
+  { selected: T, label: "Text", partial: "途中", final: "完成した文字", patch: { text: "完成した文字" } },
+  { selected: R, label: "Width in pixels", partial: "20", final: "240", patch: { w: 240 } },
+])("keeps unfinished input private when Inspect's $label loses focus", async ({ selected, label, partial, final, patch }) => {
+  const { el, writes } = mount({ selection: [selected] });
+  const field = input(el, label);
+  await act(() => {
+    field.focus();
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  });
+  await typeIn(field, partial);
+  await act(() => { field.blur(); });
+  expect(writes).toEqual([]);
+  expect(field.value).toBe(partial);
+  await act(() => { field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+  await typeIn(field, final);
+  await blur(field);
+  expect(writes).toEqual([[{ op: "update", id: selected, patch }]]);
+});

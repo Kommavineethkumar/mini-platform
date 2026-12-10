@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
+import { BandLeft } from "./BrowserBand";
 import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
@@ -466,4 +467,34 @@ it("draws a hollow item with the hollow class, keeps its name and press, and lea
   expect(calls("toolbar.item").length).toBe(1);
   publish("b1", state({ items: [hole] }));
   expect(must(q<HTMLButtonElement>('[data-item="exthole"]')).classList.contains("hollow")).toBe(false);
+});
+
+it("retires the old address draft when a themed band follows another Browser pane", () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const draw = (itemId: string, url: string) => render(h(BandLeft, {
+    view: { itemId, appId: "dev.mini.browser", state: state({ url, text: url }), tier: "full", solo: false, tabChip: false },
+    fit: null, hidden: false, part: "address",
+  }), el);
+  try {
+    act(() => draw("b1", "https://fixture-a.example/"));
+    act(() => must(el.querySelector<HTMLButtonElement>(".bb-text")).click());
+    const old = must(el.querySelector<HTMLInputElement>('[aria-label="Address and search"]'));
+    act(() => {
+      old.value = "https://unfinished.example/";
+      old.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => draw("b2", "https://fixture-b.example/"));
+    expect(el.querySelector('[aria-label="Address and search"]')).toBeNull();
+    act(() => void old.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(calls("toolbar.commit")).toEqual([]);
+    act(() => must(el.querySelector<HTMLButtonElement>(".bb-text")).click());
+    const fresh = must(el.querySelector<HTMLInputElement>('[aria-label="Address and search"]'));
+    expect(fresh.value).toBe("https://fixture-b.example/");
+    act(() => void fresh.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(calls("toolbar.commit")).toEqual([expect.objectContaining({ item: "b2", args: expect.objectContaining({ text: "https://fixture-b.example/" }) })]);
+  } finally {
+    act(() => render(null, el));
+    el.remove();
+  }
 });

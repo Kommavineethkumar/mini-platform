@@ -980,7 +980,8 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
     if matches!(r.decision, Some(Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere)) && r.task.is_some() {
         state.emit(Event::new("trust.changed", json!({ "line": format!("req:{}", r.id) })));
     }
-    // Stain: a stained call the person vouched for and allowed once leaves a one-day record in the ledger (never a yes).
+    // Stain: a stained call the person vouched for, or washed, and allowed once leaves a one-day record in the ledger
+    // (never a yes).
     trust::vouched(state, &r, now)?;
     // Stain's own health check: the person's Allow once or Don't allow on a stained card, and whether it carried a vouch.
     crate::stain_stats::decided(state, &r, by, now);

@@ -277,3 +277,31 @@ export function dockNames(dock: { id: string; name: string }, above: readonly { 
   out[dock.id] = `${dock.name} (dock)`;
   return out;
 }
+
+// ---------------------------------------------------------------- the drag glow (round twenty-eight)
+//
+// The hub: "drag glow needs a pointer". While a pane's frame has a drag under way (seamsCrossed.ts `seamDragFrom`), the
+// seams a drop from it could cross glow softly: the dividers beside it and, when it borders the dock's top edge, that edge.
+// A divider beside an empty slot does not glow: a drop there opens no pane on the other side, so nothing would cross.
+
+/** Where a drag from pane `from` could cross: the dividers beside it (by index) and whether the dock's top edge borders it. */
+export interface SeamReach { dividers: number[]; dock: boolean }
+
+/**
+ * The seams beside pane `from` among the columns `slots` (as drawn, null for an empty slot) and, with a dock, its top edge
+ * (`above` as for `dockSeam`). Null when `from` is null or is not on screen.
+ */
+export function seamReach(from: string | null, slots: readonly (ShownPane | null)[], dock: ShownPane | null, above: readonly (ShownPane | null)[]): SeamReach | null {
+  if (!from) return null;
+  const inCols = slots.some((p) => p?.id === from);
+  const isDock = dock?.id === from;
+  if (!inCols && !isDock) return null;
+  const dividers: number[] = [];
+  for (let i = 0; i + 1 < slots.length; i++) {
+    const l = slots[i], r = slots[i + 1];
+    if (l && r && (l.id === from || r.id === from)) dividers.push(i);
+  }
+  const ups = above.filter((p): p is ShownPane => !!p && p.id !== dock?.id);
+  const dockEdge = !!dock && (isDock ? ups.length > 0 : ups.some((p) => p.id === from));
+  return { dividers, dock: dockEdge };
+}
