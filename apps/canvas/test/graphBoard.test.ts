@@ -121,6 +121,20 @@ describe("a graph onto the board", () => {
     expect(headOfArrow("none")).toBe("none");
   });
 
+  it("keeps counting dashed and thick lines as lost, since a connector cannot carry a line style safely", () => {
+    const graph: Graph = {
+      nodes: [{ id: "a", label: "A", shape: "rect" }, { id: "b", label: "B", shape: "rect" }],
+      edges: [{ from: "a", to: "b", line: "dashed" }, { from: "a", to: "b", line: "thick" }, { from: "a", to: "b" }],
+    };
+    const p = placed(graphToBoard(graph, onto().target));
+    const doc = applied(EMPTY, p);
+    expect(p.losses.lines).toBe(2);
+    expect(p.lines.map((id) => Object.keys(lineAt(doc, id)).sort().join())).toEqual(Array(3).fill("from,fromHead,kind,parent,route,stroke,to,toHead"));
+    // The reason: a build as old as this one refuses a connector with any key it does not know, so a `dash` would be refused.
+    const c = { ...lineAt(doc, p.lines[0]), dash: "dashed" };
+    expect(validShape(p.lines[0], c)).toBe("a connector has no dash");
+  });
+
   it("makes a frame per group with its members inside, nested as the groups are", () => {
     const graph: Graph = {
       nodes: [
@@ -340,6 +354,47 @@ describe("a flowchart through the board and back", () => {
     expect(copy).toMatchObject({ nodes: 6, skipped: { total: 0 } });
     expect(outline(flow(need(copy.text)))).toEqual(outline(read.graph));
     expect(copyWords(copy)).toBe("Copied 6 shapes as Mermaid.");
+  });
+
+  it("writes every box kind Mermaid can spell as that shape, and reads it back as the same kind", () => {
+    // Mermaid spells all of these; a sticky has no spelling of its own and is a rectangle of class `sticky`, which this
+    // app reads back as a sticky. A text shape has no Mermaid meaning and is left out (counted as skipped), a frame is a subgraph.
+    const spelled: Record<string, string> = {
+      rect: 'n1["x"]', pill: 'n1(["x"])', diamond: 'n1{"x"}', hexagon: 'n1{{"x"}}', cylinder: 'n1[("x")]', ellipse: 'n1(("x"))', sticky: 'n1["x"]:::sticky',
+    };
+    expect(Object.keys(spelled).sort()).toEqual([...NODE_SHAPES].sort());
+    for (const shape of NODE_SHAPES) {
+      const doc = docOf([["c:1", box({ kind: shape, text: "x" })]]);
+      const copy = boardMermaid(doc, buildTree(doc), []);
+      expect(copy.text, shape).toContain(`  ${spelled[shape]}\n`);
+      const back = flow(need(copy.text));
+      expect(back.nodes.map((n) => [n.shape, n.label]), shape).toEqual([[shape, "x"]]);
+      expect(kindOfNode(back.nodes[0].shape), shape).toBe(shape);
+    }
+    const doc = docOf([
+      ["c:1", box({ kind: "text", text: "note" })], ["c:2", box({ kind: "frame", text: "Group", parent: { id: "root", pos: "b" } })],
+      ["c:3", box({ text: "in", parent: { id: "c:2", pos: "V" } })],
+    ]);
+    const copy = boardMermaid(doc, buildTree(doc), []);
+    expect(copy).toMatchObject({ nodes: 1, skipped: { text: 1, total: 1 } });
+    expect(flow(need(copy.text))).toMatchObject({ groups: [{ label: "Group" }], nodes: [{ label: "in", shape: "rect" }] });
+  });
+
+  it("keeps connector labels and every node shape through the board and Mermaid, whatever the text says", () => {
+    const hostile = ['q"uo', "a|b", "x]y[", "{b}", "(p)", "l1\nl2", "#35;", "&amp;", "<b>", "`t`", "-->", "end", "a;b", "%% c", "--- x", "[(c)]", "subgraph s", "'; drop"];
+    const nodes = NODE_SHAPES.map((shape, i) => ({ id: `n${i}`, label: hostile[i] ?? "x", shape }));
+    const edges = hostile.map((label, i) => ({ from: `n${i % nodes.length}`, to: `n${(i + 1) % nodes.length}`, label }));
+    const graph: Graph = { direction: "LR", nodes, edges };
+    const p = placed(graphToBoard(graph, onto().target));
+    const doc = applied(EMPTY, p), tree = buildTree(doc);
+    const text = need(boardMermaid(doc, tree, []).text);
+    const back = flow(text);
+    const label = (g: Graph) => new Map(g.nodes.map((n) => [n.id, n.label]));
+    const edgeKey = (g: Graph) => g.edges.map((e) => `${label(g).get(e.from)}>${label(g).get(e.to)}|${e.label}`).sort();
+    expect(back.nodes.map((n) => `${n.shape}:${n.label}`).sort()).toEqual(nodes.map((n) => `${n.shape}:${n.label}`).sort());
+    expect(edgeKey(back)).toEqual(edgeKey(graph));
+    // Written again, the same text: nothing in a label moved a statement.
+    expect(boardMermaid(doc, tree, []).text).toBe(text);
   });
 
   it("copies the selection alone, and says what it left out", () => {

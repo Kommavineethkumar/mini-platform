@@ -247,6 +247,10 @@ export function graphToBoard(graph: Graph, target: BoardTarget, opts: LayoutOpti
     if (!from || !to) return;
     if (e.head === "circle" || e.head === "cross") w.losses.heads++;
     if (e.tail === "circle" || e.tail === "cross") w.losses.heads++;
+    // A line style is lost on purpose: `Connector` has no field for it, and one cannot be added safely. `validConnector`
+    // refuses any key outside `CONNECTOR_KEYS`, so a connector carrying a `dash` written by a new build would be refused
+    // by every teammate still on an older one, and that write would not reach them. Adding it needs a room version or
+    // a build that tolerates unknown connector keys first.
     if (e.line === "dashed" || e.line === "thick") w.losses.lines++;
     // It lives in the innermost frame both ends share, so it moves with that frame and paints over its members.
     const around = chain(groupOf.get(e.to)), shared = chain(groupOf.get(e.from)).find((g) => around.includes(g));
