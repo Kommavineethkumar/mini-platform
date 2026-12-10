@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, ErrorState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, ErrorState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { fmtBytes, snapshotLabel, type SnapshotView } from "../collab";
 import { fmtTime } from "../util";
@@ -70,8 +70,22 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
     try {
       const ok = await confirmDialog({ title: `Share with ${current.recipient.address}?`, body: current.cannotRecall, confirmLabel: "Share read-only", signal: controller.signal });
       if (!ok || controller.signal.aborted || !isCurrent()) return;
-      if (await run({ done: "Shared. The reference is on its way." }, () => api.createPartnerShare(s.org.id, request))) {
-        if (isCurrent()) close();
+      try {
+        const result = await api.createPartnerShare(s.org.id, request);
+        if (!isCurrent()) return;
+        if (!result?.id || result.snapshotId !== request.snapshotId ||
+            result.recipient !== current.recipient.address || result.state !== "live") {
+          setPreview(null);
+          toast("Portal did not confirm this share. Check the sharing record before trying again.", "error");
+          return;
+        }
+        toast("Share recorded. Check delivery in the sharing record.", "ok");
+        close();
+      } catch (error) {
+        if (isCurrent()) {
+          setPreview(null);
+          toast(toPortalError(error).message, "error");
+        }
       }
     } finally {
       if (confirmation.current === controller) confirmation.current = undefined;

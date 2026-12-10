@@ -78,8 +78,14 @@ vi.mock("./session", () => ({ useSession: () => ({ account: shareFixture.account
 vi.mock("./portal", async original => ({ ...(await original<object>()), getAccount: () => shareFixture.account, previewPartnerShare: shareFixture.preview, createPartnerShare: shareFixture.create, openPartnerShare: shareFixture.open, partnerShares: shareFixture.list, revokePartnerShare: shareFixture.revoke, setPartnerPilot: shareFixture.setPilot }));
 vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: shareFixture.confirm, toast: shareFixture.toast }));
 
-it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share review after %s", async (action) => {
-  shareFixture.preview.mockClear(); shareFixture.create.mockClear(); shareFixture.confirm.mockReset();
+it.each(["edit", "cancel", "confirm", "wrong receipt", "missing receipt"] as const)("checks the exact partner share review after %s", async (action) => {
+  shareFixture.preview.mockClear(); shareFixture.create.mockReset(); shareFixture.confirm.mockReset();
+  shareFixture.toast.mockClear();
+  shareFixture.create.mockResolvedValue(action === "missing receipt" ? {} : normRecord({
+    id: "psh_fixture", state: "live", snapshotId: "snapshot",
+    recipient: action === "wrong receipt" ? "user:usr_other@partner.test" : "user:usr_fixture@partner.test",
+    delivery: { state: "pending" },
+  }));
   let answer!: (choice: boolean) => void;
   const held = new Promise<boolean>(resolve => { answer = resolve; });
   shareFixture.confirm.mockReturnValue(held);
@@ -108,11 +114,21 @@ it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share 
       answer(true);
       await held;
     });
-    if (action === "confirm") {
+    if (action === "edit" || action === "cancel") {
+      expect(shareFixture.create).not.toHaveBeenCalled();
+    } else {
       expect(shareFixture.confirm).toHaveBeenCalledTimes(1);
       expect(shareFixture.create).toHaveBeenCalledExactlyOnceWith("org", { snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", note: "Reviewed note" });
-    } else {
-      expect(shareFixture.create).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(shareFixture.toast).toHaveBeenCalled());
+      if (action === "confirm") {
+        expect(close).toHaveBeenCalledTimes(1);
+        expect(shareFixture.toast).toHaveBeenCalledWith("Share recorded. Check delivery in the sharing record.", "ok");
+      } else {
+        expect(close).not.toHaveBeenCalled();
+        expect(note.value).toBe("Reviewed note");
+        expect(shareFixture.toast).toHaveBeenCalledWith("Portal did not confirm this share. Check the sharing record before trying again.", "error");
+        expect(button("Share").disabled).toBe(true);
+      }
     }
   } finally {
     answer(false);
