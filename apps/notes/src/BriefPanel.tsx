@@ -179,9 +179,18 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     } catch (e) { setError(msg(e)); } finally { recovering.current = false; setBusy(false); }
   }
 
-  const keepPersonal = () => { if (!sharing.current) onShareDone?.("cancelled"); };
+  const activeShare = useRef(share);
+  useLayoutEffect(() => {
+    activeShare.current = share;
+    return () => { activeShare.current = null; };
+  }, [share, open]);
+  const keepPersonal = () => {
+    if (!share || activeShare.current !== share || sharing.current) return;
+    activeShare.current = null;
+    onShareDone?.("cancelled");
+  };
   async function confirmShare() {
-    if (!room || !share || busy || sharing.current) return;
+    if (!room || !share || activeShare.current !== share || busy || sharing.current) return;
     sharing.current = true;
     setBusy(true);
     setError(null);

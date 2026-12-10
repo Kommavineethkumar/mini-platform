@@ -548,15 +548,22 @@ describe("brief screen", () => {
     const first = await mount(ada, { share, onShareDone: done });
     const dialog = need(document.querySelector<HTMLElement>('[role="dialog"]'), "document.querySelector<HTMLElement>('[role='dialog");
     expect(dialog.textContent).toContain("“Plan” is a personal note: only you can see it.");
-    await act(async () => { button(dialog, "Keep it personal").click(); });
-    expect(done).toHaveBeenCalledWith("cancelled");
-    expect(orderedSections(first.room())).toEqual([]);
-    expect(portal.log.length).toBe(0);
+    const staleShare = button(dialog, "Share with Launch");
+    const peer = await mount(portal.user("usr_ben", "Ben", "member"));
+    await act(async () => { button(dialog, "Keep it personal").click(); staleShare.click(); });
+    await settle();
+    expect(done).toHaveBeenCalledExactlyOnceWith("cancelled");
+    expect(orderedSections(peer.room())).toEqual([]);
+    expect(portal.log).toHaveLength(0);
 
-    await act(async () => { button(dialog, "Share with Launch").click(); });
+    await act(() => render(null, first.host));
+    const fresh = await mount(ada, { share, onShareDone: done });
+    const review = must(fresh.host.querySelector<HTMLElement>('[role="dialog"]'), "fresh share review");
+    await act(async () => { button(review, "Share with Launch").click(); });
     await settle();
     expect(done).toHaveBeenLastCalledWith("shared");
-    expect(orderedSections(first.room()).map((s) => s.heading)).toEqual(["Goal"]);
+    expect(orderedSections(peer.room()).map((s) => s.heading)).toEqual(["Goal"]);
+    expect(portal.log.filter(op => op.op === "set")).toHaveLength(1);
   });
 });
 
