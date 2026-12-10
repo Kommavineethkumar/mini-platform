@@ -6,7 +6,7 @@ import type { RunGuard } from "./guard";
 import { parseModelKey } from "./tools";
 import { verifiedResumeSkills } from "./skillUse";
 import { READ_ONLY_VIRTUAL } from "./virtual-names";
-import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, ResumePoint, ResumeTool, Run, RunOptions } from "./types";
+import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, ResumePoint, ResumeTool, Run, RunOptions, RunSummary } from "./types";
 import type { TurnResult } from "./loop";
 import { chatScope, provideResume } from "./session";
 
@@ -294,12 +294,22 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
   if (!cas) return [];
   const interrupted: Run[] = [];
   const chats = new Map((await store.listConversations()).map((conv) => [conv.id, conv]));
-  for (const summary of await store.listRuns()) {
+  const summaries = await store.listRuns();
+  const candidates = new Map<string, Pick<RunSummary, "id" | "conversationId" | "status">>(summaries.map(s => [s.id, s]));
+  // Recent activity is bounded. A retained chat's unfinished run can still be recovered after it ages out.
+  for (const chat of chats.values()) {
+    if (!chat.lastRunId || candidates.has(chat.lastRunId)) continue;
+    const status = chat.lastStatus;
+    if (status === "running" || status === "waiting" || status === "interrupted") {
+      candidates.set(chat.lastRunId, { id: chat.lastRunId, conversationId: chat.id, status });
+    }
+  }
+  for (const summary of candidates.values()) {
     const chat = chats.get(summary.conversationId);
     const unfinishedChat = chat?.lastRunId === summary.id && (chat.lastStatus === "running" || chat.lastStatus === "waiting" || chat.lastStatus === "interrupted");
     if (summary.status !== "running" && summary.status !== "waiting" && summary.status !== "interrupted" && !unfinishedChat) continue;
     const run = await store.getRun(summary.id);
-    if (!run?.resume) continue;
+    if (!run?.resume || run.conversationId !== summary.conversationId) continue;
     if (run.status === "interrupted") {
       const conv = await store.getConversation(run.conversationId);
       if (summary.status !== run.status || (conv?.lastRunId === run.id && (conv.lastStatus !== run.status || conv.executionOwner?.generation !== run.resume.generation))) {
