@@ -166,9 +166,9 @@ export const changeNotes = signal<Record<string, ChangeNote>>({});
 /** The tab whose diff panel is open, if any. */
 export const changePanel = signal<string | null>(null);
 
-function dropNote(tabId: string, clearPage = false) {
+function dropNote(tabId: string, clearPage = false, leaving = false) {
   if (changePanel.peek() === tabId) changePanel.value = null;
-  dropMarks(tabId, clearPage);
+  dropMarks(tabId, clearPage, leaving);
   if (!(tabId in changeNotes.peek())) return;
   const { [tabId]: _gone, ...rest } = changeNotes.peek();
   changeNotes.value = rest;
@@ -233,6 +233,11 @@ export interface LookAgainListener {
   loaded?(tabId: string): void;
   read?(tabId: string, url: string, evaluate: PageEval): void;
   forgot?(match: (url: string, profile?: string) => boolean): void;
+  /**
+   * The marks on a tab's page went because the person left the page (a load, another address, the tab closing or sleeping, or
+   * marks shown in another tab), not because they cleared them. `note` is the tab's change note as it was then.
+   */
+  marksLeft?(marks: PageMarks, note: ChangeNote | undefined): void;
 }
 export const lookAgainListeners = new Set<LookAgainListener>();
 const tell = (fn: (l: LookAgainListener) => void) => { for (const l of lookAgainListeners) { try { fn(l); } catch { /* a listener's slip is its own */ } } };
@@ -254,6 +259,8 @@ export interface PageMarks {
   problem?: "not-found" | "unsupported";
   /** Counts each change, so a run that was overtaken drops its answer. */
   seq: number;
+  /** Kept from an earlier look (src/lookAgainMarks.ts): drawn alike with none current, the page not scrolled; nothing seen yet. */
+  quiet?: boolean;
 }
 export const pageMarks = signal<PageMarks | null>(null);
 
@@ -267,11 +274,13 @@ export function marksFor(tab: Pick<Tab, "id" | "url"> | null | undefined): PageM
 /**
  * Drop the marks (of one tab, or any). `clearPage`: also take them off the page, best effort (the clearing script only removes
  * what Mini drew, so it is harmless on a page that has none; after a load the document and its marks are gone already).
+ * `leaving`: they go because the person left the page, so listeners may keep them for the next look (marksLeft).
  */
-export function dropMarks(tabId?: string, clearPage = false): void {
+export function dropMarks(tabId?: string, clearPage = false, leaving = false): void {
   const m = pageMarks.peek();
   if (!m || (tabId !== undefined && m.tabId !== tabId)) return;
   pageMarks.value = null;
+  if (leaving && lookAgainOn.peek()) { const note = changeNotes.peek()[m.tabId]; tell((l) => l.marksLeft?.(m, note)); }
   if (!clearPage) return;
   const ev = evaluators.get(m.tabId);
   if (ev && current(m.tabId)) void ev(clearMarksScript).catch(() => {});
@@ -406,7 +415,7 @@ export type CacheRules = () => Promise<{ noStore: boolean | null; private: boole
 export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY_MS, cacheRules?: CacheRules): void {
   clearTimeout(timers.get(tabId));
   timers.delete(tabId);
-  dropNote(tabId);
+  dropNote(tabId, false, true);
   evaluators.set(tabId, evaluate as PageEval);
   tell((l) => l.loaded?.(tabId));
   if (neverNotice.peek()?.tabId === tabId) neverNotice.value = null;
@@ -440,7 +449,7 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
 export function forgetTabRead(tabId: string): void {
   clearTimeout(timers.get(tabId));
   timers.delete(tabId);
-  dropNote(tabId);
+  dropNote(tabId, false, true);
   evaluators.delete(tabId);
   setKept(tabId, null);
   tell((l) => l.loaded?.(tabId));
@@ -497,8 +506,8 @@ export function startLookAgain(): () => void {
     const m = pageMarks.value;
     if (!m) return;
     const tab = tabs.value.tabs.find((t) => t.id === m.tabId);
-    if (!tab) { pageMarks.value = null; return; }
-    if (normalisePageUrl(tab.url) !== m.url) dropMarks(m.tabId, true);
+    if (!tab) { dropMarks(m.tabId, false, true); return; }
+    if (normalisePageUrl(tab.url) !== m.url) dropMarks(m.tabId, true, true);
   });
   const stop = effect(() => {
     if (!ready.value) return;

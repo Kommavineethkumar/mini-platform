@@ -44,6 +44,8 @@ import { deskHourOn } from "../state/deskHourStore";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
 import { dividerSeams, dockNames, dockSeam, seamReach } from "../state/seamDivider";
 import { seamDragFrom } from "../state/seamsCrossed";
+// Living seams (labs): what the Agent changes in or reads from the app of another pane is a crossing too (listens only with the lab on).
+import "../state/seamsAgent";
 import { SeamMark } from "./SeamMark";
 import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";

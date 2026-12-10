@@ -14,7 +14,7 @@ import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoR
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
-import { parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
+import { parsePointHoldMessage, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointHoldMessage, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
@@ -76,6 +76,8 @@ export type AppMessage =
   | PointPartMessage
   /** Change it by pointing, keyboard reach: every named part on screen, answering the shell's `point.list` (CONTRACT § 5). */
   | PointPartsMessage
+  /** Change it by pointing on touch: two fingers held still over the frame, and the named part between them (CONTRACT § 5). */
+  | PointHoldMessage
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
   /** Phone as a remote hand (labs): what a remote click would reach, answering the shell's `hand.at` (`@mini/types/remoteHand`, CONTRACT § 5). */
@@ -306,6 +308,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointPartMessage(d);
     case "point.parts": // every named part on screen, answering `point.list`, for Tab and the arrows while pointing
       return parsePointPartsMessage(d);
+    case "point.hold": // a two-finger hold in the frame (touch never reaches the shell), with the named part under it; opens only a panel
+      return parsePointHoldMessage(d);
     case "bar.preview.shown": // the bar knows the pane: the app drew (or did not draw) the dry run the bar asked for; only shown
       return parseBarPreviewShown(d);
     case "hand.target": // Phone as a remote hand (labs): what is at the point the shell asked about; the shell decides on it

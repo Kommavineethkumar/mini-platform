@@ -30,6 +30,17 @@ export function markablePassages(entries: readonly DiffEntry[], max = MAX_MARKS)
   return out;
 }
 
+/**
+ * Where stepping starts from marks kept quietly (none current): the first (`d` 1) or last (`d` -1) passage whose change is not
+ * seen yet (`unseen(entry)`), else the first or last passage.
+ */
+export function unseenMarkIndex(passages: readonly MarkPassage[], unseen: (entry: number) => boolean, d: 1 | -1): number {
+  const n = passages.length;
+  if (!n) return 0;
+  for (let k = 0; k < n; k++) { const i = d === 1 ? k : n - 1 - k; const p = passages[i]; if (p && unseen(p.entry)) return i; }
+  return d === 1 ? 0 : n - 1;
+}
+
 /** One step from `i` among `n` marks, wrapping round at either end. */
 export function stepIndex(i: number, d: number, n: number): number {
   if (n <= 0) return 0;
@@ -98,11 +109,15 @@ const BOX_ALL = "rgba(255,212,0,.38)", BOX_CUR = "rgba(255,166,0,.72)";
  * shadow boundary is marked as one range per tree. Each document gets its own highlights (a frame has its own registry) and the
  * highlight style goes into every shadow root that holds a mark, since the page's own styles do not reach inside one; all of it
  * is listed so the next run, or clearing, takes it away again.
+ *
+ * `quiet` (marks kept from an earlier look, src/lookAgainMarks.ts): every passage is marked alike, none is current and the page is
+ * not scrolled, so a page the person comes back to stays where it opens.
  */
-export function marksScript(passages: readonly string[] | null, index = 0): string {
+export function marksScript(passages: readonly string[] | null, index = 0, quiet = false): string {
   return `(function(){
 var NAME=${lit(MARK_NAME)},CUR=NAME+'-current',ATTR=${lit(MARK_ATTR)},K='__miniLookAgainSheet';
 var P=${lit(passages)},I=${Math.max(0, Math.floor(index)) || 0};
+var Q=${quiet ? 1 : 0};
 function unsheet(t){var s=t[K];if(!s)return;try{if(s.nodeType){s.remove();}else{t.adoptedStyleSheets=t.adoptedStyleSheets.filter(function(x){return x!==s;});}}catch(e){}try{delete t[K];}catch(e){t[K]=null;}}
 function winOf(d){return d===document?window:d.defaultView;}
 function clearDoc(d){var w=winOf(d);
@@ -154,7 +169,7 @@ if(I>=marks.length)I=0;
 var docs=[],per=[];
 for(var i=0;i<marks.length;i++){for(var j=0;j<marks[i].length;j++){var r=marks[i][j].r,rt=marks[i][j].t,d=r.startContainer.ownerDocument,x=docs.indexOf(d);
 if(x<0){x=docs.length;docs.push(d);per.push({all:[],cur:[],roots:[]});}
-(i===I?per[x].cur:per[x].all).push(r);
+(i===I&&!Q?per[x].cur:per[x].all).push(r);
 if(rt&&rt.nodeType===11&&rt.host&&per[x].roots.indexOf(rt)<0)per[x].roots.push(rt);}}
 var others=docs.filter(function(d){return d!==document;});if(others.length)window[K+'Docs']=others;
 function sheet(t,d){if(t[K])return;var w=winOf(d),sh=null;
@@ -180,7 +195,7 @@ layer.appendChild(e);made++;}}
 draw();w[K+'Resize']=draw;w.addEventListener('resize',draw);}
 var how='highlight';
 for(var i=0;i<docs.length;i++){if(!highlight(docs[i],per[i])){boxes(docs[i],per[i]);how='boxes';}}
-try{var first=marks[I][0].r,sc=first.startContainer,el=sc.nodeType===3?(sc.parentElement||(sc.parentNode&&sc.parentNode.host)):sc;
+if(!Q)try{var first=marks[I][0].r,sc=first.startContainer,el=sc.nodeType===3?(sc.parentElement||(sc.parentNode&&sc.parentNode.host)):sc;
 var own=sc.ownerDocument!==document,rr=first.getBoundingClientRect(),vh=window.innerHeight||0;
 if(own||rr.top<0||rr.bottom>vh){var still=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 if(el&&el.scrollIntoView)el.scrollIntoView({block:rr.height>vh*0.6?'start':'center',inline:'nearest',behavior:still?'auto':'smooth'});}}catch(e){}

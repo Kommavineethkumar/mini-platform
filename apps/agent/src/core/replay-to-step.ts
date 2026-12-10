@@ -36,6 +36,8 @@ export interface RewindToStep {
   outside: StaysLater[];
   /** Later steps that changed something in Mini with no kept copy: they stay as they are. */
   uncopied: StaysLater[];
+  /** Of those, the ones whose app named its own way back (`WorldStep.id`, chat order): core/replay-to-step-apps.ts. */
+  inverseIds: string[];
 }
 
 export type RewindToStepScope = { ok: true; scope: RewindToStep } | { ok: false; reason: string };
@@ -71,6 +73,7 @@ export function rewindToStepScope(conv: Conversation, runs: Readonly<Record<stri
       step, later: laterSteps.length, files, labels,
       outside: laterSteps.filter((s) => s.outside).map(stays),
       uncopied: laterSteps.filter((s) => s.undo === "uncopied").map(stays),
+      inverseIds: laterSteps.filter((s) => s.undo === "uncopied" && s.inverse && !s.outside && !s.simulated && !s.files.length).map((s) => s.id),
     },
   };
 }

@@ -5,8 +5,10 @@ import {
   MARK_ATTR, MARK_NAME, MAX_MARKS, clearMarksScript, markablePassages, marksScript, passageGist, readMarksResult, stepIndex, stepLine,
 } from "./lookAgainMarks";
 import type { DiffEntry } from "./lookAgain";
+import { runScript } from "./testScript";
 
-const run = (script: string) => (0, eval)(script) as { ok: boolean; found: boolean[]; count: number; index: number; how: string };
+type MarksRun = { ok: boolean; found: boolean[]; count: number; index: number; how: string };
+const run = (script: string) => runScript<MarksRun>(script);
 
 describe("which passages are marked", () => {
   const entries: DiffEntry[] = [

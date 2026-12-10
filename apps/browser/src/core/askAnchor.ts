@@ -87,7 +87,7 @@ const PANE_CSS = "position:absolute;left:0;top:0;width:0;height:0;pointer-events
 // style-ok: colours and sizes drawn inside third-party pages, where Mini's tokens do not exist
 const RING_CSS = `position:absolute;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28),${ASK_VEIL_SHADOW};pointer-events:none`;
 // style-ok: the outline's host must sit above the page's own layers
-const HOST_CSS = "position:fixed;left:0;top:0;width:0;height:0;margin:0;padding:0;border:0;pointer-events:none;z-index:2147483647";
+export const HOST_CSS = "position:fixed;left:0;top:0;width:0;height:0;margin:0;padding:0;border:0;pointer-events:none;z-index:2147483647";
 
 /**
  * The script that finds what asked for `origin`'s request and, with `draw`, outlines it on the page. `gesture` is false for a
@@ -235,7 +235,7 @@ export const markClearKey = (ringKey: string): string => `mark:${ringKey}`;
 
 // Drawn inside web pages, so no Mini token exists there: a small quiet chip in the focus blue, on the button's top right corner.
 // style-ok: colours and sizes drawn inside third-party pages, where Mini's tokens do not exist
-const MARK_CSS = "position:absolute;left:0;top:0;display:flex;gap:1px;align-items:center;padding:2px 3px;border-radius:999px;background:rgba(255,255,255,.94);color:rgba(10,132,255,.95);box-shadow:0 0 0 1px rgba(10,132,255,.45),0 1px 3px rgba(0,0,0,.18);pointer-events:none;line-height:0";
+export const MARK_CSS = "position:absolute;left:0;top:0;display:flex;gap:1px;align-items:center;padding:2px 3px;border-radius:999px;background:rgba(255,255,255,.94);color:rgba(10,132,255,.95);box-shadow:0 0 0 1px rgba(10,132,255,.45),0 1px 3px rgba(0,0,0,.18);pointer-events:none;line-height:0";
 
 /**
  * The script that leaves the mark on the button the outline of `requestId` is on, after a yes: a small chip with one glyph per

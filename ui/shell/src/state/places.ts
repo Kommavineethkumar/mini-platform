@@ -103,10 +103,12 @@ export function placeOf(e: SbEntry): Place | null {
 
 /**
  * The other places a pinned tab keeps on its page, as the Browser offers them (`place:<id>`, `movedPlace:<id>`), in its order.
- * Named from the action's own words ("Back to Bulk API, halfway down"). Only for a tab that is a place itself.
+ * Named from the action's own words ("Back to Bulk API, halfway down"). Only for a tab that is a place itself, or an app's
+ * pinned item that is one (Notes offers the same ids for more places in one note: "Back to Queue notes, under Durable queues").
  */
 export function morePlacesOf(e: SbEntry): Place[] {
-  if (e.kind !== "tab" || !e.pinned || e.redacted || e.private) return [];
+  if (e.redacted || e.private) return [];
+  if (!(e.kind === "tab" && e.pinned) && !placeItem(e)) return [];
   const out: Place[] = [];
   for (const a of e.actions ?? []) {
     const open = a.id.startsWith(MORE_PLACE_OPEN);
