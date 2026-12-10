@@ -3025,3 +3025,35 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   apps/sysmon/test/addOns.test.tsx (the hand-off read strictly, rows marked, the note and closing it, Numbers with the pond on).
 - Left: AK21 itself; an Add-ons order and pause reasons in the settings section (app-kinds.md § 5.1) wait for plugin pausing
   (§ 4.2); a pop-out window counts its own frames, and the Library in the main window does not see them.
+
+## Flow TAB-14: Tabs lens, filter by typing (`sidebar.html#flow=TAB-14`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was stale): a "Filter tabs" search field at the top of the Tabs lens that hid
+  rows whose title did not contain the text (case-folded, not accent-folded), kept the order, listed sunk tabs that matched
+  (Gravity) and showed "N of M tabs match" in a status line drawn only while typing. Not there: matching by site, accents,
+  rows folded into Earlier (they stayed in the fold, unfiltered and uncounted), a "No tabs match" line, the mock's clear
+  button, Escape, arrow keys and Enter.
+- Built: a row matches when every word typed is in its title or its site (the `example.com` the row shows, no `www`, not the
+  path), ignoring case and accents ("cafe" finds "Café", "GITHUB" finds github.com). A row the shell redacted is found only by
+  its placeholder title. Matches keep their order (recency, or weight with Gravity on); rows folded into Earlier that match
+  list after the others, dimmed, and the Earlier fold steps aside while filtering; sunk tabs that match still come last. The
+  line under the field reads "3 of 12 tabs match" or "No tabs match"; it is one polite, atomic live region that is always in
+  the list (empty and visually hidden with no query), so a screen reader hears each new count. Escape clears the field, a
+  second Escape leaves it for the row in front (else the first row); ↓ moves into the matches, ↑/↓ step through the rows of
+  the Tabs lens, ↑ on the first row or Escape on a row while filtering goes back to the field, Enter in the field opens the
+  first match and Enter on a row opens that row. A small "Clear filter" button shows while there is text (the platform's
+  own search cancel mark is hidden so there is one). Alt+↑/↓ still move a row, and a kin thread keeps its own keys. Typing
+  anywhere else, the search pill and ⌘K are unchanged (TAB-28): the field takes no global keys.
+- On by default: it fully works in the shell, needs nothing from the Rust host, keeps nothing (the query lives in the list's
+  own state and is gone when the lens closes), sends nothing anywhere and gives the agent nothing.
+- Code: ui/shell/src/state/tabFilter.ts (pure: `foldText`, `queryWords`, `haystackOf`, `tabMatches`, `filterLens`,
+  `filterLine`), frame/sidebar/Thread.tsx (`tabsView`: the field, the count line, Earlier hits; `listKey`, `filterKey`,
+  `openFirst`, `clearFilter`), frame/sidebar/thread.css (`.sb-filter-x`, `.sb-filter-n`).
+- Tests: state/tabFilter.test.ts (folding, words, site and redacted rows, groups kept in order, the line),
+  frame/sidebar/thread.ui.test.ts ("the Tabs lens filter (TAB-14)": title and site with accents, Earlier searched, the polite
+  count and "No tabs match", Escape twice, the clear button, arrow keys in and out, Enter in the field and on a row, the field
+  only in the Tabs lens and the pill and palette left alone). frame/sidebar/gravity.ui.test.ts now counts the Earlier row in
+  "2 of 4 tabs match" and tells the Gravity announcement apart from the count line.
+- Left: the Day and Stacks lenses have no filter (the flow is the Tabs lens only); snoozed rows under Later are not searched;
+  the query is not kept when the person switches lens or app; BUILD.md's TAB-14 row still says Partial. Not looked at in a
+  running Mini window.
