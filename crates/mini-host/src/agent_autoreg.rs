@@ -141,7 +141,7 @@ fn check_in_background(s: &S, ids: Vec<String>) {
     for id in ids {
         let s = s.clone();
         tokio::spawn(async move {
-            if let Err(error) = check_and_record(&s, &id).await {
+            if let Err(error) = check_and_record(&s, &id, false).await {
                 tracing::info!(registration = %id, "agent check failed: {}", error.message);
             }
         });
@@ -150,7 +150,11 @@ fn check_in_background(s: &S, ids: Vec<String>) {
 
 /// Run `check()` and record the outcome on the registration: models and quota on success, the reason on
 /// failure (the registration stays listed). Emits `models.changed` either way.
-pub(crate) async fn check_and_record(s: &S, id: &str) -> MiniResult<Value> {
+///
+/// A `quiet` check is one nobody asked for. A recorded failure makes the agent unreachable and takes it
+/// out of the usable model providers, so a quiet check that fails records nothing and emits nothing: it
+/// can bring newer information, never worse. Its success is recorded like any other.
+pub(crate) async fn check_and_record(s: &S, id: &str, quiet: bool) -> MiniResult<Value> {
     let row = s.store.kv_get(ACP_NS, id)?.ok_or_else(|| MiniError::not_found("No such ACP registration."))?;
     let registration: Registration =
         serde_json::from_value(row).map_err(|_| MiniError::internal("Invalid stored ACP registration."))?;
@@ -176,6 +180,7 @@ pub(crate) async fn check_and_record(s: &S, id: &str) -> MiniResult<Value> {
             })?;
             Ok(row["status"].clone())
         }
+        Err(message) if quiet => return Err(MiniError::invalid(message)),
         Err(message) => {
             crate::api::update_acp(s, id, |row| row["checkError"] = json!({ "reason": message, "at": at }))?;
             Err(MiniError::invalid(message))
@@ -630,7 +635,7 @@ mod tests {
         let (_dir, s) = host();
         let found = [agent("claude", AgentStatus::SignedIn, MISSING)];
         let id = register_detected(&s, &found).unwrap().remove(0);
-        assert!(check_and_record(&s, &id).await.is_err());
+        assert!(check_and_record(&s, &id, false).await.is_err());
         let row = agents_of(&view(&s, &found).unwrap()).remove(0);
         assert_eq!(row["state"], "unreachable");
         assert!(row["reason"].as_str().is_some_and(|r| !r.is_empty()));
@@ -653,12 +658,89 @@ mod tests {
         })
         .unwrap();
         assert_eq!(model_providers(&s).unwrap().0[0]["id"], id.as_str());
-        assert!(check_and_record(&s, &id).await.is_err());
+        assert!(check_and_record(&s, &id, false).await.is_err());
         let (usable, unusable) = model_providers(&s).unwrap();
         assert!(usable.iter().all(|p| p["id"] != id.as_str()));
         assert_eq!(unusable[0]["id"], id.as_str());
         assert_eq!(unusable[0]["name"], "Agent claude");
         assert!(unusable[0]["reason"].as_str().is_some_and(|r| !r.is_empty() && r != "Checking this agent…"));
+    }
+
+    #[tokio::test]
+    async fn a_quiet_failed_check_records_nothing_and_keeps_the_agent_usable() {
+        let (_dir, s) = host();
+        let found = [agent("claude", AgentStatus::SignedIn, MISSING)];
+        let id = register_detected(&s, &found).unwrap().remove(0);
+        crate::api::update_acp(&s, &id, |row| {
+            row["status"] = json!({ "models": ["sonnet"], "usage": windows(), "usageAt": 1, "checkedAt": 1 });
+        })
+        .unwrap();
+        let before = s.store.kv_get(ACP_NS, &id).unwrap().unwrap();
+        let mut events = s.events.subscribe();
+
+        let error = check_and_record(&s, &id, true).await.unwrap_err();
+        assert!(!error.message.is_empty(), "the caller still learns why");
+        let row = s.store.kv_get(ACP_NS, &id).unwrap().unwrap();
+        assert!(row["checkError"].is_null());
+        assert_eq!(row, before, "nothing at all is written");
+        assert!(events.try_recv().is_err(), "and nothing is announced");
+        assert_eq!(model_providers(&s).unwrap().0[0]["id"], id.as_str());
+        assert_eq!(agents_of(&view(&s, &found).unwrap())[0]["state"], "ready");
+
+        // The same failure asked for by the person is recorded.
+        assert!(check_and_record(&s, &id, false).await.is_err());
+        assert!(!s.store.kv_get(ACP_NS, &id).unwrap().unwrap()["checkError"].is_null());
+    }
+
+    /// A stand-in `claude` that reports quota only while the file `<itself>.quota` exists.
+    #[cfg(unix)]
+    fn claude_with_switchable_quota(dir: &std::path::Path) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = r#"#!/bin/sh
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"initialize","response":{"models":[{"value":"sonnet"}]}}}' ;;
+    *'"subtype":"get_usage"'*)
+      if [ -e "$0.quota" ]; then
+        printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"get_usage","response":{"rate_limits":{"seven_day":{"utilization":38,"resets_at":1700600000}}}}}'
+      else
+        printf '%s\n' '{"type":"control_response","response":{"subtype":"error","request_id":"get_usage","error":"none"}}'
+      fi ;;
+  esac
+done
+"#;
+        let path = dir.join("claude");
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.join("claude.quota"), "").unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_check_without_a_quota_answer_keeps_the_stored_reading() {
+        let (dir, s) = host();
+        let claude = claude_with_switchable_quota(dir.path());
+        let found = [agent("claude", AgentStatus::SignedIn, claude.to_str().unwrap())];
+        let id = register_detected(&s, &found).unwrap().remove(0);
+        let stored = || s.store.kv_get(ACP_NS, &id).unwrap().unwrap();
+
+        let first = check_and_record(&s, &id, false).await.unwrap();
+        assert_eq!(first["usage"][0]["label"], "Weekly");
+        assert_eq!(first["usage"][0]["usedPercent"], 38.0);
+        assert_eq!(first["usageAt"], first["checkedAt"], "read at this check");
+        assert_eq!(first, stored()["status"], "the answer is what the list reads");
+        assert_eq!(stored()["history"].as_array().unwrap().len(), 1);
+
+        // The runtime stops answering the quota request. Models still come back, so the check succeeds.
+        std::fs::remove_file(dir.path().join("claude.quota")).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let second = check_and_record(&s, &id, true).await.unwrap();
+        assert_eq!(second["usage"], first["usage"], "the last reading is kept");
+        assert_eq!(second["usageAt"], first["usageAt"], "with the time it was read");
+        assert!(second["checkedAt"].as_i64() > first["checkedAt"].as_i64());
+        assert_eq!(second, stored()["status"]);
+        assert_eq!(stored()["history"].as_array().unwrap().len(), 1, "a carried reading is not a new sample");
     }
 
     const HOUR_MS: u64 = 60 * 60 * 1000;

@@ -2819,9 +2819,11 @@ async fn login_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<St
     ok(json!({"sessionId":session["id"],"instruction":login.instruction}))
 }
 
-async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+/// `?quiet=1` is the shell refreshing quota on its own: a failure is answered but not recorded.
+async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(crate::agent_autoreg::check_and_record(&s, &id).await?)
+    let quiet = q.get("quiet").is_some_and(|v| v == "1");
+    ok(crate::agent_autoreg::check_and_record(&s, &id, quiet).await?)
 }
 
 /// Coding agents on this machine and env-key providers, joined with their registrations. No side effects.

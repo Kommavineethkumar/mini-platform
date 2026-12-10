@@ -1,8 +1,9 @@
 // Models (V2): providers (keys go to the host's vault), routing per task type.
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table, Toggle } from "@mini/kit";
 import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
 import { contexts, modelsTick } from "../../state";
+import { visibleInterval } from "../../state/visibleInterval";
 import { labPremended } from "../../state/labSignals";
 import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
 import { keepFix, scopeOf } from "../common/fixKeep";
@@ -14,7 +15,7 @@ import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedS
 import { AcpRegistry } from "./AcpRegistry";
 import { Choice, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { QuotaMeters } from "./QuotaMeters";
-import { quotaReading, quotaText } from "./quotaMeter";
+import { needsQuotaRefresh, quotaReading, quotaText } from "./quotaMeter";
 
 export function Models(props: PageProps) {
   const providers = useLoad(() => api.providers(), []);
@@ -234,7 +235,10 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
   </SettingGroup>;
 }
 
-function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "openApp" | "toast"> & {
+/** How often an open Models page looks for a quota reading that has gone out of date. */
+const QUOTA_LOOK_MS = 60_000;
+
+export function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "openApp" | "toast"> & {
   registrations: ReturnType<typeof useLoad<AcpRegistration[]>>;
 }) {
   const action = useAction();
@@ -247,6 +251,38 @@ function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "op
   const [checking, setChecking] = useState<string>();
   const [enabling, setEnabling] = useState<AcpRegistration>();
   const [showRegistry, setShowRegistry] = useState(false);
+  // Quota goes out of date while this page is open, so one stale reading at a time is read again unasked. Each read
+  // starts the provider's CLI: it only happens while the page can be seen, and `needsQuotaRefresh` spaces the attempts.
+  // It is a quiet check outside `action`: a background attempt disables no button and shows no error, and when it
+  // fails the host records nothing, so it can never mark a working provider unreachable.
+  const [auto, setAuto] = useState<string>();
+  const attempts = useRef<Record<string, number>>({});
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  const refreshStaleQuota = useRef(() => {});
+  refreshStaleQuota.current = () => {
+    if (document.visibilityState !== "visible" || action.busy || inFlight.current) return;
+    const now = Date.now();
+    const row = registrations.data?.find((row) => needsQuotaRefresh(row, now, attempts.current[row.id]));
+    if (!row) return;
+    inFlight.current = true;
+    attempts.current[row.id] = now;
+    setAuto(row.id);
+    void api.checkAcp(row.id, { quiet: true }).then(() => true, () => false).then((read) => {
+      inFlight.current = false;
+      if (!mounted.current) return;
+      setAuto(undefined);
+      // The reload brings the next stale row round; after a failure it waits for the next look.
+      if (read) void registrations.reload();
+    });
+  };
+  // A fresh list may arrive while an attempt is still out (`models.changed` reloads this page): `inFlight` holds it back.
+  useEffect(() => { refreshStaleQuota.current(); }, [registrations.data]);
+  useEffect(() => {
+    mounted.current = true;
+    const stop = visibleInterval(() => refreshStaleQuota.current(), QUOTA_LOOK_MS);
+    return () => { mounted.current = false; stop(); };
+  }, []);
   const setTurns = async (row: AcpRegistration, allow: boolean) => {
     if (await action.run(() => api.setAcpTurns(row.id, allow))) {
       setEnabling(undefined);
@@ -304,7 +340,7 @@ function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "op
             if (await action.run(() => api.removeAcp(row.id)) !== undefined) await registrations.reload();
           }}>Remove</Button>
         </>} />
-      <QuotaMeters row={row} refreshing={checking === row.id} />
+      <QuotaMeters row={row} refreshing={checking === row.id || auto === row.id} />
       {row.status && <details style={{ margin: "0 0 var(--sp-3)" }}>
         <summary>Models and usage</summary>
         {row.status.authMethodsOffered && !row.canSignIn && <p>Use the agent’s own sign-in flow on the runtime host.</p>}
