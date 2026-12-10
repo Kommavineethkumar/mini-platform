@@ -878,6 +878,61 @@ fn app_pack(mut p: lexopt::Parser) -> Result<()> {
 mod tests {
     use super::*;
 
+    const APP_SKILL: &str = include_str!("../../../developer/skills/mini-app/SKILL.md");
+    const KINDS: &str = include_str!("../../../tools/templates/kinds.json");
+
+    /// Every `--flag` the agent skill tells an agent to type, as written.
+    fn skill_flags() -> std::collections::BTreeSet<&'static str> {
+        APP_SKILL
+            .split(|c: char| !(c == '-' || c.is_ascii_alphanumeric()))
+            .filter(|w| w.strip_prefix("--").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_alphabetic())))
+            .collect()
+    }
+
+    #[test]
+    fn app_skill_only_names_flags_and_subcommands_the_cli_has() {
+        for flag in skill_flags() {
+            if flag == "--help" || flag == "--version" {
+                continue;
+            }
+            assert!(USAGE.contains(flag), "SKILL.md uses {flag}, which `mini --help` does not list");
+        }
+        for line in APP_SKILL.lines() {
+            let spans = line.split('`').skip(1).step_by(2);
+            for code in spans.filter(|c| c.starts_with("mini app ")) {
+                let sub = code.split_whitespace().nth(2).unwrap_or_default();
+                assert!(
+                    USAGE.contains(&format!("mini app {sub}"))
+                        || USAGE.contains(&format!("|{sub}")),
+                    "SKILL.md runs `mini app {sub}`, which `mini --help` does not list"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn app_skill_covers_every_kind_the_scaffold_knows() {
+        let kinds: serde_json::Value = serde_json::from_str(KINDS).unwrap();
+        for kind in kinds["kinds"].as_object().unwrap().keys() {
+            assert!(
+                APP_SKILL.contains(&format!("`{kind}`")),
+                "SKILL.md does not describe the `{kind}` kind"
+            );
+        }
+    }
+
+    #[test]
+    fn app_skill_keeps_the_install_review_with_the_person() {
+        assert!(APP_SKILL.starts_with("---\nname: mini-app\ndescription: "));
+        for line in APP_SKILL.lines().filter(|l| l.contains("--yes")) {
+            assert!(
+                line.to_lowercase().contains("never"),
+                "SKILL.md must only mention --yes as something never to do: {line}"
+            );
+        }
+        assert!(APP_SKILL.contains("--yes"));
+    }
+
     #[test]
     fn licenses_print_licence_notice_components_and_texts() {
         let mut out = Vec::new();

@@ -41,3 +41,7 @@ mini app schema            # writes ./manifest.schema.json
 ```
 
 The same file is committed as `sdk/types/manifest.schema.json`. In VS Code: `"json.schemas": [{ "fileMatch": ["manifest.json"], "url": "./manifest.schema.json" }]`. The schema accepts unknown fields, as hosts do, and cannot express every rule (the derived kind, references between actions, widgets and views); `check` does.
+
+## Building with an AI agent
+
+`developer/skills/mini-app/SKILL.md` is a short, ready-to-use skill for coding agents (for example, copy the folder to `.claude/skills/mini-app/`). It walks an agent through `mini app new`, `check`, build and `pack`, and tells it to leave the install review to the person: an agent never passes `--yes` on its own. A test in the `mini` crate fails if the skill names a command or flag that `mini --help` does not list, or skips one of the kinds `mini app new` can scaffold.
