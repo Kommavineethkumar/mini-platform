@@ -87,6 +87,9 @@ pub(crate) struct Core {
     changed: broadcast::Sender<String>,
     /// Milliseconds the engine's clock runs ahead of the host's. Zero; tests move it to make things expire.
     ahead: AtomicI64,
+    /// Makes every write of channel state fail, as a full or broken disk would.
+    #[cfg(test)]
+    fail_saves: std::sync::atomic::AtomicBool,
 }
 
 /// One channel: its adapter and everything the host knows about it.
@@ -136,8 +139,22 @@ impl Core {
     /// Write the channel's state. Blocking.
     fn save(&self, slot: &Slot) -> MiniResult<()> {
         let _order = lock(&slot.saving);
+        #[cfg(test)]
+        if self.fail_saves.load(Ordering::Relaxed) {
+            return Err(MiniError::internal("the disk is full"));
+        }
         let value = serde_json::to_value(&lock(&slot.inner).state).map_err(|e| MiniError::internal(e.to_string()))?;
         self.store.setting_set(&state_key(slot.adapter.id()), &value)
+    }
+
+    /// Delete the channel's saved state. Blocking.
+    fn erase(&self, slot: &Slot) -> MiniResult<()> {
+        let _order = lock(&slot.saving);
+        #[cfg(test)]
+        if self.fail_saves.load(Ordering::Relaxed) {
+            return Err(MiniError::internal("the disk is full"));
+        }
+        self.store.setting_delete(&state_key(slot.adapter.id()))
     }
 
     /// Save the channel's state off the async threads. A failure is logged: the state in memory stays
@@ -235,7 +252,10 @@ impl Channels {
                 saving: Mutex::new(()),
             }));
         }
-        let core = Arc::new(Core { store: store.clone(), secrets, changed: broadcast::channel(64).0, ahead: AtomicI64::new(0) });
+        let core = Arc::new(Core { store: store.clone(), secrets, changed: broadcast::channel(64).0, ahead: AtomicI64::new(0),
+            #[cfg(test)]
+            fail_saves: Default::default(),
+        });
         Ok(Self { core, slots, operation: tokio::sync::Mutex::new(()) })
     }
 
@@ -281,6 +301,11 @@ impl Channels {
         if on && token.is_none() && !had_token {
             return Err(MiniError::invalid("Paste a bot token first."));
         }
+        // A token other than the one the channel has is another bot. One that cannot be read counts as other.
+        let fresh = match &token {
+            Some(token) => !self.core.token(slot).await.ok().flatten().is_some_and(|current| current.as_str() == token.as_str()),
+            None => false,
+        };
         let mut bot = None;
         if let Some(token) = &token {
             if !valid_token(token) {
@@ -305,8 +330,15 @@ impl Channels {
                 inner.token = Some(Arc::new(token));
                 inner.has_token = true;
                 inner.bot = bot;
-                // Another bot's cursor means nothing to this one; the de-dup window stays.
-                inner.state.cursor = None;
+                if fresh {
+                    // Another bot is another trust relationship. Nobody paired with this one, so nobody is
+                    // connected to it; its updates are numbered on their own, so the old cursor and the ids
+                    // already seen mean nothing; and a code minted for the old bot is not one for this.
+                    inner.state = ChannelState::default();
+                    inner.pairing = Pairing::default();
+                    inner.refused.clear();
+                    bridge::drop_chats(&mut inner);
+                }
             }
             inner.state.enabled = on;
             inner.error = None;
@@ -319,14 +351,14 @@ impl Channels {
     }
 
     /// Remove the channel's token, accounts and conversations, and stop its poll loop.
+    ///
+    /// The channel is stopped first, in memory, which cannot fail: whatever happens next, the poll loop no
+    /// longer holds the token and nobody is connected. Then the token and the saved state are removed, each
+    /// tried whatever became of the other, and a failure of either is the result: `forget` never says a
+    /// token is gone that is still in the keystore. Forgetting again finishes what failed.
     pub async fn forget(&self, id: &str) -> MiniResult<()> {
         let slot = self.slot(id)?;
         let _operation = self.operation.lock().await;
-        let (core, channel) = (self.core.clone(), slot.adapter.id());
-        tokio::task::spawn_blocking(move || core.secrets.save(&core.store, channel, None))
-            .await
-            .map_err(|_| MiniError::internal("Cannot remove the bot token."))?
-            .map_err(|e| MiniError::internal(e.to_string()))?;
         {
             let mut inner = lock(&slot.inner);
             inner.state = ChannelState::default();
@@ -336,16 +368,19 @@ impl Channels {
             inner.refused.clear();
             bridge::drop_chats(&mut inner);
         }
-        let (core, saved) = (self.core.clone(), slot.clone());
-        tokio::task::spawn_blocking(move || {
-            let _order = lock(&saved.saving);
-            core.store.setting_delete(&state_key(saved.adapter.id()))
-        })
-        .await
-        .map_err(|_| MiniError::internal("Cannot remove the channel's saved state."))??;
         slot.reload.send_modify(|generation| *generation += 1);
         self.core.note(slot);
-        Ok(())
+        let (core, channel) = (self.core.clone(), slot.adapter.id());
+        let token = tokio::task::spawn_blocking(move || core.secrets.save(&core.store, channel, None))
+            .await
+            .map_err(|_| MiniError::internal("Cannot remove the bot token."))
+            .and_then(|removed| removed.map_err(|e| MiniError::internal(e.to_string())));
+        let (core, saved) = (self.core.clone(), slot.clone());
+        let state = tokio::task::spawn_blocking(move || core.erase(&saved))
+            .await
+            .map_err(|_| MiniError::internal("Cannot remove the channel's saved state."))
+            .and_then(|erased| erased);
+        token.and(state)
     }
 
     /// Mint the channel's one live pairing code, replacing any earlier one. Its text exists only in the result.
@@ -384,7 +419,14 @@ impl Channels {
         if !connected {
             return Err(MiniError::not_found("There is no such account."));
         }
-        self.core.save(slot)?;
+        if let Err(e) = self.core.save(slot) {
+            // Not saved is not connected: the caller is told it failed, so the account must not go on as
+            // connected for the rest of this run and then be pending again at the next.
+            if let Some(account) = lock(&slot.inner).state.accounts.iter_mut().find(|account| account.id == account_id) {
+                account.state = AccountState::Pending;
+            }
+            return Err(e);
+        }
         self.core.note(slot);
         Ok(())
     }
@@ -392,16 +434,29 @@ impl Channels {
     /// Disconnect or decline an account. Its conversation and anything it has queued go with it.
     pub fn remove_account(&self, id: &str, account_id: &str) -> MiniResult<()> {
         let slot = self.slot(id)?;
-        {
+        let (at, account, conversation) = {
             let mut inner = lock(&slot.inner);
-            let chat = inner.state.accounts.iter().find(|account| account.id == account_id).map(|account| account.chat_id.clone());
-            let Some(chat) = chat else {
+            let Some(at) = inner.state.accounts.iter().position(|account| account.id == account_id) else {
                 return Err(MiniError::not_found("There is no such account."));
             };
+            let account = inner.state.accounts[at].clone();
+            let conversation = inner.state.conversations.get(&account.chat_id).cloned();
             inner.state.remove(account_id);
-            bridge::drop_chat(&mut inner, &chat);
+            bridge::drop_chat(&mut inner, &account.chat_id);
+            (at, account, conversation)
+        };
+        if let Err(e) = self.core.save(slot) {
+            // Not saved is not removed: the account would be back at the next start with nobody told. It is
+            // put back as it was, so what Settings shows is what is on disk, and the error says to try again.
+            // (What it had queued stays dropped.)
+            let mut inner = lock(&slot.inner);
+            if let Some(conversation) = conversation {
+                inner.state.conversations.insert(account.chat_id.clone(), conversation);
+            }
+            let at = at.min(inner.state.accounts.len());
+            inner.state.accounts.insert(at, account);
+            return Err(e);
         }
-        self.core.save(slot)?;
         self.core.note(slot);
         Ok(())
     }
@@ -478,6 +533,11 @@ impl Channels {
 
     pub(crate) fn changes(&self) -> broadcast::Receiver<String> {
         self.core.changed.subscribe()
+    }
+
+    /// Make every write of channel state fail (or work again).
+    pub(crate) fn fail_saves(&self, fail: bool) {
+        self.core.fail_saves.store(fail, Ordering::Relaxed);
     }
 
     /// Move the engine's clock forward.

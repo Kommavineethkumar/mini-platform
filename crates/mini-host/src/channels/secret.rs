@@ -48,8 +48,15 @@ impl Secrets {
         Ok(Some(Zeroizing::new(token.to_owned())))
     }
 
-    /// Replace (`Some`) or remove (`None`) the token. Create, publish the non-secret reference, then
-    /// retire the previous entry, so a failed write never destroys the token still configured.
+    /// Replace (`Some`) or remove (`None`) the token.
+    ///
+    /// Replacing: create, publish the non-secret reference, then retire the previous entry, so a failed
+    /// write never destroys the token still configured.
+    ///
+    /// Removing goes the other way round, the secret first and then the reference to it. If the keystore
+    /// will not let go, that is an error and the reference still names the entry, so removing can be tried
+    /// again; the other order would report a token removed that is still in the keystore with nothing
+    /// pointing at it.
     pub fn save(&self, store: &Store, channel: &str, token: Option<&str>) -> anyhow::Result<()> {
         anyhow::ensure!(token.is_none_or(valid_token), "That does not look like a bot token.");
         anyhow::ensure!(
@@ -58,23 +65,27 @@ impl Secrets {
         );
         // A copied profile can replace its token, but must never delete the original profile's entry.
         let old = Self::account(store, channel)?.filter(|account| self.owns(account));
-        let new = token.map(|_| format!("{}{:032x}", self.prefix, rand::random::<u128>()));
-        if let (Some(account), Some(token)) = (&new, token) {
-            self.backend
-                .create(account, token.as_bytes())
-                .map_err(|_| anyhow::anyhow!("Cannot save the bot token in the platform credential store."))?;
-        }
-        let published = match &new {
-            Some(account) => store.setting_set(&setting(channel), &serde_json::json!(account)),
-            None => store.setting_delete(&setting(channel)),
-        };
-        if let Err(e) = published {
-            if let Some(account) = &new {
-                let _ = self.backend.delete(account);
+        let Some(token) = token else {
+            if let Some(account) = old {
+                self.backend
+                    .delete(&account)
+                    .map_err(|_| anyhow::anyhow!("Cannot remove the bot token from the platform credential store."))?;
             }
+            return store
+                .setting_delete(&setting(channel))
+                .map_err(|e| anyhow::anyhow!("Cannot remove the bot token reference: {}", e.message));
+        };
+        let new = format!("{}{:032x}", self.prefix, rand::random::<u128>());
+        self.backend
+            .create(&new, token.as_bytes())
+            .map_err(|_| anyhow::anyhow!("Cannot save the bot token in the platform credential store."))?;
+        if let Err(e) = store.setting_set(&setting(channel), &serde_json::json!(new)) {
+            let _ = self.backend.delete(&new);
             anyhow::bail!("Cannot save the bot token reference: {}", e.message);
         }
         if let Some(account) = old {
+            // The new token is saved and is the one in use; failing the call now would only hide that. The
+            // old entry, which nothing points at any more, is left behind.
             if self.backend.delete(&account).is_err() {
                 tracing::warn!("could not retire an unused channel credential from the platform store");
             }
@@ -140,6 +151,22 @@ mod tests {
         assert!(secrets.load(&store, "telegram").unwrap().is_none());
         assert_eq!(reference(&store), None);
         assert!(keys.read(&account).is_err(), "the keystore entry is retired");
+    }
+
+    #[test]
+    fn a_token_the_keystore_will_not_delete_is_not_reported_removed() {
+        let (_dir, store, keys, secrets) = fixture();
+        secrets.save(&store, "telegram", Some(TOKEN)).unwrap();
+        let account = reference(&store).unwrap();
+        keys.set_unavailable(Some("locked"));
+        let error = secrets.save(&store, "telegram", None).unwrap_err().to_string();
+        assert!(!error.contains("AAH-secret"), "{error}");
+        // The reference still points at the entry, so removing it can be tried again.
+        assert_eq!(reference(&store).as_deref(), Some(account.as_str()));
+        keys.set_unavailable(None);
+        secrets.save(&store, "telegram", None).unwrap();
+        assert_eq!(reference(&store), None);
+        assert!(keys.is_empty(), "the token was left in the keystore");
     }
 
     #[test]

@@ -1443,6 +1443,102 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_forget_that_cannot_remove_the_token_stops_the_channel_and_says_so() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let generation = *rig.link.slot.reload.borrow();
+        rig.keys.set_unavailable(Some("locked"));
+        assert!(rig.channels.forget("fake").await.is_err(), "forget reported success with the token still in the keystore");
+        // Stopped all the same: the poll loop was told to start over and finds nothing to poll with.
+        assert!(*rig.link.slot.reload.borrow() > generation, "the poll loop was not told");
+        let snapshot = rig.channels.snapshot().remove(0);
+        assert_eq!((snapshot.state, snapshot.has_token, snapshot.enabled, snapshot.accounts.len()), (RunState::Off, false, false, 0));
+        assert_eq!(rig.store.setting_get("channels.fake.state").unwrap(), None, "the saved state is removed even so");
+        accept(&rig.link, batch([message("1", "owner", "still there?")])).await;
+        idle(&rig).await;
+        assert!(rig.runner.asked().is_empty());
+
+        // And it can be finished once the keystore answers again.
+        rig.keys.set_unavailable(None);
+        rig.channels.forget("fake").await.unwrap();
+        assert_eq!(rig.store.setting_get("channels.fake.credential").unwrap(), None);
+        assert!(rig.keys.is_empty(), "the token was left in the keystore");
+    }
+
+    #[tokio::test]
+    async fn a_forget_that_cannot_remove_the_saved_state_still_stops_the_channel() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let generation = *rig.link.slot.reload.borrow();
+        rig.channels.fail_saves(true);
+        assert!(rig.channels.forget("fake").await.is_err());
+        assert!(*rig.link.slot.reload.borrow() > generation, "the poll loop kept the forgotten token");
+        let snapshot = rig.channels.snapshot().remove(0);
+        assert_eq!((snapshot.state, snapshot.has_token, snapshot.enabled, snapshot.accounts.len()), (RunState::Off, false, false, 0));
+        assert!(rig.keys.is_empty(), "the token is removed even so");
+    }
+
+    #[tokio::test]
+    async fn a_connect_that_cannot_be_saved_leaves_the_account_pending() {
+        let rig = rig().await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("1", "owner", &code)])).await;
+        rig.channels.fail_saves(true);
+        assert!(rig.channels.connect_account("fake", "owner").is_err());
+        assert_eq!(rig.channels.snapshot()[0].accounts[0].state, AccountState::Pending, "the route failed but the account is connected");
+        accept(&rig.link, batch([message("2", "owner", "hello")])).await;
+        idle(&rig).await;
+        assert!(rig.runner.asked().is_empty(), "an account whose connect failed reached the agent");
+        rig.channels.fail_saves(false);
+        rig.channels.connect_account("fake", "owner").unwrap();
+        assert_eq!(rig.channels.snapshot()[0].accounts[0].state, AccountState::Connected);
+    }
+
+    #[tokio::test]
+    async fn a_removal_that_cannot_be_saved_leaves_the_account_listed() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "hello")])).await;
+        idle(&rig).await;
+        let before = rig.channels.snapshot().remove(0);
+        rig.channels.fail_saves(true);
+        assert!(rig.channels.remove_account("fake", "owner").is_err());
+        assert_eq!(rig.channels.snapshot().remove(0), before, "what Settings shows is no longer what is saved");
+        assert_eq!(lock(&rig.link.slot.inner).state.conversations.get("chat-owner").map(String::as_str), Some("conv-1"));
+        rig.channels.fail_saves(false);
+        rig.channels.remove_account("fake", "owner").unwrap();
+        assert!(rig.channels.snapshot()[0].accounts.is_empty());
+    }
+
+    /// A different token is a different bot: nobody was connected to it, and nothing it will deliver has been seen.
+    #[tokio::test]
+    async fn a_new_token_starts_the_channel_over() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, Batch { messages: vec![message("1", "owner", "hello")], cursor: Some("7".into()) }).await;
+        idle(&rig).await;
+        let saved = || rig.store.setting_get("channels.fake.state").unwrap().unwrap();
+        assert_eq!((&saved()["cursor"], &saved()["conversations"]), (&json!("7"), &json!({ "chat-owner": "conv-1" })));
+        rig.channels.mint_code("fake").unwrap();
+
+        // The same token pasted again changes nothing.
+        rig.channels.configure("fake", Some(TOKEN.into()), None).await.unwrap();
+        assert_eq!(rig.channels.snapshot()[0].accounts.len(), 1);
+        assert_eq!(saved()["cursor"], json!("7"));
+        assert!(rig.channels.snapshot()[0].pairing_expires_ms.is_some());
+
+        let snapshot = rig.channels.configure("fake", Some("987:replacement".into()), None).await.unwrap();
+        assert!(snapshot.accounts.is_empty() && snapshot.pairing_expires_ms.is_none(), "{snapshot:?}");
+        let state = saved();
+        assert_eq!(state, json!({ "enabled": true, "cursor": null, "accounts": [], "conversations": {}, "seen": [] }));
+        // The id the old bot delivered is new to this one, and its sender is a stranger again.
+        accept(&rig.link, batch([message("1", "owner", "hello again")])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["hello"]);
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(PRIVATE));
+    }
+
+    #[tokio::test]
     async fn send_to_owner_reaches_connected_accounts_only() {
         let rig = rig().await;
         pair(&rig, "owner").await;
