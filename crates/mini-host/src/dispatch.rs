@@ -813,17 +813,18 @@ pub fn decide_full(state: &HostState, id: &str, decision: Decision, limits: Opti
 /// Surfaces outside the main window where the person can decide a request. Kept with the request as `detail.decidedVia`, so the
 /// record shows where it was decided. Absent means the main window. None of them can make a task or lasting yes (spec 5.11,
 /// safety rule 7), and the Dashboard, which shows only a title, cannot allow at medium or high risk: see [`check_surface`].
-pub const DECIDE_SURFACES: &[&str] = &["menubar", "island", "phone", "lock", "dashboard"];
+/// `channel` is a chat app the person paired (a reply in Telegram, say): a remote, never a key, so it has the Dashboard's rule.
+pub const DECIDE_SURFACES: &[&str] = &["menubar", "island", "phone", "lock", "dashboard", "channel"];
 
 /// What a decision from `via` (one of [`DECIDE_SURFACES`]) may be: Allow once, Don't allow or an answer, never a yes for a task
 /// or a lasting one, because these surfaces cannot show the four cells whole or are not the Mac's main window (safety rule 7).
-/// The Dashboard shows only the title and the risk, so it may allow only at low risk.
+/// The Dashboard shows only the title and the risk, and a chat channel only a line of text, so they may allow only at low risk.
 fn check_surface(r: &ApprovalRequest, decision: Decision, via: &str) -> MiniResult<()> {
     if matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere | Decision::AllowAlways) {
         return Err(trust_refusal("From here this can be allowed once or not at all. A longer yes is made in Mini's main window.", "once_only_here"));
     }
     let risk = crate::card::of(r).map_or(r.risk, |c| c.risk.max(r.risk));
-    if via == "dashboard" && decision == Decision::AllowOnce && risk > Risk::Low {
+    if matches!(via, "dashboard" | "channel") && decision == Decision::AllowOnce && risk > Risk::Low {
         return Err(trust_refusal("Open this in Mini to see what it does before you allow it.", "needs_full_card"));
     }
     Ok(())
@@ -844,7 +845,7 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
 pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str, via: Option<&str>, seen_swaps: Option<u64>) -> MiniResult<ApprovalRequest> {
     if let Some(v) = via {
         if !DECIDE_SURFACES.contains(&v) {
-            return Err(MiniError::invalid("`via` is menubar, island, phone, lock or dashboard.").with_detail(json!({ "reason": "unknown_surface" })));
+            return Err(MiniError::invalid("`via` is menubar, island, phone, lock, dashboard or channel.").with_detail(json!({ "reason": "unknown_surface" })));
         }
     }
     let mut r = get_request(state, id)?;

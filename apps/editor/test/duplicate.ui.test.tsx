@@ -11,7 +11,7 @@ const disk = vi.hoisted(() => new Map<string, string>());
 /** The host's folder prefix, as the Editor writes it (paths.ts WORKSPACE). */
 const W = vi.hoisted(() => `${"$"}{workspace}/`);
 const mocks = vi.hoisted(() => ({
-  write: vi.fn(), list: vi.fn(),
+  write: vi.fn(), list: vi.fn(), kvSet: vi.fn(async (_key: string, _value: unknown, _ws?: string) => {}),
   stat: vi.fn(async (p: string) => { const r = p.slice(W.length); return disk.has(r) ? { exists: true, kind: "file", size: disk.get(r)?.length ?? 0, mtime: 1 } : { exists: false, kind: "file", size: 0, mtime: 0 }; }),
   read: vi.fn(async (p: string) => { const t = disk.get(p.slice(W.length)); if (t === undefined) throw Object.assign(new Error("not found"), { code: "not_found" }); return t; }),
   remove: vi.fn(async (p: string) => { disk.delete(p.slice(W.length)); }),
@@ -27,7 +27,7 @@ vi.mock("@mini/sdk", async () => {
   const handle = (name: string, fn: (input: unknown) => unknown) => { handlers.set(name, fn); return () => { if (handlers.get(name) === fn) handlers.delete(name); }; };
   return {
     mini: {
-      fs: mocks, cap: mocks.cap, kv: { get: vi.fn(async () => undefined), set: vi.fn(), delete: vi.fn() }, context: { workspace: "ws-dup" },
+      fs: mocks, cap: mocks.cap, kv: { get: vi.fn(async () => undefined), set: mocks.kvSet, delete: vi.fn() }, context: { workspace: "ws-dup" },
       on: () => () => {}, handle, duplicate: makeDuplicate(handle), view: { params: { path: "notes.md" } }, ui: { setTitle: () => {}, toast: () => {} },
     },
   };
@@ -47,7 +47,7 @@ beforeEach(async () => {
   localStorage.clear();
   disk.clear(); disk.set("notes.md", "# Notes\n");
   mocks.list.mockResolvedValue([{ name: "notes.md", kind: "file", size: 8, mtime: 1 }]);
-  mocks.cap.mockClear(); mocks.remove.mockClear(); mocks.write.mockClear();
+  mocks.cap.mockClear(); mocks.remove.mockClear(); mocks.write.mockClear(); mocks.kvSet.mockClear();
   vi.resetModules();
   ({ App } = await import("../src/App"));
   root = document.createElement("div"); document.body.appendChild(root);
@@ -65,6 +65,8 @@ it("answers view.duplicate with a new file holding the buffer as it is now", asy
   expect(mocks.cap).toHaveBeenCalledWith("host.fs", "create", expect.objectContaining({ path: `${W}notes copy.md`, content: "# Notes\nunsaved line" }));
   expect(disk.get("notes.md")).toBe("# Notes\n");
   expect(mocks.write).not.toHaveBeenCalled();
+  // Kin: the copy is kept with this workspace's places as forked from the file in front, never from the request's path.
+  expect(mocks.kvSet).toHaveBeenLastCalledWith(expect.stringContaining("mini.editor.places.v1:"), expect.objectContaining({ forks: [expect.objectContaining({ path: "notes copy.md", from: "notes.md" })] }), "ws-dup");
   // A second Copy finds the first copy's name taken and never writes over it.
   expect(await call("view.duplicate", { params: null })).toEqual({ params: { path: "notes copy 2.md" }, title: "notes copy 2.md" });
   expect(disk.get("notes copy.md")).toBe("# Notes\nunsaved line");

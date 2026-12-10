@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "preact": "10.29.8",
+    "@mini/genui": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*"

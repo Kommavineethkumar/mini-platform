@@ -109,6 +109,8 @@ pub enum Source {
     TaskDone,
     /// "Send a test notification" in Settings: ignores focus, limits and DND.
     Test,
+    /// A newer Mini was found (`app_update.rs`).
+    Update,
 }
 
 impl Source {
@@ -119,6 +121,7 @@ impl Source {
             Source::Activity => "activity",
             Source::TaskDone => "done",
             Source::Test => "test",
+            Source::Update => "update",
         }
     }
 }
@@ -314,7 +317,7 @@ pub enum Decision {
 
 // ---------------------------------------------------------------- text
 
-fn clean(s: &str, max: usize) -> String {
+pub(crate) fn clean(s: &str, max: usize) -> String {
     let flat: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= max {
@@ -375,6 +378,7 @@ pub fn render(level: Level, c: &Candidate, count: usize) -> (String, String) {
             }
         }
         Source::Test => "This is a test notification".into(),
+        Source::Update => "A new version of Mini is available".into(),
     };
     if level >= Level::Redacted {
         if let Some(d) = c.detail.as_deref().map(|d| clean(d, DETAIL_MAX)).filter(|d| !d.is_empty()) {
@@ -742,6 +746,21 @@ impl Tracker {
         })
     }
 
+    /// An `app.update.available` event: Mini itself has a newer version. Opens Settings > About.
+    pub fn app_update(&self, ev: &Event) -> Option<Candidate> {
+        let version = ev.payload.get("version").and_then(Value::as_str)?;
+        Some(Candidate {
+            source: Source::Update,
+            app_id: None,
+            app_name: Some("Mini".into()),
+            priority: Priority::Normal,
+            key: format!("update:{version}"),
+            detail: Some(format!("Mini {version} is available")),
+            absolute_count: None,
+            route: Route::App { app_id: "core".into(), view_id: Some("settings".into()), params: Some(json!({ "section": "about" })) },
+        })
+    }
+
     /// A `request.created` event for a pending request.
     pub fn request(&self, ev: &Event, pending: usize, names: &dyn Fn(&str) -> Option<String>) -> Option<Candidate> {
         let r = ev.payload.get("request")?;
@@ -1037,6 +1056,11 @@ impl Delivery {
                     // Ending is settled at once (the person was told the work was running); starting waits to see if they look.
                     let due = if c.source == Source::TaskDone { now } else { now + SETTLE_MS };
                     inner.waiting.push((due, c));
+                }
+            }
+            "app.update.available" => {
+                if let Some(c) = inner.tracker.app_update(ev) {
+                    inner.waiting.push((now + SETTLE_MS, c));
                 }
             }
             "settings.changed" => {

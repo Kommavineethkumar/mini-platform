@@ -1,0 +1,184 @@
+// @vitest-environment happy-dom
+// Look again (Labs), a step for removed paragraphs (browse.html#look-again, "the baseline moves forward only once you have seen every
+// change (stepping to it …)"): a removed paragraph that replaced nothing is a stop among the marks. Stepping to it scrolls the page to
+// where it stood and says, in Mini only, what was removed there, so stepping alone can settle a page.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+import { DEFAULT_SETTINGS, type Settings, type Tab, type TabsState } from "../core/types";
+import type { SnapshotKv } from "../core/lookAgain";
+
+const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
+const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
+const ready = signal(true);
+vi.mock("../state", () => ({ settings, tabs, ready }));
+vi.mock("../mini", () => ({ mini: { kv: {} } }));
+
+const { LookAgainChip, LookAgainPanel } = await import("./LookAgain");
+const L = await import("../lookAgain");
+const M = await import("../lookAgainMarks");
+const B = await import("../lookAgainBefore");
+
+function memKv() {
+  const m = new Map<string, unknown>();
+  const kv: SnapshotKv = {
+    async get<T>(k: string) { return (m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : undefined) as T | undefined; },
+    async set(k, v) { m.set(k, JSON.parse(JSON.stringify(v))); },
+    async delete(k) { m.delete(k); },
+    async list(prefix = "") { return [...m.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+  return kv;
+}
+
+const URL_ = "https://news.example/story";
+const OTHER = "https://news.example/other";
+const tab1: Tab = { id: "t1", url: URL_, title: "Story", private: false, agent: false } as Tab;
+const tab2: Tab = { id: "t2", url: OTHER, title: "Other", private: false, agent: false } as Tab;
+const filler = "lorem ipsum dolor sit amet ".repeat(4);
+const P = (name: string) => `${name} ${filler}`;
+const html = (...ps: string[]) => `<!doctype html><html><head><title>Story</title></head><body><article>${ps.map((p) => `<p>${p}</p>`).join("")}</article></body></html>`;
+const DAY = 86_400_000;
+
+/** Every marks script a page was asked to run: which tab, the passages (null = clear), the index and whether it was quiet. */
+let runs: { tabId: string; passages: string[] | null; index: number; quiet: boolean; place: { t: string; e: boolean } | null; script: string }[] = [];
+const pageHtml: Record<string, string> = {};
+
+/** What the Browser hands Look again to run a script in a tab's page. */
+type Evaluator = Parameters<typeof L.noteLoaded>[1];
+/** A tab's page: gives up its HTML to the reader, and answers the marks script as a page would (every passage found). */
+const pageOf = (tabId: string): Evaluator => (async (script: string): Promise<unknown> => {
+  if (!script.includes("mini-look-again")) return { url: tabs.value.tabs.find((t) => t.id === tabId)?.url, html: pageHtml[tabId] };
+  const m = /var P=(.*?),I=(\d+);\nvar Q=(\d);\nvar G=(.*?);\n/.exec(script);
+  if (!m) throw new Error("not a marks script");
+  const passages = JSON.parse(m[1]) as string[] | null;
+  const index = Number(m[2]);
+  runs.push({ tabId, passages, index, quiet: m[3] === "1", place: JSON.parse(m[4]) as { t: string; e: boolean } | null, script });
+  if (!passages) return { ok: true, found: [], count: 0, index: 0, how: "none" };
+  return { ok: true, found: passages.map(() => true), count: passages.length, index: index < passages.length ? index : 0, how: "highlight" };
+}) as Evaluator;
+
+let root: HTMLElement;
+let t = 0;
+let stopKept: () => void = () => {};
+const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const visit = async (tabId: string, ...ps: string[]) => {
+  pageHtml[tabId] = html(...ps);
+  L.noteLoaded(tabId, pageOf(tabId), 0);
+  await new Promise((r) => setTimeout(r, 5));
+  await settle();
+};
+const front = () => tabs.value.tabs.find((x) => x.id === tabs.value.activeId);
+const View = () => h("div", {}, h(LookAgainChip, { tab: front(), now: () => t }), h(LookAgainPanel, { tab: front(), now: () => t }));
+const steps = () => root.querySelector<HTMLElement>(".la-steps[role=group]");
+const button = (name: string, within: ParentNode = root) =>
+  [...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+const click = async (el: HTMLElement) => { await act(async () => { el.click(); }); await settle(); };
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
+
+const showMarks = async () => { await click(must(button("Show changes in the page"))); };
+const strip = () => root.querySelector<HTMLElement>(".la-before-band");
+const live = () => steps()?.querySelector("[aria-live]")?.textContent ?? "";
+const count = () => steps()?.querySelector(".la-steps-n")?.textContent ?? "";
+const next = async () => { await click(must(button("Next change", must(steps())))); };
+/** Seen on Tuesday, then two days later with Bravo gone (nothing in its place) and Delta new further down. */
+const removed = async () => {
+  await visit("t1", P("Alpha"), P("Bravo"), P("Charlie"));
+  t += DAY * 2;
+  await visit("t1", P("Alpha"), P("Charlie"), P("Delta"));
+};
+
+beforeEach(async () => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  t = new Date(2026, 11, 8, 10, 0).getTime(); // a Tuesday
+  L.resetSnapshotsForTests(memKv(), () => t);
+  M.resetKeptMarksForTests();
+  B.resetBeforeForTests();
+  settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: true };
+  tabs.value = { tabs: [tab1, tab2], groups: [], activeId: "t1", rev: 1 };
+  runs = [];
+  stopKept = M.startKeptMarks();
+  await act(async () => { render(h(View, {}), root); });
+});
+afterEach(() => { stopKept(); render(null, root); root.remove(); });
+
+describe("A step for removed paragraphs", () => {
+  it("counts a removed paragraph among the stops and settles the page by stepping alone", async () => {
+    await removed();
+    const note = L.changeNotes.value.t1;
+    expect(note.entries.map((e) => e.kind)).toEqual(["removed", "added"]);
+    expect(note.gaps).toEqual([{ entry: 0, near: { text: P("Alpha").trim(), end: true } }]);
+    await showMarks();
+    // Delta is marked and current; Bravo stands before it in reading order.
+    expect(count()).toBe("2 of 2");
+    expect(live()).toContain("Change 2 of 2, added: Delta");
+    expect(L.changeNotes.value.t1.seen).toBe(false);
+    expect(strip()).toBeNull();
+
+    await next();
+    expect(count()).toBe("1 of 2");
+    expect(live()).toContain("Change 1 of 2, removed: Bravo");
+    expect(live()).toContain("It came after “Alpha");
+    // Shown in Mini, with "Show what it said before" off, and with no button to hide it.
+    expect(must(strip()).textContent).toContain("Removed here:");
+    expect(must(strip()).textContent).toContain("Bravo lorem ipsum");
+    expect(button("Hide what it said before", must(strip()))).toBeUndefined();
+    // Every change has been seen now: the baseline moved.
+    expect(L.changeNotes.value.t1.seen).toBe(true);
+
+    const last = runs[runs.length - 1];
+    expect(last.quiet).toBe(true);
+    expect(last.place).toEqual({ t: P("Alpha").trim(), e: true });
+    expect(last.passages).toEqual([P("Delta").trim()]);
+    for (const r of runs) expect(r.script).not.toContain("Bravo");
+
+    // On to Delta again: the strip goes.
+    await next();
+    expect(count()).toBe("2 of 2");
+    expect(strip()).toBeNull();
+  });
+
+  it("marks the removed row current in the open panel and says what was removed under the controls", async () => {
+    await removed();
+    await showMarks();
+    await next();
+    await click(must(root.querySelector<HTMLButtonElement>("button.la-chip")));
+    const panel = must(root.querySelector<HTMLElement>(".la-panel"));
+    expect(strip()).toBeNull();
+    expect(panel.querySelector(".la-before-gap")?.textContent).toContain("Removed here:");
+    expect(panel.querySelector("li.la-cur")?.classList.contains("la-removed")).toBe(true);
+  });
+
+  it("goes from quietly kept marks to the removed paragraph when it is the change not seen yet", async () => {
+    await removed();
+    await showMarks();
+    expect(L.changeNotes.value.t1.unseen).toBe(1);
+    await act(async () => { L.pageMarks.value = { ...must(L.pageMarks.value), quiet: true }; });
+    expect(count()).toBe("1 marked");
+    await next();
+    expect(count()).toBe("1 of 2");
+    expect(L.changeNotes.value.t1.seen).toBe(true);
+  });
+
+  it("is not a stop when a new paragraph took its place (that is what it said before)", async () => {
+    await visit("t1", P("Alpha"), P("Bravo"));
+    t += DAY;
+    await visit("t1", P("Alpha"), P("Charlie"));
+    expect(L.changeNotes.value.t1.gaps).toBeUndefined();
+    await showMarks();
+    expect(count()).toBe("1 of 1");
+  });
+
+  it("shows nothing with the switch off", async () => {
+    await removed();
+    await showMarks();
+    await next();
+    await act(async () => { settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: false }; });
+    await settle();
+    expect(strip()).toBeNull();
+    expect(root.querySelector(".la-before-gap")).toBeNull();
+  });
+});

@@ -19,6 +19,7 @@ import { floated, lastVisit, liftTabs, notNowResurface, resurfaceNotNow, setTabs
 import { resurfaceOf, resurfaceSentence, type Resurface } from "../../state/gravityResurface";
 import { labGravity, labKin } from "../../state/labs";
 import { pageTitle } from "../../state/pages";
+import { filterLens } from "../../state/tabFilter";
 import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, type KinGraph } from "../../state/rooms";
 import { currentRoom, hideKin, kinShown, rooms, toggleKin } from "../../state/roomsStore";
 import { CORE } from "../../state/layout";
@@ -305,6 +306,8 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const sel = selected ? keyOf(selected) : "";
   const [pick, setPick] = useState<{ sel: string; id: string } | null>(null);
   const [tabQuery, setTabQuery] = useState("");
+  // The filter belongs to the Tabs lens: leaving it (another lens, or an app remembered with another lens) clears it.
+  useEffect(() => { if (lens !== "tabs") setTabQuery(""); }, [lens]);
   const chosen = pick && pick.sel === sel ? pick.id : undefined;
 
   const t = now.value;
@@ -401,6 +404,17 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       </Fragment>
     );
   };
+
+  // The Tabs lens's keys (TAB-14: the filter field and the arrow keys through the rows, `listKey` below), listened to on the
+  // list itself like Kin's and before it, so an Escape the filter field takes does not also put a kin thread away.
+  const tabKeys = useRef<(ev: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const onKey = (ev: KeyboardEvent) => tabKeys.current(ev);
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, []);
 
   // K on a focused row shows (or hides) its kin; Escape puts everything back. Listened to on the list itself, so the rows
   // stay the shared EntryRow.
@@ -563,6 +577,37 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     </>
   );
 
+  // ---- Tabs: the filter field (TAB-14) and moving through the rows with the arrow keys
+  const filterInput = () => root.current?.querySelector<HTMLInputElement>(".sb-filter input") ?? null;
+  /** The list's row buttons in order (not those of a kin thread, which has its own keys). */
+  const rowButtons = () => [...(root.current?.querySelectorAll<HTMLElement>(".sb-item > .sb-r") ?? [])].filter((b) => !b.closest(".rm-kin"));
+  /** In the Tabs lens, ↑ and ↓ step through the rows; ↑ on the first row, or Escape on a row while filtering, goes back to the
+   * field. Alt+↑ / Alt+↓ still move a row (rows.tsx), and Enter or Space on a row opens it, as anywhere. */
+  const fieldKeys = useRef<(ev: KeyboardEvent) => void>(() => {});
+  const listKey = (ev: KeyboardEvent) => {
+    if (lens !== "tabs" || ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+    const t = ev.target as HTMLElement;
+    if (t.closest?.(".sb-filter")) { fieldKeys.current(ev); return; }
+    if (!t.classList?.contains("sb-r") || t.closest(".rm-kin")) return;
+    const field = filterInput();
+    if (ev.key === "Escape") {
+      if (!tabQuery || !field || kinShown.peek()) return;
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      field.focus();
+      return;
+    }
+    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+    const rows = rowButtons();
+    const at = rows.indexOf(t);
+    if (at < 0) return;
+    ev.preventDefault();
+    if (ev.key === "ArrowDown") rows[Math.min(rows.length - 1, at + 1)]?.focus();
+    else if (at > 0) rows[at - 1]?.focus();
+    else field?.focus();
+  };
+
+  tabKeys.current = listKey;
+
   // ---- Tabs: one list, newest first, a dot for the stack
   const tabsView = (m: NonNullable<typeof tabs>) => {
     const earlierOpen = m.earlier ? isOpen("thread:earlier", false) : false;
@@ -580,24 +625,52 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         metaLabel: [up ? "floated back up" : "", base.metaLabel, level ? `${WEIGHT_WORD[level]} weight` : ""].filter(Boolean).join(", "),
       };
     };
-    // Filter by typing: rows that do not match hide; the rest keep their order (recency, or weight with Gravity on). Sunk tabs
-    // that match show too, after the others: nothing is out of reach because it sank.
-    const q = tabQuery.trim().toLowerCase();
-    const match = (e: SbEntry) => e.title.toLowerCase().includes(q);
-    const hits = q ? m.rows.filter((r) => match(r.entry)) : m.rows;
-    const sunkHits = q ? m.sunk.filter((r) => match(r.entry)) : [];
+    // Filter by typing (TAB-14, state/tabFilter.ts): rows that do not match hide; the rest keep their order (recency, or weight
+    // with Gravity on). Rows folded into Earlier that match list after the others, dimmed, and sunk tabs that match come last:
+    // nothing is out of reach because it is old or sank. A row matches by its title or its site, ignoring case and accents.
+    const f = filterLens({ rows: m.rows, earlier: m.earlier?.rows ?? [], sunk: m.sunk }, tabQuery, (r) => r.entry);
+    const q = f.active;
+    const firstHit = f.hits[0] ?? f.earlierHits[0] ?? f.sunkHits[0];
+    /** Enter in the field opens the first match, as Enter on a row opens that row. */
+    const openFirst = () => {
+      if (!q || !firstHit) return;
+      rowButtons().find((b) => b.closest<HTMLElement>("[data-entry]")?.dataset.entry === keyOf(firstHit.entry))?.click();
+    };
+    const clearFilter = () => { setTabQuery(""); filterInput()?.focus(); };
+    /** Escape clears the field, and a second Escape leaves it (to the row in front, else the first row); ↓ moves into the rows. */
+    fieldKeys.current = (ev: KeyboardEvent) => {
+      if (!(ev.target as HTMLElement).matches?.("input")) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault(); ev.stopImmediatePropagation();
+        if (tabQuery) { setTabQuery(""); return; }
+        const rows = rowButtons();
+        const front = rows.find((b) => b.closest<HTMLElement>("[data-entry]")?.dataset.entry === sel) ?? rows[0];
+        if (front) front.focus(); else (ev.target as HTMLElement).blur();
+      } else if (ev.key === "ArrowDown") {
+        const first = rowButtons()[0];
+        if (!first) return;
+        ev.preventDefault();
+        first.focus();
+      }
+    };
     const floatedTitles = lifted ? m.rows.filter((r) => lifted.has(keyOf(r.entry))).map((r) => r.entry.title) : [];
     return (
       <>
-        <div class="sb-filter"><Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} /></div>
+        <div class="sb-filter">
+          <Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} onEnter={openFirst}
+            trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={11} stroke={1.7} /></button> : undefined} />
+        </div>
+        {/* The count, and "No tabs match": one polite live region that is always there (empty and unseen with no query), so a
+            screen reader hears each new count without the list being read again. */}
+        <div class={q ? "sb-sechead sb-filter-n" : "sr-only sb-filter-n"} role="status" aria-live="polite" aria-atomic="true">{f.line}</div>
         {gravity && <div class="sb-filter"><SortControl /></div>}
         {gravity && <span class="sr-only" role="status">{floatedTitles.length ? `${floatedTitles.join(", ")} floated back up` : ""}</span>}
         {!q && shownOffer && <RelatedSunk offer={shownOffer} onBrought={focusBrought} onNotNow={focusFront} />}
         {!q && sank && <GravitySank notice={sank} all={sunkNow} now={t} onBrought={focusBrought} onShown={focusSunk} onLeft={focusFront} />}
-        {q && <div class="sb-sechead" role="status">{hits.length + sunkHits.length} of {m.rows.length + m.sunk.length} tabs match</div>}
-        {hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
-        {sunkHits.map((r) => sunkRow(r.entry, "thread:tabs"))}
-        {m.earlier && (
+        {f.hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
+        {f.earlierHits.map((r) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r) }))}
+        {f.sunkHits.map((r) => sunkRow(r.entry, "thread:tabs"))}
+        {!q && m.earlier && (
           <>
             <div class="sb-item">
               <button type="button" class="sb-r" aria-expanded={earlierOpen} onClick={() => flip("thread:earlier", false)}
@@ -610,8 +683,8 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             {earlierOpen && m.earlier.rows.map((r) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r) }))}
           </>
         )}
-        {!m.rows.length && !m.earlier && !m.sunk.length && <div class="sb-empty">Nothing open yet. Tabs, chats and runs show up here, newest first.</div>}
-        {later(m.later, m.sunk.filter((r) => !sunkHits.includes(r)).map((r) => r.entry))}
+        {!q && !m.rows.length && !m.earlier && !m.sunk.length && <div class="sb-empty">Nothing open yet. Tabs, chats and runs show up here, newest first.</div>}
+        {later(m.later, m.sunk.filter((r) => !f.sunkHits.includes(r)).map((r) => r.entry))}
       </>
     );
   };

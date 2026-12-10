@@ -101,7 +101,11 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
     });
   }, [account]);
   const open = (choices ?? []).filter((c) => !profiles.value.some((p) => p.projectId === c.projectId));
-  const close = () => { if (!pending.current) onClose(); };
+  const close = () => {
+    if (pending.current || !current()) return;
+    live.current = false;
+    onClose();
+  };
   const make = async (c: ProjectChoice) => {
     if (!current() || pending.current || profiles.value.some(p => p.projectId === c.projectId)) return;
     pending.current = true;
@@ -147,7 +151,11 @@ export function LinkAskDialog({ ask, url, openedBy, onClose }: { ask: { projectI
     setError(null);
     return () => { active.current = undefined; };
   }, [url, ask.projectId, ask.reason]);
-  const close = () => { if (opening.current !== active.current) onClose(); };
+  const close = () => {
+    if (!active.current || opening.current === active.current) return;
+    active.current = undefined;
+    onClose();
+  };
   const choose = async (project: boolean) => {
     const view = active.current;
     if (!view || opening.current === view) return;
@@ -203,7 +211,11 @@ function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClo
     live.current = true;
     return () => { live.current = false; };
   }, []);
-  const close = () => { if (!pending.current) onClose(); };
+  const close = () => {
+    if (pending.current || !live.current) return;
+    live.current = false;
+    onClose();
+  };
   const go = async () => {
     if (!live.current || pending.current || l.missing) return;
     pending.current = true;

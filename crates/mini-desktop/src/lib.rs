@@ -16,6 +16,7 @@ pub mod binding;
 pub mod cap;
 pub mod clipboard;
 pub mod cookies;
+pub mod deeplink;
 pub mod desktop; // `host.desktop`: read and press in other programs, through a backend per platform
 pub mod drive;
 pub mod edge;
@@ -55,6 +56,8 @@ mod desktop_mac;
 mod lift;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod touch_id;
 #[cfg(target_os = "linux")]
 mod auto_gtk;
 #[cfg(target_os = "linux")]

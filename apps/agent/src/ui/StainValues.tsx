@@ -5,13 +5,15 @@
 // wait. Undo marks it again. A marked address that is not washable can take one of the person's own clean addresses in its
 // place, from the Swap for… menu or by picking one up from the card's shelf and dropping it on any copy (wash by drop); the
 // host then rewrites the waiting call and still asks. Undo swap on a swapped address puts the call back as it was asked,
-// while it waits.
+// while it waits. Each value also says where else the run put it (a note it wrote it into, another send that waits on it),
+// and after a swap a waiting send that carries the same address offers the same swap there, on a press.
 //
 // Nothing here allows, skips or changes the call: the host still asks in the shell's review, with only Allow once and Don't
 // allow (core/stain-wash.ts). This section only changes what the card says and which presses it offers.
 import { Button } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { copiesNote, copyLine } from "../core/stain-copies";
 import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain, vouchPicked, type ShelfAddress, type StainItemView, type VouchSaid } from "../core/stain-wash";
 import type { Step } from "../core/types";
 import type { Controller } from "./controller";
@@ -20,6 +22,9 @@ type StainCtl = Pick<Controller, "stainKnown" | "stainRecord" | "washStain" | "v
 type DropCtl = Pick<Controller, "stainShelf" | "stainCanDrop" | "dropStain">;
 
 type UnswapCtl = Pick<Controller, "unswapStain">;
+type CopiesCtl = Pick<Controller, "stainCopiesOf" | "stainSwapThere" | "swapStainThere">;
+
+const hasCopiesCtl = (c: unknown): c is CopiesCtl => typeof (c as Partial<CopiesCtl>)?.stainCopiesOf === "function" && typeof (c as Partial<CopiesCtl>)?.swapStainThere === "function";
 
 const hasUnswapCtl = (c: unknown): c is UnswapCtl => typeof (c as Partial<UnswapCtl>)?.unswapStain === "function";
 
@@ -220,6 +225,49 @@ function Shelf({ shelf, held, said, onHold }: { shelf: ShelfAddress[]; held?: st
   );
 }
 
+/**
+ * One value, several places (moonshots.html#stain): where else the run put this marked value, a note it wrote it into or
+ * another send that waits on it, and what a press on this card leaves there. After a swap here, a waiting send of the run
+ * that carries the same address offers "Swap there too": the same ask to the host, for that send, which still asks there.
+ */
+function Copies({ c, item, runId, stepId, swappedHere }: { c: CopiesCtl; item: StainItemView; runId: string; stepId: string; swappedHere: boolean }) {
+  const [said, setSaid] = useState("");
+  const key = item.key;
+  if (!key) return null;
+  const { copies, more } = c.stainCopiesOf(runId, stepId, key);
+  if (!copies.length) return null;
+  const note = copiesNote(copies, swappedHere);
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a part of the row, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="stain-copies" role="group" aria-label={`Other places with ${item.value}`}>
+      <ul class="stain-copy-list">
+        {copies.map((cp) => {
+          const to = cp.how === "waiting" ? c.stainSwapThere(runId, stepId, key, cp) : undefined;
+          return (
+            <li key={`${cp.runId}\n${cp.stepId}`} class={`stain-copy ${cp.how}`}>
+              <span class="stain-mark" aria-hidden="true" />
+              <span class="stain-copy-line">{copyLine(cp)}</span>
+              {to && (
+                <Button size="sm" kind="ghost" label={`Swap ${item.value} for ${to} in ${cp.title} too`}
+                  onClick={() => {
+                    setSaid("");
+                    void c.swapStainThere(runId, stepId, key, cp).then((ok) =>
+                      setSaid(ok ? `Swapped for ${to} there too. Mini still asks you to allow that send.` : "It was not swapped there. Nothing changed."));
+                  }}>
+                  Swap there too
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {more > 0 && <span class="muted">And {more} more in this run.</span>}
+      {note && <span class="stain-copy-note">{note}</span>}
+      {said && <span class="stain-copy-note" role="status">{said}</span>}
+    </div>
+  );
+}
+
 function ItemRow({ item, c, runId, stepId, request, drop }: { item: StainItemView; c: StainCtl; runId: string; stepId: string; request?: string; drop?: DropTarget }) {
   const [vouching, setVouching] = useState(false);
   const [swapping, setSwapping] = useState(false);
@@ -262,6 +310,7 @@ function ItemRow({ item, c, runId, stepId, request, drop }: { item: StainItemVie
           {canUndo && <Button size="sm" kind="ghost" label={`Undo: mark ${item.value} again`} onClick={() => c.unwashStain(runId, stepId, item.key!)}>Undo</Button>}
         </span>
       )}
+      {hasCopiesCtl(c) && <Copies c={c} item={item} runId={runId} stepId={stepId} swappedHere={!!swappedTo} />}
       {swapping && key && choices.length > 0 && (
         <SwapMenu item={item} choices={choices} onCancel={() => setSwapping(false)}
           onPick={(to) => { setSwapping(false); void c.swapStain(runId, stepId, key, to); }} />

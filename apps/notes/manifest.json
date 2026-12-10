@@ -59,7 +59,7 @@
           },
           "kinFrom": {
             "type": "string",
-            "description": "Kin: the sending app's own sidebar entry the capture came from, such as a Browser tab. Kept as a cites link only when another app sent it; ids only"
+            "description": "Kin: the sending app's own sidebar entry the capture came from, such as a Browser tab, kept as a cites link only when another app sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
           }
         },
         "required": [
@@ -718,7 +718,7 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show your pinned notes in Mini's sidebar",
+      "reason": "Show your pinned and recently edited notes in Mini's sidebar",
       "privacy": "private"
     }
   ],

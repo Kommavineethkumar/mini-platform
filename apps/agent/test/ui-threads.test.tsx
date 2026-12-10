@@ -159,6 +159,31 @@ describe("worktree threads and the Changes pane", () => {
     expect(invoked).toContainEqual(["terminal.start.v1", { cwd: WT, name: "mini/fix-login" }]);
   });
 
+  it("uses the current Include unstaged choice when committing before repaint", async () => {
+    const { c, calls } = await setup();
+    await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });
+    await act(async () => { c.toggleInspector(true, "files"); });
+    await settle();
+    await click(byLabel("Stage src/a.ts"));
+    await settle();
+    const pane = byLabel("Changes in the repository") as HTMLElement;
+    await click([...pane.querySelectorAll("button")].find(b => b.textContent?.startsWith("Staged")));
+    await settle();
+    const form = pane.querySelector("form.ag-commit");
+    const choice = form?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const message = form?.querySelector("textarea");
+    if (!form || !choice || !message) throw new Error("Missing commit controls");
+    await act(() => { choice.click(); });
+    expect(choice.checked).toBe(true);
+    await act(async () => {
+      choice.click();
+      message.value = "Keep the unstaged notes out";
+      message.dispatchEvent(new Event("input", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(calls.filter(([op]) => op === "commit")).toEqual([["commit", { repo: WT, message: "Keep the unstaged notes out" }]]);
+  });
+
   it("commits the latest finished message once, not during text composition", async () => {
     const { c, calls, mini } = await setup();
     await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });

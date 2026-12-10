@@ -14,6 +14,7 @@ function setup(over: Partial<DuplicateDeps> = {}, open: OpenBuffer | null = { pa
     unsaved: () => false,
     remove: vi.fn(async (p: string) => { files.delete(p); }),
     changed: vi.fn(),
+    forked: vi.fn(async (_copy: string, _original: string | null) => {}),
     ...over,
   };
   return { files, deps, dup: makeEditorDuplicate(() => deps) };
@@ -48,6 +49,19 @@ describe("a duplicate for Passing paper", () => {
     expect(deps.remove).not.toHaveBeenCalled();
   });
 
+  it("remembers the copy as forked from the file in front, never from a path the request names", async () => {
+    const { dup, deps } = setup();
+    await dup.duplicate({ params: { path: "other/elsewhere.md" } });
+    expect(deps.forked).toHaveBeenCalledTimes(1);
+    expect(deps.forked).toHaveBeenCalledWith("src/notes copy.md", "src/notes.md");
+  });
+
+  it("a Copy still goes through when the fork can't be remembered", async () => {
+    const { dup, files } = setup({ forked: async () => { throw new Error("The workspace changed. Try again."); } });
+    expect(await dup.duplicate({ params: null })).toEqual({ params: { path: "src/notes copy.md" }, title: "notes copy.md" });
+    expect(files.has("src/notes copy.md")).toBe(true);
+  });
+
   it("never overwrites: a taken name, or one taken between the look and the write, moves on to the next", async () => {
     const { dup, files, deps } = setup();
     files.set("src/notes copy.md", "theirs");
@@ -65,16 +79,20 @@ describe("a duplicate for Passing paper", () => {
   it("passes a real failure on, and gives up with no free name", async () => {
     const failing = setup({ create: async () => { throw new Error("Editor is not allowed to write files."); } });
     await expect(failing.dup.duplicate({ params: null })).rejects.toThrow("not allowed");
+    expect(failing.deps.forked).not.toHaveBeenCalled();
     const full = setup({ exists: async () => true });
     expect(await full.dup.duplicate({ params: null })).toBeNull();
     expect(full.deps.create).not.toHaveBeenCalled();
+    expect(full.deps.forked).not.toHaveBeenCalled();
     expect(MAX_TRIES).toBeGreaterThan(1);
   });
 
   it("copies a snippet that was never saved into the top of the workspace folder", async () => {
-    const { dup, files } = setup({}, { path: null, name: "Untitled snippet", lang: "typescript", text: "let a = 1;" });
+    const { dup, files, deps } = setup({}, { path: null, name: "Untitled snippet", lang: "typescript", text: "let a = 1;" });
     expect(await dup.duplicate({ params: { draft: { text: "let a = 1;" } } })).toEqual({ params: { path: "Untitled snippet copy.ts" }, title: "Untitled snippet copy.ts" });
     expect(files.get("Untitled snippet copy.ts")).toBe("let a = 1;");
+    // A snippet has no row, so its copy is forked from nothing.
+    expect(deps.forked).not.toHaveBeenCalled();
   });
 
   it("makes nothing with nothing open or with no workspace folder", async () => {
@@ -84,6 +102,8 @@ describe("a duplicate for Passing paper", () => {
     expect(await nofolder.dup.duplicate({ params: null })).toBeNull();
     expect(none.deps.create).not.toHaveBeenCalled();
     expect(nofolder.deps.create).not.toHaveBeenCalled();
+    expect(none.deps.forked).not.toHaveBeenCalled();
+    expect(nofolder.deps.forked).not.toHaveBeenCalled();
   });
 });
 
@@ -103,6 +123,8 @@ describe("deleting the copy after Undo", () => {
     expect(deps.remove).toHaveBeenCalledWith("src/notes copy.md");
     expect(files.has("src/notes copy.md")).toBe(false);
     expect(files.has("src/notes.md")).toBe(true);
+    // The copy taken back is forgotten as a fork too.
+    expect(deps.forked).toHaveBeenLastCalledWith("src/notes copy.md", null);
   });
 
   it("never removes a file it did not make, and only once", async () => {

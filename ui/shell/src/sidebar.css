@@ -113,7 +113,7 @@
 .sb-apps { display: flex; gap: var(--sp-05); padding: var(--sp-1) var(--sp-25) 0; flex: none; flex-wrap: wrap; }
 
 /* the list */
-.sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); scrollbar-width: thin; }
+.sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); }
 .sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(32px, var(--row, 28px)); margin: 0 var(--sp-2) 1px; border-radius: 7px; color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .sb-item:hover { background: var(--sb-fill); }
 .sb-item.sel { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
@@ -230,6 +230,8 @@
 /* resize grip, sheet and scrim (narrow windows) */
 .sb-grip { position: absolute; top: 0; bottom: 0; right: -5px; width: 11px; cursor: col-resize; z-index: 8; touch-action: none; }
 .sb-edge { position: fixed; left: 0; top: 0; bottom: 0; width: 8px; z-index: 44; }
+/* Right-to-left layouts reveal from the right edge (flow TAB-27), and the peek slides in from that side. */
+.sb-edge[data-edge="right"] { left: auto; right: 0; }
 .sb-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px; border-radius: 1px; background: transparent; transition: background var(--t-quick), width var(--dur-fast) var(--ease), left var(--dur-fast) var(--ease); }
 .sb-grip:hover::after, .sb-grip:focus-visible::after { background: var(--sb-accent); }
 /* The line alone is 1 px of accent (3 px scaled): the ring is the indicator (2.4.7, 2.4.11), drawn inside the grip so no
@@ -267,6 +269,8 @@
    not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
 .shell:has(> .sidebar.sheet) > .sidebar.rail > * { visibility: hidden; }
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
+.sidebar.sheet[data-edge="right"] { left: auto; right: calc(8px + var(--safe-right, 0px)); animation-name: sb-in-end; }
+@keyframes sb-in-end { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
 .sb-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 44; animation: mini-fade var(--t-quick) var(--e-quick); }
 
 /* rail (narrow window or collapsed) */
@@ -538,3 +542,13 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 .app-wrap[data-grow-stage="wilted"] > .app-btn { filter: grayscale(1); opacity: var(--op-soft); }
 .app-wrap[data-grow-stage="wilted"]::before { background: transparent; border: var(--bw) dashed var(--muted); height: 0; }
 @media (forced-colors: active) { .app-wrap[data-grow]::before { background: CanvasText; } }
+
+/* The window is not key (macOS; state/windowKey.ts puts `mini-inactive` on <html>): the selection loses its accent and its
+   weight, as in a native sidebar. Tokens (kit tokens.css --inactive-*), so every theme gets it. */
+/* Only the selection's accent goes grey: unread dots, badges and focus rings keep theirs. */
+html.mini-inactive .sidebar :is(.sb-gly.acc, .sb-lay.sel .sb-lay-go .lp-glyph, .sb-lay-ic.sel, .sb-lay-ic[aria-current="true"]) { color: var(--sb-label3); }
+html.mini-inactive .sidebar :is(.sb-item.sel, .sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"], .app-btn[aria-pressed="true"], .sb-lay.sel, .sb-lay-ic.sel, .sb-lay-ic[aria-current="true"], .app-btn[aria-current="true"]) {
+  background: color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent);
+}
+html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--inactive-chrome-text, .7); }
+@media (forced-colors: active) { html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: 1; } }

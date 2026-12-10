@@ -3,8 +3,11 @@
 //! Threads per session (all block in the kernel, none poll): a reader (pty → coalescing pipe), a flusher
 //! (pipe → scrollback + broadcast, honouring client flow control, see [`crate::pty_stream`]), a writer
 //! (mpsc → pty, also applies resizes) and a waiter (reaps the child, emits `pty.exit`).
+use crate::agent_cli::{parse_patterns, UserPattern};
+use crate::agent_status::{self, Mark, Step, Tracker};
 use crate::pty_stream::{FlowClient, FlowGate, Pipe, Replay, Scrollback, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
 use crate::roots::{expand, Roots};
+use crate::shell_integration::BootstrapDir;
 use crate::util::*;
 use base64::Engine;
 use mini_contract::*;
@@ -58,6 +61,9 @@ pub struct Meta {
 
 /// Most bytes of an unfinished escape sequence carried over to the next chunk.
 const OSC_MAX: usize = 4096;
+/// Mini's own sequences (OSC 7771) carry a base64 payload of up to 8 KiB decoded, so they may run longer.
+const PRIVATE_OSC_MAX: usize = 16 * 1024;
+const PRIVATE_OSC_PREFIX: &[u8] = b"7771;";
 const NAME_MAX: usize = 200;
 
 /// Scans pty output for the OSC sequences [`Meta`] follows. Sequences split across chunks are carried over (up to
@@ -77,9 +83,15 @@ pub struct OscEvents {
     pub command_start: bool,
     pub command_end: Option<Option<i32>>,
     pub bells: u64,
+    /// What the agent tracker follows, in the order it arrived (see [`agent_status`]).
+    pub marks: Vec<Mark>,
 }
 
 impl OscScanner {
+    fn carry_max(&self) -> usize {
+        if self.pending.starts_with(PRIVATE_OSC_PREFIX) { PRIVATE_OSC_MAX } else { OSC_MAX }
+    }
+
     pub fn feed(&mut self, data: &[u8]) -> OscEvents {
         let mut ev = OscEvents::default();
         let mut i = 0;
@@ -95,7 +107,7 @@ impl OscScanner {
                 } else if b == 0x18 || b == 0x1a {
                     self.in_osc = false; // CAN / SUB abort the sequence
                     self.pending.clear();
-                } else if self.pending.len() < OSC_MAX {
+                } else if self.pending.len() < self.carry_max() {
                     self.pending.push(b);
                 } else {
                     // Too long to be anything we follow: drop it, keep scanning for its end.
@@ -163,12 +175,18 @@ fn apply_osc(body: &[u8], ev: &mut OscEvents) {
         "133" => {
             let mut parts = rest.split(';');
             match parts.next() {
-                Some("A") => ev.prompt = true,
-                Some("C") => ev.command_start = true,
-                Some("D") => ev.command_end = Some(parts.next().and_then(|c| c.trim().parse().ok())),
+                Some("A") => { ev.prompt = true; ev.marks.push(Mark::Prompt); }
+                Some("C") => { ev.command_start = true; ev.marks.push(Mark::CommandStart); }
+                Some("D") => {
+                    ev.command_end = Some(parts.next().and_then(|c| c.trim().parse().ok()));
+                    ev.marks.push(Mark::CommandEnd);
+                }
                 _ => {}
             }
         }
+        agent_status::OSC_PRIVATE => ev.marks.extend(agent_status::private_mark(rest)),
+        "9" => ev.marks.extend(agent_status::osc9_mark(rest)),
+        "777" => ev.marks.extend(agent_status::osc777_mark(rest)),
         _ => {}
     }
 }
@@ -271,6 +289,8 @@ struct Session {
     out: broadcast::WeakSender<Vec<u8>>,
     scrollback: Mutex<Scrollback>,
     meta: Mutex<Meta>,
+    /// The running command and the coding agent it started, if any. In memory only, like the scrollback.
+    agent: Mutex<Tracker>,
     flow: Arc<FlowGate>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
 }
@@ -288,6 +308,11 @@ impl Session {
         let (cols, rows) = *lock(&self.size);
         let st = lock(&self.state);
         let m = lock(&self.meta).clone();
+        let (command, agent) = {
+            let mut a = lock(&self.agent);
+            a.refresh(now_ms());
+            (a.command().map(String::from), a.agent_json())
+        };
         json!({
             "id": self.id,
             // The folder the shell reports now (OSC 7), else where it started; `startCwd` is always the latter.
@@ -299,6 +324,10 @@ impl Session {
             "oscTitle": m.title,
             "lastExitCode": m.last_exit_code,
             "commandRunning": m.command_running,
+            // The running command's text (shell integration names it) and the agent it started; null otherwise.
+            // Terminal text (D7): handed only to the app that owns the session, as `snapshot` is, and never stored.
+            "command": command,
+            "agent": agent,
             "bells": m.bells,
             "lastOutputAt": if m.last_output_at > 0 { Some(m.last_output_at) } else { None },
             "shell": self.shell,
@@ -328,6 +357,15 @@ pub struct SpawnOptions {
     pub rows: u16,
     pub env: Vec<(String, String)>,
     pub owner: Option<String>,
+}
+
+/// What a terminal is asked to do beyond running its program. The default asks for nothing.
+#[derive(Default)]
+pub struct TermOptions {
+    /// Load Mini's bootstrap into zsh, bash or fish (see [`crate::shell_integration`]); other programs start as ever.
+    pub shell_integration: bool,
+    /// Command lines the person counts as coding agents, besides the known ones.
+    pub agent_patterns: Vec<UserPattern>,
 }
 
 /// What [`PtyManager::attach`] returns: input sender, live output, scrollback so far.
@@ -463,6 +501,12 @@ impl PtyManager {
             if let Some(t) = title { let t = clean_text(t); m.title = (!t.is_empty()).then_some(t); }
         }
         Ok(s.info())
+    }
+
+    /// Replace the command-line patterns the session counts as agents. They apply from the next command on.
+    pub fn set_agent_patterns(&self, id: &str, patterns: Vec<UserPattern>) -> MiniResult<()> {
+        lock(&self.get(id)?.agent).set_patterns(patterns);
+        Ok(())
     }
 
     /// The raw bytes kept in the session's scrollback (what a reattaching client replays).
@@ -626,7 +670,14 @@ impl PtyManager {
     pub fn spawn(&self, opts: SpawnOptions, env: Arc<dyn HostEnv>) -> MiniResult<Value> {
         let profile = env.profile_dir();
         let ticket = self.spawn_ticket(&profile);
-        self.spawn_with_ticket(opts, env, profile, ticket)
+        self.spawn_with_ticket(opts, TermOptions::default(), env, profile, ticket)
+    }
+
+    /// [`Self::spawn`] with shell integration and/or the person's agent patterns.
+    pub fn spawn_term(&self, opts: SpawnOptions, term: TermOptions, env: Arc<dyn HostEnv>) -> MiniResult<Value> {
+        let profile = env.profile_dir();
+        let ticket = self.spawn_ticket(&profile);
+        self.spawn_with_ticket(opts, term, env, profile, ticket)
     }
 
     // Capture admission before dispatching to the blocking pool. A queued spawn can outlive its HTTP request.
@@ -645,11 +696,14 @@ impl PtyManager {
     fn spawn_with_ticket(
         &self,
         opts: SpawnOptions,
+        term: TermOptions,
         env: Arc<dyn HostEnv>,
         profile: PathBuf,
         ticket: Arc<AtomicBool>,
     ) -> MiniResult<Value> {
-        let (shell, args) = shell_command(opts.shell, opts.args);
+        let (shell, mut args) = shell_command(opts.shell, opts.args);
+        // Dropped (and its folder removed) when the session ends, or on any early return below.
+        let bootstrap = if term.shell_integration { integrate(&shell, &mut args, &opts.env) } else { None };
 
         let pty = portable_pty::native_pty_system();
         let pair = pty
@@ -665,7 +719,16 @@ impl PtyManager {
         cmd.cwd(&opts.cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+        // Lets programs know they run in Mini's Terminal, and that it reads the agent status protocol.
+        cmd.env("TERM_PROGRAM", "Mini");
+        cmd.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
+        cmd.env("MINI_TERMINAL", "1");
+        cmd.env("MINI_AGENT_PROTOCOL", "1");
         for (k, v) in &opts.env {
+            cmd.env(k, v);
+        }
+        // Derived from the caller's values (PATH with the bootstrap folder appended), so set after them.
+        for (k, v) in bootstrap.iter().flat_map(|(_, vars)| vars) {
             cmd.env(k, v);
         }
         let mut reader = pair
@@ -717,6 +780,11 @@ impl PtyManager {
             out: out_tx.downgrade(),
             scrollback: Mutex::new(Scrollback::default()),
             meta: Mutex::new(Meta { cwd: opts.cwd.to_string_lossy().into_owned(), ..Meta::default() }),
+            agent: Mutex::new({
+                let mut t = Tracker::default();
+                t.set_patterns(term.agent_patterns);
+                t
+            }),
             flow: Arc::new(FlowGate::default()),
             killer: Mutex::new(killer),
         });
@@ -745,11 +813,15 @@ impl PtyManager {
         }
         {
             let s = session.clone();
+            let env = env.clone();
             spawn_thread("pty-flusher", move || {
                 let mut osc = OscScanner::default();
                 while let Some(chunk) = pipe.next() {
                     let ev = osc.feed(&chunk);
                     lock(&s.meta).apply(&ev, now_ms());
+                    if !ev.marks.is_empty() {
+                        agent_step(&s, &env, |t| t.apply(&ev.marks, now_ms()));
+                    }
                     // Pause here (not in the reader) so the pipe fills and the child blocks on its write.
                     s.flow.wait(FLOW_HIGH, FLOW_LOW, FLOW_STALL, &s.exited);
                     let n = chunk.len();
@@ -774,6 +846,7 @@ impl PtyManager {
         // is written on the shared blocking pool. Without a runtime it falls back to a dedicated thread.
         {
             let s = session.clone();
+            let env = env.clone();
             let mut io = PtyIo { writer, master };
             // Only on a multi-thread runtime: a current-thread runtime whose one thread blocks (a synchronous
             // caller waiting on the terminal) would never get to run the writer task.
@@ -786,6 +859,7 @@ impl PtyManager {
                         while let Some(first) = in_rx.recv().await {
                             // Everything already queued goes down in one blocking hop.
                             let (batch, counted) = take_batch(&s.queued_input, first, &mut in_rx);
+                            note_input(&s, &env, &batch);
                             let ended = s.clone();
                             let done = tokio::task::spawn_blocking(move || {
                                 let stop = batch.into_iter().any(|m| io.apply(m, &ended.exited));
@@ -810,6 +884,7 @@ impl PtyManager {
                     spawn_thread("pty-writer", move || {
                         while let Some(first) = in_rx.blocking_recv() {
                             let (batch, counted) = take_batch(&s.queued_input, first, &mut in_rx);
+                            note_input(&s, &env, &batch);
                             let stop = batch.into_iter().any(|m| io.apply(m, &s.exited));
                             release_input(&s.queued_input, counted);
                             if stop {
@@ -845,6 +920,9 @@ impl PtyManager {
                 // Give the usual drain a chance to finish before emitting pty.exit. An open slave can
                 // keep the stream alive longer, so limit the wait for the process event only.
                 let _ = done_rx.recv_timeout(Duration::from_millis(300));
+                // Whatever ran in the terminal is over, an agent included; then its bootstrap folder can go.
+                agent_step(&s, &env, |t| t.exit(now_ms()));
+                drop(bootstrap);
                 mgr.prune();
                 let mut ev = Event::new("pty.exit", json!({ "id": s.id, "exitCode": code }));
                 if let Some(o) = &s.owner {
@@ -916,6 +994,73 @@ fn take_batch(queued: &Mutex<usize>, first: PtyInput, input: &mut mpsc::Unbounde
 fn release_input(queued: &Mutex<usize>, counted: usize) {
     let mut q = lock(queued);
     *q = q.saturating_sub(counted);
+}
+
+/// Run one tracker call and do what it asks: emit `pty.agent { id, agent }` (to the owning app, as `pty.exit` is)
+/// and/or come back when a Ctrl-C window or a held-back event is due. Emitted under the tracker's lock, so events
+/// leave in the order the states were reached.
+fn agent_step(s: &Arc<Session>, env: &Arc<dyn HostEnv>, f: impl FnOnce(&mut Tracker) -> Step) {
+    let wake_in = {
+        let mut t = lock(&s.agent);
+        let step = f(&mut t);
+        if step.emit {
+            let mut ev = Event::new("pty.agent", json!({ "id": s.id, "agent": t.agent_json() }));
+            if let Some(o) = &s.owner {
+                ev = ev.for_app(o);
+            }
+            env.emit(ev);
+        }
+        step.wake_in
+    };
+    if let Some(ms) = wake_in {
+        agent_wake_in(s.clone(), env.clone(), ms);
+    }
+}
+
+/// Come back to the tracker in `ms`. Short-lived, and at most one is pending per deadline; if the thread cannot
+/// start, the next call asks again. (Not part of [`agent_step`]: a generic function cannot spawn itself.)
+fn agent_wake_in(s: Arc<Session>, env: Arc<dyn HostEnv>, ms: u64) {
+    let _ = spawn_thread("pty-agent-timer", move || {
+        std::thread::sleep(Duration::from_millis(ms));
+        agent_step(&s, &env, |t| t.wake(now_ms()));
+    });
+}
+
+/// Tell the agent tracker about input on its way to the terminal: Ctrl-C and Enter are all it looks for.
+fn note_input(s: &Arc<Session>, env: &Arc<dyn HostEnv>, batch: &[PtyInput]) {
+    for m in batch {
+        if let PtyInput::Data(d) = m {
+            if d.iter().any(|b| matches!(b, 0x03 | b'\r' | 0x1b)) {
+                agent_step(s, env, |t| t.input(d, now_ms()));
+            }
+        }
+    }
+}
+
+/// Set up shell integration when `shell` is one with a bootstrap: its private folder and the variables to set, with
+/// `args` replaced by the ones that load it. `None` (the program starts exactly as without it) for anything else,
+/// or when the folder cannot be made.
+#[cfg(unix)]
+fn integrate(shell: &str, args: &mut Vec<String>, caller_env: &[(String, String)]) -> Option<(BootstrapDir, Vec<(String, String)>)> {
+    use crate::shell_integration::{plan, ShellKind};
+    let kind = ShellKind::of(shell)?;
+    let dir = match BootstrapDir::create(kind) {
+        Ok(dir) => dir,
+        Err(e) => {
+            tracing::warn!("shell integration skipped: {e}");
+            return None;
+        }
+    };
+    // What the shell would inherit: the caller's value if it sets one, else the Host's own.
+    let var = |name: &str| caller_env.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.clone()).or_else(|| std::env::var(name).ok());
+    let launch = plan(kind, args, dir.path(), var)?;
+    *args = launch.args;
+    Some((dir, launch.env))
+}
+
+#[cfg(not(unix))]
+fn integrate(_shell: &str, _args: &mut Vec<String>, _caller_env: &[(String, String)]) -> Option<(BootstrapDir, Vec<(String, String)>)> {
+    None
 }
 
 fn spawn_thread(name: &str, f: impl FnOnce() + Send + 'static) -> MiniResult<()> {
@@ -1147,10 +1292,14 @@ impl Capability for PtyCap {
                         env: env_pairs(&call.args)?,
                         owner: call.app_id.clone(),
                     };
+                    let term = TermOptions {
+                        shell_integration: opt_bool(&call.args, "shellIntegration").unwrap_or(false),
+                        agent_patterns: parse_patterns(&call.args).unwrap_or_default(),
+                    };
                     let env = call.env.clone();
                     let profile = env.profile_dir();
                     let ticket = mgr.spawn_ticket(&profile);
-                    let info = blocking(move || mgr.spawn_with_ticket(opts, env, profile, ticket)).await?;
+                    let info = blocking(move || mgr.spawn_with_ticket(opts, term, env, profile, ticket)).await?;
                     match (name, info["id"].as_str()) {
                         (Some(n), Some(id)) => json(mgr.rename(id, Some(&n))?),
                         _ => json(info),
@@ -1218,6 +1367,9 @@ impl Capability for PtyCap {
                 "update" => {
                     let id = id_arg(&call.args)?;
                     check_owner(mgr, &call, id)?;
+                    if let Some(patterns) = parse_patterns(&call.args) {
+                        mgr.set_agent_patterns(id, patterns)?;
+                    }
                     json(mgr.update_meta(id, opt_str(&call.args, "cwd"), opt_str(&call.args, "title"))?)
                 }
                 "snapshot" => {
@@ -1336,7 +1488,7 @@ mod meta_tests {
             owner: None,
         };
         let error = mgr
-            .spawn_with_ticket(opts, env, profile.clone(), queued)
+            .spawn_with_ticket(opts, TermOptions::default(), env, profile.clone(), queued)
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::Conflict);
         assert!(mgr.list().is_empty());

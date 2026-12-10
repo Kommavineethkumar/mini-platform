@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
+import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
+import { readStepOutput } from "../src/core/output-spill";
 import { createGoal } from "../src/core/goal";
 import { admitTriggerIdempotency, checkTriggerIdempotency, claimTriggerIdempotency } from "../src/core/bot-engine";
 import { AgentSession, runTurn } from "../src/core/loop";
 import { discardInterruptedRun, findInterruptedRuns, resumeRun } from "../src/core/resume";
-import { AgentStore, K, MemoryKv } from "../src/core/store";
+import { AgentStore, K, MemoryKv, runSummary } from "../src/core/store";
 import type { ContentBlock, Conversation, Run, RunOptions } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
@@ -122,7 +126,7 @@ describe("resuming interrupted runs", () => {
     expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ toolUseId: "call-1", isError: true, content: expect.stringContaining("Outcome unknown") });
   });
 
-  it("re-attaches a retry to the approval request the interrupted call was still waiting on", async () => {
+  it.each([0, 500])("re-attaches the original approval after %i newer runs", async (newer) => {
     const waiting = deferred();
     const release = deferred();
     const p = new FakePlatform({
@@ -137,6 +141,7 @@ describe("resuming interrupted runs", () => {
     const disk = cloneStore(p.store);
     const before = await new AgentStore(disk).getRun(runId);
     expect(before?.status).toBe("waiting");
+    if (!before?.resume) throw new Error("Expected the waiting run with its resume record");
     expect(before?.steps.find((step) => step.toolUseId === "call-1")).toMatchObject({ status: "waiting", request: "req_original" });
     release.resolve();
     await original;
@@ -145,7 +150,22 @@ describe("resuming interrupted runs", () => {
     p.invocations = [];
     p.waits = [];
     p.script = [[text("Finished after resume."), done()]];
-    expect((await findInterruptedRuns(new AgentStore(disk), before!.resume!.heartbeatAt + 30_001)).map((run) => run.id)).toEqual([runId]);
+    const reopened = new AgentStore(disk);
+    if (newer) {
+      const bulk: Conversation = { id: "newer-runs", title: "Newer runs", createdAt: 1, updatedAt: 1, items: [], history: [] };
+      await reopened.saveConversation(bulk);
+      for (let i = 1; i <= newer; i++) {
+        await reopened.saveRun({ ...before, id: `newer-${i}`, conversationId: bulk.id,
+          startedAt: before.startedAt + i, status: "done", resume: undefined });
+      }
+      const recent = await reopened.listRuns();
+      expect(recent).toHaveLength(newer);
+      expect(recent.some(run => run.id === runId)).toBe(false);
+    }
+    const now = before.resume.heartbeatAt + 30_001;
+    expect((await findInterruptedRuns(reopened, now)).map((run) => run.id)).toEqual([runId]);
+    expect(await findInterruptedRuns(new AgentStore(disk), now)).toEqual([]);
+    if (newer) expect(await reopened.listRuns()).toHaveLength(newer);
     p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
     p.waitImpl = () => ({ status: "allowed", execution: "not_run" });
     p.invokeImpl = () => ({ status: "ok", output: "approved output" });
@@ -758,3 +778,127 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it.skipIf(!process.env.MINI_P774_HOST)("reopens older Agent history and lets only one client resume the original approval after restart", async () => {
+  const { MINI_P774_HOST: binary, MINI_P774_HOST_SHA256: hostHash, MINI_P774_APP_SHA256: appHash } = process.env;
+  if (!binary || !/^[a-f0-9]{64}$/.test(appHash ?? "") ||
+      createHash("sha256").update(await readFile(binary)).digest("hex") !== hostHash) {
+    throw new Error("Expected a checksum-pinned disposable Host and Agent package.");
+  }
+  const app = "dev.mini.agent";
+  const fixture = await guardedHostFixture(binary, app, (code, message, status) => Object.assign(new Error(message), { code, status }));
+  type Host = Awaited<ReturnType<typeof fixture.open>>;
+  const verify = async (host: Host) => {
+    expect(await host.shell("GET", `/apps/${app}`)).toMatchObject({ id: app, sha256: appHash, firstParty: true, enabled: true });
+    expect(await host.shell("GET", "/models/providers")).toEqual([]);
+    const workspace = (await host.shell("GET", "/contexts")).active.workspace as string;
+    expect(workspace.startsWith("local:")).toBe(true);
+    return workspace;
+  };
+  const openStore = async (host: Host, workspace: string) => {
+    const guarded = await host.appKv();
+    return new AgentStore({
+      get: (key) => guarded.get(key, workspace),
+      compareExchange: (key, expected, replacement) => guarded.compareExchange(key, expected, replacement, workspace),
+      set: async (key, value) => { await host.appRequest("POST", "/cap/storage.kv/setGuarded", { key, value, expectedWorkspace: workspace }); },
+      delete: async (key) => { await host.appRequest("POST", "/cap/storage.kv/deleteGuarded", { key, expectedWorkspace: workspace }); },
+    });
+  };
+  const finished: Run = { id: "old-answer", conversationId: "answer-chat", title: "Earlier answer", prompt: "Fixture question", status: "done",
+    startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25, steps: [{ id: "step", kind: "tool", title: "Read", status: "ok", startedAt: 1, outputRef: "out:old-answer:step" }],
+    segments: [{ type: "text", text: "The original answer." }], tokens: { inputTokens: 0, outputTokens: 0 }, grantsUsed: [], sources: [], origin: "ui" };
+  try {
+    const entered = deferred(), release = deferred();
+    const platform = new FakePlatform({
+      actions: [action("files.change.v1", "local")],
+      script: [[tool("call-1", "files__change__v1", { text: "fixture work" }), done("tool_use")], [text("Finished."), done()]],
+      invoke: () => ({ status: "pending", request: "fixture-original-approval", expiresAt: Date.now() + 60_000, invocation: "" }),
+    });
+    platform.waitImpl = async () => { entered.resolve(); await release.promise; return { status: "denied" }; };
+    let waitingId = "";
+    const original = runTurn(platform, { text: "Fixture approval", options: opts(), onRun: run => { waitingId = run.id; } });
+    await entered.promise;
+    const snapshot = new AgentStore(cloneStore(platform.store));
+    release.resolve();
+    await original;
+    const waiting = await snapshot.getRun(waitingId);
+    if (!waiting?.resume || waiting.status !== "waiting") throw new Error("Expected the original waiting checkpoint.");
+    const waitingChat = await snapshot.getConversation(waiting.conversationId);
+    if (!waitingChat) throw new Error("Expected the original waiting chat.");
+    const fixtureRun = (i: number): Run => ({ ...finished, id: `newer-${i}`, conversationId: "recent-fixture",
+      startedAt: waiting.startedAt + i, steps: [], segments: [] });
+    const host = await fixture.open();
+    const install = await host.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: app }, trustFirstParty: true });
+    if (install.status === "review") await host.shell("POST", "/apps/install/confirm", { reviewId: install.review.id, grants: ["storage.kv"] });
+    const workspace = await verify(host);
+    const first = await openStore(host, workspace);
+    await first.saveConversation({ id: finished.conversationId, title: finished.title, createdAt: finished.startedAt, updatedAt: finished.startedAt,
+      items: [{ kind: "run", id: "saved-message", runId: finished.id, at: finished.startedAt }], history: [], lastRunId: finished.id, lastStatus: "done" });
+    await first.saveConversation(waitingChat, { raw: true });
+    await first.saveRun(finished);
+    await first.saveRun(waiting);
+    await first.kv.set("out:old-answer:step", "The original full output.");
+    await first.kv.set(K.runIndex, [...Array.from({ length: 498 }, (_, i) => runSummary(fixtureRun(i + 1))).reverse(), runSummary(waiting), runSummary(finished)]);
+    await first.saveRun(fixtureRun(499));
+    await first.saveRun(fixtureRun(500));
+    expect((await first.listRuns()).map(r => r.id)).not.toContain(finished.id);
+
+    const next = await fixture.restart();
+    expect(next.pid).not.toBe(host.pid);
+    expect(await verify(next)).toBe(workspace);
+    const restored = await openStore(next, workspace);
+    const recent = await restored.listRuns();
+    expect(recent).toHaveLength(500);
+    expect(recent.map(r => r.id)).not.toContain(waiting.id);
+    expect((await restored.getConversation(finished.conversationId))?.items[0]).toMatchObject({ runId: finished.id });
+    expect((await restored.getRun(finished.id))?.segments).toEqual(finished.segments);
+    expect((await readStepOutput(restored.kv, "out:old-answer:step"))?.text).toBe("The original full output.");
+    const expired = waiting.resume.heartbeatAt + 30_001;
+    expect((await findInterruptedRuns(restored, expired)).map(r => r.id)).toEqual([waiting.id]);
+    expect(await findInterruptedRuns(restored, expired)).toEqual([]);
+    expect(await restored.getRun(waiting.id)).toMatchObject({ status: "interrupted", resume: { generation: waiting.resume.generation + 1 } });
+
+    const ready = deferred();
+    let contenders = 0;
+    const scriptedClient = async () => {
+      const adapter = (await openStore(next, workspace)).kv;
+      if (!adapter.compareExchange) throw new Error("Expected a store with compare-and-swap");
+      const cas = adapter.compareExchange.bind(adapter);
+      const scripted = Object.assign(new FakePlatform({
+        actions: [action("files.change.v1", "local")],
+        script: [[text("Completed after restarting."), done()]],
+        invoke: () => ({ status: "ok", output: "fixture approved output" }),
+      }), { store: {
+        ...adapter,
+        async compareExchange(key: string, expected: unknown, replacement: unknown) {
+          if (key === K.run(waiting.id) && (expected as Run | null)?.status === "interrupted") {
+            if (++contenders === 2) ready.resolve();
+            await ready.promise;
+          }
+          return cas(key, expected, replacement);
+        },
+      } });
+      scripted.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+      scripted.waitImpl = () => ({ status: "allowed", execution: "not_run" });
+      return scripted;
+    };
+    const clients = await Promise.all([scriptedClient(), scriptedClient()]);
+    const results = await Promise.allSettled(clients.map(client => resumeRun(client, waiting.id)));
+    const winner = results.findIndex(result => result.status === "fulfilled");
+    expect(contenders).toBe(2);
+    expect(winner).toBeGreaterThanOrEqual(0);
+    expect(results[winner]).toMatchObject({ status: "fulfilled", value: { run: { id: waiting.id, status: "done" } } });
+    expect(results[1 - winner]).toMatchObject({ status: "rejected", reason: { message: "Another owner already took this run." } });
+    expect(clients[winner].waits).toEqual(["fixture-original-approval"]);
+    expect(clients[winner].invocations).toHaveLength(1);
+    expect(clients[winner].requests).toHaveLength(1);
+    expect(clients[1 - winner].waits).toEqual([]);
+    expect(clients[1 - winner].invocations).toEqual([]);
+    expect(clients[1 - winner].requests).toEqual([]);
+    expect((await restored.getConversation(waiting.conversationId))?.lastStatus).toBe("done");
+    await expect(resumeRun(clients[winner], waiting.id)).rejects.toThrow("This run is not available to resume.");
+    expect(clients[winner].invocations).toHaveLength(1);
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);

@@ -329,6 +329,16 @@ fn only_toasts_marked_deliver_are_candidates() {
 }
 
 #[test]
+fn a_new_mini_version_is_one_notification_that_opens_about() {
+    let t = Tracker::default();
+    let c = t.app_update(&ev("app.update.available", T0, json!({"version": "0.2.0", "url": "https://example.test/x"}))).unwrap();
+    assert_eq!((c.source, c.app_id.as_deref(), c.key.as_str()), (Source::Update, None, "update:0.2.0"));
+    assert_eq!(c.route.view_open(), json!({"appId": "core", "viewId": "settings", "params": {"section": "about"}}));
+    assert_eq!(render(Level::Glance, &c, 1).1, "A new version of Mini is available");
+    assert!(t.app_update(&ev("app.update.available", T0, json!({}))).is_none());
+}
+
+#[test]
 fn high_and_urgent_activities_are_candidates_but_not_recordings() {
     let mut t = Tracker::default();
     assert!(t.activity(&start("a", "agent", "normal", T0), &names).is_empty());

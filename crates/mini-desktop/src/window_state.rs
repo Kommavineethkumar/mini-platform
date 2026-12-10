@@ -128,6 +128,10 @@ pub struct WindowState {
     pub y: Option<f64>,
     #[serde(default)]
     pub maximized: bool,
+    /// The window was in (macOS) full screen. `x`, `y`, `width` and `height` stay the frame from before it, so leaving full
+    /// screen after a restart lands on a sensible size. Files written before this existed load as `false`.
+    #[serde(default)]
+    pub fullscreen: bool,
     /// The environment the window showed (`None`: the running host). Files written before environments existed
     /// have no such field and load as local; an id of the wrong shape loads as local too.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_environment")]
@@ -136,7 +140,7 @@ pub struct WindowState {
 
 impl Default for WindowState {
     fn default() -> Self {
-        WindowState { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, x: None, y: None, maximized: false, environment: None }
+        WindowState { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, x: None, y: None, maximized: false, fullscreen: false, environment: None }
     }
 }
 
@@ -339,6 +343,45 @@ impl WindowState {
         }
         self
     }
+}
+
+/// How long the main window, built hidden, waits for the page to say its first frame is on screen before it appears anyway
+/// (a page that failed to load or a script that threw never says it).
+pub const FIRST_PAINT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// The first appearance of the main window: it shows when the page's first frame is painted (the shell's `firstPaint`
+/// message) or, failing that, when [`FIRST_PAINT_TIMEOUT`] has run out; and if the last session ended in full screen it then
+/// enters full screen (macOS: a hidden window does not take native full screen well, so only after it is shown).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reveal {
+    deadline: std::time::Instant,
+    fullscreen: bool,
+}
+
+impl Reveal {
+    pub fn new(now: std::time::Instant, saved: &WindowState) -> Reveal {
+        Reveal { deadline: now + FIRST_PAINT_TIMEOUT, fullscreen: restores_fullscreen(saved) }
+    }
+
+    /// When the safety timeout is due (a wake-up for the event loop).
+    pub fn deadline(&self) -> std::time::Instant {
+        self.deadline
+    }
+
+    /// Whether the window should show now, given the page said so (`painted`) or time has passed.
+    pub fn due(&self, painted: bool, now: std::time::Instant) -> bool {
+        painted || now >= self.deadline
+    }
+
+    /// Whether to enter full screen once the window is shown.
+    pub fn fullscreen(&self) -> bool {
+        self.fullscreen
+    }
+}
+
+/// Whether a start with `saved` brings the window back in full screen: only on macOS, whose full screen is a Space of its own.
+pub fn restores_fullscreen(saved: &WindowState) -> bool {
+    cfg!(target_os = "macos") && saved.fullscreen
 }
 
 /// The width of a window shrunk to the strip: what the shell asked for (else the default), at least
@@ -555,7 +598,7 @@ pub fn place_pop(saved: Option<WindowState>, anchor: Option<(f64, f64)>, open: u
     let min = (POP_MIN_WIDTH, POP_MIN_HEIGHT);
     let default = (POP_DEFAULT_WIDTH, POP_DEFAULT_HEIGHT);
     let remembered_pos = saved.is_some_and(|s| s.x.is_some() && s.y.is_some());
-    let base = saved.unwrap_or(WindowState { width: default.0, height: default.1, x: None, y: None, maximized: false, environment: None });
+    let base = saved.unwrap_or(WindowState { width: default.0, height: default.1, x: None, y: None, maximized: false, fullscreen: false, environment: None });
     let mut s = base.sanitized_with(monitors, min, default);
     if monitors.is_empty() {
         return s;
@@ -704,7 +747,7 @@ mod tests {
             view_id: "main".into(),
             params: Some(serde_json::json!({ "note": "n_1" })),
             title: "Notes".into(),
-            geometry: WindowState { width: 700.0, height: 500.0, x, y, maximized: false, environment: None },
+            geometry: WindowState { width: 700.0, height: 500.0, x, y, maximized: false, fullscreen: false, environment: None },
         }
     }
 
@@ -883,7 +926,7 @@ mod tests {
     #[test]
     fn round_trips_through_the_profile_dir() {
         let dir = tempfile::tempdir().unwrap();
-        let s = WindowState { width: 1400.0, height: 900.0, x: Some(40.0), y: Some(30.0), maximized: true, environment: None };
+        let s = WindowState { width: 1400.0, height: 900.0, x: Some(40.0), y: Some(30.0), maximized: true, fullscreen: false, environment: None };
         s.save(dir.path());
         assert_eq!(WindowState::load(dir.path()), s);
         assert!(dir.path().join("window.json").exists());
@@ -903,15 +946,15 @@ mod tests {
 
     #[test]
     fn sizes_respect_the_minimum() {
-        let s = WindowState { width: 300.0, height: 100.0, x: None, y: None, maximized: false, environment: None }.sanitized(&[SCREEN]);
+        let s = WindowState { width: 300.0, height: 100.0, x: None, y: None, maximized: false, fullscreen: false, environment: None }.sanitized(&[SCREEN]);
         assert_eq!((s.width, s.height), (MIN_WIDTH, MIN_HEIGHT));
-        let s = WindowState { width: f64::NAN, height: 1e9, x: None, y: None, maximized: false, environment: None }.sanitized(&[SCREEN]);
+        let s = WindowState { width: f64::NAN, height: 1e9, x: None, y: None, maximized: false, fullscreen: false, environment: None }.sanitized(&[SCREEN]);
         assert_eq!((s.width, s.height), (DEFAULT_WIDTH, 16_000.0));
     }
 
     #[test]
     fn saved_positions_clamp_to_current_monitors() {
-        let on = WindowState { width: 1200.0, height: 800.0, x: Some(100.0), y: Some(50.0), maximized: false, environment: None };
+        let on = WindowState { width: 1200.0, height: 800.0, x: Some(100.0), y: Some(50.0), maximized: false, fullscreen: false, environment: None };
         assert_eq!(on.sanitized(&[SCREEN]).x, Some(100.0));
         // the monitor it was on is gone
         let off = WindowState { x: Some(4000.0), ..on };
@@ -930,7 +973,7 @@ mod tests {
 
     #[test]
     fn degenerate_monitors_and_oversized_windows_are_sanitized() {
-        let saved = WindowState { width: 8_000.0, height: 5_000.0, x: Some(900.0), y: Some(700.0), maximized: false, environment: None };
+        let saved = WindowState { width: 8_000.0, height: 5_000.0, x: Some(900.0), y: Some(700.0), maximized: false, fullscreen: false, environment: None };
         let s = saved.sanitized(&[(f64::NAN, 0.0, 100.0, 100.0), (0.0, 0.0, 800.0, 600.0)]);
         assert_eq!((s.width, s.height, s.x, s.y), (800.0, 600.0, Some(0.0), Some(0.0)));
         let no_screens = saved.sanitized(&[(0.0, 0.0, 0.0, 100.0)]);
@@ -972,7 +1015,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(PopStates::load(dir.path()).is_empty());
         let mut p = PopStates::default();
-        let s = WindowState { width: 700.0, height: 500.0, x: Some(10.0), y: Some(20.0), maximized: false, environment: None };
+        let s = WindowState { width: 700.0, height: 500.0, x: Some(10.0), y: Some(20.0), maximized: false, fullscreen: false, environment: None };
         p.set(&pop_key("dev.mini.notes", "main"), s);
         p.save(dir.path());
         assert_eq!(PopStates::load(dir.path()).get("dev.mini.notes/main"), Some(s));
@@ -1010,7 +1053,7 @@ mod tests {
 
     #[test]
     fn a_remembered_pop_out_comes_back_where_it_was_unless_that_is_gone() {
-        let saved = WindowState { width: 640.0, height: 480.0, x: Some(300.0), y: Some(200.0), maximized: false, environment: None };
+        let saved = WindowState { width: 640.0, height: 480.0, x: Some(300.0), y: Some(200.0), maximized: false, fullscreen: false, environment: None };
         let w = place_pop(Some(saved), Some((0.0, 0.0)), 3, &[SCREEN]);
         assert_eq!((w.width, w.height, w.x, w.y), (640.0, 480.0, Some(300.0), Some(200.0)));
         // its monitor was unplugged: keep the window on the remaining display
@@ -1050,5 +1093,43 @@ mod tests {
         assert_eq!((mw, mh), (320.0, 380.0));
         assert_eq!(mx, 1440.0 - 320.0 - 8.0, "clamped to right edge of work area");
         assert_eq!(my, 30.0, "positioned just below tray click rect");
+    }
+
+    #[test]
+    fn fullscreen_loads_false_from_an_old_file_and_round_trips() {
+        let old: WindowState = serde_json::from_str(r#"{"width":1000.0,"height":700.0,"x":10.0,"y":20.0,"maximized":true}"#).unwrap();
+        assert!(!old.fullscreen && old.maximized);
+        let s = WindowState { width: 1000.0, height: 700.0, x: Some(10.0), y: Some(20.0), maximized: false, fullscreen: true, environment: None };
+        let back: WindowState = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+    }
+
+    #[test]
+    fn fullscreen_keeps_the_frame_from_before_it_through_sanitizing() {
+        let s = WindowState { width: 1100.0, height: 750.0, x: Some(50.0), y: Some(40.0), maximized: false, fullscreen: true, environment: None }.sanitized(&[SCREEN]);
+        assert!(s.fullscreen);
+        assert_eq!((s.width, s.height, s.x, s.y), (1100.0, 750.0, Some(50.0), Some(40.0)));
+    }
+
+    #[test]
+    fn reveal_waits_for_the_page_or_the_timeout() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let r = Reveal::new(t0, &WindowState::default());
+        assert!(!r.due(false, t0));
+        assert!(!r.due(false, t0 + FIRST_PAINT_TIMEOUT - Duration::from_millis(1)));
+        assert!(r.due(true, t0));
+        assert!(r.due(false, t0 + FIRST_PAINT_TIMEOUT));
+        assert_eq!(r.deadline(), t0 + FIRST_PAINT_TIMEOUT);
+        assert!(!r.fullscreen());
+    }
+
+    #[test]
+    fn reveal_enters_fullscreen_only_where_it_is_restored() {
+        let saved = WindowState { fullscreen: true, ..WindowState::default() };
+        let r = Reveal::new(std::time::Instant::now(), &saved);
+        assert_eq!(r.fullscreen(), cfg!(target_os = "macos"));
+        assert_eq!(restores_fullscreen(&saved), cfg!(target_os = "macos"));
+        assert!(!restores_fullscreen(&WindowState::default()));
     }
 }

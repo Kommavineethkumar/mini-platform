@@ -14,6 +14,7 @@ import { Markdown } from "./markdown";
 
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 import { inShell } from "./common";
+import { SurfaceCard } from "./SurfaceCard";
 import { AskCard, Composer, NoModels, RequestCard, StatusPill, StepsBlock, openRun, openView, useCtl } from "./parts";
 
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
@@ -144,6 +145,7 @@ export function Panel({ c }: { c: Controller }) {
                 <StatusPill status={run.status} />
               </div>
               {tools.length > 0 && <StepsBlock steps={tools} run={run} c={c} compact />}
+              {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
               {waiting && (waiting.virtual === "ask" ? <AskCard key={waiting.id} step={waiting} c={c} /> : <RequestCard key={waiting.id} step={waiting} c={c} />)}
               <Card style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
                 <div class="cap">Allowed for this task</div>

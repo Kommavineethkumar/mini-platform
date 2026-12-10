@@ -8,19 +8,26 @@ const origins = vi.fn();
 const overlay = vi.fn();
 const stored = vi.fn();
 vi.mock("../webview", () => ({ wv: { origins, overlay, stored } }));
-const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], calls: [] as [string, string, boolean][] }));
+const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], every: [] as [string, string, boolean][], calls: [] as [string, string, boolean][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
 vi.mock("../xrayCuts", async () => {
   const { signal } = await import("@preact/signals");
   return {
     cuts: signal({}),
     privateCuts: signal({}),
+    paused: signal([]),
+    privatePaused: signal([]),
+    everywhere: signal([]),
+    privateEverywhere: signal([]),
     cutUnsupported: signal(new Set()),
-    cutsForPage: () => ({ page: cutState.page, sites: cutState.sites, isPrivate: false }),
+    cutsForPage: () => ({ page: cutState.page, sites: cutState.sites, isPrivate: cutState.isPrivate, paused: cutState.paused, pausedOutside: cutState.pausedOutside, everywhere: cutState.everywhere, everywhereOutside: cutState.everywhereOutside, spared: cutState.spared }),
+    setEverywhere: (id: string, site: string, on: boolean) => { cutState.every.push([id, site, on]); },
+    setPaused: (id: string, on: boolean) => { cutState.pauses.push([id, on]); },
+    reloadPage: async (id: string) => { cutState.reloads.push(id); },
     setCut: (id: string, site: string, cut: boolean) => { cutState.calls.push([id, site, cut]); },
     setCuts: (id: string, sites: string[], cut: boolean) => { for (const site of sites) cutState.calls.push([id, site, cut]); },
   };
 });
-const { XraySection, XRAY_FIRST } = await import("./XraySection");
+const { XraySection, XRAY_FIRST, cutNote, sparedNote } = await import("./XraySection");
 
 let root: HTMLElement;
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -167,5 +174,73 @@ describe("X-ray in site information", () => {
     expect(top[1].textContent).toContain("ytimg.com");
     expect([...top[1].querySelectorAll("button")].find((b) => b.textContent === "Cut")?.getAttribute("title")).toContain("Google also runs youtube.com, so this may break the page.");
     cutState.page = "";
+  });
+
+  it("pauses the cuts for this site on a press, keeping the list, then resumes them; Reload reloads this page", async () => {
+    cutState.page = "news.test"; cutState.sites = ["ads.test", "px.test"]; cutState.paused = false; cutState.pauses = []; cutState.reloads = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [] });
+    await show();
+    const part = () => root.querySelector(".xray-cut") as HTMLElement;
+    const btn = (label: string) => [...part().querySelectorAll("button")].find((b) => b.textContent === label);
+    expect(part().textContent).toContain("Cut on news.test");
+    expect(part().textContent).toContain(cutNote("news.test", false, false));
+    expect(btn("Resume cuts")).toBeUndefined();
+    await act(async () => { btn("Pause cuts")?.click(); });
+    expect(cutState.pauses).toEqual([["wv_1", true]]);
+    await act(async () => { btn("Reload")?.click(); });
+    expect(cutState.reloads).toEqual(["wv_1"]);
+
+    cutState.paused = true;
+    render(null, root);
+    await show();
+    expect(part().classList.contains("paused")).toBe(true);
+    expect(part().textContent).toContain("Cut on news.test, paused");
+    expect(part().textContent).toContain("Paused: pages of news.test load from these sites again. The list stays for when you resume.");
+    expect([...part().querySelectorAll("li")].map((li) => li.firstElementChild?.textContent), "the list stays, with Uncut").toEqual(["ads.test", "px.test"]);
+    expect(btn("Pause cuts")).toBeUndefined();
+    await act(async () => { btn("Resume cuts")?.click(); });
+    expect(cutState.pauses.at(-1)).toEqual(["wv_1", false]);
+
+    cutState.pausedOutside = true;
+    render(null, root);
+    await show();
+    expect(btn("Resume cuts"), "a private tab can't resume a pause saved from a regular tab").toBeUndefined();
+    expect(part().textContent).toContain("Resume from a regular tab.");
+    expect(btn("Reload")).toBeDefined();
+    cutState.page = ""; cutState.sites = []; cutState.paused = false; cutState.pausedOutside = false;
+  });
+
+  it("cuts a cut site on every site on a press, lists those with their own Uncut, and says which this company's pages spare", async () => {
+    cutState.page = "news.test"; cutState.sites = ["px.test"]; cutState.everywhere = ["doubleclick.net"]; cutState.every = []; cutState.calls = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://doubleclick.net", 4), o("https://ads.test", 2)] });
+    await show();
+    const part = () => root.querySelector(".xray-cut") as HTMLElement;
+    const inPart = (label: string) => [...part().querySelectorAll("button")].filter((b) => b.textContent === label);
+    expect(rows().find((r) => r?.startsWith("Google")), "a site cut on every site offers no Cut in the list above").not.toContain("Cut");
+    expect(part().querySelector(".xray-everywhere")?.textContent).toContain("doubleclick.net · Google, ads");
+    expect(part().textContent).toContain("Cut on every site");
+    expect(inPart("Cut everywhere"), "only this site's own cuts can be cut everywhere").toHaveLength(1);
+    expect(inPart("Cut everywhere")[0].title).toBe("Cut px.test on every site, not just news.test");
+    await act(async () => { inPart("Cut everywhere")[0].click(); });
+    expect(cutState.every).toEqual([["wv_1", "px.test", true]]);
+    expect(cutState.calls, "nothing else changes").toEqual([]);
+    await act(async () => { (part().querySelector(".xray-everywhere button") as HTMLButtonElement).click(); });
+    expect(cutState.every.at(-1)).toEqual(["wv_1", "doubleclick.net", false]);
+
+    render(null, root);
+    cutState.isPrivate = true; cutState.everywhereOutside = ["doubleclick.net"];
+    await show();
+    expect(part().querySelector(".xray-everywhere button"), "a private tab can't lift a saved one").toBeNull();
+    expect(part().querySelector(".xray-everywhere")?.textContent).toContain("Uncut from a regular tab");
+    expect(inPart("Cut everywhere")[0].title).toBe("Cut px.test on every site in private tabs, until the Browser closes");
+
+    render(null, root);
+    cutState.page = "youtube.com"; cutState.sites = []; cutState.everywhere = []; cutState.everywhereOutside = []; cutState.isPrivate = false; cutState.spared = ["doubleclick.net"];
+    await show();
+    expect(part().textContent).toContain("doubleclick.net isn't cut here: Google runs it and youtube.com.");
+    expect(inPart("Pause cuts"), "nothing is cut here, so nothing to pause").toHaveLength(0);
+    expect(sparedNote("youtube.com", ["doubleclick.net", "google-analytics.com"])).toBe("doubleclick.net and google-analytics.com aren't cut here: Google runs them and youtube.com.");
+    expect(sparedNote("news.test", [])).toBe("");
+    cutState.page = ""; cutState.spared = [];
   });
 });

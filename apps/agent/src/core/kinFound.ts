@@ -2,7 +2,8 @@
 //
 // The Browser publishes a tab the Agent opened with a `found` link to the chat whose run opened it, so the sidebar's mark
 // reads "Found by Ring buffers chat" and pulling the chat's thread lights its tabs. The Agent says which chat, ids only, on
-// `browser.navigate.v1` (`kinFrom`, filled in by the guard, never by the model); the host stamps who the caller is.
+// `browser.navigate.v1` (`kinFrom`, filled in by the guard, never by the model); the host stamps who the caller is. The same
+// chat goes on `notes.create.v1`, so Notes publishes a note a run created as `made` by it ("Made by Ring buffers chat").
 import { runMayShare } from "./run-card";
 import type { Run } from "./types";
 

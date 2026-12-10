@@ -5,6 +5,7 @@
 // Magnetic layout (docs/design/magnetic-layout-and-runtimes.md § 3): grips rest on detents (25 / 33 / 50 / 67 / 75 %)
 // with catch/release hysteresis (Alt bypasses), a dragged pane can be inserted between columns, swapped, docked or
 // torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
+import { fastUse } from "../state/firstHints";
 import { PaneRim, rimLabel } from "./Rim";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../state/focusDimSignals";
 import "./focusDim.css";
@@ -44,6 +45,7 @@ import { Commons } from "./Commons";
 import { deskHourOn } from "../state/deskHourStore";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
 import { dividerSeams, dockNames, dockSeam, seamReach } from "../state/seamDivider";
+import { publishSeamLayout } from "../state/seamQuote";
 import { seamDragFrom } from "../state/seamsCrossed";
 // Living seams (labs): what the Agent changes in or reads from the app of another pane is a crossing too (listens only with the lab on).
 import "../state/seamsAgent";
@@ -389,6 +391,8 @@ function TabDropZone({ target, label }: { target: TabDropTarget; label: string }
       const request = tabDropRequest(layout.value, tab, target);
       if (!request) return;
       openView(request);
+      // A tab dragged to the edge is the gesture first-run hints teach for a split (state/firstHints.ts).
+      if ("index" in target) fastUse("split");
       // Living seams (labs): a tab moved onto another pane is a crossing; a no-op with the lab off.
       const seam = tabDropSeam(tab, "instance" in target ? target.instance : undefined);
       if (seam) recordSeam(seam);
@@ -742,6 +746,9 @@ export function Panes() {
     : {};
   // The drag glow: while a pane's frame drags something, the seams a drop from it could cross are lit.
   const reach = seamsOn ? seamReach(seamDragFrom.value, slots.slice(0, vis), dock ?? null, dockAbove) : null;
+  // Quote the selection (state/seamQuote.ts): the Lasso card learns which panes sit across a seam from the selection's.
+  useEffect(() => { publishSeamLayout(seamsOn ? { slots: slots.slice(0, vis), dock: dock ?? null, above: dockAbove } : null); });
+  useEffect(() => () => publishSeamLayout(null), []);
 
   return (
     <>

@@ -5,16 +5,18 @@
 // Guarded so importing the kit never touches a missing or stubbed DOM (tests, workers, SSR).
 import { platformKind, type PlatformKind } from "./platform";
 
-/** "default" (Google Sans), "system" (the OS interface font), or the name of an installed family from {@link FONT_FAMILIES}. */
+/** "default" (the OS interface font), "google" (Google Sans), or the name of an installed family from {@link FONT_FAMILIES}. */
 export type TextFont = string;
 
-/** The face Mini ships with. */
-export const DEFAULT_FONT_NAME = "Google Sans";
+/** The face Mini ships with, offered in Settings as an explicit choice. */
+export const WEB_FONT_NAME = "Google Sans";
 
-/** The system stack: what tokens.css falls back to after the bundled face. */
+/** The system stack: the token's own value and the default. */
 const SYSTEM_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 /** The token's own value, kept in step with `--sans` in tokens.css (textFont.test.ts checks the two agree). */
-export const DEFAULT_STACK = `"Google Sans", "Product Sans", ${SYSTEM_STACK}`;
+export const DEFAULT_STACK = SYSTEM_STACK;
+/** The bundled face ahead of the system stack. Only this stack makes the page fetch the web font. */
+export const WEB_FONT_STACK = `"Google Sans", "Product Sans", ${SYSTEM_STACK}`;
 
 /**
  * Families offered when this device has them. A web view cannot list the installed fonts, so each of these is probed
@@ -34,23 +36,32 @@ export function systemFontName(p: PlatformKind = platformKind()): string | null 
 }
 
 const KEY = "mini.textFont";
-const isFont = (v: unknown): v is TextFont => v === "default" || v === "system" || (typeof v === "string" && FONT_FAMILIES.includes(v));
+const isFont = (v: unknown): v is TextFont => v === "default" || v === "google" || v === "system" || (typeof v === "string" && FONT_FAMILIES.includes(v));
 
 function store(): Storage | undefined {
   try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
 }
+/**
+ * A stored value as it is read now. Before the system font became the default, "default" was stored for Google Sans and
+ * "system" for the system font; both were explicit choices, so "default" reads as Google Sans and "system" as the default.
+ * The default itself is stored as nothing, so a stored "default" can only be the old one.
+ */
+export function readFont(v: unknown): TextFont | null {
+  if (!isFont(v)) return null;
+  return v === "default" ? "google" : v === "system" ? "default" : v;
+}
 function stored(): TextFont | null {
-  try { const v = JSON.parse(store()?.getItem(KEY) ?? "null"); return isFont(v) ? v : null; } catch { return null; }
+  try { return readFont(JSON.parse(store()?.getItem(KEY) ?? "null")); } catch { return null; }
 }
 
 /** The `--sans` value for a font, or null for the default (the token's own value then stands). */
 export function fontStackOf(font: TextFont): string | null {
-  if (font === "system") return SYSTEM_STACK;
-  if (font !== "default" && FONT_FAMILIES.includes(font)) return `"${font}", ${DEFAULT_STACK}`;
+  if (font === "google") return WEB_FONT_STACK;
+  if (FONT_FAMILIES.includes(font)) return `"${font}", ${SYSTEM_STACK}`;
   return null;
 }
 
-/** The stored font ("default" when nothing was picked). */
+/** The stored font ("default" when nothing was picked: the system font). */
 export function getTextFont(): TextFont {
   return stored() ?? "default";
 }
@@ -67,10 +78,10 @@ export function applyTextFont(font: TextFont, doc: Document | undefined = typeof
   for (const f of listeners) f(stack === null ? "default" : font);
 }
 
-/** Store and apply a font. Anything not offered is stored as the default. */
+/** Store and apply a font. Anything not offered is the default, which is stored as nothing. */
 export function setTextFont(font: TextFont): void {
-  const next = isFont(font) ? font : "default";
-  try { store()?.setItem(KEY, JSON.stringify(next)); } catch { /* private mode */ }
+  const next = font !== "default" && fontStackOf(font) !== null ? font : "default";
+  try { if (next === "default") store()?.removeItem(KEY); else store()?.setItem(KEY, JSON.stringify(next)); } catch { /* private mode */ }
   applyTextFont(next);
 }
 
@@ -101,7 +112,7 @@ export function fontInstalled(family: string, doc: Document | undefined = typeof
 export interface FontOption { readonly value: TextFont; readonly label: string }
 
 /**
- * What Settings lists: Google Sans (Default), the system font by name, then the offered families this device has.
+ * What Settings lists: the system font by name (Default), Google Sans, then the offered families this device has.
  * `current` is always listed, so a stored choice that is no longer installed still shows as selected. The system
  * font's own family is not listed twice.
  */
@@ -109,8 +120,8 @@ export function fontOptions(current: TextFont = getTextFont(), installed: (famil
   const system = systemFontName(p);
   const families = FONT_FAMILIES.filter((f) => f !== system && (f === current || installed(f)));
   return [
-    { value: "default", label: `${DEFAULT_FONT_NAME} (Default)` },
-    { value: "system", label: system ? `${system} (System)` : "System font" },
+    { value: "default", label: system ? `${system} (Default)` : "System font (Default)" },
+    { value: "google", label: WEB_FONT_NAME },
     ...families.map((f) => ({ value: f, label: f })),
   ];
 }
@@ -126,7 +137,7 @@ function init(): void {
       if (e.key !== KEY) return;
       let v: unknown = null;
       try { v = JSON.parse(e.newValue ?? "null"); } catch { /* not ours */ }
-      applyTextFont(isFont(v) ? v : "default");
+      applyTextFont(readFont(v) ?? "default");
     });
   } catch { /* no usable DOM: the font is applied when the shell calls setTextFont */ }
 }

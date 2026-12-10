@@ -2894,6 +2894,730 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   ? opens with focus in the field, Escape closes and gives focus back to More, keys typed in the field do nothing in the Reader,
   ? in another field opens nothing, More → Keyboard shortcuts, the query empty again on reopening).
 
+## Flow ONB-22: First-run hints (`start.html#flow=ONB-22`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was right): no hint, coachmark or seen state. Rehearsal (labs.rehearse, off by
+  default) offers "the faster way next time" inside its own list, which is not this flow.
+- Built: the first time the person opens or closes the sidebar with the top bar's button, splits with the top bar's 2 or 3
+  pane buttons or a theme frame's split button, or opens search with the sidebar's search pill, the rail's search button or
+  a theme frame's search button, a one-line hint shows the faster key: "Show or hide the sidebar with ⌘\", "Split into two
+  panes with ⌘2", "Open search from anywhere with ⌘K". The key is read from the shortcuts model by command (`keyFor` on
+  `toggleSidebar`, `layoutColumns.2`, `togglePalette`), so a key moved in Settings › Shortcuts is the key shown, and a command
+  left with no key shows no hint. It stands beside its control and off pane bodies and an open palette (`placeHint` tries
+  below, right, above, left and takes the first side that covers nothing; when none is free it takes the side that covers
+  least and holds occlusion while it does). It goes when the person uses the key or gesture (⌘\, ⌘S on macOS, ⌘⌥\, ⌘K, ⇧⌘K,
+  ⌘2/⌘3, Ctrl+Alt+\, a moved key or Hyper chord through the shortcuts dispatch, or a Browser tab dropped on a pane edge),
+  presses its close button, or after 8 seconds (held while the pointer or focus is on it). One shows at a time; another
+  waits its turn. Each is marked seen once it is on screen, so it shows at most once on this device, and a key used before
+  any slow use retires its hint without it ever showing. Settings › General › Don't show tips turns them all off. It never
+  takes focus, is announced once through the shell's polite announcer ("Tip: show or hide the sidebar with Command
+  Backslash."), has a named close button, fades in without the slide under reduced motion, and shows nothing while Mini is
+  locked, presenting or shielded by Glance-safe (one on screen goes, and the ones waiting are dropped).
+- On by default: it fully works in the shell, needs nothing from the Rust host (memory is this device's localStorage,
+  `mini.firstHints`), sends nothing anywhere and gives the agent nothing.
+- Code: ui/shell/src/state/firstHintsModel.ts (pure: hints, memory, verdict, the line, `placeHint`), state/firstHints.ts
+  (signals, queue, timer, `slowUse`/`fastUse`, `wireFirstHints`), frame/FirstHint.tsx and firstHint.css (the chip), the hooks
+  in frame/TopBand.tsx, frame/Sidebar.tsx, frame/frames/actions.tsx (`useSplit`, `openPalette`), frame/frames/tint/TintFrame.tsx,
+  frame/Frame.tsx (keys, mount, wire), frame/Panes.tsx (tab drop), state/shortcuts.ts (`keyRunTaps`),
+  pages/settings/General.tsx and search.ts. Tests: state/firstHintsModel.test.ts, frame/firstHint.ui.test.ts,
+  pages/tests/firstHints.wiring.ui.test.ts, frame/popups.audit.test.ts (registered).
+- Not done: the mock's "shown up to 3 times, fading after 8 seconds" became shown once, as the brief asks; there is no "Show
+  tips again" button (the brief asks for the one switch). Splitting from the frame menu's pane items, "Open beside" and the
+  palette's commands is not counted as a slow use (no control stays on screen to stand by). The hint's occlusion reason is not
+  in `LIFTABLE_REASONS`, so in the rare case it must cover a native page the page is shown as a snapshot rather than lifted.
+  Not looked at in a running Mini window.
+
+## Flow UPD-07: Data location and uninstall (`settings.html#flow=UPD-07`; on by default, no Labs entry)
+
+- What was there on main: nothing of the flow in About or Privacy. The host already reports the profile folder in
+  `GET /api/v1/status` (`profile`, which is `$MINI_HOME` when set, else the platform's usual place, per
+  `default_profile_dir` in crates/mini-host/src/lib.rs), and Developer showed it as a bare value. It also reports the log
+  folder (`GET /api/v1/diagnostics/logs` → `dir`) and can open that folder (`POST /api/v1/diagnostics/logs/reveal`). It has no
+  route that opens the profile folder and none that deletes data.
+- Built: Settings › About › Where your data lives. The profile folder as the host reports it, with Copy path and one line on
+  where it came from: the usual place for the platform, or "not the usual place, so it was chosen when Mini started, with
+  MINI_HOME or --profile" (the host does not say whether MINI_HOME is set, so the page never claims it). The log folder, with
+  Copy path and Show in folder through the existing reveal route. "Uninstalling Mini" says the installers' uninstall and moving
+  the app away both keep the folder. "Deleting your data" says there is no Delete data button, gives plain steps to remove the
+  folder by hand for macOS, Windows or Linux (read from the folder's own path where it can, else the shell's platform; over
+  Relay, words that fit macOS and Linux both), and says what is lost. With no path reported, the section says so and shows no
+  path. Privacy and data has a "Where your data lives" line at the top, in every protection state, whose Show in About opens
+  the section and lights it; Settings now lights a row named by a route change too, not only by a search pick. Search finds
+  "where your data lives", "data folder", "profile folder", "MINI_HOME", "log folder", "uninstall" and "delete data".
+- On by default: it uses only what the host already reports, needs nothing new from the Rust host, sends nothing off the
+  device (Copy path writes to the local clipboard; the log folder is read from the local host) and gives the agent nothing.
+- Code: ui/shell/src/pages/settings/dataLocationModel.ts (the words: `folderOs`, `isUsualPlace`, `profileSource`,
+  `removeSteps`), AboutData.tsx (`DataLocation`), About.tsx (mounts it), Privacy.tsx (`DataLocationLink`), index.tsx (the
+  route-row jump), search.ts. Tests: dataLocationModel.test.ts (11), aboutData.ui.test.ts (12: the reported path, its source,
+  Copy path and its failure, Show in folder only on the log row and its error, no log row, uninstall and no Delete button, no
+  path, Relay, Privacy's link, the route-row jump; the log folder is not asked for when no profile path was reported), search.test.ts (the About rows are indexed).
+- Left: the host routes this page waits on. (1) A shell-only route that opens the profile folder, so the profile row gets Show
+  in folder. (2) A delete-data route; when it exists, Delete data needs a typed confirmation naming the folder and saying what is
+  lost (the mock's "Delete everything Mini kept?"). (3) A field in status saying whether MINI_HOME (or --profile) chose the
+  folder, so the page can say it rather than infer "not the usual place". (4) The folder's size, which the mock shows and the
+  shell has no route for.
+
+## Flow PTL-15: Workspaces for a member (`portal.html#flow=PTL-15`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was stale): a member who is not an organisation admin already got
+  `MemberWorkspaces` in apps/portal/src/sections/WorkspacesHome.tsx, with Mine (role chip, people and project counts, Open) and
+  Available, and Request access through the Portal's `POST /workspaces/{ws}/access-requests` for the workspaces that
+  `GET /orgs/{org}/workspace-access` names, with "Request goes to …", a toast, one write per press and a read-only retry when the
+  access read fails. Opening a workspace shows the shared detail view, where admin controls already depended on the role.
+- Built (the gaps): a sent request now reads as pending, chip "Pending" and "Pending with Priya Nair" (or "… a workspace admin"),
+  from this page's own request or the Portal's `available[].request`. It can be withdrawn: Withdraw (named "Withdraw your request
+  to join <name>") asks first, then uses the Portal's existing `POST …/access-requests/{id}/withdraw` (the client already in
+  myRequests.ts, shared with My requests); the row goes back to Needs access with Request access, and a request the admins
+  already decided (409) says so and rereads both lists, so an approval shows under Mine. The request id comes from the POST's
+  reply or the access read (`AccessOption.requestId`); a Portal that names no id gets no Withdraw button. Each row says what the
+  workspace is for, how many people and projects it has and who leads it, from what the workspace list already returns
+  (`workspaceFacts`: description, counts, lead). A workspace the list shows without a role for the member gets Request access
+  and Withdraw on its own row instead of a second row. Its lists are named for screen readers ("Workspaces you are in",
+  "Workspaces you can ask to join"); every control is a native button.
+- Left as the API has it, not added: for a workspace the member cannot see, `workspace-access` gives only its name, slug and up to
+  three approver names, on purpose (PORTAL_API.md: "Counts, projects and members stay hidden"), so those rows show who decides
+  but not what the workspace is for or how many are in it. Showing that would need a Portal change and a privacy decision; this
+  flow does not make one.
+- On by default, no Labs entry: a core flow, needs nothing from the Rust host (the Portal routes and the server code exist and
+  are tested in crates/mini-portal/tests/workspace_access.rs), sends nothing new off the device (the same two Portal calls My
+  requests and this page already made, only when the member presses), and gives the agent nothing.
+- Code: apps/portal/src/sections/WorkspacesHome.tsx (`workspaceFacts`, `askState`, `MemberWorkspaces`),
+  apps/portal/src/workspaceAccess.ts (`requestId` on `AccessOption` and from `requestWorkspaceAccess`, `pendingWords`).
+- Tests: apps/portal/src/workspaces-home-ui.test.ts (pending after a request and after a reload, withdraw after confirming and
+  asking again, a cancelled withdrawal sends nothing, withdrawing a request just sent with the returned id, a decided request's
+  409 rereads both lists, description, counts and lead, Request access on a listed workspace without a duplicate row, list and
+  button names, the loading line, no admin controls for a member who opens a workspace) and
+  apps/portal/src/workspace-access-ui.test.ts (`pendingWords`, `requestId` kept only for a pending request with an id).
+- Also left: not looked at in a running Mini. The mock's "Requested ✓" reads "Pending" here, as in My requests.
+
+## Add-on performance warning (`portal.html`, flow LIB-15, DECISIONS D32; core Labs `addonperf`, off by default)
+
+- What was there on main (BUILD.md's "Missing" was right): no add-on frame count, no Add-ons section in an app's settings, no
+  note in the Library and no way to open System Monitor on an app's add-ons. The Library's sheet already listed an app's
+  add-ons under "Works with", and an app's Enabled switch (`api.enable`) was the only way to turn one off.
+- Built: when three or more add-on frames are open at once in one host app, a quiet warning (`role="note"`, not announced)
+  says how many are running there ("3 add-ons are running in Editor at once", or "4 add-on frames from 2 add-ons …") and that
+  each uses its own memory and processor time. It shows in two places: the host's Library sheet (`AppDetail`), with a Turn off
+  button per add-on, and the host's settings under a new Add-ons section (`AppSettings`), which lists every add-on installed
+  for that host with its open frames and its Enabled switch. Both turn an add-on off through the same `api.enable(id, false)`
+  path Library › Installed uses (it has no confirm of its own); a managed add-on cannot be turned off there. "Open System
+  Monitor" (shown only while System Monitor is installed and on) opens Diagnostics with view params
+  `{ addOns: { host, hostName, apps: [{ id, name }] } }`: System Monitor opens on Numbers (also with its pond lab on), says
+  which add-ons, marks their parts of Mini in Processes in colour and in words, brings the first into view, and says plainly
+  when Mini reports no separate numbers for them. Below three nothing shows, and nothing is ever refused.
+- The count is the shell's own bookkeeping: frame/bridge.ts mirrors its registry of live frames (item id → app id) into
+  state/liveFrames.ts, a leaf signal, on each register and unregister. A frame counts for a host when its app's kind is
+  `plugin` and its manifest `extends` that host; the slim app rows leave `extends` out, so the add-ons' own manifests are read
+  from the local host (`GET /apps/{id}`), once per installed version. Nothing is measured anew, nothing leaves the device, and
+  the agent gets nothing new. The count is per window, as D32 says.
+- Off by default (core Labs `addonperf`): the shell does not mount add-on frames in a host's slots yet. That is AK21 (plugin
+  UI slots, a sandboxed frame per add-on with its own token and CSP), which needs the Rust host, so today only an add-on's own
+  settings page is ever a mounted add-on frame and the warning cannot be reached in a running Mini. Turn it on by default once
+  AK21 mounts slot frames through `registerFrame`; the count needs no change.
+- Code: ui/shell/src/state/addOnLoad.ts (`hostLoad`, `addOnWarning`, `monitorParams`, `refreshAddOnHosts`), state/liveFrames.ts,
+  frame/bridge.ts (`noteLiveFrames`), pages/library/AddOnLoad.tsx (`AddOnWarningNote`, `HostAddOns`), AppDetail.tsx,
+  AppSettings.tsx, index.tsx; state/labs.ts + labSignals.ts (`labAddonPerf`), pages/settings/search.ts; apps/sysmon/src/core/addOns.ts,
+  ui/Diagnostics.tsx, ui/App.tsx, main.tsx, styles.css (`.addon-mark`).
+- Tests: ui/shell/src/state/addOnLoad.test.ts (who counts for which host, the words at and below three, the hand-off, reading
+  `extends` once per version and dropping removed apps), frame/bridge.liveFrames.test.ts (the mirror follows register and
+  unregister), pages/library/addOnLoad.ui.test.ts (appears at the third frame, quiet, nothing with the lab off, the System
+  Monitor link and its params, Turn off and its error, the settings section's rows and switch), state/labs.ui.test.ts;
+  apps/sysmon/test/addOns.test.tsx (the hand-off read strictly, rows marked, the note and closing it, Numbers with the pond on).
+- Left: AK21 itself; an Add-ons order and pause reasons in the settings section (app-kinds.md § 5.1) wait for plugin pausing
+  (§ 4.2); a pop-out window counts its own frames, and the Library in the main window does not see them.
+
+## Flow TAB-08: Snooze a tab, pick your own time (`sidebar.html#flow=TAB-08`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): a row's snooze menu (its moon button, or the row menu's
+  Snooze…) with Tonight, Tomorrow Morning, This Weekend and Next Week (`snoozeChoices`), each sending
+  `sidebar.snooze {id, until}` to the Browser, which keeps any time from a second to 366 days ahead (`validSnoozeUntil`),
+  wakes the tab and toasts "… snoozed until …". No way to pick a time of one's own.
+- Built: a fifth choice, "Pick a time…", after a separator. It opens a small panel in the menu's place: the kit's DateField
+  and TimeField (the browser's own inputs, so their keyboard, picker and the person's 12- or 24-hour clock come with them),
+  starting at tomorrow 9:00; the chosen moment said back in the person's clock and zone ("Friday, December 11, 9:00 AM
+  GMT+5:30, in 17 hours", from `Intl`) and "Your time zone: …"; Snooze, Cancel and Back (to the four choices). Snooze with a
+  time that has passed (or this very minute) shows "That time has already passed. Pick a later one." as an alert under the
+  fields, marks them invalid and keeps the panel open; an empty field says "Choose a date and a time." and a time more than a
+  year away "Pick a time within a year." (the Browser would drop it). Editing a field takes the line away; nothing flashes
+  while a time is typed digit by digit. A good time closes the panel and goes through the very `sidebar.snooze {until}`
+  command the four choices use (optimistic snooze, Browser toast, wake). Escape or a press outside closes it without
+  snoozing. The snoozed row now says a picked time's clock in Later and in the Inbox: "Tonight 18:30", "Tomorrow 14:15",
+  "Nov 7 16:00" (the bare "Tonight", "Tomorrow" and "Nov 7" stay for the menu's own 8 PM / 10 PM and 9:00 mornings).
+- The panel is a kit `Popover` with the new `role="dialog"` (ui/kit): labelled "Snooze <title> until", the first field takes
+  focus, arrow keys and letters stay with the fields (a menu would take them), Tab stays inside (`modal`). The peeked
+  sidebar treats focus in it as focus in a menu, so it does not slide away while a time is picked.
+- On by default: it fully works in the shell and the Browser's existing snooze path, needs nothing from the Rust host, sends
+  nothing off the device and gives the agent nothing.
+- Code: ui/shell/src/state/snoozePick.ts (pure: field values, `defaultPick`, `parsePick`, `checkPick`, `pickWords`,
+  `pickAhead`, `zoneName`), frame/sidebar/SnoozePicker.tsx + snoozePick.css, frame/sidebar/rows.tsx (`SnoozeMenu` `onPick`,
+  `MenuAt.pick`), frame/Sidebar.tsx (menu → picker, peek focus), state/sidebarModel.ts (`snoozeLabel`), ui/kit/src/components.tsx
+  (`Popover` `role="dialog"`).
+- Tests: ui/shell/src/state/snoozePick.test.ts (values, default across a year's end, February 30, past, this minute, a
+  year, empty, words and zone, how far ahead), state/sidebarModel.test.ts (a picked time's clock; the 9:00 morning case now
+  built in local time so it holds in any zone), frame/sidebar/snoozePick.ui.test.ts (from a Day row's moon through the menu
+  to the picker and the snooze command, the passed line and recovering from it, empty and too far, Cancel and Back, the
+  fifth item only with a picker, the row's "Snoozed until Tomorrow 14:15"), ui/kit/src/popover.test.tsx (a dialog popover:
+  label, first field focused, arrows and letters left to the field).
+- Left: the mock's Agent-suggested time from the calendar ("after your 5:30 call") and the Undo on the snooze toast are not
+  part of this flow (the toast is the Browser's). The Browser's own snooze menu (apps/browser `SNOOZE_PRESETS`) still has
+  three presets and no picker. Not looked at in a running Mini window: whether WebKit's native date pop-up blurs the window
+  (which would close the panel) is untested; typing in the fields works either way. BUILD.md's TAB-08 row still says
+  "Partial".
+
+## Flow TAB-14: Tabs lens, filter by typing (`sidebar.html#flow=TAB-14`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was stale): a "Filter tabs" search field at the top of the Tabs lens that hid
+  rows whose title did not contain the text (case-folded, not accent-folded), kept the order, listed sunk tabs that matched
+  (Gravity) and showed "N of M tabs match" in a status line drawn only while typing. Not there: matching by site, accents,
+  rows folded into Earlier (they stayed in the fold, unfiltered and uncounted), a "No tabs match" line, the mock's clear
+  button, Escape, arrow keys and Enter.
+- Built: a row matches when every word typed is in its title or its site (the `example.com` the row shows, no `www`, not the
+  path), ignoring case and accents ("cafe" finds "Café", "GITHUB" finds github.com). A row the shell redacted is found only by
+  its placeholder title. Matches keep their order (recency, or weight with Gravity on); rows folded into Earlier that match
+  list after the others, dimmed, and the Earlier fold steps aside while filtering; sunk tabs that match still come last. The
+  line under the field reads "3 of 12 tabs match" or "No tabs match"; it is one polite, atomic live region that is always in
+  the list (empty and visually hidden with no query), so a screen reader hears each new count. Escape clears the field, a
+  second Escape leaves it for the row in front (else the first row); ↓ moves into the matches, ↑/↓ step through the rows of
+  the Tabs lens, ↑ on the first row or Escape on a row while filtering goes back to the field, Enter in the field opens the
+  first match and Enter on a row opens that row. A small "Clear filter" button shows while there is text (the platform's
+  own search cancel mark is hidden so there is one). Alt+↑/↓ still move a row, and a kin thread keeps its own keys. Typing
+  anywhere else, the search pill and ⌘K are unchanged (TAB-28): the field takes no global keys.
+- On by default: it fully works in the shell, needs nothing from the Rust host, keeps nothing (the query lives in the list's
+  own state and clears when the person leaves the Tabs lens), sends nothing anywhere and gives the agent nothing.
+- Code: ui/shell/src/state/tabFilter.ts (pure: `foldText`, `queryWords`, `haystackOf`, `tabMatches`, `filterLens`,
+  `filterLine`), frame/sidebar/Thread.tsx (`tabsView`: the field, the count line, Earlier hits; `listKey`, `filterKey`,
+  `openFirst`, `clearFilter`), frame/sidebar/thread.css (`.sb-filter-x`, `.sb-filter-n`).
+- Tests: state/tabFilter.test.ts (folding, words, site and redacted rows, groups kept in order, the line),
+  frame/sidebar/thread.ui.test.ts ("the Tabs lens filter (TAB-14)": title and site with accents, Earlier searched, the polite
+  count and "No tabs match", Escape twice, the clear button, arrow keys in and out, Enter in the field and on a row, the field
+  only in the Tabs lens and the pill and palette left alone). frame/sidebar/gravity.ui.test.ts now counts the Earlier row in
+  "2 of 4 tabs match" and tells the Gravity announcement apart from the count line.
+- Left: the Day and Stacks lenses have no filter (the flow is the Tabs lens only); snoozed rows under Later are not
+  searched; BUILD.md's TAB-14 row still says Partial. Not looked at in a running Mini window.
+
+## Flow TAB-30: Notes and Recipes put items in the sidebar (`sidebar.html#flow=TAB-30`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Notes and Recipes publish nothing" was stale for Notes): the shell side (rows under
+  their app, subtitles, sparks, `sidebar.activate` to the app) and the Terminal, Team board and Agent publishers. Notes
+  already published its pinned notes (with Pins as places and Kin), but only those, and only after a change to a pinned
+  note. Recipes declared no `shell.sidebar` and published nothing.
+- Built, Notes: besides the pinned notes, the worker publishes a handful (5) of recently edited notes that are not pinned,
+  titles only (no preview, no menu, no kin): of the 10 most recently edited live notes, the unpinned ones, newest first, so
+  the indexed window read gives the same rows as the whole library. It republishes after every create, edit, pin, trash,
+  restore and delete, so the rows follow the list; one note never has two rows (a pinned note is only in the pinned rows).
+  Picking a row opens the note through the existing `sidebar.activate` handler. Its rows stay private (the app declares
+  `privacy: "private"`), so the lock screen and Presenting show placeholders.
+- Built, Recipes: the manifest declares `shell.sidebar` with private rows (auto-granted, no review). The worker publishes one
+  row per recipe (`recipe:<id>`, kind `item`): recipes running now first (`state.loading`, "Running"), then up to 5 run
+  lately, from manual runs and recipe routines' runs, with a fixed word for how it went ("Ran", "Partly done", "Did not
+  finish", "Handed to the Agent"); never inputs, outputs, prompts or summaries. A skipped run, a heartbeat routine and a
+  deleted or hidden recipe have no row. A run is marked under `running:<runId>` from the start of its steps and the mark is
+  dropped at its end whatever happens; it publishes at the start and after the run is remembered, and after a recipe is
+  saved (a new title) or deleted, or a recipe routine deleted. A mark older than 30 minutes is not shown and is dropped, and
+  a view that opens settles a row the host still keeps as Running from such a run. Picking a row opens the recipe in the
+  main view's detail (the sidebar panel hands it to the main view).
+- On by default: it fully works end to end with the existing `sidebar.set` call and contract (no sdk or CONTRACT change),
+  needs nothing from the Rust host (`shell.sidebar` is auto-granted once declared; the bundled refresh picks up the changed
+  manifest), sends nothing off the device and gives the agent nothing new (no new action).
+- Clearing: like Terminal, Team board and Agent, the rows are not cleared when a view closes. The host keeps each app's rows
+  per workspace by design (CONTRACT § 3.4, so they show before the app loads) and purges them on uninstall; what must not
+  outlive its moment, a running recipe, is cleared when its run ends.
+- Code: apps/notes/src/core.ts (`recentEntries`, `RECENT_IN_SIDEBAR`, `RECENT_WINDOW`), src/worker.ts (`publishSidebar`),
+  manifest.json (the reason); apps/recipes/src/sidebar.ts (pure: `recipeEntries`, `rowId`, `recipeOfRow`, `isLive`,
+  `outcomeWord`), src/worker.ts (`execute` with the running mark, `publishSidebar`), src/core.ts (`KEY.running`),
+  src/ui/sidebarRows.ts (`useSidebarRows`, `settledRows`), src/ui/App.tsx, src/ui/Sidebar.tsx, manifest.json.
+- Tests: apps/notes/test/sidebar.test.ts (recent rows: titles only, a handful, the window, ties; the worker keeps them in
+  step through edit, pin, trash, restore and delete), test/places.ui.test.tsx (a recent row opens its note), and the
+  sidebar expectations in test/indexed-list.test.ts and test/large-library.test.ts (pinned then recent rows, same as a
+  full read); apps/recipes/test/sidebar.test.ts (rows, order, one per recipe, stale marks, no run text; the worker shows
+  Running during the steps and the outcome after, clears the mark on a throw, routines, deletes, a missing sidebar never
+  fails a run, private rows), test/sidebar-rows.ui.test.tsx (main view and panel open the recipe, stale Running settled).
+- Left: the mock's "edited 2 min ago" and Recipes' "25 min · 2 ingredients missing" subtitles are not shown (a relative time
+  goes stale in a stored row; the shell's Day layout places rows by `lastActiveAt`). packages/catalog.json keeps the old
+  Notes and Recipes manifests until the next app pack. A routine deleted from the Recipes view (which deletes its history
+  itself) leaves its recipe's row until the next publish. Not looked at in a running Mini window.
+
+## Flows ENG-07 and ENG-08: Engine per site in Settings, and the old-engine warning (`browse.html#flow=ENG-07`, `#flow=ENG-08`; ENG-08 on by default, ENG-07 list behind labs.enginesites, off)
+
+- What was there on main: ENG-07's rule store, menu items ("Always open {host} in …", "Stop opening {host} in …") and lookup
+  order (tab choice → site rule → default) in the Browser (apps/browser/src/engines/model.ts, registry.ts; the rules live in
+  the Browser's own storage.kv under `browser.siteEngines`, per workspace). Nothing in Settings read them, so a rule could only be
+  removed while on that site. ENG-08's host half: the engine row carries `stale` (`ok`/`warn`/`refused`), `staleDays` and
+  `warning` (past 21 days behind upstream Chrome), and past 42 days `available: false` with the refusal in `reason`
+  (crates/mini-host/src/engines/er1.rs, engines/mod.rs). The shell never read `stale`, `staleDays` or `warning`; a refused pack
+  showed only as a grey "Not available" row.
+- Built, ENG-07: Settings › Browser engine › Engine per site lists every rule by site ("harbourline.example · Opens in
+  Chromium"), with Remove for each, and one plain line when there are none (how to add one from the site menu). A rule whose
+  engine is no longer listed keeps its id and says the engine is not on this computer any more, so it can still be removed.
+  Settings reaches the same store the menus write: it mints a Browser token (`POST /apps/dev.mini.browser/token`, the route
+  frames already use) and calls `storage.kv` as the Browser (`api.capAs`). Remove is a compare-and-swap against the value just
+  read, so a rule the Browser saved at the same moment is kept (three tries, then a plain error, never an overwrite; a plain set
+  on a host without compareExchange). The Browser now re-reads its rules on `storage.changed` for that key in its workspace, so
+  open tabs follow at once. Search finds "engine per site", "site engine rules" and "always open this site in".
+- Built, ENG-08: the engine row shows the host's own count as a chip ("23 days behind"; "Refused · 44 days behind") and the
+  host's sentence in a warning banner with one plain line of what to do (past 21 days: it still starts, Mini stops starting an
+  engine more than 42 days behind, look in Library › Updates; past 42: look for an update, or make Built-in the default) and See
+  updates (Library › Updates). A refused row shows the host's reason once, in that banner, instead of the grey line. The default
+  engine reads "Update soon" or "Refused", and a refused default gets a card with See updates and Use Built-in. The switch dialog
+  repeats the warning for a stale pack. No age is worked out in the shell: without the host's `staleDays` the chip has no
+  number, and without the host's words nothing shows.
+- On by default: it uses only routes the host already has, sends nothing off the device (the rules and the engine list are read
+  from the local host), and gives the agent nothing: the list is person-only Settings UI, no action or capability was added.
+- Lab: the ENG-07 list sits behind Labs › "Engine per site, in Settings" (`labs.enginesites`, off). To share one store with the
+  Browser's site menu, Settings takes a Browser token and reads and edits the Browser's own storage as the Browser. The data stays
+  on the device, but the shell acting inside an app's private storage is a new pattern, so it waits for a look before it ships on.
+  With the lab off nothing is read. The ENG-08 warning is on for everyone.
+- Code: ui/shell/src/pages/settings/engineSites.ts (`readSiteRules`, `siteRuleRows`, `browserRulesIo`, `removeSiteRule`),
+  engineLogic.ts (`stalenessOf`, `stalePill`, `staleAdvice`), engine.tsx (`SiteRulesGroup`, the row banner and chip, the default
+  card, the dialog note), api/client.ts (the stale fields on `EngineInfo`, `capAs`), search.ts; apps/browser/src/engines/registry.ts
+  (`rulesChangedElsewhere` and the `storage.changed` listener).
+- Tests: ui/shell/src/pages/settings/engineSites.test.ts (17: reading and listing rules, removal with and without
+  compare-and-swap and under a concurrent save, the Browser token and kv calls, the stale words and chips, no invented age),
+  engineSites.ui.test.ts (11: the list, Remove, the empty line, a gone engine, read and remove errors, the warn and refused rows,
+  the refused default and Use Built-in, the dialog), search.test.ts (the new anchors), pages/tests/engines.ui.test.ts (fixtures
+  now answer the rules read); apps/browser/src/engines/registry.test.ts (re-read on the store's change, and only for its own key,
+  app and workspace).
+- Left: no in-place "Update Chromium" (the shell has no engine-update route; See updates opens Library › Updates); no Undo after
+  Remove (re-add from the site menu); the list shows the current workspace's rules (the store is per workspace) and refreshes
+  when Settings opens, not while a Browser adds a rule; over Relay `capAs` is not relayed, so the list says it could not read
+  the rules; screen 74's "this call needs Chromium" banner is not part of these flows.
+
+## Flow SHL-25: Start in the strip (`shell.html#flow=SHL-25`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): the logic. `resolveStage` returns `launcher-strip` when the window
+  has no panes and `startInStrip` is on (ui/shell/src/state/stageModeModel.ts), and `wireStageMode` reads the core setting
+  `shell.startInStrip` when the window starts (state/stageMode.ts) and asks the desktop for the 300 px strip. Nothing in
+  Settings could set it, and the host emits no `settings.changed` for a core-settings save, so the stage reads it once, at start.
+- Built: Settings › General has a Window group with the mock's row, "Start in the launcher strip", whose one line says "Open
+  Mini as a 300 px strip when it has no panes to restore. From the next start." Its "?" says what the strip is, that a window
+  that restores panes opens in full, and names the setting. The switch reads `shell.startInStrip` flat or nested (anything but
+  `true` is off) and writes it through the same read-modify-write as every core setting (`useCoreSettings().save`), keeping a
+  nested `shell` object's other keys; a failed save is said on the page and the switch stays where the host has it. Settings
+  search finds "Window", "Start in the strip", "Start in the launcher strip", "Launcher strip", "Strip" and "Open as a strip"
+  and lights up the row (`start-in-strip`).
+- On by default: it fully works with what the host already stores (any dotted key is accepted by `PUT /api/v1/settings`), needs
+  nothing new from the Rust host, sends nothing off the device and gives the agent nothing (a person-only Settings row; no
+  action or capability added). The setting itself stays off until the person turns it on.
+- Code: ui/shell/src/pages/settings/General.tsx (the Window group), search.ts (words and the row anchor).
+- Tests: ui/shell/src/pages/settings/startInStrip.ui.test.ts (9: the row, its line and help, flat and nested reads, non-true is
+  off, on and off writes, nested shape kept, a failed save, and a fresh start after the switch went on or off opening an empty
+  window as the strip or in full through `wireStageMode`), search.test.ts (the new anchors; the row-index check covers the row).
+- Left: the change applies from the next start, not at once (the host sends no `settings.changed` for a core-settings save, and
+  turning it on while Settings is open would have no empty window to change anyway). The mock's second row, "Show the
+  restored-session strip", is SHL-28's and is not a setting today, so it is not here. The mock calls the place Settings ›
+  Window; it is a Window group inside General rather than a section of its own. The window's last position and screen
+  (the mock's third step) are the desktop's, not checked here. Not looked at in a running Mini window.
+
+## Flow TAB-27: Resize, collapse and rail, the hover reveal (`sidebar.html#flow=TAB-27`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "no hover/reveal/peek" was stale): with the sidebar hidden, an 8 px strip at the left
+  edge (`.sb-edge`) waited 150 ms and slid the sidebar sheet over the panes with no scrim and without moving focus; it left
+  with the pointer, Escape closed it, opening something from it closed it, the rail peeked the same way, reduced motion
+  turned the slide into a fade, Settings › Appearance › "Sidebar hover reveal" turned it off, and ⌘⌥\ ("Peek at sidebar")
+  stayed the keyboard way in. Not there: any stop while presenting, locked or under Glance-safe; a press on the edge (the
+  mock's "hover or press"); putting the peek away when a row was picked (activating a tab row focused its pane and left the
+  sheet over it); a right-hand edge for right-to-left layouts.
+- Built: the pointer peek (edge and rail) is off while Mini is locked, while Presenting is on and while Glance-safe shields
+  the window; the edge goes away and a peek already showing, or on its way, is put away. The keyboard shortcut still opens
+  the sheet then, as it is a deliberate act. A left press on the edge reveals at once and keeps focus where it was. Picking
+  a row in a pointer peek (activate, or a "Back to" place) puts it away; a sheet opened by a click or the keyboard keeps its
+  own behaviour. With `dir="rtl"` on the document the edge is on the right and the peek slides in from the right (still a
+  fade under reduced motion). The edge is `aria-hidden`: it is a pointer affordance, the shortcut is the accessible way.
+  The setting's line and Settings search ("edge reveal", "sidebar peek") say so.
+- On by default: it fully works in the shell, needs nothing from the Rust host, keeps only the existing
+  `mini.sidebarHoverReveal` preference, sends nothing off the device and gives the agent nothing.
+- Code: ui/shell/src/state/sidebarPeekModel.ts (pure: `edgeRevealBlock`, `peekEdge`, `PEEK_DELAY_MS`),
+  state/sidebarPeek.ts (`sidebarPeeking`, `edgeRevealBlocked`, `edgeRevealOn`, `putPeekAway`, `currentPeekEdge`),
+  frame/Frame.tsx (the edge and the peek timer, press and gating), frame/Sidebar.tsx (`data-edge` on a peek sheet),
+  frame/sidebar/commands.ts (a picked row puts the peek away), sidebar.css (`.sb-edge[data-edge="right"]`,
+  `.sidebar.sheet[data-edge="right"]`, `sb-in-end`), pages/settings/Appearance.tsx, search.ts, layoutEdit/partRegistry.ts.
+- Tests: state/sidebarPeekModel.test.ts (4: each block and its order, the edge by direction, the delay),
+  frame/sidebarPeek.ui.test.ts (20: the delayed overlay with no scrim and focus kept, a quick pass does nothing, leaving,
+  Escape with focus outside, press and right press, picking a row through `sidebarCommand`, the setting, lock, Presenting and
+  Glance-safe each removing the edge and closing a peek, a reveal on its way stopped, the shortcut while presenting, no rail
+  peek while presenting, coming back, right-to-left, the stylesheet). The existing frame/sidebarResize.ui.test.ts and
+  frame/rail.ui.test.ts still cover the edge, the rail peek and focus handling.
+- Left: the direction is read when the edge or sheet draws, so switching `dir` while the sidebar is hidden shows on the next
+  draw; Escape pressed inside an app frame does not reach the shell (frames are separate documents), so there the pointer or
+  the shortcut puts the peek away; frames (theme packs) that draw their own chrome have no edge, as before; BUILD.md is
+  generated and its TAB-27 row still says Partial until the gap report is updated. Not looked at in a running Mini window.
+
+## Flow AGT-11: the Agent's Tasks page gaps (`agent.html#flow=AGT-11`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): in-progress runs with Pause, Take over and Stop, "Waiting for a free
+  slot (N of M slots in use)", recent runs and the 7-day bars. Missing were the header's 7-day use, Remove on a queued row, the
+  "Opened … in a pane · Undo" toast and the flow's section titles.
+- Built: the header reads "Running 2 · queued 1 · 7-day use 61%" (the limit moved to the In progress title, "up to 3 at once",
+  and the header's tooltip). 7-day use is `sevenDayUse` on the days the bars already draw: each day's runs against the busiest
+  day's, averaged (how full the bars are; the tallest is 100%); nothing new is measured. A queued row that waits in this
+  Agent view has Remove: it takes the run out of the queue before it starts through the composer's own Cancel path
+  (`AgentSession.stop` while it waits for a slot), so its message is held first in its chat's queue, unsent. Only a session
+  still waiting is touched (`waitingSession`), never a running run. The row becomes "Removed from the queue …" with Undo
+  (back in line for a free slot, at the end of the line) and Dismiss; Undo shows only while that message is still the held
+  first message (`canUndoRemoveWaiting`) and the Undos go when the Tasks page closes. A row queued in another Agent pane
+  says so ("remove it there") and has no Remove, since each view keeps its own slots. Trace (open the run in a pane) now asks
+  the shell to name it: `openView` takes an optional `undoName` (CONTRACT § 5), and the shell toasts "Opened “Tidy
+  Downloads” in a pane" with Undo when the open put a new pane on screen; Undo puts the panes back only while that pane is
+  still there and no other layout change was recorded since (`openViewUndoable`). Section titles are the mock's, as small
+  capitals headings (kit `.cap`): In progress, Queued for a slot, Last 7 days, then Recent; the header also stopped counting
+  this view's own queued runs twice.
+- On by default: it fully works in the Agent and the shell, needs nothing from the Rust host, sends nothing new off the device,
+  and gives the agent nothing new (Remove only narrows what will run; Undo puts back only what the person queued).
+- Code: apps/agent/src/ui/Tasks.tsx (header, `Group`, `QueuedRow`, `RemovedRow`), ui/uiState.ts (`sevenDayUse`,
+  `RemovedQueued`, `queueRemoved`), ui/controller.ts (`ownsWaiting`, `canRemoveWaiting`, `removeWaiting`,
+  `canUndoRemoveWaiting`, `undoRemoveWaiting`, `forgetRemovedWaiting`), ui/common.tsx (`openRunInPane`), ui/agent.css;
+  sdk/types/index.ts and sdk/js/src/ui.ts (`undoName`), ui/shell/src/state/bridgeMsg.ts (parse), state/store.ts
+  (`openViewUndoable`), frame/AppFrame.tsx; docs/CONTRACT.md. Tests: apps/agent/test/tasks-page.test.tsx,
+  ui/shell/src/state/openUndo.test.ts, state/bridgeMsg.test.ts (undoName), frame/routing.ui.test.ts (the bridge path).
+- Left: Remove is not offered for a run queued in another Agent pane (it would need a cross-pane stop by chat, which does not
+  exist for runs that have no run id yet). Undo of a Remove puts the run at the end of the line, not back in its old place.
+  The pane toast has no Undo when the run view was already open and only re-focused (its iframe already took the new run).
+  The mock's "Open" button keeps its shipped label, Trace. 7-day use is relative to the busiest day, not to any limit (the
+  agent has no weekly limit to measure against). Not looked at in a running Mini window.
+
+## Flow AGT-23: Fork or branch a chat, the message menu and Compare branches (`agent.html#flow=AGT-23`; on by default, no Labs entry)
+
+- What was there on main: forking a chat at a message (`core/branch.ts` `forkConversation`, a local copy into a new chat,
+  the source left as it is), branches inside a chat, the "Forked from" badge and branch bar, and the "◀ 1/2 ▶" stepper on a
+  message with versions. Fork was a bare icon on your messages and a "Fork from here" link under an answer, and both forked
+  at once. Missing were the ⋯ menu, a confirm card and Compare branches.
+- Built, the ⋯ menu: every message of yours and every finished answer has a "More actions" ⋯ button (a menu, Escape or a
+  press outside closes it, focus goes back to the button) with Copy (the message, or the answer's reply text, to the
+  clipboard, with a toast) and Fork from here (waits, with the reason, while a run is going or queued). It replaces the
+  separate fork icon and footer link; Branch and Edit & resend are unchanged.
+- No Delete: the Agent has no way to take one message out of a chat (branching and forking keep every turn, by design), so
+  the menu leaves Delete out rather than invent one.
+- Built, the Fork card: Fork from here opens a small card in the menu that says what the new chat takes, counted with the
+  same cut the fork makes (`forkPreview`): "A new chat takes the history up to this message and its reply: 2 messages, 2
+  answers.", what comes along (project, pinned items, Plan or Review mode, memory off), that a shared worktree means file
+  changes show in both, that only the open branch is copied, and "This chat stays as it is. Nothing is sent and the agent
+  does not run." A cut inside summarised turns says so and has no Fork button. Fork / Cancel.
+- Built, Compare branches: "Compare branches" in the branch bar (a fork, or a chat with branches) and in the palette (also
+  from a chat that has forks) shows the open thread beside another one from where they split: the chat it was forked from,
+  the branch it started from, another branch, or a chat forked from it (a picker when there is more than one). A line says
+  where they part; each side lists what came after (your messages, the answers' text, notes). Read-only: no composer, no
+  switch, nothing written; "Back to chat" or Escape returns. The split is found by item ids, which a fork and a branch keep.
+- On by default: it is a core flow that fully works end to end in the Agent app, needs nothing from the Rust host, sends
+  nothing off the device (Copy writes to the local clipboard; forking stays the local copy it was) and gives the agent
+  nothing new (no new action, nothing runs).
+- Code: apps/agent/src/core/branch.ts (`forkPreview`), src/ui/MessageMenu.tsx (menu, `forkCardLines`), src/ui/run/compare.ts
+  (`compareChoices`, `splitThreads`, `loadBranchCompare`), src/ui/BranchCompare.tsx, src/ui/Chat.tsx (menu on messages,
+  Compare button in `BranchBar`, the compare view), src/ui/parts.tsx (`RunHooks.menu` in the run footer),
+  src/ui/controller.ts (`branchCompareChoices`, `loadBranchCompare`), src/ui/CommandPalette.tsx (`chat.compare`),
+  src/ui/uiState.ts (`branchCompare`), src/ui/agent.css.
+- Tests: apps/agent/test/fork-compare.test.ts (what the fork keeps matches what it copies, the card's sentences, refusals,
+  compare choices, split, read only), test/fork-menu-ui.test.tsx (menu items and no Delete, Copy, blocked while running,
+  card and Cancel, Fork makes the copy and sends nothing, Compare from a fork and from a branched chat, Back, Escape, palette),
+  and the fork steps of test/ui-v2-workspace.test.tsx now go through the menu and the card.
+- Left: no Delete (above). The compare view shows answers as their reply text, not steps or tool calls, and does not line
+  up turns across the two sides. A run opened on its own (the Run view) has no ⋯ menu, only the thread does. The hub mock's
+  one-line summaries per side are not written (that would need the model). Not looked at in a running Mini window.
+
+## Flow SRC-15: Frecency and pinned results in the palette (`command.html#flow=SRC-15`; on by default, no new Labs entry)
+
+- Already on main (LABS-BUILT, "The bar knows the pane, the remaining search flows"): frecency counts from the host's usage
+  counters rank similar matches (`state/rank.ts`), pinned results lead the bar under "Pinned" in the order they were pinned
+  (all of them with nothing typed, only strong matches while typing), the detail's "Pin to the top" / "Unpin from the top"
+  button, and the quiet "Used N times on this device" line beside it (`frame/palette/pins.ts`). Kept on this device
+  (`mini.palette.pins`, ids only), up to 9.
+- Built, the row menu: a right click on a pinnable row (command, page, app, view, action), or the menu key or Shift+F10 on the
+  selected one, opens a kit `Popover` menu at the row with one entry, "Pin “Title” to the top" or "Unpin “Title”", showing
+  the pin key. Choosing it pins or unpins and the selection follows the row; focus comes back to the field, so the keys go
+  on working. Typing puts an open menu away. Rows that cannot be pinned (a sum, clipboard, snippets) keep the ordinary
+  right click.
+- Built, the pin key: ⌘⇧P (Ctrl+Shift+P elsewhere) pins or unpins the selected row, read from the physical key, and the
+  window never sees it. The ⌘/ sheet lists "Pin or unpin the selected result" and "Open the selected result's menu" under
+  Palette while the bar lab is on. The chord is held by nothing in the shell, the Hyper layer or the palette.
+- Built, Settings › General › Pinned in the command bar: the pins in pin order by the bar's own titles (read from the
+  palette's list, loaded with its module), each with Unpin; Unpin all with two or more; a pin whose result is not listed
+  now shows the name in its id and "Not in the bar right now", and can still be taken off. Found by search ("pinned
+  results", "unpin", "palette pins").
+- On by default: the flow follows "The bar knows the pane" (labs.bar, already on by default), where pinned results have always
+  lived; it fully works in the shell, needs nothing from the Rust host, sends nothing off the device (pins are ids in this
+  device's storage, the counts are the host's existing local ones) and gives the agent nothing new. No new Labs entry.
+- Code: ui/shell/src/frame/palette/pins.ts (`unpinPalette`, `clearPalettePins`, `PIN_KEY`, `isPinKey`, `isRowMenuKey`,
+  `pinMenuLabel`, `pinName`), frame/Palette.tsx (`flipPin`, the row menu, the keys), frame/Overlays.tsx (`PIN_ROWS`),
+  pages/settings/PalettePins.tsx, pages/settings/General.tsx, pages/settings/search.ts.
+- Tests: frame/palette/barRows.test.ts (unpin one or all, the pin key, the menu key, the menu wording, Settings names),
+  frame/palette.flows.ui.test.ts (SRC-15: the pin key pins and unpins and the window never sees it; Shift+F10 menu pins; a
+  right click on a pinned row offers Unpin; unpinnable rows keep the ordinary right click and typing puts the menu away;
+  with the lab off neither key does anything), pages/settings/palettePins.ui.test.ts (pin order and titles, Unpin, Unpin
+  all, the group in General only with the lab on, the ⌘/ sheet rows, no chord clash), pages/settings/search.test.ts.
+- Left: pins and the menu are in the window's bar only, not the floating palette (as before), and only while "The bar knows
+  the pane" is on. The mock's "Hide from recents" entry and its weekly usage chart are not built (the host keeps day counts,
+  and there is no hide list). "Used N times" shows for actions and apps, the ids the host counts. BUILD.md's SRC-15 row still
+  says Partial. Not looked at in a running Mini window.
+
+## Flows SHL-15 and SHL-19: rename a saved layout, and Undo after delete or apply (`shell.html#flow=SHL-15`, `#flow=SHL-19`; on by default, no Labs entry)
+
+- What was there on main: saved layouts applied, pinned, updated and deleted from the band's layout picker and the sidebar;
+  `renameSavedLayout` existed with no control for it; Delete removed a layout with no way back; applying a saved or received
+  layout went into the layout history (Undo layout change) but its toast offered no Undo; a bundle that skipped an app said
+  only how many ("One app in … was skipped"), and a received one said it twice.
+- Built, Rename: a Rename button on each row of Saved layouts turns the row into a field holding the name. Enter (or the
+  Rename button) saves; Escape cancels and leaves the picker open, with focus back on that row's Rename. An empty name
+  ("A layout needs a name. Type one, or press Escape to keep the old one.") or one another saved layout has, letter case
+  aside ("Another saved layout is already called “Review bench”. Pick a different name."), is refused in words under the
+  field (an alert, tied to the field with aria-describedby). So the field can own Escape inside a menu, the kit's popup
+  manager now leaves Escape to an element marked `data-own-escape` (ui/kit/src/popup.ts `OWN_ESCAPE`); every other Escape
+  still closes the menu.
+- Built, Delete with Undo: Delete in the picker and in a pinned layout's sidebar menu removes it at once and says
+  "Deleted “Name”." with Undo for 10 seconds, which puts it back as it was (same id, name, pin, contents and place in the
+  list). Undo never evicts another layout when the list has filled up since; it says so instead.
+- Built, Apply with Undo: applying a saved layout (picker, sidebar, palette, Quick Style) or a received one (Shared with me)
+  says "Applied “Name”." or "Applied Tomas Reyes’s “Review bench”." with Undo for 10 seconds. Undo puts the arrangement from
+  before back only while nothing has changed since: the panes are still exactly what the layout made and no other layout
+  change was recorded; otherwise it says "The panes changed since, so nothing was put back." A layout that changed nothing
+  has no Undo. A received layout's sidebar and top bar keep their own Undo toast, as before. A team layout applying itself
+  (fixed, or Use team layout) gets no panes-only Undo, since its follow choice and other parts go with it.
+- Built, skipped apps named: the same toast names each app a bundle could not open ("Notes and Terminal aren’t installed
+  here, so they were skipped."), from the app's manifest name or, when it is not installed, from its id. A received layout's
+  "N panes skipped" note is no longer repeated in a second toast.
+- On by default: it is a core flow that fully works in the shell, needs nothing from the Rust host, sends nothing off the
+  device (saved layouts stay in this device's storage; nothing new goes to the Portal) and gives the agent nothing new.
+- Code: ui/shell/src/state/savedLayouts.ts (`renameProblem`, `renameSavedLayoutChecked`, `restoreSavedAt`,
+  `deleteSavedLayoutUndoable`, `restoreSavedLayout`, `showApplied`, `undoApplied`, `appLabelFromId`, `skippedSentence`),
+  state/sharedLayouts.ts (`applyBundle(d, from)`, `applyArrangementNow` through `showApplied`), frame/LayoutPicker.tsx
+  (`RenameField`, Rename and Delete buttons), frame/layoutPicker.css (`.lp-rename`), frame/sidebar/PinnedLayouts.tsx (Delete
+  with Undo), ui/kit/src/popup.ts (`OWN_ESCAPE`).
+- Tests: ui/shell/src/state/layoutNamesUndo.test.ts (refusals, restoring a place, naming skipped apps, rename, Delete and
+  its Undo, a full list, Apply and its Undo, Undo refused after a move or a close, no Undo when nothing changed, a received
+  layout naming its sender and a skipped app once), ui/shell/src/frame/layoutNames.ui.test.ts (Rename with Enter, refusals
+  under the field, Escape keeps the picker open, Delete and Undo from the picker and the sidebar, Apply and Undo from the
+  picker and from Shared with me), ui/kit/src/popup.test.ts (the Escape opt-out), and the skipped-app expectation in
+  state/savedLayouts.test.ts now reads the named sentence.
+- Left: the mock's "Install Terminal first?" step (applying a layout that needs a missing app offers to install it) is not
+  built; the layout still applies without that app and now names it. The picker keeps its row of icon buttons rather than
+  the mock's ⋯ menu, and the sidebar's menu has no Rename yet. Recipe launches still count the apps they left out. Not looked
+  at in a running Mini window.
+
+## Flows SRC-13 and SRC-06: Quit while work is running, and confirming risky bar rows (`command.html#flow=SRC-13`, `#flow=SRC-06`; on by default, no Labs entry)
+
+- What was there on main: Quit Mini in the bar quit at once. A risky action (one that sends data out or deletes) had a
+  confirm step in its form, but only with the lab "The bar knows the pane" on and never in the floating palette; commands
+  of Mini's own that throw something away (Forget this hour or today's tape, Cancel recording, Clear Clipboard History) and
+  quick verbs ran on the first press.
+- Built, SRC-13: choosing Quit Mini in the window's bar while an Agent run, a download or an app's tracked job is running
+  opens the shell's confirm dialog: "Quit Mini?", "Two things are still running. Quitting stops them.", one line for each
+  (as the island names it, at most five, then "and N more"), Cancel and a danger Quit anyway. Only Quit anyway quits; with
+  nothing running Quit quits at once as before. What counts is only what the shell already knows: the island's list and the
+  sidebar's live runs, merged as the Pointer tail merges them; approvals, timers, media, voice and plain notices are left out.
+- Built, SRC-06: the confirm step is the core flow, in every bar, whatever the lab says, and in the floating palette too
+  (its 680 px window hides the detail, so the detail comes up over the foot of the list while it asks). The same one-line
+  step ("… Run it?", its own button, Back; Escape backs out; moving or typing puts it away) now also covers a command or
+  system command the shell already marks as throwing something away (`commandRisky`, the mark voice uses), naming what it
+  does from its own line and that it may not be undone, a quick verb whose action sends data out or deletes (Add a board
+  task: the Board's create action is `external`), and a search hit's own Run (a recipe, a bot) when its action is risky.
+  Ordinary rows run as before. Confirms only add a step; nothing new can run.
+- On by default: both are core flows that fully work end to end in the shell, need nothing from the Rust host (Quit still
+  sends the same `menubar.action quit`), send nothing off the device and give the agent nothing new.
+- Code: ui/shell/src/state/quitAsk.ts (`runningWorkFrom`, `quitQuestion`, `quitOrAsk`), frame/palette/quit.ts
+  (`quitFromBar`, loaded on the press so the bar's chunk keeps its old module graph; if it cannot load, Quit quits as before), frame/palette/barRows.ts (`commandAsks`, `commandAskSentence`), frame/Palette.tsx (`runSystem`, the `ask`
+  step, `confirmRisky: true`, Escape), frame/palette/bar.css (`.pal-detail.asking`), state/store.ts (`confirmDlg.list`),
+  frame/Overlays.tsx (`ConfirmDialog` list).
+- Tests: ui/shell/src/state/quitAsk.test.ts, frame/palette/barRows.test.ts (`commandAsks`, `commandAskSentence`),
+  frame/palette.confirms.ui.test.ts (quit at once, ask with Cancel and Quit anyway, timers and media are not work, the
+  floating palette; Clear Clipboard History, a tape command, Back, Escape, moving rows, lab off, floating palette), and two
+  tests updated for the new behaviour: palette.flows.ui.test.ts (with the lab off a risky action now asks) and
+  palette.omni.ui.test.ts (Add a board task asks before it runs).
+- Left: the floating palette cannot see what runs in the window (activities reach the main window only), so its Quit still
+  quits at once; asking there would need the host to pass the running list or bring the main window forward. Quit from the
+  menu bar popover and the app menu (⌘Q) is the host's and does not ask. The clipboard scope's own "Clear clipboard
+  history" buttons still clear on the press. BUILD.md's two rows still say Partial (that file is generated). Not looked at
+  in a running Mini window.
+
+## Flows ACC-10 and ACC-22: say which workspace you switched to, and a New tab start page (`start.html#flow=ACC-10`, `#flow=ACC-22`; on by default, no Labs entry)
+
+- Found on main: Next and Previous workspace were already palette commands with default keys (Ctrl+Shift+] and
+  Ctrl+Shift+[ on every platform, plus Alt+Shift+Arrow outside text fields and a two-finger swipe on the sidebar), and
+  the keys were in Settings › Shortcuts. Missing: anything after the switch said where you landed; the ⌘/ sheet named the
+  keys only as fixed words; the switcher menu had no Next or Previous. Settings › General › Start page had no New tab, and
+  the organisation-locked row read "Your organization decides…".
+- Built, ACC-10: every step (key, palette, switcher menu, swipe) goes through `stepWorkspace`, which, once the switch has
+  landed, raises one toast that names the workspace now open, which way the step went and the key that goes back, as the
+  mock writes it: "Atlas · Next workspace. Press Ctrl+Shift+[ to go back." (⌃⇧[ on a Mac). The key is the person's own
+  binding now, and the sentence is left out when they removed it. Quick steps replace the toast rather than stack one per
+  workspace; a failed switch says only why (the existing failure toast). Toasts sit in a polite live region, so a screen
+  reader hears it without being cut off. The switcher menu gains Next workspace and Previous workspace (with their keys,
+  only when there is more than one workspace), and the ⌘/ sheet lists both by their keys as they are now. The mock's
+  ⌃⌥←/→ is kept as Ctrl+Shift+[/]: Ctrl+Alt+Arrow is already pane arrangement.
+- Built, ACC-22: the start page choice gains New tab (after the Dashboard, only when the Browser is installed). At start it
+  opens the Browser and asks it for a blank tab, as ⌘T does (the frame's `browser.newTab` command). Choosing any start page
+  says "Saved. Mini opens there next time." Locked by an organisation, the row reads as the mock has it: "Set by your
+  organisation", "Your admin chose this. You can still open a new tab any time.", and beside it a lock with the
+  organisation and its choice ("Fieldwork Studio · Dashboard").
+- On by default: a core flow that fully works in the shell, needs nothing from the Rust host (the host already stores any
+  start page string, and keeps refusing a change while the organisation locks it), sends nothing off the device and gives
+  the agent nothing new.
+- Code: ui/shell/src/state/workspaceStepModel.ts (`switchedWords`, `backCommand`), state/workspaceStep.ts (the toast),
+  frame/sidebar/WorkspaceMenu.tsx (Next and Previous), frame/Overlays.tsx (sheet rows), state/startPage.ts (`NEW_TAB_START`,
+  `startLabel`, `lockedStartLine`, the `newtab` target), state/store.ts (`openNewTabStart` at boot),
+  pages/settings/General.tsx (the option, the Saved toast, the locked copy), pages/settings/search.ts ("New tab start page").
+- Tests: state/workspaceStep.test.ts and state/startPage.test.ts (the words, the option order, the target, the locked
+  line); frame/workspaceSwitch.ui.test.ts (palette Next and Previous with the toast, an organisation's workspace, the polite
+  region, replacing, a moved and a removed key, a failed switch, one workspace, the switcher menu, the ⌘/ sheet);
+  pages/tests/settings.live.test.ts (New tab offered and saved with the toast, none without the Browser, the locked copy);
+  state/storeBootstrap.test.ts (New tab opens the Browser and asks for a blank tab; nothing without the Browser);
+  frame/palette.keyboard.ui.test.ts now expects the two workspace keys on the ⌘/ sheet; search.test.ts the new words.
+- Left: the native menu bar (Rust host) has no Next or Previous workspace item; the menu here is the sidebar's switcher.
+  The host's `home` (a fresh profile with no Dashboard, or an organisation's `newtab` over a Dashboard choice) still opens
+  nothing extra and reads as New tab; making it open a blank tab too would change a fresh profile's first start, so it is
+  left. The mock's New tab line ("A search field and the next few things you might do") belongs to ACC-23's start page,
+  not built here. Not looked at in a running Mini window.
+
+## Flow SRC-10: Clipboard history, the safe parts (`command.html#flow=SRC-10`; on by default, no Labs entry)
+
+- Found on main: the desktop host keeps the last 50 text copies in memory (polled only while Mini is in front or the
+  palette is shown) and pushes them to the palette and the main window; the Clipboard scope lists them, Enter copies the
+  text again, and Clear Clipboard History (scope button, detail button, system command) clears the history and the
+  pasteboard. Nothing was ever left out, and there was no way to turn the history off.
+- Built, keep secrets out: every push goes through `parseClipboard`, which drops a copy the desktop marks as concealed or
+  transient (`concealed`, `transient`, or pasteboard `types` such as `org.nspasteboard.ConcealedType`) and a copy that a
+  conservative check reads as a secret: a one-time code (4 to 8 digits, or "123 456") in a short text beside a code cue
+  ("verification code", "OTP", "your code is", "PIN"), a private key block (PEM, OpenSSH, PGP, PuTTY), a token of a known
+  shape (GitHub, GitLab, Slack, AWS key id, Google API key, Stripe, Anthropic, OpenAI, npm, SendGrid, a signed JWT, a
+  Bearer header), a password or secret written as `name: value` / `NAME=value` with a digit in the value (or a long one),
+  and a web address carrying a password. Ordinary text, short numbers, sentences about passwords and type annotations
+  (`token: string`) are kept. Nothing filtered is logged or stored: only how many copies of the latest push were left out
+  is counted, in memory, and the Clipboard scope says "2 copies that looked like passwords, codes or keys were not kept."
+  The desktop sends no concealed mark today, so on this build the text check is what works; a password that looks like an
+  ordinary word is still kept, and Settings says so.
+- Built, Keep clipboard history: Settings › Privacy and data › Clipboard history (desktop app only) has the switch (on,
+  as Mini has always behaved) and Clear history. Off clears the history and what is copied now (the host's existing
+  `clipboard.clear`) and drops every later push, in the main window and the floating palette; on again saves the moment,
+  and copies made before it (which the host kept in memory while off) are never shown. The choice is the core setting
+  `clipboardHistory` (`{ keep, from }`); a window lists nothing until it has read it, so an Off never flashes copies. The
+  main window reads it at start and on `settings.changed`; the floating palette reads it afresh (past the settings cache)
+  each time it is shown. With it off the Clipboard scope says "Clipboard history is off" with Turn on, as the mock has it
+  (the mock's opt-in is kept as an on-by-default switch, per BUILD.md). Settings search finds "Keep clipboard history",
+  "Clear clipboard history", "Clipboard" and "Pasteboard".
+- On by default: what was built fully works in the shell, needs nothing from the Rust host (it uses the pushes and the
+  `clipboard.clear` message that were already there), sends nothing off the device and gives the agent nothing new; it
+  only shows less than before.
+- Code: ui/shell/src/state/clipKeep.ts (`secretReason`, `markedConcealed`, `keepable`, `parseClipKeep`, `heldLine`),
+  state/desktopBridge.ts (`parseClipboard`, `clipboardKeep`, `clipboardHeld`, `shownClipboard`, `applyClipboardKeep`),
+  state/clipKeepStore.ts (`loadClipKeep`, `wireClipKeep`, `setKeepClipboard`), frame/Frame.tsx (wire),
+  frame/Palette.tsx (the off banner, the left-out line), frame/palette.css (`.pal-clip-held`),
+  pages/settings/PrivacyClipboard.tsx, pages/settings/Privacy.tsx, pages/settings/search.ts.
+- Tests: ui/shell/src/state/clipKeep.test.ts (what is and is not a secret, the mark, the choice, the line),
+  state/clipKeepStore.test.ts (read, offline, fresh read, `settings.changed`, off clears and saves, on starts from now, a
+  failed save, a read in flight), state/desktopBridge.test.ts (left out and counted, nothing shown until read, off, on
+  again, Clear and lock), frame/palette.clipboard.ui.test.ts (rows and the left-out line, off with Turn on, read afresh on
+  show), pages/settings/privacyClipboard.ui.test.ts (desktop only, switch, off, Clear), pages/settings/search.test.ts.
+- Left: Enter still copies rather than pastes into the front app, and copies are watched only while Mini is in front;
+  both need the Rust host. The host itself still reads every copy and keeps the last 50 in its memory (cleared on lock and
+  Clear) even when they are filtered or the switch is off; the shell only never shows or keeps them. A host-side change
+  would read the pasteboard's concealed and transient types (and skip them before storing), stop polling while the switch
+  is off, and offer a clear that leaves what is copied now in place (today turning the switch off empties the pasteboard
+  too, as Clear does). Copies from Mini's own Vault go through the system clipboard with no mark the shell can see, so a
+  Vault password is kept unless it looks like a secret; the Vault telling the shell, or the host marking its copies, is
+  left. BUILD.md's row still says Partial (that file is generated). Not looked at in a running Mini window.
+
+## Flow SRC-11: Snippets, emoji and symbols (`command.html#flow=SRC-11`; on by default, no Labs entry)
+
+- Already on main: the palette's Snippets and Emoji scopes, three built-in snippets, a "New snippet" form kept on this device
+  (`mini.palette.snippets.v1`), `{date}`, `{time}`, `{datetime}` and `{clipboard}`, twelve symbols, and every pick copied.
+- Built, blanks: any other `{name}` in a snippet (a letter, then up to 31 letters, digits, spaces, `_` or `-`; at most 8 per
+  snippet; JSON braces and `{ x }` stay as written) is asked for before the snippet is used, in a small form in place of the
+  list: one field per blank, a live preview of the text as it will land, Back or Escape to the list, Return to use it.
+- Built, `{clipboard}` from the history only: it fills from the newest entry of the clipboard history the shell already holds
+  (`clipboardHistory`), never a read of the system clipboard. With nothing in the history it becomes one of the blanks.
+- Built, symbols: a static list in the repo of 352 entries (arrows, maths, currency, typography, keyboard and media keys,
+  the Greek alphabet with variant forms, and 30 emoji), each with a name, aliases people type ("->", "ne", "alt", "rupee"),
+  its group and its code point, all searchable ("greek small pi", "U+2192"). The Emoji scope lists them all; the All scope
+  shows at most five strong matches for two or more typed characters, so they never crowd out apps and actions. The row
+  reads "→ Right arrow" over "Arrows · U+2192". The twelve old names are kept.
+- Built, insert at the cursor: the palette notes where the keyboard was when it opened. A snippet or symbol picked then goes
+  in at that caret (replacing a selection there) when it was a text field of Mini: a field on one of the shell's own pages is
+  filled in place (its caret kept, since the palette's field takes the selection), and an app's pane is asked with
+  `command text.insert {text}` (CONTRACT § 5, "Inserting text at the cursor"), which the SDK answers by itself for every app.
+  Otherwise, or when the field would not take it (a password field, a read-only one, an older app), it is copied as before.
+  The toast says which: "Inserted → at the cursor." or "Copied →"; "Inserted “Meeting follow-up” at the cursor." or
+  "Copied “Meeting follow-up”.". The floating palette (its own window) still copies, quietly, as before.
+- On by default: the flow works end to end in the shell and the SDK, needs nothing from the Rust host, sends nothing off the
+  device (text goes into Mini's own field or the clipboard; `{clipboard}` now reads less than before) and gives the agent
+  nothing new: `text.insert` can be declared by no manifest, so the host never routes it, and the SDK refuses one that
+  carries an invocation, a task or an actor. No new Labs entry.
+- Code: ui/shell/src/frame/palette/content.ts (`snippetFields`, `expandSnippet`, `latestClipboard`, `snippetPlaceholders`),
+  frame/palette/symbols.ts (`SYMBOLS`, `symbolMatches`, `codePoint`), frame/palette/insert.ts (`caretSpot`, `putAtCaret`,
+  `deliverText`), frame/palette/SnippetFill.tsx, frame/Palette.tsx (`pickSnippet`, `finishSnippet`, `deliver`, `symbolItem`),
+  frame/palette.css (`.pal-fill`); sdk/types/textInsert.ts (`TEXT_INSERT`, `insertAtCaret`, `isTypingField`, shared),
+  sdk/js/src/textInsert.ts and sdk/js/src/mini.ts (the SDK's own answer); docs/CONTRACT.md.
+- Tests: frame/palette/content.test.ts (blanks, device placeholders, the clipboard history, the symbols list and its search),
+  frame/palette/insert.test.ts (where the caret was, a shell field, a pane's answer, copy and the toasts),
+  frame/palette.snippets.ui.test.ts (the Emoji scope, the All scope's few matches, a symbol inserted into a focused textarea,
+  copied with no field or a password field, a pane asked with no task or actor and copied when it says no, the blanks form
+  with preview, Insert and Copy, Escape and Back, `{clipboard}` asked or filled), frame/palette.ui.test.ts (the clipboard
+  placeholder reads the history, never the system clipboard), sdk/js/test/textInsert.test.ts (the check, caret and selection
+  handling, editable regions, password and read-only fields refused, a run's call refused, an app's own handler wins).
+- Left: typing a snippet or symbol into other apps on the computer (outside Mini) needs the Rust host to post keystrokes or
+  paste into the front app, and is not built; neither is the floating palette inserting into Mini's main window. Snippets
+  cannot be edited or deleted from the palette yet (only added), and there is no `{cursor}` placeholder. Web pages shown by
+  the Browser's native engine are not reached by `text.insert` (the SDK cannot see them), so a pick there is copied.
+  BUILD.md's SRC-11 row still says Partial. Not looked at in a running Mini window.
+
+## Flow AGT-02: Ask and watch a run, the live step and the run footer (`agent.html#flow=AGT-02`; on by default, no Labs entry)
+
+- Already on main: streaming, the step list with tool names, the island's live line (platform/common.ts `islandText`) and
+  a footer under a finished run with its time, tokens and model. Missing were the two parts below.
+- Built, the live row: the sidebar's row for a running run names the step it is on, the same title the step list shows and
+  the island carries, as one line of plain words shortened to 48 characters with an ellipsis ("Comparing 212 rows…").
+  Between steps, before the first one, or when the Agent has no copy of the run, it says "Working…" as before; waiting
+  and interrupted rows keep "Needs your approval" and "Interrupted". The title goes on the Agent's existing sidebar
+  channel (`mini.sidebar.set`), only for a run the person started (not a bot's trigger, webhook or handoff, not a
+  sub-agent) that may share what it does (`runMayShare`: not walled in a Room, a private tab or Incognito).
+- Built, the footer: under a finished run the existing footer now leads with "4 steps · 3.3 s · nothing changed on your
+  Mac", then the tokens and model as before. What changed comes only from the run's record: files written (`Run.files`,
+  each counted once), tabs opened (`browser.open`, `browser.tab.new`), messages sent (`send_publish` steps), actions on
+  pages (browser clicks and typing; moving or scrolling a page does not count), memories saved, and any other write that
+  took effect; sub-agent runs are counted when their records are loaded. Simulated, refused, failed and blocked steps are
+  left out. "Nothing changed" is said only when the record shows none and nothing in it is unknown; a local agent's own
+  work, a write whose effect is unknown (`unsettled`, cut off or stopped) or a sub-task whose record is not here makes it
+  "changes not known", or the counted changes plus "maybe more".
+- On by default: it lives entirely in the Agent app, needs nothing from the Rust host, sends nothing new off the device
+  (the step title already reaches the shell through the island), and gives the agent nothing new.
+- Code: apps/agent/src/ui/run/summary.ts (`liveStepTitle`, `liveRowTitle`, `runChanges`, `changesLine`,
+  `runSummaryLine`), ui/sidebar.ts (`chatEntries` takes the runs; `publishSidebar` passes them), ui/parts.tsx
+  (`RunFooter`).
+- Tests: apps/agent/test/run-summary.test.ts (the step title, shortening, plain words, the fallbacks, person-started and
+  shareable runs only, the sidebar row and its update through `publishSidebar`; each kind of change, what does not count,
+  the unknown cases, sub-agent runs; the footer line), apps/agent/test/run-footer.test.tsx (the footer in the thread, with
+  the time said once and none while the run is going).
+- Left: the mock's "Receipt ready" chip after the answer is not part of this. Not looked at in a running Mini window.
+
+## Flow AGT-09: Pause, cancel and take over a run, the Halted safely card (`agent.html#flow=AGT-09`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): Pause, Resume, Take over, Hand back and Stop as separate inline
+  buttons on a Tasks row and in the run page's header, and the composer's "Paused / You took this run over" note. A stopped
+  run said only "Stopped." (or "Stopped at the cost budget." / "Stopped at the token budget." / "Reached the step limit").
+- Built: (1) The Halted safely card under a stopped run in the thread, and on the run page in place of the old one-line
+  limit note. It says why it halted (the person's stop or which limit, from `Run.reason`), what it finished last ("It
+  finished “Move invoice-0912.pdf” and stopped before the next step."), and counts what was left from the run's own record:
+  an approved plan it carried out, else the model's checklist, else the last parallel batch of sub-agents ("5 of 11
+  checklist items are done; 6 are left.", the first three open items listed). Where nothing can be counted it names the step
+  it stopped at ("It finished step 3 of 4, … It was stopped during step 4, …"). "What went through" lists the changes that
+  did go through (`changesMade`, so reads, simulated and unsettled steps are not claimed). The title drops "safely" and a
+  warning line is added when a changing step was cut off half way, did not settle, or was stopped while it waited for an
+  approval someone may still give (that step's own error, from core/loop.ts, is quoted). The card keeps Retry, or Continue
+  on a step-limit stop, and adds "Look at where it stopped" (the trace in a pane). A paused or taken-over run shows the same
+  card while it holds ("… is holding before the next step"), with Resume or Hand back, and Stop, as the mock's last screen.
+  (2) A going run's Tasks row has one menu (Control, or "Resume…" / "Hand back…" while it holds) with Pause / Cancel pause /
+  Resume, Take over / Hand back and Stop, each with one help sentence under it; Stop also stays on the row, as the AGT-11
+  mock draws it. The menu is the kit `Popover` (arrow keys, Home, End, Escape, Tab out); every item calls the control the
+  row always had, and the palette's Stop (mod+.) and the sidebar's Stop run are unchanged. The run page header keeps its
+  inline buttons.
+- On by default: it fully works inside the Agent, needs nothing from the Rust host, sends nothing new off the device, and
+  gives the agent nothing new (the card only reads the run; the menu only regroups the existing controls).
+- Code: apps/agent/src/ui/halted.ts (`haltedSummary`, `haltedBatch`, `haltedWhy`), ui/HaltedCard.tsx, ui/parts.tsx
+  (`RunBody`, `PausedActions`), ui/RunView.tsx, ui/runControls.ts (`runControls`), ui/Tasks.tsx (`RunMenu`), ui/agent.css.
+  Tests: apps/agent/test/halted.test.ts (the words and the menu's controls), test/halted-ui.test.tsx (card in the thread and
+  on the run page, the row menu), test/ui-wave2.test.tsx (Retry and Continue now found in the card).
+- Left: the card cannot say "files" or "moved" as the mock does: it counts the plan, checklist or batch in their own words,
+  and changes by step title. A run that keeps no plan, checklist or batch has nothing to count as left, so the card names the
+  step it stopped at instead. A sub-agent's own steps are not looked into (a stopped delegate does not by itself drop
+  "safely"). The Tasks list's Recent rows have no card (a run summary does not carry the reason or steps); open the chat or
+  the trace. The run page header keeps inline buttons rather than the row menu. Not looked at in a running Mini window.
+
 ## What needs you, first (sidebar attention order; core Labs `attention`, off by default)
 
 - Switch: Settings › Labs › What needs you, first (`labs.attention`, signal `labAttention` in state/labSignals.ts), off by

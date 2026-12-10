@@ -530,7 +530,7 @@ describe("6 · Inspector", () => {
   it("Run: the run's facts, its trace and its checkpoints", async () => {
     const { c, views } = await openOn();
     expect(c.state.inspectorOpen).toBe(true);
-    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Timeline", "Context"]);
+    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Files", "Timeline", "Context"]);
     expect(tab("Run").getAttribute("aria-selected")).toBe("true");
     const body = pane().querySelector(".ag-inspector-body")!;
     expect(body.getAttribute("aria-label")).toBe("Run");
@@ -568,7 +568,7 @@ describe("6 · Inspector", () => {
   it("Context: where the tokens go, pinned context and permission rules, each editable", async () => {
     const { c } = await openOn();
     await click(tab("Context"));
-    const body = pane().querySelector<HTMLElement>(".ag-inspector-body")!;
+    const body = (pane().querySelector(".ag-inspector-body") as HTMLElement);
     expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("1.0K of 10K tokens (10%)");
     expect(body.querySelector(".ag-ctx-bar")!.getAttribute("aria-label")).toBe("Instructions 10%, Tools 20%, Memory 5%, Pinned 5%, Messages 50%, Tool results 10%");
     expect([...body.querySelectorAll(".ag-ctx-legend li")].map((li) => li.getAttribute("data-part"))).toEqual(["system", "tools", "memory", "pinned", "history", "toolResults"]);
@@ -583,15 +583,40 @@ describe("6 · Inspector", () => {
     await settle(30);
     expect(c.state.conv?.pinnedContext?.map((p) => p.label)).toEqual(["Budget is 40k"]);
     expect(body.querySelector(".ag-rule-list")!.textContent).toContain("mail.send.v1");
-    const decision = byLabel<HTMLSelectElement>("Decision", body)!;
+    const decision = byLabel<HTMLSelectElement>("Decision", body) as HTMLSelectElement;
     await act(() => { decision.value = "allow"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
-    const pattern = byLabel<HTMLInputElement>("Action pattern", body)!;
+    const pattern = byLabel<HTMLInputElement>("Action pattern", body) as HTMLInputElement;
     await type(pattern, "notes.*");
-    await act(async () => { pattern.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { pattern.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
     expect(c.state.conv?.permissionRules?.map((r) => `${r.decision} ${r.actionPattern} ${r.scope}`)).toEqual(["deny mail.send.v1 chat", "allow notes.* chat"]);
     await click(byLabel("Remove rule deny mail.send.v1", body));
     await settle(30);
     expect(c.state.conv?.permissionRules?.map((r) => r.actionPattern)).toEqual(["notes.*"]);
+  });
+
+  it("Context: a rule for every chat in the workspace is kept apart from the chat's own, saved, and removable", async () => {
+    const { c } = await openOn();
+    await click(tab("Context"));
+    const body = (pane().querySelector(".ag-inspector-body") as HTMLElement);
+    expect(body.querySelector('[aria-label="Workspace permission rules"]')).toBeNull();
+    const where = byLabel<HTMLSelectElement>("Applies to", body) as HTMLSelectElement;
+    expect([...where.options].map((o) => o.textContent)).toEqual(["This chat", "Every chat"]);
+    await act(() => { where.value = "workspace"; where.dispatchEvent(new Event("change", { bubbles: true })); });
+    const decision = byLabel<HTMLSelectElement>("Decision", body) as HTMLSelectElement;
+    await act(() => { decision.value = "deny"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+    const pattern = byLabel<HTMLInputElement>("Action pattern", body) as HTMLInputElement;
+    await type(pattern, "files.delete.*");
+    await act(async () => { pattern.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    expect(c.state.workspaceRules?.map((r) => `${r.decision} ${r.actionPattern} ${r.scope}`)).toEqual(["deny files.delete.* workspace"]);
+    expect(c.state.conv?.permissionRules?.map((r) => r.actionPattern)).toEqual(["mail.send.v1"]);
+    expect((body.querySelector('[aria-label="Workspace permission rules"]') as HTMLElement).textContent).toContain("files.delete.*");
+    c.set({ workspaceRules: undefined });
+    await act(async () => { await c.refreshWorkspaceRules(); });
+    expect(c.state.workspaceRules?.map((r) => r.actionPattern)).toEqual(["files.delete.*"]);
+    await click(byLabel("Remove workspace rule deny files.delete.*", body));
+    await settle(30);
+    expect(c.state.workspaceRules).toEqual([]);
+    expect(body.querySelector('[aria-label="Workspace permission rules"]')).toBeNull();
   });
 
   it("says so when there is nothing to show, and gives a bot its own tab", async () => {
@@ -608,7 +633,7 @@ describe("6 · Inspector", () => {
     expect(root.textContent).toContain("Send a first message to pin context to this chat.");
     await act(async () => { await c.createBot("Orion"); });
     await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });
-    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Timeline", "Context", "Bot"]);
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Files", "Timeline", "Context", "Bot"]);
     expect(root.querySelector(".ag-inspector-sheet")!.textContent).toContain("Orion");
     await click(btn("Open Bot Studio", root));
     expect(c.state.studioOpen).toBe(true);
@@ -628,7 +653,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     const bar = byLabel("Filter chats", root)!;
     const titles = () => [...root.querySelectorAll(".ag-list .row .t")].map((t) => t.textContent).sort();
     const pressed = () => [...bar.querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
-    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running", "Unread"]);
+    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running", "Needs you", "Unread"]);
     expect(pressed()).toEqual(["All"]);
     expect(titles()).toEqual(["Long task", "Orion", "Quiet chat"]);
     await click(btn("Bots", bar));
@@ -692,7 +717,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1")]);
     await show(c);
-    await click(byLabel("Fork into a new chat from this message", root));
+    await click(byLabel("More actions for this message", root));
+    await click(btn("Fork from hereNew chat with the history up to this message"));
+    await click(btn("Fork"));
     await settle(40);
     const fork = c.state.conv!;
     expect(fork.id).not.toBe("conv_1");
@@ -705,9 +732,11 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await settle(30);
     expect(c.state.conv?.id).toBe("conv_1");
     expect(root.querySelector(".ag-branch-bar")).toBeNull();
-    // A finished run offers the same from its footer.
+    // A finished run offers the same from the ⋯ menu in its footer.
     const forkChat = vi.spyOn(c, "forkChat").mockResolvedValue(undefined);
-    await click(btn("Fork from here", root));
+    await click(byLabel("More actions for this answer", root));
+    await click(btn("Fork from hereNew chat with the history up to this answer"));
+    await click(btn("Fork"));
     expect(forkChat).toHaveBeenCalledWith("i1");
   });
 });

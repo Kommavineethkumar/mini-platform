@@ -13,7 +13,7 @@
 .zd-legend { color: var(--muted); font-size: var(--fs-meta); }
 .zd-btn {
   display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--r-md);
-  background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); font: inherit; font-size: var(--fs-sm); cursor: default;
 }
 .zd-btn:hover { box-shadow: var(--hover-shadow); }
 .zd-btn.primary { background: var(--accent-fill); color: var(--on-accent); }

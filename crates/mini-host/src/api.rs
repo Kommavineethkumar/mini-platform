@@ -3,7 +3,7 @@
 use crate::auth::{Caller, SameOrigin};
 use crate::error::{err, forbidden, ApiError, ApiResult};
 use crate::state::S;
-use crate::{apps, assets, caps, dispatch, env, policy, portal, updates, ws};
+use crate::{app_update, apps, assets, caps, dispatch, env, policy, portal, updates, ws};
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
@@ -88,6 +88,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/catalog", get(catalog))
         .route("/catalog/{id}/listing/{*file}", get(listing_file))
         .route("/updates", get(updates_list))
+        .route("/app-update", get(app_update_status))
+        .route("/app-update/check", post(app_update_check))
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
@@ -142,6 +144,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/requests/{id}", get(get_request))
         .route("/requests/{id}/wait", get(wait_request))
         .route("/requests/{id}/decide", post(decide_request))
+        .route("/requests/{id}/stain-swap", post(stain_swap_request))
+        .route("/requests/{id}/stain-unswap", post(stain_unswap_request))
         .route("/activity", get(activity))
         .route("/activity/stats", get(activity_stats))
         // `model/transcribe` takes up to 25 MB of audio (about 34 MB as base64 in JSON): the default 2 MB limit
@@ -1250,6 +1254,18 @@ async fn listing_file(State(s): State<S>, Path((id, file)): Path<(String, String
     }
 }
 
+/// `GET /api/v1/app-update`: Mini's own version, the newer one if the last check found it, and when it looked.
+async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(app_update::status(&s))).await?)
+}
+
+/// `POST /api/v1/app-update/check`: look now (the person asked, so the off switch does not apply). Offline is a normal answer.
+async fn app_update_check(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(app_update::check(&s, true).await?)
+}
+
 /// `GET /api/v1/updates`: the updates on offer for the installed apps (with the permissions each adds and the policy in force)
 /// and the new versions still on probation.
 async fn updates_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
@@ -2117,6 +2133,21 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
     ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref(), b.seen_swaps)?))
 }
 
+/// `POST /api/v1/requests/{id}/stain-swap {from, to}` (Labs Stain, "Send to my address instead" on Mini's own card): the
+/// person puts one of their own signed-in addresses in place of an address the host marked on a waiting stained request
+/// (`trust::person_swap`). The shell's alone, as deciding is: never an app, an agent run or a guest.
+async fn stain_swap_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::person_swap(&s, &id, &b)?)).await?)
+}
+
+/// `POST /api/v1/requests/{id}/stain-unswap {}` (Labs Stain, "Undo swap" on Mini's own card): every swap on the waiting
+/// request is undone in one step (`trust::person_unswap`). The shell's alone.
+async fn stain_unswap_request(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::person_unswap(&s, &id)?)).await?)
+}
+
 // ---------------------------------------------------------------- activity
 
 async fn activity(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
@@ -2354,10 +2385,14 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     ok(off_worker(move || core_settings_json(&s)).await?)
 }
 
+/// Settings the general settings API neither lists nor writes: each has its own API. `relay.`: the relay's pairing and
+/// devices. `channels.`: who is connected to a chat channel, their chat ids, and the bot token's keystore reference.
+const PRIVATE_SETTING_PREFIXES: [&str; 2] = ["relay.", "channels."];
+
 /// The `GET /api/v1/settings` document: stored core settings with defaults and organisation locks applied.
 fn core_settings_json(s: &S) -> Result<Value, ApiError> {
     let mut all = (*s.cached_settings()?).clone();
-    all.retain(|key, _| !key.starts_with("relay."));
+    all.retain(|key, _| !PRIVATE_SETTING_PREFIXES.iter().any(|prefix| key.starts_with(prefix)));
     all.entry("agent.mode").or_insert(json!("ask"));
     all.entry(crate::REOPEN_SETTING).or_insert(json!(true));
     all.entry("theme").or_insert(json!("system"));
@@ -2411,9 +2446,16 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
     if obj.keys().any(|key| key.starts_with("relay.")) {
         return Err(err(ErrorCode::Forbidden, "Use the local Mini Relay management API for relay settings."));
     }
+    // A channel's state names who is connected: written here it would be a pairing nobody approved.
+    if obj.keys().any(|key| key.starts_with("channels.")) {
+        return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
+    }
     for (k, v) in obj {
         if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
             return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
+        }
+        if k == crate::biometric::SETTING {
+            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change Touch ID."));
         }
         if k == crate::REOPEN_SETTING && !v.is_boolean() && !v.is_null() {
             return Err(err(ErrorCode::InvalidInput, "Reopen windows and tabs must be a boolean."));
@@ -2986,6 +3028,9 @@ async fn vault_get(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
     let v = s.vault()?.clone();
     if matches!(q.get("reveal").map(String::as_str), Some("1" | "true")) {
         let id2 = id.clone();
+        // Touch ID, when the person turned it on and this computer can ask, is an extra step before the secret leaves the vault.
+        let st = s.clone();
+        blocking(move || crate::biometric::confirm(&st.store, "reveal a saved secret")).await?;
         let item = vault_reveal_out(blocking(move || v.reveal(&id2)).await?);
         s.log(&Actor::User, None, "vault.revealed", None, format!("Revealed {}", item["title"].as_str().unwrap_or("an item")), "ok", json!({ "item": id }), None, None);
         return ok(item);

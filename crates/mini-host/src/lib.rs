@@ -13,11 +13,13 @@ pub use mini_seal as seal;
 
 mod api;
 mod blob;
+pub mod app_update; // Mini's own update check: a notice and a link, never an install
 pub mod apps;
 mod assets;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
 pub mod auth;
 pub mod background;
+pub mod biometric; // Touch ID as an extra confirmation (macOS); the desktop installs the gate
 pub mod bgwork; // AK11: services and background tasks
 pub mod botwork; // bot work: claim a bot's queued tasks and run them headless in the Agent
 pub mod backends;
@@ -68,6 +70,7 @@ pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod protect;
 pub mod receipts;
 pub mod release;
+pub mod channels;
 pub mod relay;
 pub mod remote;
 pub mod retention;
@@ -147,6 +150,9 @@ pub struct HostBuilder {
     pub model_discovery_targets: Vec<model_discovery::Runtime>,
     /// Register signed-in coding agents at startup and after unlock (default false; the `mini` binary turns it on).
     pub detect_agents: bool,
+    /// Tests only: the chat platforms the channels engine runs over, in place of the ones Mini ships.
+    #[cfg(test)]
+    pub(crate) channel_adapters: Option<Vec<Arc<dyn channels::adapter::ChannelAdapter>>>,
 }
 
 impl HostBuilder {
@@ -179,6 +185,8 @@ impl HostBuilder {
             os_keystore: None,
             model_discovery_targets: model_discovery::targets(),
             detect_agents: false,
+            #[cfg(test)]
+            channel_adapters: None,
         }
     }
     pub fn detect_agents(mut self, yes: bool) -> Self {
@@ -263,6 +271,14 @@ impl HostBuilder {
         let environments = (self.role == "desktop").then(|| environments::Manager::new(&self.profile_dir, keystore.clone()));
         let protection = Arc::new(protect::DataProtection::start(&store, &self.profile_dir, Box::new(relay::credentials::SharedStore(keystore.clone()))));
         protection.try_passphrase_file(&store);
+        #[cfg(test)]
+        let channels = match self.channel_adapters.take() {
+            Some(adapters) => channels::Channels::with_adapters(&self.profile_dir, &store, keystore.clone(), adapters)?,
+            None => channels::Channels::new(&self.profile_dir, &store, keystore.clone())?,
+        };
+        #[cfg(not(test))]
+        let channels = channels::Channels::new(&self.profile_dir, &store, keystore.clone())?;
+        let channels = Arc::new(channels);
         let relay = Arc::new(relay::Relay::new(&self.profile_dir, &store, keystore)?);
         #[cfg(feature = "caps")]
         {
@@ -332,6 +348,7 @@ impl HostBuilder {
             profile: self.profile_dir.clone(),
             local_portal: local_portal::LocalPortal::new(&self.profile_dir),
             relay,
+            channels,
             model_discovery_targets: self.model_discovery_targets,
             detect_agents: self.detect_agents,
             port: AtomicU16::new(0),
@@ -545,6 +562,7 @@ impl Host {
             .merge(bgwork::router(state.clone()))
             .merge(usage::router(state.clone()))
             .merge(relay::router(state.clone()))
+            .merge(channels::router(state.clone()))
             .merge(remote::router(state.clone()))
             .layer(axum::middleware::from_fn(metrics::track_http))
             .layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
@@ -556,6 +574,8 @@ impl Host {
         state.relay.set_router(app.clone());
 
         relay::spawn(state.clone(), stop_rx.clone());
+        // Channels (channels/): one poll loop per chat platform, idle until its channel is turned on.
+        channels::spawn(state.clone(), stop_rx.clone());
         // Housekeeping (housekeeping.rs): requests expire on time; portals refresh and expired tokens go every ~10 minutes.
         housekeeping::spawn(state.clone(), stop_rx.clone());
         // Data protection: seal legacy plaintext (once the recovery key is saved) and run the daily retention job. The first
@@ -583,6 +603,8 @@ impl Host {
         scheduler.spawn(stop_rx.clone());
         // Auto-safe app updates (updates.rs): a pass 1 minute after start, then every 30 minutes.
         updates::spawn(state.clone(), stop_rx.clone());
+        // Mini's own new-version check (app_update.rs): a notice, off by a setting, quiet offline.
+        app_update::spawn(state.clone(), stop_rx.clone());
         // Widgets (AK19): the watched ones refresh, within their budgets.
         widgetrt::spawn(state.clone(), stop_rx.clone());
         // Proactive top-bar activities (AK18): triggers on the event stream start ordinary island activities.

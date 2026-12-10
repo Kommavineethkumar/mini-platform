@@ -634,6 +634,8 @@ pub const CAPABILITIES: &[&str] = &[
     "host.metrics",
     "system.read",
     "collab.messages",
+    "channels.read",
+    "channels.send",
     "host.desktop",
 ];
 

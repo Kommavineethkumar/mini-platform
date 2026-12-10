@@ -53,7 +53,7 @@ export * as topbarActivities from "./topbarActivities"; // proactive top-bar act
 export type ErrorCode =
   | "unauthenticated" | "forbidden" | "not_found" | "invalid_input" | "capability_not_declared"
   | "capability_not_granted" | "denied_by_rule" | "request_expired" | "request_denied" | "conflict"
-  | "unsupported_role" | "worker_error" | "timeout" | "upstream_error" | "internal";
+  | "unsupported_role" | "worker_error" | "timeout" | "upstream_error" | "rate_limited" | "internal";
 
 export interface MiniError { code: ErrorCode; message: string; detail?: unknown }
 
@@ -393,11 +393,12 @@ export interface TrustStain {
 }
 /**
  * One value a host-found stain names: its kind, the token as the host keeps it (an amount as `EUR 22.00`, an IBAN and a phone
- * number as stored; at most 120 characters), the input path it is at (`to`, `body`, `recipients[1]`), and the site or sites
- * whose page gave it.
+ * number as stored, a payment card number by its last four digits only, `•••• 4242`, a bank routing number masked,
+ * `•••••• 021` or `••-34-56`; at most 120 characters), the input path it is at (`to`, `body`, `recipients[1]`), and the site or
+ * sites whose page gave it.
  */
 export interface TrustStainValue {
-  kind: "address" | "link" | "amount" | "iban" | "phone"; value: string; at: string; from: string[];
+  kind: "address" | "link" | "amount" | "iban" | "phone" | "card" | "routing"; value: string; at: string; from: string[];
 }
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }
@@ -706,6 +707,17 @@ export interface HostEventMap {
   "schedule.paused": { id: string; reason: string; failures: number };
   "service.exited": { appId: string; id: string; code: number | null; signal: string | null; expected: boolean };
   "pty.exit": { id: string; exitCode: number | null };
+  /** A terminal's coding agent started, changed status or ended (`agent: null`). Same shape as `info().agent`. */
+  "pty.agent": {
+    id: string;
+    agent: {
+      id: string; label: string;
+      status: "working" | "waiting" | "done" | "failed" | "cancelled";
+      reason: "permission" | "question" | "input" | null;
+      title: string | null; tool: string | null; detail: string | null; error: string | null;
+      rich: boolean; since: number; startedAt: number;
+    } | null;
+  };
   "mcp.changed": { server: string };
   "models.changed": { provider: string; deleted?: boolean };
   "rules.changed": { rule: string };
@@ -768,7 +780,9 @@ export type BridgeMessage =
   | { mini: 1; type: "setTitle"; title: string; subtitle?: string }
   | { mini: 1; type: "island"; state: string; text: string; progress?: number }
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context }
+  // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
+  // are as that open left them (a new pane only); 1 to 200 characters, no control characters.
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string }
   | { mini: 1; type: "toast"; text: string; action?: string }
   | { mini: 1; type: "focus" }
   // One of the shell's reserved global shortcuts (./shellKeys), pressed while this frame had keyboard focus and not taken by the app.

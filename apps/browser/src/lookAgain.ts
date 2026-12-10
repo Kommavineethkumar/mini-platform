@@ -33,6 +33,7 @@ import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
 import { addSeen, changeIds, unseenCount } from "./core/lookAgainSeen";
 import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
 import { rewritePairs } from "./core/lookAgainBefore";
+import { gapStops, type GapStop } from "./core/lookAgainGaps";
 import { extractFromHtml } from "./core/reader";
 import type { ReturnState } from "./core/lookAgainPlace";
 import type { Tab } from "./core/types";
@@ -166,6 +167,11 @@ export interface ChangeNote {
    * "Show what it said before" shows for them. Absent = none.
    */
   replaces?: Record<number, number>;
+  /**
+   * Removed entries that replaced nothing, each with the paragraph next to where it stood (core/lookAgainGaps.ts `gapStops`): stops
+   * of their own while stepping through the marks. Absent = none.
+   */
+  gaps?: GapStop[];
 }
 /** Change notes by tab id. Empty with the switch off. */
 export const changeNotes = signal<Record<string, ChangeNote>>({});
@@ -267,6 +273,10 @@ export interface PageMarks {
   seq: number;
   /** Kept from an earlier look (src/lookAgainMarks.ts): drawn alike with none current, the page not scrolled; nothing seen yet. */
   quiet?: boolean;
+  /** Removed paragraphs that are stops among the marks (the note's `gaps`, core/lookAgainGaps.ts). Absent = none. */
+  gaps?: GapStop[];
+  /** The current stop is the removed paragraph `gaps[gap]`: no mark is current, the page was scrolled to where it stood. */
+  gap?: number;
 }
 export const pageMarks = signal<PageMarks | null>(null);
 
@@ -495,9 +505,11 @@ async function noteChanges(tabId: string, url: string, profile: string | undefin
   const tab = current(tabId);
   if (!c || !s?.prev || !tab || !lookAgainOn.peek() || normalisePageUrl(tab.url) !== url || (tab.profile ?? "") !== (profile ?? "")) return;
   const replaces = c.removed && c.added ? rewritePairs(s.prev.text, s.latest.text, c.entries) : {};
+  const gaps = c.removed ? gapStops(s.prev.text, s.latest.text, c.entries, replaces) : [];
   const note: ChangeNote = {
     url, ...(profile ? { profile } : {}), since: c.since, at: c.at, added: c.added, removed: c.removed, changed: c.changed, entries: c.entries, seen: false,
     ...(c.seen.length ? { seenIds: c.seen } : {}), unseen: c.unseen, ...(Object.keys(replaces).length ? { replaces } : {}),
+    ...(gaps.length ? { gaps } : {}),
   };
   changeNotes.value = { ...changeNotes.peek(), [tabId]: note };
 }

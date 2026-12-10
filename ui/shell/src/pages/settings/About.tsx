@@ -1,12 +1,15 @@
 // About: version and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
-import { useState } from "preact/hooks";
-import { Button, EmptyPanel, ErrorNote, Field, textPx } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import { Button, EmptyPanel, ErrorNote, Field, Toggle, textPx } from "@mini/kit";
 import { hostUrl } from "../../api/client";
 import { status as statusSignal } from "../../state";
-import { useLoad } from "../common/hooks";
+import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { useCoreSettings } from "./core";
+import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, refreshAppUpdate } from "../../state/appUpdate";
+import { DataLocation } from "./AboutData";
 
 export interface LicenseComponent {
   kind: string; name: string; version: string; declaredLicense: string; licenseRelied?: string[]; repository?: string; homepage?: string;
@@ -105,6 +108,33 @@ export function Licences({ data }: { data: Licenses }) {
   );
 }
 
+/** Mini's own updates: the newer version if the host found one, a link to its release page, and the off switch. */
+function Updates() {
+  const cs = useCoreSettings();
+  const act = useAction();
+  const [checking, setChecking] = useState(false);
+  const s = appUpdate.value;
+  useEffect(() => { void refreshAppUpdate(); }, []);
+  const check = async () => { setChecking(true); try { await checkAppUpdate(); } finally { setChecking(false); } };
+  return (
+    <SettingGroup id="updates-group" title="Updates">
+      <Setting id="app-update" title="Mini updates" sub={appUpdateLine(s) || "Looks at the release page for a newer Mini."}
+        help="Mini only tells you about a new version and links to its release page. It does not download or install anything by itself."
+        control={
+          <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
+            {s?.available && <a class="btn" href={s.available.url} target="_blank" rel="noopener noreferrer">See Mini {s.available.version}</a>}
+            {s?.configured !== false && <Button disabled={checking} onClick={() => void check()}>{checking ? "Checking..." : "Check now"}</Button>}
+          </span>} />
+      {s?.configured !== false && (
+        <Setting id="app-update-auto" title="Check automatically" sub="About once a day, and quietly when you are offline."
+          control={<Toggle label="Check for Mini updates automatically" on={cs.get<boolean>(APP_UPDATE_SETTING, true) !== false} disabled={act.busy}
+            onChange={(on) => void act.run(async () => { await cs.save(APP_UPDATE_SETTING, on); await refreshAppUpdate(); })} />} />
+      )}
+      <ErrorNote error={act.error} />
+    </SettingGroup>
+  );
+}
+
 export function About() {
   const st = statusSignal.value;
   const notices = useLoad(async () => {
@@ -124,6 +154,8 @@ export function About() {
           control={<Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>} />
         {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
       </SettingGroup>
+      <Updates />
+      <DataLocation />
       {notices.loading && !d ? <Loading rows={4} /> : null}
       <ErrorNote error={notices.error} />
       {d && <Licences data={d.third} />}

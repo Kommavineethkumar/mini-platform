@@ -44,6 +44,7 @@ it.each(["stay", "switch"] as const)("joins the intended Schedule occurrence whe
     scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
     status: "connected", close() {},
     entries: name === PRIVATE_ROOM ? [] : [event(fx.workspace === "team:first" ? "original" : "replacement")],
+    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
   const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini")!;
@@ -83,6 +84,7 @@ it("keeps an older Only me event out of Creative while preserving its external j
   fx.room.mockImplementation(async (name: string) => ({
     scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
     status: "connected", close() {}, entries: name === PRIVATE_ROOM ? [personal] : [shared],
+    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
   const card = (title: string) => [...root.querySelectorAll("article.card")].find(x => x.querySelector(".t")?.textContent === title);
@@ -100,6 +102,46 @@ it("keeps an older Only me event out of Creative while preserving its external j
     expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ title: "Shared fixture" }) }));
     expect(personal.value.live).toBe(true);
   } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("does not open a Schedule session that a teammate stopped during the lookup", async () => {
+  fx.workspace = "team:first"; fx.request.mockReset(); fx.openView.mockReset(); fx.room.mockReset();
+  const now = Date.now();
+  const found = [{ id: CREATIVE_APP }];
+  let finish!: (apps: typeof found) => void;
+  const held = new Promise<typeof found>(resolve => { finish = resolve; });
+  fx.request.mockReturnValueOnce(held).mockResolvedValue(found);
+  let event: CollabEntry<ScheduleEvent> = {
+    id: "meeting", seq: 1, by: "author", at: now,
+    value: { title: "Team meeting", kind: "meeting", start: now - 30000, end: now + 600000, host: { id: "author", name: "Author" }, attendees: [], live: true },
+  };
+  fx.room.mockImplementation(async (name: string) => ({
+    scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
+    status: "connected", close() {},
+    get entries() { return name === PRIVATE_ROOM ? [] : [event]; },
+    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
+  }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini")!;
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(button()).toBeTruthy());
+    await act(() => button().click());
+    expect(fx.request).toHaveBeenCalledTimes(1);
+    event = { ...event, seq: 2, value: { ...event.value, live: false } };
+    await act(async () => { finish(found); await held; });
+    expect(fx.openView).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(root.textContent).toContain("This event changed. Review it before joining."));
+    event = { ...event, seq: 3, value: { ...event.value, title: "Updated meeting", live: true } };
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Updated meeting"));
+    await act(async () => { button().click(); });
+    expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ session: "meeting", title: "Updated meeting" }) }));
+  } finally {
+    finish(found);
     await act(() => render(null, root));
     root.remove();
   }

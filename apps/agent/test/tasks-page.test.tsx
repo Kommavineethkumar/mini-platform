@@ -1,0 +1,259 @@
+// @vitest-environment happy-dom
+// AGT-11, the Tasks page: the header's 7-day use, Remove (with Undo) on a queued row, opening a run in a pane with the
+// shell's "Opened … in a pane · Undo" toast, and the flow's section titles.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Run } from "../src/core/types";
+import { Controller } from "../src/ui/controller";
+import { Tasks } from "../src/ui/Tasks";
+import { sevenDayUse, type DayUsage } from "../src/ui/uiState";
+
+type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+const rowWith = (text: string) => need([...root.querySelectorAll<HTMLElement>(".trow")].find((r) => r.textContent?.includes(text)), `row with ${text}`);
+
+/** A stub Mini whose model answers only when `release()` is called, one turn per call. */
+function stub(settings: Record<string, unknown> = {}) {
+  const data = new Map<string, unknown>();
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const views: unknown[] = [];
+  const gates: (() => void)[] = [];
+  let streams = 0;
+  const mini = {
+    context: { workspace: "test" }, settings,
+    on(ev: string, cb: (v: unknown) => void) {
+      const set = listeners.get(ev) ?? new Set();
+      listeners.set(ev, set);
+      set.add(cb);
+      return () => set.delete(cb);
+    },
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: KvCapArg): Promise<unknown> => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      if (cap === "actions.invoke" && op === "skills") return { skills: [] };
+      return { actions: [] };
+    },
+    capStream: async function* () {
+      streams++;
+      await new Promise<void>((r) => gates.push(r));
+      yield { type: "text", text: "Done." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    },
+    actions: { list: async () => [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+  return { mini, views, release: () => gates.shift()?.(), streams: () => streams };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  for (const c of controllers.splice(0)) c.dispose();
+  vi.restoreAllMocks();
+});
+
+async function setup(settings: Record<string, unknown> = {}) {
+  const s = stub(settings);
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  return { c, ...s };
+}
+const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** Wait for a condition outside `act`, so the page renders while it waits (inside `act` nothing is drawn until it ends). */
+const until = async (check: () => void | Promise<void>) => { await vi.waitFor(check, { timeout: 5000, interval: 5 }); await settle(); };
+const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const click = async (el: Element | null | undefined) => { if (!el) throw new Error("nothing to click"); await act(async () => { (el as HTMLElement).click(); }); };
+const day = (d: string, runs: number): DayUsage => ({ day: d, runs, tokens: runs * 10 });
+const run = (id: string, o: Partial<Run> = {}): Run => ({ id, conversationId: "conv_1", title: "Tidy Downloads", prompt: "Tidy Downloads", status: "done", startedAt: Date.now(), endedAt: Date.now() + 1, mode: "ask", research: false, maxSteps: 25, steps: [], tokens: { inputTokens: 1, outputTokens: 1 }, ...o } as Run);
+
+/** One chat running (it holds the only slot) and a second one waiting for it. */
+async function oneRunningOneQueued() {
+  const f = await setup({ maxConcurrentRuns: 1 });
+  const { c } = f;
+  await act(async () => { void c.send("Tidy Downloads"); });
+  await until(() => expect(f.streams()).toBe(1));
+  c.newChat();
+  await act(async () => { void c.send("Archive old chats"); });
+  await until(() => expect(c.state.slots.queued).toBe(1));
+  await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+  // The waiting chat is published to the shared queued list a moment later; the page reads it on its next load.
+  await until(async () => {
+    await act(() => c.loadTasks());
+    expect(root.textContent).toContain("Archive old chats");
+  });
+  return f;
+}
+
+describe("AGT-11 · 7-day use", () => {
+  it("is how full the 7-day bars are: each day's runs against the busiest day's, averaged", () => {
+    expect(sevenDayUse([])).toBe(0);
+    expect(sevenDayUse([day("a", 0), day("b", 0)])).toBe(0);
+    expect(sevenDayUse([day("a", 4), day("b", 4)])).toBe(100);
+    // 30 55 40 80 62 90 45 (the flow's bars): mean 57.4 of 90.
+    expect(sevenDayUse([30, 55, 40, 80, 62, 90, 45].map((n, i) => day(String(i), n)))).toBe(64);
+    expect(sevenDayUse([1, 0, 0, 0, 0, 0, 3].map((n, i) => day(String(i), n)))).toBe(19);
+  });
+
+  it("shows in the header with running and queued, from the data the bars draw", async () => {
+    const { c } = await setup();
+    await c.store.saveRun(run("r1"));
+    await c.store.saveRun(run("r2"));
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await until(() => expect(c.state.tasks.loaded).toBe(true));
+    const head = need(root.querySelector(".tasks-head"), "header");
+    expect(head.textContent).toContain(`Running 0 · queued 0 · 7-day use ${sevenDayUse(c.state.tasks.days)}%`);
+    // Two runs today and nothing on the other six days: today's bar is the only full one.
+    expect(head.textContent).toContain("7-day use 14%");
+  });
+});
+
+describe("AGT-11 · section titles", () => {
+  it("are the flow's: In progress, Queued for a slot, Last 7 days (then Recent), as small capitals headings", async () => {
+    const f = await oneRunningOneQueued();
+    await f.c.store.saveRun(run("r_old", { conversationId: "other" }));
+    await act(async () => { await f.c.loadTasks(); });
+    await settle(5);
+    const heads = [...root.querySelectorAll<HTMLElement>(".tasks-group h2")];
+    expect(heads.map((h) => h.textContent)).toEqual(["In progress", "Queued for a slot", "Last 7 days", "Recent"]);
+    expect(heads.every((h) => h.classList.contains("cap"))).toBe(true);
+    expect(root.textContent).not.toContain("Waiting for a free slot");
+    f.release(); f.release();
+  });
+});
+
+describe("AGT-11 · Remove a queued run", () => {
+  it("takes a run that has not started out of the queue, never touching the running one, and Undo puts it back in line", async () => {
+    const f = await oneRunningOneQueued();
+    const { c } = f;
+    const queuedRow = rowWith("Archive old chats");
+    expect(queuedRow.textContent).toContain("Queued");
+    const remove = need(btn("Remove", queuedRow), "Remove");
+    expect(remove.getAttribute("aria-label")).toBe("Remove Archive old chats from the queue");
+    await click(remove);
+    await until(() => expect(c.state.queueRemoved?.length).toBe(1));
+    // It left the line: nothing waits for the slot, the running run still runs and no second model call was made.
+    expect(c.state.slots.queued).toBe(0);
+    expect(c.state.slots.running).toBe(1);
+    expect(f.streams()).toBe(1);
+    const held = c.session.snapshot;
+    expect(held.running).toBe(false);
+    expect(held.queue.map((q) => q.text)).toEqual(["Archive old chats"]);
+    await settle(5);
+    const removedRow = rowWith("Removed from the queue");
+    expect(removedRow.textContent).toContain("Archive old chats");
+    expect(btn("Remove", root)).toBeUndefined();
+
+    await click(btn("Undo", removedRow));
+    await until(() => expect(c.state.slots.queued).toBe(1));
+    expect(c.session.snapshot.waiting).toBe(true);
+    expect(c.state.queueRemoved).toEqual([]);
+    await until(() => expect(root.textContent).not.toContain("Removed from the queue"));
+
+    // The first run ends: the put-back run takes the slot and starts.
+    f.release();
+    await until(() => expect(f.streams()).toBe(2));
+    f.release();
+  });
+
+  it("Dismiss drops the Undo and leaves the message held in its chat; closing the page drops them all", async () => {
+    const f = await oneRunningOneQueued();
+    const { c } = f;
+    await click(btn("Remove", root));
+    await until(() => expect(root.textContent).toContain("Removed from the queue"));
+    await click([...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Dismiss Archive old chats"));
+    await until(() => expect(root.textContent).not.toContain("Removed from the queue"));
+    expect(c.session.snapshot.queue.map((q) => q.text)).toEqual(["Archive old chats"]);
+    expect(c.state.slots.queued).toBe(0);
+    // Removed again after Undo, then the page closes: its Undo goes with it, the message stays held.
+    c.session.resume();
+    await until(() => expect(c.state.slots.queued).toBe(1));
+    await until(async () => {
+      await act(() => c.loadTasks());
+      expect(btn("Remove", root)).toBeTruthy();
+    });
+    await click(btn("Remove", root));
+    await until(() => expect(c.state.queueRemoved?.length).toBe(1));
+    await act(() => render(null, root));
+    expect(c.state.queueRemoved).toEqual([]);
+    expect(c.session.snapshot.queue.map((q) => q.text)).toEqual(["Archive old chats"]);
+    f.release();
+  });
+
+  it("offers no Undo once the held message is gone", async () => {
+    const f = await oneRunningOneQueued();
+    const { c } = f;
+    const q = c.state.tasks.queued.find((x) => x.title === "Archive old chats") ?? { id: "", title: "", at: 0, owner: "" };
+    expect(c.canRemoveWaiting(q)).toBe(true);
+    await act(async () => { await c.removeWaiting(q); });
+    expect(c.canUndoRemoveWaiting(q.id)).toBe(true);
+    // The person drops the held message from the chat's queue: there is nothing left to put back.
+    const id = need(c.session.snapshot.queue[0], "held message").id;
+    await act(async () => { await c.removeQueued(id); });
+    expect(c.canUndoRemoveWaiting(q.id)).toBe(false);
+    expect(c.undoRemoveWaiting(q.id)).toBe(false);
+    await settle(5);
+    expect(root.textContent).not.toContain("Removed from the queue");
+    expect(c.state.slots.queued).toBe(0);
+    f.release();
+  });
+
+  it("never removes a run that has started, nor one queued in another Agent pane", async () => {
+    const f = await oneRunningOneQueued();
+    const { c } = f;
+    const mine = need(c.state.tasks.queued.find((x) => x.title === "Archive old chats"), "queued entry");
+    const other = { id: "vzzz:conv_9", title: "Weekly report", at: Date.now(), owner: "vzzz", conversationId: "conv_9" };
+    expect(c.canRemoveWaiting(other)).toBe(false);
+    expect(await c.removeWaiting(other)).toBe(false);
+    // The running chat's own entry would name a session that is running, not waiting.
+    f.release();
+    await until(() => expect(c.state.slots.queued).toBe(0));
+    expect(c.canRemoveWaiting(mine)).toBe(false);
+    expect(await c.removeWaiting(mine)).toBe(false);
+    await until(() => expect(f.streams()).toBe(2));
+    f.release();
+  });
+
+  it("a row queued in another Agent pane says so and has no Remove", async () => {
+    const { c } = await setup();
+    await c.mini.kv.set("agent.queued", []);
+    const other = { id: "vzzz:conv_9", title: "Weekly report", at: Date.now(), owner: "vzzz", conversationId: "conv_9" };
+    c.set({ tasks: { ...c.state.tasks, loaded: true, queued: [other] } });
+    vi.spyOn(c, "watchTasks").mockReturnValue(() => {});
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    const row = rowWith("Weekly report");
+    expect(row.textContent).toContain("in another Agent pane");
+    expect(btn("Remove", row)).toBeUndefined();
+    expect(need(root.querySelector(".tasks-head"), "header").textContent).toContain("queued 1");
+  });
+});
+
+describe("AGT-11 · open a task's run in a pane", () => {
+  it("asks the shell to open the run in a pane and to say so with Undo (the task's title names it)", async () => {
+    const { c, views } = await setup();
+    await c.store.saveRun(run("r_done", { title: "Tidy Downloads" }));
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await until(() => expect(root.textContent).toContain("Tidy Downloads"));
+    const row = rowWith("Tidy Downloads");
+    await click(btn("Trace", row));
+    expect(views.at(-1)).toEqual({ view: "run", params: { runId: "r_done" }, slot: "pane", undoName: "Tidy Downloads" });
+  });
+});

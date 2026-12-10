@@ -27,7 +27,7 @@ describe("published from, in the model's shape", () => {
     expect(kinLinksOf(tab("p", { redacted: true, from: [{ rel: "opened", id: "t1" }] }))).toEqual([]);
   });
   it("clamps to three and drops unknown relations and bad shapes", () => {
-    const many = tab("x", { from: [{ rel: "opened", id: "a" }, { rel: "made" as never, id: "m" }, { rel: "cites", id: "b" }, { rel: "cites", id: "c" }, { rel: "cites", id: "d" }] });
+    const many = tab("x", { from: [{ rel: "opened", id: "a" }, { rel: "copied" as never, id: "m" }, { rel: "cites", id: "b" }, { rel: "cites", id: "c" }, { rel: "cites", id: "d" }] });
     expect(kinLinksOf(many).map((k) => k.from.id)).toEqual(["a", "b", "c"]);
     expect(kinLinksOf(tab("y", { from: "t1" as never }))).toEqual([]);
   });
@@ -247,6 +247,27 @@ describe("found by the Agent and cited by Notes (the shapes those apps publish)"
     expect(kinAnnouncement(ofChat)).toBe("Showing 1 related: 1 found by it");
   });
 
+  it("shows a made row as made by its chat, and the chat as having made it", () => {
+    const made: SbEntry = { ...found, id: "found:r1:f0", title: "queue.ts", url: undefined, from: [{ rel: "made", id: "c1" }] };
+    const g = kinGraph([chat, made, found], []);
+    const ofChat = g.of(K("c1", A));
+    expect(ofChat.map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("found:r1:f0", A), "made by it"], [K("found:r1:p0", A), "found by it"]]);
+    expect(g.of(K("found:r1:f0", A)).map((r) => [r.key, kinRelLabel(r), r.title])).toEqual([[K("c1", A), "made it", "Ring buffers chat"]]);
+    expect(kinMarkLabel(g.of(K("found:r1:f0", A)))).toBe("Made by Ring buffers chat");
+    expect(kinAnnouncement(ofChat)).toBe("Showing 2 related: 1 made by it, 1 found by it");
+    // A note an Agent chat made names the Agent (apps/notes `madeLinks`), and the maker leads the mark like a finder would.
+    const N2 = "dev.mini.notes";
+    const note: SbEntry = { appId: N2, id: "n_1", kind: "item", title: "Queue plan", lastActiveAt: 990, from: [{ rel: "made", id: "c1", appId: A }, { rel: "cites", id: "dq" }] };
+    const g2 = kinGraph([chat, note, { ...dq, appId: N2 }], []);
+    expect(kinMarkLabel(g2.of(K("n_1", N2)))).toBe("Made by Ring buffers chat, 2 related");
+    // A private or unnamed maker is never named: the mark falls through to the next relation.
+    const [maker] = g.of(K("found:r1:f0", A));
+    if (!maker) throw new Error("the row has no maker");
+    expect(kinMarkLabel([{ ...maker, private: true, title: null }])).toBe("1 related");
+    // With the Kin switch off, a published made link is taken away like any other.
+    expect(kinGraph(kinEntries([chat, made], false), []).of(K("c1", A))).toEqual([]);
+  });
+
   it("shows a citing note's relative as cited by it, and the cited note's as citing it", () => {
     const g = kinGraph([plan, dq], []);
     expect(g.of(K("plan", N)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("dq", N), "cited by it"]]);
@@ -270,6 +291,30 @@ describe("found by the Agent and cited by Notes (the shapes those apps publish)"
     const [citer] = g.of(K("t7", B));
     if (!citer) throw new Error("the tab has no citer");
     expect(kinMarkLabel([{ ...citer, private: true, title: null }])).toBe("1 related");
+  });
+
+  it("a copy Passing paper made reads as copied from its original, and the original as forked into it (the apps' `forked`)", () => {
+    // apps/notes/src/core.ts `forkLinks`: a pinned copy names the pinned note it was copied from, same app, ids only.
+    const copy: SbEntry = { appId: N, id: "n_copy", kind: "item", title: "Copy of Queue notes", lastActiveAt: 995, from: [{ rel: "forked", id: "dq" }] };
+    const g = kinGraph([copy, dq], []);
+    expect(g.of(K("n_copy", N)).map((r) => [r.key, kinRelLabel(r), r.title])).toEqual([[K("dq", N), "forked into it", "Queue notes"]]);
+    expect(g.of(K("dq", N)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("n_copy", N), "forked from it"]]);
+    expect(kinMarkLabel(g.of(K("n_copy", N)))).toBe("Copied from Queue notes");
+    expect(kinAnnouncement(g.of(K("dq", N)))).toBe("Showing 1 related: 1 forked from it");
+    // An opener still leads; a copy that also cites a note says so after.
+    const both: SbEntry = { ...copy, from: [{ rel: "forked", id: "dq" }, { rel: "cites", id: "plan" }] };
+    expect(kinMarkLabel(kinGraph([both, dq, plan], []).of(K("n_copy", N)))).toBe("Copied from Queue notes, 2 related");
+    // A private or unnamed original is never named: the mark only counts.
+    const [original] = g.of(K("n_copy", N));
+    if (!original) throw new Error("the copy has no original");
+    expect(kinMarkLabel([{ ...original, private: true, title: null }])).toBe("1 related");
+    expect(kinMarkLabel(kinGraph([copy], []).of(K("n_copy", N)))).toBe("1 related");
+    // A Browser tab copy next to the tab it copied: the copy names it, and a thread through it reads the same way.
+    const t1 = tab("t1", { title: "Ring buffers" }), t9 = tab("t9", { title: "Ring buffers", openedAt: 2000, from: [{ rel: "forked", id: "t1" }] });
+    expect(kinMarkLabel(kinGraph([t1, t9], []).of(K("t9")))).toBe("Copied from Ring buffers");
+    expect(kinGraph([t1, t9], []).thread(K("t1")).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("t9"), "forked from it"]]);
+    // With the Kin switch off, a published forked link is taken away like any other.
+    expect(kinGraph(kinEntries([copy, dq], false), []).of(K("dq", N))).toEqual([]);
   });
 
   it("one thread runs across apps: the chat found a page, a note cites it", () => {

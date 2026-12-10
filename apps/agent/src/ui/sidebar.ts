@@ -6,6 +6,7 @@ import { placeActions, placeStateOf, spotOf, type PlaceState } from "../core/pla
 import type { ConversationSummary, Run } from "../core/types";
 import { forgetSpot, goBack, keepSpot, pinChat, placesFor } from "./chatPlace";
 import type { Controller } from "./controller";
+import { liveRowTitle } from "./run/summary";
 
 const MAX_CHATS = 40;
 const live = (s?: string) => s === "running" || s === "waiting";
@@ -13,15 +14,22 @@ const live = (s?: string) => s === "running" || s === "waiting";
 /**
  * Pinned chats first, then newest first (archived chats are left out), and one `run` entry under each chat whose run
  * is still going. `running` is the chat this view drives, or every chat it has a run in (several can go at once). A pinned
- * chat is a place (core/place.ts): its row offers the place actions, by `place`'s word on its kept spot. Pure, tested.
+ * chat is a place (core/place.ts): its row offers the place actions, by `place`'s word on its kept spot. A chat copied from
+ * another (Passing paper's Copy, `view.duplicate`, or Fork: core/branch.ts `forkConversation` keeps `forkOf`) names that chat's
+ * row as Kin `forked` (CONTRACT § 3.4), ids only, while that chat has a row here too: one archived, deleted or past the list's
+ * end could not be named, so the link goes. A running run's row names the step it is on (AGT-02, `liveRowTitle`: a run the
+ * person started, read from `runs`, the latest copy of each), else "Working…". Pure, tested.
  */
-export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>, place: (c: ConversationSummary) => PlaceState = () => null): SidebarEntry[] {
+export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>, place: (c: ConversationSummary) => PlaceState = () => null, runs?: Readonly<Record<string, Run | undefined>>): SidebarEntry[] {
   const out: SidebarEntry[] = [];
   const isRunning = (id: string) => (typeof running === "string" ? running === id : !!running?.has(id));
   const order = [...convs].filter((c) => !c.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-  for (const c of order.slice(0, MAX_CHATS)) {
+  const shown = order.slice(0, MAX_CHATS);
+  const rows = new Set(shown.map((c) => c.id));
+  for (const c of shown) {
     const going = live(c.lastStatus) || isRunning(c.id);
     const interrupted = c.lastStatus === "interrupted" && !going;
+    const original = c.forkOf?.conversationId;
     out.push({
       id: c.id,
       kind: "chat",
@@ -32,12 +40,13 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
         ...(c.pinned ? placeActions(place(c)) : [{ id: "pin", label: "Pin to top" }]),
         { id: "archive", label: "Archive" },
       ],
+      ...(original && original !== c.id && rows.has(original) ? { from: [{ rel: "forked" as const, id: original }] } : {}),
     });
     if ((going || interrupted) && c.lastRunId) {
       out.push({
         id: `run:${c.lastRunId}`,
         kind: "run",
-        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : "Working…",
+        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : liveRowTitle(runs?.[c.lastRunId]),
         // A flat list (Tabs, sorted by recency or weight) does not nest the row under its chat: name the chat it belongs to.
         subtitle: c.title || "New chat",
         parentId: c.id,
@@ -50,7 +59,7 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
   return out;
 }
 
-// ---------------------------------------------------------------- Kin: what a run found (CONTRACT § 3.4 `from`, `found`)
+// ---------------------------------------------------------------- Kin: what a run made or found (CONTRACT § 3.4 `from`, `made`, `found`)
 
 /** Found rows under one chat, and in all. */
 export const MAX_FOUND = 3;
@@ -74,27 +83,30 @@ export { runMayShare };
 
 /**
  * What one chat's newest run found, as sidebar rows (kind `item`) nested under the chat: the files it made or changed first,
- * then the pages it cited, at most `MAX_FOUND`. Each carries Kin `found` from the chat's own row (same app, ids only), so
- * Rooms shows it as "found by it" under the chat. Nothing for a run that may not share (`runMayShare`). Pure, tested.
+ * then the pages it cited, at most `MAX_FOUND`. Each carries a Kin link from the chat's own row (same app, ids only): `made`
+ * for a file the run created (its record says it did not exist before: a `x.create.v1` result, or a path the pre-write check
+ * found free), so Rooms shows it as "made by it"; `found` for a file it changed or might have (on doubt it existed) and for a
+ * page it cited, "found by it". Nothing for a run that may not share (`runMayShare`). Pure, tested.
  */
 export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "updatedAt">, run: FoundRun | undefined): SidebarEntry[] {
   if (!run || run.conversationId !== conv.id || !runMayShare(run)) return [];
   const chat = conv.title || "New chat";
   const at = run.endedAt ?? run.startedAt ?? conv.updatedAt;
   const out: SidebarEntry[] = [];
-  const row = (n: string, title: string, url?: string): SidebarEntry => ({
+  const row = (n: string, title: string, url?: string, rel: "found" | "made" = "found"): SidebarEntry => ({
     id: `found:${run.id}:${n}`,
     kind: "item",
     title: clipTitle(title),
-    subtitle: `Found in ${chat}`,
+    subtitle: `${rel === "made" ? "Made" : "Found"} in ${chat}`,
     ...(url ? { url } : {}),
     parentId: conv.id,
     lastActiveAt: at,
-    from: [{ rel: "found", id: conv.id }],
+    from: [{ rel, id: conv.id }],
   });
   (run.files ?? []).forEach((f, i) => {
     const name = f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
-    if (name) out.push(row(`f${i}`, name));
+    // Only a record that says the file was not there before counts as made (core/files.ts: doubt counts as existing).
+    if (name) out.push(row(`f${i}`, name, undefined, f.existed === false ? "made" : "found"));
   });
   const seen = new Set<string>();
   (run.sources ?? []).forEach((src, i) => {
@@ -182,7 +194,7 @@ export function publishSidebar(mini: Mini, c: Controller): () => void {
     // A workspace switch empties the list first: the host's storage is per workspace, so read its spots again.
     if (!s.convs.length && listed) { checked.clear(); void places.load(true); }
     listed = s.convs.length;
-    const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf), s.convs, s.runs);
+    const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf, s.runs), s.convs, s.runs);
     const json = JSON.stringify(entries);
     if (json === last) return;
     last = json;

@@ -160,3 +160,8 @@ export const labPhoneShell = signal(false);
 
 /** Blocked or yanked, in words (labs.libblocked): a Library card for a blocked or yanked app says who did it and when, and a plain line replaces Get (pages/library/blockLine.ts). */
 export const labLibBlocked = signal(false);
+
+/** Add-on performance warning (labs.addonperf): three or more add-on frames open in one app show a quiet warning in its settings and Library sheet (pages/library/AddOnLoad.tsx). */
+export const labAddonPerf = signal(false);
+/** Engine per site, in Settings (labs.enginesites): Settings › Browser engine lists the Browser's per-site engine rules with Remove, reading the Browser's own storage with a Browser token (pages/settings/engineSites.ts). */
+export const labEngineSites = signal(false);

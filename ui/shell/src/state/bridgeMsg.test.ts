@@ -96,6 +96,14 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "openView", app: "dev.mini.teamboard", view: "main", context: ctx })).toMatchObject({ context: ctx });
     expect(ok({ mini: 1, type: "openView", view: "m", context: { workspace: " local:ws_1 ", project: "" } })).toMatchObject({ context: { workspace: "local:ws_1" } });
     expect(ok({ mini: 1, type: "openView", view: "m" })).not.toHaveProperty("context");
+    // AGT-11: `undoName` words the shell's "Opened … in a pane · Undo" toast; a malformed one is left out, the open still goes.
+    expect(ok({ mini: 1, type: "openView", view: "run", slot: "pane", undoName: "  Tidy Downloads " })).toMatchObject({ view: "run", undoName: "Tidy Downloads" });
+    for (const bad of [3, "", "   ", "x".repeat(201), "a\nb", "a\u202eb"]) {
+      const m = ok({ mini: 1, type: "openView", view: "run", undoName: bad });
+      expect(m).toMatchObject({ view: "run" });
+      expect(m).not.toHaveProperty("undoName");
+    }
+    expect(ok({ mini: 1, type: "openView", view: "m" })).not.toHaveProperty("undoName");
     for (const bad of ["acct_1/ws_b", { workspace: "" }, { workspace: 3 }, { org: "org_b" }, [], { workspace: "w", account: 7 }]) {
       expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
     }

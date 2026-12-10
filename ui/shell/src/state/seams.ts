@@ -6,10 +6,11 @@
 import { parseSeamLanding, parseSeamPlace, type SeamPlace } from "@mini/types/seam";
 
 /**
- * How a thing crossed: pasted, dropped, sent with an intent (share, open with, ask the Agent), carried by a patch cable, or
- * moved by the Agent itself (round thirty-one: it called an action of the app in the other pane, seamsAgent.ts).
+ * How a thing crossed: pasted, dropped, sent with an intent (share, open with, ask the Agent), carried by a patch cable,
+ * moved by the Agent itself (round thirty-one: it called an action of the app in the other pane, seamsAgent.ts), or quoted
+ * with its source on the person's press in the Lasso card (round thirty-seven, seamQuote.ts).
  */
-export type SeamKind = "paste" | "drop" | "share" | "cable" | "agent";
+export type SeamKind = "paste" | "drop" | "share" | "cable" | "agent" | "quote";
 /**
  * What kind of thing crossed. Only the kind is kept, never the thing. The Agent's own crossings are a `change` it made in the
  * other pane's app (an action that writes on this device) or a `read` it took out of it (an action that only reads).
@@ -64,7 +65,7 @@ export interface SeamPair {
 /** The most entries the session keeps; the oldest go first. */
 export const SEAM_CAP = 200;
 
-const KINDS: readonly string[] = ["paste", "drop", "share", "cable", "agent"];
+const KINDS: readonly string[] = ["paste", "drop", "share", "cable", "agent", "quote"];
 const CONTENTS: readonly string[] = ["text", "link", "file", "image", "change", "read"];
 /** An action id as a manifest declares it ("notes.update.v1"): letters, digits, dots, dashes and underscores only. */
 const ACTION_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/;
@@ -110,8 +111,8 @@ export function makeSeam(raw: { from: unknown; to: unknown; kind: unknown; conte
     return s;
   }
   const place = raw.place === undefined ? null : parseSeamPlace(raw.place);
-  // A landing only names a place in a pane the shell knows, for a paste or a drop the app reported.
-  const landing = to.item && (raw.kind === "paste" || raw.kind === "drop") ? parseSeamLanding(raw.landing) : null;
+  // A landing only names a place in a pane the shell knows, for a paste or a drop the app reported, or a quote it took.
+  const landing = to.item && (raw.kind === "paste" || raw.kind === "drop" || raw.kind === "quote") ? parseSeamLanding(raw.landing) : null;
   // A source only names a lift in a pane the shell knows, for a paste or a drop: it is what a change there is matched by.
   const source = from.item && (raw.kind === "paste" || raw.kind === "drop") ? parseSeamLanding(raw.source) : null;
   const s: Seam = { from, to, kind: raw.kind as SeamKind, content: raw.content as SeamContent, at };

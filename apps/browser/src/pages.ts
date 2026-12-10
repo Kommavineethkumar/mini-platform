@@ -37,6 +37,7 @@ import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
+import { noteCrash } from "./core/pageFailure";
 import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
@@ -931,7 +932,7 @@ export function ensurePage(tab: Tab): Promise<void> {
   if (close) return close.then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tab.id); return fresh ? ensurePage(fresh) : undefined; });
   if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
   // The organization's policy decides before any page is opened (a new tab, a restored one, a pop-up): a blocked tab gets a card, not a page.
-  if (enforceTab(tab)) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
+  if (enforceTab(tab, orgPolicy.value, { before: !(pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) })) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
   // A tab whose project profile is gone (deleted, or never made on this computer) waits: it must not open with another profile.
   if (holdIfProfileMissing(tab)) { if (pages.value[tab.id]?.wvId) void closePage(tab.id); return Promise.resolve(); }
   if (held(tab.id)) return Promise.resolve();
@@ -1557,7 +1558,8 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
   const t = tabs.value.tabs.find((x) => x.id === tabId)!;
   if (isInternal(url)) { forgetBlocked(tabId); return; }
-  if (enforceTab(t)) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }
+  // Checked before the engine is asked for the new address, so nothing was sent to it (Pre-mended's card, core/policyBlock.ts).
+  if (enforceTab(t, orgPolicy.value, { before: true })) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }
   if (pages.value[tabId]?.failed) setPage(tabId, { failed: undefined });
   // `mini serve` has no native views, so Built-in pages are frames; an engine that streams its pages (Chromium) still runs through the host.
   if (mode.value === "iframe" && !isOff(pages.value[tabId]) && targetFor(t).kind === "native") {
@@ -2161,6 +2163,8 @@ function onEvent(e: WebviewEvent) {
       sentBounds.delete(e.id); sentVis.delete(e.id);
       const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };
       loads.drop(tabId);
+      // Pre-mended (STA-03): a crash soon after an earlier one in this tab is told as "crashed twice" (core/pageFailure.ts).
+      if (e.reason === "crashed") noteCrash(tabId);
       pages.value = { ...pages.value, [tabId]: { ...rest, loading: false, failed: e.error || e.reason || "The page closed unexpectedly. Try again or open it in Built-in.", failedEngine: rest.engine } };
       break;
     }

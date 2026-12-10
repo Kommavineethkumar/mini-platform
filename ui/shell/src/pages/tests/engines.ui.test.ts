@@ -35,6 +35,9 @@ function mockApi(list: EngineInfo[], extra: Partial<Record<string, unknown>> = {
   vi.spyOn(api, "coreSettings").mockResolvedValue((extra.core as Record<string, unknown>) ?? {});
   vi.spyOn(api, "settings").mockResolvedValue((extra.browser as Record<string, unknown>) ?? {});
   vi.spyOn(api, "saveSettings").mockResolvedValue(undefined as never);
+  // The Engine per site list reads the Browser's own site rules (none here).
+  vi.spyOn(api, "appToken").mockResolvedValue({ token: "browser-token" });
+  vi.spyOn(api, "capAs").mockResolvedValue({ value: null } as never);
 }
 
 describe("Settings › Browser engine", () => {

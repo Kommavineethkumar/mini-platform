@@ -12,21 +12,44 @@ const run = (over: Partial<FoundRun> = {}): FoundRun => ({
   ...over,
 });
 
-describe("found rows (Kin `found`)", () => {
-  it("lists files first, then cited pages, nested under the chat with a found link from it", () => {
+describe("found and made rows (Kin `found`, `made`)", () => {
+  it("lists files first, then cited pages, nested under the chat with a made or found link from it", () => {
     const e = foundEntries(conv, run());
     expect(e.map((x) => [x.id, x.kind, x.title, x.url ?? null, x.parentId])).toEqual([
       ["found:r1:f0", "item", "Queue notes", null, "c1"],
       ["found:r1:p0", "item", "Durable queues", "https://www.example.com/queues", "c1"],
       ["found:r1:p1", "item", "lwn.net", "https://lwn.net/a", "c1"],
     ]);
+    // The note the run created is made by the chat; the pages it cited are found by it.
+    const rels = e.map((x) => [x.from, x.subtitle]);
+    expect(rels).toEqual([
+      [[{ rel: "made", id: "c1" }], "Made in Ring buffers"],
+      [[{ rel: "found", id: "c1" }], "Found in Ring buffers"],
+      [[{ rel: "found", id: "c1" }], "Found in Ring buffers"],
+    ]);
     for (const x of e) {
-      expect(x.from).toEqual([{ rel: "found", id: "c1" }]);
-      expect(x.subtitle).toBe("Found in Ring buffers");
       expect(x.lastActiveAt).toBe(5);
       // What the host keeps: the same link, unchanged.
-      expect(checkEntryKin(x)).toEqual({ ok: true, from: [{ rel: "found", id: "c1" }] });
+      expect(checkEntryKin(x)).toEqual({ ok: true, from: x.from });
     }
+  });
+
+  it("calls a file made only when its record says it was not there before; a changed one, or one in doubt, is found", () => {
+    const e = foundEntries(conv, run({ sources: [], files: [
+      { action: "editor.write.v1", app: "editor", path: "/w/src/new.ts", existed: false, at: 1 },
+      { action: "editor.write.v1", app: "editor", path: "/w/src/old.ts", existed: true, at: 2 },
+      { action: "notes.create.v1", app: "notes", id: "n2", title: "Plan", existed: false, at: 3 },
+    ] }));
+    expect(e.map((x) => [x.title, x.from?.[0]?.rel, x.subtitle])).toEqual([
+      ["new.ts", "made", "Made in Ring buffers"],
+      ["old.ts", "found", "Found in Ring buffers"],
+      ["Plan", "made", "Made in Ring buffers"],
+    ]);
+    // A record read back from an older store with no `existed` is never called made.
+    const old = foundEntries(conv, run({ sources: [], files: [{ action: "editor.write.v1", app: "editor", path: "/w/a.ts", at: 1 } as never] }));
+    expect(old[0]?.from).toEqual([{ rel: "found", id: "c1" }]);
+    // Each is still a row the host keeps as it is.
+    for (const x of e) expect(checkEntryKin(x)).toEqual({ ok: true, from: x.from });
   });
 
   it("keeps no query or fragment, skips addresses that are not web pages and repeats, and stops at three", () => {

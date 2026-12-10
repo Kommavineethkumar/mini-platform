@@ -6,7 +6,7 @@ use serde_json::json;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-static PTY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(super) static PTY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn opts(args: &[&str]) -> SpawnOptions {
     SpawnOptions {

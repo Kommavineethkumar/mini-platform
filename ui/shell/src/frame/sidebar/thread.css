@@ -112,10 +112,15 @@
 .th-pill { width: calc(100% - 16px); min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); text-align: left; }
 .th-pill:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .th-pill .grow { flex: 1; min-width: 0; }
-.th-list .sb-loose .t[aria-expanded] { cursor: pointer; }
+.th-list .sb-loose .t[aria-expanded] { cursor: default; }
 
 /* Tabs lens: filter by typing (TAB-14). */
 .sb-filter { margin: var(--sp-1) var(--sp-4); }
+/* The field's own clear button (the platform's search cancel mark is hidden so there is only one), and the count line under it. */
+.sb-filter input[type="search"]::-webkit-search-cancel-button { appearance: none; -webkit-appearance: none; }
+.sb-filter-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); }
+.sb-filter-x:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.sb-filter-n { font-variant-numeric: tabular-nums; }
 
 /* Gravity (lab): the Tabs lens's sort control and the weight cue (one to three dots, the heavier the more filled). */
 .th-sort .th-sort-l { flex: none; padding: 0 var(--sp-1) 0 var(--sp-15); color: var(--sb-label3); font-size: var(--fs-meta); }

@@ -50,9 +50,17 @@ describe("the Browser makes a real Copy for Passing paper", () => {
     expect(out).toEqual({ params: { tabId: "t_copy1" }, title: "Copy of Queue guide" });
     expect(s.dispatch).toEqual([expect.objectContaining({
       type: "open", id: "t_copy1", url: "https://example.com/guide", title: "Queue guide", after: "t_1", group: "g_1", activate: false, profile: "project-birch",
+      // Kin: the copy is forked from the tab in front, by the Browser's own id, published as `forked` (core/sidebar.ts).
+      forkedFrom: "t_1",
     })]);
     expect(s.activeId).toBe("t_1");
     expect(s.closed).toEqual([]);
+  });
+
+  it("forks from the tab in front, never from a tab the request names", async () => {
+    s.tabs = [page(), page({ id: "t_2", title: "Other" })];
+    await call("view.duplicate", { params: { tabId: "t_2" } });
+    expect(s.dispatch).toEqual([expect.objectContaining({ type: "open", forkedFrom: "t_1" })]);
   });
 
   it("answers null for a page a copy would open signed in, and says why in a plain note", async () => {
@@ -63,6 +71,7 @@ describe("the Browser makes a real Copy for Passing paper", () => {
     kv.set("browser.lookAgainNever", { v: 1, hosts: ["intranet.example"] });
     s.tabs = [page({ url: "https://wiki.intranet.example/" })];
     expect(await call("view.duplicate", { params: null })).toBeNull();
+    // A Copy refused opens no tab, so nothing is forked from anything.
     expect(s.dispatch).toEqual([]);
   });
 

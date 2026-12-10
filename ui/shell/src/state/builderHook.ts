@@ -1,8 +1,8 @@
-// Opens Builder with a widget prefill and receives requests for the normal install review.
+// Opens Builder with a widget prefill, or with a sentence for an app to build, and receives requests for the normal install review.
 import { signal } from "@preact/signals";
 import { appById, layout, openView } from "./store";
 
-/** The app and the action a widget should be built for. */
+/** The app and the action a widget should be built for, or the sentence an app should be built from. */
 export interface BuilderPrefill {
   /** The app whose data the widget shows (`dev.mini.notes`). */
   app: string;
@@ -10,6 +10,8 @@ export interface BuilderPrefill {
   /** The `none` action that would back the widget, when the suggestion came from one being pressed often. */
   action?: string;
   actionTitle?: string;
+  /** An app to build instead of a widget: the sentence the Builder starts from (action and app titles, never content). `app` is then the Builder. */
+  sentence?: string;
   /** Where the request came from, so the Builder can say "suggested because you use it often". */
   from: "suggestion" | "library";
 }
@@ -38,11 +40,15 @@ export const builderInstalled = (): boolean => appById.value.get(BUILDER_APP)?.e
 /**
  * The single entry point. Called by the Suggested shelf ("Build one") and nothing else. Opens the Builder app with the prefill when
  * it is installed; otherwise (or when the app could not be opened) shows the stand-in dialog. Says which one it used.
+ *
+ * A widget goes as `{app, appName, action?, actionTitle?, name, kind, surfaces, source: "shell"}`. An app to build goes as
+ * `{prefill, from, source: "suggestion"}`, the shape the Agent takes an unsent draft in: `prefill` is the sentence, to be shown
+ * in the Builder's sentence field and not submitted.
  */
 export function openBuilder(p: BuilderPrefill): "app" | "dialog" {
   if (builderInstalled()) {
-    const name = suggestedName(p);
-    if (openView({ appId: BUILDER_APP, params: { ...p, name, kind: "app", surfaces: ["widget"], source: "shell" } }) !== null) { builderRequest.value = null; return "app"; }
+    const params = p.sentence ? { prefill: p.sentence, from: p.from, source: "suggestion" } : { ...p, name: suggestedName(p), kind: "app", surfaces: ["widget"], source: "shell" };
+    if (openView({ appId: BUILDER_APP, params }) !== null) { builderRequest.value = null; return "app"; }
   }
   builderRequest.value = p;
   return "dialog";

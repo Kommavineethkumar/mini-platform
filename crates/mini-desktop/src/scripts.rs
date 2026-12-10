@@ -175,7 +175,7 @@ pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, 
     ));
     s.push_str(&ipc_nonce_script_for(platform, ipc_nonce));
     if !dev {
-        s.push_str("window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);");
+        s.push_str(&context_menu_script(platform));
     }
     if platform == "windows" {
         // WRY adds initialization scripts to every frame on Windows, whatever the builder says. The token and
@@ -184,6 +184,20 @@ pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, 
     }
     s
 }
+
+/// The shell's own `contextmenu` listener for release builds: the engine's default menu never shows over chrome. On
+/// macOS editable text and selected text keep WKWebView's system menu (spelling, Look Up, Cut/Copy/Paste, Services);
+/// elsewhere the menu is suppressed everywhere, as before.
+pub fn context_menu_script(platform: &str) -> String {
+    if platform == "macos" {
+        format!("\n{}\n", TEXT_CONTEXT_MENU_JS)
+    } else {
+        "window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);".to_string()
+    }
+}
+
+/// The macOS decision of which right-clicks get the system menu (`assets/shell/text-context-menu.js`, tested there).
+const TEXT_CONTEXT_MENU_JS: &str = include_str!("../../../assets/shell/text-context-menu.js");
 
 /// Run `js` only in the top-level document. (Reading `window.top` is allowed from any frame, also a
 /// sandboxed one; comparing the two references reveals nothing.)
@@ -407,6 +421,12 @@ pub fn glance_watch_script(open: bool, resend: bool) -> String {
         msg["resend"] = json!(true);
     }
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
+}
+
+/// The window became key (`true`) or resigned key (`false`): `window.__MINI_SHELL__.windowKey(on)` dims or restores the
+/// shell's chrome (ui/shell/src/state/windowKey.ts).
+pub fn window_key_script(on: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey({on})")
 }
 
 /// The window entered (`true`) or left full screen: `window.__MINI_SHELL__.fullScreen(on)`.
@@ -872,6 +892,8 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn full_screen_is_a_guarded_call_with_a_boolean() {
         assert_eq!(full_screen_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(true)");
+        assert_eq!(window_key_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(true)");
+        assert_eq!(window_key_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(false)");
         assert_eq!(full_screen_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(false)");
     }
 
@@ -938,6 +960,10 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(prod.contains(", kind: \"local\" }) });"));
         assert!(prod.contains("contextmenu"));
         assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
+        // macOS keeps the system menu for editable and selected text; the other platforms suppress it everywhere
+        assert!(prod.contains("wantsSystemMenu") && !prod.contains("function (e) { e.preventDefault(); }, true);"));
+        assert!(context_menu_script("linux").contains("e.preventDefault()") && !context_menu_script("linux").contains("wantsSystemMenu"));
+        assert!(context_menu_script("windows").contains("'contextmenu'"));
         let dev = shell_init_script("t", "h", "linux", true, "nonce123", false);
         assert!(!dev.contains("contextmenu"));
         assert!(!dev.contains("mini-vibrant") && dev.contains("vibrant: false"));

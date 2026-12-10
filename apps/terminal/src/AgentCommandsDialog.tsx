@@ -1,0 +1,110 @@
+// The person's own agent commands: extra commands the Terminal should treat as coding agents, beside the ones it knows.
+import { useRef, useState } from "preact/hooks";
+import { Button, Dialog, ErrorNote, LinkButton } from "@mini/kit";
+import { AGENTS, KNOWN_AGENT_IDS, PATTERNS_MAX, patternError, readPatterns, type AgentId, type AgentPattern } from "./agents";
+
+/** What the list says a pattern is treated as. */
+export const patternAgentLabel = (p: AgentPattern): string => (p.agent ? AGENTS[p.agent].label : "Another agent");
+
+export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (next: AgentPattern[]) => void | Promise<void>; onClose: () => void }) {
+  const [list, setList] = useState<AgentPattern[]>(props.patterns);
+  const [pattern, setPattern] = useState("");
+  const [agent, setAgent] = useState<AgentId | "">("");
+  const [error, setError] = useState<string | null>(null);
+  const liveList = useRef(list);
+  const fields = useRef<{ pattern: string; agent: AgentId | "" }>({ pattern: "", agent: "" });
+  const closed = useRef(false);
+  const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const composing = useRef(false);
+  const [composingText, setComposingText] = useState(false);
+  const updatePattern = (text: string) => {
+    fields.current.pattern = text;
+    setPattern(text);
+    setError(null);
+  };
+  const replaceList = (next: AgentPattern[]) => {
+    liveList.current = next;
+    setList(next);
+  };
+  const close = () => {
+    if (closed.current || saving.current) return;
+    closed.current = true;
+    props.onClose();
+  };
+  const save = async () => {
+    if (closed.current || saving.current || composing.current) return;
+    saving.current = true;
+    setBusy(true);
+    setSaveError(null);
+    try {
+      await props.onSave(liveList.current);
+    } catch {
+      setSaveError("Mini couldn’t confirm the save. Your edits are still here.");
+      return;
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+    close();
+  };
+
+  const add = () => {
+    const text = fields.current.pattern.trim();
+    if (closed.current || saving.current || composing.current || !text) return;
+    const current = liveList.current;
+    const why = patternError(text)
+      ?? (current.some((p) => p.pattern === text) ? "This pattern is already in the list." : null)
+      ?? (current.length >= PATTERNS_MAX ? `You can keep up to ${PATTERNS_MAX} patterns. Remove one first.` : null);
+    setError(why);
+    if (why) return;
+    replaceList(readPatterns([...current, { pattern: text, agent: fields.current.agent || null }]));
+    fields.current = { pattern: "", agent: "" };
+    setPattern("");
+    setAgent("");
+  };
+
+  return (
+    <Dialog title="Also treat these commands as agents" width={560}
+      sub="Terminal already recognises Claude Code, Codex, Gemini CLI and other well-known coding agents. Add one it does not know by typing how its command starts, such as my-agent. Use * for any text and ? for any one character; the pattern then has to match the whole command."
+      onClose={() => close()}
+      footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || composingText} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button></>}
+    >
+      <ErrorNote error={saveError} />
+      <div class="plist">
+        {list.map((p) => (
+          <div class="prow" key={p.pattern}>
+            <b class="agpat">{p.pattern}</b><span class="muted">{patternAgentLabel(p)}</span>
+            <span style={{ flex: 1 }} />
+            <LinkButton tone="danger" disabled={busy} onClick={() => { if (!closed.current && !saving.current) replaceList(liveList.current.filter((x) => x.pattern !== p.pattern)); }}>Remove</LinkButton>
+          </div>
+        ))}
+        {!list.length && <p class="muted" style={{ fontSize: "var(--fs-sm)" }}>No commands added yet.</p>}
+      </div>
+      <form class="pform agadd" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <label class="pfield"><span>Command pattern</span>
+          <input class="inp" spellcheck={false} value={pattern} placeholder="my-agent" readOnly={busy} aria-invalid={error ? "true" : undefined}
+            onInput={(e) => updatePattern(e.currentTarget.value)}
+            onCompositionStart={() => { composing.current = true; setComposingText(true); }}
+            onCompositionEnd={(e) => {
+              composing.current = false;
+              setComposingText(false);
+              updatePattern(e.currentTarget.value);
+            }} />
+        </label>
+        <label class="pfield"><span>Treat as</span>
+          <select class="inp" value={agent} disabled={busy} onChange={(e) => {
+            fields.current.agent = KNOWN_AGENT_IDS.find((id) => id === e.currentTarget.value) ?? "";
+            setAgent(fields.current.agent);
+          }}>
+            <option value="">Another agent</option>
+            {KNOWN_AGENT_IDS.map((id) => <option key={id} value={id}>{AGENTS[id].label}</option>)}
+          </select>
+        </label>
+        <ErrorNote error={error} />
+        <div><Button type="submit" disabled={busy || composingText || !pattern.trim()}>Add</Button></div>
+      </form>
+    </Dialog>
+  );
+}

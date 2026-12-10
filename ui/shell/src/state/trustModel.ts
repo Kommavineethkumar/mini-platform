@@ -3,7 +3,7 @@
 // One card for every request: four cells (What, Where, Cost, Undo) that Mini states, and the buttons the matrix in
 // section 5.4 allows for the action's kind and risk. The host will build `detail.card` (spec step 2); until it does, the
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
-import type { ActionKind, ApprovalRequest, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
+import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 
 // ---------------------------------------------------------------- types (spec 5.2)
 
@@ -23,7 +23,7 @@ export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained"];
  */
 export interface CardStain { from: string[]; to?: string; values?: CardStainValue[]; more?: number }
 /** One value a host-found stain names (`detail.stain.values`): the token as kept, where in the input, and its sites. */
-export interface CardStainValue { kind: "address" | "link" | "amount" | "iban" | "phone"; value: string; at: string; from: string[] }
+export interface CardStainValue { kind: "address" | "link" | "amount" | "iban" | "phone" | "card" | "routing"; value: string; at: string; from: string[] }
 
 /**
  * A guest's card (TRUST-HOST.md Part 5, `card.guest`): the external agent entering a pane over MCP, the pane, the rule an Always
@@ -427,7 +427,9 @@ export function stainOf(r: Pick<ApprovalRequest, "detail">): CardStain | undefin
   return { from: [...st.from], ...(isHost(st.to) ? { to: st.to } : {}), ...(values ? { values } : {}), ...(more ? { more } : {}) };
 }
 
-const STAIN_VALUE_KINDS = new Set(["address", "link", "amount", "iban", "phone"]);
+/** The kinds the host lists; a card number comes as its last four digits only (`•••• 4242`), a routing number masked
+ * (`•••••• 021`, `••-34-56`), never their digits. */
+const STAIN_VALUE_KINDS = new Set(["address", "link", "amount", "iban", "phone", "card", "routing"]);
 /** The most values a stain lists, and the longest value or path the host keeps (its `MAX_STAIN_LISTED`, `MAX_STAIN_VALUE_CHARS`). */
 const STAIN_LISTED_MAX = 8;
 const STAIN_VALUE_CHARS = 120;
@@ -458,6 +460,104 @@ export function stainValueLines(st: CardStain | undefined): string[] {
   if (!st?.values?.length) return [];
   const lines = st.values.slice(0, STAIN_LISTED_MAX).map((v) => `Marked: ${v.value} in ${v.at}, from ${v.from.join(", ")}`);
   return st.more ? [...lines, `and ${st.more} more`] : lines;
+}
+
+// ---------------------------------------------------------------- "Send to my address instead" (Labs Stain, Mini's own card)
+
+/** One swap the host lists on a waiting request (`detail.stainSwapped`): the marked address (lower case) and what replaced it. */
+export interface CardStainSwap { from: string; to: string }
+
+/** The most own addresses Mini's card offers in place of a marked one. */
+export const OWN_SWAP_MAX = 3;
+/** The app id of Mini's own Agent, whose card holds its own swaps (the host's `stain_origins::AGENT_APP`). */
+const MINI_AGENT_APP = "dev.mini.agent";
+const ADDRESS_MAX = 320;
+const isAddress = (v: unknown): v is string => typeof v === "string" && v.length <= ADDRESS_MAX && /^[^\s@",;<>]+@[^\s@",;<>]+$/.test(v);
+
+/**
+ * The swaps the host lists on a request (`detail.stainSwapped`, at most 8), when the list has the shape the host writes; any
+ * entry of another shape drops the whole list, so the card never says a swap the host did not make.
+ */
+export function stainSwapsOf(r: Pick<ApprovalRequest, "detail">): CardStainSwap[] {
+  const list = isRecord(r.detail) ? r.detail.stainSwapped : undefined;
+  if (!Array.isArray(list) || list.length > STAIN_LISTED_MAX) return [];
+  const out: CardStainSwap[] = [];
+  for (const v of list) {
+    if (!isRecord(v) || !isAddress(v.from) || !isAddress(v.to)) return [];
+    out.push({ from: v.from, to: v.to });
+  }
+  return out;
+}
+
+/**
+ * The person's own addresses as Mini's card may offer them: each signed-in Portal account's address, in lower case, once, at
+ * most three, in the order the accounts are listed. The host checks the one picked against the same accounts (`card::own_of`).
+ */
+export function ownAddressesOf(tree: Pick<ContextsTree, "accounts"> | null | undefined): string[] {
+  const out: string[] = [];
+  for (const a of tree?.accounts ?? []) {
+    const e = typeof a.user?.email === "string" ? a.user.email.trim().toLowerCase() : "";
+    if (isAddress(e) && !out.includes(e)) out.push(e);
+    if (out.length === OWN_SWAP_MAX) break;
+  }
+  return out;
+}
+
+/**
+ * Whether Mini's own card swaps addresses on this request (`POST /requests/{id}/stain-swap`): a waiting action the person decides
+ * themselves, made by any caller but Mini's own Agent, which shows the send on its own card with its own swaps (two surfaces
+ * rewriting one send would each show a send the other changed). A guest, or another app's agent, has no card Mini knows.
+ */
+export function swapsOnMiniCard(r: Pick<ApprovalRequest, "actor" | "kind" | "status" | "routedTo">): boolean {
+  if (r.kind !== "action" || r.status !== "pending" || r.routedTo !== "user") return false;
+  return !(r.actor.kind === "agent" && r.actor.appId === MINI_AGENT_APP);
+}
+
+/** One row under a stained note: a marked value, with the own addresses it may be swapped for, or a swap already made. */
+export type StainValueRow =
+  | { kind: "marked"; text: string; value?: string; swapTo: string[] }
+  | { kind: "swapped"; text: string; to: string }
+  | { kind: "more"; text: string };
+
+/**
+ * The rows Mini's card shows under a stained note (Labs Stain): each value the host marked ("Marked: {value} in {path}, from
+ * {sites}"), with the person's own addresses it may be swapped for when it is an address and `canSwap`; then each swap made on
+ * the send ("Swapped for {to} on this send. Mini still asks you to allow it."); then "and {n} more". An address that is already
+ * one of the person's own is offered nothing.
+ */
+export function stainValueRows(st: CardStain | undefined, swaps: readonly CardStainSwap[], own: readonly string[], canSwap: boolean): StainValueRow[] {
+  const lines = stainValueLines(st);
+  const values = st?.values?.slice(0, STAIN_LISTED_MAX) ?? [];
+  const rows: StainValueRow[] = values.map((v, i) => {
+    const mine = v.value.toLowerCase();
+    const swapTo = canSwap && v.kind === "address" && !own.includes(mine) ? own.slice(0, OWN_SWAP_MAX) : [];
+    return { kind: "marked", text: lines[i] ?? "", ...(v.kind === "address" ? { value: v.value } : {}), swapTo };
+  });
+  for (const s of swaps) rows.push({ kind: "swapped", text: `Swapped for ${s.to} on this send. Mini still asks you to allow it.`, to: s.to });
+  if (st?.more && values.length) rows.push({ kind: "more", text: `and ${st.more} more` });
+  return rows;
+}
+
+const SWAP_REFUSALS: Record<string, string> = {
+  not_marked: "Mini didn't mark that address on this send, so it can't be swapped here.",
+  not_carried: "This send no longer has that address.",
+  not_own: "That isn't one of your own signed-in addresses.",
+  stained_value: "A web page in this run showed that address, so it can't stand in for one.",
+  same_value: "That is already the address on this send.",
+  not_swapped: "Nothing was swapped on this send.",
+  not_stained: "This send has no marked values.",
+  decided: "This request is already decided.",
+  agent_card: "Mini's Agent shows this send on its own card. Swap the address there.",
+  routed: "An admin of your organization decides this request.",
+};
+
+/** A refused swap or undo in one plain line: the host's reason in Mini's words, or what the error says. */
+export function swapRefusalText(e: unknown, otherwise: (e: unknown) => string): string {
+  const d = (e as { detail?: unknown } | null)?.detail;
+  const reason = isRecord(d) ? d.reason : undefined;
+  const known = typeof reason === "string" && Object.hasOwn(SWAP_REFUSALS, reason) ? SWAP_REFUSALS[reason] : undefined;
+  const [first = ""] = (known ?? otherwise(e)).split("\n");
+  return first.slice(0, 200);
 }
 
 /**

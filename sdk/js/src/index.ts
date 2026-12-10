@@ -16,7 +16,7 @@ export { PACK_FIELDS, PACK_TOKENS_MAX, PROTOCOL, TEXT_SCALE_MAX, TEXT_SCALE_MIN,
 export type { PackField } from "./protocol";
 export type { Envelope, InitInfo, Theme } from "./protocol";
 export type { Kv, Fs, FsEntry, FsStat, NetInit, NetResponse, ModelChunk, ModelRequest, ModelMessage, VaultItemMeta, ActivityQuery, Notify, ToastOptions } from "./caps";
-export type { PtyApi, PtyConnection, PtySession, PtySnapshot, PtySpawnOptions } from "./pty";
+export type { PtyAgent, PtyAgentPattern, PtyApi, PtyConnection, PtySession, PtySnapshot, PtySpawnOptions } from "./pty";
 export type { Git } from "./git";
 export { makeGit } from "./git";
 export { makeCondense, CONDENSE_CACHE, type MiniCondense } from "./condense";
@@ -33,6 +33,7 @@ export { cleanPartMap, partAt, partsIn, type MiniPoint, type PointPart, type Poi
 export { makeBar, type BarPreviewDrawn, type BarPreviewHandler, type BarPreviewRequest, type BarPreviewValue, type MiniBar } from "./barPreview";
 export { guardDuplicate, makeDuplicate, VIEW_DUPLICATE, VIEW_DUPLICATE_DISCARD, type MiniDuplicate, type DuplicateAnswer, type DuplicateRequest, type DiscardAnswer } from "./viewDuplicate";
 export { scrollView, VIEW_SCROLL, type ScrollAnswer, type ScrollRequest } from "./viewScroll";
+export { insertText, TEXT_INSERT, TEXT_INSERT_MAX, type TextInsertAnswer, type TextInsertRequest } from "./textInsert";
 export { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET, type PlacedAnswer, type ReadingSpot } from "./viewPosition";
 export * from "./island";
 export { makeSurface, type MiniSurface, type SurfacePlaceIn, type SurfaceState, type SurfaceTakeAnswer, type SurfaceView } from "./oneSurface";
@@ -53,6 +54,8 @@ export { createLayoutEditRuntime, connectLayoutEdit, layoutEditKey, LAYOUT_EDIT_
 export type { LayoutEditRuntime, LayoutEditRuntimeOptions, LayoutEditTransport, LayoutEditConnection } from "./layoutEdit";
 export { makeMessages, isRetryable as isRetryableMessageError, MESSAGES_QUEUE_KEY } from "./messages";
 export type { MiniMessages, MessagesHost, MessagesTarget, ConversationHandle, SendInput, MailInput, CreateConversationInput, MessageSendFailure, MessageSendReceipt, QueuedSend } from "./messages";
+export { makeChannels } from "./channels";
+export type { MiniChannels, ChannelsHost, Channel, ChannelAccount } from "./channels";
 
 /** The singleton for the current page. `await mini.ready()` first. */
 export const mini = /*#__PURE__*/ withLifecycle(/*#__PURE__*/ createMini());

@@ -6,7 +6,10 @@ import type { PdfDocument } from "../src/pdf";
 import { usePrint, type PrintInput, type PrintJob } from "../src/view/usePrint";
 import * as engine from "../src/view/print";
 
-vi.mock("../src/view/print", async (orig) => ({ ...(await orig<typeof import("../src/view/print")>()), clearPrint: vi.fn() }));
+vi.mock("../src/view/print", async (orig) => {
+  const actual = await orig<typeof import("../src/view/print")>();
+  return { ...actual, clearPrint: vi.fn(actual.clearPrint) };
+});
 
 type Result = "printed" | "cancelled" | "unavailable";
 interface Call {
@@ -44,6 +47,22 @@ afterEach(() => { render(null, host); });
 describe("usePrint", () => {
   it("starts idle", () => {
     expect(out.state).toEqual({ phase: "idle" });
+  });
+
+  it("cancels the previous PDF's print before the new document paints", async () => {
+    await run(() => out.start([9]));
+    const old = calls[0];
+    await act(async () => {
+      render(<Probe {...base} doc={DOC2} generation={2} />, host);
+      expect(old.o.cancelled()).toBe(true);
+      expect(engine.clearPrint).toHaveBeenCalledTimes(1);
+      old.resolve("printed");
+    });
+    expect(onDone).not.toHaveBeenCalled();
+    await run(() => out.start([2]));
+    expect(calls[1].doc).toBe(DOC2);
+    await run(() => calls[1].resolve("printed"));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it("moves done/total as the engine reports progress", async () => {
@@ -104,6 +123,24 @@ describe("usePrint", () => {
     await run(() => out.cancel());
     expect(out.state).toEqual({ phase: "idle" });
     expect(calls[0].o.cancelled()).toBe(true);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("Cancel removes print output and releases a pending PDF page read", async () => {
+    const getPage = vi.fn(() => new Promise(() => {}));
+    const doc = { getPage } as unknown as PdfDocument;
+    let finished = false;
+    const realPrint: typeof engine.printPages = (...args) => engine.printPages(...args).then((result) => {
+      finished = result === "cancelled";
+      return result;
+    });
+    await show({ doc, print: realPrint });
+    await run(() => out.start([1]));
+    expect(getPage).toHaveBeenCalledExactlyOnceWith(1);
+    expect(document.querySelector(".print-root")).not.toBeNull();
+    await run(() => out.cancel());
+    expect(document.querySelector(".print-root")).toBeNull();
+    await vi.waitFor(() => expect(finished).toBe(true));
     expect(onDone).not.toHaveBeenCalled();
   });
 

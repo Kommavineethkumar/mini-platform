@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
@@ -343,6 +343,33 @@ export function captureSource(kinFrom: unknown, actor: unknown): NoteSource | un
   return link?.appId ? { appId: link.appId, id: link.id } : undefined;
 }
 
+/**
+ * The chat a note an agent run creates was made by (Kin `made`): only when the host delivered the call from an agent run
+ * (`actor.kind === "agent"`, with the app the host stamped) and `kinFrom` named an entry id of that app. Mini's Agent fills
+ * it in from its guard with the run's own chat, never from what the model wrote; the app is never taken from the data. A
+ * person, another app (a capture, `captureSource`) or Notes itself names none, and an id the host's rule refuses is dropped,
+ * so a create never fails over it. The same rule as the Browser's `found` tabs (apps/browser/src/core/kinFound.ts).
+ */
+export function makerOf(kinFrom: unknown, actor: unknown): NoteSource | undefined {
+  const a = actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  if (a?.kind !== "agent" || typeof a.appId !== "string" || a.appId.trim() === APP_ID || typeof kinFrom !== "string") return undefined;
+  const link = kinSourceOf({ [KIN_SOURCE_FIELD]: { id: kinFrom, appId: a.appId } });
+  return link?.appId ? { appId: link.appId, id: link.id } : undefined;
+}
+
+/**
+ * The note a new note is a copy of (Kin `forked`): only when Notes itself made the call (its own view answering Passing paper's
+ * Copy, `actor` the app the host stamped as Notes) and `forkOf` names a note of this workspace that is not in Trash. A person,
+ * another app or an agent names none (an agent may not even pass the key: the manifest does not declare it), and a note that
+ * is not there is dropped, so a create never fails over it.
+ */
+export async function forkedFromOf(ctx: WorkerCtx, forkOf: unknown, expectedWorkspace?: string): Promise<string | undefined> {
+  const a = ctx.actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  if (a?.kind !== "app" || a.appId !== APP_ID || typeof forkOf !== "string" || !/^n_[a-z0-9]{1,40}$/.test(forkOf)) return undefined;
+  const original = await kv.get(ctx, forkOf, expectedWorkspace).catch(() => null);
+  return original && original.id === forkOf && !isTrashed(original) ? forkOf : undefined;
+}
+
 const IN_TRASH = "That note is in Trash. Restore it to change it.";
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
@@ -358,16 +385,25 @@ async function forgetHeld(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
 }
 
-/** Keep Mini's sidebar showing the pinned notes. Never fails the action: the sidebar is a view, not the data. */
-async function publishPinned(ctx: WorkerCtx) {
+/**
+ * Keep Mini's sidebar showing the pinned notes, then a handful of recently edited ones (titles only, flow TAB-30). Called
+ * after every change to a note, so the rows follow the list. Never fails the action: the sidebar is a view, not the data.
+ */
+async function publishSidebar(ctx: WorkerCtx) {
   try {
     const pinned = (await indexedLive(ctx, "pinnedOnly", SIDEBAR_LIMIT, false)) ?? (await newestLive(ctx, SIDEBAR_LIMIT, true));
     const shown = pinned.notes.filter((n) => n.pinned);
     // Pins as places: each pinned note's kept spot (place.ts), read only to say whether it is still in the note.
     let spots = new Map<string, unknown>();
     try { spots = await readMany(ctx, shown.flatMap((n) => [spotKey(n.id), placesKey(n.id)])); } catch (e) { ctx.log("spots not read", String((e as Error)?.message ?? e)); }
+    // The recent rows are a glance: if they cannot be read, the pinned rows still go out.
+    let recent: Note[] = [];
+    try { recent = ((await indexedLive(ctx, "updated", RECENT_WINDOW, false)) ?? (await newestLive(ctx, RECENT_WINDOW, false))).notes; } catch (e) { ctx.log("recent notes not read", String((e as Error)?.message ?? e)); }
     await ctx.cap("shell.sidebar", "set", {
-      entries: sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id))), (n) => morePlaceStates(titleOf(n.text), n.text, spots.get(placesKey(n.id)))),
+      entries: [
+        ...sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id))), (n) => morePlaceStates(titleOf(n.text), n.text, spots.get(placesKey(n.id)))),
+        ...recentEntries(recent),
+      ],
     });
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
@@ -380,10 +416,14 @@ export default defineWorker<NotesActions>({
     const now = Date.now();
     // Kin: a capture from another app keeps the entry it was saved from (ids only), when that app named one.
     const source = captureSource(input?.kinFrom, ctx.actor);
-    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}) };
+    // Kin: a note an agent run created keeps the chat that made it (ids only), when the run's guard named one.
+    const madeBy = makerOf(input?.kinFrom, ctx.actor);
+    // Kin: a copy Notes made for Passing paper keeps the note it was copied from (Notes' own id, only from Notes itself).
+    const forkedFrom = await forkedFromOf(ctx, input?.forkOf, input.expectedWorkspace);
+    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) };
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
-    if (note.pinned) await publishPinned(ctx);
+    await publishSidebar(ctx);
     return { id: note.id, note: view(note), undo: undoCreate(note) };
   },
 
@@ -420,7 +460,7 @@ export default defineWorker<NotesActions>({
       await kv.set(ctx, next, input.expectedWorkspace);
       // A pin is a place: unpinning ends it, so the kept spot goes with it.
       if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
-      if (next.pinned || cur.pinned) await publishPinned(ctx);
+      await publishSidebar(ctx);
       // A change to the text alone can be taken back from the bar, when a kept version holds the text before it.
       const undo = kept && next.pinned === cur.pinned ? undoText(kept, cur.text, next) : null;
       if (undo) return { note: view(next), undo };
@@ -462,7 +502,7 @@ export default defineWorker<NotesActions>({
     const next: Note = stampWriter(cur, { ...cur, text: rev.text, updatedAt: Date.now() }, byAgent(ctx.actor));
     await kv.set(ctx, next, input.expectedWorkspace);
     ctx.log("restored revision", id, revisionId);
-    if (next.pinned) await publishPinned(ctx);
+    await publishSidebar(ctx);
     const undo = kept ? undoText(kept, cur.text, next) : null;
     return undo ? { note: view(next), restored: true, undo } : { note: view(next), restored: true };
   },
@@ -495,7 +535,7 @@ export default defineWorker<NotesActions>({
       if (isTrashed(cur)) return { deleted: false };
       await kv.set(ctx, { ...cur, trashedAt: Date.now() }, input.expectedWorkspace);
       ctx.log("trashed", id);
-      if (cur.pinned) await publishPinned(ctx);
+      await publishSidebar(ctx);
       return { deleted: true, undo: undoTrash(cur) };
     }
     await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: KEY_PREFIX + id, expectedWorkspace: input.expectedWorkspace });
@@ -504,7 +544,7 @@ export default defineWorker<NotesActions>({
     await forgetSpot(ctx, id);
     await forgetHeld(ctx, id);
     ctx.log("deleted", id);
-    if (cur.pinned && !isTrashed(cur)) await publishPinned(ctx);
+    if (!isTrashed(cur)) await publishSidebar(ctx);
     return { deleted: true };
   },
 
@@ -518,7 +558,7 @@ export default defineWorker<NotesActions>({
     const { trashedAt: _trashedAt, ...next } = cur;
     await kv.set(ctx, next, input.expectedWorkspace);
     ctx.log("restored", id);
-    if (next.pinned) await publishPinned(ctx);
+    await publishSidebar(ctx);
     return { note: view(next), restored: true, undo: undoRestore(next) };
   },
 

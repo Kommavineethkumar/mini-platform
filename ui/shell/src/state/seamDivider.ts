@@ -78,8 +78,8 @@ export function ledgerLine(d: DividerSeam, leftName: string, rightName: string, 
   return `${seamEnds(d, leftName, rightName)}: ${contentsLine(d)}, last at ${time}`;
 }
 
-const KIND_WORD: Record<SeamKind, string> = { drop: "dropped", share: "sent", paste: "pasted", cable: "carried by a cable", agent: "by the Agent" };
-const KIND_ORDER: readonly SeamKind[] = ["drop", "share", "paste", "cable", "agent"];
+const KIND_WORD: Record<SeamKind, string> = { drop: "dropped", share: "sent", paste: "pasted", quote: "quoted", cable: "carried by a cable", agent: "by the Agent" };
+const KIND_ORDER: readonly SeamKind[] = ["drop", "share", "paste", "quote", "cable", "agent"];
 
 /** "1 dropped, 2 sent": how things crossed. */
 export function kindsLine(d: Pick<DividerSeam, "kinds">): string {
@@ -157,7 +157,7 @@ export function changedCount(log: readonly Seam[], d: Pick<DividerSeam, "left" |
 }
 
 const ONE: Record<SeamContent, string> = { text: "Text", link: "Link", file: "File", image: "Picture", change: "Change", read: "Read" };
-const HOW: Record<SeamKind, string> = { paste: "pasted", drop: "dropped", share: "sent", cable: "carried by a cable", agent: "made by the Agent" };
+const HOW: Record<SeamKind, string> = { paste: "pasted", drop: "dropped", share: "sent", quote: "quoted", cable: "carried by a cable", agent: "made by the Agent" };
 
 /** "Link pasted from Browser": one row in words. The same app on both sides says which side. */
 export function rowLine(r: Pick<LedgerRow, "side" | "kind" | "content">, leftName: string, rightName: string): string {

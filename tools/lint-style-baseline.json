@@ -42,11 +42,11 @@
       "spacing": 4
     },
     "apps/agent/src/ui/RunView.tsx": {
-      "fontSize": 10,
+      "fontSize": 8,
       "spacing": 2
     },
     "apps/agent/src/ui/Tasks.tsx": {
-      "fontSize": 2
+      "fontSize": 1
     },
     "apps/agent/src/ui/agent.css": {
       "color": 35,
