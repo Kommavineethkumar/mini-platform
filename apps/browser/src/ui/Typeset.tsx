@@ -5,16 +5,22 @@
 // it speaks about lights up. In a narrow pane the margin folds away and every note sits under its paragraph, like a footnote.
 // The tab's zoom (Cmd + and Cmd −) scales the whole page, rhythm, measure and margin together; the margin opens only while the
 // text keeps a comfortable measure beside it at that size. With Pinch to shorten on, the article shortens as the plain Reader's does.
+// Pages (Reader settings › Layout › Pages, remembered on this device): the article is laid out in CSS columns, one column a page,
+// one page in a narrow pane and a two-page book spread in a wide one, with "Page 3 of 11", the arrows, a jump box and the keys
+// (arrows, Page Up and Down, Space, Home and End). A resize, a zoom or the length switch keeps the reader on the same text, not
+// the same page number; find in page lands on the match's page; with reduced motion the pages turn without moving.
 //
 // Everything here is drawn from the article Reader already read on this device. Highlights and margin notes are kept in the
 // Browser's own storage (highlights.ts), never from a private tab, and nothing is sent anywhere.
 import { Fragment, type ComponentChildren, type JSX } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Condensed, IconButton, ZoomControl, ZoomRegion } from "@mini/kit";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Condensed, IconButton, ZoomControl, ZoomRegion, reducedMotion } from "@mini/kit";
 import type { ZoomLevel } from "@mini/types";
 import type { Article, ArticleNote, Block } from "../core/reader";
 import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf, type HighlightColor } from "../core/highlights";
 import { canJustify, dropCapBlock, marginFits, marginNotesByBlock, notesByBlock, piecesOf, refLabel, scaleVars, wideFigure, zoomedScale, type MarginNote } from "../core/typeset";
+import { anchorAt, findMatches, jumpPage, keyTurn, nextMatch, pageAtX, pageCount, pageGeom, pageLabel, pageOfAnchor, viewStart, type Anchor, type Fragment as PageFragment, type Match, type PageGeom } from "../core/typesetPages";
+import { readerFinder, type FindResult } from "../typesetFind";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, setHighlightNote, type HighlightPage } from "../highlights";
 import { quietToast } from "../live";
 import { HighlightBar, HighlightRail, Thought, jumpTo, useHighlightBar } from "./Highlights";
@@ -52,6 +58,68 @@ function useWidth(ref: { current: HTMLElement | null }): number {
   }, []);
   return width;
 }
+
+/** The size of `ref`'s element (0 by 0 until it is measured): the pane the pages are laid out in. */
+function useSize(ref: { current: HTMLElement | null }): { width: number; height: number } {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const set = (width: number, height: number) => setSize((o) => (o.width === width && o.height === height ? o : { width, height }));
+    set(el.clientWidth, el.clientHeight);
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => { const r = entries[entries.length - 1]?.contentRect; if (r) set(r.width || 0, r.height || 0); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return size;
+}
+
+/** Where each block landed: one piece per column box it fills (a paragraph broken across two pages is two pieces). */
+function fragments(inEl: HTMLElement, g: Pick<PageGeom, "pitch">): PageFragment[] {
+  const left = inEl.getBoundingClientRect().left;
+  const out: PageFragment[] = [];
+  for (const el of inEl.querySelectorAll<HTMLElement>("[data-b]")) {
+    const block = Number(el.dataset.b);
+    if (!Number.isFinite(block)) continue;
+    for (const r of Array.from(el.getClientRects?.() ?? [])) if (r.width > 0 || r.height > 0) out.push({ block, page: pageAtX(r.left - left, g), h: r.height });
+  }
+  return out;
+}
+
+/** The page an element (or the start of a range) is on, from its first box; null when it has no box. */
+function pageOfBox(inEl: HTMLElement, target: { getClientRects(): ArrayLike<DOMRect> | DOMRectList }, g: Pick<PageGeom, "pitch">): number | null {
+  const r = Array.from(target.getClientRects?.() ?? []).find((x) => x.width > 0 || x.height > 0);
+  return r ? pageAtX(r.left - inEl.getBoundingClientRect().left, g) : null;
+}
+
+/** A DOM range over characters `start` to `end` of a block's drawn text (marks and note references keep the text exact). */
+function rangeIn(el: HTMLElement, start: number, end: number): Range | null {
+  const doc = el.ownerDocument;
+  const walk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const r = doc.createRange();
+  let pos = 0;
+  let began = false;
+  for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+    const len = n.data.length;
+    if (!began && start <= pos + len) { r.setStart(n, start - pos); began = true; }
+    if (began && end <= pos + len) { r.setEnd(n, end - pos); return r; }
+    pos += len;
+  }
+  return null;
+}
+
+/** The current find match, drawn with the CSS Custom Highlight API where the engine has it (the page's own text is untouched). */
+const FIND_MARK = "ts-find";
+function markFound(range: Range | null) {
+  const reg = (globalThis.CSS as { highlights?: Map<string, unknown> } | undefined)?.highlights;
+  const Make = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+  if (!reg) return;
+  if (range && Make) reg.set(FIND_MARK, new Make(range)); else reg.delete(FIND_MARK);
+}
+
+/** Keys typed here belong to the control, not the pages: fields, the length switch, menus, the highlight bar and rail. */
+const OWN_KEYS = "input,textarea,select,[contenteditable=''],[contenteditable='true'],[role='tablist'],[role='radiogroup'],[role='listbox'],[role='menu'],.hl-bar,.hl-rail";
 
 /** One block's content: its text with your highlights drawn as marks, and its note references in place. */
 function Content({ b, i, marks, notes, lit, onRef }: { b: Block; i: number; marks: Marks | null; notes: Map<string, ArticleNote>; lit: string | null; onRef(id: string): void }) {
@@ -102,6 +170,7 @@ function rows(blocks: readonly Block[]): { from: number; to: number }[] {
 
 export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZoom, zoom }: TypesetProps) {
   const scrollEl = useRef<HTMLDivElement>(null);
+  const paged = prefs.paged === true;
   const pageEl = useRef<HTMLDivElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   const marking = !!page;
@@ -120,7 +189,11 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const noteMap = useMemo(() => new Map((article.notes ?? []).map((n) => [n.id, n])), [article.notes]);
   const scale = useMemo(() => zoomedScale(prefs.size, pageZoom), [prefs.size, pageZoom]);
   // The margin opens only when the text keeps a comfortable measure beside it at this size (core/typeset.ts `marginFits`).
-  const wide = marginFits(useWidth(pageEl), scale);
+  const scrollWide = marginFits(useWidth(pageEl), scale);
+  // Pages: the pane's size gives the page, one or two side by side, and whether each keeps a margin (core/typesetPages.ts).
+  const pane = useSize(scrollEl);
+  const geom = paged ? pageGeom(pane.width, pane.height, scale) : null;
+  const wide = paged ? false : scrollWide;
   // Pinch to shorten: a new article starts in full; your highlights stay word for word in the short version.
   const [level, setLevel] = useState<ZoomLevel>("full");
   useEffect(() => setLevel("full"), [article.url]);
@@ -151,7 +224,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   useEffect(() => () => { if (flash.current) clearTimeout(flash.current); }, []);
   const showNote = (id: string) => {
     const el = inEl.current?.querySelector<HTMLElement>(`#ts-note-${CSS.escape(id)}`);
-    el?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    if (geomRef.current && el) goToEl(el); else el?.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
     el?.focus({ preventScroll: true });
     setLitNote(id);
     if (flash.current) clearTimeout(flash.current);
@@ -161,6 +234,153 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     setEditing(null);
     if (page) void setHighlightNote(page, id, text).catch((e) => quietToast((e as Error).message));
   };
+
+  // ---- Pages. `at` is the first page of the view (even in a spread); `anchor` is the place in the text the reader is at, kept
+  // across a resize, a zoom or the length switch so they stay on the same text rather than the same page number.
+  const [at, setAt] = useState(0);
+  const [count, setCount] = useState(1);
+  const [turning, setTurning] = useState(false);
+  const anchor = useRef<Anchor | null>(null);
+  const geomRef = useRef<PageGeom | null>(geom);
+  geomRef.current = geom;
+  const countRef = useRef(count);
+  countRef.current = count;
+  const atRef = useRef(at);
+  atRef.current = at;
+  // Where the scrolling page was, as a block, so switching to pages (and back) keeps the place.
+  const scrollAnchor = useRef(0);
+  const perView = geom?.perView ?? 1;
+  /** Turn to the view that shows `p`. A turn the reader asked for moves (unless motion is reduced); a relayout never does. */
+  const goTo = useCallback((p: number, move = true) => {
+    const g = geomRef.current;
+    if (!g) return;
+    const next = viewStart(p, g.perView, countRef.current);
+    setTurning(move && next !== atRef.current && !reducedMotion());
+    setAt(next);
+    atRef.current = next;
+    anchor.current = inEl.current ? anchorAt(fragments(inEl.current, g), next) : null;
+  }, []);
+  function goToEl(el: Element, move = true) {
+    const g = geomRef.current;
+    const box = inEl.current;
+    if (!g || !box) return;
+    const p = pageOfBox(box, el, g);
+    if (p !== null && (p < atRef.current || p >= atRef.current + g.perView)) goTo(p, move);
+  }
+  // A new article opens on its first page.
+  useEffect(() => { anchor.current = null; setAt(0); atRef.current = 0; }, [article.url]);
+  // Switching between the scroll and pages keeps the place: pages open at the block the scroll was at, and back again.
+  const wasPaged = useRef(paged);
+  useLayoutEffect(() => {
+    if (wasPaged.current === paged) return;
+    wasPaged.current = paged;
+    if (paged) { anchor.current = { block: scrollAnchor.current, frac: 0 }; return; }
+    const block = anchor.current?.block ?? 0;
+    anchor.current = null;
+    const el = inEl.current?.querySelector<HTMLElement>(`[data-b="${block}"]`);
+    if (block > 0) el?.scrollIntoView?.({ block: "start" });
+  }, [paged]);
+  // Lay the pages out again whenever their size or the text changes, and come back to the same text.
+  const layoutKey = geom ? `${geom.pageW}x${geom.height}x${geom.perView}x${geom.margin ? 1 : 0}|${scale.base}|${prefs.font}|${justify ? 1 : 0}|${level}|${mine.size}|${editing ?? ""}|${items.length}|${article.blocks.length}` : "";
+  useLayoutEffect(() => {
+    const g = geomRef.current;
+    const box = inEl.current;
+    if (!g || !box) return;
+    const frags = fragments(box, g);
+    const n = Math.max(pageCount(box.scrollWidth, g), (frags.at(-1)?.page ?? 0) + 1);
+    setCount(n);
+    countRef.current = n;
+    const p = anchor.current ? pageOfAnchor(frags, anchor.current) : null;
+    const next = viewStart(p ?? atRef.current, g.perView, n);
+    setTurning(false);
+    setAt(next);
+    atRef.current = next;
+  }, [layoutKey]);
+  const onScroll = () => {
+    const box = scrollEl.current;
+    if (paged || !box || !inEl.current) return;
+    const top = box.getBoundingClientRect().top;
+    for (const el of inEl.current.querySelectorAll<HTMLElement>("[data-b]")) {
+      if (el.getBoundingClientRect().bottom > top) { scrollAnchor.current = Number(el.dataset.b) || 0; return; }
+    }
+  };
+  // The keys: arrows, Page Up and Down, Space and Shift+Space turn the page; Home and End go to the ends.
+  const onKey = (e: KeyboardEvent) => {
+    if (!geomRef.current || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target as Element | null;
+    if (t?.closest?.(OWN_KEYS)) return;
+    if ((e.key === " " || e.key === "Spacebar") && t?.closest?.("button,a,summary")) return;
+    const next = keyTurn(e.key, e.shiftKey, atRef.current, countRef.current, geomRef.current.perView);
+    if (next === null) return;
+    e.preventDefault();
+    goTo(next);
+  };
+  // A wheel or a trackpad swipe turns one view at a time (a pinch, with Ctrl, is the length switch's).
+  const wheel = useRef({ sum: 0, until: 0 });
+  const onWheel = (e: WheelEvent) => {
+    if (!geomRef.current || e.ctrlKey) return;
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const w = wheel.current;
+    const now = Date.now();
+    if (now < w.until) { w.sum = 0; return; }
+    w.sum += d;
+    if (Math.abs(w.sum) < 60) return;
+    const next = keyTurn(w.sum > 0 ? "PageDown" : "PageUp", false, atRef.current, countRef.current, geomRef.current.perView);
+    w.sum = 0;
+    w.until = now + 400;
+    if (next !== null && next !== atRef.current) goTo(next);
+  };
+  // Focus moving onto something on another page (Tab, a note's reference) turns to it.
+  const onFocusIn = (e: FocusEvent) => { if (geomRef.current && e.target instanceof Element && inEl.current?.contains(e.target)) goToEl(e.target, false); };
+  // A passage that glows (a highlight opened from the rail or another page) is on the page shown.
+  useEffect(() => {
+    const box = inEl.current;
+    if (!paged || !box || typeof MutationObserver === "undefined") return;
+    const mo = new MutationObserver((list) => {
+      for (const m of list) if (m.target instanceof Element && m.target.classList.contains("hl-flash")) { goToEl(m.target, false); return; }
+    });
+    mo.observe(box, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    return () => mo.disconnect();
+  }, [paged]);
+  const [typed, setTyped] = useState<string | null>(null);
+  const jump = () => {
+    if (typed === null) return;
+    const p = jumpPage(typed, countRef.current, perView);
+    setTyped(null);
+    if (p !== null) goTo(p);
+  };
+
+  // ---- Find in page (typesetFind.ts): the find bar searches this article while it is shown, and a match lands on its page.
+  const found = useRef<{ q: string; i: number; matches: Match[] }>({ q: "", i: -1, matches: [] });
+  const finder = useRef<(text: string, backwards: boolean) => FindResult>(() => ({ found: false, count: 0 }));
+  finder.current = (text, backwards) => {
+    if (!text) { found.current = { q: "", i: -1, matches: [] }; markFound(null); return { found: false, count: 0 }; }
+    const fresh = text !== found.current.q;
+    const matches = fresh ? findMatches(article.blocks, text) : found.current.matches;
+    const from = geomRef.current ? anchor.current?.block ?? 0 : scrollAnchor.current;
+    const i = nextMatch(matches.length, fresh ? -1 : found.current.i, backwards, fresh, matches, from);
+    found.current = { q: text, i, matches };
+    const m = matches[i];
+    if (!m) { markFound(null); return { found: false, count: 0 }; }
+    const el = inEl.current?.querySelector<HTMLElement>(`[data-b="${m.block}"]`);
+    const range = el ? rangeIn(el, m.start, m.end) : null;
+    markFound(range);
+    if (el) {
+      const g = geomRef.current;
+      if (g && inEl.current) {
+        const p = (range && pageOfBox(inEl.current, range, g)) ?? pageOfBox(inEl.current, el, g);
+        if (p !== null && (p < atRef.current || p >= atRef.current + g.perView)) goTo(p);
+      } else el.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+    }
+    return { found: true, count: matches.length, index: i + 1 };
+  };
+  useEffect(() => {
+    const f = (text: string, backwards: boolean) => finder.current(text, backwards);
+    readerFinder.value = f;
+    return () => { if (readerFinder.peek() === f) readerFinder.value = null; markFound(null); };
+  }, []);
+  // A new article, or another length, starts a new search.
+  useEffect(() => { found.current = { q: "", i: -1, matches: [] }; markFound(null); }, [article.url, level]);
 
   const content = (b: Block, i: number) => <Content b={b} i={i} marks={marks} notes={noteMap} lit={lit} onRef={showNote} />;
   const one = (b: Block, i: number, indent: boolean): JSX.Element => {
@@ -204,26 +424,43 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   });
 
   const meta = [article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ");
+  const railButton = gathered && page ? <IconButton icon="note" size={14} label={rail ? "Hide highlights" : "Show highlights"} active={rail} pressed={rail} onClick={() => setRail((r) => !r)} /> : null;
+  const lengthSwitch = zoom ? <ZoomControl level={level} onLevel={setLevel} label="Article length" /> : null;
+  const px = (n: number) => `${n}px`;
+  const pageVars = geom ? { "--ts-page-w": px(geom.pageW), "--ts-page-h": px(geom.height), "--ts-view-w": px(geom.viewW), "--ts-gap": px(geom.gap), "--ts-cols": String(geom.perView), "--ts-shift": px(-at * geom.pitch) } : {};
+  const label = pageLabel(at, count, perView);
+  const lastAt = viewStart(count - 1, perView, count);
   return (
-    <div ref={scrollEl} class={`reader typeset ${prefs.theme} ${prefs.font}${gathered && rail && page ? " gathered" : ""}`} role="article" aria-label={article.title}
-      lang={article.lang} style={scaleVars(scale)}>
-      <div ref={pageEl} class={`ts-page${wide ? " ts-wide" : ""}`}>
-        {gathered && page && <div class="ts-tools">
-          <IconButton icon="note" size={14} label={rail ? "Hide highlights" : "Show highlights"} active={rail} pressed={rail} onClick={() => setRail((r) => !r)} />
-        </div>}
-        <div ref={inEl} class={`ts-in${justify ? " ts-justify" : ""}`}>
+    <div ref={scrollEl} class={`reader typeset ${prefs.theme} ${prefs.font}${paged ? " paged" : ""}${gathered && rail && page ? " gathered" : ""}`} role="article" aria-label={article.title}
+      lang={article.lang} style={{ ...scaleVars(scale), ...pageVars }} tabIndex={paged ? 0 : undefined} onKeyDown={paged ? onKey : undefined}
+      onWheel={paged ? onWheel : undefined} onScroll={paged ? undefined : onScroll}>
+      <div ref={pageEl} class={`ts-page${wide ? " ts-wide" : ""}${geom ? ` ts-pages${geom.margin ? " ts-pmargin" : ""}${geom.perView === 2 ? " ts-spread" : ""}` : ""}`}>
+        {railButton && !paged && <div class="ts-tools">{railButton}</div>}
+        <div class="ts-view">
+        <div ref={inEl} class={`ts-in${justify ? " ts-justify" : ""}`} data-turn={geom ? (turning ? "move" : "still") : undefined} onFocusIn={paged ? onFocusIn : undefined}>
           <header class="ts-head">
             <h1 class="ts-title">{article.title}</h1>
             {meta && <div class="ts-meta">{meta}</div>}
           </header>
-          {zoom && <div class="ts-zoom"><ZoomControl level={level} onLevel={setLevel} label="Article length" /></div>}
+          {lengthSwitch && !paged && <div class="ts-zoom">{lengthSwitch}</div>}
           {zoom ? (
             <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller}>
               <Condensed key={article.url} text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{body}</Condensed>
             </ZoomRegion>
           ) : body}
         </div>
+        </div>
       </div>
+      {paged && <nav class="ts-pager" aria-label="Pages">
+        {lengthSwitch && <div class="ts-zoom">{lengthSwitch}</div>}
+        <IconButton icon="left" label={perView === 2 ? "Previous pages" : "Previous page"} disabled={!geom || at <= 0} onClick={() => goTo(at - perView)} />
+        <span class="ts-count" role="status" aria-live="polite">{geom ? label : "Laying out pages"}</span>
+        <IconButton icon="right" label={perView === 2 ? "Next pages" : "Next page"} disabled={!geom || at >= lastAt} onClick={() => goTo(at + perView)} />
+        <input class="inp ts-jump" type="text" inputMode="numeric" aria-label={`Go to page, 1 to ${count}`} placeholder={String(at + 1)} disabled={!geom}
+          value={typed ?? ""} onInput={(e) => setTyped((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jump(); } else if (e.key === "Escape") setTyped(null); }} onBlur={() => setTyped(null)} />
+        {railButton}
+      </nav>}
       {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} onNote={setEditing} />}

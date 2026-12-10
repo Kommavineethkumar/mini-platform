@@ -260,6 +260,20 @@ dialog form { align-items: start; }
 .cw-table thead th { color: var(--muted); font-weight: var(--fw-regular); }
 .cw-table td { color: var(--ink); }
 .cw-lit { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+/* The Sentences / Numbers switch beside the page title; the kit's segmented control, kept clear of Capital's own button look. */
+.cw-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.cw-top h2 { margin: 0; }
+.cw-view .mini-seg > button, .cw-view .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
+/* A selected sentence and its "Show rows" toggle: the rows it was built from light up in the numbers below. */
+.cw-line { display: flex; align-items: baseline; gap: var(--sp-2); }
+.cw-line .cw-text { flex: 1; min-width: 0; }
+.cw-rows { flex: none; padding: 0 var(--sp-2); min-height: var(--hit-sm); font-size: var(--fs-sm); color: var(--muted); }
+.cw-rows[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 0 0 1px var(--focus-ring); }
+.cw-sel .cw-text { color: var(--ink); text-decoration: underline solid var(--focus-ring); text-underline-offset: 4px; }
+/* A narrow pane: the sentences lead and the numbers fold under "Show the numbers". */
+.cw-fold { margin-top: var(--sp-2); }
+.cw-fold > summary { cursor: pointer; width: fit-content; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
+.cw-narrow .cw-line { flex-wrap: wrap; }
 
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
