@@ -1826,7 +1826,7 @@ fn partner_revision_approval_fixture(approve: bool) {
     let threads = dms(&x.p2, &x.b);
     let channel = threads[0]["id"].as_str().unwrap();
     let message_count = history(&x.p2, &x.b, channel).len();
-    let feedback = "Please add the restore check.";
+    let feedback = "Please add the restore check.\nKeep the original acceptance criteria.";
     let wire = |binding: &Value, note: &str| { let mut b = binding.clone(); b["note"] = json!(note); b };
     let change = wire(&exact, feedback);
     let recipient = format!("/orgs/{}/partner-work-orders/received", x.b.id);
@@ -1940,7 +1940,7 @@ fn partner_revision_approval_fixture(approve: bool) {
     assert_eq!(preview["reviewDigest"].as_str().unwrap().len(), 64);
     assert!(preview["candidate"].get("snapshotId").is_none());
     assert!(!preview.to_string().contains("Only the new fixture recovery evidence"));
-    assert!(!preview.to_string().contains(feedback));
+    assert!(feedback.lines().all(|line| !preview.to_string().contains(line)));
     let other_preview = x.p1.ok(x.p1.post(&replacement, &x.a.token, input(&exact, &alternate)));
     assert_ne!(other_preview["reviewDigest"], preview["reviewDigest"]);
     // A matching replay is idempotent; a different decision cannot replace the original.
@@ -1992,7 +1992,7 @@ fn partner_revision_approval_fixture(approve: bool) {
     let mut expected_version = original_version;
     expected_version["current"]["reviewState"] = json!("changesRequested");
     assert_eq!(reviewed_version, expected_version);
-    assert!(!reviewed_version.to_string().contains(feedback));
+    assert!(feedback.lines().all(|line| !reviewed_version.to_string().contains(line)));
     let before_private_save = x.p1.ok(x.p1.get(&shares(&x.a), &x.a.token));
     let original_recipient = x.p2.ok(x.p2.post(&format!("{recipient}/result-status"), &x.b.token,
         json!({"conversationId":ids["conversationId"],"messageId":ids["messageId"]})));
@@ -2124,7 +2124,7 @@ fn partner_revision_approval_fixture(approve: bool) {
     assert_eq!(opened_revision["readOnly"], true);
     assert_eq!(opened_revision["resultAccepted"], false);
     assert_eq!(opened_revision["workStarted"], false);
-    assert!(!opened_revision.to_string().contains(feedback));
+    assert!(feedback.lines().all(|line| !opened_revision.to_string().contains(line)));
     let mut after_open = x.p1.ok(x.p1.get(&shares(&x.a), &x.a.token));
     let revised_row = after_open["shares"].as_array_mut().unwrap().iter_mut().find(|row| row["id"] == revised_share).unwrap();
     let prior_row = before_private_save["shares"].as_array().unwrap().iter().find(|row| row["id"] == revised_share).unwrap();

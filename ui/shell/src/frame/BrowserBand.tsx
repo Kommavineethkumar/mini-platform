@@ -330,7 +330,7 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
       text, row, alt: !!mods.alt, meta: !!mods.meta, ...(s.tabId !== undefined ? { tabId: s.tabId } : {}),
     });
   };
-  const onKey = (e: KeyboardEvent) => {
+  const onKey = (e: KeyboardEvent, fromSuggestions = false) => {
     if (closed.current || composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const active = suggestedFor.current === currentText.current ? rows : [];
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -346,8 +346,10 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
     } else if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
-      if (active.length) { seq.current++; suggestedFor.current = undefined; setRows([]); setEdited(false); }
-      else close(true);
+      if (active.length) {
+        if (fromSuggestions) input.current?.focus();
+        seq.current++; suggestedFor.current = undefined; setRows([]); setEdited(false);
+      } else close(true);
     }
   };
   return (
@@ -374,7 +376,8 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
           }} />
       </div>
       {rows.length > 0 && (
-        <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
+        <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}
+          onKeyDown={(e) => { if (e.key === "Escape") onKey(e, true); }}>
           {rows.map((r, i) => (
             <ListRow key={r.kind + r.url + i} id={`bb-sug-${i}`} role="option" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
               lead={<span aria-hidden="true"><Icon name={r.top && r.kind !== "search" ? "star" : ROW_ICON[r.kind] ?? "globe"} size={14} /></span>}
