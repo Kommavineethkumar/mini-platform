@@ -76,8 +76,13 @@ fn action(id: &str, title: &str, side: &str, props: Value) -> Value {
     json!({ "id": id, "title": title, "sideEffect": side, "handler": "worker", "input": { "type": "object", "properties": props } })
 }
 
+async fn serve(dir: &Path, keys: &mini_seal::osstore::MemoryKeyStore) -> RunningHost {
+    HostBuilder::new(dir.join("profile")).os_keystore(keys.clone()).port(0).ui_dir(None).worker(Arc::new(Ok200)).build().unwrap().serve().await.unwrap()
+}
+
 struct T {
     dir: tempfile::TempDir,
+    keys: mini_seal::osstore::MemoryKeyStore,
     host: RunningHost,
     shell: String,
     agent: String,
@@ -92,10 +97,10 @@ impl T {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("profile")).unwrap();
         seed(&dir.path().join("profile"));
-        let host =
-            HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).worker(Arc::new(Ok200)).build().unwrap().serve().await.unwrap();
+        let keys = mini_seal::osstore::MemoryKeyStore::new();
+        let host = serve(dir.path(), &keys).await;
         std::fs::create_dir_all(dir.path().join("pkgs")).unwrap();
-        let mut t = T { shell: host.shell_token.clone(), host, dir, agent: String::new() };
+        let mut t = T { shell: host.shell_token.clone(), host, dir, keys, agent: String::new() };
         let s = json!({ "type": "string" });
         let list = json!({ "type": ["string", "array"] });
         // a pay action that declares where its amount is (TRUST-HOST.md spec 5.8); work.buy.v1 declares nothing
@@ -132,6 +137,17 @@ impl T {
             )
             .await;
         t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "ask"}))).await;
+        t
+    }
+    /// Mini stops and starts again on the same profile (and keys): the apps stay installed, tokens are minted anew.
+    async fn restart(self) -> T {
+        let T { dir, keys, host, .. } = self;
+        host.stop().await.unwrap();
+        let host = serve(dir.path(), &keys).await;
+        let mut t = T { shell: host.shell_token.clone(), host, dir, keys, agent: String::new() };
+        let (st, tok) = t.sh("POST", "/api/v1/apps/dev.test.agent/token", Some(json!({ "instance": "i1" }))).await;
+        assert_eq!(st, 200, "{tok}");
+        t.agent = tok["token"].as_str().unwrap().to_string();
         t
     }
     async fn sh(&self, m: &str, p: &str, body: Option<Value>) -> (u16, Value) {
@@ -671,6 +687,58 @@ async fn the_host_stains_a_send_to_an_address_the_run_read_on_a_page_by_itself()
     t.runs("work.send.v1", send.clone(), "run_s1").await;
     t.host.set_stain_lab(true).unwrap();
     t.runs("work.send.v1", send.clone(), "run_s1").await;
+    t.host.stop().await.unwrap();
+}
+
+/// Labs Stain across a restart of Mini: what a run read is kept in the host's database for a day, so the same run (an
+/// Agent run resumed under its run id) is still stained after Mini starts again; another run or another app's run of the
+/// same id is not, a row past a day is not read back and goes, and turning the lab off deletes the rows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_keeps_what_a_run_read_across_a_restart_of_mini() {
+    let t = T::start().await;
+    let (st, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.send.v1", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200, "{r}");
+    // A second agent app, which names the first one's run id below.
+    t.install(
+        json!({
+            "schema": "mini.app/v1", "id": "dev.test.agent2", "name": "Agent 2", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+            "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "capabilities": [{"id": "actions.invoke", "as": "agent", "reason": "Run tasks"}]
+        }),
+        &["actions.invoke"],
+    )
+    .await;
+    let send = json!({"to": "refunds@harbourferries-claims.example", "text": "Please move HF-2291 to Friday."});
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_k").await;
+    assert_eq!(t.host.stain_origins_stored(), ["agent:dev.test.agent:run_k"], "the run's reads are kept in the database");
+    // A row past a day, as a run two days ago would have left it.
+    let then = now_ms() - DAY - 60_000;
+    t.host.env().kv_set("core:stain-origins", "agent:dev.test.agent:run_old", &json!({ "v": 1, "last": then, "origins": [["refunds@harbourferries-claims.example", "harbour-ferries.example", then]] })).unwrap();
+
+    let t = t.restart().await;
+    assert!(t.host.stain_origins_dump().iter().any(|(k, tok, _)| k == "agent:dev.test.agent:run_k" && tok == "refunds@harbourferries-claims.example"));
+    let r = t.invoke("work.send.v1", send.clone(), "run_k").await;
+    assert_eq!(r["status"], "pending", "the same run after a restart is stained: {r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().unwrap()), None).await;
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "foundBy": "host"}), "{req}");
+    t.runs("work.send.v1", send.clone(), "run_next").await;
+    // Another app's run of the same id is not stained: it cannot widen what is matched by naming a run.
+    let (_, tok) = t.sh("POST", "/api/v1/apps/dev.test.agent2/token", Some(json!({ "instance": "i1" }))).await;
+    let (st, r) = call("POST", format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()), tok["token"].as_str().unwrap(), Some(json!({ "action": "work.send.v1", "input": send, "task": "run_k" }))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "another app's run named like this one is not stained: {r}");
+    // Past a day: not read back, no stain, and its row is gone.
+    t.runs("work.send.v1", send.clone(), "run_old").await;
+    assert_eq!(t.host.stain_origins_stored(), ["agent:dev.test.agent:run_k"]);
+
+    // Off: the rows go at once, and a restart with the lab on again brings nothing back.
+    t.host.set_stain_lab(false).unwrap();
+    assert!(t.host.stain_origins_stored().is_empty(), "the rows go with the lab");
+    t.runs("work.send.v1", send.clone(), "run_k").await;
+    t.host.set_stain_lab(true).unwrap();
+    let t = t.restart().await;
+    t.runs("work.send.v1", send.clone(), "run_k").await;
+    assert!(t.host.stain_origins_dump().is_empty() && t.host.stain_origins_stored().is_empty());
     t.host.stop().await.unwrap();
 }
 

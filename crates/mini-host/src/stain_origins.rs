@@ -22,12 +22,17 @@
 //! [`MAX_PER_RUN`] addresses, [`MAX_AMOUNTS_PER_RUN`] amounts, [`MAX_IBANS_PER_RUN`] account numbers and
 //! [`MAX_PHONES_PER_RUN`] phone numbers per run, [`MAX_RUNS`] runs, tokens of at most [`MAX_TOKEN`]
 //! characters, [`MAX_SCAN`] characters read from one response, and a token is forgotten a day after it was seen
-//! ([`TTL_MS`]). In memory only: a restart forgets the index, which only means fewer host-found stains. A bound never hides
+//! ([`TTL_MS`]). The index is also kept in the host's own database (kv [`NS`], one row a run key, sealed like the person's
+//! other data, never synced and left out of a backup), so a restart of Mini in the middle of a run (an Agent run resumed
+//! under the same run id, or a guest that comes back) keeps what the run read until a day after it read it; a row past a
+//! day is deleted (on the next read or send, and by the ten-minute housekeeping). Rows are keyed by the run key alone, so a
+//! run is matched only against its own app's run (or its own guest's), as in memory. A bound never hides
 //! a token: a site whose content held more addresses than are kept stains any address the run sends later, one that held
 //! more amounts than are kept stains any amount the run sends later, one that held more account numbers than are kept any
 //! account number, one that held more phone numbers than are kept any phone number (each kind on its own, so a page full
 //! of links does not stain every payment), and an input too large to compare counts as carrying what the run read.
-//! Nothing is recorded or matched while the lab is off, and turning it off drops the index.
+//! Nothing is recorded, read back or matched while the lab is off, and turning it off drops the index, its rows in the
+//! database included (finding it off at start does too).
 
 use crate::state::HostState;
 use mini_contract::card::MoneyHint;
@@ -59,6 +64,13 @@ pub const MAX_SCAN: usize = 2_000_000;
 pub const MAX_INPUT_TOKENS: usize = 5000;
 /// Runs kept at once; the one seen longest ago goes first.
 pub const MAX_RUNS: usize = 256;
+/// The longest run key kept in the database; a longer one is kept in memory only.
+pub const MAX_STORED_KEY: usize = 512;
+/// The host's own kv namespace the index is kept in, one row a run (key: the run key). Sealed like the person's other data,
+/// never synced, left out of a backup, and never read by an app.
+pub const NS: &str = "core:stain-origins";
+/// How long after a failed read of the rows (the profile still locked, say) the read is tried again.
+const LOAD_RETRY_MS: i64 = 10_000;
 /// A token is forgotten a day after it was seen.
 pub const TTL_MS: i64 = 86_400_000;
 /// The first-party Agent, whose `labsStain` setting is the lab's switch (ui/shell/src/state/labs.ts).
@@ -98,7 +110,7 @@ struct Run {
 
 fn note_overflow(list: &mut Vec<(String, i64)>, source: &str, now: i64) {
     match list.iter_mut().find(|(s, _)| s == source) {
-        Some(seen) => seen.1 = now,
+        Some(seen) => seen.1 = seen.1.max(now),
         None => {
             // The most recent sites are the ones a card can name; the oldest gives way.
             if list.len() >= mini_contract::card::MAX_STAIN_FROM {
@@ -106,6 +118,106 @@ fn note_overflow(list: &mut Vec<(String, i64)>, source: &str, now: i64) {
             }
             list.push((source.to_string(), now));
         }
+    }
+}
+
+impl Run {
+    fn overflows(&self) -> [&Vec<(String, i64)>; 4] {
+        [&self.overflow, &self.amount_overflow, &self.iban_overflow, &self.phone_overflow]
+    }
+
+    fn overflow_of(&mut self, k: Kind) -> &mut Vec<(String, i64)> {
+        match k {
+            Kind::Address => &mut self.overflow,
+            Kind::Amount => &mut self.amount_overflow,
+            Kind::Iban => &mut self.iban_overflow,
+            Kind::Phone => &mut self.phone_overflow,
+        }
+    }
+
+    fn size(&self) -> usize {
+        self.origins.len() + self.overflows().iter().map(|l| l.len()).sum::<usize>()
+    }
+
+    /// The row kept in the host's database ([`NS`]): tokens, sites and times only.
+    fn to_value(&self) -> Value {
+        let pairs = |l: &Vec<(String, i64)>| Value::Array(l.iter().map(|(s, at)| serde_json::json!([s, at])).collect());
+        serde_json::json!({
+            "v": 1,
+            "last": self.last,
+            "origins": self.origins.iter().map(|o| serde_json::json!([o.token, o.source, o.at])).collect::<Vec<_>>(),
+            "overflow": pairs(&self.overflow),
+            "amountOverflow": pairs(&self.amount_overflow),
+            "ibanOverflow": pairs(&self.iban_overflow),
+            "phoneOverflow": pairs(&self.phone_overflow),
+        })
+    }
+
+    /// A row read back, checked as strictly as the index keeps it: a token of at most [`MAX_TOKEN`] characters, a site that
+    /// is a lower-case host, a time no later than `now` (a clock set back cannot make a token live longer), at most
+    /// [`MAX_STAIN_FROM`](mini_contract::card::MAX_STAIN_FROM) overflow sites a kind, and each kind within its run bound
+    /// (what does not fit is kept as that kind's overflow from its site, so a bound still hides nothing). Anything else in
+    /// the row is left out; a row that is not one is `None`.
+    fn from_value(v: &Value, now: i64) -> Option<Run> {
+        if v.get("v").and_then(Value::as_i64) != Some(1) {
+            return None;
+        }
+        let at_of = |x: Option<&Value>| x.and_then(Value::as_i64).filter(|at| *at > 0).map(|at| at.min(now));
+        let site = |x: Option<&Value>| x.and_then(Value::as_str).filter(|s| mini_contract::card::is_lower_host(s)).map(str::to_string);
+        let mut run = Run { last: at_of(v.get("last")).unwrap_or(0), ..Default::default() };
+        for (field, kind) in [("overflow", Kind::Address), ("amountOverflow", Kind::Amount), ("ibanOverflow", Kind::Iban), ("phoneOverflow", Kind::Phone)] {
+            for pair in v.get(field).and_then(Value::as_array).into_iter().flatten() {
+                if let (Some(s), Some(at)) = (site(pair.get(0)), at_of(pair.get(1))) {
+                    note_overflow(run.overflow_of(kind), &s, at);
+                }
+            }
+        }
+        let mut held = [0usize; 4];
+        for o in v.get("origins").and_then(Value::as_array).into_iter().flatten() {
+            let token = o.get(0).and_then(Value::as_str).filter(|t| !t.is_empty() && t.chars().count() <= MAX_TOKEN);
+            let (Some(token), Some(source), Some(at)) = (token, site(o.get(1)), at_of(o.get(2))) else { continue };
+            if run.origins.iter().any(|x| x.token == token && x.source == source) {
+                continue;
+            }
+            let k = Kind::of(token);
+            if held[k as usize] >= k.per_run() {
+                note_overflow(run.overflow_of(k), &source, at);
+                continue;
+            }
+            held[k as usize] += 1;
+            run.origins.push(Origin { token: token.to_string(), source, at });
+        }
+        let newest = run.origins.iter().map(|o| o.at).chain(run.overflows().iter().flat_map(|l| l.iter().map(|(_, at)| *at))).max().unwrap_or(0);
+        run.last = run.last.max(newest);
+        Some(run)
+    }
+
+    /// Take in what `other` holds for the same run (read back from the database after this run had already read something
+    /// since Mini started), within the same bounds.
+    fn absorb(&mut self, other: Run) {
+        let mut held = [0usize; 4];
+        for o in &self.origins {
+            held[Kind::of(&o.token) as usize] += 1;
+        }
+        for o in other.origins {
+            if let Some(mine) = self.origins.iter_mut().find(|x| x.token == o.token && x.source == o.source) {
+                mine.at = mine.at.max(o.at);
+                continue;
+            }
+            let k = Kind::of(&o.token);
+            if held[k as usize] >= k.per_run() {
+                note_overflow(self.overflow_of(k), &o.source, o.at);
+                continue;
+            }
+            held[k as usize] += 1;
+            self.origins.push(o);
+        }
+        for (k, list) in [(Kind::Address, other.overflow), (Kind::Amount, other.amount_overflow), (Kind::Iban, other.iban_overflow), (Kind::Phone, other.phone_overflow)] {
+            for (s, at) in list {
+                note_overflow(self.overflow_of(k), &s, at);
+            }
+        }
+        self.last = self.last.max(other.last);
     }
 }
 
@@ -288,28 +400,82 @@ impl Wanted {
     }
 }
 
-/// The origin index on `HostState`: run key → what that run read.
+/// The origin index on `HostState`: run key → what that run read. It is also kept in the host's own database (kv [`NS`],
+/// one row a run), so that a restart of Mini in the middle of a run keeps what that run read; `dirty` and `gone` are the
+/// rows still to write and delete there, and the rest says what the database is known to hold (see [`persist`]).
 #[derive(Debug, Default)]
 pub struct Index {
     runs: HashMap<String, Run>,
+    /// The rows in the database have been read into `runs` (or deleted); until then nothing is written there.
+    loaded: bool,
+    /// When a failed read of the rows may be tried again.
+    load_after: i64,
+    /// The database is known to hold no row (so turning the lab off, or finding it off, touches it no more).
+    stored_empty: bool,
+    /// Every row is owed a delete (the lab was turned off and the delete has not gone through yet): nothing is written first.
+    purge: bool,
+    /// Runs changed since they were last written.
+    dirty: HashSet<String>,
+    /// Runs dropped (forgotten after a day, or the one seen longest ago) whose rows are still to be deleted.
+    gone: HashSet<String>,
 }
 
 impl Index {
     fn prune(&mut self, now: i64) {
         let since = now - TTL_MS;
-        self.runs.retain(|_, r| {
+        let (dirty, gone) = (&mut self.dirty, &mut self.gone);
+        self.runs.retain(|k, r| {
+            let before = r.size();
             r.origins.retain(|o| o.at > since);
             r.overflow.retain(|(_, at)| *at > since);
             r.amount_overflow.retain(|(_, at)| *at > since);
             r.iban_overflow.retain(|(_, at)| *at > since);
             r.phone_overflow.retain(|(_, at)| *at > since);
-            !r.origins.is_empty() || !r.overflow.is_empty() || !r.amount_overflow.is_empty() || !r.iban_overflow.is_empty() || !r.phone_overflow.is_empty()
+            let after = r.size();
+            if after == 0 {
+                dirty.remove(k);
+                gone.insert(k.clone());
+            } else if after < before {
+                dirty.insert(k.clone());
+            }
+            after > 0
         });
     }
 
     /// Forget everything (the lab was turned off).
     pub fn clear(&mut self) {
         self.runs.clear();
+        self.dirty.clear();
+        self.gone.clear();
+    }
+
+    /// Take in the rows read back from the database (run key → row), checked as [`Run::from_value`] says. A key that is not
+    /// a run key, a row that is not one, a run dropped since Mini started, and what is past a day or past [`MAX_RUNS`] go.
+    fn absorb(&mut self, rows: Vec<(String, Value)>, now: i64) {
+        for (key, v) in rows {
+            let well_formed = (key.starts_with("agent:") || key.starts_with("external:")) && key.len() <= MAX_STORED_KEY;
+            let run = well_formed.then(|| Run::from_value(&v, now)).flatten();
+            let Some(run) = run.filter(|_| !self.gone.contains(&key)) else {
+                self.gone.insert(key);
+                continue;
+            };
+            match self.runs.get_mut(&key) {
+                Some(mine) => {
+                    mine.absorb(run);
+                    self.dirty.insert(key);
+                }
+                None => {
+                    self.runs.insert(key, run);
+                }
+            }
+        }
+        self.prune(now);
+        while self.runs.len() > MAX_RUNS {
+            let Some(oldest) = self.runs.iter().min_by_key(|(_, r)| r.last).map(|(k, _)| k.clone()) else { break };
+            self.runs.remove(&oldest);
+            self.dirty.remove(&oldest);
+            self.gone.insert(oldest);
+        }
     }
 
     /// Keep `tokens` from `source` for run `key` at `now`, within the bounds.
@@ -329,8 +495,12 @@ impl Index {
         if !self.runs.contains_key(key) && self.runs.len() >= MAX_RUNS {
             if let Some(oldest) = self.runs.iter().min_by_key(|(_, r)| r.last).map(|(k, _)| k.clone()) {
                 self.runs.remove(&oldest);
+                self.dirty.remove(&oldest);
+                self.gone.insert(oldest);
             }
         }
+        self.gone.remove(key);
+        self.dirty.insert(key.to_string());
         let run = self.runs.entry(key.to_string()).or_default();
         run.last = now;
         // Per kind: [addresses, amounts, IBANs, phone numbers].
@@ -1659,15 +1829,126 @@ fn record(state: &HostState, key: &str, source: &str, text: &str) {
         return;
     }
     if let Ok(mut ix) = state.stain_origins.lock() {
-        ix.record_from(key, source, &found, spill, mini_contract::now_ms());
+        // Asked again under the lock: a read that raced the lab being turned off must not write a row after the delete.
+        if !lab_on(state) {
+            return forget_locked(state, &mut ix);
+        }
+        let now = mini_contract::now_ms();
+        ensure_loaded(state, &mut ix, now);
+        ix.record_from(key, source, &found, spill, now);
+        persist(state, &mut ix);
     }
 }
 
-/// The lab is off: nothing read while it was on is kept, so turning it on again starts from nothing.
+/// The lab is off: nothing read while it was on is kept, in memory or in the database, so turning it on again starts from
+/// nothing.
 fn forget(state: &HostState) {
     if let Ok(mut ix) = state.stain_origins.lock() {
-        ix.clear();
+        forget_locked(state, &mut ix);
     }
+}
+
+fn forget_locked(state: &HostState, ix: &mut Index) {
+    ix.clear();
+    // Nothing is read back from the database after this: what is there now was read with the lab on.
+    ix.loaded = true;
+    if ix.stored_empty && !ix.purge {
+        return;
+    }
+    ix.purge = true;
+    purge(state, ix);
+}
+
+/// Delete every row; until that goes through, nothing is written (see [`persist`]).
+fn purge(state: &HostState, ix: &mut Index) {
+    if state.store.kv_delete_namespace_prefix(NS).is_ok() {
+        ix.purge = false;
+        ix.stored_empty = true;
+    }
+}
+
+/// Read the rows a run kept before Mini (re)started into the index, once (a failed read is tried again after
+/// [`LOAD_RETRY_MS`]). Called only with the lab on.
+fn ensure_loaded(state: &HostState, ix: &mut Index, now: i64) {
+    if ix.loaded || now < ix.load_after {
+        return;
+    }
+    match state.store.kv_get_prefix(NS, "") {
+        Ok(rows) => {
+            ix.stored_empty = rows.is_empty();
+            ix.absorb(rows, now);
+            ix.loaded = true;
+        }
+        Err(_) => ix.load_after = now + LOAD_RETRY_MS,
+    }
+}
+
+/// Write the runs that changed and delete the rows of the runs that went. Nothing is written before the rows were read
+/// back (a write then would replace a row with less than it holds) or while a delete of every row is owed. A failed write
+/// is tried again with the next change; the index in memory is what is matched either way.
+fn persist(state: &HostState, ix: &mut Index) {
+    if !ix.loaded {
+        return;
+    }
+    if ix.purge {
+        purge(state, ix);
+        if ix.purge {
+            return;
+        }
+    }
+    if !ix.gone.is_empty() {
+        let gone: Vec<String> = ix.gone.iter().cloned().collect();
+        if state.store.kv_delete_many(NS, &gone).is_ok() {
+            ix.gone.clear();
+        }
+    }
+    let dirty: Vec<String> = ix.dirty.drain().collect();
+    for key in dirty {
+        let Some(run) = ix.runs.get(&key) else { continue };
+        if key.len() > MAX_STORED_KEY {
+            continue;
+        }
+        ix.stored_empty = false;
+        if state.store.kv_set(NS, &key, &run.to_value()).is_err() {
+            ix.dirty.insert(key);
+        }
+    }
+}
+
+/// Housekeeping (about every ten minutes): with the lab off, the rows go (they would only be there if a delete failed);
+/// with it on, what is past a day is forgotten in the database too, even when no run has read or sent anything since.
+pub fn sweep(state: &HostState) {
+    if !lab_on(state) {
+        return forget(state);
+    }
+    if let Ok(mut ix) = state.stain_origins.lock() {
+        let now = mini_contract::now_ms();
+        ensure_loaded(state, &mut ix, now);
+        ix.prune(now);
+        persist(state, &mut ix);
+    }
+}
+
+/// Everything kept, as (run key, origin), read back from the database first when the lab is on: for tests.
+pub fn dump(state: &HostState) -> Vec<(String, Origin)> {
+    let on = lab_on(state);
+    state
+        .stain_origins
+        .lock()
+        .map(|mut ix| {
+            if on {
+                ensure_loaded(state, &mut ix, mini_contract::now_ms());
+            }
+            ix.dump()
+        })
+        .unwrap_or_default()
+}
+
+/// The run keys of the rows in the database: for tests.
+pub fn stored_keys(state: &HostState) -> Vec<String> {
+    let mut keys: Vec<String> = state.store.kv_get_prefix(NS, "").map(|rows| rows.into_iter().map(|(k, _)| k).collect()).unwrap_or_default();
+    keys.sort();
+    keys
 }
 
 /// An app's settings changed (or were removed): the index is dropped as soon as the lab is no longer on.
@@ -1738,7 +2019,17 @@ pub fn found(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value
     if wanted.is_empty() {
         return Vec::new();
     }
-    let mut out = state.stain_origins.lock().map(|mut ix| ix.matched(&key, &wanted, links_ok, mini_contract::now_ms())).unwrap_or_default();
+    let mut out = state
+        .stain_origins
+        .lock()
+        .map(|mut ix| {
+            let now = mini_contract::now_ms();
+            ensure_loaded(state, &mut ix, now);
+            let out = ix.matched(&key, &wanted, links_ok, now);
+            persist(state, &mut ix);
+            out
+        })
+        .unwrap_or_default();
     // Text going back to the site it came from is no flag (as the Agent's own check has it, `stainFlag` in stain.ts).
     out.retain(|h| Some(h.as_str()) != back_to);
     out.truncate(mini_contract::card::MAX_STAIN_FROM);
@@ -2651,5 +2942,162 @@ mod tests {
         let prices: String = (0..MAX_AMOUNTS_PER_RESPONSE + 20).map(|i| format!("€{i}.99 ")).collect();
         note_action_output(st, &run("r2"), Some("r2"), &page(&prices, &links));
         assert!(pay(st, "r2", json!({ "to": "+1 415 555 0132", "body": "hi" })).is_empty(), "an SMS is not stained by links or prices");
+    }
+
+    // ------------------------------------------------------------ kept in the database
+
+    /// What happens to the in-memory index when Mini restarts: it starts empty, and the rows are read back on first use.
+    fn restart(st: &HostState) {
+        *st.stain_origins.lock().unwrap() = Index::default();
+    }
+
+    fn mail(st: &HostState, actor: &Actor, to: &str) -> Vec<String> {
+        found3(st, actor, None, &json!({ "to": to, "text": "hi" }))
+    }
+
+    #[test]
+    fn a_runs_row_reads_back_as_it_was_kept_and_is_checked() {
+        let now = 1_796_256_000_000;
+        let mut ix = Index::default();
+        ix.record_from("agent:a:r", "news.example", &["ada@x.example".into(), "EUR 22.00".into()], Spill { amounts: true, ..Default::default() }, now);
+        let kept = ix.runs["agent:a:r"].to_value();
+        let back = Run::from_value(&kept, now).unwrap();
+        assert_eq!(back.origins, ix.runs["agent:a:r"].origins);
+        assert_eq!(back.amount_overflow, vec![("news.example".to_string(), now)]);
+        assert_eq!(back.last, now);
+        assert!(back.overflow.is_empty() && back.iban_overflow.is_empty() && back.phone_overflow.is_empty());
+        // Only tokens, sites and times are kept: never page text.
+        assert_eq!(kept.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), ["amountOverflow", "ibanOverflow", "last", "origins", "overflow", "phoneOverflow", "v"]);
+
+        let odd = json!({ "v": 1, "last": now, "origins": [
+            ["ok@x.example", "news.example", now - 5],
+            ["ok@x.example", "news.example", now - 9],
+            ["", "news.example", now],
+            [format!("{}@x.example", "a".repeat(MAX_TOKEN)), "news.example", now],
+            ["b@x.example", "News.Example", now],
+            ["c@x.example", "news.example:8080", now],
+            ["d@x.example", "news.example", "soon"],
+            ["e@x.example", "news.example", now + TTL_MS],
+            "f@x.example",
+        ], "overflow": [["evil.example", now], ["Bad Site", now]], "extra": "ignored" });
+        let r = Run::from_value(&odd, now).unwrap();
+        let toks: Vec<(&str, i64)> = r.origins.iter().map(|o| (o.token.as_str(), o.at)).collect();
+        assert_eq!(toks, [("ok@x.example", now - 5), ("e@x.example", now)], "a time ahead of now is read as now: a clock set back keeps nothing longer");
+        assert_eq!(r.overflow, vec![("evil.example".to_string(), now)]);
+        assert!(Run::from_value(&json!({ "v": 2, "origins": [] }), now).is_none());
+        assert!(Run::from_value(&json!("agent:a:r"), now).is_none());
+
+        // A row with more of a kind than a run keeps is cut to the bound, and its site counts as having given more.
+        let lots: Vec<Value> = (0..MAX_AMOUNTS_PER_RUN + 3).map(|i| json!([format!("EUR {i}.00"), "shop.example", now])).collect();
+        let r = Run::from_value(&json!({ "v": 1, "origins": lots }), now).unwrap();
+        assert_eq!(r.origins.len(), MAX_AMOUNTS_PER_RUN);
+        assert_eq!(r.amount_overflow, vec![("shop.example".to_string(), now)]);
+        assert!(r.overflow.is_empty());
+    }
+
+    #[test]
+    fn rows_read_back_join_what_the_run_read_since_and_the_bounds_hold() {
+        let now = 1_796_256_000_000;
+        let mut ix = Index::default();
+        ix.record("agent:a:r", "late.example", &["new@x.example".into()], now);
+        let mut stored = Index::default();
+        stored.record("agent:a:r", "early.example", &["old@x.example".into(), "new@x.example".into()], now - 1000);
+        stored.record("agent:a:other", "early.example", &["o@x.example".into()], now - 1000);
+        stored.record("agent:a:stale", "early.example", &["s@x.example".into()], now - TTL_MS - 1);
+        let rows: Vec<(String, Value)> = stored.runs.iter().map(|(k, r)| (k.clone(), r.to_value())).collect();
+        ix.dirty.clear();
+        ix.absorb(rows.into_iter().chain([("notarun".to_string(), json!({ "v": 1 })), ("agent:a:bad".to_string(), json!(7))]).collect(), now);
+        assert_eq!(ix.sources("agent:a:r", &["old@x.example".into()], now), ["early.example"]);
+        assert_eq!(ix.sources("agent:a:r", &["new@x.example".into()], now), ["late.example", "early.example"]);
+        assert_eq!(ix.sources("agent:a:other", &["o@x.example".into()], now), ["early.example"]);
+        assert!(ix.sources("agent:a:r", &["o@x.example".into()], now).is_empty(), "another run's row stays its own");
+        assert!(ix.dirty.contains("agent:a:r"), "the joined run is written again");
+        for k in ["agent:a:stale", "notarun", "agent:a:bad"] {
+            assert!(ix.gone.contains(k) && !ix.runs.contains_key(k), "{k} goes");
+        }
+        // At most MAX_RUNS runs once read back; the ones seen longest ago go.
+        let mut ix = Index::default();
+        let rows: Vec<(String, Value)> = (0..MAX_RUNS + 2)
+            .map(|i| (format!("agent:a:r{i}"), json!({ "v": 1, "last": now - 1000 + i as i64, "origins": [["a@x.example", "x.example", now - 1000 + i as i64]] })))
+            .collect();
+        ix.absorb(rows, now);
+        assert_eq!(ix.runs.len(), MAX_RUNS);
+        assert!(ix.gone.contains("agent:a:r0") && ix.gone.contains("agent:a:r1") && !ix.runs.contains_key("agent:a:r1"));
+    }
+
+    #[test]
+    fn a_restart_keeps_what_a_run_read_for_that_run_only() {
+        let (_d, h) = on();
+        let st = &h.state;
+        let page = page("Write to refunds@claims.example", &[]);
+        note_action_output(st, &run("r1"), Some("r1"), &page);
+        let other_app = Actor::Agent { app_id: "dev.other.agent".into(), run_id: "r1".into() };
+        let guest = Actor::External { agent_id: "g1".into(), name: "Guest".into() };
+        note_action_output(st, &guest, Some("t"), &page);
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:r1", "external:g1"]);
+
+        restart(st);
+        assert_eq!(mail(st, &run("r1"), "refunds@claims.example"), ["news.example"], "the same run after a restart is stained");
+        assert!(mail(st, &run("r2"), "refunds@claims.example").is_empty(), "another run is not");
+        assert!(mail(st, &other_app, "refunds@claims.example").is_empty(), "another app's run of the same id is not");
+        assert_eq!(mail(st, &guest, "refunds@claims.example"), ["news.example"], "the guest that read it is");
+        assert!(mail(st, &Actor::External { agent_id: "g2".into(), name: "Other".into() }, "refunds@claims.example").is_empty());
+        // A task the caller names never reaches another run's row: a guest's key is its agent alone, an agent's its app.
+        assert!(found3(st, &other_app, Some("agent:dev.test.agent:r1"), &json!({ "to": "refunds@claims.example" })).is_empty());
+
+        // Read since the restart and read before it, both kept, in one row.
+        note_action_output(st, &run("r1"), Some("r1"), &json!({ "url": "https://shop.example/", "text": "or sales@shop-claims.example",
+            "untrusted": { "source": "shop.example" } }));
+        restart(st);
+        assert_eq!(mail(st, &run("r1"), "sales@shop-claims.example"), ["shop.example"]);
+        assert_eq!(mail(st, &run("r1"), "refunds@claims.example"), ["news.example"]);
+    }
+
+    #[test]
+    fn rows_go_with_the_lab_and_after_a_day() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r1"), Some("r1"), &page("Write to refunds@claims.example", &[]));
+        assert_eq!(stored_keys(st).len(), 1);
+        // Turned off: the rows go at once, and nothing is read back when it is on again, even after a restart.
+        lab(st, false);
+        settings_changed(st, AGENT_APP);
+        assert!(stored_keys(st).is_empty() && dump(st).is_empty());
+        lab(st, true);
+        restart(st);
+        assert!(mail(st, &run("r1"), "refunds@claims.example").is_empty());
+        // Off while Mini was not running (rows left behind): the first read or send with it off deletes them, and nothing
+        // is kept or matched.
+        note_action_output(st, &run("r1"), Some("r1"), &page("Write to refunds@claims.example", &[]));
+        lab(st, false);
+        restart(st);
+        assert_eq!(stored_keys(st).len(), 1);
+        assert!(mail(st, &run("r1"), "refunds@claims.example").is_empty());
+        assert!(stored_keys(st).is_empty(), "the lab is off: the rows go");
+        note_action_output(st, &run("r1"), Some("r1"), &page("Write to refunds@claims.example", &[]));
+        assert!(stored_keys(st).is_empty() && dump(st).is_empty(), "nothing is kept with it off");
+
+        // A row past a day is not read back and is deleted; the housekeeping pass deletes it with no call at all.
+        lab(st, true);
+        let now = mini_contract::now_ms();
+        let old = json!({ "v": 1, "last": now - TTL_MS - 5, "origins": [["refunds@claims.example", "news.example", now - TTL_MS - 5]] });
+        let fresh = json!({ "v": 1, "last": now - 5, "origins": [["refunds@claims.example", "news.example", now - TTL_MS + 60_000], ["a@x.example", "news.example", now - 5]] });
+        st.store.kv_set(NS, "agent:dev.test.agent:old", &old).unwrap();
+        st.store.kv_set(NS, "agent:dev.test.agent:fresh", &fresh).unwrap();
+        restart(st);
+        assert!(mail(st, &run("old"), "refunds@claims.example").is_empty(), "past a day: no stain");
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:fresh"], "and its row is gone");
+        st.store.kv_set(NS, "agent:dev.test.agent:old", &old).unwrap();
+        restart(st);
+        sweep(st);
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:fresh"]);
+        assert_eq!(mail(st, &run("fresh"), "refunds@claims.example"), ["news.example"]);
+        // A token of a run that is past a day while the run still has others is rewritten out of its row.
+        let mut ix = st.stain_origins.lock().unwrap();
+        ix.prune(now + 120_000);
+        persist(st, &mut ix);
+        drop(ix);
+        let row = st.store.kv_get(NS, "agent:dev.test.agent:fresh").unwrap().unwrap();
+        assert_eq!(row["origins"], json!([["a@x.example", "news.example", now - 5]]));
     }
 }
