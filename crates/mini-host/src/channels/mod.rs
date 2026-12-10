@@ -19,7 +19,7 @@ pub mod text;
 
 // discord
 
-// imessage
+pub mod imessage;
 
 // slack
 
@@ -100,7 +100,7 @@ fn shipped() -> Vec<Arc<dyn ChannelAdapter>> {
     vec![
         // discord
 
-        // imessage
+        Arc::new(imessage::IMessage::new()),
 
         // slack
 
