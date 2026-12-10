@@ -418,10 +418,15 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     let local: PendingPartnerChanges | undefined;
     try {
       const ok = await confirmDialog({ title: "Send this change request?", confirmLabel: "Confirm change request",
-        body: "Your note will be visible to the sender. This does not change the agreement or start work.", danger: false });
-      if (!ok || !here()) return;
+        body: <>
+          <p>Your note will be visible to the sender. This does not change the agreement or start work.</p>
+          <div role="group" aria-label="Note to the sender">
+            <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{note}</p>
+          </div>
+        </>, danger: false });
+      if (!ok || !here() || liveChangeDraft.current !== draft) return;
       const previous = verifyChanges(await api.readReceivedPartnerResultChanges(account, org, conversationId, messageId, expected), expected);
-      if (!here()) return;
+      if (!here() || liveChangeDraft.current !== draft) return;
       if (previous) {
         setChanges(previous); setChangeNote(undefined);
         setProblem(previous.note === note ? "This change request was already recorded. Nothing was sent again."
