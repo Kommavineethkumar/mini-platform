@@ -2917,7 +2917,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   `removeSteps`), AboutData.tsx (`DataLocation`), About.tsx (mounts it), Privacy.tsx (`DataLocationLink`), index.tsx (the
   route-row jump), search.ts. Tests: dataLocationModel.test.ts (11), aboutData.ui.test.ts (12: the reported path, its source,
   Copy path and its failure, Show in folder only on the log row and its error, no log row, uninstall and no Delete button, no
-  path, Relay, Privacy's link, the route-row jump), search.test.ts (the About rows are indexed).
+  path, Relay, Privacy's link, the route-row jump; the log folder is not asked for when no profile path was reported), search.test.ts (the About rows are indexed).
 - Left: the host routes this page waits on. (1) A shell-only route that opens the profile folder, so the profile row gets Show
   in folder. (2) A delete-data route; when it exists, Delete data needs a typed confirmation naming the folder and saying what is
   lost (the mock's "Delete everything Mini kept?"). (3) A field in status saying whether MINI_HOME (or --profile) chose the

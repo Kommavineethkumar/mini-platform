@@ -130,6 +130,7 @@ it("says so, and guesses nothing, when the host reports no path", async () => {
   expect(root.textContent).not.toContain(".local/share");
   expect(root.textContent).not.toContain("Application Support");
   expect(root.querySelector("button")).toBeNull();
+  expect(deps.logDir).not.toHaveBeenCalled();
   setStatus("   ");
   await settle();
   expect(root.textContent).toContain("did not report");

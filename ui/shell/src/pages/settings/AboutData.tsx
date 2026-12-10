@@ -54,11 +54,13 @@ export function DataLocation({ deps = realDeps }: { deps?: DataLocationDeps }) {
   const remote = !!st?.relaySession;
   const [logs, setLogs] = useState("");
   const [said, setSaid] = useState("");
+  // The log folder is asked for only when there is a profile folder to show beside it: with no path, the section says so and stops.
   useEffect(() => {
+    if (!profile) return;
     let live = true;
     deps.logDir().then((d) => { if (live) setLogs(d.trim()); }, () => { if (live) setLogs(""); });
     return () => { live = false; };
-  }, [deps]);
+  }, [deps, profile]);
   const copy = async (text: string, what: string) => {
     try { await deps.copy(text); setSaid(`Copied the ${what} path.`); } catch { setSaid(`Mini could not copy the ${what} path.`); }
   };
