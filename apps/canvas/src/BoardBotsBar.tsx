@@ -12,15 +12,17 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
   const [purpose, setPurpose] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const currentReadOnly = useRef(readOnly);
+  currentReadOnly.current = readOnly;
   const writing = useRef(false);
   const editing = useRef(false);
   const bot = useRef<HTMLSelectElement>(null);
   const reason = useRef<HTMLInputElement>(null);
-  const open = () => { editing.current = true; setAdding(true); setProblem(null); if (view.mine === null) view.listMine(); };
+  const open = () => { if (currentReadOnly.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null) view.listMine(); };
   const close = () => { editing.current = false; setAdding(false); setProblem(null); };
   const chosen = view.mine?.find((b) => b.id === pick) ?? view.mine?.find((b) => !botUnavailable(b));
   const add = async () => {
-    if (!editing.current || writing.current) return;
+    if (currentReadOnly.current || !editing.current || writing.current) return;
     const selected = view.mine?.find(b => b.id === bot.current?.value);
     if (!selected || botUnavailable(selected)) return;
     const submittedPurpose = reason.current?.value ?? "";
@@ -41,12 +43,12 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
         {view.bots.map((b) => (
           <span key={b.key} class="fb-bot" title={`Type @${botLabel(b)} in a comment to tag it`}>
             @{botLabel(b)}
-            <IconButton icon="x" label={`Remove ${botLabel(b)} from this board`} disabled={pending} onClick={() => { if (!writing.current) void view.remove(b.key); }} />
+            {!readOnly && <IconButton icon="x" label={`Remove ${botLabel(b)} from this board`} disabled={pending} onClick={() => { if (!currentReadOnly.current && !writing.current) void view.remove(b.key); }} />}
           </span>
         ))}
-        {!adding && <Button size="sm" kind="ghost" icon="plus" onClick={open}>Add a bot</Button>}
+        {!readOnly && !adding && <Button size="sm" kind="ghost" icon="plus" onClick={open}>Add a bot</Button>}
       </div>
-      {adding && (
+      {!readOnly && adding && (
         <form class="fb-bots-add" aria-label="Add a bot to this board" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           {view.mine === null && <p class="chat-note" role="status">Listing your bots…</p>}
           {view.mine !== null && !view.mine.length && !view.mineError && <p class="chat-note">You have no bots yet. Make one in Agent › Bots, with a mention trigger, and add it here.</p>}
@@ -69,11 +71,11 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
           <Button type="submit" size="sm" kind="primary" disabled={!chosen || pending}>{pending ? "Adding…" : "Add"}</Button>
         </form>
       )}
-      <p class="chat-note">{view.bots.length
-        ? readOnly
-          ? "Your access to this canvas is view only, so you can't tag bots here."
-          : "Type @ in a comment to tag one. Only comments you write start your bots, and each answer is posted in its thread for everyone on this board to read."
-        : "Add one of your bots, then tag it with @ in a frame comment and it answers in the thread."}</p>
+      <p class="chat-note">{readOnly
+        ? "Your access to this canvas is view only, so you can't tag bots here."
+        : view.bots.length
+          ? "Type @ in a comment to tag one. Only comments you write start your bots, and each answer is posted in its thread for everyone on this board to read."
+          : "Add one of your bots, then tag it with @ in a frame comment and it answers in the thread."}</p>
     </section>
   );
 }
