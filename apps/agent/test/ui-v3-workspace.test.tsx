@@ -855,6 +855,37 @@ it("keeps saved-output matches and offers an exact retry when a jump cannot load
   expect(store.set).not.toHaveBeenCalled();
 });
 
+it("cannot copy the old page after Agent discovers that its saved output is gone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const fixture = "old first page ".padEnd(20_000, "a") + "old tail";
+  const clipboard = vi.fn(async (_text: string) => {});
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
+  cleanups.push(() => {
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+  const read = vi.fn().mockResolvedValueOnce(fixture).mockResolvedValueOnce(undefined).mockResolvedValueOnce("new output");
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Pruned output" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Pruned output")!;
+  const copy = (label: string) => byLabel<HTMLButtonElement>(label, sheet());
+  await show("out:fixture:pruned");
+  await vi.waitFor(() => expect(copy("Copy what is loaded")?.disabled).toBe(false));
+  const retained = copy("Copy what is loaded")!;
+  await click([...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+  await vi.waitFor(() => expect(sheet().textContent).toContain("This output is no longer kept."));
+  await click(retained);
+  await settle(10);
+  expect(clipboard).not.toHaveBeenCalled();
+  expect(copy("Copy output")?.disabled).toBe(true);
+
+  await show("out:fixture:kept");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("new output"));
+  await click(copy("Copy output"));
+  expect(clipboard).toHaveBeenCalledExactlyOnceWith("new output");
+});
+
 it("never copies blank output while loading or unavailable and copies only the confirmed page", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const fixture = "confirmed first page ".padEnd(20_000, "a") + "not yet loaded";

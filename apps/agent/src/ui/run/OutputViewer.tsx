@@ -90,6 +90,8 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
       const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS, reportReadError: true });
       if (!alive.current) return 0;
       if (!r) {
+        loaded.current = { text: "", remaining: 0 };
+        setText("");
         setPage(null);
         return -1;
       }
@@ -189,7 +191,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
     <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={close} scrim
       footer={<>
         <span class="muted num out-count" role="status" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)" }}>{page === null ? "" : showing || (page ? `All ${num(total)} chars` : "")}</span>
-        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(text, () => alive.current)}>Copy</IconSwapButton>
+        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(text, () => alive.current && loaded.current.text === text)}>Copy</IconSwapButton>
         <Button onClick={close}>Close</Button>
       </>}>
       <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
