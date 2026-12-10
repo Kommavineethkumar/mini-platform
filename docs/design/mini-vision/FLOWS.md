@@ -645,7 +645,7 @@ Real shells with tabs, split panes and profiles.
 | APP-TERM-09 | Hand a selection to the Agent | Select output → Ask Agent → panel opens with prefilled prompt | apps/terminal manifest description (hand a selection to the agent), same pattern as apps/editor/src/ask.ts | `browse.html` |
 | APP-TERM-10 | Shell ended alert | Shell exits → top-bar alert with exit code → Open or dismiss | apps/terminal manifest topbar.activities | `browse.html` |
 | APP-TERM-11 | Font size and family | Press ⌘+ ⌘− ⌘0 (Ctrl+Shift on others) or open settings → pick font and size → terminals restyle live → reset | apps/terminal manifest settings | `browse.html` |
-| APP-TERM-12 | Drop files to paste paths | Drag a file from Finder → drop on terminal → path is pasted at the prompt → edit or run | apps/terminal/src/paste.ts | `browse.html` |
+| APP-TERM-12 | Drop files to paste paths | Drag a file from Finder → drop on terminal → path is pasted at the prompt → edit or run | apps/terminal/src/drop.ts, apps/terminal/src/paste.ts (Labs `labsTermDrop`, off by default) | `browse.html` |
 
 ## App: Editor
 

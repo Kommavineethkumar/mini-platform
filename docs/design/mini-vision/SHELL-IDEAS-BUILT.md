@@ -2749,3 +2749,42 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   developer/manifest.md (the field's row). Tests: sdk/js/test/swipes.test.ts (the rule, the watch, the app's claim, a real
   SDK, the field and the build check), ui/shell/src/frame/computerOnly.ui.test.ts, frame/frameSwipes.ui.test.ts (with a real
   SDK frame), state/phoneShell.test.ts, state/bridgeMsg.test.ts, frame/bridgeTypes.test.ts.
+
+## Drop files to paste paths (FLOWS.md APP-TERM-12, `browse.html`; Terminal's own Labs switch `labsTermDrop`, off by default)
+
+- What it does: drag one or more files over a terminal pane and a dashed cue says "Drop to paste path" ("paths" for several,
+  "Drop to paste text" for text). Drop them and their paths are pasted at the prompt, each quoted for that session's shell and
+  separated by spaces, never followed by Enter, and the pane dropped on takes the keyboard so the person can edit or run it. A
+  short line says "Path pasted, quoted for the shell" (or how many, and how many items were left out). Paths only: a dropped
+  File's contents are never read (no FileReader, no `text()`), nothing is uploaded or sent anywhere, and the agent gets nothing.
+- Where paths come from: a native `path` on the dropped File (hosts that expose one), every `file://` line in `text/uri-list`
+  (WebKitGTK, and Mini's own drags such as a finished download from the Browser, which carry a file URL), or text made only of
+  `file://` URLs. A path with a control character is left out (the paste path would strip it, changing the path).
+- Quoting (`quoteFor`), from the program the host reports for the session (`PtySession.shell`, now kept on `SessionView`):
+  sh, bash, zsh and other sh-like shells get single quotes (`'` closed, escaped, reopened; a leading `-` or `=` is quoted too);
+  fish escapes `\` and `'` inside single quotes; PowerShell doubles quotes, the curly single quotes too, and uses backslashes on
+  drive and share paths; cmd double-quotes when needed and leaves out a path with a `"`. No shell reported: PowerShell on
+  Windows, sh-like elsewhere. Plain words (`/usr/local/bin/node`) stay bare; spaces, quotes, `$`, globs and accents get quotes.
+- Same paste path as Cmd+V: the text goes through `LiveSession.pasteText`, so it is sanitised, wrapped in bracketed paste when
+  the shell turned it on, and a multi-line text drop without bracketed paste gets the usual "Paste N lines?" question. Dropped
+  plain text (or a link's text) is just a paste, with nothing more said. A drop with no file path on this computer (a picture
+  from a page, a file the engine gives no path for) pastes nothing and says so in one line. An ended or disconnected shell
+  pastes nothing and says so. Listeners are in the capture phase, so xterm's hidden textarea never takes a dropped text as
+  typed input. Keyboard users already have paste; the cue is visual only (`aria-hidden`).
+- Off by default, as its own Terminal setting (`labsTermDrop`, also in Settings › Labs › Drop files to paste paths, search
+  words in pages/settings/search.ts), not a core switch: it lives entirely inside Terminal, like Co-pilot terminal. It is not on
+  by default because the flow does not fully work without the Rust host: WebKit on macOS and WebView2 on Windows give a page a
+  dropped Finder or Explorer file with no path (only a name), so the headline case (drag from Finder) pastes nothing there
+  until the host hands the native path over (wry's drag-drop handler); and a Terminal running on a server (the manifest allows
+  the `server` role) would be given this computer's paths, which the app cannot tell today. With it off, drags over a terminal
+  are left alone, as before.
+- Not built: the native path from the host for OS drops (crates were out of bounds); a drag source in the Files app (its rows are
+  not draggable and it only knows workspace-relative paths) or on the Mini desktop; telling a remote Terminal apart. Not yet
+  tried in a running Mini, so which engines pass a path, and whether drags reach the Terminal's frame from another app's
+  frame, are not seen.
+- Code: apps/terminal/src/drop.ts (pure: `readDropped`, `dragLabel`, `shellKind`, `quoteFor`, `dropPlan`), live.ts (drag
+  listeners, the `.drop-cue`, `accepting`, the `onDropped` hook), App.tsx (`dropInto`), sessions.ts (`shell`), settings.ts and
+  manifest.json (`labsTermDrop`), styles.css (`.drop-cue`, tokens only); ui/shell/src/state/labs.ts (entry `termdrop`, last),
+  pages/settings/search.ts. Tests: apps/terminal/test/drop.test.ts (reading drops, each shell's quoting, what is pasted and
+  said), drop.ui.test.ts (a real pane: cue, drop, bracketed paste, the multi-line question, switch off), drop-app.ui.test.tsx
+  (the app: the pane dropped on takes the keyboard, the session's shell, the lines said); ui/shell/src/state/labs.ui.test.ts.
