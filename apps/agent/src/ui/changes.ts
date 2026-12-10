@@ -104,8 +104,12 @@ export interface LineComment {
   excerpt: string; patchHash: string; text: string; stale?: boolean;
 }
 
+const COMMENTS_GUIDE = 'Each note quotes the line it was left on in "excerpt". Line numbers may have moved since; find the line by its excerpt. "stale": true means the file changed after the note was written.';
+
+/** Line notes as one pinned text: only what the model can use, fenced as JSON so a quoted line cannot break out. */
 export function commentsContext(comments: readonly LineComment[]): string {
-  return "Diff review comments\n```json\n" + JSON.stringify(comments, null, 2).replace(/`/g, "\\u0060") + "\n```";
+  const notes = comments.map(({ path, side, line, excerpt, text, stale }) => ({ path, side, line, excerpt, text, ...(stale ? { stale: true } : {}) }));
+  return `Diff review comments\n${COMMENTS_GUIDE}\n\`\`\`json\n${JSON.stringify(notes, null, 2).replace(/`/g, "\\u0060")}\n\`\`\``;
 }
 
 export function prPrefill(title: string, summary: string, evidence: readonly string[] = []) {
