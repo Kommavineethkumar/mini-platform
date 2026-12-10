@@ -154,13 +154,17 @@ describe("with the switch on", () => {
     expect(root.querySelector(".la-steps .sr-only")?.textContent).toMatch(/^Change 2 of 3, changed: Day return €24/);
   });
 
-  it("marking the changes counts as seeing them: the next return says nothing changed", async () => {
+  it("marking the changes and seeing the removed text in the panel counts as seeing them: the next return says nothing changed", async () => {
     await visitPlace(P("Alpha"), P("Bravo"));
     await leave();
     t += DAY;
     atPlace = html(P("Alpha"), P("Charlie"));
     await goBack();
     await click(must(button("Show changes"), "Show changes"));
+    // The mark saw the added text; the removed paragraph is only in the panel.
+    expect(L.changeNotes.value.t1?.seen).toBe(false);
+    await click(must(chip(), "chip"));
+    expect(L.changeNotes.value.t1?.seen).toBe(true);
     await leave();
     t += 3_600_000;
     atPlace = html(P("Alpha"), P("Charlie"));
@@ -255,9 +259,8 @@ describe("with the switch on", () => {
     expect(P_.noteAtPlace("t1")).toBe(true);
     await settle();
     expect(chip()?.textContent).toBe("Changed since you were here: 2 passages");
-    // Once looked at, there is nothing new to say.
-    L.openChanges("t1");
-    L.closeChanges();
+    // Once every change is seen, there is nothing new to say.
+    L.acknowledgeChanges("t1");
     expect(P_.noteAtPlace("t1")).toBe(false);
   });
 });
