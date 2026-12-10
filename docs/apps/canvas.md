@@ -346,7 +346,9 @@ Which slide a presenter is on travels with their presence on the board (the same
 
 A link is a line of text that opens the Canvas on a frame or on some shapes. A link looks like this:
 
-`mini://open?app=dev.mini.canvas&view=main&go=<shape ids>`
+`mini://open?app=dev.mini.canvas&view=main&go=<shape ids>&ws=<workspace>`
+
+A link to a board inside a project also has `&prj=<project>`, and a link to a personal copy also has `&board=<copy>`.
 
 ### Copying a link
 
@@ -357,13 +359,27 @@ The links are made from the command menu (see Command menu above): open it with 
 
 The link goes onto the clipboard and the Canvas says `Link to this frame copied.` or `Link to the selection copied.` If the clipboard cannot be written you get `Couldn't copy the link.` There is no toolbar button or right-click item for this.
 
-A link names shapes by their identity, so it keeps pointing at the same frame or shapes after they are moved or renamed. A link can name at most 24 shapes. If more than 24 shapes are selected, the link holds the first 24 (in the order they were selected) and the Canvas does not warn you. A link made on a personal copy of a board (a copy kept on this device only) includes the copy's name, so it can only find that copy on the same device.
+A link names shapes by their identity, so it keeps pointing at the same frame or shapes after they are moved or renamed. A link can name at most 24 shapes. With more than 24 selected, `Copy link to selection` never copies a link to only some of them:
+
+- if every selected shape sits in the same frame (or is that frame), the link is to that frame, and the Canvas says `Link to the frame "<name>" copied. It holds all <number> selected shapes, more than a link can name.` The reader is taken to the frame, with the frame selected rather than the shapes;
+- otherwise nothing is copied and the Canvas says `A link points to 24 shapes at most, and <number> are selected. Select fewer, or put them in one frame and copy a link to the frame.`
+
+A link records the workspace it was copied in (and the project, on a project's board), so it opens that board for whoever follows it. A link made on a personal copy of a board (a copy kept on this device only) includes the copy's name, so it can only find that copy on the same device.
 
 ### Opening a link
 
-Open Mini's palette (`Mod+K`) and paste the link into its search field. A row appears at the top, in a group titled `From a link`, labelled `Open Canvas at the linked place` with the line `From a link · dev.mini.canvas`. Nothing opens until you choose the row. Mini reads the link as untrusted text, so it never opens by itself. The link opens the Canvas in the workspace you are in; a link carries no workspace of its own.
+Open Mini's palette (`Mod+K`) and paste the link into its search field. A row appears at the top, in a group titled `From a link`, labelled `Open Canvas at the linked place` with the line `From a link · dev.mini.canvas`. Nothing opens until you choose the row. Mini reads the link as untrusted text, so it never opens by itself.
 
-When the Canvas has loaded the board it moves the view to the linked shapes, zooms to fit them (never closer than 100%), and selects them. If the Canvas is already open, the link is shown in that open view, on the board it is showing; the `board` part of a link is only used when the Canvas is opened by the link.
+The link opens the Canvas in the workspace it names. If you are in another of your workspaces, Mini switches to the named one first. If the named workspace is not one of yours, nothing opens and Mini says `That link is for a workspace you are not in.` It says the same whether or not that workspace exists. A link with no workspace in it (an older link, or one typed by hand) opens in the workspace you are in.
+
+When the Canvas has loaded the board it moves the view to the linked shapes, zooms to fit them (never closer than 100%), and selects them. If the Canvas is already open, the link is followed in that open view, and it goes to the board the link names just as it would if the Canvas had been closed: a link with a `board` part switches to that personal copy, and a link without one switches back to the shared board. Nothing is lost on the way:
+
+- text you were typing in a shape is kept, as if you had clicked away from it;
+- a presentation you were giving or following is left, and board history is closed;
+- the command menu is closed;
+- if a dialog is open (for example the Mermaid or Describe a diagram dialog), the Canvas says `The link opens when this dialog is closed.` and follows the link when you close it. Only the newest waiting link is followed.
+
+If the link names a personal copy that is not on this device, the board on screen stays as it is and the Canvas says `That link is for a copy of a board that is not on this device. The board is open as usual.` The Canvas never creates a board from a link. If a link for another workspace reaches a Canvas that is already open, nothing changes and the Canvas says `That link is for another workspace. The board is open as usual.`
 
 A link can also be clicked outside Mini, in a chat, an email or a web page. The desktop app is registered for `mini://` links, so the click brings Mini to the front (starting it if it is not running) and the link opens the way a pasted one does, with the same rules and the same refusal messages. If Mini is locked, the link waits until you unlock it; a link that has waited more than 10 minutes is dropped and nothing opens. Only the newest clicked link is kept. This was tried in a built app on macOS only; the Linux and Windows registrations are written but were not run.
 
@@ -375,6 +391,8 @@ A link can also be clicked outside Mini, in a chat, an email or a web page. The 
 | `view` | The view to open. | `main`, the Canvas's only view. Left out, the first view is used. |
 | `go` | The shapes to show, as shape ids separated by commas. | 1 to 24 ids, each a lower-case client name, a colon and a number, for example `a1b2:3`. |
 | `board` | The personal copy of a board to open. | Optional. Letters, digits, `.`, `_` and `-`, at most 64 characters. Only a name that starts with `canvas.copy.` is used; anything else opens the shared board. |
+| `ws` | The workspace the link was copied in. | Optional. Starts with a letter or digit, then letters, digits, `_`, `.`, `:`, `/` and `-`, at most 96 characters in all, for example `local:ws_home` or `acct_1/ws_b`. |
+| `prj` | The project the board belongs to. | Optional, and only together with `ws`. Starts with a letter or digit, then letters, digits, `_`, `.`, `/` and `-`, at most 64 characters in all. |
 
 Mini reads no other part from a Canvas link: any other name is refused. A link longer than 2048 characters, with more than 8 parts besides `app` and `view`, with a part repeated, or with a value longer than 1024 characters is refused.
 
@@ -397,9 +415,12 @@ If Mini cannot use the pasted text, the row at the top of the palette says why, 
 | `Canvas is switched off here.` | The Canvas is installed but off. |
 | `Canvas has nothing to open.` | The Canvas has no view that can open. |
 | `Canvas has no view called <view>.` | `view` is something other than `main`. |
-| `Canvas does not take "<name>" from a link.` | The link has a part other than `go` or `board`. |
-| `That link's "<name>" is not something Canvas can open.` | `go` or `board` is not in the form above (for example more than 24 ids, or an id in capital letters). |
+| `Canvas does not take "<name>" from a link.` | The link has a part other than `go`, `board`, `ws` or `prj`. |
+| `That link's "<name>" is not something Canvas can open.` | `go`, `board`, `ws` or `prj` is not in the form above (for example more than 24 ids, or an id in capital letters). |
+| `That link names a project without its workspace. Copy it again.` | The link has `prj` but no `ws`. |
 | `That link's "<name>" is not something Mini can pass on.` | A value is longer than 1024 characters or has control or hidden characters. |
+
+A link for a workspace you are not in is refused when you choose the row, not in the row itself: the row reads `Open Canvas at the linked place`, and choosing it says `That link is for a workspace you are not in.`
 
 ## Mermaid
 
