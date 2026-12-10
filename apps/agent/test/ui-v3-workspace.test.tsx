@@ -818,7 +818,7 @@ it("never mixes two Agent outputs when the selected step changes during a page r
   try {
     await show("out:fixture:old", "Old");
     await vi.waitFor(() => expect(visible("Old")).toBe(oldText.slice(0, 20_000)));
-    await click([...(byLabel("Full output of Old") as HTMLElement).querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+    await click([...(byLabel("Full output of Old")?.querySelectorAll("button") ?? [])].find(b => b.textContent?.includes("Load more")));
     await vi.waitFor(() => expect(readsOld).toBe(2));
     await show("out:fixture:new", "New");
     await vi.waitFor(() => expect(visible("New")).toBe("new output"));
